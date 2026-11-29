@@ -61,7 +61,7 @@ public sealed partial class MobileViewModelTests
 
     [Theory]
     [InlineData("https://plant.example/line", true)]               // c97df79 stored the path lowercased: origin unknown
-    [InlineData("https://plant.example", false)]                   // host only: unambiguous, kept
+    [InlineData("https://plant.example", true)]                    // host only too (Astra fourth recheck: c97df79 could have assigned it)
     public void Records_of_the_c97df79_format_with_a_path_have_an_unknown_origin(string storedServer, bool unknown)
     {
         var id = Guid.NewGuid();

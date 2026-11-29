@@ -1,0 +1,14 @@
+{
+  "totalsFromDates": [
+    "2026-11-27"
+  ],
+  "hash": "#from=2026-11-27&to=2026-11-27",
+  "appliedSelectionUsed": true,
+  "followsToday": {
+    "to": "2026-11-30",
+    "expected": "2026-11-30",
+    "hashTo": true
+  },
+  "followsTodayOk": true,
+  "consoleErrors": []
+}

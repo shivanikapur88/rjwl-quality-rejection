@@ -105,7 +105,7 @@ public sealed class SettingsViewModel : BaseViewModel
 		// so the token is never sent to the new address.
 		if (_session.IsAuthenticated && !SameServer(previous, normalized))
 		{
-			_drafts?.Clear();   // the draft's shop, stage and machine belong to the old server
+			// Astra fourth recheck: drafts are kept per server (no longer cleared here); the old server's draft is resumed there.
 			// Astra recheck: unsettled saves are NOT cleared: they belong to the old server and are kept for it (they are never
 			// shown or sent on another server; returning to it lets the app settle them without a duplicate).
 			await _session.EndAsync();

@@ -26,6 +26,28 @@ public class DurableFileStorage(string path) : IPendingSaveStorage
                 fs.Flush(flushToDisk: true);
             }
             File.Move(tmp, path, overwrite: true);
+            SyncDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
         }
+    }
+
+    // Astra fourth recheck: on Linux/Android a rename is only durable once the DIRECTORY is flushed too (fsync(2)); otherwise
+    // power loss can bring back the old file although the new content was flushed. A failure is reported like any other.
+    private static void SyncDirectory(string dir)
+    {
+        if (OperatingSystem.IsWindows()) return;   // NTFS renames are journaled; the app does not run on Windows
+        var fd = Native.open(dir, 0 /* O_RDONLY */);
+        if (fd < 0) throw new IOException($"Could not open {dir} to flush it (errno {System.Runtime.InteropServices.Marshal.GetLastPInvokeError()}).");
+        try
+        {
+            if (Native.fsync(fd) != 0) throw new IOException($"Could not flush {dir} (errno {System.Runtime.InteropServices.Marshal.GetLastPInvokeError()}).");
+        }
+        finally { Native.close(fd); }
+    }
+
+    private static class Native
+    {
+        [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] public static extern int open([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.LPUTF8Str)] string path, int flags);
+        [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] public static extern int fsync(int fd);
+        [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)] public static extern int close(int fd);
     }
 }

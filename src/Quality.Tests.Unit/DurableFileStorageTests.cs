@@ -18,6 +18,7 @@ public sealed class DurableFileStorageTests : IDisposable
         s.Save("{\"a\":2}");
         Assert.Equal("{\"a\":2}", s.Load());
         Assert.False(File.Exists(Path.Combine(_dir, "p.json.tmp")));   // no half-written temporary copy left behind
+        // The directory is flushed after the rename (fsync on Linux/Android); a real fsync ran here without error.
     }
 
     [Fact]

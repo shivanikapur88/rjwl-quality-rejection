@@ -153,6 +153,17 @@ Astra's third recheck at `2be0c24` reproduced seven remaining defects, all now f
 * the zero-today message;
 * the restore after a failed refresh.
 
+Astra's fourth recheck at `fc01691` reproduced seven remaining defects, all now fixed:
+* a delayed retryable 409, or a restart with an attempt out, could erase a stored retry;
+* a failed outcome write was rolled back;
+* a late 401 after a server switch moved a draft;
+* a host-only record rewritten by an intermediate version was trusted;
+* an unreadable recovery file was treated as empty;
+* the directory was not flushed after the rename;
+* a date typed during the calendar refresh reached the dashboard request.
+
+Power-loss behaviour and all of these on a phone are **not yet tested**.
+
 Its pilot gate adds:
 * the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
 * the upload/delete concurrency check on a SQL copy with the `db/15` login and the plant's isolation setting.

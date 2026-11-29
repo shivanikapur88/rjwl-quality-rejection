@@ -99,8 +99,8 @@ public sealed partial class MobileViewModelTests
         await vm.SubmitAsync();
         Assert.Equal(first, PostedSubmissionId(_http.Calls[1].Body!));
 
-        vm.Reset();                                // the outcome is now known (refused): a new entry gets a new id
-        Assert.NotEqual(first, vm.SubmissionId);
+        vm.Reset();                                // Astra fourth recheck: one refused attempt does not prove the earlier
+        Assert.Equal(first, vm.SubmissionId);      // unanswered one stored nothing: the id stays until a receipt settles it
 
         var second = vm.SubmissionId;              // the server's payload-mismatch answer still issues a new id
         vm.SelectedPhenomenon = vm.Phenomena.Single();
@@ -189,7 +189,9 @@ public sealed partial class MobileViewModelTests
         await SignInAsync();                       // a server change signs out too
         _drafts.Save(new EntryDraft(42, Shop, Stage, Machine, 9, "3", "x", Guid.NewGuid()));
         await new SettingsViewModel(_api, new Settings(), _session, _nav, _dialogs, _drafts) { ServerUrl = "https://other.test" }.SaveAsync();
-        Assert.Null(_drafts.Take(42));
+        // Astra fourth recheck: a server change no longer deletes the draft; it is kept for (and only resumed on) its own server
+        // (this test store is not bound to the settings, so it still sees the old server).
+        Assert.NotNull(_drafts.Take(42));
     }
 
     [Fact]

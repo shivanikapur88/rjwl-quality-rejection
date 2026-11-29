@@ -1,0 +1,8 @@
+876   fsync(124)                        = 0
+876   rename("/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5/p.json.tmp", "/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5/p.json") = 0
+876   openat(AT_FDCWD, "/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5", O_RDONLY) = 124
+876   fsync(124)                        = 0
+876   fsync(124)                        = 0
+876   rename("/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5/p.json.tmp", "/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5/p.json") = 0
+876   openat(AT_FDCWD, "/tmp/qr-durable-4b505df621ee49438a780c73b182d7a5", O_RDONLY) = 124
+876   fsync(124)                        = 0

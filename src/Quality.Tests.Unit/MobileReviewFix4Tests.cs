@@ -239,10 +239,25 @@ public sealed partial class MobileViewModelTests
         await SignInAsync();
         vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
         _http.Respond = _ => Task.FromResult(Problem(HttpStatusCode.BadRequest, "quantity_invalid", "Quantity must be a whole number from 1 to 9999."));
-        await vm.SubmitAsync();                    // the entry endpoint's own refusal settles it
+        await vm.SubmitAsync();                    // a refusal of THIS attempt ...
         vm.Reset();
-        Assert.NotEqual(first, vm.SubmissionId);
-        Assert.Null(_drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+        // ... does not prove the earlier unanswered attempts stored nothing (Astra fourth recheck): the id stays protected
+        // (a repeat is replayed if it was stored; the lookup settles it on reopening).
+        Assert.Equal(first, vm.SubmissionId);
+        Assert.Equal(first, _drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+
+        // A first attempt that is refused (nothing earlier may have been delivered) is let go: a new rejection gets a new id.
+        var fresh = await FormAsync();
+        var freshId = fresh.SubmissionId;
+        _http.Respond = PhenomenaOr(_ => Task.FromResult(Problem(HttpStatusCode.BadRequest, "quantity_invalid", "Quantity must be a whole number from 1 to 9999.")));
+        var other = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
+        await other.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = new MachineDto(7, "M-07", "Press 7") });
+        other.SelectedPhenomenon = other.Phenomena.Single(); other.QuantityText = "3";
+        var otherId = other.SubmissionId;
+        await other.SubmitAsync();
+        other.Reset();
+        Assert.NotEqual(otherId, other.SubmissionId);
+        Assert.False(_drafts.IsPending(otherId));
     }
 
     [Fact]

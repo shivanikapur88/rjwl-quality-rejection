@@ -34,10 +34,12 @@
       m: h.get('m'), ml: h.get('ml'), p: h.get('p'), pl: h.get('pl') };
   }
   let pushNext = false;   // the next hash write comes from a user action: add a history step so Back undoes it
-  function writeHash() {
-    const h = new URLSearchParams({ from: el('from').value, to: el('to').value });
-    if (el('shop').value) h.set('shop', el('shop').value);
-    if (el('shift').value) h.set('shift', el('shift').value);
+  /** sel: a captured selection (Astra fourth recheck: the link shows the APPLIED selection, not fields edited meanwhile). */
+  function writeHash(sel) {
+    const v = sel || { from: el('from').value, to: el('to').value, shop: el('shop').value, shift: el('shift').value };
+    const h = new URLSearchParams({ from: v.from, to: v.to });
+    if (v.shop) h.set('shop', v.shop);
+    if (v.shift) h.set('shift', v.shift);
     if (drill.machineId) { h.set('m', drill.machineId); h.set('ml', drill.machineLabel || ''); }
     if (drill.phenomenonId) { h.set('p', drill.phenomenonId); h.set('pl', drill.phenomenonLabel || ''); }
     const next = '#' + h.toString();
@@ -80,14 +82,18 @@
   }
 
   /** Re-reads the calendar if it is old. A range that ended on the old "today" moves on with it (same length). */
-  async function refreshCalendar() {
+  /** sel: the selection captured when a load started; a range following "today" moves on in IT (and in the fields only if
+   *  they still show that range), never picking up fields edited while the calendar was being read (Astra fourth recheck). */
+  async function refreshCalendar(sel) {
     if (!cal || Date.now() - calReadAt < CAL_MAX_AGE) return;
     const c = await api('/api/reports/calendar');
     const old = cal.productionDate;
     cal = c; shifts = c.shifts; calReadAt = Date.now();
-    if (c.productionDate !== old && followsToday && el('to').value === old) {
-      const len = daysBetween(el('from').value, old);
-      el('to').value = c.productionDate; el('from').value = addDays(c.productionDate, -len);
+    const target = sel || { from: el('from').value, to: el('to').value, followsToday };
+    if (c.productionDate !== old && target.followsToday && target.to === old) {
+      const len = daysBetween(target.from, old), from = addDays(c.productionDate, -len);
+      if (el('from').value === target.from && el('to').value === target.to) { el('from').value = from; el('to').value = c.productionDate; }
+      target.from = from; target.to = c.productionDate;
     }
     showCalendar();
   }
@@ -150,6 +156,16 @@
 
   /** Request parameters. <base>: the filters captured when a load started (Astra second recheck: every request of one load
    *  uses the SAME filters, even if a date is edited while the first answers are on their way). */
+  /** Request parameters of a captured selection. */
+  function queryFor(sel) {
+    const q = new URLSearchParams({ fromDate: sel.from, toDate: sel.to });
+    if (sel.shop) q.set('shopId', sel.shop);
+    if (sel.shift) q.set('shiftCode', sel.shift);
+    if (sel.drill.machineId) q.set('machineId', sel.drill.machineId);
+    if (sel.drill.phenomenonId) q.set('phenomenonId', sel.drill.phenomenonId);
+    return q;
+  }
+
   function query(extra, base) {
     if (base) { const q = new URLSearchParams(base); for (const k in extra) q.set(k, extra[k]); return q; }
     const q = new URLSearchParams({ fromDate: el('from').value, toDate: el('to').value });
@@ -174,19 +190,21 @@
   }
 
   async function load(focusChips = false) {
+    // Astra fourth recheck: the selection of THIS load is captured before anything is awaited; the calendar refresh, the
+    // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
+    const requested = snapshot();
     el('error').hidden = true;
-    try { await refreshCalendar(); } catch { /* the report request below shows a connection problem */ }
+    try { await refreshCalendar(requested); } catch { /* the report request below shows a connection problem */ }
     el('tip').hidden = true;   // the hovered element is about to be rebuilt, so its mouseleave never fires
     if (focusChips) pushNext = true;   // a drill-down or chip removal: Back undoes it
     const hashBefore = lastHash, pushed = pushNext;
-    writeHash();
+    writeHash(requested);
     renderChips();
     const seq = ++loadSeq;
     document.body.classList.add('busy');
     try {
-      const countQ = 'status=Pending' + (el('shop').value ? '&shopId=' + el('shop').value : '');
-      const applied = query({}).toString();   // the filters of THIS load, captured once
-      const requested = snapshot();             // ... and the selection they come from (Astra third recheck: restored on a later failure)
+      const countQ = 'status=Pending' + (requested.shop ? '&shopId=' + requested.shop : '');
+      const applied = queryFor(requested).toString();   // the filters of THIS load
       const [r, pending, entries] = await Promise.all([
         api('/api/reports/totals?' + query({ top: '50', compare: 'true' }, applied)),
         api('/api/corrections/count?' + countQ).catch(() => null),
@@ -201,7 +219,7 @@
       if (m) { drill.machineLabel = m.machineCode; drill.machineKnown = true; } else if (drill.machineId && !drill.machineKnown) drill.machineLabel = '#' + drill.machineId;
       const p = drill.phenomenonId && r.topPhenomena.find(x => String(x.phenomenonId) === drill.phenomenonId);
       if (p) { drill.phenomenonLabel = p.phenomenonName; drill.phenomenonKnown = true; } else if (drill.phenomenonId && !drill.phenomenonKnown) drill.phenomenonLabel = '#' + drill.phenomenonId;
-      if (drill.machineId || drill.phenomenonId) { writeHash(); renderChips(); }
+      if (drill.machineId || drill.phenomenonId) { writeHash(requested); renderChips(); }
       render(r);
       text(el('tPending'), pending === null ? '–' : fmt(pending));
       // Astra review + recheck: the list shows the same shops as the totals above it. When the totals left a shop out

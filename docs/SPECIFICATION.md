@@ -262,6 +262,15 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * the session-expiry draft is bound to its server;
   * the saved state is versioned (format 3): older records whose server has a path are origin-unknown;
   * unanswered saves are stored in a file written durably (fsync, atomic replace), not in Android Preferences (`apply()` cannot report a failure).
+* **Astra fourth recheck:**
+  * only a stored outcome (success, replay, payload mismatch) settles an id; any refusal ends only its own attempt;
+  * saves loaded after a restart "may have been delivered";
+  * a failed outcome write is kept in memory;
+  * drafts follow the server their request was sent to, one per server;
+  * every record of an unversioned older format is origin-unknown;
+  * an unreadable recovery file blocks sending and is never overwritten;
+  * the parent directory is fsync'd after the rename;
+  * the dashboard captures the selection before its first wait.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

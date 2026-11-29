@@ -576,7 +576,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if (sent is not null && !_drafts.SetPending(sent))
 		{
 			_submitting = false;
-			ErrorMessage = "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
+			ErrorMessage = _drafts.LoadFailed
+				? "Not sent: the unanswered entries saved on this phone could not be read, and nothing is sent until they can (so no entry is stored twice). Restart the app; if this stays, contact the administrator."
+				: "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
 			OnPropertyChanged("CanSubmit");
 			SubmitCommand.RaiseCanExecuteChanged();
 			return;
@@ -599,7 +601,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 			{
 				_outcomeUnknown = true;
 			}
-			RememberOutcome(sent, sentId, entryAnswered);
+			// Astra fourth recheck: only "stored" settles the id; a refusal (even a retryable 409) says only that THIS attempt
+			// stored nothing. "submission_payload_mismatch" means an entry with this id exists: stored.
+			RememberOutcome(sent, sentId, r.IsSuccess || r.Error!.Code == "submission_payload_mismatch" ? AttemptOutcome.Stored
+				: r.Error!.OutcomeUnknown ? AttemptOutcome.Unknown : AttemptOutcome.NotStored);
 			if (r.IsSuccess)
 			{
 				_submittedOk = true;
@@ -650,7 +655,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 				if (e.Kind == ApiErrorKind.SessionExpired && userId is int uid && _shop is not null && _stage is not null && _machine is not null)
 				{
 					// The app is about to return to sign-in; keep this entry so it can be resumed with the same submission id.
-					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId));
+					// Astra fourth recheck: bound to the server the request was SENT to (the answer may arrive after a server switch).
+					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, sent?.Server ?? ""));
 					ErrorMessage = e.Message;
 					break;
 				}
@@ -663,7 +669,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (!answered)
 			{
 				_outcomeUnknown = true;
-				RememberOutcome(sent, sentId, entryAnswered: false);
+				RememberOutcome(sent, sentId, AttemptOutcome.Unknown);
 			}
 			ErrorMessage = savedOk
 				? "Your entry is saved, but the confirmation could not be shown. Check My entries."   // the save itself succeeded
@@ -686,18 +692,19 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 
 	/// <summary>Keeps the id of a save with an unknown outcome in the app-wide store (it outlives this form); forgets it once settled.</summary>
-	/// <param name="entryAnswered">The ENTRY ENDPOINT answered this attempt (saved, or refused it). Astra second recheck: only
-	/// that settles the id. A certificate failure or a 401/403/429 on this attempt (with no earlier unknown attempt) releases it
-	/// without an "answered" mark, so a later send of the same id is protected again.</param>
-	private void RememberOutcome(PendingSubmission? sent, Guid submissionId, bool entryAnswered)
+	/// <param name="outcome">What THIS attempt did: stored (settles the id), unknown (may have reached the server), or not stored.</param>
+	private void RememberOutcome(PendingSubmission? sent, Guid submissionId, AttemptOutcome outcome)
 	{
-		// Astra third recheck: the store counts this id's open attempts; a failed attempt only lets the id go when no other
-		// attempt is open and none may have been delivered (a late certificate failure cannot erase a newer retry).
+		// The store counts this id's open attempts; a failed or refused attempt only lets the id go when no other attempt is
+		// open and none may have been delivered (Astra third and fourth rechecks).
 		if (sent is null)
 		{
-			if (entryAnswered) _drafts.SettlePending(submissionId);
+			if (outcome == AttemptOutcome.Stored) _drafts.SettlePending(submissionId);
 			return;
 		}
-		_drafts.EndAttempt(sent, entryAnswered ? AttemptOutcome.Answered : _outcomeUnknown ? AttemptOutcome.Unknown : AttemptOutcome.NotDelivered);
+		_drafts.EndAttempt(sent, outcome);
+		// Astra fourth recheck: while the id may have been delivered by any attempt, the form keeps it (a refusal of one attempt
+		// does not prove another one stored nothing); only a receipt, a replay or the lookup resolves it.
+		if (outcome != AttemptOutcome.Stored) _outcomeUnknown = _drafts.IsPending(submissionId);
 	}
 }
