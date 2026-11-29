@@ -101,8 +101,13 @@ public sealed class Round5Tests(SqlFixture f) : SqlTest(f)
         var shops = await F.ShopsAsync();
         var admin = F.Client(await F.AdminTokenAsync());
         var m = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(shops["GDC"].Id, "R5D-" + F.Prefix[^5..], "in use", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
-        var recent = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-3);
-        Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[] { new ProductionCountRow("GDC", m.MachineCode, recent, "A", 10) }, DryRun: false))).Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
+        // In use through a saved entry (not production counts: an upload here could deadlock with the upload test that runs
+        // in parallel, which the API rightly answers with 409 "try again", but that would make the other test flaky).
+        await SqlFixture.Scalar<int>(F.GdcCs, $"""
+            INSERT INTO qa.QualityRejectionEntries (SubmissionId, ShopId, ShopCode, InspectionStageId, StageCode, StageName, MachineId, MachineCode, MachineName,
+              RejectionPhenomenonId, PhenomenonNameSnapshot, Quantity, InspectorId, InspectorEmployeeCode, ServerCreatedAt, ProductionDate, ShiftCode)
+            VALUES (NEWID(), {shops["GDC"].Id}, 'GDC', 1, 'GDC_SHOP', 'GDC Shop', {m.Id}, '{m.MachineCode}', 'in use', 1, 'Cold Shot', 1, 1, 'E', SYSUTCDATETIME(), '2032-09-01', 'A'); SELECT 1
+            """);
 
         var del = await admin.DeleteAsync($"/api/admin/machines/{m.Id}");
         Assert.Equal(HttpStatusCode.Conflict, del.StatusCode);
