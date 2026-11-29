@@ -134,6 +134,17 @@ public sealed partial class MobileViewModelTests
         Assert.True(before.LastIndexOf("</Border>") > before.LastIndexOf("HasNotice"), "the button must not be inside the notice banner");
     }
 
+    [Fact]
+    public void A_pending_save_stored_by_the_previous_version_is_kept_for_the_current_server()
+    {
+        // Format written at 918600a: no "Server" and no "Abandoned".
+        var id = Guid.NewGuid();
+        var storage = new MemoryStorage { Json = $"{{\"Pending\":[{{\"UserId\":42,\"ShopId\":{Shop.Id},\"StageId\":{Stage.Id},\"MachineId\":{Machine.Id},\"SubmissionId\":\"{id}\",\"PhenomenonId\":9,\"QuantityText\":\"3\",\"Remarks\":\"\",\"SentAt\":\"2026-11-29T10:00:00+00:00\"}}],\"Answered\":[]}}" };
+        var drafts = new EntryDraftStore(storage, new Settings { BaseUrl = "https://Plant-A.example/" });
+        Assert.Equal(id, drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+        Assert.Equal("https://plant-a.example", drafts.AllPending.Single().Server);
+    }
+
     private static string RepoRoot()
     {
         var d = new DirectoryInfo(AppContext.BaseDirectory);

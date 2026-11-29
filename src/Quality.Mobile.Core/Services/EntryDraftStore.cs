@@ -68,7 +68,9 @@ public sealed class EntryDraftStore
         {
             if (_storage?.Load() is { Length: > 0 } json && System.Text.Json.JsonSerializer.Deserialize<Persisted>(json) is { } p)
             {
-                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = x;
+                // Saved by the previous version (918600a) without a server: that version cleared pending saves on every server
+                // change, so any left belong to the server configured now. Without this they would never be shown or settled.
+                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = string.IsNullOrEmpty(x.Server) ? x with { Server = CurrentServer() } : x;
                 foreach (var a in p.Answered ?? new()) _answered[a.Id] = a.At;
                 foreach (var a in p.Abandoned ?? new()) _abandoned[a.Id] = a.At;
             }
