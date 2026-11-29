@@ -282,6 +282,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * the entry typed on the form is never replaced or cleared without the inspector's choice ("different rejection" sends it);
   * a declined origin is remembered per server;
   * only the newest calendar read changes the dashboard's production day.
+* **Astra seventh recheck:**
+  * the legacy-origin question has three outcomes, and a dismissal is Cancel (nothing sent, nothing declined);
+  * Save is bound to its inspector, server and open form, and an interruption keeps the entry;
+  * one payload is stored and posted;
+  * "different rejection" decisions belong to one entry;
+  * dashboard view requests are numbered.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

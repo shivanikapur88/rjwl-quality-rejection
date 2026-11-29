@@ -45,7 +45,7 @@ public sealed partial class MobileViewModelTests
         var dialogs = new ScriptedDialogs(confirm: false);
         var vm = new EntryFormViewModel(_api, _nav, _session, drafts, dialogs);
         await vm.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
-        Assert.Single(dialogs.Confirms);                            // asked, not trusted
+        Assert.Equal(2, dialogs.Confirms.Count);                    // asked (both questions), not trusted
         Assert.NotEqual(id, vm.SubmissionId);
         Assert.Equal("", vm.Remarks);
     }

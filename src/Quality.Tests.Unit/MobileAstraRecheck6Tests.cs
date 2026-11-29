@@ -123,16 +123,16 @@ public sealed partial class MobileViewModelTests
         var storage = new MemoryStorage { Json = PendingJson(a, "", 1) };   // older format: origin unknown
         var drafts = new EntryDraftStore(storage) { CurrentServer = () => "https://plant-b.example" };
         _http.Respond = server.Handle;
-        var dialogs = new QueueDialogs(false);                      // "No": it was made on another server
+        var dialogs = new QueueDialogs(false, true);                // "No or not sure", then "Yes, another server"
         var vm = await FormWithB(drafts, dialogs);
-        Assert.Single(dialogs.Confirms);
+        Assert.Equal(2, dialogs.Confirms.Count);
         _http.Calls.Clear();
         await vm.SubmitAsync();
-        Assert.Single(dialogs.Confirms);                            // not asked again
+        Assert.Equal(2, dialogs.Confirms.Count);                    // not asked again
         Assert.Equal(17, PostedQuantity(_http.Calls.Single(c => c.Method == HttpMethod.Post).Body!));
         var again = new EntryFormViewModel(_api, _nav, _session, new EntryDraftStore(storage) { CurrentServer = () => "https://plant-b.example" }, dialogs);
         await again.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
-        Assert.Single(dialogs.Confirms);                            // also after a restart
+        Assert.Equal(2, dialogs.Confirms.Count);                    // also after a restart
         Assert.Contains(drafts.AllPending, p => p.SubmissionId == a && p.Server == EntryDraftStore.UnknownOrigin);   // kept for its own server
     }
 }

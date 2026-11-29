@@ -76,7 +76,7 @@
   let calReadAt = 0, started = false, lastLoadAt = 0;
   // Astra sixth recheck: every calendar read is numbered when it starts; only the NEWEST read may change the calendar, the
   // date limits or the status line (an older answer arriving late would roll the production day back).
-  let calSeq = 0;
+  let calSeq = 0, viewSeq = 0;
 
   function showCalendar() {
     el('from').max = el('to').max = cal.productionDate;
@@ -135,14 +135,18 @@
   wireLogin(async s => {
     el('dash').hidden = false;
     if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); }
-    window.addEventListener('hashchange', () => { if (cal && location.hash !== lastHash) { applyHash(); load(); } });
+    // Astra seventh recheck: every request for a new view (Show, a quick range, a link) is numbered when it is made; a quick
+    // range waiting for the calendar changes nothing if a newer request was made meanwhile.
+    window.addEventListener('hashchange', () => { if (cal && location.hash !== lastHash) { ++viewSeq; applyHash(); load(); } });
     document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', async () => {
       if (!cal) return start();
+      const mine = ++viewSeq;
       try { await refreshCalendar(); } catch { /* load() reports the problem */ }
+      if (mine !== viewSeq) return;   // superseded by a newer Show, quick range or link
       el('to').value = cal.productionDate; el('from').value = addDays(cal.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; followsToday = true; pushNext = true; load();
     }));
     for (const id of ['from', 'to']) el(id).addEventListener('input', () => { followsToday = false; });   // typed by hand
-    el('filters').addEventListener('submit', ev => { ev.preventDefault(); if (!cal) return start(); rangeBeforeDay = null; pushNext = true; load(); });
+    el('filters').addEventListener('submit', ev => { ev.preventDefault(); if (!cal) return start(); ++viewSeq; rangeBeforeDay = null; pushNext = true; load(); });
     window.addEventListener('online', () => { if (!cal) start(); else if (!shown) load(); });
     // "Show" after a failed start: the empty date fields would only show the browser's "fill out this field" bubble.
     el('filters').querySelector('button[type=submit]').addEventListener('click', ev => { if (!cal) { ev.preventDefault(); start(); } });

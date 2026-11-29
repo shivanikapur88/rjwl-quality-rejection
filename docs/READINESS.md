@@ -177,6 +177,15 @@ Astra's sixth recheck at `0ba2094` found the first and last of those fixes incom
 * a declined origin blocking server B;
 * a late calendar answer rolling the production day back.
 
+Astra's seventh recheck at `7eb28a5` reproduced four high-severity mobile cases and one dashboard case, all now fixed:
+* a dismissed legacy prompt;
+* a sign-in or server change during the check;
+* a quantity edited during the check;
+* a decision surviving Clear;
+* an older quick-range click.
+
+Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
+
 Its pilot gate adds:
 * the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
 * the upload/delete concurrency check on a SQL copy with the `db/15` login and the plant's isolation setting.
