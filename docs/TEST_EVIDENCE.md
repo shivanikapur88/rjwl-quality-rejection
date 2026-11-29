@@ -398,3 +398,31 @@ Clean clone of `918600a`, fresh databases, script `verify3.sh` (output in `docs/
 * a link to a retired shift keeps it (an inactive shift D was added to the demo database);
 * the entries list leaves out a shop that the totals leave out;
 * no console errors.
+
+## 18. Fixes after the Astra recheck (commits `a7d2cec`, `c97df79`)
+
+Clean clone and fresh databases for each commit, script `verify3.sh`:
+
+| Check | `a7d2cec` (`docs/evidence/astra-recheck/verify/`) | `c97df79` (`docs/evidence/astra-recheck/verify-c97df79/`) |
+|---|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings | 0 errors, 135 warnings |
+| Unit tests | 189 / 189 | 190 / 190 |
+| Integration tests, RCSI ON / OFF | 66 / 66 each | 66 / 66 each |
+| Fresh install, upgrade path, import check | exit 0 | exit 0 |
+| Debug APK SHA-256 | `5fcb1af9…9a0a` | `da30f186…b76` |
+
+`c97df79` keeps pending saves written by the previous version (no server recorded); the new unit test fails without that fix.
+
+**Guard checks:** the new mobile tests use store features that did not exist before, so each guard was disabled in turn instead:
+* reviving answered or abandoned ids;
+* the server namespace;
+* durable storage before sending;
+* the old-format migration.
+
+Each time, the matching test failed. The integration test for historical completeness fails when the roster rule is set back to today's machine list.
+
+**Browser checks** (`docs/evidence/astra-recheck/astra2.js`, `browser_checks.json`):
+* when the totals leave GDC out, the entries are asked again with `excludeShops=GDC`; the list has no GDC rows and is not empty;
+* a `shift=N-1` link is kept and sent (an inactive shift `N-1` was added to the demo data);
+* with the rate undefined, the note still shows "⚠ Counts received for 1 of 2";
+* no console errors.
