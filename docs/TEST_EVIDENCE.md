@@ -345,3 +345,29 @@ Clean clone of `1ce130d`, fresh databases, script `verify3.sh` (output in `docs/
 - a 26-day range on a 360 px phone shows the newest day;
 - at 1024 px the filter bar is one row (90 px, was 140);
 - the dark `theme-color` is set; installability errors: none; console errors: none.
+
+## 16. Sixth full review (commit `d780eda`)
+
+Clean clone of `d780eda`, fresh databases, script `verify3.sh` (output in `docs/evidence/review7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; same as before this round) |
+| Unit tests | 180 / 180 passed (2 new) |
+| Integration tests, RCSI ON / OFF | 62 / 62 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `51eaaaa2…4ab0` |
+
+**Mutation check:**
+* the 2 new unit tests (the first is the reviewer's probe) and the new integration test fail on the code before the fixes;
+* `A_reopened_form_shows_…` also failed on the old code, but only because the notice text was changed on purpose.
+
+**Database outage, live** (`docs/evidence/review7/outage_recovery.sh`): SQL Server was stopped under the running demo API while it received traffic, then started. With the fix, `/api/health/ready` was "ok" again within **10 s** of the databases being online, without restarting the API. Before the fix it was still "unavailable" after more than 30 s, and the API was then restarted, so recovery without a restart was not measured.
+
+**Browser checks** (`docs/evidence/review7/sonnet7.js`, `browser_checks.json`):
+* a picked day stays when "today" moves on, and a 7-day range follows;
+* "Show" after a failed start retries, and focus goes to the shop field after "Try again";
+* a failed first load offers "Try again" and recovers;
+* the kept-selection message has a full stop;
+* the labels page shows "Your session has expired";
+* no console errors.
