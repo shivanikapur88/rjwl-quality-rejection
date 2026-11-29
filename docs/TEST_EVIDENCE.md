@@ -620,3 +620,39 @@ Clean clone of `5845964`, fresh databases, script `verify3.sh` (output in `docs/
 * no console errors.
 
 **Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers. The server and dashboard parts of the Fable review were by reading.
+
+## 26. Mobile save and recovery redesign, and Astra's ninth recheck (commits `52a105c`, `50dd4f1`)
+
+Clean clone of `50dd4f1`, fresh databases, script `verify3.sh` (output in `docs/evidence/redesign/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 134 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 253 / 253 passed (20 new: 8 for Astra's ninth recheck, the interleaving simulator, 3 for the server-change rule, 8 for the possible-duplicates report; 5 older tests rewritten to the redesign's rules) |
+| Integration tests, RCSI ON / OFF | 70 / 70 passed each (1 new: possible-duplicates report, incl. 403 for inspectors) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `1c99d855…45a1` |
+
+**Interleaving simulator** (`MobileRecoverySimulatorTests`; 60 seeds in the normal suite):
+* **Seeds 1–2,400 pass** on `50dd4f1` (`docs/evidence/redesign/simulator_2400_seeds.txt`).
+* It found eight defects during the round (S1–S8 in FINDINGS_CLOSURE); each was replayed with `RJ_SIM_FIRST=<seed> RJ_SIM_RUNS=1 RJ_SIM_VERBOSE=1` and fixed.
+* A seed that stops making progress for 30 s fails as "hung" instead of stalling the run.
+
+**Guard checks** (`docs/evidence/redesign/mutation_check.txt`): each guard was disabled in turn in a copy of the code, and its test fails:
+* read-only gate;
+* opening check bound to its visit;
+* receipts matched at Save;
+* hidden form restoring a draft;
+* sign-out bound to its sign-in;
+* late receipt routed to its owner;
+* Home "could not check";
+* certain failure keeping the record;
+* unsettled save never overwritten (the simulator fails);
+* server change blocked.
+
+**Browser check** `docs/evidence/redesign/astra10.js`. Starting on 23 Nov, a held *7 days* click, then the tab is shown again and the network comes back:
+* on `fd0158e` the background refresh wins (23 Nov alone, as Astra reported): `astra10_fd0158e.json`;
+* now the 23–29 Nov range wins in the controls, link and totals: `astra10_new.json`;
+* no console errors.
+
+**Not tested:** a release-signed Android device (including the release test pair in the design, §2), power loss, the iOS build, RJWL servers. The simulator covers storage **read** failures; storage **write** failures are covered by the existing unit tests.

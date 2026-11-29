@@ -1,0 +1,10 @@
+Running tests from $WORK/verify29/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+$WORK/verify29/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) passed (19s 761ms)
+
+Test run summary: Passed!
+  total: 70
+  failed: 0
+  succeeded: 70
+  skipped: 0
+  duration: 19s 953ms
+exit 0
