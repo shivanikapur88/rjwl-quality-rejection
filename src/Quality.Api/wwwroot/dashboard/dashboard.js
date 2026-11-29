@@ -186,6 +186,7 @@
     try {
       const countQ = 'status=Pending' + (el('shop').value ? '&shopId=' + el('shop').value : '');
       const applied = query({}).toString();   // the filters of THIS load, captured once
+      const requested = snapshot();             // ... and the selection they come from (Astra third recheck: restored on a later failure)
       const [r, pending, entries] = await Promise.all([
         api('/api/reports/totals?' + query({ top: '50', compare: 'true' }, applied)),
         api('/api/corrections/count?' + countQ).catch(() => null),
@@ -213,7 +214,9 @@
       }
       renderEntries(list);
       text(el('announce'), `Showing ${fmt(r.total.quantity)} rejected parts` + (el('chips').childElementCount ? `, filtered by ${[...el('chips').children].map(c => c.dataset.label).join(', ')}` : '') + '.');
-      shown = snapshot();
+      // The selection the numbers on screen belong to: as REQUESTED (dates typed while it loaded are not part of it), with
+      // the drill-down labels confirmed by this answer.
+      shown = { ...requested, drill: { ...drill } };
       lastLoadAt = Date.now(); showCalendar();
       markQuickRange();
       if (focusChips) {
@@ -336,7 +339,9 @@
     if (rate.rejectedOnZeroCount) parts.push(`${fmt(rate.rejectedOnZeroCount)} on machine-shifts counted as 0 produced`);
     return parts.length ? ` (${parts.join('; ')})` : '';
   }
-  const countsLine = rate => rate.expectedSlots > 0 ? `Counts received for ${fmt(rate.countSlots)} of ${fmt(rate.expectedSlots)} machine-shifts (completed days).` : '';
+  const countsLine = rate => rate.expectedSlots > 0
+    ? `Counts received for ${fmt(rate.countSlots)} of ${fmt(rate.expectedSlots)} machine-shifts (completed days)` + (rate.rosterUncertain ? ' (machine list partly uncertain: older bulk-load history)' : '') + '.'
+    : '';
 
   /** Rate cell for machine/shop rows: "⚠" marks a rate based on less than 80% of that row's rejected parts (see the note). */
   function rowRate(rate) {
@@ -353,7 +358,7 @@
     if (rate.rate === null || rate.rate === undefined) {
       // Astra recheck: completeness is shown even when the rate is undefined (e.g. one machine counted 0, another missing).
       const counts = countsLine(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
-      const none = !rate.countSlots && !rate.produced;   // counts were due but none arrived (Astra second recheck)
+      const none = !rate.countRows;   // no count row at all in the selection (Astra third recheck: an explicit 0 today is a count)
       return { value: '–', warn: missing, note: (none ? 'No production counts received yet.' : 'Production counts show 0 produced.') + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
     }
     const cov = covered(rate);

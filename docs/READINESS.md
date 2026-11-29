@@ -144,6 +144,19 @@ Astra's second recheck at `c97df79` closed four more findings and reproduced sev
 
 While testing, we also found and fixed a loader bug: machine codes with a hyphen were refused.
 
+Astra's third recheck at `2be0c24` reproduced seven remaining defects, all now fixed:
+* overlapping retry attempts;
+* the session-expiry draft carried to another server;
+* path case lost in `c97df79` records;
+* Android Preferences `apply()` not durable before sending (now an fsync'd file; **still to be confirmed on a phone**);
+* uncertain old loader history;
+* the zero-today message;
+* the restore after a failed refresh.
+
+Its pilot gate adds:
+* the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
+* the upload/delete concurrency check on a SQL copy with the `db/15` login and the plant's isolation setting.
+
 See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#independent-review-by-astra-codex-at-fb2dbcf).
 
 **Before live capture (Astra's recommendation):**

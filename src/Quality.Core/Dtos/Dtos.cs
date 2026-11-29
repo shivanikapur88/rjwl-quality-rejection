@@ -98,7 +98,8 @@ public sealed record ReportQuery(DateOnly? FromDate, DateOnly? ToDate, int? Shop
 /// out of every active machine in scope × shift × COMPLETED production day of the selection (today is not expected yet).
 /// </summary>
 public sealed record RateDto(long Produced, int RejectedWithProduction, decimal? Rate, decimal? Coverage,
-    int RejectedWithoutCount = 0, int RejectedOnZeroCount = 0, int CountSlots = 0, int ExpectedSlots = 0);
+    int RejectedWithoutCount = 0, int RejectedOnZeroCount = 0, int CountSlots = 0, int ExpectedSlots = 0,
+    int CountRows = 0, bool RosterUncertain = false);
 
 public sealed record ReportTotal(int Quantity, int Entries, int? PreviousQuantity = null, int? PreviousEntries = null, RateDto? Rate = null);
 public sealed record ShopTotalDto(int ShopId, string ShopCode, string ShopName, int Quantity, int Entries, RateDto? Rate = null);

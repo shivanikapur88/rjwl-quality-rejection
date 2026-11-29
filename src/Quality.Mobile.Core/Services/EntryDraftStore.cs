@@ -6,19 +6,22 @@ using Quality.Core.Dtos;
 namespace Quality.Mobile.Core.Services;
 
 public sealed record EntryDraft(int UserId, ShopDto Shop, StageDto Stage, MachineDto Machine, int? PhenomenonId,
-    string QuantityText, string Remarks, Guid SubmissionId);
+    string QuantityText, string Remarks, Guid SubmissionId, string Server = "");
 
 public sealed class EntryDraftStore
 {
     private EntryDraft? _draft;
-    public void Save(EntryDraft draft) => _draft = draft;
+    /// <summary>Astra third recheck: the draft is bound to the server it was made on; it is only resumed there.</summary>
+    public void Save(EntryDraft draft) => _draft = string.IsNullOrEmpty(draft.Server) ? draft with { Server = CurrentServer() } : draft;
     public void Clear() => _draft = null;
 
     /// <summary>Returns and removes the draft if it belongs to <paramref name="userId"/>; a draft of another user is discarded.</summary>
     public EntryDraft? Take(int userId)
     {
-        var d = _draft; _draft = null;
-        return d is not null && d.UserId == userId ? d : null;
+        var d = _draft;
+        if (d is null || d.Server != CurrentServer()) return null;   // another server's draft is kept for it
+        _draft = null;
+        return d.UserId == userId ? d : null;
     }
 
     /// <summary>Review fix: returns the draft of <paramref name="userId"/> WITHOUT removing it (a draft of another user is
@@ -26,7 +29,8 @@ public sealed class EntryDraftStore
     /// phenomena load (or leaving the form) does not lose it.</summary>
     public EntryDraft? Peek(int userId)
     {
-        if (_draft is not null && _draft.UserId != userId) _draft = null;
+        if (_draft is null || _draft.Server != CurrentServer()) return null;   // kept for its own server, never resumed here
+        if (_draft.UserId != userId) _draft = null;
         return _draft;
     }
 
@@ -71,7 +75,7 @@ public sealed class EntryDraftStore
                 // Saved by an older version without a server (Astra second recheck): its origin is UNKNOWN (the inspector may have
                 // changed servers while signed out). Kept as "origin unknown": the form asks the server, then the inspector,
                 // and only an explicitly confirmed origin is stored (ClaimOrigin) before it can be sent.
-                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = string.IsNullOrEmpty(x.Server) ? x with { Server = UnknownOrigin } : x;
+                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = p.Version >= FormatVersion ? x : x with { Server = OriginFromOldFormat(x.Server) };
                 foreach (var a in p.Answered ?? new()) _answered[a.Id] = a.At;
                 foreach (var a in p.Abandoned ?? new()) _abandoned[a.Id] = a.At;
             }
@@ -84,6 +88,11 @@ public sealed class EntryDraftStore
 
     /// <summary>One comparison rule with Settings (Astra second recheck): scheme and host are case-insensitive, the PATH is not
     /// (https://h/Line and https://h/line are different deployments); only a trailing slash is ignored.</summary>
+    /// <summary>Server of a record from an older format: none recorded, or a path whose case was lost (Astra third recheck),
+    /// gives "unknown origin" (confirmed by the server or the inspector before use). A host-only server is unambiguous.</summary>
+    private static string OriginFromOldFormat(string? server) =>
+        string.IsNullOrEmpty(server) || !Uri.TryCreate(server, UriKind.Absolute, out var u) || u.AbsolutePath.Trim('/').Length > 0 ? UnknownOrigin : server;
+
     public static string NormalizeServer(string? url)
     {
         var t = (url ?? "").Trim();
@@ -91,7 +100,10 @@ public sealed class EntryDraftStore
     }
 
     private sealed record RememberedId(Guid Id, DateTimeOffset At);
-    private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned);
+    /// <summary>Format of the saved state. 3 = server with path case kept (Astra third recheck). Older formats: 918600a had no
+    /// server; c97df79 stored it with the PATH LOWERCASED (so /Line and /line looked the same).</summary>
+    private const int FormatVersion = 3;
+    private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0);
 
     private static void Cap(Dictionary<Guid, DateTimeOffset> d)
     {
@@ -108,7 +120,7 @@ public sealed class EntryDraftStore
             Cap(_answered); Cap(_abandoned);
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
                 _answered.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(),
-                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList())));
+                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion)));
             return true;
         }
         catch (Exception) { return false; }
@@ -128,10 +140,41 @@ public sealed class EntryDraftStore
         else if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
         var server = string.IsNullOrEmpty(pending.Server) ? CurrentServer() : pending.Server;
         var existing = _pending.GetValueOrDefault(pending.SubmissionId);
-        _pending[pending.SubmissionId] = pending with { Server = server, SentAt = existing?.SentAt ?? Now() };
-        if (Persist()) return true;
-        if (existing is null) _pending.Remove(pending.SubmissionId); else _pending[pending.SubmissionId] = existing;
-        return false;
+        // MaybeDelivered is sticky: once any attempt of this id may have reached the server, nothing un-marks it.
+        _pending[pending.SubmissionId] = pending with { Server = server, SentAt = existing?.SentAt ?? Now(),
+            MaybeDelivered = pending.MaybeDelivered || (existing?.MaybeDelivered ?? false) };
+        if (!Persist())
+        {
+            if (existing is null) _pending.Remove(pending.SubmissionId); else _pending[pending.SubmissionId] = existing;
+            return false;
+        }
+        if (sending) _inFlight[pending.SubmissionId] = _inFlight.GetValueOrDefault(pending.SubmissionId) + 1;
+        return true;
+    }
+
+    // Astra third recheck: attempts of one id can overlap (a reopened form retries while the first request is still open).
+    // A failed attempt may only let the id go when NO other attempt is still open and none may have been delivered.
+    private readonly Dictionary<Guid, int> _inFlight = new();
+
+    /// <summary>One attempt of <paramref name="sent"/> ended. Answered by the entry endpoint: settled. Unknown: kept, marked
+    /// "may have been delivered" (persisted). Certainly not delivered: let go only if no other attempt is open and no
+    /// attempt may have been delivered.</summary>
+    public void EndAttempt(PendingSubmission sent, AttemptOutcome outcome)
+    {
+        var id = sent.SubmissionId;
+        if (_inFlight.TryGetValue(id, out var n)) { if (n <= 1) _inFlight.Remove(id); else _inFlight[id] = n - 1; }
+        switch (outcome)
+        {
+            case AttemptOutcome.Answered:
+                SettlePending(id);
+                break;
+            case AttemptOutcome.Unknown:
+                SetPending(sent with { MaybeDelivered = true }, sending: false);
+                break;
+            default:
+                if (!_inFlight.ContainsKey(id) && _pending.TryGetValue(id, out var p) && !p.MaybeDelivered) Release(id);
+                break;
+        }
     }
 
     /// <summary>The server answered <paramref name="submissionId"/> (saved or refused): no longer pending; remembered as answered.</summary>
@@ -144,7 +187,7 @@ public sealed class EntryDraftStore
 
     /// <summary>The request certainly did not reach the entry endpoint (certificate, 401/403/429 on this attempt with no earlier
     /// unknown attempt): forgotten as pending WITHOUT an "answered" mark, so a later send of the same id is recorded again.</summary>
-    public void Release(Guid submissionId)
+    private void Release(Guid submissionId)
     {
         if (_pending.Remove(submissionId)) Persist();
     }
@@ -194,6 +237,8 @@ public sealed class EntryDraftStore
     public IReadOnlyList<PendingSubmission> AllPending => _pending.Values.ToList();
 }
 
+public enum AttemptOutcome { Answered, Unknown, NotDelivered }
+
 /// <summary>Device storage for the unknown-outcome saves (the app uses Preferences). Text in, text out.</summary>
 public interface IPendingSaveStorage
 {
@@ -203,4 +248,5 @@ public interface IPendingSaveStorage
 
 /// <summary>A save that may have reached the server: its identity, the details sent and when.</summary>
 public sealed record PendingSubmission(int UserId, int ShopId, int StageId, int MachineId, Guid SubmissionId,
-    int? PhenomenonId = null, string QuantityText = "1", string Remarks = "", DateTimeOffset SentAt = default, string Server = "");
+    int? PhenomenonId = null, string QuantityText = "1", string Remarks = "", DateTimeOffset SentAt = default, string Server = "",
+    bool MaybeDelivered = false);

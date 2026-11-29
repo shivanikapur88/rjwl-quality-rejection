@@ -66,7 +66,7 @@ Unanswered saves stay with the server they were made on. After switching servers
   * **Rejection rate:** rejected ÷ produced parts. It appears only where production counts have been loaded. The note under it says:
     * how many rejected parts it is based on;
     * "no rejected parts" for a clean selection, which is a real 0.00%;
-    * "Counts received for N of M machine-shifts".
+    * "Counts received for N of M machine-shifts". "(machine list partly uncertain)" means the history before an older bulk load is not known, so M may be too high.
 * **Desktop app (Windows):** the dashboard can be installed as an app with its own window, Start-menu entry and taskbar icon.
   1. Open `https://<server>/dashboard/` in **Microsoft Edge** or **Google Chrome**.
   2. Click **Install app** in the dashboard header. If that button is not shown, use the browser menu instead: Edge **⋯ → Apps → Install this site as an app**; Chrome **⋮ → Cast, save and share → Install page as app**.

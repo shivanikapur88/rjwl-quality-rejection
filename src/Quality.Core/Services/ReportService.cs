@@ -140,11 +140,16 @@ public sealed class ReportService
         var candidates = current.Values.Select(m => (m.Id, m.ShopId)).Concat(history.Where(h => !current.ContainsKey(h.Key) && h.Value.ShopId is int).Select(h => (h.Key, h.Value.ShopId!.Value)))
             .Where(m => rateShops.Contains(m.Item2) && (q.MachineId is null || m.Item1 == q.MachineId)).Distinct().ToList();
         var expected = new HashSet<(int ShopId, int MachineId, DateOnly Day)>();
+        var uncertain = new HashSet<(int ShopId, int MachineId)>();   // machines whose state on some day of the range is a guess
         for (var d = from; d <= lastCompleted; d = d.AddDays(1))
         {
             var dayStartUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(d.ToDateTime(cal.DayStart), DateTimeKind.Unspecified), cal.Zone);
             foreach (var (id, shopId) in candidates)
-                if (history.TryGetValue(id, out var h) ? h.ActiveAt(dayStartUtc) : current[id].IsActive) expected.Add((shopId, id, d));
+            {
+                var known = history.TryGetValue(id, out var h);
+                if (known && h!.IsUncertainAt(dayStartUtc)) uncertain.Add((shopId, id));
+                if (known ? h!.ActiveAt(dayStartUtc) : current[id].IsActive) expected.Add((shopId, id, d));
+            }
         }
         RateDto? Rate(IEnumerable<(Shop Shop, EntryAggregateRow Row)> rejected, Func<int, int, bool> inScope)   // (shopId, machineId)
         {
@@ -161,7 +166,8 @@ public sealed class ReportService
             var countSlots = mine.Where(c => slotShifts.Contains(c.ShiftCode) && expected.Contains((c.ShopId, c.MachineId, c.ProductionDate)))
                 .Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Distinct().Count();
             return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)withProd / prod, 6) : null, qty > 0 ? Math.Round((decimal)withProd / qty, 6) : null,
-                qty - withProd - onZero, onZero, countSlots, expectedHere.Count * slotShifts.Count);
+                qty - withProd - onZero, onZero, countSlots, expectedHere.Count * slotShifts.Count,
+                mine.Count, uncertain.Any(x => inScope(x.ShopId, x.MachineId)));   // count rows in the WHOLE range (today too)
         }
 
         var shopTotals = shops.Where(s => !unavailable.Contains(s.ShopCode))

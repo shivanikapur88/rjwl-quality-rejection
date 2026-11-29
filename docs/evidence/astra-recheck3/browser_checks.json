@@ -1,0 +1,11 @@
+{
+  "zeroTodayNote": "Production counts show 0 produced.",
+  "zeroTodayNotNoCounts": true,
+  "afterFailure": {
+    "from": "2026-11-27",
+    "to": "2026-11-27",
+    "hash": "#from=2026-11-27&to=2026-11-27"
+  },
+  "restoredToShownDates": true,
+  "consoleErrors": []
+}

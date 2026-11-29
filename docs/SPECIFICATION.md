@@ -231,6 +231,8 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * deleted machines stay in history.
 
   Deactivating or deleting a machine later does not make an old report look complete. Completeness is returned whenever counts were due, even with no count rows.
+* **Uncertain history (Astra third recheck):** where the first recorded change did not say what it replaced (older bulk-loader records), the earlier state is assumed active and flagged (`rosterUncertain`).
+* `countRows` counts the count rows in the whole selection, today included, so an explicit 0 today is not reported as "no counts".
   * A machine never changed in the app keeps its current state.
   * Shift definitions have no history, so the current active shifts are used; shift changes are rare and documented in the runbook.
 * The completeness line is shown even when the rate is undefined (0 produced).
@@ -255,6 +257,11 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * every send is recorded before it goes out, even for an id marked "answered" earlier; only the entry endpoint's own answer settles an id;
   * old-format saves (no server recorded) have an unknown origin: settled if the current server has them, otherwise used only after the inspector confirms the origin;
   * server identity: scheme and host are case-insensitive, the path is case-sensitive.
+* **Astra third recheck:**
+  * open attempts are counted per id, and "may have been delivered" is a persisted, sticky mark; a failed attempt cannot release an id another attempt may have stored;
+  * the session-expiry draft is bound to its server;
+  * the saved state is versioned (format 3): older records whose server has a path are origin-unknown;
+  * unanswered saves are stored in a file written durably (fsync, atomic replace), not in Android Preferences (`apply()` cannot report a failure).
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

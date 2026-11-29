@@ -136,6 +136,14 @@ GDC_AndonDB and MachineShopDB are written by other systems too. A whole-database
 * Afterwards start the API, check that `/api/health/ready` returns 200, and compare entry counts per shop and production day with the side copy.
 * **Rehearse before the pilot** on copies of all three databases. Write one record through each of the other applications after the backup, perform the rewind, and show that those records survive and that the rejection entries match the backup.
 
+## 4c. Locks between administrator actions (Astra third recheck)
+
+* **Uploads and machine deletions take turns.** Production-count uploads and machine deletions hold the application lock `qa.MachinesAndProductionCounts` until they commit; a second one waits up to 10 s, then answers "try again". Entry saves and reports do not take this lock.
+* **Ordinary SQL waits remain.** A machine deletion can briefly block a save on the same machine. With `READ_COMMITTED_SNAPSHOT` off, a report can wait for an upload to commit.
+* **The optional `db/14` feed writes counts outside the application lock.** Run it with the deadlock retry its template describes.
+* **Before plant use,** repeat the upload/delete concurrency check (integration test `Count_uploads_and_machine_deletions_at_the_same_time_both_succeed`) on a copy of the databases, with the `db/15` login and the plant's actual isolation setting.
+* **Machine history:** for reports on dates before `db/10` recorded previous states, ask RJWL for the dated machine roster and correct `qa.AuditLog` (or accept the "machine list partly uncertain" flag).
+
 ## 4b. Changing shift times later
 
 Edit `qa.ShiftDefinitions` (code, name, start time in plant local time, sort order; the first shift's start is the production-day start). The API picks the change up within 5 minutes. Entries already saved keep the production day and shift they were saved with; historical reports do not move. Set `Plant:TimeZoneId` (default `Asia/Kolkata`) if the plant is elsewhere.

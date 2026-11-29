@@ -14,6 +14,11 @@ public sealed class MachineHistory
     private readonly List<(DateTime AtUtc, bool After)> _changes = new();
     private bool _initial;
     public int? ShopId { get; private set; }
+    /// <summary>Astra third recheck: before this time the state is a GUESS (the first recorded change did not say what it
+    /// replaced, e.g. a bulk-loader edit written before db/10 recorded OldValue). The guess is "active" (expected), so a missing
+    /// count is shown as missing rather than the shift looking complete; reports flag such days as uncertain.</summary>
+    public DateTime? UncertainBefore { get; private set; }
+    public bool IsUncertainAt(DateTime instantUtc) => UncertainBefore is DateTime u && instantUtc < u;
 
     /// <summary>Active at <paramref name="instantUtc"/>: changes AT that instant count as already applied.</summary>
     public bool ActiveAt(DateTime instantUtc)
@@ -61,7 +66,11 @@ public sealed class MachineHistory
                     AuditActions.MachineDeactivated or AuditActions.MachineDeleted => false,
                     _ => afterSnap,
                 };
-                initial ??= before ?? after;   // unknown "before" of the first change: assume it did not change the state
+                if (initial is null)
+                {
+                    if (before is null) h.UncertainBefore = e.AtUtc;   // what was it before? unknown: assume active, flag it
+                    initial = before ?? true;
+                }
                 if (after is bool a) h._changes.Add((e.AtUtc, a));
             }
             h._initial = initial ?? false;

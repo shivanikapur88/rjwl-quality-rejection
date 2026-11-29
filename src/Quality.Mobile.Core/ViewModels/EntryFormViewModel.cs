@@ -691,17 +691,13 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// without an "answered" mark, so a later send of the same id is protected again.</param>
 	private void RememberOutcome(PendingSubmission? sent, Guid submissionId, bool entryAnswered)
 	{
-		if (entryAnswered)
+		// Astra third recheck: the store counts this id's open attempts; a failed attempt only lets the id go when no other
+		// attempt is open and none may have been delivered (a late certificate failure cannot erase a newer retry).
+		if (sent is null)
 		{
-			_drafts.SettlePending(submissionId);
+			if (entryAnswered) _drafts.SettlePending(submissionId);
+			return;
 		}
-		else if (_outcomeUnknown)
-		{
-			if (sent is not null) _drafts.SetPending(sent, sending: false);   // the details SENT; a late "unknown" cannot revive an answered id
-		}
-		else
-		{
-			_drafts.Release(submissionId);   // certainly not delivered by this attempt
-		}
+		_drafts.EndAttempt(sent, entryAnswered ? AttemptOutcome.Answered : _outcomeUnknown ? AttemptOutcome.Unknown : AttemptOutcome.NotDelivered);
 	}
 }

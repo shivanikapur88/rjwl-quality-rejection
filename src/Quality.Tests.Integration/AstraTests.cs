@@ -103,6 +103,36 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
     }
 
     [Fact]
+    public async Task An_unknown_earlier_state_is_assumed_active_and_flagged_and_a_zero_today_is_a_count()
+    {
+        // Astra third recheck.
+        var admin = F.Client(await F.AdminTokenAsync());
+        var tag = F.Prefix[^5..];
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-15);
+        // A machine whose FIRST recorded change is an old-format bulk-loader edit to inactive (no OldValue), after that day began.
+        var m = await MachineAsync(admin, "RU1-" + tag, true, day.AddDays(-5));
+        var dayStartUtc = day.ToDateTime(new TimeOnly(0, 30));
+        await SqlFixture.Scalar<int>(F.MasterCs, $$"""
+            DELETE FROM qa.AuditLog WHERE EntityType = 'Machine' AND EntityId = '{{m.Id}}';
+            INSERT qa.AuditLog (UserId, Action, EntityType, EntityId, OldValue, NewValue, Timestamp)
+            VALUES (NULL, 'MACHINE_EDITED', 'Machine', '{{m.Id}}', NULL, N'{"MachineCode":"RU1-{{tag}}","IsActive":false,"Source":"10_load_production_machines.sql"}', '{{dayStartUtc.AddHours(2):yyyy-MM-dd HH:mm:ss}}');
+            UPDATE qa.Machines SET IsActive = 0 WHERE Id = {{m.Id}}; SELECT 1
+            """);
+        var r = (await MachineRateAsync(admin, m.Id, day))!;
+        Assert.Equal((0, 1), (r.CountSlots, r.ExpectedSlots));   // assumed active that morning: its count is shown as MISSING ...
+        Assert.True(r.RosterUncertain);                          // ... and flagged as a guess (not a false "complete")
+
+        // An explicit 0 for today's shift is a count row (the dashboard must not say "no counts received").
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5).AddHours(-6));   // plant production day (A starts 06:00 IST)
+        var t = await MachineAsync(admin, "RU2-" + tag, true, day);
+        Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[]
+            { new ProductionCountRow("CNC", t.MachineCode, today, "A", 0) }, DryRun: false))).Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
+        var tr = (await MachineRateAsync(admin, t.Id, today))!;
+        Assert.Equal(1, tr.CountRows);
+        Assert.Equal(0, tr.ExpectedSlots);                       // today is not a completed day
+    }
+
+    [Fact]
     public async Task Count_uploads_and_machine_deletions_at_the_same_time_both_succeed()
     {
         // Found while verifying the second recheck (READ_COMMITTED_SNAPSHOT off): an upload and the deletion of a never-used
