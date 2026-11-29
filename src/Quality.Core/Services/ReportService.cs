@@ -235,34 +235,37 @@ public sealed class ProductionCountService
         if (req.Rows.Count > MaxRows) return ServiceResult<ProductionCountResult>.Fail(ErrorKind.Validation, "too_many_rows", $"Upload at most {MaxRows} rows at a time.");
         var cal = await _calendar.GetAsync();
         var today = cal.Resolve(_time.GetUtcNow().UtcDateTime).ProductionDate;
-        var shops = (await _master.GetAllShopsAsync()).ToDictionary(s => s.ShopCode, StringComparer.OrdinalIgnoreCase);
-        var machines = (await _master.GetMachinesAsync(null, null, null)).ToLookup(m => m.ShopId);
-
-        var problems = new List<ProductionCountProblem>();
-        var parsed = new List<(int Row, Shop Shop, Machine Machine, DateOnly Day, string Shift, int Qty)>();
-        var seen = new HashSet<(int, DateOnly, string)>();
-        for (var i = 0; i < req.Rows.Count; i++)
-        {
-            var r = req.Rows[i]; var n = i + 1;
-            if (r is null) { problems.Add(new(n, "Empty row.")); continue; }
-            if (!shops.TryGetValue((r.ShopCode ?? "").Trim(), out var shop)) { problems.Add(new(n, $"Unknown shop '{r.ShopCode}'.")); continue; }
-            var m = machines[shop.Id].FirstOrDefault(x => string.Equals(x.MachineCode, (r.MachineCode ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
-            if (m is null) { problems.Add(new(n, $"Machine '{r.MachineCode}' is not a machine of {shop.ShopCode}.")); continue; }
-            var shift = (r.ShiftCode ?? "").Trim();
-            if (!cal.IsKnownShift(shift)) { problems.Add(new(n, $"Unknown shift '{r.ShiftCode}'.")); continue; }
-            if (r.ProductionDate > today) { problems.Add(new(n, "Production date is in the future.")); continue; }
-            if (r.ProductionDate < today.AddDays(-400)) { problems.Add(new(n, "Production date is more than 400 days ago.")); continue; }
-            if (r.ProducedQuantity < 0 || r.ProducedQuantity > MaxProduced) { problems.Add(new(n, $"Produced quantity must be 0 to {MaxProduced}.")); continue; }
-            if (!seen.Add((m.Id, r.ProductionDate, shift))) { problems.Add(new(n, "The same machine, day and shift appears more than once in the file.")); continue; }
-            parsed.Add((n, shop, m, r.ProductionDate, shift, r.ProducedQuantity));
-        }
-        if (problems.Count > 0) return ServiceResult<ProductionCountResult>.Ok(new ProductionCountResult(false, req.Rows.Count, 0, 0, 0, problems));
-
         int inserted = 0, updated = 0, unchanged = 0;
         var source = string.IsNullOrWhiteSpace(req.Source) ? "upload" : req.Source.Trim()[..Math.Min(50, req.Source.Trim().Length)];
+        List<ProductionCountProblem>? refused = null;
+        var parsed = new List<(int Row, Shop Shop, Machine Machine, DateOnly Day, string Shift, int Qty)>();
         await _master.InTransactionAsync(async () =>
         {
-            await _master.LockMachineAndCountWritesAsync();   // uploads and machine deletions take turns (no deadlock between them)
+            // Uploads and machine deletions take turns. The machine list is read AFTER the lock (it deadlocked with a
+            // concurrent deletion when read before it; seen with READ_COMMITTED_SNAPSHOT off).
+            await _master.LockMachineAndCountWritesAsync();
+            var shops = (await _master.GetAllShopsAsync()).ToDictionary(s => s.ShopCode, StringComparer.OrdinalIgnoreCase);
+            var machines = (await _master.GetMachinesAsync(null, null, null)).ToLookup(m => m.ShopId);
+
+            var problems = new List<ProductionCountProblem>();
+            var seen = new HashSet<(int, DateOnly, string)>();
+            for (var i = 0; i < req.Rows.Count; i++)
+            {
+                var r = req.Rows[i]; var n = i + 1;
+                if (r is null) { problems.Add(new(n, "Empty row.")); continue; }
+                if (!shops.TryGetValue((r.ShopCode ?? "").Trim(), out var shop)) { problems.Add(new(n, $"Unknown shop '{r.ShopCode}'.")); continue; }
+                var m = machines[shop.Id].FirstOrDefault(x => string.Equals(x.MachineCode, (r.MachineCode ?? "").Trim(), StringComparison.OrdinalIgnoreCase));
+                if (m is null) { problems.Add(new(n, $"Machine '{r.MachineCode}' is not a machine of {shop.ShopCode}.")); continue; }
+                var shift = (r.ShiftCode ?? "").Trim();
+                if (!cal.IsKnownShift(shift)) { problems.Add(new(n, $"Unknown shift '{r.ShiftCode}'.")); continue; }
+                if (r.ProductionDate > today) { problems.Add(new(n, "Production date is in the future.")); continue; }
+                if (r.ProductionDate < today.AddDays(-400)) { problems.Add(new(n, "Production date is more than 400 days ago.")); continue; }
+                if (r.ProducedQuantity < 0 || r.ProducedQuantity > MaxProduced) { problems.Add(new(n, $"Produced quantity must be 0 to {MaxProduced}.")); continue; }
+                if (!seen.Add((m.Id, r.ProductionDate, shift))) { problems.Add(new(n, "The same machine, day and shift appears more than once in the file.")); continue; }
+                parsed.Add((n, shop, m, r.ProductionDate, shift, r.ProducedQuantity));
+            }
+            if (problems.Count > 0) { refused = problems; return; }
+
             var existing = (await _master.GetProductionCountsForUpdateAsync(parsed.Select(p => p.Machine.Id).Distinct().ToList(), parsed.Min(p => p.Day), parsed.Max(p => p.Day)))
                 .ToDictionary(c => (c.MachineId, c.ProductionDate, c.ShiftCode));
             var now = _time.GetUtcNow().UtcDateTime;
@@ -288,6 +291,7 @@ public sealed class ProductionCountService
             });
             await _master.SaveChangesAsync();
         });
+        if (refused is not null) return ServiceResult<ProductionCountResult>.Ok(new ProductionCountResult(false, req.Rows.Count, 0, 0, 0, refused));
         return ServiceResult<ProductionCountResult>.Ok(new ProductionCountResult(!req.DryRun, parsed.Count, inserted, updated, unchanged, Array.Empty<ProductionCountProblem>()));
     }
 }
