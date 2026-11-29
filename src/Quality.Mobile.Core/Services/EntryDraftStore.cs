@@ -253,11 +253,43 @@ public sealed class EntryDraftStore
     public PendingSubmission? PendingEntry(int userId, int shopId, int stageId, int machineId)
     {
         TryLoad();   // retried: a file that could not be read at start may be readable now
+        return Find(userId, shopId, stageId, machineId, null);
+    }
+
+    // This server's own saves first; an origin-unknown one (older version) is offered for confirmation only when there is none,
+    // and not on a server the inspector already said it does not belong to (Astra sixth recheck).
+    private PendingSubmission? Find(int userId, int shopId, int stageId, int machineId, Func<Guid, bool>? skip)
+    {
         var server = CurrentServer();
-        // This server's own saves first; an origin-unknown one (older version) is offered for confirmation only when there is none.
-        var mine = _pending.Values.Where(p => p.UserId == userId && p.ShopId == shopId && p.StageId == stageId && p.MachineId == machineId).ToList();
+        var mine = _pending.Values.Where(p => p.UserId == userId && p.ShopId == shopId && p.StageId == stageId && p.MachineId == machineId
+            && (skip is null || !skip(p.SubmissionId))).ToList();
         return mine.Where(p => p.Server == server).OrderByDescending(p => p.SentAt).FirstOrDefault()
-            ?? mine.Where(p => p.Server == UnknownOrigin).OrderByDescending(p => p.SentAt).FirstOrDefault();
+            ?? mine.Where(p => p.Server == UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false)).OrderByDescending(p => p.SentAt).FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Astra sixth recheck: ONE step that checks for another unsettled save of the same machine and records the outgoing save.
+    /// A read failure stops this press of Save (nothing is sent); nothing can load between the check and the record.
+    /// </summary>
+    /// <param name="distinct">Pending ids the inspector said are a different rejection from the one on the form.</param>
+    public BeginSendResult BeginSend(PendingSubmission sent, IReadOnlySet<Guid> distinct, out PendingSubmission? other)
+    {
+        other = null;
+        if (!TryLoad()) return BeginSendResult.Blocked;
+        other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || distinct.Contains(id));
+        if (other is not null) return BeginSendResult.OtherPending;
+        return SetPending(sent) ? BeginSendResult.Recorded : BeginSendResult.Blocked;
+    }
+
+    /// <summary>The inspector said the origin-unknown save <paramref name="submissionId"/> was NOT made on <paramref name="server"/>:
+    /// it is kept (for its own server) and no longer offered here. Kept in memory even if it cannot be written (it only stops
+    /// asking; the save itself is untouched). False if it could not be written.</summary>
+    public bool DeclineOrigin(Guid submissionId, string server)
+    {
+        if (!_pending.TryGetValue(submissionId, out var p) || p.Server != UnknownOrigin) return true;
+        if (p.DeclinedServers?.Contains(server) ?? false) return true;
+        _pending[submissionId] = p with { DeclinedServers = [.. p.DeclinedServers ?? [], server] };
+        return Persist();
     }
 
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>
@@ -272,6 +304,10 @@ public sealed class EntryDraftStore
 /// refused by the entry endpoint, retryable or not); another attempt of the same id still may have (Astra fourth recheck).</summary>
 public enum AttemptOutcome { Stored, Unknown, NotStored }
 
+/// <summary>Recorded: may be sent. Blocked: the saved state could not be read or written; nothing may be sent. OtherPending:
+/// another unsettled save of this machine must be settled with the inspector first (nothing was recorded).</summary>
+public enum BeginSendResult { Recorded, Blocked, OtherPending }
+
 /// <summary>Device storage for the unknown-outcome saves (the app uses Preferences). Text in, text out.</summary>
 public interface IPendingSaveStorage
 {
@@ -282,4 +318,4 @@ public interface IPendingSaveStorage
 /// <summary>A save that may have reached the server: its identity, the details sent and when.</summary>
 public sealed record PendingSubmission(int UserId, int ShopId, int StageId, int MachineId, Guid SubmissionId,
     int? PhenomenonId = null, string QuantityText = "1", string Remarks = "", DateTimeOffset SentAt = default, string Server = "",
-    bool MaybeDelivered = false);
+    bool MaybeDelivered = false, string[]? DeclinedServers = null);

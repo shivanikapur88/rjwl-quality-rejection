@@ -335,9 +335,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// Recorded: the form starts empty for a new rejection and says which entry was saved. Not recorded: its details are shown
 	/// again with the same id (sending it cannot duplicate). Server unreachable: details and id are kept, nothing is guessed.
 	/// </summary>
-	/// <param name="beforeSend">Called from Save because another unsettled save of this machine turned up (e.g. the saved
-	/// state became readable while this form was open): a "recorded" answer also clears the fields typed on this form.</param>
-	private async Task ReconcileAsync(PendingSubmission pend, bool beforeSend = false)
+	private async Task ReconcileAsync(PendingSubmission pend)
 	{
 		var sentAt = pend.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
 		ApiResult<EntryDto> found = _shop is null
@@ -354,6 +352,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				"Yes, this server", "No");
 			if (!mine)
 			{
+				_drafts.DeclineOrigin(pend.SubmissionId, here);   // Astra sixth recheck: not asked again on this server
 				_outcomeUnknown = false;
 				SubmissionId = Guid.NewGuid();
 				OnPropertyChanged("SubmissionId");
@@ -377,7 +376,6 @@ public sealed class EntryFormViewModel : BaseViewModel
 		{
 			_drafts.SettlePending(pend.SubmissionId);
 			_outcomeUnknown = false;
-			if (beforeSend) { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); }   // it was this rejection
 			SubmissionId = Guid.NewGuid();
 			OnPropertyChanged("SubmissionId");
 			var e = found.Value!;
@@ -548,14 +546,6 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return;
 		}
 		ExpireOutcomeIfStale();
-		// Astra fifth recheck: another unsettled save of this machine (e.g. the saved state became readable while this form was
-		// open) is settled FIRST; this form does not send a fresh id for what may be the same rejection.
-		if (_session.User?.UserId is int cu && _shop is not null && _stage is not null && _machine is not null
-			&& _drafts.PendingEntry(cu, _shop.Id, _stage.Id, _machine.Id) is { } other && other.SubmissionId != SubmissionId)
-		{
-			await ReconcileAsync(other, beforeSend: true);
-			return;
-		}
 		if ((object)_selected == null)
 		{
 			ErrorMessage = "Select a rejection phenomenon.";
@@ -586,6 +576,28 @@ public sealed class EntryFormViewModel : BaseViewModel
 		_submitting = true;
 		SubmitCommand.RaiseCanExecuteChanged();
 		var userId = _session.User?.UserId;   // captured now: an expired session clears it
+		// Astra fifth + sixth recheck: another unsettled save of this machine (e.g. the saved state became readable while this
+		// form was open) is settled with the inspector BEFORE anything is sent. The check and the recording of the outgoing save
+		// are ONE store step (BeginSend), so nothing can be loaded in between; a read failure stops this press of Save.
+		PendingSubmission? sent = null;
+		if (userId is int cu)
+		{
+			while (true)
+			{
+				var probe = new PendingSubmission(cu, _shop!.Id, _stage!.Id, _machine!.Id, SubmissionId, _selected!.Id, QuantityText, Remarks ?? "", Server: _drafts.CurrentServer());
+				var begun = _drafts.BeginSend(probe, _distinct, out var other);
+				if (begun == BeginSendResult.Recorded) { sent = probe; break; }
+				if (begun == BeginSendResult.Blocked || other is null)
+				{
+					EndSubmitting();
+					ErrorMessage = _drafts.LoadFailed
+						? "Not sent: the unanswered entries saved on this phone could not be read, and nothing is sent until they can (so no entry is stored twice). Restart the app; if this stays, contact the administrator."
+						: "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
+					return;
+				}
+				if (!await SettleOtherBeforeSendAsync(other) || (object)_selected == null || !ParsedQuantity.HasValue) { EndSubmitting(); return; }
+			}
+		}
 		var sentId = SubmissionId;
 		var answered = false;
 		var savedOk = false;
@@ -594,19 +606,6 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// then no longer give the retry a new id, and a reopened form shows what was actually sent.
 		// Astra recheck: bound to the server it is sent to (a late answer after a server change stays with that server), and
 		// stored durably BEFORE sending: if the device cannot store it, nothing is sent (a retry after a restart could duplicate).
-		PendingSubmission? sent = userId is int su
-			? new PendingSubmission(su, _shop!.Id, _stage!.Id, _machine!.Id, sentId, _selected!.Id, QuantityText, Remarks ?? "", Server: _drafts.CurrentServer())
-			: null;
-		if (sent is not null && !_drafts.SetPending(sent))
-		{
-			_submitting = false;
-			ErrorMessage = _drafts.LoadFailed
-				? "Not sent: the unanswered entries saved on this phone could not be read, and nothing is sent until they can (so no entry is stored twice). Restart the app; if this stays, contact the administrator."
-				: "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
-			OnPropertyChanged("CanSubmit");
-			SubmitCommand.RaiseCanExecuteChanged();
-			return;
-		}
 		try
 		{
 			IsBusy = true;
@@ -707,6 +706,90 @@ public sealed class EntryFormViewModel : BaseViewModel
 			OnPropertyChanged(nameof(CanStartNew));
 			SubmitCommand.RaiseCanExecuteChanged();
 		}
+	}
+
+	/// <summary>Pending ids the inspector said are a DIFFERENT rejection from the one on this form (Astra sixth recheck): they
+	/// stay pending for their own reconciliation (offered again when this machine's form is opened next) and no longer stop
+	/// this form's Save.</summary>
+	private readonly HashSet<Guid> _distinct = new();
+
+	private void EndSubmitting()
+	{
+		_submitting = false;
+		OnPropertyChanged("CanSubmit");
+		OnPropertyChanged(nameof(CanStartNew));
+		SubmitCommand.RaiseCanExecuteChanged();
+	}
+
+	/// <summary>
+	/// Astra sixth recheck: another unsettled save of this machine turned up when Save was pressed. The entry typed on the form
+	/// is NEVER replaced or cleared without the inspector's choice. The server is asked first; then "different rejection" sends
+	/// the form (the other save stays pending, or is settled if recorded); "same rejection" settles it (recorded: the form may be
+	/// discarded, nothing sent) or puts the earlier save back with its own id; "keep editing" (also a dismissed dialog) changes
+	/// nothing and sends nothing. True: send the form now.
+	/// </summary>
+	private async Task<bool> SettleOtherBeforeSendAsync(PendingSubmission other)
+	{
+		var sentAt = other.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
+		var details = $"{(other.PhenomenonId is int pid ? _all.FirstOrDefault(p => p.Id == pid)?.PhenomenonName : null) ?? "unknown phenomenon"} × {other.QuantityText}"
+			+ (string.IsNullOrEmpty(other.Remarks) ? "" : $", \"{other.Remarks}\"");
+		ApiResult<EntryDto> found = await _api.FindEntryBySubmissionAsync(_shop!.Id, other.SubmissionId);
+		if (other.Server == EntryDraftStore.UnknownOrigin && !found.IsSuccess)
+		{
+			var here = _drafts.CurrentServer();
+			if (!await _dialogs.ConfirmAsync("Earlier save from before the app update",
+				$"An unanswered save from {sentAt} ({details}), made before the app was updated, was found for this machine. Was it made on this server ({here})?\n\nOnly answer Yes if you are sure. If it was made on another server, answer No: it is kept for that server and your entry is sent here.",
+				"Yes, this server", "No"))
+			{
+				_drafts.DeclineOrigin(other.SubmissionId, here);   // not asked again on this server; kept for its own
+				_distinct.Add(other.SubmissionId);
+				return true;
+			}
+			if (!_drafts.ClaimOrigin(other.SubmissionId, here))
+			{
+				Notice = "Your answer could not be stored on the phone yet. Nothing was sent and your entry is still on the form: tap Save entry to try again.";
+				return false;
+			}
+		}
+		if (found.IsSuccess)
+		{
+			_drafts.SettlePending(other.SubmissionId);   // the server has it
+			var e = found.Value!;
+			if (await _dialogs.ConfirmAsync("Earlier save was recorded",
+				$"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}).\n\nIs the entry on this form a DIFFERENT rejection?",
+				"Different: save it", "No"))
+				return true;
+			if (await _dialogs.ConfirmAsync("Discard this form?",
+				$"The rejection is already recorded as entry #{e.Id}. Discard the details on this form?", "Discard form", "Keep editing"))
+			{
+				_outcomeUnknown = false;
+				_submitting = false;
+				Reset();
+				Notice = $"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}). Nothing else was sent.";
+				return false;
+			}
+			Notice = $"Your save at {sentAt} was recorded as entry #{e.Id}. Nothing was sent from this form yet; tap Save entry if it is a different rejection.";
+			return false;
+		}
+		var state = found.Error!.Code == "entry_not_found" ? "is not recorded (yet: it may still be on its way)" : "has had no answer, and the server cannot be asked right now";
+		if (await _dialogs.ConfirmAsync("Earlier save on this machine",
+			$"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
+			"Different: save it", "No"))
+		{
+			_distinct.Add(other.SubmissionId);   // stays pending: shown again when this machine's form is opened next time
+			return true;
+		}
+		if (await _dialogs.ConfirmAsync("Use the earlier save?",
+			$"Replace the details on this form with the earlier save ({details})? It keeps its own id, so saving it cannot create a duplicate.",
+			"Use earlier save", "Keep editing"))
+		{
+			ShowPending(other);
+			SubmissionId = other.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
+			Notice = $"The earlier save from {sentAt} is shown again: tap Save entry to send it (no duplicate).";
+			return false;
+		}
+		Notice = "Nothing was sent. Your entry is still on the form; an earlier save on this machine is unsettled.";
+		return false;
 	}
 
 	/// <summary>A 4xx produced by the entry endpoint itself (it carries the API's problem code), not by a proxy.</summary>

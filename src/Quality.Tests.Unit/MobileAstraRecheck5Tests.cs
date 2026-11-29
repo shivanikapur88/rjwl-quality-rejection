@@ -21,7 +21,9 @@ public sealed partial class MobileViewModelTests
         var drafts = new EntryDraftStore(storage);
         await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 42, "E42", "Inspector", "QualityInspector"));
         _http.Respond = server.Handle;
-        var vm = await OpenFormAsync(drafts);                       // nothing restored: the file cannot be read
+        var dialogs = new QueueDialogs(false, true);                 // "same rejection", then "discard form"
+        var vm = new EntryFormViewModel(_api, _nav, _session, drafts, dialogs);
+        await vm.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });   // nothing restored
         vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
         await vm.SubmitAsync();                                     // blocked
         storage.FailLoads = false;                                  // readable again, same form still open
@@ -29,7 +31,7 @@ public sealed partial class MobileViewModelTests
         await vm.SubmitAsync();
         Assert.DoesNotContain(_http.Calls, c => c.Method == HttpMethod.Post);   // nothing sent with the form's fresh id
         Assert.Contains("was recorded as entry", vm.Notice);
-        Assert.Null(vm.SelectedPhenomenon);                         // the typed copy of that rejection is cleared
+        Assert.Null(vm.SelectedPhenomenon);                         // the inspector chose to discard the typed copy
         Assert.Single(server.Stored);
     }
 

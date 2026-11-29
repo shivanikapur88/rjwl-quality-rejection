@@ -277,6 +277,11 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * format 4: a server is trusted only when written at send time or confirmed, and older records are verified;
   * a receipt is handled before any origin claim, and a failed claim keeps the original id;
   * dashboard loads are numbered before their first wait.
+* **Astra sixth recheck:**
+  * checking for another pending save and recording the outgoing save are one store step, and a read failure stops that Save;
+  * the entry typed on the form is never replaced or cleared without the inspector's choice ("different rejection" sends it);
+  * a declined origin is remembered per server;
+  * only the newest calendar read changes the dashboard's production day.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

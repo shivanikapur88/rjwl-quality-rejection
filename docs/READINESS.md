@@ -171,6 +171,12 @@ Astra's fifth recheck at `a771f9d` reproduced five remaining defects, all now fi
 * a receipt hidden by a failed origin write;
 * reversed dashboard loads.
 
+Astra's sixth recheck at `0ba2094` found the first and last of those fixes incomplete, and two new blockers. All four are now fixed:
+* a read failure between two store reads in one Save;
+* a different rejection erased from the form;
+* a declined origin blocking server B;
+* a late calendar answer rolling the production day back.
+
 Its pilot gate adds:
 * the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
 * the upload/delete concurrency check on a SQL copy with the `db/15` login and the plant's isolation setting.

@@ -74,6 +74,9 @@
   // shift changes and the 06:00 day change.
   const CAL_MAX_AGE = 2 * 60 * 1000;
   let calReadAt = 0, started = false, lastLoadAt = 0;
+  // Astra sixth recheck: every calendar read is numbered when it starts; only the NEWEST read may change the calendar, the
+  // date limits or the status line (an older answer arriving late would roll the production day back).
+  let calSeq = 0;
 
   function showCalendar() {
     el('from').max = el('to').max = cal.productionDate;
@@ -86,7 +89,9 @@
    *  they still show that range), never picking up fields edited while the calendar was being read (Astra fourth recheck). */
   async function refreshCalendar(sel) {
     if (!cal || Date.now() - calReadAt < CAL_MAX_AGE) return;
+    const mine = ++calSeq;
     const c = await api('/api/reports/calendar');
+    if (mine !== calSeq) return;   // a newer calendar read started meanwhile: its answer is the one applied
     const old = cal.productionDate;
     cal = c; shifts = c.shifts; calReadAt = Date.now();
     const target = sel || { from: el('from').value, to: el('to').value, followsToday };
@@ -112,7 +117,9 @@
   async function start() {
     el('error').hidden = true;
     try {
+      const mine = ++calSeq;
       const [c, shops] = await Promise.all([api('/api/reports/calendar'), api('/api/shops')]);
+      if (mine !== calSeq && cal) return;   // superseded by a newer calendar read
       cal = c; shifts = c.shifts; calReadAt = Date.now();
       if (!started) {
         for (const sh of shops) el('shop').append(new Option(sh.shopName, sh.id));
