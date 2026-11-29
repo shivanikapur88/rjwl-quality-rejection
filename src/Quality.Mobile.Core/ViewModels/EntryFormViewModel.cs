@@ -298,7 +298,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		EntryDraft? draft = BaseViewModel.Arg<EntryDraft>(args, "draft");
 		int? userId = _session.User?.UserId;
 		if (draft is null && userId is int du && _shop is not null && _stage is not null && _machine is not null
-			&& _drafts.Peek(du) is { } kept && kept.Shop.Id == _shop.Id && kept.Stage.Id == _stage.Id && kept.Machine.Id == _machine.Id)
+			&& _drafts.Peek(du, _shop.Id, _stage.Id, _machine.Id) is { } kept)
 		{
 			draft = kept;   // review fix: a draft not yet restored (e.g. its first phenomena load failed and the form was left) is still resumed
 		}
@@ -347,8 +347,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 			// Astra second recheck: saved by an older version without its server. Recorded HERE: it is this server's. Otherwise the
 			// inspector confirms the origin; only a stored confirmation lets it be sent here.
 			var here = _drafts.CurrentServer();
-			var origin = await AskOriginAsync(sentAt, "", here);
-			if (_drafts.CurrentServer() != here) return;   // the server changed while asking: nothing is settled here
+			var op = _opSeq; var signIn = _session.User;
+			var origin = await AskOriginAsync(sentAt, "", here,
+				() => op == _opSeq && _visible && signIn is not null && ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == here);
+			if (origin is null) return;   // the form was left, or the sign-in or server changed: nothing is settled here
 			if (origin == OriginAnswer.Cancel)
 			{
 				// Astra seventh recheck: nothing decided. The earlier save stays as it is; Save asks again before sending anything.
@@ -547,7 +549,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 	}
 
-	public override void OnDisappearing() => _visible = false;
+	public override void OnDisappearing() { _visible = false; _opSeq++; }
 
 	public async Task SubmitAsync()
 	{
@@ -594,11 +596,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// The payload is built ONCE, after the last choice, and the same payload is stored on the phone and posted.
 		PendingSubmission? sent = null;
 		var startServer = _drafts.CurrentServer();
+		var op = ++_opSeq;                 // Astra eighth recheck: leaving the form (even if it is shown again) ends this Save
+		var signIn = _session.User;        // the sign-in itself, not just its user id
+		bool Valid() => op == _opSeq && _visible && signIn is not null && ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == startServer;
 		if (userId is int cu)
 		{
 			while (true)
 			{
-				if (!StillSame(cu, startServer)) { KeepForLater(cu, startServer); return; }
+				if (!Valid()) { KeepForLater(cu, startServer); return; }
 				if ((object)_selected == null || !ParsedQuantity.HasValue || Remarks.Length > 500) { EndSubmitting(); ErrorMessage = (object)_selected == null ? "Select a rejection phenomenon." : QuantityHint + "."; return; }
 				var probe = new PendingSubmission(cu, _shop!.Id, _stage!.Id, _machine!.Id, SubmissionId, _selected!.Id, QuantityText.Trim(), Remarks ?? "", Server: startServer);
 				var begun = _drafts.BeginSend(probe, DistinctNow(), out var other);
@@ -611,8 +616,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 						: "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
 					return;
 				}
-				var go = await SettleOtherBeforeSendAsync(other, cu, startServer);
-				if (!StillSame(cu, startServer)) { KeepForLater(cu, startServer); return; }
+				var go = await SettleOtherBeforeSendAsync(other, Valid);
+				if (!Valid()) { KeepForLater(cu, startServer); return; }
 				if (!go) { EndSubmitting(); return; }
 			}
 		}
@@ -733,18 +738,20 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// stay pending for their own reconciliation (offered again when this machine's form is opened next) and no longer stop
 	/// this form's Save.</summary>
 	private readonly HashSet<Guid> _distinct = new();
-	private Guid _distinctFor;
+	private string? _distinctFor;
 
 	/// <summary>Astra seventh recheck: "different rejection" decisions belong to the entry they were made for (its submission id);
 	/// a new entry on the form (another id, or Clear) starts without them.</summary>
 	private HashSet<Guid> DistinctNow()
 	{
-		if (_distinctFor != SubmissionId) { _distinct.Clear(); _distinctFor = SubmissionId; }
+		// Astra eighth recheck: bound to the id AND the details the inspector confirmed; editing them drops the decision.
+		var key = $"{SubmissionId}|{_selected?.Id}|{QuantityText.Trim()}|{(Remarks ?? "").Trim()}";
+		if (_distinctFor != key) { _distinct.Clear(); _distinctFor = key; }
 		return _distinct;
 	}
 
-	/// <summary>The form is still open, for the same inspector, on the same server as when Save was pressed.</summary>
-	private bool StillSame(int userId, string server) => _visible && _session.User?.UserId == userId && _drafts.CurrentServer() == server;
+	/// <summary>Counts operations on this form; leaving the form ends every operation that started before (Astra eighth recheck).</summary>
+	private int _opSeq;
 
 	/// <summary>Save was interrupted (the form was left, or the inspector or server changed): nothing is sent; the entry is kept
 	/// for the inspector and server it was typed for, and offered again when that inspector opens this machine there.</summary>
@@ -760,17 +767,19 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	/// <summary>Astra seventh recheck: three separate outcomes. A dismissed dialog never counts as "another server": the second
 	/// question's dismissal is Cancel (nothing sent, the earlier save kept and asked about again).</summary>
-	private async Task<OriginAnswer> AskOriginAsync(string sentAt, string details, string here)
+	private async Task<OriginAnswer?> AskOriginAsync(string sentAt, string details, string here, Func<bool> valid)
 	{
+		if (!valid()) return null;
 		if (await _dialogs.ConfirmAsync("Earlier save from before the app update",
 			$"An unanswered save from {sentAt}{details}, made before the app was updated, was found for this machine. Was it made on this server ({here})?\n\nOnly answer Yes if you are sure.",
 			"Yes, this server", "No or not sure"))
-			return OriginAnswer.ThisServer;
+			return valid() ? OriginAnswer.ThisServer : null;
+		if (!valid()) return null;
 		if (await _dialogs.ConfirmAsync("Made on another server?",
 			"Answer Yes only if you are sure it was made on another server: it is then kept for that server and not offered here again. Otherwise tap Cancel: nothing is sent and you are asked again next time.",
 			"Yes, another server", "Cancel"))
-			return OriginAnswer.OtherServer;
-		return OriginAnswer.Cancel;
+			return valid() ? OriginAnswer.OtherServer : null;
+		return valid() ? OriginAnswer.Cancel : null;
 	}
 
 	private void EndSubmitting()
@@ -788,18 +797,27 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// discarded, nothing sent) or puts the earlier save back with its own id; "keep editing" (also a dismissed dialog) changes
 	/// nothing and sends nothing. True: send the form now.
 	/// </summary>
-	private async Task<bool> SettleOtherBeforeSendAsync(PendingSubmission other, int userId, string server)
+	private async Task<bool> SettleOtherBeforeSendAsync(PendingSubmission other, Func<bool> valid)
 	{
+		// Astra eighth recheck: every dialog is asked, and every answer acted on, only while THIS Save is still valid (same open
+		// form, never left since, same sign-in, same server). A receipt is settled only on the inspector's explicit choice, so an
+		// interrupted question leaves it pending and the next Save asks again.
 		var sentAt = other.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
 		var details = $"{(other.PhenomenonId is int pid ? _all.FirstOrDefault(p => p.Id == pid)?.PhenomenonName : null) ?? "unknown phenomenon"} × {other.QuantityText}"
 			+ (string.IsNullOrEmpty(other.Remarks) ? "" : $", \"{other.Remarks}\"");
+		async Task<bool?> Ask(string title, string message, string accept, string cancel)
+		{
+			if (!valid()) return null;
+			var answer = await _dialogs.ConfirmAsync(title, message, accept, cancel);
+			return valid() ? answer : null;
+		}
 		ApiResult<EntryDto> found = await _api.FindEntryBySubmissionAsync(_shop!.Id, other.SubmissionId);
-		if (!StillSame(userId, server)) return false;   // the caller keeps the entry
+		if (!valid()) return false;   // the caller keeps the entry
+		var server = _drafts.CurrentServer();
 		if (other.Server == EntryDraftStore.UnknownOrigin && !found.IsSuccess)
 		{
-			var here = server;
-			var origin = await AskOriginAsync(sentAt, $" ({details})", here);
-			if (!StillSame(userId, server)) return false;
+			var origin = await AskOriginAsync(sentAt, $" ({details})", server, valid);
+			if (origin is null || !valid()) return false;
 			if (origin == OriginAnswer.Cancel)
 			{
 				Notice = "Nothing was sent. Your entry is still on the form, and the earlier save from before the update is kept; you are asked again when you tap Save entry.";
@@ -807,11 +825,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 			}
 			if (origin == OriginAnswer.OtherServer)
 			{
-				_drafts.DeclineOrigin(other.SubmissionId, here);   // not asked again on this server; kept for its own
+				_drafts.DeclineOrigin(other.SubmissionId, server);   // not asked again on this server; kept for its own
 				DistinctNow().Add(other.SubmissionId);
 				return true;
 			}
-			if (!_drafts.ClaimOrigin(other.SubmissionId, here))
+			if (!_drafts.ClaimOrigin(other.SubmissionId, server))
 			{
 				Notice = "Your answer could not be stored on the phone yet. Nothing was sent and your entry is still on the form: tap Save entry to try again.";
 				return false;
@@ -819,37 +837,47 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 		if (found.IsSuccess)
 		{
-			_drafts.SettlePending(other.SubmissionId);   // the server has it
 			var e = found.Value!;
-			var different = await _dialogs.ConfirmAsync("Earlier save was recorded",
+			var different = await Ask("Earlier save was recorded",
 				$"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}).\n\nIs the entry on this form a DIFFERENT rejection?",
 				"Different: save it", "No");
-			if (!StillSame(userId, server)) return false;
-			if (different) return true;
-			if (await _dialogs.ConfirmAsync("Discard this form?",
-				$"The rejection is already recorded as entry #{e.Id}. Discard the details on this form?", "Discard form", "Keep editing"))
+			if (different is null) return false;
+			if (different == true)
 			{
+				_drafts.SettlePending(other.SubmissionId);   // the server has it; the form holds another rejection
+				return true;
+			}
+			var discard = await Ask("Discard this form?",
+				$"The rejection is already recorded as entry #{e.Id}. Discard the details on this form?", "Discard form", "Keep editing");
+			if (discard is null) return false;
+			if (discard == true)
+			{
+				_drafts.SettlePending(other.SubmissionId);
 				_outcomeUnknown = false;
 				_submitting = false;
 				Reset();
 				Notice = $"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}). Nothing else was sent.";
 				return false;
 			}
-			Notice = $"Your save at {sentAt} was recorded as entry #{e.Id}. Nothing was sent from this form yet; tap Save entry if it is a different rejection.";
+			// Kept editing: the receipt stays pending, so the next Save asks again (the typed copy may be the same rejection).
+			Notice = $"Your save at {sentAt} was recorded as entry #{e.Id}. Nothing was sent from this form; tap Save entry to choose again.";
 			return false;
 		}
 		var state = found.Error!.Code == "entry_not_found" ? "is not recorded (yet: it may still be on its way)" : "has had no answer, and the server cannot be asked right now";
-		if (await _dialogs.ConfirmAsync("Earlier save on this machine",
+		var differentRejection = await Ask("Earlier save on this machine",
 			$"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
-			"Different: save it", "No"))
+			"Different: save it", "No");
+		if (differentRejection is null) return false;
+		if (differentRejection == true)
 		{
-			if (!StillSame(userId, server)) return false;
-			DistinctNow().Add(other.SubmissionId);   // for THIS entry only; the earlier save stays pending and is offered again
+			DistinctNow().Add(other.SubmissionId);   // for THESE details only; the earlier save stays pending and is offered again
 			return true;
 		}
-		if (await _dialogs.ConfirmAsync("Use the earlier save?",
+		var useEarlier = await Ask("Use the earlier save?",
 			$"Replace the details on this form with the earlier save ({details})? It keeps its own id, so saving it cannot create a duplicate.",
-			"Use earlier save", "Keep editing"))
+			"Use earlier save", "Keep editing");
+		if (useEarlier is null) return false;
+		if (useEarlier == true)
 		{
 			ShowPending(other);
 			SubmissionId = other.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");

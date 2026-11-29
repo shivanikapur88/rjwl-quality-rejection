@@ -67,14 +67,15 @@ public sealed partial class MobileViewModelTests
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = server.Handle;
-        var vm = await FormWithB(drafts, new QueueDialogs(false, false));   // "No", then "Keep editing"
+        var vm = await FormWithB(drafts, new QueueDialogs(false, false, true));   // "No", "Keep editing"; next Save: "Different"
         storage.FailLoads = 0;
         _http.Calls.Clear();
         await vm.SubmitAsync();
         Assert.DoesNotContain(_http.Calls, c => c.Method == HttpMethod.Post);
         Assert.Equal("17", vm.QuantityText);                        // B is still on the form, untouched
         Assert.Equal("rejection B", vm.Remarks);
-        await vm.SubmitAsync();                                     // A is settled now: B is sent with its own id
+        Assert.True(drafts.IsPending(a));                           // Astra eighth recheck: the receipt is settled only on a choice
+        await vm.SubmitAsync();                                     // asked again; "Different": B is sent with its own id
         var post = _http.Calls.Single(c => c.Method == HttpMethod.Post);
         Assert.NotEqual(a, PostedSubmissionId(post.Body!));
         Assert.Equal(17, PostedQuantity(post.Body!));

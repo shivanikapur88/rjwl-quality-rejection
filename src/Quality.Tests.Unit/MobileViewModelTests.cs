@@ -150,8 +150,8 @@ public sealed partial class MobileViewModelTests
         _drafts.Save(new EntryDraft(42, Shop, Stage, Machine, 9, "3", "x", Guid.NewGuid()));
         _http.Respond = _ => Task.FromResult(Json(HttpStatusCode.OK, new LoginResponse("t", DateTime.UtcNow.AddHours(8), 77, "E77", "Other", "QualityInspector")));
         await new LoginViewModel(_api, _nav, _session, _drafts) { Username = "E77", Password = "pw-1234567890" }.LoginAsync();
-        Assert.Equal("//home", _nav.Calls.Last().Route);
-        Assert.Null(_drafts.Take(42));
+        Assert.Equal("//home", _nav.Calls.Last().Route);   // 77 is not shown 42's entry
+        Assert.NotNull(_drafts.Take(42));                    // Astra eighth recheck: and does not erase it (shared handset)
     }
 
     [Fact]

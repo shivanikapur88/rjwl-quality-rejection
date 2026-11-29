@@ -288,6 +288,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * one payload is stored and posted;
   * "different rejection" decisions belong to one entry;
   * dashboard view requests are numbered.
+* **Astra eighth recheck:**
+  * a receipt is settled only on the inspector's explicit choice;
+  * every Save holds an operation token (ended by leaving the form) and its sign-in, both checked around every dialog;
+  * drafts are kept per server, inspector and machine;
+  * "different rejection" decisions are bound to the confirmed details;
+  * every dashboard load advances the view sequence.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

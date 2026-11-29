@@ -10,38 +10,51 @@ public sealed record EntryDraft(int UserId, ShopDto Shop, StageDto Stage, Machin
 
 public sealed class EntryDraftStore
 {
-    // Astra third + fourth recheck: one draft per server, bound to the server its request was SENT to (a late 401 after a
-    // server switch stays with the old server); resumed only there; a server switch no longer deletes it.
-    private readonly Dictionary<string, EntryDraft> _drafts = new();
-    private EntryDraft? _draft { get => _drafts.GetValueOrDefault(CurrentServer()); set { if (value is null) _drafts.Remove(CurrentServer()); else _drafts[value.Server] = value; } }
-    public void Save(EntryDraft draft) { var d = string.IsNullOrEmpty(draft.Server) ? draft with { Server = CurrentServer() } : draft; _drafts[d.Server] = d; }
-    /// <summary>Clears the CURRENT server's draft only.</summary>
-    public void Clear() => _draft = null;
+    // Astra third + fourth recheck: drafts are bound to the server their request was SENT to and resumed only there.
+    // Astra eighth recheck: kept per server, inspector and machine (newest last). Looking up one inspector's draft never removes
+    // another inspector's: a shared handset may hold interrupted entries of several inspectors.
+    private readonly List<EntryDraft> _drafts = new();
 
-    /// <summary>Returns and removes the draft if it belongs to <paramref name="userId"/>; a draft of another user is discarded.</summary>
+    private static bool SameSlot(EntryDraft a, EntryDraft b) => a.Server == b.Server && a.UserId == b.UserId
+        && a.Shop.Id == b.Shop.Id && a.Stage.Id == b.Stage.Id && a.Machine.Id == b.Machine.Id;
+
+    public void Save(EntryDraft draft)
+    {
+        var d = string.IsNullOrEmpty(draft.Server) ? draft with { Server = CurrentServer() } : draft;
+        _drafts.RemoveAll(x => SameSlot(x, d));   // one per inspector and machine on a server: the newest
+        _drafts.Add(d);
+    }
+
+    /// <summary>Clears the CURRENT server's drafts only.</summary>
+    public void Clear() { var server = CurrentServer(); _drafts.RemoveAll(x => x.Server == server); }
+
+    private EntryDraft? Newest(int userId, Func<EntryDraft, bool>? where = null)
+    {
+        var server = CurrentServer();
+        return _drafts.LastOrDefault(x => x.Server == server && x.UserId == userId && (where is null || where(x)));
+    }
+
+    /// <summary>Returns and removes <paramref name="userId"/>'s newest draft on the current server; other inspectors' drafts stay.</summary>
     public EntryDraft? Take(int userId)
     {
-        var d = _draft;
-        if (d is null) return null;   // only the current server's draft; other servers' drafts are kept for them
-        _draft = null;
-        return d.UserId == userId ? d : null;
+        var d = Newest(userId);
+        if (d is not null) _drafts.Remove(d);
+        return d;
     }
 
-    /// <summary>Review fix: returns the draft of <paramref name="userId"/> WITHOUT removing it (a draft of another user is
-    /// discarded). The entry form removes it with <see cref="Remove"/> once it has put it back on screen, so a failed
-    /// phenomena load (or leaving the form) does not lose it.</summary>
-    public EntryDraft? Peek(int userId)
-    {
-        if (_draft is null) return null;   // only the current server's draft
-        if (_draft.UserId != userId) _draft = null;
-        return _draft;
-    }
+    /// <summary>Review fix: <paramref name="userId"/>'s newest draft on the current server, WITHOUT removing it. The entry form
+    /// removes it with <see cref="Remove"/> once it has put it back on screen. Never removes another inspector's draft.</summary>
+    public EntryDraft? Peek(int userId) => Newest(userId);
+
+    /// <summary><paramref name="userId"/>'s draft for this shop, stage and machine on the current server, if any.</summary>
+    public EntryDraft? Peek(int userId, int shopId, int stageId, int machineId) =>
+        Newest(userId, x => x.Shop.Id == shopId && x.Stage.Id == stageId && x.Machine.Id == machineId);
 
     /// <summary>Removes <paramref name="draft"/> if it is still the one kept (a newer draft is left alone).</summary>
-    public void Remove(EntryDraft draft)
-    {
-        if (_drafts.TryGetValue(draft.Server, out var d) && Equals(d, draft)) _drafts.Remove(draft.Server);
-    }
+    public void Remove(EntryDraft draft) => _drafts.Remove(draft);
+
+    /// <summary>All kept drafts (all servers and inspectors), for diagnostics and tests.</summary>
+    public IReadOnlyList<EntryDraft> AllDrafts => _drafts.ToList();
 
     // Unknown-outcome saves (timeout, lost answer). History: kept in memory with a 30-minute limit (fifth/sixth reviews);
     // then persisted and settled by asking the server (Astra review). Astra recheck:

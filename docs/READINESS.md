@@ -184,6 +184,14 @@ Astra's seventh recheck at `7eb28a5` reproduced four high-severity mobile cases 
 * a decision surviving Clear;
 * an older quick-range click.
 
+Astra's eighth recheck at `3126764` reproduced four high-severity shared-handset cases and a chart-day race, all now fixed:
+* a receipt settled before the answer;
+* a follow-up dialog after an inspector change;
+* a draft erased by another inspector;
+* a decision reused after editing.
+
+The pilot handset test must include an inspector handoff.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
 
 Its pilot gate adds:

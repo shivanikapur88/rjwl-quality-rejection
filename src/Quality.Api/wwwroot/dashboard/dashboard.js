@@ -203,6 +203,7 @@
   async function load(focusChips = false) {
     // Astra fourth recheck: the selection of THIS load is captured before anything is awaited; the calendar refresh, the
     // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
+    ++viewSeq;   // Astra eighth recheck: ANY new view (Show, a chart day, a chip, a link) supersedes a quick range still waiting
     const requested = snapshot();
     const seq = ++loadSeq;   // Astra fifth recheck: numbered BEFORE the first wait, so a later Show always wins
     el('error').hidden = true;

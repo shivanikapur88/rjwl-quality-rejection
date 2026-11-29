@@ -549,3 +549,15 @@ Astra closed W1, W3 (for an explicit decline) and W4 (for the reported case). It
 * The workbook's overall rate divides CR + MR + CRAM by **GDC production alone**, whereas the app adds the production counts of all selected shops. These are different measures; which is official must be agreed with the plant (decision #13).
 * `Rej. Trends` C46:C58 (1–13 Nov) add the machine-setting rejections (`+S`) to CR, and C59 onward do not. To be confirmed with the plant.
 * Both points are shown on the November dashboard.
+
+### Astra eighth recheck at `3126764`
+
+Astra closed X1 and X3, X4 for Clear, and X5 for Show. It found X2 only **partly** closed. The closure row ("checked after every wait; the entry is kept") was broader than the code: a form left and shown again counted as valid, a follow-up dialog could still act after another inspector signed in, and a kept draft could be erased. Astra reproduced five defects. Each was checked against the code and fixed:
+
+| # | Severity | Finding | Fix | Evidence |
+|---|---|---|---|---|
+| Y1 | **High** | A receipt found during Save was **settled before the inspector answered**. An interruption then left the typed copy on a fresh id with nothing pending, and the next Save stored the rejection twice. | The receipt is settled only on an explicit choice ("different" or "discard"). "Keep editing", a dismissal or an interruption leaves it pending, so the next Save asks again. | unit test `An_interrupted_question_about_a_receipt_cannot_lead_to_a_duplicate` (fails when settled first) |
+| Y2 | **High** | After another inspector took over, a follow-up dialog ("Use the earlier save?") was **shown to them** and could replace the first inspector's entry. Leaving and returning to the form let the old Save continue. | Each Save holds an operation token, ended by leaving the form (even if it is shown again), and the **sign-in itself** (not just a user id). Both are checked before and after **every** dialog and before any change or send. | unit tests `No_further_question_or_change_after_another_inspector_takes_over`, `Leaving_and_returning_during_the_lookup_ends_that_Save` (fail without the checks) |
+| Y3 | **High** | Another inspector opening the machine **erased** a kept draft (`Peek` deleted drafts of other users). | Drafts are kept per server, inspector and machine. Looking up one inspector's draft never removes another's. | unit test `Another_inspector_opening_the_machine_does_not_erase_a_kept_draft`; updated `A_different_user_signing_in_…` |
+| Y4 | **High** | Editing a refused entry **back to the stored rejection** without Clear reused the "different rejection" decision and duplicated it. | The decision is bound to the id **and** the details the inspector confirmed. Any edit drops it. | unit test `Editing_a_refused_entry_back_to_the_stored_one_asks_again` (fails when bound to the id only) |
+| Y5 | Medium | An older quick range replaced a newer **chart-day** selection. | Every new view (any `load()`: Show, chart day, chip, link) advances the view sequence. Cache v13. | browser check `astra9.js` (fails on `3126764`: 23–29 Nov replaced 23 Nov) |
