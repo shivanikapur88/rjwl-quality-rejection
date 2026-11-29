@@ -426,3 +426,37 @@ Each time, the matching test failed. The integration test for historical complet
 * a `shift=N-1` link is kept and sent (an inactive shift `N-1` was added to the demo data);
 * with the rate undefined, the note still shows "⚠ Counts received for 1 of 2";
 * no console errors.
+
+## 19. Fixes after Astra's second recheck (commit `2be0c24`)
+
+Clean clone of `2be0c24`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck2/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 195 / 195 passed (6 new) |
+| Integration tests, RCSI ON / OFF | 68 / 68 passed each (2 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `81505ce3…d685` |
+
+**Two earlier clean-clone runs failed, recorded as they happened** (`docs/evidence/astra-recheck2/verify-first-run/`). Both failed 1 test with READ_COMMITTED_SNAPSHOT OFF:
+* **`bfb834b`:** a production-count upload deadlocked with a machine deletion, a real cycle between two administrator actions. Fixed in `1091590` with an application lock. The new 10-round concurrency test fails in round 1 without the lock (3 of 3 runs).
+* **`1091590`:** the upload's validation read, which ran before the lock, deadlocked with a deletion. Fixed in `0389103`: the whole upload runs inside the locked transaction.
+
+After each fix, the suite was run 3 times with RCSI OFF and once with RCSI ON (68/68 each), followed by the clean-clone run above.
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* a send recorded even when the id was marked answered;
+* old-format origin not assumed;
+* path case kept;
+* roster at the exact day-start instant;
+* created-inactive machines not expected;
+* deleted machines kept;
+* completeness without counts.
+
+**Loader:** `db/10` dry run on SQL Server 2022. `OldValue {"IsActive":true}` is recorded, hyphenated codes such as `NEWM-1` are accepted, and the dry run rolls back.
+
+**Browser checks** (`docs/evidence/astra-recheck2/astra3.js`, `browser_checks.json`):
+* a date edited during a load does not reach that load's second entries request (both requests used 2026-11-27);
+* "No production counts received yet. ⚠ Counts received for 0 of 2";
+* no console errors.
