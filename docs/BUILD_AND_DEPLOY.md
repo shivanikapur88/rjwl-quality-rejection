@@ -84,8 +84,8 @@ Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel
 **Rollback (Astra review):** **never restore GDC_AndonDB or MachineShopDB as whole databases.** Other systems keep writing to them after your backup, and a whole-database restore would erase their work. Instead:
 1. Stop the new API.
 2. Redeploy the previous build on the upgraded schema. The schema changes are additive.
-   * **Keep the `qa.TR_Users_KeepActiveAdministrator` trigger for every build of this repository:** since commit `1258278` the data model declares it, so saves work with it.
-   * Drop it **only** when going back to the application as originally supplied (before this project), as described in [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md). (Astra recheck.)
+   * **The `qa.TR_Users_KeepActiveAdministrator` trigger (Astra second recheck):** Decide by the **target build's data model**: if its `src/Quality.Data/Contexts.cs` declares `HasTrigger("TR_Users_KeepActiveAdministrator")`, keep the trigger. If it does not (the application as originally supplied, and repository build `58247be`), drop it first. The target's user saves fail while the trigger exists. See [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md).
+   * In the rollback rehearsal, include **a user save** (for example, change a user's display name) on the target build.
 3. Only if this application's data itself must be rewound, follow the table-level procedure in DATABASE_RUNBOOK §4a:
    * QualityMasterDB belongs to this application only and may be restored whole;
    * in the shared databases only `qa.QualityRejectionEntries` is put back, with their owners.

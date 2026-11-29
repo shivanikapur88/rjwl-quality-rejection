@@ -61,7 +61,9 @@ public interface IMasterData
     Task<IReadOnlyList<Machine>> GetMachinesAsync(int? shopId, bool? isActive, string? search);   // ordered by shop, code
     /// <summary>Astra recheck: when machines were created, deactivated and reactivated (from the audit log), oldest first, so
     /// historical reports expect counts from the machines that were active on each production day.</summary>
-    Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync(IReadOnlyCollection<int> machineIds);
+    /// <summary>Every machine create / edit / activate / deactivate / delete of the audit log (app and bulk loader), oldest
+    /// first, with the before/after snapshots (Astra second recheck: exact timestamps, resulting status, deleted machines).</summary>
+    Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync();
     Task<Machine?> GetMachineForEditAsync(int machineId);                                        // tracked
     Task<bool> MachineCodeExistsAsync(int shopId, string machineCode, int? excludeMachineId);     // case-insensitive, per shop
     void AddMachine(Machine m);
@@ -102,8 +104,8 @@ public interface IMasterData
 
 /// <summary>A unique constraint or unique index was violated. <see cref="Name"/> is the constraint/index name when known.</summary>
 /// <summary>Database error checks the services need without referencing a database driver.</summary>
-/// <summary>A machine created / activated / deactivated at <paramref name="AtUtc"/> (audit log).</summary>
-public sealed record MachineStatusEvent(int MachineId, string Action, DateTime AtUtc);
+/// <summary>A machine change at <paramref name="AtUtc"/> (audit log), with its JSON snapshots before and after.</summary>
+public sealed record MachineStatusEvent(int MachineId, string Action, DateTime AtUtc, string? OldValue, string? NewValue);
 
 public static class DbErrors
 {

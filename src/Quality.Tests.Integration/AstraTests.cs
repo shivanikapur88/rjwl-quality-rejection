@@ -57,6 +57,51 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
         Assert.True(after.ExpectedSlots >= 2 && after.CountSlots >= 1 && after.CountSlots < after.ExpectedSlots);
     }
 
+    private async Task<AdminMachineDto> MachineAsync(HttpClient admin, string code, bool active, DateOnly createdOn)
+    {
+        var shops = await F.ShopsAsync();
+        var m = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(shops["CNC"].Id, code, code, active))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+        await Backdate(m.Id, createdOn);
+        return m;
+    }
+
+    private async Task<RateDto?> MachineRateAsync(HttpClient admin, int machineId, DateOnly day) =>
+        (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&machineId={machineId}&shiftCode=A"))!.Total.Rate;
+
+    [Fact]
+    public async Task Roster_history_uses_exact_times_resulting_status_and_keeps_deleted_machines()
+    {
+        // Astra second recheck.
+        var admin = F.Client(await F.AdminTokenAsync());
+        var tag = F.Prefix[^5..];
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-20);
+
+        // No counts at all, but one was due: completeness "0 of 1" is returned (the rate itself stays undefined).
+        var due = await MachineAsync(admin, "RD1-" + tag, true, day.AddDays(-5));
+        var r = (await MachineRateAsync(admin, due.Id, day))!;
+        Assert.Equal((0, 1), (r.CountSlots, r.ExpectedSlots));
+        Assert.Null(r.Rate);
+
+        // Created INACTIVE: never expected.
+        var inactive = await MachineAsync(admin, "RD2-" + tag, false, day.AddDays(-5));
+        Assert.Null(await MachineRateAsync(admin, inactive.Id, day));
+
+        // Deleted later (it was never used): the old day still expects it.
+        var gone = await MachineAsync(admin, "RD3-" + tag, true, day.AddDays(-5));
+        (await admin.DeleteAsync($"/api/admin/machines/{gone.Id}")).EnsureSuccessStatusCode();
+        Assert.Equal((0, 1), ((await MachineRateAsync(admin, gone.Id, day))!.CountSlots, (await MachineRateAsync(admin, gone.Id, day))!.ExpectedSlots));
+
+        // Deactivated exactly at the start of the production day (06:00 IST = 00:30 UTC) and 1 ms earlier: the same answer.
+        var dayStartUtc = day.ToDateTime(new TimeOnly(0, 30));
+        foreach (var (code, at) in new[] { ("RD4-" + tag, dayStartUtc), ("RD5-" + tag, dayStartUtc.AddMilliseconds(-1)) })
+        {
+            var m = await MachineAsync(admin, code, true, day.AddDays(-5));
+            (await admin.PatchAsJsonAsync($"/api/admin/machines/{m.Id}/status", new SetStatusRequest(false, m.Version))).EnsureSuccessStatusCode();
+            await SqlFixture.Scalar<int>(F.MasterCs, $"UPDATE qa.AuditLog SET Timestamp = '{at:yyyy-MM-dd HH:mm:ss.fff}' WHERE EntityType = 'Machine' AND EntityId = '{m.Id}' AND Action = 'MACHINE_DEACTIVATED'; SELECT 1");
+            Assert.Null(await MachineRateAsync(admin, m.Id, day));   // inactive when the day began: not expected
+        }
+    }
+
     [Fact]
     public async Task Entries_leave_out_excluded_shops_before_the_limit()
     {

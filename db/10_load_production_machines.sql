@@ -45,7 +45,7 @@ SELECT i.RowNo, N'Unknown shop code ' + ISNULL(i.ShopCode, N'(empty)') FROM @in 
 UNION ALL SELECT i.RowNo, N'Machine code is empty' FROM @in i WHERE LEN(LTRIM(RTRIM(ISNULL(i.MachineCode, N'')))) = 0
 UNION ALL SELECT i.RowNo, N'Machine code longer than 30 characters' FROM @in i WHERE LEN(LTRIM(RTRIM(i.MachineCode))) > 30
 UNION ALL SELECT i.RowNo, N'Machine code has characters other than letters, digits, space . _ / -'
-          FROM @in i WHERE LTRIM(RTRIM(i.MachineCode)) COLLATE Latin1_General_BIN2 LIKE N'%[^A-Za-z0-9 ._/-]%' OR LTRIM(RTRIM(i.MachineCode)) COLLATE Latin1_General_BIN2 LIKE N'[^A-Za-z0-9]%'
+          FROM @in i WHERE LTRIM(RTRIM(i.MachineCode)) COLLATE Latin1_General_BIN2 LIKE N'%[^-A-Za-z0-9 ._/]%' OR LTRIM(RTRIM(i.MachineCode)) COLLATE Latin1_General_BIN2 LIKE N'[^A-Za-z0-9]%'
 UNION ALL SELECT i.RowNo, N'Machine name is empty' FROM @in i WHERE LEN(LTRIM(RTRIM(ISNULL(i.MachineName, N'')))) = 0
 UNION ALL SELECT i.RowNo, N'Machine name longer than 100 characters' FROM @in i WHERE LEN(LTRIM(RTRIM(i.MachineName))) > 100
 UNION ALL SELECT i.RowNo, N'Active flag must be 1 or 0' FROM @in i WHERE i.IsActive IS NULL
@@ -62,7 +62,7 @@ END;
 
 /* ---------- apply ---------- */
 BEGIN TRANSACTION;
-    DECLARE @changes TABLE (Action nvarchar(10), MachineId int, ShopCode nvarchar(20), MachineCode nvarchar(30), MachineName nvarchar(100), IsActive bit);
+    DECLARE @changes TABLE (Action nvarchar(10), MachineId int, ShopCode nvarchar(20), MachineCode nvarchar(30), MachineName nvarchar(100), IsActive bit, OldIsActive bit NULL);
 
     MERGE qa.Machines WITH (HOLDLOCK) AS t
     USING (SELECT s.Id AS ShopId, s.ShopCode, LTRIM(RTRIM(i.MachineCode)) AS MachineCode, LTRIM(RTRIM(i.MachineName)) AS MachineName, i.IsActive
@@ -75,16 +75,19 @@ BEGIN TRANSACTION;
                    ModifiedAt = SYSUTCDATETIME()
     WHEN NOT MATCHED THEN
         INSERT (MachineCode, MachineName, ShopId, IsActive) VALUES (src.MachineCode, src.MachineName, src.ShopId, src.IsActive)
-    OUTPUT $action, inserted.Id, src.ShopCode, inserted.MachineCode, inserted.MachineName, inserted.IsActive INTO @changes;
+    OUTPUT $action, inserted.Id, src.ShopCode, inserted.MachineCode, inserted.MachineName, inserted.IsActive, deleted.IsActive INTO @changes;
 
     IF @DeactivatePlaceholders = 1
         UPDATE m SET IsActive = 0, ModifiedAt = SYSUTCDATETIME()
-        OUTPUT N'DEACTIVATE', inserted.Id, NULL, inserted.MachineCode, inserted.MachineName, inserted.IsActive INTO @changes
+        OUTPUT N'DEACTIVATE', inserted.Id, NULL, inserted.MachineCode, inserted.MachineName, inserted.IsActive, deleted.IsActive INTO @changes
         FROM qa.Machines m WHERE m.MachineCode LIKE N'DEV-%' AND m.IsActive = 1;
 
-    INSERT INTO qa.AuditLog (UserId, Action, EntityType, EntityId, NewValue)
+    -- OldValue carries the previous active flag (Astra second recheck): reports rebuild which machines were expected to report
+    -- production on each past day from these rows.
+    INSERT INTO qa.AuditLog (UserId, Action, EntityType, EntityId, OldValue, NewValue)
     SELECT NULL, CASE c.Action WHEN N'INSERT' THEN N'MACHINE_CREATED' WHEN N'DEACTIVATE' THEN N'MACHINE_DEACTIVATED' ELSE N'MACHINE_EDITED' END,
            N'Machine', CAST(c.MachineId AS nvarchar(50)),
+           CASE WHEN c.OldIsActive IS NULL THEN NULL ELSE (SELECT c.OldIsActive AS IsActive FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) END,
            (SELECT c.MachineCode, c.MachineName, c.IsActive, N'10_load_production_machines.sql' AS Source FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
     FROM @changes c;
 

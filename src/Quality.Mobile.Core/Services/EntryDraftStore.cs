@@ -68,9 +68,10 @@ public sealed class EntryDraftStore
         {
             if (_storage?.Load() is { Length: > 0 } json && System.Text.Json.JsonSerializer.Deserialize<Persisted>(json) is { } p)
             {
-                // Saved by the previous version (918600a) without a server: that version cleared pending saves on every server
-                // change, so any left belong to the server configured now. Without this they would never be shown or settled.
-                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = string.IsNullOrEmpty(x.Server) ? x with { Server = CurrentServer() } : x;
+                // Saved by an older version without a server (Astra second recheck): its origin is UNKNOWN (the inspector may have
+                // changed servers while signed out). Kept as "origin unknown": the form asks the server, then the inspector,
+                // and only an explicitly confirmed origin is stored (ClaimOrigin) before it can be sent.
+                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = string.IsNullOrEmpty(x.Server) ? x with { Server = UnknownOrigin } : x;
                 foreach (var a in p.Answered ?? new()) _answered[a.Id] = a.At;
                 foreach (var a in p.Abandoned ?? new()) _abandoned[a.Id] = a.At;
             }
@@ -78,7 +79,16 @@ public sealed class EntryDraftStore
         catch (Exception) { /* unreadable saved state: start empty (never block the app) */ }
     }
 
-    public static string NormalizeServer(string? url) => (url ?? "").Trim().TrimEnd('/').ToLowerInvariant();
+    /// <summary>Server of a pending save written by an older version (no server recorded): to be confirmed.</summary>
+    public const string UnknownOrigin = "?";
+
+    /// <summary>One comparison rule with Settings (Astra second recheck): scheme and host are case-insensitive, the PATH is not
+    /// (https://h/Line and https://h/line are different deployments); only a trailing slash is ignored.</summary>
+    public static string NormalizeServer(string? url)
+    {
+        var t = (url ?? "").Trim();
+        return Uri.TryCreate(t, UriKind.Absolute, out var u) ? u.GetLeftPart(UriPartial.Authority).ToLowerInvariant() + u.AbsolutePath.TrimEnd('/') : t.TrimEnd('/');
+    }
 
     private sealed record RememberedId(Guid Id, DateTimeOffset At);
     private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned);
@@ -109,9 +119,13 @@ public sealed class EntryDraftStore
     /// send it (after a restart the id would be lost and a retry could duplicate the entry). An id the server has already
     /// answered, or that the inspector abandoned, is not brought back (late "unknown" answers). Returns true then.
     /// </summary>
-    public bool SetPending(PendingSubmission pending)
+    /// <param name="sending">true: the request is about to be SENT (always recorded; it clears an "answered" mark of the same id,
+    /// because a new delivery of it may now happen; Astra second recheck). false: a late "unknown" after the request, which must
+    /// not bring back an id the server answered or the inspector abandoned.</param>
+    public bool SetPending(PendingSubmission pending, bool sending = true)
     {
-        if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
+        if (sending) { _answered.Remove(pending.SubmissionId); _abandoned.Remove(pending.SubmissionId); }
+        else if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
         var server = string.IsNullOrEmpty(pending.Server) ? CurrentServer() : pending.Server;
         var existing = _pending.GetValueOrDefault(pending.SubmissionId);
         _pending[pending.SubmissionId] = pending with { Server = server, SentAt = existing?.SentAt ?? Now() };
@@ -126,6 +140,24 @@ public sealed class EntryDraftStore
         _pending.Remove(submissionId);
         _answered[submissionId] = Now();
         Persist();
+    }
+
+    /// <summary>The request certainly did not reach the entry endpoint (certificate, 401/403/429 on this attempt with no earlier
+    /// unknown attempt): forgotten as pending WITHOUT an "answered" mark, so a later send of the same id is recorded again.</summary>
+    public void Release(Guid submissionId)
+    {
+        if (_pending.Remove(submissionId)) Persist();
+    }
+
+    /// <summary>The inspector confirmed that an origin-unknown save belongs to <paramref name="server"/>. False if it could not be
+    /// stored (then it must not be sent).</summary>
+    public bool ClaimOrigin(Guid submissionId, string server)
+    {
+        if (!_pending.TryGetValue(submissionId, out var p) || p.Server != UnknownOrigin) return true;
+        _pending[submissionId] = p with { Server = server };
+        if (Persist()) return true;
+        _pending[submissionId] = p;
+        return false;
     }
 
     /// <summary>The inspector chose to start a new rejection: the earlier unknown save is let go and cannot come back.</summary>
@@ -149,8 +181,10 @@ public sealed class EntryDraftStore
     public PendingSubmission? PendingEntry(int userId, int shopId, int stageId, int machineId)
     {
         var server = CurrentServer();
-        return _pending.Values.Where(p => p.UserId == userId && p.ShopId == shopId && p.StageId == stageId && p.MachineId == machineId && p.Server == server)
-            .OrderByDescending(p => p.SentAt).FirstOrDefault();
+        // This server's own saves first; an origin-unknown one (older version) is offered for confirmation only when there is none.
+        var mine = _pending.Values.Where(p => p.UserId == userId && p.ShopId == shopId && p.StageId == stageId && p.MachineId == machineId).ToList();
+        return mine.Where(p => p.Server == server).OrderByDescending(p => p.SentAt).FirstOrDefault()
+            ?? mine.Where(p => p.Server == UnknownOrigin).OrderByDescending(p => p.SentAt).FirstOrDefault();
     }
 
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>

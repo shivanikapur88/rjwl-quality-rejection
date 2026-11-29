@@ -225,7 +225,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * `rejectedWithoutCount` / `rejectedOnZeroCount`: the uncovered rejected parts, split into machine-shifts with no count and machine-shifts counted as 0 produced.
 
   The day/shift breakdown includes shifts with production but no rejections, so its produced figures add up to the total. An explicit 0 stays 0; a missing count is null.
-* **Expected machines per day (Astra recheck):** the machines active at the start of each production day, from the audit log of creations, deactivations and reactivations. Deactivating a machine later does not make an old report look complete.
+* **Expected machines per day (Astra recheck and second recheck):** the machines active at the exact start of each production day (plant time), rebuilt from the audit log of the app and the bulk loader:
+  * the resulting status of each change is used (a machine created inactive is not expected);
+  * a change at the day-start instant counts as before the day;
+  * deleted machines stay in history.
+
+  Deactivating or deleting a machine later does not make an old report look complete. Completeness is returned whenever counts were due, even with no count rows.
   * A machine never changed in the app keeps its current state.
   * Shift definitions have no history, so the current active shifts are used; shift changes are rare and documented in the runbook.
 * The completeness line is shown even when the rate is undefined (0 produced).
@@ -246,6 +251,10 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * they are bound to the **server** (normalized URL) they were sent to: kept across a server change and never shown or sent elsewhere;
   * an unresolved save is **never purged by age**;
   * the pending record must be **stored on the device before sending**, otherwise nothing is sent.
+* **Astra second recheck:**
+  * every send is recorded before it goes out, even for an id marked "answered" earlier; only the entry endpoint's own answer settles an id;
+  * old-format saves (no server recorded) have an unknown origin: settled if the current server has them, otherwise used only after the inspector confirms the origin;
+  * server identity: scheme and host are case-insensitive, the path is case-sensitive.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

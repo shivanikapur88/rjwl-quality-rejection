@@ -148,7 +148,10 @@
 
   function showError(e) { text(el('error'), e.message); el('error').hidden = false; }
 
-  function query(extra) {
+  /** Request parameters. <base>: the filters captured when a load started (Astra second recheck: every request of one load
+   *  uses the SAME filters, even if a date is edited while the first answers are on their way). */
+  function query(extra, base) {
+    if (base) { const q = new URLSearchParams(base); for (const k in extra) q.set(k, extra[k]); return q; }
     const q = new URLSearchParams({ fromDate: el('from').value, toDate: el('to').value });
     if (el('shop').value) q.set('shopId', el('shop').value);
     if (el('shift').value) q.set('shiftCode', el('shift').value);
@@ -182,10 +185,11 @@
     document.body.classList.add('busy');
     try {
       const countQ = 'status=Pending' + (el('shop').value ? '&shopId=' + el('shop').value : '');
+      const applied = query({}).toString();   // the filters of THIS load, captured once
       const [r, pending, entries] = await Promise.all([
-        api('/api/reports/totals?' + query({ top: '50', compare: 'true' })),
+        api('/api/reports/totals?' + query({ top: '50', compare: 'true' }, applied)),
         api('/api/corrections/count?' + countQ).catch(() => null),
-        api('/api/reports/entries?' + query({ limit: '100' })).catch(e => ({ error: e })),
+        api('/api/reports/entries?' + query({ limit: '100' }, applied)).catch(e => ({ error: e })),
       ]);
       if (seq !== loadSeq) return;   // a later click started another load
       lastReport = r; showAllPareto = false; showAllEntries = false;
@@ -204,7 +208,7 @@
       // limit, so excluded rows can never fill the page and hide included ones.
       let list = entries;
       if (r.unavailableShops.length && !(entries && entries.error) && r.unavailableShops.some(c => !entries.unavailableShops.includes(c))) {
-        list = await api('/api/reports/entries?' + query({ limit: '100', excludeShops: r.unavailableShops.join(',') })).catch(e => ({ error: e }));
+        list = await api('/api/reports/entries?' + query({ limit: '100', excludeShops: r.unavailableShops.join(',') }, applied)).catch(e => ({ error: e }));
         if (seq !== loadSeq) return;
       }
       renderEntries(list);
@@ -349,7 +353,8 @@
     if (rate.rate === null || rate.rate === undefined) {
       // Astra recheck: completeness is shown even when the rate is undefined (e.g. one machine counted 0, another missing).
       const counts = countsLine(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
-      return { value: '–', warn: missing, note: 'Production counts show 0 produced.' + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
+      const none = !rate.countSlots && !rate.produced;   // counts were due but none arrived (Astra second recheck)
+      return { value: '–', warn: missing, note: (none ? 'No production counts received yet.' : 'Production counts show 0 produced.') + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
     }
     const cov = covered(rate);
     const missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;

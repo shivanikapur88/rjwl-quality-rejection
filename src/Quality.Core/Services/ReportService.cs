@@ -130,29 +130,29 @@ public sealed class ReportService
         var countKeys = counts.Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).ToHashSet();
         var lastCompleted = scope.Today.AddDays(-1) < to ? scope.Today.AddDays(-1) : to;
         var slotShifts = shift is null ? scope.ActiveShifts : new[] { shift };
-        // Astra recheck: the machines expected on each production day are those ACTIVE at the start of that day (from the
-        // audit log), not today's list: deactivating a machine later must not make an old report look complete.
-        var candidates = (await _master.GetMachinesAsync(null, null, null))
-            .Where(m => rateShops.Contains(m.ShopId) && (q.MachineId is null || m.Id == q.MachineId)).ToList();
+        // Astra recheck + second recheck: the machines expected on a production day are those ACTIVE at the exact start of that
+        // day (plant time), rebuilt from the audit log (app and bulk loader): exact timestamps (an event at the start instant
+        // counts as before the day), the RESULTING status of each change (a machine created inactive is not expected), and
+        // machines deleted later stay in history. A machine never changed keeps its current state.
         var cal = await _calendar.GetAsync();
-        var history = (await _master.GetMachineStatusEventsAsync(candidates.Select(m => m.Id).ToList()))
-            .GroupBy(e => e.MachineId).ToDictionary(g => g.Key, g => g.Select(e => (Day: cal.Resolve(e.AtUtc).ProductionDate, e.Action)).ToList());
-        bool ActiveAtStartOf(Machine m, DateOnly day)
-        {
-            if (!history.TryGetValue(m.Id, out var ev) || ev.Count == 0) return m.IsActive;   // never changed in the app
-            var state = ev[0].Action == AuditActions.MachineDeactivated;   // before its first change: active only if it was then deactivated
-            foreach (var e in ev) { if (e.Day >= day) break; state = e.Action != AuditActions.MachineDeactivated; }
-            return state;
-        }
+        var current = (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id);
+        var history = MachineHistory.Build(await _master.GetMachineStatusEventsAsync());
+        var candidates = current.Values.Select(m => (m.Id, m.ShopId)).Concat(history.Where(h => !current.ContainsKey(h.Key) && h.Value.ShopId is int).Select(h => (h.Key, h.Value.ShopId!.Value)))
+            .Where(m => rateShops.Contains(m.Item2) && (q.MachineId is null || m.Item1 == q.MachineId)).Distinct().ToList();
         var expected = new HashSet<(int ShopId, int MachineId, DateOnly Day)>();
         for (var d = from; d <= lastCompleted; d = d.AddDays(1))
-            foreach (var m in candidates) if (ActiveAtStartOf(m, d)) expected.Add((m.ShopId, m.Id, d));
+        {
+            var dayStartUtc = TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(d.ToDateTime(cal.DayStart), DateTimeKind.Unspecified), cal.Zone);
+            foreach (var (id, shopId) in candidates)
+                if (history.TryGetValue(id, out var h) ? h.ActiveAt(dayStartUtc) : current[id].IsActive) expected.Add((shopId, id, d));
+        }
         RateDto? Rate(IEnumerable<(Shop Shop, EntryAggregateRow Row)> rejected, Func<int, int, bool> inScope)   // (shopId, machineId)
         {
             var list = rejected.ToList();
             var mine = counts.Where(c => inScope(c.ShopId, c.MachineId)).ToList();
             var prod = mine.Sum(c => (long)c.ProducedQuantity);   // long: many max-size rows would overflow int
-            if (mine.Count == 0) return null;   // no production data at all for this scope: no rate, not a zero rate
+            // No count at all: no rate. Astra second recheck: completeness is still returned when counts were due ("0 of 2").
+            if (mine.Count == 0 && !expected.Any(x => inScope(x.ShopId, x.MachineId))) return null;
             var withProd = list.Where(r => produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
             var onZero = list.Where(r => !produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))
                                          && countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);

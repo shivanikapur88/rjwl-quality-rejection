@@ -133,6 +133,17 @@ Astra's recheck at `918600a` closed four findings, partly closed four, and found
 * the Start-new button was hidden after a timeout;
 * the rollback's trigger instruction was wrong.
 
+Astra's second recheck at `c97df79` closed four more findings and reproduced seven remaining defects, all now fixed:
+* a retry after a certificate failure could duplicate;
+* the upgrade could give an old save to the wrong server;
+* server paths that differ only in case were merged;
+* historical completeness (exact times, created-inactive machines, deleted machines, bulk loader);
+* completeness with no counts;
+* the dashboard's second entries request could use other dates;
+* the rollback trigger condition.
+
+While testing, we also found and fixed a loader bug: machine codes with a hyphen were refused.
+
 See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#independent-review-by-astra-codex-at-fb2dbcf).
 
 **Before live capture (Astra's recommendation):**

@@ -31,6 +31,8 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
 | "Your save at 10:05 has had no answer… the server cannot be asked right now" | No connection to check | The details are shown again with the same save id. Tap **Save entry** when the network is back (no duplicate). For a **different** rejection on this machine, tap **Start a new rejection** (also shown right after a save that got no answer). |
 | "Not sent: the app could not store this entry safely on the phone" | The phone could not record the save before sending it (storage full) | Nothing was sent. Free some space or restart the app, then tap **Save entry** again. |
 
+After an app update, an unanswered save from the previous version may ask: "Was it made on this server?" Answer **Yes** only if you are sure. **No** keeps it for its own server; it is not sent here. If the server already has it, the app settles it without asking.
+
 Unanswered saves stay with the server they were made on. After switching servers in Settings, they are not shown on the other server; when you switch back, the app settles them there.
 | "The selected rejection phenomenon is no longer active" | An administrator just deactivated it | The list reloads; choose again |
 | "Machine no longer active" | An administrator just deactivated the machine | You are taken back to the refreshed machine list |

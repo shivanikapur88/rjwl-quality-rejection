@@ -171,16 +171,15 @@ public sealed class EfMasterData : IMasterData
     }
 
     // ---- machine administration ----
-    public async Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync(IReadOnlyCollection<int> machineIds)
+    public async Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync()
     {
-        if (machineIds.Count == 0) return Array.Empty<MachineStatusEvent>();
-        var ids = machineIds.Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
-        var actions = new[] { AuditActions.MachineCreated, AuditActions.MachineActivated, AuditActions.MachineDeactivated };
+        var actions = new[] { AuditActions.MachineCreated, AuditActions.MachineEdited, AuditActions.MachineActivated, AuditActions.MachineDeactivated, AuditActions.MachineDeleted };
         var rows = await _db.AuditLog.AsNoTracking()
-            .Where(a => a.EntityType == "Machine" && actions.Contains(a.Action) && a.EntityId != null && ids.Contains(a.EntityId))
+            .Where(a => a.EntityType == "Machine" && actions.Contains(a.Action) && a.EntityId != null)
             .OrderBy(a => a.Timestamp).ThenBy(a => a.Id)
-            .Select(a => new { a.EntityId, a.Action, a.Timestamp }).ToListAsync();
-        return rows.Select(r => new MachineStatusEvent(int.Parse(r.EntityId!, System.Globalization.CultureInfo.InvariantCulture), r.Action, r.Timestamp)).ToList();
+            .Select(a => new { a.EntityId, a.Action, a.Timestamp, a.OldValue, a.NewValue }).ToListAsync();
+        return rows.Where(r => int.TryParse(r.EntityId, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
+            .Select(r => new MachineStatusEvent(int.Parse(r.EntityId!, System.Globalization.CultureInfo.InvariantCulture), r.Action, r.Timestamp, r.OldValue, r.NewValue)).ToList();
     }
 
     public async Task<IReadOnlyList<Machine>> GetMachinesAsync(int? shopId, bool? isActive, string? search)

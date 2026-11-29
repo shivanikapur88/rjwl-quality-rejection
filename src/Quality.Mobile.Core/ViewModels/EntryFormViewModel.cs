@@ -341,6 +341,25 @@ public sealed class EntryFormViewModel : BaseViewModel
 		ApiResult<EntryDto> found = _shop is null
 			? ApiResult<EntryDto>.Fail(new ApiError(ApiErrorKind.Network, "no_shop", ""))
 			: await _api.FindEntryBySubmissionAsync(_shop.Id, pend.SubmissionId);
+		if (pend.Server == EntryDraftStore.UnknownOrigin)
+		{
+			// Astra second recheck: saved by an older version without its server. Recorded HERE: it is this server's. Otherwise the
+			// inspector confirms the origin; only a stored confirmation lets it be sent here.
+			var here = _drafts.CurrentServer();
+			var mine = found.IsSuccess || await _dialogs.ConfirmAsync("Earlier save from before the app update",
+				$"An unanswered save from {sentAt} (before the app was updated) was found for this machine. Was it made on this server ({here})?\n\nOnly answer Yes if you are sure. If it was made on another server, answer No: it is kept for that server.",
+				"Yes, this server", "No");
+			if (!mine || !_drafts.ClaimOrigin(pend.SubmissionId, here))
+			{
+				_outcomeUnknown = false;
+				SubmissionId = Guid.NewGuid();
+				OnPropertyChanged("SubmissionId");
+				Notice = mine ? "The earlier save could not be stored safely on the phone; it was not used. Restart the app and try again."
+					: "The earlier save from before the update is kept for its own server and was not used here.";
+				OnPropertyChanged(nameof(CanStartNew));
+				return;
+			}
+		}
 		if (found.IsSuccess)
 		{
 			_drafts.SettlePending(pend.SubmissionId);
@@ -571,7 +590,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 			answered = true;
 			// Review fix: only the entry endpoint's own answer settles this submission id (saved, or refused as invalid / in
 			// conflict). A 401/403/429 or a certificate failure says nothing about an earlier attempt: the flag is kept.
-			if (r.IsSuccess || IsEntryAnswer(r.Error!))
+			var entryAnswered = r.IsSuccess || IsEntryAnswer(r.Error!);
+			if (entryAnswered)
 			{
 				_outcomeUnknown = false;
 			}
@@ -579,7 +599,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			{
 				_outcomeUnknown = true;
 			}
-			RememberOutcome(sent, sentId);
+			RememberOutcome(sent, sentId, entryAnswered);
 			if (r.IsSuccess)
 			{
 				_submittedOk = true;
@@ -643,7 +663,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (!answered)
 			{
 				_outcomeUnknown = true;
-				RememberOutcome(sent, sentId);
+				RememberOutcome(sent, sentId, entryAnswered: false);
 			}
 			ErrorMessage = savedOk
 				? "Your entry is saved, but the confirmation could not be shown. Check My entries."   // the save itself succeeded
@@ -666,15 +686,22 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 
 	/// <summary>Keeps the id of a save with an unknown outcome in the app-wide store (it outlives this form); forgets it once settled.</summary>
-	private void RememberOutcome(PendingSubmission? sent, Guid submissionId)
+	/// <param name="entryAnswered">The ENTRY ENDPOINT answered this attempt (saved, or refused it). Astra second recheck: only
+	/// that settles the id. A certificate failure or a 401/403/429 on this attempt (with no earlier unknown attempt) releases it
+	/// without an "answered" mark, so a later send of the same id is protected again.</param>
+	private void RememberOutcome(PendingSubmission? sent, Guid submissionId, bool entryAnswered)
 	{
-		if (!_outcomeUnknown)
+		if (entryAnswered)
 		{
 			_drafts.SettlePending(submissionId);
 		}
-		else if (sent is not null)
+		else if (_outcomeUnknown)
 		{
-			_drafts.SetPending(sent);   // the details SENT, not the form's current fields (they may have changed meanwhile)
+			if (sent is not null) _drafts.SetPending(sent, sending: false);   // the details SENT; a late "unknown" cannot revive an answered id
+		}
+		else
+		{
+			_drafts.Release(submissionId);   // certainly not delivered by this attempt
 		}
 	}
 }
