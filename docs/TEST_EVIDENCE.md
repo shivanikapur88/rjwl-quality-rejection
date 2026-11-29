@@ -567,3 +567,29 @@ Clean clone of `8920da6`, fresh databases, script `verify3.sh` (output in `docs/
 * no console errors.
 
 **Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 24. Fixes after Astra's seventh recheck (commit `43a37cc`)
+
+Clean clone of `43a37cc`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 134 warnings (one fewer than before; all in the recovered Mobile.Core) |
+| Unit tests | 223 / 223 passed (4 new; 3 updated for the two-step "another server" answer) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `890acfc2…845ff7` |
+
+**Guard checks** (each disabled in turn; the matching test fails):
+* a dismissed origin question counted as "another server";
+* the inspector/server/form check;
+* the request built from the stored payload;
+* "different rejection" decisions scoped to one entry.
+
+**Browser check** (`docs/evidence/astra-recheck7/astra8.js`, `browser_checks.json`):
+* a "7 days" click whose calendar read was held, then Show for 23–27 Nov: the controls, link and report stayed at 23–27 Nov;
+* on `7eb28a5` the older click replaced them with 23–29 Nov;
+* the fourth- to sixth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
