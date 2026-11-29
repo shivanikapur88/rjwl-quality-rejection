@@ -103,6 +103,27 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
     }
 
     [Fact]
+    public async Task Count_uploads_and_machine_deletions_at_the_same_time_both_succeed()
+    {
+        // Found while verifying the second recheck (READ_COMMITTED_SNAPSHOT off): an upload and the deletion of a never-used
+        // machine deadlocked (counts index vs machine rows). They now take turns, so both succeed.
+        var admin = F.Client(await F.AdminTokenAsync());
+        var shops = await F.ShopsAsync(); var cnc = shops["CNC"];
+        var tag = F.Prefix[^5..];
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-12);
+        for (var i = 0; i < 10; i++)
+        {
+            var keep = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(cnc.Id, $"UD{i}A-{tag}", "u", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+            var drop = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(cnc.Id, $"UD{i}B-{tag}", "d", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+            var upload = admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[] { new ProductionCountRow("CNC", keep.MachineCode, day, "A", 10 + i) }, DryRun: false));
+            var delete = admin.DeleteAsync($"/api/admin/machines/{drop.Id}");
+            var (u, d) = (await upload, await delete);
+            Assert.True(u.IsSuccessStatusCode, $"upload {i}: {(int)u.StatusCode} {await u.Content.ReadAsStringAsync()}");
+            Assert.Equal(HttpStatusCode.NoContent, d.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Entries_leave_out_excluded_shops_before_the_limit()
     {
         var admin = F.Client(await F.AdminTokenAsync());

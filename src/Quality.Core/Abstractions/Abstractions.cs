@@ -100,6 +100,10 @@ public interface IMasterData
     /// <summary>Like <see cref="InTransactionAsync"/>, but commits only when <paramref name="work"/> returns true; false rolls
     /// back (Fable review: a refused delete must not keep the row-version change of its exclusive lock).</summary>
     Task<bool> InTransactionCommitIfAsync(Func<Task<bool>> work);
+    /// <summary>Call first inside a transaction: production-count uploads and machine deletions take turns (an application
+    /// lock held to commit). They lock the counts index and the machine rows in opposite orders, which deadlocked
+    /// (seen with READ_COMMITTED_SNAPSHOT off); both are rare administrator actions. Waits up to 10 s, then 409 "try again".</summary>
+    Task LockMachineAndCountWritesAsync();
 }
 
 /// <summary>A unique constraint or unique index was violated. <see cref="Name"/> is the constraint/index name when known.</summary>
@@ -132,6 +136,12 @@ public static class DbErrors
         Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, ex,
             "Entry database of shop {Shop} could not be read during {Operation} (SQL error {SqlError}); the shop is reported as unavailable.",
             shopCode, operation, SqlNumber(ex));
+}
+
+/// <summary>Another administrator's count upload or machine deletion held the shared lock for too long; try again.</summary>
+public sealed class AdminWriteBusyException : Exception
+{
+    public AdminWriteBusyException() : base("Another production-count upload or machine deletion is running.") { }
 }
 
 public sealed class UniqueViolationException : Exception

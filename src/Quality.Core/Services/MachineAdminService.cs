@@ -142,6 +142,7 @@ public sealed class MachineAdminService
         // Refused ("in use"): rolled back, so the lock's no-op UPDATE does not change the version the admin's next edit sends.
         var deleted = await _master.InTransactionCommitIfAsync(async () =>
         {
+            await _master.LockMachineAndCountWritesAsync();                   // count uploads and deletions take turns
             await _master.LockMachineExclusiveAsync(m.Id);                    // Q9: lock first ...
             if (await _router.For(shop.EntryStoreKey).IsMachineUsedAsync(m.Id)                                // ... then check entries,
                 || await _master.IsMachineReferencedInMasterAsync(m.Id)) return false;                          // production counts, corrections

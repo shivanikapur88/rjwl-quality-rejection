@@ -270,6 +270,16 @@ public sealed class EfMasterData : IMasterData
         await tx.CommitAsync();   // disposing without commit rolls back on exception
     }
 
+    public async Task LockMachineAndCountWritesAsync()
+    {
+        RequireTransaction();
+        var rc = await _db.Database.SqlQueryRaw<int>(
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = N'qa.MachinesAndProductionCounts', @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];")
+            .ToListAsync();
+        if (rc.Count == 0 || rc[0] < 0)
+            throw new AdminWriteBusyException();   // waited 10 s: answered 409 "try again"
+    }
+
     public async Task<bool> InTransactionCommitIfAsync(Func<Task<bool>> work)
     {
         await using var tx = await _db.Database.BeginTransactionAsync();

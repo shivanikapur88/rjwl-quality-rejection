@@ -262,6 +262,7 @@ public sealed class ProductionCountService
         var source = string.IsNullOrWhiteSpace(req.Source) ? "upload" : req.Source.Trim()[..Math.Min(50, req.Source.Trim().Length)];
         await _master.InTransactionAsync(async () =>
         {
+            await _master.LockMachineAndCountWritesAsync();   // uploads and machine deletions take turns (no deadlock between them)
             var existing = (await _master.GetProductionCountsForUpdateAsync(parsed.Select(p => p.Machine.Id).Distinct().ToList(), parsed.Min(p => p.Day), parsed.Max(p => p.Day)))
                 .ToDictionary(c => (c.MachineId, c.ProductionDate, c.ShiftCode));
             var now = _time.GetUtcNow().UtcDateTime;
