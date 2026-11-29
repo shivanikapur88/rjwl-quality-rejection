@@ -52,6 +52,10 @@
     el('to').value = validDay(h.to) && h.to <= cal.productionDate ? h.to : cal.productionDate;   // no future end date (Fable review)
     el('from').value = validDay(h.from) && h.from <= el('to').value ? h.from : addDays(el('to').value, -6);
     el('shop').value = h.shop && [...el('shop').options].some(o => o.value === h.shop) ? h.shop : '';
+    // Astra review: a link to a shift that is no longer in the calendar keeps it (old entries carry the code) as a "no longer
+    // used" option instead of silently showing all shifts; the server refuses a code that never existed (error shown).
+    if (h.shift && /^[A-Za-z0-9]{1,10}$/.test(h.shift) && ![...el('shift').options].some(o => o.value === h.shift))
+      el('shift').append(new Option(`${h.shift} (no longer used)`, h.shift));
     el('shift').value = h.shift && [...el('shift').options].some(o => o.value === h.shift) ? h.shift : '';
     // Labels from the link are only placeholders: after loading they are replaced by the names the report returns.
     drill.machineId = /^\d+$/.test(h.m || '') ? h.m : null; drill.machineLabel = drill.machineId ? h.ml : null; drill.machineKnown = false;
@@ -194,7 +198,12 @@
       if (drill.machineId || drill.phenomenonId) { writeHash(); renderChips(); }
       render(r);
       text(el('tPending'), pending === null ? '–' : fmt(pending));
-      renderEntries(entries);
+      // Astra review: the list shows the same shops as the totals above it. A shop left out of the totals (unreadable in
+      // either period) is left out here too, and named in the note, so the list never adds up to more than the headline.
+      renderEntries(entries && !entries.error && r.unavailableShops.length
+        ? { ...entries, items: entries.items.filter(e => !r.unavailableShops.includes(e.shopCode)),
+            unavailableShops: [...new Set([...entries.unavailableShops, ...r.unavailableShops])] }
+        : entries);
       text(el('announce'), `Showing ${fmt(r.total.quantity)} rejected parts` + (el('chips').childElementCount ? `, filtered by ${[...el('chips').children].map(c => c.dataset.label).join(', ')}` : '') + '.');
       shown = snapshot();
       lastLoadAt = Date.now(); showCalendar();
@@ -309,20 +318,38 @@
   /** Rounded DOWN, for "less than 80%" warnings: 79.6% must not read "80%". */
   const floorPct = x => Math.floor(x * 100) + '%';
 
+  // Astra review: "coverage" is the share of REJECTED parts the rate covers. It is null when nothing was rejected (a clean
+  // selection: the rate is a real 0%, nothing is missing). The uncovered part is split into machine-shifts with no count at all
+  // and machine-shifts counted as 0 produced; completeness of the counts themselves is shown separately (counts received).
+  const covered = rate => rate.coverage === null || rate.coverage === undefined ? 1 : rate.coverage;
+  function uncoveredWhy(rate) {
+    const parts = [];
+    if (rate.rejectedWithoutCount) parts.push(`${fmt(rate.rejectedWithoutCount)} on machine-shifts without a production count`);
+    if (rate.rejectedOnZeroCount) parts.push(`${fmt(rate.rejectedOnZeroCount)} on machine-shifts counted as 0 produced`);
+    return parts.length ? ` (${parts.join('; ')})` : '';
+  }
+  const countsLine = rate => rate.expectedSlots > 0 ? `Counts received for ${fmt(rate.countSlots)} of ${fmt(rate.expectedSlots)} machine-shifts (completed days).` : '';
+
   /** Rate cell for machine/shop rows: "⚠" marks a rate based on less than 80% of that row's rejected parts (see the note). */
   function rowRate(rate) {
     if (!rate || rate.rate === null || rate.rate === undefined) return '–';
     // The rate stays right-aligned with the others; the coverage mark goes on its own line underneath.
-    if ((rate.coverage ?? 0) >= 0.8) return pct(rate.rate, 2);
-    return { text: pct(rate.rate, 2), extra: `⚠ ${floorPct(rate.coverage ?? 0)} covered`, title: `Based on only ${floorPct(rate.coverage ?? 0)} of the rejected parts (production counts missing)` };
+    const cov = covered(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
+    if (cov >= 0.8 && !missing) return pct(rate.rate, 2);
+    if (cov >= 0.8) return { text: pct(rate.rate, 2), extra: `⚠ ${fmt(rate.countSlots)}/${fmt(rate.expectedSlots)} counts`, title: countsLine(rate) + ' Machine-shifts without a count are left out of the rate.' };
+    return { text: pct(rate.rate, 2), extra: `⚠ ${floorPct(cov)} covered`, title: `Based on only ${floorPct(cov)} of the rejected parts${uncoveredWhy(rate)}.` };
   }
 
   function rateText(rate) {
     if (!rate || rate.rate === null || rate.rate === undefined) return { value: '–', note: rate ? 'Production counts exist but show 0 produced.' : 'No production data for this selection.' };
-    const cov = rate.coverage ?? 0;
+    const cov = covered(rate);
+    const missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
     // Below 80% coverage the rate describes only part of the selection: say so plainly, not in small grey text only.
-    const warn = cov < 0.8 ? `⚠ Partial: based on only ${floorPct(cov)} of rejected parts (production counts missing). ` : '';
-    return { value: pct(rate.rate, 2), warn: !!warn, note: warn + `${fmt(rate.rejectedWithProduction)} rejected of ${fmt(rate.produced)} produced` + (warn ? '' : ` · based on ${floorPct(cov)} of rejected parts`) };
+    const warn = cov < 0.8 ? `⚠ Partial: based on only ${floorPct(cov)} of rejected parts${uncoveredWhy(rate)}. ` : '';
+    const based = rate.coverage === null || rate.coverage === undefined ? ' · no rejected parts' : ` · based on ${floorPct(cov)} of rejected parts`;
+    const counts = countsLine(rate);
+    return { value: pct(rate.rate, 2), warn: !!warn || missing,
+      note: warn + `${fmt(rate.rejectedWithProduction)} rejected of ${fmt(rate.produced)} produced` + (warn ? '' : based) + (counts ? ' · ' + (missing ? '⚠ ' : '') + counts : '') };
   }
 
   function render(r) {
@@ -586,6 +613,12 @@
     const bad = [];
     const rows = lines.slice(1).map(({ t, line }) => {
       const c = csvFields(t, sep);
+      // Astra review: a row with more (or fewer) fields than the header is refused. An unquoted "1,200" in the last column
+      // used to become 1 produced (the ",200" was a surplus field) and could overwrite a real count.
+      if (c.length !== head.length) {
+        bad.push(`Line ${line}: ${c.length} fields, but the header has ${head.length}. Write numbers without a thousands separator (1200, not 1,200).`);
+        return { line, row: null };
+      }
       const date = c[idx('date')] || '', producedText = c[idx('produced')] || '';
       if (!validDay(date)) bad.push(`Line ${line}: date must be a real day as YYYY-MM-DD (got "${date}").`);
       // Range check here too: an out-of-range number would otherwise fail as a whole-request error without a line.

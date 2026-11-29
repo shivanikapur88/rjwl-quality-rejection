@@ -31,23 +31,44 @@ public sealed partial class MobileViewModelTests
         Assert.Equal(Phen.Id, again.SelectedPhenomenon?.Id);   // the details the id belongs to are on screen
         Assert.Equal("3", again.QuantityText);
         Assert.Equal("edge crack", again.Remarks);
-        Assert.Contains("has had no answer", again.ErrorMessage);
-        Assert.Contains("NEW rejection", again.ErrorMessage);
+        Assert.Contains("has had no answer", again.Notice);   // the server could not be asked (still timing out)
+        Assert.Contains("Start a new rejection", again.Notice);
+        Assert.True(again.CanStartNew);
     }
 
+    // Astra review replaced the 30-minute limit: an unanswered save is settled by asking the server, at any time later.
     [Fact]
-    public async Task An_unanswered_save_expires_so_a_later_identical_rejection_gets_its_own_id()
+    public async Task An_hour_later_a_recorded_save_frees_the_form_for_a_new_rejection()
     {
         var now = DateTimeOffset.UtcNow;
         _drafts.Now = () => now;
         var (id, _) = await UnknownOutcomeThenReopenAsync();
 
-        now += EntryDraftStore.PendingLifetime + TimeSpan.FromMinutes(1);   // an hour later, the same defect again
+        now += TimeSpan.FromHours(1);   // after a shift break, the same machine again: the server says it was recorded
+        _http.Respond = r => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/phenomena") ? Json(HttpStatusCode.OK, new List<PhenomenonDto> { Phen })
+            : r.RequestUri!.AbsolutePath.Contains($"/by-submission/{id}") ? Json(HttpStatusCode.OK, Saved(id)) : new HttpResponseMessage(HttpStatusCode.NotFound));
         var later = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
         await later.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
-        Assert.NotEqual(id, later.SubmissionId);
+        Assert.NotEqual(id, later.SubmissionId);   // a new rejection now gets its own id
         Assert.Null(later.SelectedPhenomenon);
+        Assert.Contains("was recorded as entry #1", later.Notice);
         Assert.Null(_drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+    }
+
+    [Fact]
+    public async Task An_hour_later_an_unrecorded_save_is_shown_again_with_the_same_id()
+    {
+        var now = DateTimeOffset.UtcNow;
+        _drafts.Now = () => now;
+        var (id, _) = await UnknownOutcomeThenReopenAsync();
+        now += TimeSpan.FromHours(1);
+        _http.Respond = r => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/phenomena") ? Json(HttpStatusCode.OK, new List<PhenomenonDto> { Phen })
+            : Problem(HttpStatusCode.NotFound, "entry_not_found", "No entry."));
+        var later = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
+        await later.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
+        Assert.Equal(id, later.SubmissionId);
+        Assert.Equal("3", later.QuantityText);
+        Assert.Contains("is not recorded", later.Notice);
     }
 
     [Fact]

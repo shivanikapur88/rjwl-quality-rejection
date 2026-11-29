@@ -195,6 +195,11 @@ public sealed class RejectionEntriesController : ApiControllerBase
     public async Task<IActionResult> Page([FromQuery] int? shopId, [FromQuery] int? stageId, [FromQuery] DateTime? fromUtc, [FromQuery] DateTime? toUtc, [FromQuery] int? limit, [FromQuery] string? cursor) =>
         Map(await _entries.PageAsync(Me, new EntryPageQuery(shopId, stageId, fromUtc, toUtc, limit, cursor)));
 
+    /// <summary>Astra review: whether a save (by its submission id) was recorded: 200 with the entry, or 404. Used by the app to
+    /// settle a save whose answer was lost, instead of guessing (no duplicate, no lost entry).</summary>
+    [HttpGet("{shopId:int}/by-submission/{submissionId:guid}")]
+    public async Task<IActionResult> GetBySubmission(int shopId, Guid submissionId) => Map(await _entries.GetBySubmissionAsync(Me, shopId, submissionId));
+
     /// <summary>Entry ids are only unique within one shop database, so the shop is part of the route.</summary>
     [HttpGet("{shopId:int}/{id:long}")]
     public async Task<IActionResult> Get(int shopId, long id) => Map(await _entries.GetAsync(Me, shopId, id));

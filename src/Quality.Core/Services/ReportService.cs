@@ -34,7 +34,7 @@ public sealed class ReportService
         return new CalendarDto(day, shift, zoneId, cal.Shifts.Select(s => new ShiftDto(s.ShiftCode, s.ShiftName, s.StartTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture))).ToList());
     }
 
-    private sealed record Scope(IReadOnlyList<Shop> Shops, DateOnly From, DateOnly To, string? Shift, int Top);
+    private sealed record Scope(IReadOnlyList<Shop> Shops, DateOnly From, DateOnly To, string? Shift, int Top, DateOnly Today, IReadOnlyList<string> ActiveShifts);
 
     /// <summary>Validates the common report parameters and resolves the shops in the caller's scope.</summary>
     private async Task<(Scope? Scope, ServiceError? Error)> ScopeAsync(CurrentUser user, ReportQuery q)
@@ -59,7 +59,7 @@ public sealed class ReportService
         }
         else shops = await _guard.AccessibleShopsAsync(user);
         // Drill-down to a machine outside the caller's scope reveals nothing: it simply matches no rows.
-        return (new Scope(shops, from, to, shift, Math.Clamp(q.Top ?? DefaultTop, 1, MaxTop)), null);
+        return (new Scope(shops, from, to, shift, Math.Clamp(q.Top ?? DefaultTop, 1, MaxTop), today, cal.Shifts.Select(s => s.ShiftCode).ToList()), null);
     }
 
     private async Task<(List<(Shop Shop, EntryAggregateRow Row)> Rows, List<string> Unavailable)> LoadAsync(
@@ -125,26 +125,44 @@ public sealed class ReportService
         // left outside the rate and show up as lower coverage instead (second full review; rules still decision #13).
         var produced = counts.GroupBy(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Select(g => (g.Key, Qty: g.Sum(c => (long)c.ProducedQuantity)))
             .Where(x => x.Qty > 0).ToDictionary(x => x.Key, x => x.Qty);
-        RateDto? Rate(IEnumerable<(Shop Shop, EntryAggregateRow Row)> rejected, Func<ProductionCount, bool> inScope)
+        // Astra review: completeness of the counts themselves. Expected = every active machine in scope × shift × completed
+        // production day; a machine that did not run should be uploaded with an explicit 0 (then it counts as reported).
+        var countKeys = counts.Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).ToHashSet();
+        var lastCompleted = scope.Today.AddDays(-1) < to ? scope.Today.AddDays(-1) : to;
+        var completedDays = lastCompleted < from ? 0 : lastCompleted.DayNumber - from.DayNumber + 1;
+        var slotShifts = shift is null ? scope.ActiveShifts : new[] { shift };
+        var activeMachines = (await _master.GetMachinesAsync(null, true, null))
+            .Where(m => rateShops.Contains(m.ShopId) && (q.MachineId is null || m.Id == q.MachineId)).ToList();
+        RateDto? Rate(IEnumerable<(Shop Shop, EntryAggregateRow Row)> rejected, Func<int, int, bool> inScope)   // (shopId, machineId)
         {
             var list = rejected.ToList();
-            var prod = counts.Where(inScope).Sum(c => (long)c.ProducedQuantity);   // long: many max-size rows would overflow int
-            var hasCounts = counts.Any(inScope);
-            if (!hasCounts) return null;   // no production data at all for this scope: no rate, not a zero rate
+            var mine = counts.Where(c => inScope(c.ShopId, c.MachineId)).ToList();
+            var prod = mine.Sum(c => (long)c.ProducedQuantity);   // long: many max-size rows would overflow int
+            if (mine.Count == 0) return null;   // no production data at all for this scope: no rate, not a zero rate
             var withProd = list.Where(r => produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
+            var onZero = list.Where(r => !produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))
+                                         && countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
             var qty = list.Sum(r => r.Row.Quantity);
-            return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)withProd / prod, 6) : null, qty > 0 ? Math.Round((decimal)withProd / qty, 6) : null);
+            var expectedMachines = activeMachines.Where(m => inScope(m.ShopId, m.Id)).Select(m => m.Id).ToHashSet();
+            var countSlots = mine.Where(c => c.ProductionDate <= lastCompleted && expectedMachines.Contains(c.MachineId) && slotShifts.Contains(c.ShiftCode))
+                .Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Distinct().Count();
+            return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)withProd / prod, 6) : null, qty > 0 ? Math.Round((decimal)withProd / qty, 6) : null,
+                qty - withProd - onZero, onZero, countSlots, expectedMachines.Count * slotShifts.Count * completedDays);
         }
 
         var shopTotals = shops.Where(s => !unavailable.Contains(s.ShopCode))
             .Select(s =>
             {
                 var mine = rows.Where(r => r.Shop.Id == s.Id).ToList();
-                return new ShopTotalDto(s.Id, s.ShopCode, s.ShopName, mine.Sum(r => r.Row.Quantity), mine.Sum(r => r.Row.Entries), Rate(mine, c => c.ShopId == s.Id));
+                return new ShopTotalDto(s.Id, s.ShopCode, s.ShopName, mine.Sum(r => r.Row.Quantity), mine.Sum(r => r.Row.Entries), Rate(mine, (shopId, _) => shopId == s.Id));
             }).ToList();
-        var byDay = rows.GroupBy(r => (r.Row.ProductionDate, r.Row.ShiftCode))
-            .Select(g => new DayShiftTotalDto(g.Key.ProductionDate, g.Key.ShiftCode, g.Sum(r => r.Row.Quantity), g.Sum(r => r.Row.Entries),
-                counts.Where(c => c.ProductionDate == g.Key.ProductionDate && c.ShiftCode == g.Key.ShiftCode) is var dc && dc.Any() ? dc.Sum(c => (long)c.ProducedQuantity) : null))
+        // Astra review: built from the union of rejection AND production keys, so clean shifts (production, no rejects) are
+        // listed and the produced figures add up to the headline; an explicit 0 count stays 0, a missing count stays null.
+        var byDay = rows.Select(r => (r.Row.ProductionDate, r.Row.ShiftCode)).Concat(counts.Select(c => (c.ProductionDate, c.ShiftCode))).Distinct()
+            .Select(k => (Key: k, Rej: rows.Where(r => r.Row.ProductionDate == k.ProductionDate && r.Row.ShiftCode == k.ShiftCode).ToList(),
+                          Cnt: counts.Where(c => c.ProductionDate == k.ProductionDate && c.ShiftCode == k.ShiftCode).ToList()))
+            .Select(x => new DayShiftTotalDto(x.Key.ProductionDate, x.Key.ShiftCode, x.Rej.Sum(r => r.Row.Quantity), x.Rej.Sum(r => r.Row.Entries),
+                x.Cnt.Count > 0 ? x.Cnt.Sum(c => (long)c.ProducedQuantity) : null))
             .OrderBy(d => d.ProductionDate).ThenBy(d => d.ShiftCode, StringComparer.Ordinal).ToList();
         // Names: the CURRENT master names (deterministic; entry snapshots may differ after a rename), else the snapshot.
         var machineNames = (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id);
@@ -157,9 +175,9 @@ public sealed class ReportService
         var machines = rows.GroupBy(r => r.Row.MachineId)
             .Select(g => new MachineTotalDto(g.Key, machineNames.GetValueOrDefault(g.Key)?.MachineCode ?? g.First().Row.MachineCode,
                 machineNames.GetValueOrDefault(g.Key)?.MachineName ?? g.First().Row.MachineName, g.First().Shop.ShopCode, g.Sum(r => r.Row.Quantity), g.Sum(r => r.Row.Entries),
-                prevMachine is null ? null : prevMachine.GetValueOrDefault(g.Key), Rate(g, c => c.MachineId == g.Key)))
+                prevMachine is null ? null : prevMachine.GetValueOrDefault(g.Key), Rate(g, (_, machineId) => machineId == g.Key)))
             .OrderByDescending(m => m.Quantity).ThenBy(m => m.MachineCode, StringComparer.Ordinal).Take(top).ToList();
-        var total = new ReportTotal(rows.Sum(r => r.Row.Quantity), rows.Sum(r => r.Row.Entries), prevQty, prevEntries, Rate(rows, _ => true));
+        var total = new ReportTotal(rows.Sum(r => r.Row.Quantity), rows.Sum(r => r.Row.Entries), prevQty, prevEntries, Rate(rows, (_, _) => true));
         return ServiceResult<ReportDto>.Ok(new ReportDto(from, to, shift, total, shopTotals, byDay, phen, machines, unavailable,
             prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId));
     }

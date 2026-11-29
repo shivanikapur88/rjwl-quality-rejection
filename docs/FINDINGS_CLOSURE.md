@@ -418,3 +418,27 @@ Three Sonnet 5.5 reviewers covered the server and docs, the dashboard and deskto
 | W2-W5 | Low | "Show" after a failed start only showed the browser's "fill out this field"; focus was lost after "Try again"; a failure of the first numbers load had no "Try again"; the kept-selection message lacked a full stop; the labels page's 401 gave no "session expired" message. | Fixed (shared `QR.expire()`). Cache version v4. | browser check |
 | S3 | Low | Every oversized request was answered "(for uploads: at most 5,000 rows)". | Neutral "The request is too large." | — |
 | — | Not changed | The login throttle's username/employee-code note from the Fable review still applies. | — | — |
+
+## Independent review by Astra (Codex) at `fb2dbcf`
+
+Astra reviewed the branch with synthetic data: 180/180 unit tests, C# probes through the report service, the entry service and the mobile Save command, and Chromium checks. Its recommendation was **hold the live RJWL pilot; proceed with a synthetic rehearsal**. Each finding was checked against the code and confirmed.
+
+| # | Severity | Finding | Fix | Evidence |
+|---|---|---|---|---|
+| X1 | **High** | **A delayed mobile retry could record a rejection twice**: after 31 minutes (the 30-minute limit) or after an app restart (the memory was not kept on the device), the retry got a new id. | **No time limit.** Unanswered saves are kept on the device (Preferences) until **settled**. A new endpoint, `GET /api/rejection-entries/{shopId}/by-submission/{id}`, lets the app ask whether the save was recorded: recorded → the form is empty for a new rejection and names the entry; not recorded → details shown again with the same id; cannot ask → nothing guessed. **Start a new rejection** is the explicit, confirmed way to record a different one. | unit tests `Lost_answer_then_shift_break_and_app_restart_leaves_exactly_one_stored_entry`, `A_save_that_never_arrived_is_sent_once_after_an_app_restart` (against a fake server that stores by id), `Start_a_new_rejection_…`, `An_open_form_keeps_an_unanswered_id_after_hours…`; integration test `A_save_can_be_looked_up_by_its_submission_id_by_its_inspector_only` |
+| X2 | **High** | The CSV uploader read an unquoted `1,200` in the last column as **1** and would overwrite the real count. | Rows whose field count differs from the header are refused with the file line, before anything is sent. | browser check (nothing sent; Save stays disabled) |
+| X3 | **High** | Rejected-part coverage cannot show that counts are complete. A **clean shift** (100 produced, 0 rejected) showed 0.00% **and** "production counts missing". | Coverage null = clean selection (no warning). New count completeness: `countSlots`/`expectedSlots` (active machines × shifts × completed days), shown as "Counts received for N of M machine-shifts". Uncovered rejects are split into "no count" and "counted as 0". Idle machines must be uploaded as 0 (decision #13). | integration test `Clean_shifts_count_in_the_rate_and_breakdown_…` (fails without the fix: breakdown 100 instead of 200); browser check |
+| X4 | **High** | An **empty** shift table (read successfully) let entries be stamped with the default shifts. | Any fallback calendar refuses new entries (503 `shifts_unavailable`, with a message for the "not set up" case). | integration test now covers unreadable **and** empty (fails without the fix) |
+| X5 | **High (deployment)** | The rollback said to restore the database backups. GDC_AndonDB and MachineShopDB are shared, so a whole-database restore would erase other systems' later work. | Rollback rewritten: never restore the shared databases whole. Redeploy the old API on the additive schema; rewind this application's data at table level from a side copy with the owners (DATABASE_RUNBOOK §4a). The owners should rehearse it on copies before the pilot. | docs (the rehearsal is RJWL's) |
+| X6 | Medium | The day/shift breakdown dropped shifts that had production but no rejections, so its produced figures did not add up to the total. | Built from the union of production and rejection keys; an explicit 0 stays 0. | integration test (same as X3) |
+| X7 | Medium | During a partial outage the entries list could include a shop that the totals above it left out. | The list shows the same shops as the totals and names the excluded ones. | browser check |
+| X8 | Medium | A saved link to a retired shift silently opened all shifts. | The retired code is kept as "(no longer used)"; a code that never existed shows the server's "Unknown shift" error. | browser check (an inactive shift D added to the demo data) |
+
+**Pilot gate (agreed with Astra's recommendation):** no live capture until:
+* the synthetic rehearsal passes;
+* one full pilot shift reconciles against an independently counted shift sheet;
+* the lost-answer and restart checks are repeated on a **release-signed device over plant Wi-Fi**;
+* the database owners have rehearsed the table-level rollback;
+* RJWL has approved the machine list, shift boundaries, production-count source, and the treatment of rework and multiple defects on one part.
+
+Plant TLS, QR scanning on devices, database permissions and the iOS build (if iOS is in the pilot) remain acceptance checks.

@@ -31,6 +31,8 @@ public interface IApiClient
 
 	// ---- round 2: corrections (#1), shifts and reports (#2, #4), machine QR (#8) ----
 	Task<ApiResult<EntryDto>> GetEntryAsync(int shopId, long id);
+	/// <summary>The entry saved with this submission id (the inspector's own), or an error with code "entry_not_found".</summary>
+	Task<ApiResult<EntryDto>> FindEntryBySubmissionAsync(int shopId, Guid submissionId);
 	Task<ApiResult<CorrectionDto>> RequestCorrectionAsync(int shopId, long entryId, CorrectionRequest request);
 	/// <summary>status: Pending (default), Approved, Rejected, Withdrawn or "all".</summary>
 	Task<ApiResult<List<CorrectionDto>>> GetCorrectionsAsync(string status = "Pending");

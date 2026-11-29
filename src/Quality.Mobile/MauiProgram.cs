@@ -29,7 +29,8 @@ public static class MauiProgram
         s.AddSingleton(_ => new HttpClient(CreateHandler()));
         s.AddSingleton<IApiClient, ApiClient>();
         s.AddSingleton<SessionExpiryHandler>();
-        s.AddSingleton<EntryDraftStore>();   // keeps an entry interrupted by session expiry (in memory)
+        s.AddSingleton<IPendingSaveStorage, Quality.Mobile.Platform.PendingSaveStorage>();   // unanswered saves survive an app restart (Astra review)
+        s.AddSingleton<EntryDraftStore>();   // session-expiry draft (in memory) and unanswered saves (persisted)
 
         s.AddTransient<LoginViewModel>(); s.AddTransient<LoginPage>();
         s.AddTransient<HomeViewModel>(); s.AddTransient<HomePage>();

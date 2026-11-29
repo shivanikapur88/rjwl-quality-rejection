@@ -32,6 +32,7 @@ Errors use RFC 7807 problem JSON with an extra `code` field, for example:
 | POST `/api/rejection-entries` | QualityInspector | 201 new, 200 if the same `submissionId` was already saved |
 | GET `/api/rejection-entries?shopId&stageId&fromUtc&toUtc&limit` | any signed-in | inspector: own; supervisor: assigned shops; admin: all |
 | GET `/api/rejection-entries/{shopId}/{id}` | any signed-in | ids are unique per shop database, so the shop is in the route |
+| GET `/api/rejection-entries/{shopId}/by-submission/{submissionId}` | any signed-in (inspectors: own entries) | whether a save was recorded: 200 with the entry, or 404 `entry_not_found` (the app uses it to settle a lost answer) |
 | GET `/api/admin/phenomena?shopId&stageId&isActive&search` | Administrator | active and inactive |
 | POST `/api/admin/phenomena` | Administrator | 201 |
 | PUT `/api/admin/phenomena/{id}` | Administrator | rename |
@@ -54,7 +55,7 @@ Errors use RFC 7807 problem JSON with an extra `code` field, for example:
 | GET `/api/corrections/count?status&shopId` | signed in | count in scope |
 | POST `/api/corrections/{id}/approve` · `/reject` · `/withdraw` | Supervisor/Admin · Supervisor/Admin · requesting inspector | approve reverses the entry and inserts the replacement; reject needs a note |
 | GET `/api/reports/calendar` | signed in | today's production date, current shift, shift list |
-| GET `/api/reports/totals?fromDate&toDate&shopId&shiftCode&machineId&phenomenonId&top&compare` | Supervisor/Admin | totals by day/shift, shop, phenomenon, machine; previous period; rate with coverage (≤ 92 days) |
+| GET `/api/reports/totals?fromDate&toDate&shopId&shiftCode&machineId&phenomenonId&top&compare` | Supervisor/Admin | totals by day/shift, shop, phenomenon, machine; previous period; rate with coverage and count completeness (`countSlots`, `expectedSlots`, `rejectedWithoutCount`, `rejectedOnZeroCount`) (≤ 92 days) |
 | GET `/api/reports/entries?…same filters…&limit` | Supervisor/Admin | entries behind a selection (≤ 200), newest first |
 | GET `/api/machines/lookup?code=RJWLQR:M:<id>` | QualityInspector | machine, shop and stages for a scanned label |
 | GET `/api/admin/machines/{id}/qr.svg` | Administrator | QR label image |

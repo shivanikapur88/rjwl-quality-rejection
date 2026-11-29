@@ -95,6 +95,9 @@ public sealed class ApiClient : IApiClient
 
 	public Task<ApiResult<EntryDto>> GetEntryAsync(int shopId, long id) => SendAsync<EntryDto>(HttpMethod.Get, $"/api/rejection-entries/{shopId}/{id}");
 
+	public Task<ApiResult<EntryDto>> FindEntryBySubmissionAsync(int shopId, Guid submissionId) =>
+		SendAsync<EntryDto>(HttpMethod.Get, $"/api/rejection-entries/{shopId}/by-submission/{submissionId}");
+
 	public Task<ApiResult<CorrectionDto>> RequestCorrectionAsync(int shopId, long entryId, CorrectionRequest request) =>
 		SendAsync<CorrectionDto>(HttpMethod.Post, $"/api/rejection-entries/{shopId}/{entryId}/corrections", request);
 

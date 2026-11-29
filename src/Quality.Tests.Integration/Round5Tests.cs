@@ -116,23 +116,30 @@ public sealed class Round5Tests(SqlFixture f) : SqlTest(f)
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM qa.AuditLog WHERE EntityType = 'Machine' AND EntityId = '{m.Id}' AND Action = 'MACHINE_DEACTIVATED'"));
     }
 
-    private sealed class UnreadableShifts : Quality.Core.Services.IShiftCalendarProvider
+    /// <param name="failed">true: the table could not be read; false: it was read but is empty/unusable (Astra review).</param>
+    private sealed class UnreadableShifts(bool failed = true) : Quality.Core.Services.IShiftCalendarProvider
     {
         private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("Asia/Kolkata");
         public Task<Quality.Core.Services.ShiftCalendar> GetAsync() =>
             Task.FromResult(new Quality.Core.Services.ShiftCalendar(Quality.Core.Services.ShiftCalendar.Default(Zone).Shifts, Zone) { IsFallback = true });
-        public bool LastLoadFailed => true;
+        public bool LastLoadFailed => failed;
     }
 
     [Fact]
     public async Task An_entry_is_refused_not_stamped_with_default_shifts_when_the_shift_table_cannot_be_read()
+    {
+        foreach (var failed in new[] { true, false })   // unreadable, and read but empty (Astra review)
+            await RefusedWithDefaultShiftsAsync(failed);
+    }
+
+    private async Task RefusedWithDefaultShiftsAsync(bool failed)
     {
         // Sixth Sonnet review: right after a start during a database problem only the built-in default shifts are known; an
         // entry's production day and shift are permanent, so the save is refused (503) and the app retries with the same id.
         var shops = await F.ShopsAsync();
         var (_, insp, pw) = await F.CreateUserAsync("QualityInspector", "GDC");
         await using var factory = F.CreateFactory(new Dictionary<string, string?>()).WithWebHostBuilder(b => b.ConfigureTestServices(services =>
-            services.AddSingleton<Quality.Core.Services.IShiftCalendarProvider, UnreadableShifts>()));
+            services.AddSingleton<Quality.Core.Services.IShiftCalendarProvider>(new UnreadableShifts(failed))));
         var inspector = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
         inspector.DefaultRequestHeaders.Authorization = new("Bearer", await F.LoginAsync(insp, pw));
         var stage = (await inspector.GetFromJsonAsync<List<StageDto>>($"/api/shops/{shops["GDC"].Id}/stages"))!.Single();

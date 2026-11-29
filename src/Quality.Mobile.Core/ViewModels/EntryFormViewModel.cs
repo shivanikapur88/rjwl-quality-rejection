@@ -80,6 +80,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// <summary>Review fix: loads the phenomena list again after it failed to load (a kept draft is restored then).</summary>
 	public AsyncCommand RetryCommand { get; }
 
+	public AsyncCommand StartNewCommand { get; }
+
 	/// <summary>The phenomena list failed to load: the "Try again" button is shown.</summary>
 	public bool CanRetryLoad
 	{
@@ -259,6 +261,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return Task.CompletedTask;
 		});
 		RetryCommand = new AsyncCommand(LoadPhenomenaAsync);
+		StartNewCommand = new AsyncCommand(StartNewAsync);
 	}
 
 	private void SetRemarksOpen(bool open)
@@ -326,6 +329,71 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 	}
 
+	/// <summary>
+	/// Astra review: settles a save whose answer was lost by ASKING the server whether its submission id was recorded, instead
+	/// of guessing (a time limit could duplicate; an endless memory could swallow a new rejection).
+	/// Recorded: the form starts empty for a new rejection and says which entry was saved. Not recorded: its details are shown
+	/// again with the same id (sending it cannot duplicate). Server unreachable: details and id are kept, nothing is guessed.
+	/// </summary>
+	private async Task ReconcileAsync(PendingSubmission pend)
+	{
+		var sentAt = pend.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
+		ApiResult<EntryDto> found = _shop is null
+			? ApiResult<EntryDto>.Fail(new ApiError(ApiErrorKind.Network, "no_shop", ""))
+			: await _api.FindEntryBySubmissionAsync(_shop.Id, pend.SubmissionId);
+		if (found.IsSuccess)
+		{
+			_drafts.SettlePending(pend.SubmissionId);
+			_outcomeUnknown = false;
+			SubmissionId = Guid.NewGuid();
+			OnPropertyChanged("SubmissionId");
+			var e = found.Value!;
+			Notice = $"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}). The form is ready for a new rejection.";
+		}
+		else if (found.Error!.Code == "entry_not_found")
+		{
+			ShowPending(pend);   // same id: it was not stored, so sending it now stores it exactly once
+			Notice = $"Your save at {sentAt} is not recorded (yet: it may still be on its way). Its details are shown again: tap Save entry to send it; this cannot create a duplicate.";
+		}
+		else
+		{
+			ShowPending(pend);
+			Notice = $"Your save at {sentAt} has had no answer (it may still be on its way), and the server cannot be asked right now. Its details are shown again: tap Save entry to finish it (no duplicate is created). For a different rejection, tap Start a new rejection.";
+		}
+		OnPropertyChanged(nameof(CanStartNew));
+	}
+
+	private void ShowPending(PendingSubmission pend)
+	{
+		SelectedPhenomenon = pend.PhenomenonId is int pid ? _all.FirstOrDefault(p => p.Id == pid) : null;
+		QuantityText = pend.QuantityText;
+		Remarks = pend.Remarks;
+		SetRemarksOpen(!string.IsNullOrEmpty(pend.Remarks));
+	}
+
+	private string? _notice;
+	/// <summary>Neutral information above the form (not an error), e.g. how an earlier save was settled.</summary>
+	public string? Notice { get => _notice; private set { if (Set(ref _notice, value, nameof(Notice))) OnPropertyChanged(nameof(HasNotice)); } }
+	public bool HasNotice => !string.IsNullOrEmpty(_notice);
+
+	/// <summary>An earlier save on this machine is unsettled: the inspector can say this is a DIFFERENT rejection.</summary>
+	public bool CanStartNew => _outcomeUnknown && !_submitting;
+
+	/// <summary>Astra review: the explicit way to record a genuinely new rejection while an earlier save is unsettled.</summary>
+	public async Task StartNewAsync()
+	{
+		if (!_outcomeUnknown || _submitting) return;
+		if (!await _dialogs.ConfirmAsync("Start a new rejection?",
+			"Your earlier save on this machine may already be recorded. Only continue if this is a DIFFERENT rejection; otherwise tap Save entry. Check My entries if unsure.",
+			"New rejection", "Cancel"))
+			return;
+		_drafts.Abandon(SubmissionId);
+		_outcomeUnknown = false;
+		Notice = null;
+		Reset();   // new id, empty form
+		OnPropertyChanged(nameof(CanStartNew));
+	}
+
 	/// <summary>Puts back an entry that was being saved when the session expired, keeping its submission id.</summary>
 	private void Restore(EntryDraft d)
 	{
@@ -383,11 +451,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				else if (_resumePending is { } pend)
 				{
 					_resumePending = null;
-					SelectedPhenomenon = pend.PhenomenonId is int pid ? _all.FirstOrDefault(p => p.Id == pid) : null;
-					QuantityText = pend.QuantityText;
-					Remarks = pend.Remarks;
-					SetRemarksOpen(!string.IsNullOrEmpty(pend.Remarks));
-					ErrorMessage = $"Your save at {pend.SentAt.ToLocalTime():HH:mm} has had no answer (it may still be on its way), so it may or may not be recorded. Its details are shown again: tap Save to finish it (no duplicate is created). If this is a NEW rejection, check My entries first.";
+					await ReconcileAsync(pend);
 				}
 			}
 		});
@@ -412,6 +476,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		QuantityText = "1";
 		SetRemarksOpen(false);
 		ErrorMessage = null;
+		Notice = null;
 		if (_outcomeUnknown || _submitting)
 		{
 			return;   // same id: if the earlier attempt was saved, the server answers "already saved" or "payload mismatch"
@@ -480,6 +545,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		var sentId = SubmissionId;
 		var answered = false;
 		var savedOk = false;
+		Notice = null;
 		// Fable review: remembered BEFORE sending, with the details sent. Clear or Back while the request is on its way can
 		// then no longer give the retry a new id, and a reopened form shows what was actually sent.
 		PendingSubmission? sent = userId is int su
@@ -581,6 +647,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			IsBusy = false;
 			_submitting = false;
 			OnPropertyChanged("CanSubmit");
+			OnPropertyChanged(nameof(CanStartNew));
 			SubmitCommand.RaiseCanExecuteChanged();
 		}
 	}

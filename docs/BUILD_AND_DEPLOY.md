@@ -81,7 +81,14 @@ Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel
 4. Sign in as the bootstrap administrator in the app, create the real users, then remove the `Bootstrap:*` settings and restart.
 5. **Run one instance.** The login throttle counters are in memory per instance. With several instances behind a load balancer the limits apply per instance; move them to a shared store first if that matters.
 
-**Rollback:** stop the new API, restore the database backups taken in step 1 and redeploy the previous build. To run the old API on the upgraded database without a restore, see the trigger warning in [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md).
+**Rollback (Astra review):** **never restore GDC_AndonDB or MachineShopDB as whole databases.** Other systems keep writing to them after your backup, and a whole-database restore would erase their work. Instead:
+1. Stop the new API.
+2. Redeploy the previous build on the upgraded schema. The schema changes are additive; drop the one trigger as described in [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md).
+3. Only if this application's data itself must be rewound, follow the table-level procedure in DATABASE_RUNBOOK §4a:
+   * QualityMasterDB belongs to this application only and may be restored whole;
+   * in the shared databases only `qa.QualityRejectionEntries` is put back, with their owners.
+
+**Before the pilot, rehearse it on copies.** The database owners should show that a record written by each of the other applications after the backup survives the rollback.
 
 ## 4a. Dashboard desktop app (Windows, supervisors and administrators)
 

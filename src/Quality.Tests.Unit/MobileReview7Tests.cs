@@ -20,7 +20,7 @@ public sealed partial class MobileViewModelTests
         var b = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
         await b.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
         Assert.Equal(a.SubmissionId, b.SubmissionId);
-        Assert.Contains("may still be on its way", b.ErrorMessage);
+        Assert.Contains("may still be on its way", b.Notice);
         gate.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(a.SubmissionId), false)));
         await saving;                                      // A's entry is saved on the server
 

@@ -219,9 +219,24 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
 * If a shop's entries cannot be read in **either** period, that shop is left out of **both** periods and of every total, and the dashboard says so. Report dates start at 2000-01-01.
 * `ProductionCounts.ShopId` is stored with each row; the upload checks that the machine belongs to that shop. A feed built from `db/14` must keep the same rule (the template joins on the machine's shop).
 * **Rate** = rejected parts on machine+day+shift combinations that have a production count ÷ produced parts in scope.
-* Each rate comes with its **coverage**: the share of rejected parts it is based on. With no production data, the dashboard says so instead of showing 0%.
+* Each rate comes with its **coverage**: the share of rejected parts it is based on. Coverage is null when nothing was rejected; that is a clean selection, not missing counts. With no production data, the dashboard says so instead of showing 0%.
+* **Count completeness (Astra review):** coverage cannot show missing counts of machines that rejected nothing. Each rate therefore also gives:
+  * `countSlots` / `expectedSlots`: machine-shifts with a count, including explicit zeros, out of active machines × shifts × completed production days in the selection (today is not expected yet);
+  * `rejectedWithoutCount` / `rejectedOnZeroCount`: the uncovered rejected parts, split into machine-shifts with no count and machine-shifts counted as 0 produced.
+
+  The day/shift breakdown includes shifts with production but no rejections, so its produced figures add up to the total. An explicit 0 stays 0; a missing count is null.
+* The CSV upload refuses rows whose field count differs from the header (an unquoted `1,200` is not read as 1).
 * Rates are shown for the total, each shop and each machine.
 * **Counting rules still need RJWL's sign-off (decision #13).** For example: does a part rejected for two phenomena count twice? Is rework counted as produced? Until then the figure is labelled "rejected ÷ produced".
+
+### 13.4a Unanswered saves (Astra review)
+* The app records a save as **pending before sending**, with the details sent, and keeps it on the device: it survives an app restart. It is kept until settled; there is no time limit, only a purge after 7 days.
+* It is settled by the server's answer, or by `GET /api/rejection-entries/{shopId}/by-submission/{submissionId}`. That endpoint returns the inspector's own entry, or 404 if none was saved with that id. When the machine's form is opened again:
+  * **recorded:** the form starts empty for a new rejection and names the saved entry;
+  * **not recorded:** the details are shown again with the same id;
+  * **cannot ask:** the details and the id are kept, and nothing is guessed.
+* **Start a new rejection** is the explicit, confirmed way to record a different rejection while an earlier save is unsettled.
+* New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes
 * Correction lists return at most the 200 newest requests; the count endpoint counts all. Older pending requests are reached by filtering by shop.

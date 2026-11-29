@@ -9,8 +9,13 @@ namespace Quality.Tests.Unit;
 /// Several tests started as the reviewer's probe tests (which failed on the code before the fixes).</summary>
 public sealed partial class MobileViewModelTests
 {
-    private Func<HttpRequestMessage, Task<HttpResponseMessage>> PhenomenaThen(Func<HttpRequestMessage, Task<HttpResponseMessage>> other) =>
-        r => r.RequestUri!.AbsolutePath.EndsWith("/phenomena") ? Task.FromResult(Json(HttpStatusCode.OK, new List<PhenomenonDto> { Phen })) : other(r);
+    /// <summary>Phenomena list; a by-submission lookup (Astra review) answers "not recorded" unless <paramref name="lookup"/> says
+    /// otherwise; everything else goes to <paramref name="other"/>.</summary>
+    private Func<HttpRequestMessage, Task<HttpResponseMessage>> PhenomenaThen(Func<HttpRequestMessage, Task<HttpResponseMessage>> other,
+        Func<HttpRequestMessage, Task<HttpResponseMessage>>? lookup = null) =>
+        r => r.RequestUri!.AbsolutePath.EndsWith("/phenomena") ? Task.FromResult(Json(HttpStatusCode.OK, new List<PhenomenonDto> { Phen }))
+           : r.RequestUri!.AbsolutePath.Contains("/by-submission/") ? (lookup ?? (_ => Task.FromResult(Problem(HttpStatusCode.NotFound, "entry_not_found", "No entry."))))(r)
+           : other(r);
 
     [Fact]
     public async Task Clear_while_a_save_is_on_its_way_is_ignored_and_the_retry_keeps_the_id()
@@ -55,7 +60,7 @@ public sealed partial class MobileViewModelTests
     }
 
     [Fact]
-    public async Task An_open_form_stops_reusing_an_unanswered_id_after_the_pending_lifetime()
+    public async Task An_open_form_keeps_an_unanswered_id_after_hours_so_a_late_retry_cannot_duplicate()
     {
         var now = DateTimeOffset.UtcNow; _drafts.Now = () => now;
         var vm = await FormAsync();
@@ -63,14 +68,14 @@ public sealed partial class MobileViewModelTests
         await vm.SubmitAsync();
         var id = vm.SubmissionId;
         await vm.ClearAsync();
-        Assert.Equal(id, vm.SubmissionId);           // within 30 minutes Clear keeps it (no duplicate)
+        Assert.Equal(id, vm.SubmissionId);           // Clear keeps it (no duplicate)
 
-        now += Quality.Mobile.Core.Services.EntryDraftStore.PendingLifetime + TimeSpan.FromMinutes(1);   // two hours later on the same tablet
+        now += TimeSpan.FromHours(2);                // two hours later on the same tablet (Astra review: no time limit any more)
         vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "edge crack";
         _http.Calls.Clear();
         _http.Respond = PhenomenaThen(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
         await vm.SubmitAsync();
-        Assert.NotEqual(id, PostedSubmissionId(_http.Calls.Single(c => c.Method == HttpMethod.Post).Body!));
+        Assert.Equal(id, PostedSubmissionId(_http.Calls.Single(c => c.Method == HttpMethod.Post).Body!));   // the server replays it if it was saved
     }
 
     [Fact]

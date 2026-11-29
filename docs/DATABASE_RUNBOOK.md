@@ -120,8 +120,21 @@ Administrators can also add or edit machines in the app (Admin → Machines) ins
 | 10 error 50100 | The machine list has problems (listed by row); nothing was changed. |
 | 08 error 50090 ("At least one active administrator must remain") | A statement tried to remove the last active administrator. Reactivate or create an administrator first. |
 | Seed check 50001 | Some seeded phenomena (by name), or their inspection stages, are missing (03 not run, or rows were renamed/deleted by hand). Compare with `db/seed/phenomena_seed.json`. |
-| New API misbehaves after the upgrade | Stop it. Preferred rollback: restore the backups (section 5) and redeploy the old API. |
+| New API misbehaves after the upgrade | Stop it and redeploy the old API on the upgraded schema (next row). Rewind data only with section 4a: **never restore GDC_AndonDB or MachineShopDB as whole databases** (other systems write to them). |
 | Must run the **old** API on the upgraded database (no restore) | The 08/09 changes are additive (columns, a table, a trigger, indexes). One part breaks the old API: EF Core writes with an `OUTPUT` clause, which SQL Server refuses on a table with a trigger, so **every** user save fails while `qa.TR_Users_KeepActiveAdministrator` exists (this was seen in testing before the new API declared the trigger). Run `DROP TRIGGER qa.TR_Users_KeepActiveAdministrator;` first. Users created by the old API get no `qa.LoginIdentifiers` rows. Before returning to the new API, re-run 08: it recreates the trigger and backfills the identifiers. |
+
+## 4a. Rewinding this application's data (shared databases)
+
+GDC_AndonDB and MachineShopDB are written by other systems too. A whole-database restore would erase everything they wrote after the backup (Astra review). Do this instead:
+
+* **QualityMasterDB** (this application only, including the PRE/FINAL entries): restoring the whole database is allowed when no other system writes to it. Confirm that with the DBA first.
+* **GDC_AndonDB / MachineShopDB:** restore the pre-deployment backup **under another name** (e.g. `GDC_AndonDB_rewind`). Then, with the API stopped and together with the database owners, put back only `qa.QualityRejectionEntries` in one transaction:
+  1. delete the rows saved after the backup;
+  2. re-copy the changed reversal columns from the side copy.
+
+  Nothing else in these databases is touched.
+* Afterwards start the API, check that `/api/health/ready` returns 200, and compare entry counts per shop and production day with the side copy.
+* **Rehearse before the pilot** on copies of all three databases. Write one record through each of the other applications after the backup, perform the rewind, and show that those records survive and that the rejection entries match the backup.
 
 ## 4b. Changing shift times later
 
@@ -130,6 +143,6 @@ Edit `qa.ShiftDefinitions` (code, name, start time in plant local time, sort ord
 ## 5. Backup, restore and retention
 
 * **Before every deployment:** a full backup of QualityMasterDB, GDC_AndonDB and MachineShopDB, e.g. `BACKUP DATABASE QualityMasterDB TO DISK = N'…\QualityMasterDB_YYYYMMDD.bak' WITH COPY_ONLY, CHECKSUM;`. GDC_AndonDB and MachineShopDB belong to other systems: coordinate with their owners and use COPY_ONLY so their backup chains are unaffected.
-* **Restore:** `RESTORE DATABASE … FROM DISK = … WITH REPLACE`, with the API stopped. Restore the master and the entry databases **to the same point in time**; otherwise entries can reference masters that the restored master no longer has. (The entries keep their own name snapshots, so history still displays.)
+* **Restore:** `RESTORE DATABASE … FROM DISK = … WITH REPLACE`, with the API stopped, **for QualityMasterDB only**. The shared GDC_AndonDB and MachineShopDB are never restored whole by this project (other systems write to them); use the table-level rewind in section 4a. Keep the master and the entries at the **same point in time**; otherwise entries can reference masters that the restored master no longer has. (The entries keep their own name snapshots, so history still displays.)
 * **Routine schedule and retention:** not defined in the supplied documents. This is a business decision ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md)). Suggested minimum: daily full backups and log backups (FULL recovery model) of QualityMasterDB, and the entry databases on their owners' existing schedule.
 * Test a restore at least once before go-live.

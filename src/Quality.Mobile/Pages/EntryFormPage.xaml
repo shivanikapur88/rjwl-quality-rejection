@@ -11,13 +11,22 @@
             <ActivityIndicator Grid.Column="1" IsRunning="{Binding IsBusy}" IsVisible="{Binding IsBusy}" HeightRequest="24" WidthRequest="24" VerticalOptions="Center" />
         </Grid>
 
-        <!-- Compact error banner; "Try again" when the phenomena list failed to load (a kept entry is restored then) -->
-        <Border Grid.Row="1" Style="{StaticResource ErrorBanner}" Padding="12,8" IsVisible="{Binding HasError}">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}" VerticalOptions="Center" />
-                <Button Grid.Column="1" Text="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetryLoad}" Style="{StaticResource TertiaryButton}" VerticalOptions="Center" AutomationId="retry-phenomena" />
-            </Grid>
-        </Border>
+        <!-- Compact error banner; "Try again" when the phenomena list failed to load (a kept entry is restored then).
+             Below it, a neutral notice about an earlier save on this machine, with "Start a new rejection" (Astra review). -->
+        <VerticalStackLayout Grid.Row="1" Spacing="8">
+            <Border Style="{StaticResource ErrorBanner}" Padding="12,8" IsVisible="{Binding HasError}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorText}" VerticalOptions="Center" />
+                    <Button Grid.Column="1" Text="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetryLoad}" Style="{StaticResource TertiaryButton}" VerticalOptions="Center" AutomationId="retry-phenomena" />
+                </Grid>
+            </Border>
+            <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasNotice}">
+                <VerticalStackLayout Spacing="4">
+                    <Label Text="{Binding Notice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding Notice}" />
+                    <Button Text="Start a new rejection" Command="{Binding StartNewCommand}" IsVisible="{Binding CanStartNew}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="start-new" />
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
 
         <!-- Step 1: choose the phenomenon (phenomena for THIS stage, loaded from the server) -->
         <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="8" IsVisible="{Binding IsChoosingPhenomenon}">

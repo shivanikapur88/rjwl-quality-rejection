@@ -26,7 +26,9 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
 |---|---|---|
 | "…may not have been saved. Tap Save again - it will not create a duplicate." | The network failed and the app does not know if the server got it | Tap **Save entry** again (the form is still filled). It can never create two entries. |
 | "Already saved earlier – no duplicate created" on the confirmation | Your earlier attempt did reach the server | Nothing; it is saved once. If you were recording a **new** rejection that happens to look the same, tap **Record another** and save it again. |
-| "Your save at 10:05 has had no answer…" when you open a machine again | A save on this machine within the last 30 minutes has had no answer yet (it may still be on its way) | The form shows that entry again. Tap **Save entry** to finish it (no duplicate). For a new rejection, check **My entries** first. After 30 minutes the form starts empty. |
+| "Your save at 10:05 was recorded as entry #123…" when you open a machine again | An earlier save on this machine got no answer, but the server confirms it was recorded | Nothing to re-send. The form is empty for a **new** rejection. |
+| "Your save at 10:05 is not recorded (yet)…" | The server has no entry from that save | The form shows its details again. Tap **Save entry** to send it; it cannot create a duplicate. |
+| "Your save at 10:05 has had no answer… the server cannot be asked right now" | No connection to check | The details are shown again with the same save id. Tap **Save entry** when the network is back (no duplicate). For a **different** rejection on this machine, tap **Start a new rejection**. |
 | "The selected rejection phenomenon is no longer active" | An administrator just deactivated it | The list reloads; choose again |
 | "Machine no longer active" | An administrator just deactivated the machine | You are taken back to the refreshed machine list |
 | Session expired while saving | Your sign-in ended during the save | Sign in again as the **same** user; the entry reopens with the same details. Tap **Save entry**; it cannot duplicate. |
@@ -54,8 +56,12 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
   * **Comparison:** the tiles and the "vs prev." columns compare with the previous period of the same length (for example the 7 days before).
   * **Pareto:** phenomena from most to fewest rejected parts, with the cumulative share and a line where 80% of rejected parts is reached. These are the few causes worth attacking first.
   * **On a phone:** the same page works; tables show fewer columns and each entry is a small card. Turn the phone sideways for a wider chart.
-  * **"⚠ 40%" next to a rate:** that machine's or shop's rate is based on only 40% of its rejected parts (production counts are missing for the rest), so treat it with care.
-  * **Rejection rate:** rejected ÷ produced parts. It appears only where production counts have been loaded, and the "based on N% of rejected parts" note says how much of the data it covers.
+  * **"⚠ 40% covered" next to a rate:** that machine's or shop's rate is based on only 40% of its rejected parts. The hover text says why: machine-shifts with no production count, or machine-shifts counted as 0 produced. Treat it with care.
+  * **"⚠ 40/63 counts" next to a rate:** production counts arrived for only 40 of the 63 machine-shifts expected. A machine-shift is expected for every active machine, every shift and every completed day in the selection. Missing counts make the rate look higher or lower than it is.
+  * **Rejection rate:** rejected ÷ produced parts. It appears only where production counts have been loaded. The note under it says:
+    * how many rejected parts it is based on;
+    * "no rejected parts" for a clean selection, which is a real 0.00%;
+    * "Counts received for N of M machine-shifts".
 * **Desktop app (Windows):** the dashboard can be installed as an app with its own window, Start-menu entry and taskbar icon.
   1. Open `https://<server>/dashboard/` in **Microsoft Edge** or **Google Chrome**.
   2. Click **Install app** in the dashboard header. If that button is not shown, use the browser menu instead: Edge **⋯ → Apps → Install this site as an app**; Chrome **⋮ → Cast, save and share → Install page as app**.
@@ -87,7 +93,7 @@ Home shows an **Administration** card with **Rejection phenomena**, **Machines**
 
 **"This record was changed by someone else after you opened it"**: another administrator saved the same record while you had it open. Go back, let the list reload, and make your change again.
 
-**Production counts (for the rejection rate):** on the dashboard, in the "Production counts" box, choose a CSV file with the columns `shop,machine,date,shift,produced` ("Download a template" gives an example). Press **Check file**: nothing is saved yet, and any wrong rows are listed. Then press **Save counts**. Uploading the same machine, day and shift again replaces the earlier number.
+**Production counts (for the rejection rate):** on the dashboard, in the "Production counts" box, choose a CSV file with the columns `shop,machine,date,shift,produced` ("Download a template" gives an example). Press **Check file**: nothing is saved yet, and any wrong rows are listed. Then press **Save counts**. Uploading the same machine, day and shift again replaces the earlier number. Write numbers without a thousands separator (`1200`, not `1,200`): a row with more or fewer fields than the header is refused with its line number. Upload a **0** for a machine that did not run in a shift, so the dashboard knows the count is not missing.
 
 **Machine QR labels:** in a browser, open `https://<server>/dashboard/labels.html`, choose the shop, then **Print**. Stick each label on its machine. Labels stay valid when a machine is renamed. Administrators can also approve or reject correction requests, and use the shift summary and dashboard for all shops.
 

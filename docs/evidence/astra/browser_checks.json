@@ -1,0 +1,19 @@
+{
+  "cleanRate": "0.00%",
+  "cleanNote": "0 rejected of 100 produced · no rejected parts · Counts received for 1 of 1 machine-shifts (completed days).",
+  "cleanNoMissingWarning": true,
+  "incompleteCountsNote": "10 rejected of 1,000 produced · based on 100% of rejected parts · ⚠ Counts received for 40 of 63 machine-shifts (completed days).",
+  "incompleteCountsWarned": true,
+  "csvMessage": "Nothing was sent: 1 line(s) need fixing.Line 2: 6 fields, but the header has 5. Write numbers without a thousands separator (1200, not 1,200).",
+  "csvRefusedBeforeSending": true,
+  "saveStaysDisabled": true,
+  "retiredShiftKept": {
+    "selected": "D",
+    "sentToServer": "D",
+    "error": null
+  },
+  "retiredShiftNotSilentlyAll": true,
+  "entriesWithoutGdc": true,
+  "entriesNote": "Newest 71 loaded (more exist: narrow the selection) · not available: GDC",
+  "consoleErrors": []
+}

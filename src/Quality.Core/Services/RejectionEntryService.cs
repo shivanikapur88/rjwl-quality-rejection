@@ -65,8 +65,12 @@ public sealed class RejectionEntryService
         // Sixth Sonnet review: the shift table could not be read and no good copy exists yet (e.g. right after a start during
         // a database problem). The built-in default times may not be the plant's, and an entry's day and shift are permanent:
         // refuse (503) instead of stamping it wrongly. The app keeps the same submission id, so its retry cannot duplicate.
-        if (calendar.IsFallback && _calendar.LastLoadFailed)
-            return Fail(ErrorKind.Unavailable, "shifts_unavailable", "The plant's shift times cannot be read right now, so the entry cannot be dated. Please try again in a minute.");
+        // Astra review: ALSO when the table was read but is empty or unusable (no active shifts): the defaults are never
+        // authoritative for a new entry. Readiness reports "shifts: unavailable" in both cases.
+        if (calendar.IsFallback)
+            return Fail(ErrorKind.Unavailable, "shifts_unavailable", _calendar.LastLoadFailed
+                ? "The plant's shift times cannot be read right now, so the entry cannot be dated. Please try again in a minute."
+                : "No shift times are set up (qa.ShiftDefinitions), so the entry cannot be dated. Ask the administrator to set them up.");
         ServiceResult<CreateEntryResult>? result = null;
         await _master.InTransactionAsync(async () =>
         {
@@ -214,6 +218,20 @@ public sealed class RejectionEntryService
         var entry = await _router.For(shop!.EntryStoreKey).GetByIdAsync(id);
         if (entry is null || entry.ShopId != shop.Id || (user.IsInspector && entry.InspectorId != user.Id))   // ShopId check: a shared table can hold another shop's entry with this id
             return ServiceResult<EntryDto>.Fail(ErrorKind.NotFound, "entry_not_found", "Entry not found.");
+        return ServiceResult<EntryDto>.Ok((await WithCorrectionStatusAsync(new[] { entry }))[0]);
+    }
+
+    /// <summary>
+    /// Astra review: tells the app whether a save whose answer was lost was recorded. The entry saved with
+    /// <paramref name="submissionId"/> in this shop, or 404. An inspector sees only their own entries (no lookups of others' ids).
+    /// </summary>
+    public async Task<ServiceResult<EntryDto>> GetBySubmissionAsync(CurrentUser user, int shopId, Guid submissionId)
+    {
+        var (shop, err) = await _guard.AuthorizeAsync(user, shopId);
+        if (err is not null) return ServiceResult<EntryDto>.Fail(err);
+        var entry = await _router.For(shop!.EntryStoreKey).FindBySubmissionIdAsync(submissionId);
+        if (entry is null || entry.ShopId != shop.Id || (user.IsInspector && entry.InspectorId != user.Id))
+            return ServiceResult<EntryDto>.Fail(ErrorKind.NotFound, "entry_not_found", "No entry was saved with this submission.");
         return ServiceResult<EntryDto>.Ok((await WithCorrectionStatusAsync(new[] { entry }))[0]);
     }
 
