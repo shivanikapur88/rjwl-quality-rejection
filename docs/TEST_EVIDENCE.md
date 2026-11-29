@@ -460,3 +460,28 @@ After each fix, the suite was run 3 times with RCSI OFF and once with RCSI ON (6
 * a date edited during a load does not reach that load's second entries request (both requests used 2026-11-27);
 * "No production counts received yet. ⚠ Counts received for 0 of 2";
 * no console errors.
+
+## 20. Fixes after Astra's third recheck (commit `fc01691`)
+
+Clean clone of `fc01691`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck3/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 202 / 202 passed (7 new) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `de87653c…c5f` |
+
+**Guard checks:** each guard was disabled in turn and the matching test failed:
+* overlapping attempts;
+* the draft bound to its server;
+* the old-format origin;
+* the uncertain roster guess.
+
+**Not tested here:** durable storage on a phone. The fsync'd file replaces Android Preferences (`apply()`), and the unit tests cover a failed write; a release-signed Android device check is in the pilot gate.
+
+**Browser checks** (`docs/evidence/astra-recheck3/astra4.js`, `browser_checks.json`):
+* an explicit 0 today shows "Production counts show 0 produced", not "no counts received";
+* after a failed refresh, the controls and the link return to the dates actually shown (2026-11-27);
+* no console errors.
