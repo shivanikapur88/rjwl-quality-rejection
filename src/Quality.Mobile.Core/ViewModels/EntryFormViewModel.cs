@@ -510,8 +510,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 				if (!_visible)
 				{
 					// Fable review: the inspector already left this form; do not push a page over whatever is on screen now.
-					await _dialogs.AlertAsync(r.Value.AlreadySubmitted ? "Entry already saved" : "Entry saved",
-						$"Entry #{r.Value.Entry.Id}: {r.Value.Entry.PhenomenonName} × {r.Value.Entry.Quantity} on {r.Value.Entry.MachineCode} is saved.");
+					var saved = r.Value!;
+					await _dialogs.AlertAsync(saved.AlreadySubmitted ? "Entry already saved" : "Entry saved",
+						$"Entry #{saved.Entry.Id}: {saved.Entry.PhenomenonName} × {saved.Entry.Quantity} on {saved.Entry.MachineCode} is saved.");
 					return;
 				}
 				await _nav.GoToAsync("confirmation", new Dictionary<string, object>
@@ -552,7 +553,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				if (e.Kind == ApiErrorKind.SessionExpired && userId is int uid && _shop is not null && _stage is not null && _machine is not null)
 				{
 					// The app is about to return to sign-in; keep this entry so it can be resumed with the same submission id.
-					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks, SubmissionId));
+					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId));
 					ErrorMessage = e.Message;
 					break;
 				}

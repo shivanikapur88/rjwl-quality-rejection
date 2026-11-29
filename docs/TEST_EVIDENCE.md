@@ -313,3 +313,35 @@ Clean clone of `f6055c3`, fresh databases, script `verify3.sh` (output in `docs/
 * a 503 for `labels.html?x=1` is answered from the saved copy;
 * saved keys have no query strings, and 0 `/api` responses are saved;
 * no console errors.
+
+## 15. Complete Fable review after the fifth Sonnet review (commit `1ce130d`)
+
+Clean clone of `1ce130d`, fresh databases, script `verify3.sh` (output in `docs/evidence/fable2/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 137 warnings (all in the recovered Mobile.Core). The 2 added by this round's edits are removed in the next commit (back to 135). That commit only adds null annotations; after it, the 178 unit tests re-run and pass. |
+| Unit tests | 178 / 178 passed (7 new) |
+| Integration tests, RCSI ON / OFF | 61 / 61 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `0f3386a0…c31c` |
+
+**First verification run (commit `9a4a41c`), recorded as it happened.** With READ_COMMITTED_SNAPSHOT OFF, 1 of 61 tests failed: the production-count upload test (`docs/evidence/fable2/verify-first-run/`).
+- **Cause:** the new refused-delete test also uploaded production counts, in parallel with that test. The two uploads deadlocked, and the API answered the victim with 409 "Someone else was changing the same data at the same moment. Please try again." That answer is correct behaviour, but it made the other test fail.
+- **Fix (`1ce130d`):** the new test now makes the machine "in use" with a saved entry instead.
+- **Re-check:** the RCSI-OFF suite was run 3 times locally (61/61 each), then the clean-clone run above. The new test still fails on the code before the fix.
+
+**Mutation check:**
+- 4 of the new unit tests are the reviewer's probe tests, which failed on the code before the fixes.
+- The integration test `A_refused_delete_…` fails on the code before the fix.
+
+**Browser checks** (`docs/evidence/fable2/fable6.js`, result `browser_checks.json`):
+- a failed start shows "Try again" and recovers; "Numbers as of" is shown;
+- a calendar served one day later moves To and its limit;
+- a future "To" in a link is clamped;
+- the quick-range focus ring is drawn inside (offset −3 px);
+- an entries-list error is an alert;
+- after a 401 the message "Your session has expired" shows and focus is on the username;
+- a 26-day range on a 360 px phone shows the newest day;
+- at 1024 px the filter bar is one row (90 px, was 140);
+- the dark `theme-color` is set; installability errors: none; console errors: none.
