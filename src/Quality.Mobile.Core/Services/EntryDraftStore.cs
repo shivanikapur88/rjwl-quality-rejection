@@ -131,8 +131,6 @@ public sealed class EntryDraftStore
     }
 
     /// <summary>Writes the state to the device. False if it could not be stored (then nothing may be sent).</summary>
-    private bool _dirty;   // the last write failed: retried on the next change
-
     private bool Persist()
     {
         if (_storage is null) return true;
@@ -143,10 +141,9 @@ public sealed class EntryDraftStore
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
                 _answered.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(),
                 _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion)));
-            _dirty = false;
             return true;
         }
-        catch (Exception) { _dirty = true; return false; }
+        catch (Exception) { return false; }   // the state in memory is kept; the next change writes everything again
     }
 
     /// <summary>

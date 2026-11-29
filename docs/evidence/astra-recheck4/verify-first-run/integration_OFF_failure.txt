@@ -1,0 +1,10 @@
+Running tests from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify22/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+failed Quality.Tests.Integration.ReferenceDataTests.Rerunning_the_seed_after_a_seeded_phenomenon_was_renamed_gives_the_old_name_a_new_code (1s 075ms)
+  from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify22/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+  Assert.Equal() Failure: Strings differ
+                     ↓ (pos 8)
+  Expected: "FINAL-042"
+  Actual:   "FINAL-041"
+                     ↑ (pos 8)
+    at Quality.Tests.Integration.ReferenceDataTests.Rerunning_the_seed_after_a_seeded_phenomenon_was_renamed_gives_the_old_name_a_new_code() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify22/src/Quality.Tests.Integration/ReferenceDataTests.cs:91
+    at Quality.Tests.Integration.ReferenceDataTests.Rerunning_the_seed_after_a_seeded_phenomenon_was_renamed_gives_the_old_name_a_new_code() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify22/src/Quality.Tests.Integration/ReferenceDataTests.cs:106

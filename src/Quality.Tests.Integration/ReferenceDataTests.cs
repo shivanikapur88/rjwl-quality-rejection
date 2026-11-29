@@ -85,10 +85,13 @@ public sealed class ReferenceDataTests(SqlFixture f) : SqlTest(f)
         await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.RejectionPhenomena SET PhenomenonName = 'Renamed by admin', NormalizedName = 'RENAMED BY ADMIN' WHERE PhenomenonCode = 'FINAL-034'; SELECT 1");
         try
         {
+            // Other tests (Q8 concurrency) create FINAL phenomena in parallel, so "the highest code afterwards" may be theirs:
+            // the re-seeded name must get a NEW code above every code that existed before the seed ran.
+            var highestBefore = await SqlFixture.Scalar<string>(F.MasterCs, "SELECT MAX(PhenomenonCode) FROM qa.RejectionPhenomena WHERE PhenomenonCode LIKE 'FINAL-[0-9][0-9][0-9]'");
             await SqlFixture.RunScripts(F.MasterCs, "04_seed_phenomena");
             var code = await SqlFixture.Scalar<string>(F.MasterCs, "SELECT p.PhenomenonCode FROM qa.RejectionPhenomena p JOIN qa.InspectionStages s ON s.Id = p.InspectionStageId WHERE s.StageCode = 'FINAL' AND p.NormalizedName = @n", ("@n", norm));
-            var highest = await SqlFixture.Scalar<string>(F.MasterCs, "SELECT MAX(PhenomenonCode) FROM qa.RejectionPhenomena WHERE PhenomenonCode LIKE 'FINAL-[0-9][0-9][0-9]'");
-            Assert.Equal(highest, code);
+            Assert.True(string.CompareOrdinal(code, highestBefore) > 0, $"{code} should be above {highestBefore}");
+            Assert.Matches("^FINAL-[0-9]{3}$", code);
             Assert.NotEqual("FINAL-034", code);
             // A second re-run changes nothing.
             var count = await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RejectionPhenomena");
