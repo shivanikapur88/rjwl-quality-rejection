@@ -222,6 +222,50 @@ public sealed class ReportService
         var ordered = all.OrderByDescending(e => e.ServerCreatedAt).ThenByDescending(e => e.ShopId).ThenByDescending(e => e.Id).ToList();
         return ServiceResult<ReportEntriesDto>.Ok(new ReportEntriesDto(ordered.Take(max).Select(Mapping.ToDto).ToList(), ordered.Count > max, unavailable));
     }
+
+    /// <summary>Entries read per shop for the duplicate review (newest first); more than this is reported as truncated.</summary>
+    public const int MaxDuplicateScan = 20_000;
+    public static readonly TimeSpan DuplicateWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Mobile redesign §4, observation mode: pairs of non-reversed entries with the same shop, inspector, machine, phenomenon and
+    /// quantity, saved within <see cref="DuplicateWindow"/> of each other under different submission ids. Nothing is blocked or
+    /// changed: supervisors review the list, and the rates of confirmed duplicates and legitimate repeats decide whether it ever
+    /// becomes an alert. Computed when read, so the save path is unchanged (no extra write that could fail during a save).
+    /// </summary>
+    public async Task<ServiceResult<PossibleDuplicatesDto>> PossibleDuplicatesAsync(CurrentUser user, ReportQuery q)
+    {
+        var (scope, err) = await ScopeAsync(user, q);
+        if (err is not null) return ServiceResult<PossibleDuplicatesDto>.Fail(err);
+        var pairs = new List<PossibleDuplicateDto>(); var unavailable = new List<string>(); var truncated = new List<string>();
+        foreach (var s in scope!.Shops)
+        {
+            IReadOnlyList<QualityRejectionEntry> rows;
+            try { rows = await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, MaxDuplicateScan + 1); }
+            catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex)) { DbErrors.LogShopUnavailable(_log, s.ShopCode, "possible duplicates", ex); unavailable.Add(s.ShopCode); continue; }
+            if (rows.Count > MaxDuplicateScan) { truncated.Add(s.ShopCode); rows = rows.Take(MaxDuplicateScan).ToList(); }
+            pairs.AddRange(FindPossibleDuplicates(rows));
+        }
+        var ordered = pairs.OrderByDescending(p => p.Second.ServerCreatedAtUtc).ThenByDescending(p => p.Second.Id).ToList();
+        return ServiceResult<PossibleDuplicatesDto>.Ok(new PossibleDuplicatesDto(ordered, (int)DuplicateWindow.TotalMinutes, unavailable, truncated));
+    }
+
+    /// <summary>Each entry is paired with the closest EARLIER matching entry inside the window (a run of three gives two pairs).</summary>
+    public static IEnumerable<PossibleDuplicateDto> FindPossibleDuplicates(IEnumerable<QualityRejectionEntry> rows)
+    {
+        foreach (var g in rows.Where(e => e.ReversedAt == null)
+                     .GroupBy(e => (e.ShopId, e.InspectorId, e.MachineId, e.RejectionPhenomenonId, e.Quantity)))
+        {
+            var list = g.OrderBy(e => e.ServerCreatedAt).ThenBy(e => e.Id).ToList();
+            for (var i = 1; i < list.Count; i++)
+            {
+                var (a, b) = (list[i - 1], list[i]);
+                var gap = b.ServerCreatedAt - a.ServerCreatedAt;
+                if (gap <= DuplicateWindow && a.SubmissionId != b.SubmissionId)
+                    yield return new PossibleDuplicateDto(Mapping.ToDto(a), Mapping.ToDto(b), (int)Math.Round(gap.TotalSeconds));
+            }
+        }
+    }
 }
 
 /// <summary>

@@ -192,6 +192,19 @@ Astra's eighth recheck at `3126764` reproduced four high-severity shared-handset
 
 The pilot handset test must include an inspector handoff. The complete Fable review at `1f6ddd6` found four more mobile defects (an unconfirmed id adopted too early, a kept copy outliving its save, a sign-out erasing others' entries, an unbound Start new) and a missing notice of unsettled saves. All are fixed and covered by tests.
 
+Astra's ninth recheck at `fd0158e` reproduced eight cases: five high-severity shared-handset cases, a late receipt shown to the next inspector, a silent Home when storage is unreadable, and a dashboard background refresh. This round does not add more per-path fixes. It implements the **save and recovery redesign** ([design](design/MOBILE_RECOVERY_REDESIGN.md)):
+* every result is bound to its sign-in, server and visit;
+* the form is read-only while an earlier save is checked;
+* receipts and decisions are durable records;
+* notices go to their owner only;
+* certain failures keep the confirmed record;
+* the server cannot be changed while saves are open;
+* supervisors get a possible-duplicates report (observation mode).
+
+A randomized interleaving simulator found seven further defects, all fixed. Seeds 1–2,400 now pass its four invariants. The pilot gate adds the **release test pair** from the design (§2), on a release-signed shared handset:
+* a genuinely different rejection with the same details: two entries;
+* a typed copy: one entry.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
 
 Its pilot gate adds:

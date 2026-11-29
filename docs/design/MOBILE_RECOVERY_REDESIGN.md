@@ -1,6 +1,6 @@
 # Mobile save and recovery: redesign
 
-Status: **design for implementation** (Track 1 of the round-9 outline). It replaces the recovery logic that grew inside `EntryFormViewModel` over nine review rounds. That logic held recovery state in each form's own fields and flags, and each async path checked ownership in its own way. Each round closed the reported path while a neighbouring path stayed open.
+Status: **implemented** on `claude/mobile-recovery-redesign` (Track 1 of the round-9 outline). §7 lists where the implementation differs from this design. It replaces the recovery logic that grew inside `EntryFormViewModel` over nine review rounds. That logic held recovery state in each form's own fields and flags, and each async path checked ownership in its own way. Each round closed the reported path while a neighbouring path stayed open.
 
 ## 1. Goals and the promise to the plant
 
@@ -104,7 +104,7 @@ Editing the payload invalidates `distinctFrom` (hash mismatch), so the question 
 
 ## 4. Server safety net (observation mode)
 
-Server idempotency by submission id remains the primary control. In addition, `qa.PossibleDuplicates` logs, without blocking anything, every new entry that matches another entry within 10 minutes on:
+Server idempotency by submission id remains the primary control. In addition, a possible-duplicates report (`GET /api/reports/possible-duplicates`, see §7) lists, without blocking anything, every entry that matches another entry within 10 minutes on:
 - inspector,
 - machine,
 - phenomenon,
@@ -137,3 +137,12 @@ under a different submission id. Supervisors review the log. The rates of confir
 4. Home (unresolved list, "could not check", owner notices), bound sign-out, handset rules.
 5. Server `qa.PossibleDuplicates` (db script, insert on create, supervisor list endpoint), with integration tests.
 6. Docs, clean-clone verification, PR, Astra recheck.
+
+## 7. As implemented (differences from this design)
+
+- **No separate coordinator class.** The operation context (sign-in object, server, visit token), the read-only gate, durable receipts, decisions and owner notices are implemented in `EntryDraftStore` and `EntryFormViewModel`. The rule of §3.2 applies to every async path: a durable effect always happens, and a UI effect happens only if the context still holds. The store format stays 4, with new optional fields; older files load unchanged.
+- **Certain failures keep the record.** A 503, 429, 401, retryable 409 or certificate failure keeps the confirmed record (state Ready). Only a permanent refusal by the entry endpoint (validation, inactive phenomenon or machine) lets a first attempt go; that is the Refused state.
+- **The server log is computed, not written.** Possible duplicates are found when the report is read. That gives the same list as `qa.PossibleDuplicates` without a new table in three entry databases, and without an extra write on the save path.
+- **The simulator runs 40-step sequences.** By default 60 seeds run in the unit suite; 2,400 seeds were run for this round. Storage write failures are covered by the existing unit tests, not by the simulator.
+- **One form per machine** is enforced in effect, not by navigation. A second form shows the same unsettled save (its opening check), and receipts and decisions are shared through the store.
+

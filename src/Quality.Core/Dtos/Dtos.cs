@@ -123,6 +123,10 @@ public sealed record ReportDto(DateOnly FromDate, DateOnly ToDate, string? Shift
 /// <summary>Entries behind a drill-down (newest first, at most Limit). Reversed entries are excluded, as in the totals.</summary>
 public sealed record ReportEntriesDto(IReadOnlyList<EntryDto> Items, bool HasMore, IReadOnlyList<string> UnavailableShops);
 
+/// <summary>Mobile redesign §4: two entries that may be one rejection saved twice (observation mode; nothing is blocked).</summary>
+public sealed record PossibleDuplicateDto(EntryDto First, EntryDto Second, int SecondsApart);
+public sealed record PossibleDuplicatesDto(IReadOnlyList<PossibleDuplicateDto> Items, int WindowMinutes, IReadOnlyList<string> UnavailableShops, IReadOnlyList<string> TruncatedShops);
+
 // ---- Production counts (round 3, #8) ----
 // Fifth review: every field is required; a missing "producedQuantity" (e.g. a feed sending "produced") used to be read as 0
 // and overwrote real counts.

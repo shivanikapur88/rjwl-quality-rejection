@@ -99,6 +99,9 @@ public sealed class EntryDraftStore
     /// <summary>The saved unanswered saves could not be read yet (sending is blocked until they can).</summary>
     public bool LoadFailed => !_loaded;
 
+    /// <summary>Tries to read the saved state now (if not yet read). False while it cannot be read.</summary>
+    public bool TryRead() => TryLoad();
+
     private bool TryLoad()
     {
         if (_loaded) return true;
@@ -119,6 +122,7 @@ public sealed class EntryDraftStore
                 }
                 foreach (var a in p.Answered ?? new()) _answered.TryAdd(a.Id, a.At);
                 foreach (var a in p.Abandoned ?? new()) _abandoned.TryAdd(a.Id, a.At);
+                _receipts.AddRange(p.Receipts ?? new()); _decisions.AddRange(p.Decisions ?? new()); _notices.AddRange(p.Notices ?? new());
             }
             return _loaded = true;
         }
@@ -143,7 +147,8 @@ public sealed class EntryDraftStore
     // 4 = (Astra fifth recheck) the server was VERIFIED: written at send time by this version, or confirmed by the inspector.
     // A format-3 file may carry a host assigned by an older migration (918600a -> c97df79 -> fc01691), so it is not trusted.
     private const int FormatVersion = 4;
-    private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0);
+    private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0,
+        List<ReceiptRecord>? Receipts = null, List<DifferentDecision>? Decisions = null, List<OwnerNotice>? Notices = null);
 
     private static void Cap(Dictionary<Guid, DateTimeOffset> d)
     {
@@ -158,10 +163,10 @@ public sealed class EntryDraftStore
         if (!_loaded) return false;   // never overwrite a file that could not be read
         try
         {
-            Cap(_answered); Cap(_abandoned);
+            Cap(_answered); Cap(_abandoned); Trim();
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
                 _answered.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(),
-                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion)));
+                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion, _receipts, _decisions, _notices)));
             return true;
         }
         catch (Exception) { return false; }   // the state in memory is kept; the next change writes everything again
@@ -215,10 +220,28 @@ public sealed class EntryDraftStore
             case AttemptOutcome.Unknown:
                 SetPending(sent with { MaybeDelivered = true }, sending: false);
                 break;
-            default:
+            case AttemptOutcome.Refused:
+                // The entry endpoint refused these details for good (validation, inactive phenomenon or machine): they can never be
+                // stored as they are, so a first attempt is let go (the form shows why). An earlier attempt that may have been
+                // delivered keeps the record (Astra fourth recheck).
                 if (!_inFlight.ContainsKey(id) && _pending.TryGetValue(id, out var p) && !p.MaybeDelivered) Release(id);
                 break;
+            default:
+                // Redesign (simulator): an attempt that certainly stored nothing (503, 429, 401, a retryable 409, certificate) does
+                // NOT forget the record. The guarantee starts at Save: the confirmed rejection stays on the phone until the server
+                // has it or its owner explicitly discards it.
+                break;
         }
+    }
+
+    /// <summary>The server holds a DIFFERENT entry under <paramref name="sent"/>'s id (payload mismatch): the confirmed details are
+    /// kept under <paramref name="newId"/> so they are not lost with the settled id. False if they could not be stored.</summary>
+    public bool Rekey(PendingSubmission sent, Guid newId)
+    {
+        _pending[newId] = sent with { SubmissionId = newId, MaybeDelivered = false };
+        if (Persist()) return true;
+        _pending.Remove(newId);
+        return false;
     }
 
     /// <summary>The server answered <paramref name="submissionId"/> (saved or refused): no longer pending; remembered as answered.</summary>
@@ -292,19 +315,32 @@ public sealed class EntryDraftStore
     /// A read failure stops this press of Save (nothing is sent); nothing can load between the check and the record.
     /// </summary>
     /// <param name="distinct">Pending ids the inspector said are a different rejection from the one on the form.</param>
-    public BeginSendResult BeginSend(PendingSubmission sent, IReadOnlySet<Guid> distinct, out PendingSubmission? other)
+    public BeginSendResult BeginSend(PendingSubmission sent, IReadOnlySet<Guid> distinct, out PendingSubmission? other) =>
+        BeginSend(sent, out other, out _, distinct);
+
+    /// <summary>Redesign: as above, and a receipt of the same details found by an earlier lookup (the rejection the server
+    /// already has) is returned as <paramref name="receipt"/> unless the inspector said this entry is a different rejection.
+    /// "Different" decisions are durable and bound to this entry's id AND details (<see cref="AddDecision"/>).</summary>
+    public BeginSendResult BeginSend(PendingSubmission sent, out PendingSubmission? other, out ReceiptRecord? receipt, IReadOnlySet<Guid>? distinct = null)
     {
-        other = null;
+        other = null; receipt = null;
         if (!TryLoad()) return BeginSendResult.Blocked;
+        var hash = Hash(sent);
+        bool Decided(Guid id) => (distinct?.Contains(id) ?? false) || IsDecided(sent.SubmissionId, hash, "p:" + id);
         // Fable review: the outgoing id itself is an unsettled save bound to ANOTHER server (or to an unconfirmed origin): it is
         // never overwritten or re-bound by this send. It is returned as the other save; the form moves to a fresh id.
-        if (_pending.TryGetValue(sent.SubmissionId, out var own) && own.Server != (string.IsNullOrEmpty(sent.Server) ? CurrentServer() : sent.Server))
+        // Redesign: the form's own unsettled save with DIFFERENT details means the inspector typed another rejection over it; the
+        // earlier one is never overwritten (it may not be on the server): it is returned as the other save and the form moves on.
+        if (_pending.TryGetValue(sent.SubmissionId, out var own) && (own.Server != (string.IsNullOrEmpty(sent.Server) ? CurrentServer() : sent.Server)
+            || Hash(own with { Server = "" }) != Hash(sent with { Server = "" })))
         {
             other = own;
             return BeginSendResult.OtherPending;
         }
-        other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || distinct.Contains(id));
+        other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || Decided(id));
         if (other is not null) return BeginSendResult.OtherPending;
+        receipt = FindReceipt(sent, hash);
+        if (receipt is not null) return BeginSendResult.OtherReceipt;
         if (!SetPending(sent)) return BeginSendResult.Blocked;
         RemoveDraftsFor(sent.SubmissionId);   // a kept copy of this entry is now superseded by the recorded save
         return BeginSendResult.Recorded;
@@ -333,8 +369,90 @@ public sealed class EntryDraftStore
         return (saves, kept);
     }
 
+    /// <summary>Redesign §3.6: saves of ANY inspector on the current server that it has not confirmed yet; null when the saved
+    /// state cannot be read (then nobody can tell, and the server must not be changed without an administrator).</summary>
+    public int? UnresolvedOnCurrentServer()
+    {
+        if (!TryLoad()) return null;
+        var server = CurrentServer();
+        return _pending.Values.Count(p => p.Server == server);
+    }
+
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>
         PendingEntry(userId, shopId, stageId, machineId)?.SubmissionId;
+
+    // ---------- Redesign (Track 1): records that outlive the form that made them ----------
+    private readonly List<ReceiptRecord> _receipts = new();
+    private readonly List<DifferentDecision> _decisions = new();
+    private readonly List<OwnerNotice> _notices = new();
+    /// <summary>How long a receipt found by lookup protects other copies of the same details.</summary>
+    public static readonly TimeSpan ReceiptWindow = TimeSpan.FromHours(24);
+
+    /// <summary>The details that identify "the same rejection" for the copy check (owner, place and what was typed).</summary>
+    public static string Hash(PendingSubmission p) =>
+        string.Join("|", p.UserId, p.ShopId, p.StageId, p.MachineId, p.PhenomenonId, (p.QuantityText ?? "").Trim(), (p.Remarks ?? "").Trim().ToLowerInvariant());
+
+    private void Trim()
+    {
+        var now = Now();
+        _receipts.RemoveAll(x => now - x.At > ReceiptWindow);
+        if (_decisions.Count > MaxRemembered) _decisions.RemoveRange(0, _decisions.Count - MaxRemembered);
+        if (_notices.Count > 200) _notices.RemoveRange(0, _notices.Count - 200);
+    }
+
+    /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was
+    /// lost. Any other copy of the same details is asked about before it is sent.</summary>
+    public void RecordReceipt(PendingSubmission saved, long entryId, string phenomenonName, int quantity)
+    {
+        var dep = string.IsNullOrEmpty(saved.Server) || saved.Server == UnknownOrigin ? CurrentServer() : saved.Server;
+        _receipts.RemoveAll(x => x.SubmissionId == saved.SubmissionId);
+        _receipts.Add(new ReceiptRecord(dep, saved.UserId, saved.ShopId, saved.StageId, saved.MachineId, Hash(saved), saved.SubmissionId, entryId, phenomenonName, quantity, Now()));
+        Persist();   // in memory either way; the copy check works for this session even if the write fails
+    }
+
+    private ReceiptRecord? FindReceipt(PendingSubmission probe, string hash)
+    {
+        var dep = string.IsNullOrEmpty(probe.Server) ? CurrentServer() : probe.Server; var now = Now();
+        return _receipts.LastOrDefault(x => x.Deployment == dep && x.PayloadHash == hash && x.SubmissionId != probe.SubmissionId && now - x.At <= ReceiptWindow
+            && !IsDecided(probe.SubmissionId, hash, "r:" + x.EntryId));
+    }
+
+    /// <summary>The inspector said the entry <paramref name="formId"/> with exactly these details is a different rejection.</summary>
+    public void AddDecision(Guid formId, PendingSubmission details, string otherKey)
+    {
+        _decisions.Add(new DifferentDecision(formId, Hash(details with { SubmissionId = formId }), otherKey, Now()));
+        Persist();
+    }
+
+    public bool IsDecided(Guid formId, string hash, string otherKey) => _decisions.Any(d => d.FormId == formId && d.PayloadHash == hash && d.OtherKey == otherKey);
+
+    /// <summary>This id had an attempt that may have reached the server (its answer was lost at some point).</summary>
+    private readonly HashSet<Guid> _contested = new();
+    /// <summary>Simulator: another form (or visit) has seen this save while it was unsettled. Its receipt is then remembered even
+    /// when the answer was certain, so a copy typed from it on that other form is asked about instead of being sent again.
+    /// In memory only: after a restart a reopened form settles the save by lookup, which records the receipt anyway.</summary>
+    public void Contest(Guid submissionId) => _contested.Add(submissionId);
+    public bool WasContested(Guid submissionId) => _contested.Contains(submissionId);
+
+    public bool WasUncertain(Guid submissionId) => _pending.TryGetValue(submissionId, out var p) && p.MaybeDelivered;
+
+    /// <summary>Keeps <paramref name="text"/> for <paramref name="ownerUserId"/> only (shown on their Home, never to another inspector).</summary>
+    public void AddNotice(int ownerUserId, string text, string? deployment = null)
+    {
+        _notices.Add(new OwnerNotice(deployment ?? CurrentServer(), ownerUserId, text, Now()));
+        Persist();
+    }
+
+    /// <summary>Returns and removes <paramref name="ownerUserId"/>'s notices on the current server.</summary>
+    public IReadOnlyList<OwnerNotice> TakeNotices(int ownerUserId)
+    {
+        var dep = CurrentServer(); var mine = _notices.Where(n => n.OwnerUserId == ownerUserId && n.Deployment == dep).ToList();
+        if (mine.Count > 0) { _notices.RemoveAll(mine.Contains); Persist(); }
+        return mine;
+    }
+
+    /// <summary>Receipts found by lookup that still protect other copies, for diagnostics and tests.</summary>
+    public IReadOnlyList<ReceiptRecord> AllReceipts => _receipts.ToList();
 
     /// <summary>All unsettled saves (all servers), for diagnostics and tests.</summary>
     public IReadOnlyList<PendingSubmission> AllPending => _pending.Values.ToList();
@@ -343,11 +461,24 @@ public sealed class EntryDraftStore
 /// <summary>Stored: the server has the entry (saved or replayed, or "payload mismatch": an entry with this id exists).
 /// Unknown: the attempt may have reached the server. NotStored: this attempt certainly did not store it (not delivered, or
 /// refused by the entry endpoint, retryable or not); another attempt of the same id still may have (Astra fourth recheck).</summary>
-public enum AttemptOutcome { Stored, Unknown, NotStored }
+public enum AttemptOutcome { Stored, Unknown, NotStored, Refused }
 
 /// <summary>Recorded: may be sent. Blocked: the saved state could not be read or written; nothing may be sent. OtherPending:
-/// another unsettled save of this machine must be settled with the inspector first (nothing was recorded).</summary>
-public enum BeginSendResult { Recorded, Blocked, OtherPending }
+/// another unsettled save of this machine must be settled with the inspector first (nothing was recorded). OtherReceipt: the
+/// server already has a rejection with exactly these details, found by a lookup after a lost answer (asked about first).</summary>
+public enum BeginSendResult { Recorded, Blocked, OtherPending, OtherReceipt }
+
+/// <summary>Redesign: a rejection the server has, learnt by a lookup after a lost answer. Kept for a day so that any other copy
+/// of it on this phone (another form, a kept draft, a refused entry edited back) is asked about instead of sent.</summary>
+public sealed record ReceiptRecord(string Deployment, int OwnerUserId, int ShopId, int StageId, int MachineId, string PayloadHash, Guid SubmissionId,
+    long EntryId, string PhenomenonName, int Quantity, DateTimeOffset At);
+
+/// <summary>Redesign: the inspector said the entry <paramref name="FormId"/> with these details is a DIFFERENT rejection from
+/// <paramref name="OtherKey"/> ("p:" pending id, "r:" receipt entry id). Durable; a change of details needs a new decision.</summary>
+public sealed record DifferentDecision(Guid FormId, string PayloadHash, string OtherKey, DateTimeOffset At);
+
+/// <summary>Redesign: an outcome to show only to the inspector who made the save (e.g. a receipt that arrived after a hand-over).</summary>
+public sealed record OwnerNotice(string Deployment, int OwnerUserId, string Text, DateTimeOffset At);
 
 /// <summary>Device storage for the unknown-outcome saves (the app uses Preferences). Text in, text out.</summary>
 public interface IPendingSaveStorage

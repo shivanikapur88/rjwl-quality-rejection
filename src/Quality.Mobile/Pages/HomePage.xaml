@@ -14,6 +14,12 @@
             <ctl:StatusBar />
 
             <!-- Fable review: unsettled saves / kept entries of this inspector -->
+            <Border Style="{StaticResource ErrorBanner}" Padding="12,8" IsVisible="{Binding CheckFailed}">
+                <Label Text="{Binding CheckFailedText}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding CheckFailedText}" />
+            </Border>
+            <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasOwnerNotice}">
+                <Label Text="{Binding OwnerNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding OwnerNotice}" />
+            </Border>
             <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasUnsettled}">
                 <Label Text="{Binding UnsettledNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding UnsettledNotice}" />
             </Border>

@@ -140,18 +140,18 @@
     window.addEventListener('hashchange', () => { if (cal && location.hash !== lastHash) { ++viewSeq; applyHash(); load(); } });
     document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', async () => {
       if (!cal) return start();
-      const mine = ++viewSeq;
-      try { await refreshCalendar(); } catch { /* load() reports the problem */ }
+      const mine = ++viewSeq; userWaiting++;
+      try { await refreshCalendar(); } catch { /* load() reports the problem */ } finally { userWaiting--; }
       if (mine !== viewSeq) return;   // superseded by a newer Show, quick range or link
       el('to').value = cal.productionDate; el('from').value = addDays(cal.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; followsToday = true; pushNext = true; load();
     }));
     for (const id of ['from', 'to']) el(id).addEventListener('input', () => { followsToday = false; });   // typed by hand
     el('filters').addEventListener('submit', ev => { ev.preventDefault(); if (!cal) return start(); ++viewSeq; rangeBeforeDay = null; pushNext = true; load(); });
-    window.addEventListener('online', () => { if (!cal) start(); else if (!shown) load(); });
+    window.addEventListener('online', () => { if (!cal) start(); else if (!shown) load(false, true); });
     // "Show" after a failed start: the empty date fields would only show the browser's "fill out this field" bubble.
     el('filters').querySelector('button[type=submit]').addEventListener('click', ev => { if (!cal) { ev.preventDefault(); start(); } });
     // Back to an open window after a while (desktop app): show current numbers.
-    document.addEventListener('visibilitychange', () => { if (cal && document.visibilityState === 'visible' && Date.now() - lastLoadAt > 5 * 60 * 1000) load(); });
+    document.addEventListener('visibilitychange', () => { if (cal && document.visibilityState === 'visible' && Date.now() - lastLoadAt > 5 * 60 * 1000) load(false, true); });
     await start();
   });
 
@@ -200,10 +200,13 @@
     writeHash(); renderChips();
   }
 
-  async function load(focusChips = false) {
+  let userWaiting = 0;   // a user's view request (quick range) still waiting for the calendar
+  /** background: a refresh the user did not ask for (tab shown again, back online). It never supersedes a user request. */
+  async function load(focusChips = false, background = false) {
+    if (background && userWaiting) return;   // Astra ninth recheck: the pending user selection loads instead
     // Astra fourth recheck: the selection of THIS load is captured before anything is awaited; the calendar refresh, the
     // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
-    ++viewSeq;   // Astra eighth recheck: ANY new view (Show, a chart day, a chip, a link) supersedes a quick range still waiting
+    if (!background) ++viewSeq;   // Astra eighth recheck: ANY new view (Show, a chart day, a chip, a link) supersedes a quick range still waiting
     const requested = snapshot();
     // Fable review: a history step asked for by THIS load's action is taken now, so a superseded load cannot leave it for the next.
     const pushThis = pushNext || focusChips; pushNext = false;

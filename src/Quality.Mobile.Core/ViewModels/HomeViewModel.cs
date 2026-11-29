@@ -36,6 +36,16 @@ public sealed class HomeViewModel : BaseViewModel
 
 	public bool HasUnsettled => UnsettledNotice is not null;
 
+	/// <summary>Redesign: the saved entries on this phone could not be read, so Home cannot say whether any are waiting. Never
+	/// shown as an empty queue.</summary>
+	public bool CheckFailed => _drafts is not null && _session.IsInspector && !_drafts.TryRead();
+	public string CheckFailedText => "Could not check the saves kept on this phone. Nothing is sent until they can be read; restart the app, and if this stays, contact the administrator.";
+
+	private string? _ownerNotice;
+	/// <summary>Redesign: outcomes kept for this inspector only (e.g. a save confirmed after a hand-over).</summary>
+	public string? OwnerNotice { get => _ownerNotice; private set { if (Set(ref _ownerNotice, value, nameof(OwnerNotice))) OnPropertyChanged(nameof(HasOwnerNotice)); } }
+	public bool HasOwnerNotice => !string.IsNullOrEmpty(_ownerNotice);
+
 	public ObservableCollection<ShopDto> Shops { get; } = new ObservableCollection<ShopDto>();
 
 	public string Welcome => ((object)_session.User == null) ? "" : (_session.User.DisplayName + " (" + _session.User.EmployeeCode + ")");
@@ -130,6 +140,12 @@ public sealed class HomeViewModel : BaseViewModel
 		OnPropertyChanged(nameof(CorrectionsButtonText));
 		OnPropertyChanged(nameof(UnsettledNotice));
 		OnPropertyChanged(nameof(HasUnsettled));
+		OnPropertyChanged(nameof(CheckFailed));
+		if (_drafts is not null && _session.User?.UserId is int me && _session.IsInspector)
+		{
+			var mine = _drafts.TakeNotices(me);
+			if (mine.Count > 0) OwnerNotice = string.Join("\n", mine.Select(n => n.Text));
+		}
 		if (CanRecord)
 		{
 			await LoadAsync();
