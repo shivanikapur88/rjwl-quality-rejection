@@ -49,16 +49,30 @@ public sealed class EntryDraftStore
 
     private readonly Dictionary<(int User, int Shop, int Stage, int Machine), PendingSubmission> _pending = new();
 
-    public void SetPending(PendingSubmission pending) =>
-        _pending[(pending.UserId, pending.ShopId, pending.StageId, pending.MachineId)] = pending with { SentAt = Now() };
+    // Sixth Sonnet review: ids the server has answered (saved or refused), kept for PendingLifetime. A form that adopted an
+    // id from another form (reopened while that save was on its way) keeps it once the other form's answer settles it: a
+    // repeat save is then replayed by the server ("already saved") instead of being sent under a new id (a duplicate).
+    private readonly Dictionary<Guid, DateTimeOffset> _answered = new();
 
-    /// <summary>The outcome of <paramref name="submissionId"/> is known (saved or refused): forget it.</summary>
+    public void SetPending(PendingSubmission pending)
+    {
+        if (WasAnswered(pending.SubmissionId)) return;   // a late "unknown" must not bring back an id the server has answered
+        _pending[(pending.UserId, pending.ShopId, pending.StageId, pending.MachineId)] = pending with { SentAt = Now() };
+    }
+
+    /// <summary>The outcome of <paramref name="submissionId"/> is known (saved or refused): forget it as pending.</summary>
     public void SettlePending(Guid submissionId)
     {
         foreach (var k in _pending.Where(kv => kv.Value.SubmissionId == submissionId).Select(kv => kv.Key).ToList()) _pending.Remove(k);
+        foreach (var old in _answered.Where(kv => Now() - kv.Value > PendingLifetime).Select(kv => kv.Key).ToList()) _answered.Remove(old);
+        _answered[submissionId] = Now();
     }
 
-    public void ClearPending() => _pending.Clear();
+    /// <summary>The server answered this id within the last <see cref="PendingLifetime"/>.</summary>
+    public bool WasAnswered(Guid submissionId) =>
+        _answered.TryGetValue(submissionId, out var at) && Now() - at <= PendingLifetime;
+
+    public void ClearPending() { _pending.Clear(); _answered.Clear(); }
 
     /// <summary>The unexpired pending save of this user, shop, stage and machine, with its details; null if none.</summary>
     public PendingSubmission? PendingEntry(int userId, int shopId, int stageId, int machineId)

@@ -13,6 +13,9 @@
   const COLLAPSED_PARETO = 15, COLLAPSED_ENTRIES = 20, MACHINE_ROWS = 15;
   let showAllPareto = false, showAllEntries = false, lastEntries = null;
   let rangeBeforeDay = null;   // the date range in use before a day was clicked, restored when the "Day" chip is removed
+  // Sixth Sonnet review: only a range from a quick button or the default view moves on with "today"; a picked day or dates
+  // typed by hand stay as chosen (a supervisor looking at yesterday's night shift is not switched to an empty new day).
+  let followsToday = true;
   let lastHash = '';
 
   const isoDay = d => d.toISOString().slice(0, 10);
@@ -54,6 +57,7 @@
     drill.machineId = /^\d+$/.test(h.m || '') ? h.m : null; drill.machineLabel = drill.machineId ? h.ml : null; drill.machineKnown = false;
     drill.phenomenonId = /^\d+$/.test(h.p || '') ? h.p : null; drill.phenomenonLabel = drill.phenomenonId ? h.pl : null; drill.phenomenonKnown = false;
     rangeBeforeDay = null;
+    followsToday = !validDay(h.to) || (el('to').value === cal.productionDate && el('from').value !== el('to').value);
   }
 
   // ---- start-up and the plant calendar ----
@@ -76,17 +80,20 @@
     const c = await api('/api/reports/calendar');
     const old = cal.productionDate;
     cal = c; shifts = c.shifts; calReadAt = Date.now();
-    if (c.productionDate !== old && el('to').value === old) {
+    if (c.productionDate !== old && followsToday && el('to').value === old) {
       const len = daysBetween(el('from').value, old);
       el('to').value = c.productionDate; el('from').value = addDays(c.productionDate, -len);
     }
     showCalendar();
   }
 
-  function startFailed(e) {
+  function startFailed(e, again = start) {
     showError(e);
     const retry = make('button', 'link-dark', 'Try again'); retry.type = 'button';
-    retry.addEventListener('click', start);
+    retry.addEventListener('click', async () => {
+      await again();
+      if (el('error').hidden) el('shop').focus();   // succeeded: focus returns to the filters, not to the page top
+    });
     el('error').append(' ', retry);
     retry.focus();
   }
@@ -114,10 +121,13 @@
     document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', async () => {
       if (!cal) return start();
       try { await refreshCalendar(); } catch { /* load() reports the problem */ }
-      el('to').value = cal.productionDate; el('from').value = addDays(cal.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; pushNext = true; load();
+      el('to').value = cal.productionDate; el('from').value = addDays(cal.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; followsToday = true; pushNext = true; load();
     }));
+    for (const id of ['from', 'to']) el(id).addEventListener('input', () => { followsToday = false; });   // typed by hand
     el('filters').addEventListener('submit', ev => { ev.preventDefault(); if (!cal) return start(); rangeBeforeDay = null; pushNext = true; load(); });
-    window.addEventListener('online', () => { if (!cal) start(); });
+    window.addEventListener('online', () => { if (!cal) start(); else if (!shown) load(); });
+    // "Show" after a failed start: the empty date fields would only show the browser's "fill out this field" bubble.
+    el('filters').querySelector('button[type=submit]').addEventListener('click', ev => { if (!cal) { ev.preventDefault(); start(); } });
     // Back to an open window after a while (desktop app): show current numbers.
     document.addEventListener('visibilitychange', () => { if (cal && document.visibilityState === 'visible' && Date.now() - lastLoadAt > 5 * 60 * 1000) load(); });
     await start();
@@ -148,10 +158,10 @@
   // The filters of the view currently shown: restored when a new selection cannot be loaded (Fable review), so chips, URL
   // and inputs never describe numbers that are not on the screen.
   let shown = null;
-  const snapshot = () => ({ from: el('from').value, to: el('to').value, shop: el('shop').value, shift: el('shift').value, drill: { ...drill }, rangeBeforeDay });
+  const snapshot = () => ({ from: el('from').value, to: el('to').value, shop: el('shop').value, shift: el('shift').value, drill: { ...drill }, rangeBeforeDay, followsToday });
   function restore(st) {
     el('from').value = st.from; el('to').value = st.to; el('shop').value = st.shop; el('shift').value = st.shift;
-    Object.assign(drill, st.drill); rangeBeforeDay = st.rangeBeforeDay;
+    Object.assign(drill, st.drill); rangeBeforeDay = st.rangeBeforeDay; followsToday = st.followsToday;
     writeHash(); renderChips();
   }
 
@@ -199,9 +209,10 @@
       if (shown) {
         // The failed selection's history step is removed again (otherwise Back would seem to do nothing once).
         if (pushed && location.hash !== hashBefore) { lastHash = hashBefore; history.back(); }
-        restore(shown); showError(new Error(e.message + ' The previous selection is still shown.'));
+        const msg = /[.!?]$/.test(e.message) ? e.message : e.message + '.';
+        restore(shown); showError(new Error(msg + ' The previous selection is still shown.'));
       }
-      else showError(e);
+      else startFailed(e, () => load());   // nothing shown yet: offer Try again (sixth Sonnet review)
     }
     finally { if (seq === loadSeq) document.body.classList.remove('busy'); }
   }
@@ -217,7 +228,7 @@
       host.append(b);
     };
     if (el('from').value && el('from').value === el('to').value) chip(`Day: ${shortDay(el('from').value)}`, () => {
-      if (rangeBeforeDay) { el('from').value = rangeBeforeDay.from; el('to').value = rangeBeforeDay.to; rangeBeforeDay = null; }
+      if (rangeBeforeDay) { el('from').value = rangeBeforeDay.from; el('to').value = rangeBeforeDay.to; followsToday = !!rangeBeforeDay.follows; rangeBeforeDay = null; }
       else el('from').value = addDays(el('to').value, -6);
     });
     if (el('shop').value) chip(`Shop: ${el('shop').selectedOptions[0].text}`, () => { el('shop').value = ''; });
@@ -421,7 +432,8 @@
     }
   }
   function pickDay(d) {
-    if (el('from').value !== el('to').value) rangeBeforeDay = { from: el('from').value, to: el('to').value };
+    if (el('from').value !== el('to').value) rangeBeforeDay = { from: el('from').value, to: el('to').value, follows: followsToday };
+    followsToday = false;
     el('from').value = el('to').value = d; load(true);
   }
 

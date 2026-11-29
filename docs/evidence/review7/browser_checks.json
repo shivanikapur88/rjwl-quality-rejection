@@ -1,0 +1,16 @@
+{
+  "pickedDayKept": {
+    "picked": "2026-11-29",
+    "after": "2026-11-29",
+    "from": "2026-11-29"
+  },
+  "pickedDayKeptOk": true,
+  "quickRangeFollows": true,
+  "showRetriesAfterFailedStart": true,
+  "focusAfterTryAgain": "shop",
+  "keptSelectionMessage": "totals down. The previous selection is still shown.",
+  "firstLoadFailureOffersTryAgain": true,
+  "firstLoadRecovered": true,
+  "labelsExpiredMessage": "Your session has expired. Please sign in again.",
+  "consoleErrors": []
+}

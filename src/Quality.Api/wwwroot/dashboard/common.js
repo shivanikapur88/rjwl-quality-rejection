@@ -8,6 +8,13 @@ const QR = (() => {
   // No expiry check against this PC's clock (it may be wrong by hours): the server decides; a 401 clears the session.
   const valid = s => !!(s && s.token);
 
+  /** Session over (401): sign-in form after a reload, with "Your session has expired" (Fable review; used by every page). */
+  function expire() {
+    clear();
+    try { sessionStorage.setItem(KEY + '.expired', '1'); } catch { }
+    location.reload();
+  }
+
   async function api(path, opts = {}) {
     const s = session();
     const headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
@@ -16,11 +23,7 @@ const QR = (() => {
     let r;
     try { r = await fetch(path, Object.assign({}, opts, { headers, cache: 'no-store' })); }
     catch { throw new Error('Cannot reach the server. Check the network and try again.'); }
-    if (r.status === 401 && s) {
-      clear();
-      try { sessionStorage.setItem(KEY + '.expired', '1'); } catch { }   // shown on the sign-in form after the reload (Fable review)
-      location.reload(); throw new Error('Your session has expired.');
-    }
+    if (r.status === 401 && s) { expire(); throw new Error('Your session has expired.'); }
     if (!r.ok) {
       let msg = 'The server had a problem (' + r.status + '). Please try again.';
       try { const p = await r.json(); if (p && p.title) msg = p.title; } catch { }
@@ -76,5 +79,5 @@ const QR = (() => {
     if (b) b.addEventListener('click', async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; b.hidden = true; });
   });
 
-  return { api, session, clear, wireLogin, el, fmt, text, make };
+  return { api, session, clear, expire, wireLogin, el, fmt, text, make };
 })();

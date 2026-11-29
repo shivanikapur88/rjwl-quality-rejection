@@ -24,7 +24,7 @@ public abstract class ApiControllerBase : ControllerBase
         var status = e.Kind switch
         {
             ErrorKind.Validation => 400, ErrorKind.Unauthorized => 401, ErrorKind.Forbidden => 403,
-            ErrorKind.NotFound => 404, ErrorKind.Conflict => 409, _ => 500,
+            ErrorKind.NotFound => 404, ErrorKind.Conflict => 409, ErrorKind.Unavailable => 503, _ => 500,
         };
         return ProblemFor(status, e.Code, e.Message);
     }
@@ -59,7 +59,7 @@ public static class ErrorHandling
         {
             ConcurrencyConflictException or DbUpdateConcurrencyException => (409, "concurrent_edit", "This record was changed by someone else. Refresh and try again."),
             UniqueViolationException => (409, "duplicate", "A record with the same unique value already exists."),
-            BadHttpRequestException { StatusCode: 413 } => (413, "request_too_large", "The request is too large (for uploads: at most 5,000 rows)."),
+            BadHttpRequestException { StatusCode: 413 } => (413, "request_too_large", "The request is too large."),
             BadHttpRequestException bre => (bre.StatusCode is >= 400 and < 500 ? bre.StatusCode : 400, "bad_request", "The request was not valid."),
             OperationCanceledException when ex is not TimeoutException => (499, "cancelled", "The request was cancelled."),
             // Connection pool exhausted (all connections busy): SqlClient raises InvalidOperationException, not SqlException.

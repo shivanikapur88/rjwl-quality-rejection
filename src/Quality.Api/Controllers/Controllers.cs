@@ -40,6 +40,7 @@ public sealed class HealthController : ControllerBase
         var components = new Dictionary<string, string>();
         components["master"] = await CanConnect(t => master.Database.CanConnectAsync(t));
         foreach (var key in router.Keys) components["entries:" + key] = await CanConnect(t => router.CanConnectAsync(key, t));
+        var connectFailed = components.Values.Any(v => v != "ok");   // a database could not even be reached (not a script/permission problem)
         // Round 2: entries are stamped with shifts from qa.ShiftDefinitions; a fallback calendar means those are not being used.
         var calendarProvider = HttpContext.RequestServices.GetRequiredService<Quality.Core.Services.IShiftCalendarProvider>();
         var calendar = await calendarProvider.GetAsync();
@@ -74,6 +75,9 @@ public sealed class HealthController : ControllerBase
             }
         }
         var ok = components.Values.All(v => v == "ok");
+        // Sixth Sonnet review: after a database restart the pools hold dead connections that would otherwise be discarded one
+        // per failed use. Clearing them here (at most once per readiness period, 10 s) lets the API recover by itself quickly.
+        if (connectFailed) Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
         return (ok ? 200 : 503, new ReadinessDto(ok ? "ok" : "unavailable", components, warnings.Distinct().ToList()));
 
         static async Task<string> CanConnect(Func<CancellationToken, Task<bool>> probe)

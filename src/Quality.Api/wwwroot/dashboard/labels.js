@@ -47,7 +47,7 @@
         host.append(card);
         // The SVG needs the bearer token, so fetch it and show it through a blob: URL (allowed by the page's CSP).
         fetch(`/api/admin/machines/${m.id}/qr.svg`, { headers: { Authorization: 'Bearer ' + s.token } })
-          .then(r => { if (r.status === 401) { clear(); location.reload(); throw new Error('session'); } return r.ok ? r.blob() : Promise.reject(new Error('QR ' + r.status)); })
+          .then(r => { if (r.status === 401) { QR.expire(); throw new Error('session'); } return r.ok ? r.blob() : Promise.reject(new Error('QR ' + r.status)); })
           .then(b => new Promise(res => { const u = URL.createObjectURL(b); urls.push(u); img.onload = img.onerror = res; img.src = u; }))
           .catch(() => { img.replaceWith(make('div', 'error', 'QR code could not be loaded')); })
           .finally(settled);

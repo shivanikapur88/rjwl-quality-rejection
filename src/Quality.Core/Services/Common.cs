@@ -5,7 +5,7 @@ using Quality.Core.Entities;
 
 namespace Quality.Core.Services;
 
-public enum ErrorKind { Validation, Unauthorized, Forbidden, NotFound, Conflict }
+public enum ErrorKind { Validation, Unauthorized, Forbidden, NotFound, Conflict, Unavailable }
 
 public sealed record ServiceError(ErrorKind Kind, string Code, string Message);
 

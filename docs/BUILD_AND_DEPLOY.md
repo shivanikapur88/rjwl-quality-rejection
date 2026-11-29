@@ -59,6 +59,8 @@ No secrets are in source. The API refuses to start without these settings (user-
 | `Corrections:MaxAgeDays` | optional, default 30; inspectors cannot request corrections of older production days |
 | `Health:RequestsPerMinutePerClient` | optional, default 60; limit of `/api/health/ready` per address |
 
+Connection strings: add `Connect Timeout=5` so that, while a database is down, requests fail after about 5 seconds instead of the default 15 per attempt (a report touches several databases). After a database restart the API recovers by itself; readiness clears the connection pools when a database could not be reached (measured: "ok" again within about 10 seconds of the databases being online).
+
 Connection pool: a PRE/FINAL save holds one master connection and opens a second one from the same pool for the entry insert. With many simultaneous saves the default pool (100) can run out; add `Max Pool Size=200` to the Master/PRE/FINAL connection strings if more than about 50 inspectors save at once. Admin deletes of a machine or phenomenon that is being used by saves at that moment give up after 3 seconds with "in use … try again" instead of waiting.
 
 Template (no secrets): `src/Quality.Api/appsettings.json`. Development example:

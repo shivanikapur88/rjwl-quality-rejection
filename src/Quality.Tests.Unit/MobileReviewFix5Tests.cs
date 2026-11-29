@@ -31,7 +31,7 @@ public sealed partial class MobileViewModelTests
         Assert.Equal(Phen.Id, again.SelectedPhenomenon?.Id);   // the details the id belongs to are on screen
         Assert.Equal("3", again.QuantityText);
         Assert.Equal("edge crack", again.Remarks);
-        Assert.Contains("got no answer", again.ErrorMessage);
+        Assert.Contains("has had no answer", again.ErrorMessage);
         Assert.Contains("NEW rejection", again.ErrorMessage);
     }
 

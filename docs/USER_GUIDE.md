@@ -26,7 +26,7 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
 |---|---|---|
 | "…may not have been saved. Tap Save again - it will not create a duplicate." | The network failed and the app does not know if the server got it | Tap **Save entry** again (the form is still filled). It can never create two entries. |
 | "Already saved earlier – no duplicate created" on the confirmation | Your earlier attempt did reach the server | Nothing; it is saved once. If you were recording a **new** rejection that happens to look the same, tap **Record another** and save it again. |
-| "Your save at 10:05 got no answer…" when you open a machine again | A save on this machine within the last 30 minutes got no answer | The form shows that entry again. Tap **Save entry** to finish it (no duplicate). For a new rejection, check **My entries** first. After 30 minutes the form starts empty. |
+| "Your save at 10:05 has had no answer…" when you open a machine again | A save on this machine within the last 30 minutes has had no answer yet (it may still be on its way) | The form shows that entry again. Tap **Save entry** to finish it (no duplicate). For a new rejection, check **My entries** first. After 30 minutes the form starts empty. |
 | "The selected rejection phenomenon is no longer active" | An administrator just deactivated it | The list reloads; choose again |
 | "Machine no longer active" | An administrator just deactivated the machine | You are taken back to the refreshed machine list |
 | Session expired while saving | Your sign-in ended during the save | Sign in again as the **same** user; the entry reopens with the same details. Tap **Save entry**; it cannot duplicate. |

@@ -62,6 +62,11 @@ public sealed class RejectionEntryService
             return Fail(ErrorKind.Validation, "stage_not_in_shop", "The selected inspection stage does not belong to the selected shop.");
 
         var calendar = await _calendar.GetAsync();
+        // Sixth Sonnet review: the shift table could not be read and no good copy exists yet (e.g. right after a start during
+        // a database problem). The built-in default times may not be the plant's, and an entry's day and shift are permanent:
+        // refuse (503) instead of stamping it wrongly. The app keeps the same submission id, so its retry cannot duplicate.
+        if (calendar.IsFallback && _calendar.LastLoadFailed)
+            return Fail(ErrorKind.Unavailable, "shifts_unavailable", "The plant's shift times cannot be read right now, so the entry cannot be dated. Please try again in a minute.");
         ServiceResult<CreateEntryResult>? result = null;
         await _master.InTransactionAsync(async () =>
         {

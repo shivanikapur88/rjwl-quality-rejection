@@ -387,7 +387,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 					QuantityText = pend.QuantityText;
 					Remarks = pend.Remarks;
 					SetRemarksOpen(!string.IsNullOrEmpty(pend.Remarks));
-					ErrorMessage = $"Your save at {pend.SentAt.ToLocalTime():HH:mm} got no answer, so it may or may not be recorded. Its details are shown again: tap Save to finish it (no duplicate is created). If this is a NEW rejection, check My entries first.";
+					ErrorMessage = $"Your save at {pend.SentAt.ToLocalTime():HH:mm} has had no answer (it may still be on its way), so it may or may not be recorded. Its details are shown again: tap Save to finish it (no duplicate is created). If this is a NEW rejection, check My entries first.";
 				}
 			}
 		});
@@ -428,7 +428,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		{
 			return;
 		}
-		if (_drafts.PendingFor(uid, _shop.Id, _stage.Id, _machine.Id) != SubmissionId)
+		// Renewed only when the 30 minutes are over. An id answered meanwhile (by another form for this machine) is KEPT:
+		// saving again is then replayed as "already saved", never stored a second time (sixth Sonnet review).
+		if (_drafts.PendingFor(uid, _shop.Id, _stage.Id, _machine.Id) != SubmissionId && !_drafts.WasAnswered(SubmissionId))
 		{
 			_outcomeUnknown = false;
 			SubmissionId = Guid.NewGuid();
@@ -477,6 +479,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		var userId = _session.User?.UserId;   // captured now: an expired session clears it
 		var sentId = SubmissionId;
 		var answered = false;
+		var savedOk = false;
 		// Fable review: remembered BEFORE sending, with the details sent. Clear or Back while the request is on its way can
 		// then no longer give the retry a new id, and a reopened form shows what was actually sent.
 		PendingSubmission? sent = userId is int su
@@ -507,6 +510,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (r.IsSuccess)
 			{
 				_submittedOk = true;
+				savedOk = true;
 				if (!_visible)
 				{
 					// Fable review: the inspector already left this form; do not push a page over whatever is on screen now.
@@ -568,7 +572,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 				_outcomeUnknown = true;
 				RememberOutcome(sent, sentId);
 			}
-			ErrorMessage = "Something went wrong. Please try again. Your entry may not have been saved. Tap Save again – it will not create a duplicate.";
+			ErrorMessage = savedOk
+				? "Your entry is saved, but the confirmation could not be shown. Check My entries."   // the save itself succeeded
+				: "Something went wrong. Please try again. Your entry may not have been saved. Tap Save again – it will not create a duplicate.";
 		}
 		finally
 		{
