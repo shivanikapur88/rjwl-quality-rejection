@@ -92,7 +92,7 @@ The dashboard installs as a desktop app from Edge or Chrome (PWA). Chromium repo
 * the shift summary could not recover from a failed first load;
 * unreadable entry tables were invisible to readiness and the server log.
 
-A missing produced quantity in a count upload is now refused instead of read as 0. Low items: desktop app on server errors, cache keys, dashboard focus, labels and axis. See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#fifth-full-application-review-sonnet-55-after-the-desktop-app). Deployment note: `/api/health/ready` now returns 503 when an entries table cannot be read (for example db/12 or db/15 not run), with the SQL error number in the answer and the details in the server log.
+A missing produced quantity in a count upload is now refused instead of read as 0. Low items: desktop app on server errors, cache keys, dashboard focus, labels and axis. See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#fifth-full-application-review-sonnet-55-after-the-desktop-app). Deployment note: `/api/health/ready` now returns 503 when an entries table cannot be read (for example db/12 or db/15 not run), with a generic warning in the answer and the details (including the SQL error number) in the server log only.
 
 ### Complete Fable review (after the fifth Sonnet review)
 
@@ -105,4 +105,41 @@ Fable found **one high defect**, now fixed: Clear or Back while a save was still
 
 All 1,188 recomputed dashboard numbers matched. See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#complete-review-by-claude-fable-after-the-fifth-sonnet-review).
 
- the server, database and app logic are complete and tested against SQL Server. The build is **not** ready for production use until the ✗ items in the "Tested on Android" and "Blocked" columns are done: the device acceptance run, the machine list, the package id, keystore and certificate, and business acceptance. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) and the checklist in [TEST_EVIDENCE.md §3](TEST_EVIDENCE.md).
+### Sixth full review (Sonnet 5.5)
+
+**No high-severity defect.** Medium findings fixed:
+* a second duplicate path (a reopened form after the first save was answered);
+* recovery after a database outage (measured: within 10 s, no restart);
+* entries no longer stamped with default shift times when the shift table cannot be read (503 instead);
+* the dashboard no longer moves a picked day when "today" changes.
+
+See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#sixth-full-application-review-sonnet-55-after-the-complete-fable-review). Deployment: `Connect Timeout=5` in the connection strings is recommended (BUILD_AND_DEPLOY §3).
+
+### Independent Codex review (Astra) and recheck: **live pilot on hold**
+
+Astra's first review found five high defects, all fixed:
+* a delayed or restarted retry could duplicate an entry;
+* a CSV `1,200` was read as 1;
+* coverage could not show count completeness (a clean shift showed "counts missing");
+* an empty shift table allowed default shift stamps;
+* the rollback would have restored the shared databases whole.
+
+Astra's recheck at `918600a` closed four findings, partly closed four, and found eight remaining defects. All eight are now fixed:
+* a late timeout or a server switch could still duplicate;
+* the only id that makes a retry safe could be lost (age purge, failed storage write);
+* historical completeness used today's machine list;
+* excluded shops could fill the entries page;
+* `N-1` shift links were dropped;
+* the Start-new button was hidden after a timeout;
+* the rollback's trigger instruction was wrong.
+
+See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#independent-review-by-astra-codex-at-fb2dbcf).
+
+**Before live capture (Astra's recommendation):**
+* an isolated November reconciliation against the signed shift totals;
+* the delayed-response, restart and server-switch cases on a **release-signed device over plant Wi-Fi**, with exactly one entry on the intended server;
+* one completed shift reconciled with a clean machine, an explicit zero and a missing count;
+* the database owners' table-level rollback rehearsal on copies;
+* RJWL's approval of the machine list, shift boundaries, production-count source, and the rework and multiple-defect rules.
+
+**Release-candidate verdict:** the server, database and app logic are complete and tested against SQL Server. The build is **not** ready for production use until the ✗ items in the "Tested on Android" and "Blocked" columns are done: the device acceptance run, the machine list, the package id, keystore and certificate, and business acceptance. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) and the checklist in [TEST_EVIDENCE.md §3](TEST_EVIDENCE.md).

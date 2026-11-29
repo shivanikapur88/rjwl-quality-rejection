@@ -404,7 +404,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		QuantityText = d.QuantityText;
 		Remarks = d.Remarks;
 		SubmissionId = d.SubmissionId;
-		_outcomeUnknown = _drafts.PendingFor(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id) == d.SubmissionId;   // Clear keeps a pending id
+		_outcomeUnknown = _drafts.IsPending(d.SubmissionId);   // Clear keeps a pending id
 		OnPropertyChanged("SubmissionId");
 		ErrorMessage = "Your session expired while this entry was being saved. Check the details and tap Save again - it will not create a duplicate.";
 	}
@@ -495,7 +495,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 		// Renewed only when the 30 minutes are over. An id answered meanwhile (by another form for this machine) is KEPT:
 		// saving again is then replayed as "already saved", never stored a second time (sixth Sonnet review).
-		if (_drafts.PendingFor(uid, _shop.Id, _stage.Id, _machine.Id) != SubmissionId && !_drafts.WasAnswered(SubmissionId))
+		// Astra recheck: decided by THIS id (not by the machine's newest pending save, which may be another one).
+		if (!_drafts.IsPending(SubmissionId) && !_drafts.WasAnswered(SubmissionId))
 		{
 			_outcomeUnknown = false;
 			SubmissionId = Guid.NewGuid();
@@ -548,12 +549,18 @@ public sealed class EntryFormViewModel : BaseViewModel
 		Notice = null;
 		// Fable review: remembered BEFORE sending, with the details sent. Clear or Back while the request is on its way can
 		// then no longer give the retry a new id, and a reopened form shows what was actually sent.
+		// Astra recheck: bound to the server it is sent to (a late answer after a server change stays with that server), and
+		// stored durably BEFORE sending: if the device cannot store it, nothing is sent (a retry after a restart could duplicate).
 		PendingSubmission? sent = userId is int su
-			? new PendingSubmission(su, _shop!.Id, _stage!.Id, _machine!.Id, sentId, _selected!.Id, QuantityText, Remarks ?? "")
+			? new PendingSubmission(su, _shop!.Id, _stage!.Id, _machine!.Id, sentId, _selected!.Id, QuantityText, Remarks ?? "", Server: _drafts.CurrentServer())
 			: null;
-		if (sent is not null)
+		if (sent is not null && !_drafts.SetPending(sent))
 		{
-			_drafts.SetPending(sent);
+			_submitting = false;
+			ErrorMessage = "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
+			OnPropertyChanged("CanSubmit");
+			SubmitCommand.RaiseCanExecuteChanged();
+			return;
 		}
 		try
 		{

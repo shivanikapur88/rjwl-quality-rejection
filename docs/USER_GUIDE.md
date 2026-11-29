@@ -28,7 +28,10 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
 | "Already saved earlier – no duplicate created" on the confirmation | Your earlier attempt did reach the server | Nothing; it is saved once. If you were recording a **new** rejection that happens to look the same, tap **Record another** and save it again. |
 | "Your save at 10:05 was recorded as entry #123…" when you open a machine again | An earlier save on this machine got no answer, but the server confirms it was recorded | Nothing to re-send. The form is empty for a **new** rejection. |
 | "Your save at 10:05 is not recorded (yet)…" | The server has no entry from that save | The form shows its details again. Tap **Save entry** to send it; it cannot create a duplicate. |
-| "Your save at 10:05 has had no answer… the server cannot be asked right now" | No connection to check | The details are shown again with the same save id. Tap **Save entry** when the network is back (no duplicate). For a **different** rejection on this machine, tap **Start a new rejection**. |
+| "Your save at 10:05 has had no answer… the server cannot be asked right now" | No connection to check | The details are shown again with the same save id. Tap **Save entry** when the network is back (no duplicate). For a **different** rejection on this machine, tap **Start a new rejection** (also shown right after a save that got no answer). |
+| "Not sent: the app could not store this entry safely on the phone" | The phone could not record the save before sending it (storage full) | Nothing was sent. Free some space or restart the app, then tap **Save entry** again. |
+
+Unanswered saves stay with the server they were made on. After switching servers in Settings, they are not shown on the other server; when you switch back, the app settles them there.
 | "The selected rejection phenomenon is no longer active" | An administrator just deactivated it | The list reloads; choose again |
 | "Machine no longer active" | An administrator just deactivated the machine | You are taken back to the refreshed machine list |
 | Session expired while saving | Your sign-in ended during the save | Sign in again as the **same** user; the entry reopens with the same details. Tap **Save entry**; it cannot duplicate. |

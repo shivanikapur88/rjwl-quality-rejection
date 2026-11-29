@@ -83,7 +83,9 @@ Host behind HTTPS (IIS with the ASP.NET Core Hosting Bundle **10.0**, or Kestrel
 
 **Rollback (Astra review):** **never restore GDC_AndonDB or MachineShopDB as whole databases.** Other systems keep writing to them after your backup, and a whole-database restore would erase their work. Instead:
 1. Stop the new API.
-2. Redeploy the previous build on the upgraded schema. The schema changes are additive; drop the one trigger as described in [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md).
+2. Redeploy the previous build on the upgraded schema. The schema changes are additive.
+   * **Keep the `qa.TR_Users_KeepActiveAdministrator` trigger for every build of this repository:** since commit `1258278` the data model declares it, so saves work with it.
+   * Drop it **only** when going back to the application as originally supplied (before this project), as described in [DATABASE_RUNBOOK.md §4](DATABASE_RUNBOOK.md). (Astra recheck.)
 3. Only if this application's data itself must be rewound, follow the table-level procedure in DATABASE_RUNBOOK §4a:
    * QualityMasterDB belongs to this application only and may be restored whole;
    * in the shared databases only `qa.QualityRejectionEntries` is put back, with their owners.

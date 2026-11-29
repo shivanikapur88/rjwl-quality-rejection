@@ -129,10 +129,24 @@ public sealed class ReportService
         // production day; a machine that did not run should be uploaded with an explicit 0 (then it counts as reported).
         var countKeys = counts.Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).ToHashSet();
         var lastCompleted = scope.Today.AddDays(-1) < to ? scope.Today.AddDays(-1) : to;
-        var completedDays = lastCompleted < from ? 0 : lastCompleted.DayNumber - from.DayNumber + 1;
         var slotShifts = shift is null ? scope.ActiveShifts : new[] { shift };
-        var activeMachines = (await _master.GetMachinesAsync(null, true, null))
+        // Astra recheck: the machines expected on each production day are those ACTIVE at the start of that day (from the
+        // audit log), not today's list: deactivating a machine later must not make an old report look complete.
+        var candidates = (await _master.GetMachinesAsync(null, null, null))
             .Where(m => rateShops.Contains(m.ShopId) && (q.MachineId is null || m.Id == q.MachineId)).ToList();
+        var cal = await _calendar.GetAsync();
+        var history = (await _master.GetMachineStatusEventsAsync(candidates.Select(m => m.Id).ToList()))
+            .GroupBy(e => e.MachineId).ToDictionary(g => g.Key, g => g.Select(e => (Day: cal.Resolve(e.AtUtc).ProductionDate, e.Action)).ToList());
+        bool ActiveAtStartOf(Machine m, DateOnly day)
+        {
+            if (!history.TryGetValue(m.Id, out var ev) || ev.Count == 0) return m.IsActive;   // never changed in the app
+            var state = ev[0].Action == AuditActions.MachineDeactivated;   // before its first change: active only if it was then deactivated
+            foreach (var e in ev) { if (e.Day >= day) break; state = e.Action != AuditActions.MachineDeactivated; }
+            return state;
+        }
+        var expected = new HashSet<(int ShopId, int MachineId, DateOnly Day)>();
+        for (var d = from; d <= lastCompleted; d = d.AddDays(1))
+            foreach (var m in candidates) if (ActiveAtStartOf(m, d)) expected.Add((m.ShopId, m.Id, d));
         RateDto? Rate(IEnumerable<(Shop Shop, EntryAggregateRow Row)> rejected, Func<int, int, bool> inScope)   // (shopId, machineId)
         {
             var list = rejected.ToList();
@@ -143,11 +157,11 @@ public sealed class ReportService
             var onZero = list.Where(r => !produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))
                                          && countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
             var qty = list.Sum(r => r.Row.Quantity);
-            var expectedMachines = activeMachines.Where(m => inScope(m.ShopId, m.Id)).Select(m => m.Id).ToHashSet();
-            var countSlots = mine.Where(c => c.ProductionDate <= lastCompleted && expectedMachines.Contains(c.MachineId) && slotShifts.Contains(c.ShiftCode))
+            var expectedHere = expected.Where(x => inScope(x.ShopId, x.MachineId)).ToList();
+            var countSlots = mine.Where(c => slotShifts.Contains(c.ShiftCode) && expected.Contains((c.ShopId, c.MachineId, c.ProductionDate)))
                 .Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Distinct().Count();
             return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)withProd / prod, 6) : null, qty > 0 ? Math.Round((decimal)withProd / qty, 6) : null,
-                qty - withProd - onZero, onZero, countSlots, expectedMachines.Count * slotShifts.Count * completedDays);
+                qty - withProd - onZero, onZero, countSlots, expectedHere.Count * slotShifts.Count);
         }
 
         var shopTotals = shops.Where(s => !unavailable.Contains(s.ShopCode))
@@ -183,14 +197,19 @@ public sealed class ReportService
     }
 
     /// <summary>Round 3 drill-down: the entries behind a report selection (same filters, reversed excluded), newest first.</summary>
-    public async Task<ServiceResult<ReportEntriesDto>> EntriesAsync(CurrentUser user, ReportQuery q, int? limit)
+    /// <param name="excludeShops">Astra recheck: shop codes the totals left out (unreadable in either period). They are left out
+    /// HERE, before the newest-first limit, so the list shows the same population as the headline and is never filled up by
+    /// rows of excluded shops. They are reported back in <c>UnavailableShops</c>.</param>
+    public async Task<ServiceResult<ReportEntriesDto>> EntriesAsync(CurrentUser user, ReportQuery q, int? limit, IReadOnlyCollection<string>? excludeShops = null)
     {
         var (scope, err) = await ScopeAsync(user, q);
         if (err is not null) return ServiceResult<ReportEntriesDto>.Fail(err);
         var max = Math.Clamp(limit ?? 100, 1, MaxEntries);
         var all = new List<QualityRejectionEntry>(); var unavailable = new List<string>();
+        var excluded = new HashSet<string>(excludeShops ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         foreach (var s in scope!.Shops)
         {
+            if (excluded.Contains(s.ShopCode)) { unavailable.Add(s.ShopCode); continue; }
             try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, max + 1)); }
             catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex))   /* a deadlock goes to the GET retry */ { DbErrors.LogShopUnavailable(_log, s.ShopCode, "report entries", ex); unavailable.Add(s.ShopCode); }
         }

@@ -29,6 +29,44 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.Forbidden, (await insp.GetAsync($"/api/rejection-entries/{shops["CNC"].Id}/by-submission/{id}")).StatusCode);   // a shop not assigned to them
     }
 
+    /// <summary>Moves a test machine's MACHINE_CREATED audit row back in time (as if it had been created then).</summary>
+    private Task Backdate(int machineId, DateOnly createdOn) => SqlFixture.Scalar<int>(F.MasterCs,
+        $"UPDATE qa.AuditLog SET Timestamp = '{createdOn:yyyy-MM-dd} 00:00:00' WHERE EntityType = 'Machine' AND EntityId = '{machineId}' AND Action = 'MACHINE_CREATED'; SELECT 1");
+
+    [Fact]
+    public async Task Historical_completeness_uses_the_machines_active_on_that_day()
+    {
+        // Astra recheck: deactivating the machine whose count is missing used to turn "1 of 2" into "1 of 1" for the SAME old day.
+        var shops = await F.ShopsAsync(); var cnc = shops["CNC"];
+        var admin = F.Client(await F.AdminTokenAsync());
+        var tag = F.Prefix[^5..];
+        var m1 = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(cnc.Id, "HC1-" + tag, "h1", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+        var m2 = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(cnc.Id, "HC2-" + tag, "h2", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-30);
+        await Backdate(m1.Id, day.AddDays(-10)); await Backdate(m2.Id, day.AddDays(-10));
+        Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[]
+            { new ProductionCountRow("CNC", m1.MachineCode, day, "A", 0) }, DryRun: false))).Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
+        async Task<RateDto> Rate() => (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shopId={cnc.Id}&shiftCode=A"))!.Total.Rate!;
+        var before = await Rate();
+        (await admin.PatchAsJsonAsync($"/api/admin/machines/{m2.Id}/status", new SetStatusRequest(false, m2.Version))).EnsureSuccessStatusCode();
+        var after = await Rate();
+        // Only the two test machines are certain here (other tests' CNC machines may also be active), so compare the change.
+        Assert.Equal(before.ExpectedSlots, after.ExpectedSlots);   // m2 is still expected on that old day
+        Assert.Equal(before.CountSlots, after.CountSlots);
+        Assert.Null(after.Rate);   // 0 produced: undefined rate, completeness still reported
+        Assert.True(after.ExpectedSlots >= 2 && after.CountSlots >= 1 && after.CountSlots < after.ExpectedSlots);
+    }
+
+    [Fact]
+    public async Task Entries_leave_out_excluded_shops_before_the_limit()
+    {
+        var admin = F.Client(await F.AdminTokenAsync());
+        var to = DateOnly.FromDateTime(DateTime.UtcNow); var from = to.AddDays(-60);
+        var r = (await admin.GetFromJsonAsync<ReportEntriesDto>($"/api/reports/entries?fromDate={from:yyyy-MM-dd}&toDate={to:yyyy-MM-dd}&limit=5&excludeShops=GDC"))!;
+        Assert.DoesNotContain(r.Items, e => e.ShopCode == "GDC");
+        Assert.Contains("GDC", r.UnavailableShops);
+    }
+
     [Fact]
     public async Task Clean_shifts_count_in_the_rate_and_breakdown_and_count_completeness_is_reported()
     {
@@ -37,6 +75,7 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
         var code = "AST-" + F.Prefix[^5..];
         var m = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(gdc.Id, code, "astra", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-40);
+        await Backdate(m.Id, day.AddDays(-20));   // the machine existed then (it is created "today" by the test)
         // Shift A: 100 produced, nothing rejected (clean). Shift B: 100 produced, 2 rejected. Shift C: no count yet.
         Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[]
             { new ProductionCountRow("GDC", code, day, "A", 100), new ProductionCountRow("GDC", code, day, "B", 100) }, DryRun: false)))

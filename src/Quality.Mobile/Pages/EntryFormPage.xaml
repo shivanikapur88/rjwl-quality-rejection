@@ -21,11 +21,11 @@
                 </Grid>
             </Border>
             <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasNotice}">
-                <VerticalStackLayout Spacing="4">
-                    <Label Text="{Binding Notice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding Notice}" />
-                    <Button Text="Start a new rejection" Command="{Binding StartNewCommand}" IsVisible="{Binding CanStartNew}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="start-new" />
-                </VerticalStackLayout>
+                <Label Text="{Binding Notice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding Notice}" />
             </Border>
+            <!-- Astra recheck: its own visibility, so it is there right after a timeout too (not only with a notice) -->
+            <Button Text="Start a new rejection" Command="{Binding StartNewCommand}" IsVisible="{Binding CanStartNew}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="start-new"
+                    SemanticProperties.Hint="Only for a different rejection: your earlier save on this machine may already be recorded" />
         </VerticalStackLayout>
 
         <!-- Step 1: choose the phenomenon (phenomena for THIS stage, loaded from the server) -->

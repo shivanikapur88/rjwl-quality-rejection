@@ -331,8 +331,9 @@ public sealed class ReportsController : ApiControllerBase
     [HttpGet("entries")]
     [ProducesResponseType(typeof(ReportEntriesDto), 200)]
     public async Task<IActionResult> Entries([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] int? shopId, [FromQuery] string? shiftCode,
-        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit) =>
-        Map(await _reports.EntriesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId), limit));
+        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops) =>
+        Map(await _reports.EntriesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId), limit,
+            excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
 }
 
 /// <summary>Round 3, #8: production counts for the rejection rate (administrators).</summary>

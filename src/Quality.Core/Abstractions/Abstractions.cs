@@ -59,6 +59,9 @@ public interface IMasterData
 
     // ---- machine administration ----
     Task<IReadOnlyList<Machine>> GetMachinesAsync(int? shopId, bool? isActive, string? search);   // ordered by shop, code
+    /// <summary>Astra recheck: when machines were created, deactivated and reactivated (from the audit log), oldest first, so
+    /// historical reports expect counts from the machines that were active on each production day.</summary>
+    Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync(IReadOnlyCollection<int> machineIds);
     Task<Machine?> GetMachineForEditAsync(int machineId);                                        // tracked
     Task<bool> MachineCodeExistsAsync(int shopId, string machineCode, int? excludeMachineId);     // case-insensitive, per shop
     void AddMachine(Machine m);
@@ -99,6 +102,9 @@ public interface IMasterData
 
 /// <summary>A unique constraint or unique index was violated. <see cref="Name"/> is the constraint/index name when known.</summary>
 /// <summary>Database error checks the services need without referencing a database driver.</summary>
+/// <summary>A machine created / activated / deactivated at <paramref name="AtUtc"/> (audit log).</summary>
+public sealed record MachineStatusEvent(int MachineId, string Action, DateTime AtUtc);
+
 public static class DbErrors
 {
     /// <summary>True if the exception or an inner one is SQL Server error 1205 ("chosen as the deadlock victim"). Such an

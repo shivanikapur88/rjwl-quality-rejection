@@ -106,7 +106,8 @@ public sealed class SettingsViewModel : BaseViewModel
 		if (_session.IsAuthenticated && !SameServer(previous, normalized))
 		{
 			_drafts?.Clear();   // the draft's shop, stage and machine belong to the old server
-			_drafts?.ClearPending();
+			// Astra recheck: unsettled saves are NOT cleared: they belong to the old server and are kept for it (they are never
+			// shown or sent on another server; returning to it lets the app settle them without a duplicate).
 			await _session.EndAsync();
 			OnPropertyChanged("IsSignedIn");
 			OnPropertyChanged("UserText");

@@ -171,6 +171,18 @@ public sealed class EfMasterData : IMasterData
     }
 
     // ---- machine administration ----
+    public async Task<IReadOnlyList<MachineStatusEvent>> GetMachineStatusEventsAsync(IReadOnlyCollection<int> machineIds)
+    {
+        if (machineIds.Count == 0) return Array.Empty<MachineStatusEvent>();
+        var ids = machineIds.Select(i => i.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        var actions = new[] { AuditActions.MachineCreated, AuditActions.MachineActivated, AuditActions.MachineDeactivated };
+        var rows = await _db.AuditLog.AsNoTracking()
+            .Where(a => a.EntityType == "Machine" && actions.Contains(a.Action) && a.EntityId != null && ids.Contains(a.EntityId))
+            .OrderBy(a => a.Timestamp).ThenBy(a => a.Id)
+            .Select(a => new { a.EntityId, a.Action, a.Timestamp }).ToListAsync();
+        return rows.Select(r => new MachineStatusEvent(int.Parse(r.EntityId!, System.Globalization.CultureInfo.InvariantCulture), r.Action, r.Timestamp)).ToList();
+    }
+
     public async Task<IReadOnlyList<Machine>> GetMachinesAsync(int? shopId, bool? isActive, string? search)
     {
         var q = _db.Machines.AsNoTracking().AsQueryable();

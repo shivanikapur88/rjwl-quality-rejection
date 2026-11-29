@@ -54,7 +54,8 @@
     el('shop').value = h.shop && [...el('shop').options].some(o => o.value === h.shop) ? h.shop : '';
     // Astra review: a link to a shift that is no longer in the calendar keeps it (old entries carry the code) as a "no longer
     // used" option instead of silently showing all shifts; the server refuses a code that never existed (error shown).
-    if (h.shift && /^[A-Za-z0-9]{1,10}$/.test(h.shift) && ![...el('shift').options].some(o => o.value === h.shift))
+    // Astra recheck: any code (e.g. "N-1") is kept and sent; the API validates it (a refused code shows its error).
+    if (h.shift && h.shift.length <= 20 && ![...el('shift').options].some(o => o.value === h.shift))
       el('shift').append(new Option(`${h.shift} (no longer used)`, h.shift));
     el('shift').value = h.shift && [...el('shift').options].some(o => o.value === h.shift) ? h.shift : '';
     // Labels from the link are only placeholders: after loading they are replaced by the names the report returns.
@@ -198,12 +199,15 @@
       if (drill.machineId || drill.phenomenonId) { writeHash(); renderChips(); }
       render(r);
       text(el('tPending'), pending === null ? '–' : fmt(pending));
-      // Astra review: the list shows the same shops as the totals above it. A shop left out of the totals (unreadable in
-      // either period) is left out here too, and named in the note, so the list never adds up to more than the headline.
-      renderEntries(entries && !entries.error && r.unavailableShops.length
-        ? { ...entries, items: entries.items.filter(e => !r.unavailableShops.includes(e.shopCode)),
-            unavailableShops: [...new Set([...entries.unavailableShops, ...r.unavailableShops])] }
-        : entries);
+      // Astra review + recheck: the list shows the same shops as the totals above it. When the totals left a shop out
+      // (unreadable in either period), the list is asked again with that shop excluded ON THE SERVER, before the newest-100
+      // limit, so excluded rows can never fill the page and hide included ones.
+      let list = entries;
+      if (r.unavailableShops.length && !(entries && entries.error) && r.unavailableShops.some(c => !entries.unavailableShops.includes(c))) {
+        list = await api('/api/reports/entries?' + query({ limit: '100', excludeShops: r.unavailableShops.join(',') })).catch(e => ({ error: e }));
+        if (seq !== loadSeq) return;
+      }
+      renderEntries(list);
       text(el('announce'), `Showing ${fmt(r.total.quantity)} rejected parts` + (el('chips').childElementCount ? `, filtered by ${[...el('chips').children].map(c => c.dataset.label).join(', ')}` : '') + '.');
       shown = snapshot();
       lastLoadAt = Date.now(); showCalendar();
@@ -341,7 +345,12 @@
   }
 
   function rateText(rate) {
-    if (!rate || rate.rate === null || rate.rate === undefined) return { value: '–', note: rate ? 'Production counts exist but show 0 produced.' : 'No production data for this selection.' };
+    if (!rate) return { value: '–', note: 'No production data for this selection.' };
+    if (rate.rate === null || rate.rate === undefined) {
+      // Astra recheck: completeness is shown even when the rate is undefined (e.g. one machine counted 0, another missing).
+      const counts = countsLine(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
+      return { value: '–', warn: missing, note: 'Production counts show 0 produced.' + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
+    }
     const cov = covered(rate);
     const missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
     // Below 80% coverage the rate describes only part of the selection: say so plainly, not in small grey text only.

@@ -36,100 +36,126 @@ public sealed class EntryDraftStore
         if (Equals(_draft, draft)) _draft = null;
     }
 
-    // Unknown-outcome saves (timeout, lost answer). History: kept in memory with a 30-minute limit (fifth/sixth reviews).
-    // Astra review: a retry after 31 minutes or after an app restart then got a NEW id and could store the rejection twice.
-    // Now: kept per user/shop/stage/machine until SETTLED (the server's answer, or the server confirming whether the id was
-    // recorded, see EntryFormViewModel), persisted on the device (survives a restart), purged only after Retention (7 days).
-    public static readonly TimeSpan Retention = TimeSpan.FromDays(7);
-    /// <summary>Kept for older callers: the pending memory no longer expires after 30 minutes (see <see cref="Retention"/>).</summary>
-    public static TimeSpan PendingLifetime => Retention;
+    // Unknown-outcome saves (timeout, lost answer). History: kept in memory with a 30-minute limit (fifth/sixth reviews);
+    // then persisted and settled by asking the server (Astra review). Astra recheck:
+    //  * keyed by their OWN submission id (one slot per machine let a late answer of save A replace a newer save B);
+    //  * namespaced by server (deployment URL): a pending save is only ever shown, sent or settled on the server it was made for;
+    //  * an unresolved save is never purged by age; it stays until the server settles it or the inspector discards it;
+    //  * abandoned ("Start a new rejection") ids are remembered, so a late "unknown" cannot revive them;
+    //  * the pending record must be stored durably BEFORE the request is sent (SetPending returns false otherwise).
+    /// <summary>How many answered/abandoned ids are remembered (newest kept); they only guard against late answers.</summary>
+    public const int MaxRemembered = 2000;
+    /// <summary>Kept for older callers: there is no time limit any more (see the comment above).</summary>
+    public static TimeSpan PendingLifetime => TimeSpan.MaxValue;
 
     /// <summary>The clock (tests replace it).</summary>
     public Func<DateTimeOffset> Now { get; set; } = () => DateTimeOffset.UtcNow;
+    /// <summary>The current server (normalized base URL). Pending saves of other servers are kept but never used here.</summary>
+    public Func<string> CurrentServer { get; set; } = () => "";
 
     private readonly IPendingSaveStorage? _storage;
-    private readonly Dictionary<(int User, int Shop, int Stage, int Machine), PendingSubmission> _pending = new();
-    // Ids the server has answered (saved or refused): a form that adopted such an id keeps it, so a repeat is replayed by the
-    // server instead of being stored under a new id; a late "unknown" cannot bring it back as pending (sixth Sonnet review).
-    private readonly Dictionary<Guid, DateTimeOffset> _answered = new();
+    private readonly Dictionary<Guid, PendingSubmission> _pending = new();
+    private readonly Dictionary<Guid, DateTimeOffset> _answered = new();    // the server answered (saved or refused)
+    private readonly Dictionary<Guid, DateTimeOffset> _abandoned = new();   // the inspector started a new rejection instead
 
     public EntryDraftStore() : this(null) { }
 
-    public EntryDraftStore(IPendingSaveStorage? storage)
+    public EntryDraftStore(IPendingSaveStorage? storage, Quality.Mobile.Core.Infrastructure.IAppSettings? settings = null)
     {
         _storage = storage;
+        if (settings is not null) CurrentServer = () => NormalizeServer(settings.BaseUrl);
         try
         {
             if (_storage?.Load() is { Length: > 0 } json && System.Text.Json.JsonSerializer.Deserialize<Persisted>(json) is { } p)
             {
-                foreach (var x in p.Pending ?? new()) _pending[(x.UserId, x.ShopId, x.StageId, x.MachineId)] = x;
+                foreach (var x in p.Pending ?? new()) _pending[x.SubmissionId] = x;
                 foreach (var a in p.Answered ?? new()) _answered[a.Id] = a.At;
-                Purge();
+                foreach (var a in p.Abandoned ?? new()) _abandoned[a.Id] = a.At;
             }
         }
         catch (Exception) { /* unreadable saved state: start empty (never block the app) */ }
     }
 
-    private sealed record AnsweredId(Guid Id, DateTimeOffset At);
-    private sealed record Persisted(List<PendingSubmission>? Pending, List<AnsweredId>? Answered);
+    public static string NormalizeServer(string? url) => (url ?? "").Trim().TrimEnd('/').ToLowerInvariant();
 
-    private void Purge()
+    private sealed record RememberedId(Guid Id, DateTimeOffset At);
+    private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned);
+
+    private static void Cap(Dictionary<Guid, DateTimeOffset> d)
     {
-        foreach (var k in _pending.Where(kv => Now() - kv.Value.SentAt > Retention).Select(kv => kv.Key).ToList()) _pending.Remove(k);
-        foreach (var k in _answered.Where(kv => Now() - kv.Value > Retention).Select(kv => kv.Key).ToList()) _answered.Remove(k);
+        if (d.Count <= MaxRemembered) return;
+        foreach (var k in d.OrderBy(kv => kv.Value).Take(d.Count - MaxRemembered).Select(kv => kv.Key).ToList()) d.Remove(k);
     }
 
-    private void Persist()
+    /// <summary>Writes the state to the device. False if it could not be stored (then nothing may be sent).</summary>
+    private bool Persist()
     {
-        if (_storage is null) return;
+        if (_storage is null) return true;
         try
         {
+            Cap(_answered); Cap(_abandoned);
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
-                _answered.Select(kv => new AnsweredId(kv.Key, kv.Value)).ToList())));
+                _answered.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(),
+                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList())));
+            return true;
         }
-        catch (Exception) { /* storage full or unavailable: the in-memory copy still protects this app session */ }
+        catch (Exception) { return false; }
     }
 
-    public void SetPending(PendingSubmission pending)
+    /// <summary>
+    /// Records a save that may reach the server. Returns false if it could not be stored durably; the caller must then NOT
+    /// send it (after a restart the id would be lost and a retry could duplicate the entry). An id the server has already
+    /// answered, or that the inspector abandoned, is not brought back (late "unknown" answers). Returns true then.
+    /// </summary>
+    public bool SetPending(PendingSubmission pending)
     {
-        if (WasAnswered(pending.SubmissionId)) return;   // a late "unknown" must not bring back an id the server has answered
-        _pending[(pending.UserId, pending.ShopId, pending.StageId, pending.MachineId)] = pending with { SentAt = Now() };
-        Persist();
+        if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
+        var server = string.IsNullOrEmpty(pending.Server) ? CurrentServer() : pending.Server;
+        var existing = _pending.GetValueOrDefault(pending.SubmissionId);
+        _pending[pending.SubmissionId] = pending with { Server = server, SentAt = existing?.SentAt ?? Now() };
+        if (Persist()) return true;
+        if (existing is null) _pending.Remove(pending.SubmissionId); else _pending[pending.SubmissionId] = existing;
+        return false;
     }
 
     /// <summary>The server answered <paramref name="submissionId"/> (saved or refused): no longer pending; remembered as answered.</summary>
     public void SettlePending(Guid submissionId)
     {
-        foreach (var k in _pending.Where(kv => kv.Value.SubmissionId == submissionId).Select(kv => kv.Key).ToList()) _pending.Remove(k);
-        Purge();
+        _pending.Remove(submissionId);
         _answered[submissionId] = Now();
         Persist();
     }
 
-    /// <summary>The inspector chose to start a new rejection on this machine: the earlier unknown save is let go (not marked answered).</summary>
+    /// <summary>The inspector chose to start a new rejection: the earlier unknown save is let go and cannot come back.</summary>
     public void Abandon(Guid submissionId)
     {
-        foreach (var k in _pending.Where(kv => kv.Value.SubmissionId == submissionId).Select(kv => kv.Key).ToList()) _pending.Remove(k);
+        _pending.Remove(submissionId);
+        _abandoned[submissionId] = Now();
         Persist();
     }
 
-    /// <summary>The server answered this id within <see cref="Retention"/>.</summary>
-    public bool WasAnswered(Guid submissionId) =>
-        _answered.TryGetValue(submissionId, out var at) && Now() - at <= Retention;
+    /// <summary>The server answered this id (and it is still remembered).</summary>
+    public bool WasAnswered(Guid submissionId) => _answered.ContainsKey(submissionId);
 
-    public void ClearPending() { _pending.Clear(); _answered.Clear(); Persist(); }
+    /// <summary>This id is an unsettled save (on any server).</summary>
+    public bool IsPending(Guid submissionId) => _pending.ContainsKey(submissionId);
 
-    /// <summary>The pending (unsettled) save of this user, shop, stage and machine, with its details; null if none.</summary>
+    /// <summary>Only for a full reset (tests). A server change no longer clears pending saves: they stay with their server.</summary>
+    public void ClearPending() { _pending.Clear(); _answered.Clear(); _abandoned.Clear(); Persist(); }
+
+    /// <summary>The newest unsettled save of this user, shop, stage and machine ON THE CURRENT SERVER; null if none.</summary>
     public PendingSubmission? PendingEntry(int userId, int shopId, int stageId, int machineId)
     {
-        var key = (userId, shopId, stageId, machineId);
-        if (!_pending.TryGetValue(key, out var p)) return null;
-        if (Now() - p.SentAt > Retention) { _pending.Remove(key); Persist(); return null; }
-        return p;
+        var server = CurrentServer();
+        return _pending.Values.Where(p => p.UserId == userId && p.ShopId == shopId && p.StageId == stageId && p.MachineId == machineId && p.Server == server)
+            .OrderByDescending(p => p.SentAt).FirstOrDefault();
     }
 
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>
         PendingEntry(userId, shopId, stageId, machineId)?.SubmissionId;
+
+    /// <summary>All unsettled saves (all servers), for diagnostics and tests.</summary>
+    public IReadOnlyList<PendingSubmission> AllPending => _pending.Values.ToList();
 }
 
 /// <summary>Device storage for the unknown-outcome saves (the app uses Preferences). Text in, text out.</summary>
@@ -141,4 +167,4 @@ public interface IPendingSaveStorage
 
 /// <summary>A save that may have reached the server: its identity, the details sent and when.</summary>
 public sealed record PendingSubmission(int UserId, int ShopId, int StageId, int MachineId, Guid SubmissionId,
-    int? PhenomenonId = null, string QuantityText = "1", string Remarks = "", DateTimeOffset SentAt = default);
+    int? PhenomenonId = null, string QuantityText = "1", string Remarks = "", DateTimeOffset SentAt = default, string Server = "");

@@ -55,6 +55,7 @@ Errors use RFC 7807 problem JSON with an extra `code` field, for example:
 | GET `/api/corrections/count?status&shopId` | signed in | count in scope |
 | POST `/api/corrections/{id}/approve` · `/reject` · `/withdraw` | Supervisor/Admin · Supervisor/Admin · requesting inspector | approve reverses the entry and inserts the replacement; reject needs a note |
 | GET `/api/reports/calendar` | signed in | today's production date, current shift, shift list |
+| GET `/api/reports/entries?…&limit&excludeShops=GDC,CNC` | Supervisor/Admin | entries behind a selection, newest first; `excludeShops` leaves those shops out before the limit (the dashboard passes the shops the totals left out) |
 | GET `/api/reports/totals?fromDate&toDate&shopId&shiftCode&machineId&phenomenonId&top&compare` | Supervisor/Admin | totals by day/shift, shop, phenomenon, machine; previous period; rate with coverage and count completeness (`countSlots`, `expectedSlots`, `rejectedWithoutCount`, `rejectedOnZeroCount`) (≤ 92 days) |
 | GET `/api/reports/entries?…same filters…&limit` | Supervisor/Admin | entries behind a selection (≤ 200), newest first |
 | GET `/api/machines/lookup?code=RJWLQR:M:<id>` | QualityInspector | machine, shop and stages for a scanned label |

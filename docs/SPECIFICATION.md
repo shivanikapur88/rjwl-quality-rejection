@@ -225,6 +225,11 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * `rejectedWithoutCount` / `rejectedOnZeroCount`: the uncovered rejected parts, split into machine-shifts with no count and machine-shifts counted as 0 produced.
 
   The day/shift breakdown includes shifts with production but no rejections, so its produced figures add up to the total. An explicit 0 stays 0; a missing count is null.
+* **Expected machines per day (Astra recheck):** the machines active at the start of each production day, from the audit log of creations, deactivations and reactivations. Deactivating a machine later does not make an old report look complete.
+  * A machine never changed in the app keeps its current state.
+  * Shift definitions have no history, so the current active shifts are used; shift changes are rare and documented in the runbook.
+* The completeness line is shown even when the rate is undefined (0 produced).
+* The entries behind a selection leave out the same shops as the totals, on the server and before the newest-100 limit (`excludeShops`).
 * The CSV upload refuses rows whose field count differs from the header (an unquoted `1,200` is not read as 1).
 * Rates are shown for the total, each shop and each machine.
 * **Counting rules still need RJWL's sign-off (decision #13).** For example: does a part rejected for two phenomena count twice? Is rework counted as produced? Until then the figure is labelled "rejected ÷ produced".
@@ -235,7 +240,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * **recorded:** the form starts empty for a new rejection and names the saved entry;
   * **not recorded:** the details are shown again with the same id;
   * **cannot ask:** the details and the id are kept, and nothing is guessed.
-* **Start a new rejection** is the explicit, confirmed way to record a different rejection while an earlier save is unsettled.
+* **Start a new rejection** is the explicit, confirmed way to record a different rejection while an earlier save is unsettled. It is available right after the timeout, not only after reopening the form.
+* **Astra recheck:**
+  * pending saves are keyed by their **own** submission id, so a late answer cannot replace a newer save or bring back an abandoned one;
+  * they are bound to the **server** (normalized URL) they were sent to: kept across a server change and never shown or sent elsewhere;
+  * an unresolved save is **never purged by age**;
+  * the pending record must be **stored on the device before sending**, otherwise nothing is sent.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

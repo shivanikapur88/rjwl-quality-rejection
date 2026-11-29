@@ -442,3 +442,24 @@ Astra reviewed the branch with synthetic data: 180/180 unit tests, C# probes thr
 * RJWL has approved the machine list, shift boundaries, production-count source, and the treatment of rework and multiple defects on one part.
 
 Plant TLS, QR scanning on devices, database permissions and the iOS build (if iOS is in the pilot) remain acceptance checks.
+
+### Astra recheck at `918600a`
+
+Four findings were closed (CSV, empty shift table, rollback for shared data, breakdown) and four partly closed. Astra also reported eight remaining defects. Each was checked against the code and fixed:
+
+| # | Severity | Finding | Fix | Evidence |
+|---|---|---|---|---|
+| R1 | **High** | A late timeout of save A (abandoned with "Start a new rejection") replaced the newer pending save B, so retrying B used a new id and **B was stored twice**. | Pending saves are keyed by their **own** id. Abandoned and answered ids are remembered, so a late answer cannot revive them. A form keeps its id while that id is pending or answered. | unit test `A_late_timeout_of_an_abandoned_save_cannot_make_a_newer_save_be_stored_twice`; fails when the guard is disabled |
+| R2 | **High** | Pending saves had **no server identity**: server B could show and send server A's save; changing the server while signed in deleted A's pending save, so returning to A could duplicate. | Pending saves are bound to the normalized server URL they were sent to. They are kept across a server change (no longer cleared) and only used on their own server. | unit test `Pending_saves_belong_to_their_server_…`; fails when the guard is disabled |
+| R3 | **High** | The only id that makes a retry safe could be lost: unresolved saves were purged after 7 days, and a failed write to the phone's storage was ignored before sending. | No age purge for unresolved saves (only answered/abandoned ids are capped by count). The pending record must be stored before sending; if it cannot be, nothing is sent and the inspector is told. | unit tests `An_unresolved_save_is_never_purged_by_age`, `Nothing_is_sent_when_the_pending_save_cannot_be_stored_…`; the latter fails when the guard is disabled |
+| R4 | Medium | Historical completeness improved when the machine with the missing count was **deactivated later**; with the rate undefined (0 produced), completeness was not shown. | Expected machines per day come from the audit log (active at the start of that production day). The dashboard shows completeness when the rate is undefined. | integration test `Historical_completeness_uses_the_machines_active_on_that_day` (fails with today's-state rule); browser check |
+| R5 | Medium | Rows of excluded shops could fill the newest-100 page, leaving an empty list behind a non-zero headline. | Excluded on the server before the limit (`excludeShops`). The dashboard re-asks with the shops the totals left out. | integration test `Entries_leave_out_excluded_shops_before_the_limit`; browser check |
+| R6 | Medium | A valid retired code like `N-1` was dropped by the dashboard (letters and digits only). | Any code up to 20 characters is kept and sent; the API validates it. | browser check (inactive shift `N-1` in the demo data) |
+| R7 | Medium | "Start a new rejection" was inside the notice banner, which is hidden right after a timeout. | Its own visibility (`CanStartNew`). | unit test (view model and XAML structure) |
+| R8 | Medium | The rollback told operators to drop the last-administrator trigger even when going back to a build that supports it. | The trigger is dropped only for the application as originally supplied. Every build of this repository from `1258278` declares it, so keep it. | docs |
+
+**Pilot (Astra):** hold live capture. Next steps:
+* an isolated November reconciliation against the signed shift totals;
+* the delayed-response, restart and server-switch cases on a release-signed device, requiring exactly one entry on the intended server;
+* one completed shift reconciled with a clean machine, an explicit zero and a missing count;
+* the database owners' rollback rehearsal.
