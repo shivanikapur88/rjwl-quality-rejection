@@ -37,7 +37,7 @@ public sealed partial class MobileViewModelTests
         vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "5"; vm.Remarks = "inspector 4";
         await vm.SubmitAsync();
         Assert.DoesNotContain(server.Stored.Values, e => e.SubmissionId == a);   // A never sent to B
-        Assert.True(drafts.AllPending.Any(p => p.SubmissionId == a && p.UserId == 42));   // A kept for 42 on A
+        Assert.Contains(drafts.AllPending, p => p.SubmissionId == a && p.UserId == 42);   // A kept for 42 on A
     }
 
     [Fact]

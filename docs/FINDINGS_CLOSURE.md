@@ -587,7 +587,7 @@ A randomized interleaving simulator (`MobileRecoverySimulatorTests`) drives the 
 * I3: no receipt alert reaches another inspector;
 * I4: once the network heals, every rejection confirmed by Save is stored or still kept.
 
-During this round the simulator found seven more defects, listed as S1–S7 below. All are fixed. Seeds 1–2,400 now pass (`RJ_SIM_RUNS`, `RJ_SIM_FIRST` and `RJ_SIM_VERBOSE` replay a run).
+During this round the simulator found eight more defects, listed as S1–S8 below. All are fixed. Seeds 1–2,400 now pass (`RJ_SIM_RUNS`, `RJ_SIM_FIRST` and `RJ_SIM_VERBOSE` replay a run).
 
 | # | Severity | Finding | Fix | Evidence |
 |---|---|---|---|---|
@@ -606,6 +606,7 @@ During this round the simulator found seven more defects, listed as S1–S7 belo
 | S5 | **High** | A form reused the id of a **stored** rejection for new details typed after the save, so the server refused them as a mismatch, and a lookup then marked them stored. | The id is bound to the details it was stored with. Other details get a fresh id at Save; the same details keep it (a safe replay). | simulator seed 122 (I4) |
 | S6 | **High** | A copy typed on a second form while the first form's save was on its way was stored twice when that save succeeded. | A save that another form has seen while it was unsettled keeps its receipt even when its answer was certain, so the copy is asked about. | simulator seed 498 (I1) |
 | S7 | Medium | A deferred opening check could later run under the next inspector. | A deferred check is kept and run only for its own inspector and server. | simulator seed 90 (I2) |
+| S8 | **High** | A second form that had shown a save while it was on its way kept that save's id. After the first form stored it, the second form reused the id for a **different** rejection; a lookup then counted that rejection as stored. | The store remembers the details each stored id was saved with (and receipts keep them after a restart). An id is never reused for other details; the form moves to a fresh id. | simulator seed 2043 (I4) |
 
 **Handset rule (redesign §3.6).** The server address cannot be changed while saves on this phone have not reached the current server. Only an administrator can override this, after a confirmation, and the saves stay kept for their server (`The_server_cannot_be_changed_by_an_inspector_…`, `An_administrator_can_change_the_server_…`). The rule "one inspector at a time" is enforced by the rebind above. The rule "one form per machine" is enforced in effect: a second form shows the same unsettled save (its opening check), and receipts and decisions are shared through the store.
 

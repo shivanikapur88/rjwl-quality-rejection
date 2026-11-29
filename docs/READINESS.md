@@ -201,7 +201,7 @@ Astra's ninth recheck at `fd0158e` reproduced eight cases: five high-severity sh
 * the server cannot be changed while saves are open;
 * supervisors get a possible-duplicates report (observation mode).
 
-A randomized interleaving simulator found seven further defects, all fixed. Seeds 1–2,400 now pass its four invariants. The pilot gate adds the **release test pair** from the design (§2), on a release-signed shared handset:
+A randomized interleaving simulator found eight further defects, all fixed. Seeds 1–2,400 now pass its four invariants. The pilot gate adds the **release test pair** from the design (§2), on a release-signed shared handset:
 * a genuinely different rejection with the same details: two entries;
 * a typed copy: one entry.
 

@@ -53,7 +53,7 @@ public sealed partial class MobileViewModelTests
             // A seed that stops making progress (an await nothing ever completes) is a failure of its own, not a stalled run.
             if (Environment.GetEnvironmentVariable("RJ_SIM_PROGRESS") is { Length: > 0 } progress) File.AppendAllText(progress, $"{seed} {DateTime.UtcNow:HH:mm:ss.fff}\n");
             var run = RunSimulationAsync(seed, steps: 40);
-            var f = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30))) == run ? await run : "hung (no progress for 30 s)";
+            var f = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)) == run ? await run : "hung (no progress for 30 s)";
             if (f is not null) failures.Add($"seed {seed}: {f}");
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));

@@ -247,6 +247,7 @@ public sealed class EntryDraftStore
     /// <summary>The server answered <paramref name="submissionId"/> (saved or refused): no longer pending; remembered as answered.</summary>
     public void SettlePending(Guid submissionId)
     {
+        if (_pending.TryGetValue(submissionId, out var settled)) _storedHash[submissionId] = Hash(settled);
         _pending.Remove(submissionId);
         RemoveDraftsFor(submissionId);
         _answered[submissionId] = Now();
@@ -335,6 +336,13 @@ public sealed class EntryDraftStore
             || Hash(own with { Server = "" }) != Hash(sent with { Server = "" })))
         {
             other = own;
+            return BeginSendResult.OtherPending;
+        }
+        // Simulator: the id is already STORED with other details (another form that had shown the save kept its id). It is never
+        // reused for these details (the server would refuse them, and a later lookup would count them as stored): fresh id.
+        if (!_pending.ContainsKey(sent.SubmissionId) && StoredHash(sent.SubmissionId) is { } was && was != hash)
+        {
+            other = sent;
             return BeginSendResult.OtherPending;
         }
         other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || Decided(id));
@@ -428,6 +436,10 @@ public sealed class EntryDraftStore
 
     /// <summary>This id had an attempt that may have reached the server (its answer was lost at some point).</summary>
     private readonly HashSet<Guid> _contested = new();
+    /// <summary>The details each id settled in this run was stored with (receipts keep them across a restart).</summary>
+    private readonly Dictionary<Guid, string> _storedHash = new();
+    private string? StoredHash(Guid id) => _storedHash.TryGetValue(id, out var h) ? h
+        : _receipts.FirstOrDefault(r => r.SubmissionId == id)?.PayloadHash;
     /// <summary>Simulator: another form (or visit) has seen this save while it was unsettled. Its receipt is then remembered even
     /// when the answer was certain, so a copy typed from it on that other form is asked about instead of being sent again.
     /// In memory only: after a restart a reopened form settles the save by lookup, which records the receipt anyway.</summary>
