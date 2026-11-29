@@ -517,3 +517,28 @@ Clean clone of `a771f9d`, fresh databases, script `verify3.sh` (output in `docs/
 * a 7-day range still follows "today";
 * the third-recheck checks still pass;
 * no console errors.
+
+## 22. Fixes after Astra's fifth recheck (commit `1008720`)
+
+Clean clone of `1008720`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck5/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 214 / 214 passed (7 new; 2 older tests updated to format 4) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `a50fd179…ae483` |
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* settling another unsettled save before sending;
+* opening the file directly (with `File.Exists` restored, the unreachable-path test fails);
+* trusting format 3;
+* claiming the origin before handling a receipt.
+
+**Browser check** (`docs/evidence/astra-recheck5/astra6.js`, `browser_checks.json`):
+* two Show presses whose calendar refreshes finished in reverse order: the latest selection (2026-11-25) reached the totals, the entries, the controls and the link;
+* the third- and fourth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
