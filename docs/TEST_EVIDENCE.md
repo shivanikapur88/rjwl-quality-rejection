@@ -371,3 +371,30 @@ Clean clone of `d780eda`, fresh databases, script `verify3.sh` (output in `docs/
 * the kept-selection message has a full stop;
 * the labels page shows "Your session has expired";
 * no console errors.
+
+## 17. Fixes after the independent Astra (Codex) review (commit `918600a`)
+
+Clean clone of `918600a`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 184 / 184 passed (3 new acceptance tests; 3 tests rewritten for the new "settle with the server" rule) |
+| Integration tests, RCSI ON / OFF | 64 / 64 passed each (2 new; the shifts test now also covers an empty table) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `820e268e…f865` |
+
+**Acceptance (Astra's wording):** "one stored entry after a lost acknowledgement, a shift break, and an app restart". The test `Lost_answer_then_shift_break_and_app_restart_leaves_exactly_one_stored_entry` runs against a fake server that stores entries by submission id: the answer is lost, 45 minutes pass, the app restarts (a new store from the same device storage), and the reopened form shows "recorded as entry #1" with one stored entry. A save that never arrived is sent exactly once after a restart.
+
+**Mutation check:**
+- The report test fails on the old report code (breakdown 100 instead of 200).
+- The shifts test fails on the old guard (empty table accepted).
+- The new mobile tests use APIs that did not exist before (device storage, the lookup, Start a new rejection), so they cannot run on the old code. The behaviour they replace is recorded in Astra's report.
+
+**Browser checks** (`docs/evidence/astra/astra.js`, `browser_checks.json`):
+* a clean selection shows 0.00% with "no rejected parts", and no missing warning;
+* incomplete counts show "⚠ Counts received for 40 of 63";
+* a CSV with `1,200` is refused at line 2 before anything is sent, and Save stays disabled;
+* a link to a retired shift keeps it (an inactive shift D was added to the demo database);
+* the entries list leaves out a shop that the totals leave out;
+* no console errors.
