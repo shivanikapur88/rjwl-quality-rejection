@@ -164,6 +164,13 @@ Astra's fourth recheck at `fc01691` reproduced seven remaining defects, all now 
 
 Power-loss behaviour and all of these on a phone are **not yet tested**.
 
+Astra's fifth recheck at `a771f9d` reproduced five remaining defects, all now fixed:
+* recovery becoming readable on an open form;
+* an inaccessible folder read as empty;
+* format-3 records with a migrated host;
+* a receipt hidden by a failed origin write;
+* reversed dashboard loads.
+
 Its pilot gate adds:
 * the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
 * the upload/delete concurrency check on a SQL copy with the `db/15` login and the plant's isolation setting.

@@ -121,7 +121,7 @@ public sealed partial class MobileViewModelTests
         var storage = new FlakyStorage
         {
             FailLoads = true,
-            Json = $"{{\"Pending\":[{{\"UserId\":42,\"ShopId\":{Shop.Id},\"StageId\":{Stage.Id},\"MachineId\":{Machine.Id},\"SubmissionId\":\"{id}\",\"PhenomenonId\":9,\"QuantityText\":\"3\",\"Remarks\":\"kept\",\"SentAt\":\"2026-11-29T10:00:00+00:00\",\"Server\":\"\"}}],\"Answered\":[],\"Abandoned\":[],\"Version\":3}}",
+            Json = $"{{\"Pending\":[{{\"UserId\":42,\"ShopId\":{Shop.Id},\"StageId\":{Stage.Id},\"MachineId\":{Machine.Id},\"SubmissionId\":\"{id}\",\"PhenomenonId\":9,\"QuantityText\":\"3\",\"Remarks\":\"kept\",\"SentAt\":\"2026-11-29T10:00:00+00:00\",\"Server\":\"\"}}],\"Answered\":[],\"Abandoned\":[],\"Version\":4}}",
         };
         var drafts = new EntryDraftStore(storage);
         Assert.True(drafts.LoadFailed);

@@ -193,14 +193,15 @@
     // Astra fourth recheck: the selection of THIS load is captured before anything is awaited; the calendar refresh, the
     // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
     const requested = snapshot();
+    const seq = ++loadSeq;   // Astra fifth recheck: numbered BEFORE the first wait, so a later Show always wins
     el('error').hidden = true;
     try { await refreshCalendar(requested); } catch { /* the report request below shows a connection problem */ }
+    if (seq !== loadSeq) return;   // a newer load started while the calendar was read: this one changes nothing
     el('tip').hidden = true;   // the hovered element is about to be rebuilt, so its mouseleave never fires
     if (focusChips) pushNext = true;   // a drill-down or chip removal: Back undoes it
     const hashBefore = lastHash, pushed = pushNext;
     writeHash(requested);
     renderChips();
-    const seq = ++loadSeq;
     document.body.classList.add('busy');
     try {
       const countQ = 'status=Pending' + (requested.shop ? '&shopId=' + requested.shop : '');

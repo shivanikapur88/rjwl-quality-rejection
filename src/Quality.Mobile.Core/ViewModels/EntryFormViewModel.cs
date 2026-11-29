@@ -335,27 +335,40 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// Recorded: the form starts empty for a new rejection and says which entry was saved. Not recorded: its details are shown
 	/// again with the same id (sending it cannot duplicate). Server unreachable: details and id are kept, nothing is guessed.
 	/// </summary>
-	private async Task ReconcileAsync(PendingSubmission pend)
+	/// <param name="beforeSend">Called from Save because another unsettled save of this machine turned up (e.g. the saved
+	/// state became readable while this form was open): a "recorded" answer also clears the fields typed on this form.</param>
+	private async Task ReconcileAsync(PendingSubmission pend, bool beforeSend = false)
 	{
 		var sentAt = pend.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
 		ApiResult<EntryDto> found = _shop is null
 			? ApiResult<EntryDto>.Fail(new ApiError(ApiErrorKind.Network, "no_shop", ""))
 			: await _api.FindEntryBySubmissionAsync(_shop.Id, pend.SubmissionId);
-		if (pend.Server == EntryDraftStore.UnknownOrigin)
+		// Astra fifth recheck: a receipt is handled FIRST (no origin claim is needed for a save the server already has).
+		if (pend.Server == EntryDraftStore.UnknownOrigin && !found.IsSuccess)
 		{
 			// Astra second recheck: saved by an older version without its server. Recorded HERE: it is this server's. Otherwise the
 			// inspector confirms the origin; only a stored confirmation lets it be sent here.
 			var here = _drafts.CurrentServer();
-			var mine = found.IsSuccess || await _dialogs.ConfirmAsync("Earlier save from before the app update",
+			var mine = await _dialogs.ConfirmAsync("Earlier save from before the app update",
 				$"An unanswered save from {sentAt} (before the app was updated) was found for this machine. Was it made on this server ({here})?\n\nOnly answer Yes if you are sure. If it was made on another server, answer No: it is kept for that server.",
 				"Yes, this server", "No");
-			if (!mine || !_drafts.ClaimOrigin(pend.SubmissionId, here))
+			if (!mine)
 			{
 				_outcomeUnknown = false;
 				SubmissionId = Guid.NewGuid();
 				OnPropertyChanged("SubmissionId");
-				Notice = mine ? "The earlier save could not be stored safely on the phone; it was not used. Restart the app and try again."
-					: "The earlier save from before the update is kept for its own server and was not used here.";
+				Notice = "The earlier save from before the update is kept for its own server and was not used here.";
+				OnPropertyChanged(nameof(CanStartNew));
+				return;
+			}
+			if (!_drafts.ClaimOrigin(pend.SubmissionId, here))
+			{
+				// Astra fifth recheck: the confirmation could not be written. The ORIGINAL id and details stay on the form; Save
+				// writes the save (with this server) before sending, or refuses again: never a fresh id for the same rejection.
+				ShowPending(pend);
+				SubmissionId = pend.SubmissionId; _outcomeUnknown = true;
+				OnPropertyChanged("SubmissionId");
+				Notice = "Your answer could not be stored on the phone yet. The earlier save is shown again with its own id: tap Save entry to try again (no duplicate).";
 				OnPropertyChanged(nameof(CanStartNew));
 				return;
 			}
@@ -364,6 +377,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		{
 			_drafts.SettlePending(pend.SubmissionId);
 			_outcomeUnknown = false;
+			if (beforeSend) { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); }   // it was this rejection
 			SubmissionId = Guid.NewGuid();
 			OnPropertyChanged("SubmissionId");
 			var e = found.Value!;
@@ -372,11 +386,13 @@ public sealed class EntryFormViewModel : BaseViewModel
 		else if (found.Error!.Code == "entry_not_found")
 		{
 			ShowPending(pend);   // same id: it was not stored, so sending it now stores it exactly once
+			SubmissionId = pend.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
 			Notice = $"Your save at {sentAt} is not recorded (yet: it may still be on its way). Its details are shown again: tap Save entry to send it; this cannot create a duplicate.";
 		}
 		else
 		{
 			ShowPending(pend);
+			SubmissionId = pend.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
 			Notice = $"Your save at {sentAt} has had no answer (it may still be on its way), and the server cannot be asked right now. Its details are shown again: tap Save entry to finish it (no duplicate is created). For a different rejection, tap Start a new rejection.";
 		}
 		OnPropertyChanged(nameof(CanStartNew));
@@ -532,6 +548,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return;
 		}
 		ExpireOutcomeIfStale();
+		// Astra fifth recheck: another unsettled save of this machine (e.g. the saved state became readable while this form was
+		// open) is settled FIRST; this form does not send a fresh id for what may be the same rejection.
+		if (_session.User?.UserId is int cu && _shop is not null && _stage is not null && _machine is not null
+			&& _drafts.PendingEntry(cu, _shop.Id, _stage.Id, _machine.Id) is { } other && other.SubmissionId != SubmissionId)
+		{
+			await ReconcileAsync(other, beforeSend: true);
+			return;
+		}
 		if ((object)_selected == null)
 		{
 			ErrorMessage = "Select a rejection phenomenon.";

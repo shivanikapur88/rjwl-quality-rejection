@@ -121,7 +121,9 @@ public sealed class EntryDraftStore
     private sealed record RememberedId(Guid Id, DateTimeOffset At);
     /// <summary>Format of the saved state. 3 = server with path case kept (Astra third recheck). Older formats: 918600a had no
     /// server; c97df79 stored it with the PATH LOWERCASED (so /Line and /line looked the same).</summary>
-    private const int FormatVersion = 3;
+    // 4 = (Astra fifth recheck) the server was VERIFIED: written at send time by this version, or confirmed by the inspector.
+    // A format-3 file may carry a host assigned by an older migration (918600a -> c97df79 -> fc01691), so it is not trusted.
+    private const int FormatVersion = 4;
     private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0);
 
     private static void Cap(Dictionary<Guid, DateTimeOffset> d)

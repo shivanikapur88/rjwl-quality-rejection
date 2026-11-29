@@ -271,6 +271,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * an unreadable recovery file blocks sending and is never overwritten;
   * the parent directory is fsync'd after the rename;
   * the dashboard captures the selection before its first wait.
+* **Astra fifth recheck:**
+  * before every send, another unsettled save of the machine is settled first;
+  * the recovery file is opened directly (only "not found" is empty);
+  * format 4: a server is trusted only when written at send time or confirmed, and older records are verified;
+  * a receipt is handled before any origin claim, and a failed claim keeps the original id;
+  * dashboard loads are numbered before their first wait.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes

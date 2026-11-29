@@ -76,7 +76,7 @@ public sealed partial class MobileViewModelTests
         var storage = new MemoryStorage();
         var drafts = new EntryDraftStore(storage) { CurrentServer = () => "https://plant.example/Line" };
         drafts.SetPending(new PendingSubmission(42, 1, 1, 5, Guid.NewGuid()));
-        Assert.Contains("\"Version\":3", storage.Json);
+        Assert.Contains("\"Version\":4", storage.Json);
         Assert.Equal("https://plant.example/Line", new EntryDraftStore(storage).AllPending.Single().Server);
     }
 }

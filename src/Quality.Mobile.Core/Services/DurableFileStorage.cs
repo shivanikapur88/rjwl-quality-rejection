@@ -11,7 +11,14 @@ public class DurableFileStorage(string path) : IPendingSaveStorage
 
     public virtual string? Load()
     {
-        lock (_gate) return File.Exists(path) ? File.ReadAllText(path) : null;
+        // Astra fifth recheck: File.Exists answers false for a file it cannot SEE (e.g. a folder without access), which would
+        // turn an unreadable store into an empty one. The file is opened directly: only "not found" means "no saved state";
+        // access and I/O errors propagate (the store then blocks sending and never overwrites the file).
+        lock (_gate)
+        {
+            try { return File.ReadAllText(path); }
+            catch (FileNotFoundException) { return null; }
+        }
     }
 
     public virtual void Save(string json)
