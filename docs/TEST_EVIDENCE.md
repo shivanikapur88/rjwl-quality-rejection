@@ -593,3 +593,30 @@ Clean clone of `43a37cc`, fresh databases, script `verify3.sh` (output in `docs/
 * no console errors.
 
 **Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 25. Fixes after Astra's eighth recheck and the complete Fable review (commits `1f6ddd6`, `5845964`)
+
+Clean clone of `5845964`, fresh databases, script `verify3.sh` (output in `docs/evidence/fable-review7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 134 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 233 / 233 passed (10 new: 5 for the eighth recheck, 4 Fable probes, 1 Home notice; 4 older tests updated) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `506acb59…c3276b` |
+
+**Guard checks for the eighth recheck** (each disabled in turn; the matching tests fail):
+* a receipt settled before the answer;
+* no operation token or sign-in check;
+* a lookup that erases other inspectors' drafts;
+* a decision bound to the id only.
+
+**Fable review:** its four probe tests (originals in `docs/evidence/fable-review7/Probe*.cs.txt`) failed on `1f6ddd6`. They pass on `5845964` as `FableReview7Tests.cs`. One probe's final assertion assumed a blank form; the earlier unsettled save is correctly shown instead, and the test asserts that.
+
+**Browser checks:**
+* `docs/evidence/astra-recheck8/astra9.js`: a day picked in the trend table wins over an older quick range. On `3126764` it was replaced by 23–29 Nov.
+* `astra4.js` to `astra8.js` still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers. The server and dashboard parts of the Fable review were by reading.
