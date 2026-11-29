@@ -16,7 +16,11 @@ const QR = (() => {
     let r;
     try { r = await fetch(path, Object.assign({}, opts, { headers, cache: 'no-store' })); }
     catch { throw new Error('Cannot reach the server. Check the network and try again.'); }
-    if (r.status === 401 && s) { clear(); location.reload(); throw new Error('Your session has expired.'); }
+    if (r.status === 401 && s) {
+      clear();
+      try { sessionStorage.setItem(KEY + '.expired', '1'); } catch { }   // shown on the sign-in form after the reload (Fable review)
+      location.reload(); throw new Error('Your session has expired.');
+    }
     if (!r.ok) {
       let msg = 'The server had a problem (' + r.status + '). Please try again.';
       try { const p = await r.json(); if (p && p.title) msg = p.title; } catch { }
@@ -44,6 +48,10 @@ const QR = (() => {
     if (valid(s)) { el('nav').hidden = false; text(el('who'), s.displayName + ' (' + s.role + ')'); if (s.role === 'Administrator' && el('labelsLink')) el('labelsLink').hidden = false; onReady(s); return; }
     clear();
     el('login').hidden = false;
+    let expired = false;
+    try { expired = sessionStorage.getItem(KEY + '.expired') === '1'; sessionStorage.removeItem(KEY + '.expired'); } catch { }
+    if (expired) { text(el('loginError'), 'Your session has expired. Please sign in again.'); el('loginError').hidden = false; }
+    el('user').focus();
     el('loginForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       el('loginError').hidden = true;

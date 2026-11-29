@@ -87,7 +87,7 @@ public sealed class EntryCorrectionService
         {
             return Fail<CorrectionDto>(ErrorKind.Conflict, "correction_pending", "A correction request for this entry is already waiting for a decision.");
         }
-        return ServiceResult<CorrectionDto>.Ok(await ToDtoAsync(c, shop, entry));
+        return ServiceResult<CorrectionDto>.Ok(await CommittedDtoAsync(c, shop, entry));
     }
 
     // ------------------------------------------------------------------ decide
@@ -151,7 +151,7 @@ public sealed class EntryCorrectionService
             await _master.SaveChangesAsync();
         });
         if (refused is not null) return ServiceResult<CorrectionDto>.Fail(refused);
-        return ServiceResult<CorrectionDto>.Ok(await ToDtoAsync(c!, shop, await TryGetEntryAsync(store, c!.EntryId)));
+        return ServiceResult<CorrectionDto>.Ok(await CommittedDtoAsync(c!, shop, await TryGetEntryAsync(store, c!.EntryId)));
     }
 
     /// <summary>Records an approval whose entry-database part had already committed (see DecideAsync).</summary>
@@ -171,7 +171,9 @@ public sealed class EntryCorrectionService
     private async Task<QualityRejectionEntry?> TryGetEntryAsync(IEntryStore store, long id)
     {
         try { return await store.GetByIdAsync(id); }
-        catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex))   /* a deadlock goes to the GET retry */
+        // Fable review (after the fifth Sonnet review): only POSTs (decisions) call this, after their commit, and POSTs are
+        // never retried, so a deadlock here is also answered with the saved decision (without the entry), not an error.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         { DbErrors.LogShopUnavailable(_log, "(entry " + id + ")", "correction read-back", ex); return null; }
     }
 
@@ -200,7 +202,7 @@ public sealed class EntryCorrectionService
             await _master.SaveChangesAsync();
         });
         if (refused is not null) return ServiceResult<CorrectionDto>.Fail(refused);
-        return ServiceResult<CorrectionDto>.Ok(await ToDtoAsync(c!, shop!, null));
+        return ServiceResult<CorrectionDto>.Ok(await CommittedDtoAsync(c!, shop!, null));
     }
 
     // ------------------------------------------------------------------ list
@@ -320,6 +322,20 @@ public sealed class EntryCorrectionService
 
     private async Task<CorrectionDto> ToDtoAsync(EntryCorrection c, Shop shop, QualityRejectionEntry? entry) =>
         ToDto(c, shop, entry, await LookupsAsync(new[] { c }));
+
+    /// <summary>The answer to a decision that is ALREADY committed: a failing name lookup must not turn it into an error
+    /// (the supervisor would retry and get "not pending"); codes then show as "#id".</summary>
+    private async Task<CorrectionDto> CommittedDtoAsync(EntryCorrection c, Shop shop, QualityRejectionEntry? entry)
+    {
+        try { return await ToDtoAsync(c, shop, entry); }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(_log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, ex,
+                "Correction {Id} was saved; reading names for the answer failed.", c.Id);
+            var none = new Dictionary<int, string>();
+            return ToDto(c, shop, entry, new Lookups(none, none, none));
+        }
+    }
 
     private static CorrectionDto ToDto(EntryCorrection c, Shop shop, QualityRejectionEntry? entry, Lookups l)
     {

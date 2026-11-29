@@ -136,8 +136,8 @@ Duplicate name (409): `{ "status": 409, "title": "'Dent' already exists for CNC 
 ```
 `PUT /api/admin/machines/9` → `{ "machineCode": "PRE-X1A", "machineName": "Dip tank 1 (renamed)" }` · `PATCH .../status` → `{ "isActive": false }`
 Duplicate code in the same shop (409): `{ "status": 409, "title": "Machine code 'PRE-X1' already exists in Pre-treatment Inspection.", "code": "duplicate_code" }`
-Used machine (409 on DELETE): `{ "status": 409, "title": "This machine is used in saved rejection entries and cannot be deleted. Deactivate it instead.", "code": "machine_in_use" }`
-Machine code rules: 1-30 characters, letters, digits, space and `. _ / -`; unique per shop (case-insensitive). Past entries keep the machine code and name they were saved with.
+Used machine (409 on DELETE): `{ "status": 409, "title": "This machine is used in saved rejection entries, correction requests or production counts and cannot be deleted. Deactivate it instead.", "code": "machine_in_use" }`
+Machine code rules: 1-30 characters, letters, digits, space and `. _ / -`, starting with a letter or digit; unique per shop (case-insensitive). Past entries keep the machine code and name they were saved with.
 
 ## Users (administrator)
 `POST /api/admin/users`
@@ -158,8 +158,8 @@ Refusals (409): `duplicate_user` (the employee code or username is already used 
 ## Additions (November 2026)
 
 ### Readiness
-`GET /api/health/ready` (anonymous): `200 {"status":"ok","components":{"master":"ok","entries:GDC":"ok","entries:CNC":"ok","entries:PRE":"ok","entries:FINAL":"ok"}}`,
-or `503` with `"status":"unavailable"` and the failing component marked `"unavailable"`.
+`GET /api/health/ready` (anonymous): `200 {"status":"ok","components":{"master":"ok","entries:GDC":"ok","entries:CNC":"ok","entries:PRE":"ok","entries:FINAL":"ok","shifts":"ok"},"warnings":[]}`,
+or `503` with `"status":"unavailable"` and the failing component marked `"unavailable"`. `warnings` lists, for example, entries without a production day (run script 12 again) or an entries table that could not be read (details in the server log only).
 
 ### Paged history
 `GET /api/rejection-entries/page?limit=50` → `200`

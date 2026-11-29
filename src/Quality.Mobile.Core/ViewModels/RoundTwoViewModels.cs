@@ -311,10 +311,11 @@ public sealed class SummaryViewModel : BaseViewModel
         // The calendar is re-read every time: "today" moves on at the start of the first shift.
         var wasToday = _day != default && _day == _today;
         var shiftWasCurrent = _shift is not null && _shift.Id is int si && si < _shiftCodes.Count && _shiftCodes[si] == _currentShift;
+        string? calendarError = null;
         await RunBusyAsync(async () =>
         {
             var c = await _api.GetCalendarAsync();
-            if (!c.IsSuccess) { ErrorMessage = c.Error!.Message; return; }
+            if (!c.IsSuccess) { ErrorMessage = calendarError = c.Error!.Message; return; }
             var firstTime = _day == default;
             _today = c.Value!.ProductionDate;
             if (firstTime || _day > _today || wasToday) _day = _today;   // "today" stays today when the production day moves on
@@ -331,13 +332,15 @@ public sealed class SummaryViewModel : BaseViewModel
                 _shift = current >= 0 ? ShiftOptions[current + 1] : ShiftOptions[0];
                 OnPropertyChanged(nameof(SelectedShift));
             }
-            else if (shiftWasCurrent && previousCurrent != _currentShift)   // the selection followed the current shift: keep following
+            else if (wasToday && shiftWasCurrent && previousCurrent != _currentShift)   // "today" and its current shift: keep following (Fable: never on a past day)
             {
                 var current = _shiftCodes.IndexOf(_currentShift);
                 if (current >= 0) { _shift = ShiftOptions[current + 1]; OnPropertyChanged(nameof(SelectedShift)); }
             }
         });
         await LoadAsync();
+        // Fable review: a failed calendar read must stay on screen even when the numbers load ("today" may be stale).
+        if (calendarError is not null && ErrorMessage is null) ErrorMessage = calendarError + " The day and shift shown may be out of date; pull down to try again.";
     }
 
     private int _loadSeq;

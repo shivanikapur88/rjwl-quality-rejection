@@ -94,4 +94,15 @@ The dashboard installs as a desktop app from Edge or Chrome (PWA). Chromium repo
 
 A missing produced quantity in a count upload is now refused instead of read as 0. Low items: desktop app on server errors, cache keys, dashboard focus, labels and axis. See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#fifth-full-application-review-sonnet-55-after-the-desktop-app). Deployment note: `/api/health/ready` now returns 503 when an entries table cannot be read (for example db/12 or db/15 not run), with the SQL error number in the answer and the details in the server log.
 
-**Release-candidate verdict:** the server, database and app logic are complete and tested against SQL Server. The build is **not** ready for production use until the ✗ items in the "Tested on Android" and "Blocked" columns are done: the device acceptance run, the machine list, the package id, keystore and certificate, and business acceptance. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) and the checklist in [TEST_EVIDENCE.md §3](TEST_EVIDENCE.md).
+### Complete Fable review (after the fifth Sonnet review)
+
+Fable found **one high defect**, now fixed: Clear or Back while a save was still on its way could lead to a duplicate entry. Medium findings fixed:
+* the 30-minute limit now also applies to an open form;
+* the iOS privacy manifest is added (needed for App Store Connect);
+* a refused delete no longer makes the next edit fail;
+* the dashboard and desktop app recover from a failed start and keep "today" current in a window left open;
+* the focus ring on the quick-range buttons is visible.
+
+All 1,188 recomputed dashboard numbers matched. See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#complete-review-by-claude-fable-after-the-fifth-sonnet-review).
+
+ the server, database and app logic are complete and tested against SQL Server. The build is **not** ready for production use until the ✗ items in the "Tested on Android" and "Blocked" columns are done: the device acceptance run, the machine list, the package id, keystore and certificate, and business acceptance. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) and the checklist in [TEST_EVIDENCE.md §3](TEST_EVIDENCE.md).

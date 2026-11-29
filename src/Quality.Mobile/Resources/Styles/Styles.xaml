@@ -31,9 +31,11 @@
         <Setter Property="FontSize" Value="17" /><Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
     </Style>
     <Style x:Key="Title" TargetType="Label">
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />   <!-- Fable review: heading navigation in TalkBack/VoiceOver -->
         <Setter Property="FontSize" Value="24" /><Setter Property="FontAttributes" Value="Bold" /><Setter Property="TextColor" Value="{StaticResource Primary}" />
     </Style>
     <Style x:Key="Heading" TargetType="Label">
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level2" />   <!-- Fable review: heading navigation in TalkBack/VoiceOver -->
         <Setter Property="FontSize" Value="20" /><Setter Property="FontAttributes" Value="Bold" /><Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
     </Style>
     <Style x:Key="Subheading" TargetType="Label">
@@ -88,6 +90,7 @@
     </Style>
     <!-- Header card on a navy surface -->
     <Style x:Key="OnPrimaryTitle" TargetType="Label">
+        <Setter Property="SemanticProperties.HeadingLevel" Value="Level1" />
         <Setter Property="FontSize" Value="20" /><Setter Property="FontAttributes" Value="Bold" /><Setter Property="TextColor" Value="White" />
     </Style>
     <Style x:Key="OnPrimarySecondary" TargetType="Label">

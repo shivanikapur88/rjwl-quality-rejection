@@ -49,7 +49,6 @@ No secrets are in source. The API refuses to start without these settings (user-
 | `ConnectionStrings:GdcEntries` / `CncEntries` | GDC_AndonDB / MachineShopDB |
 | `ConnectionStrings:PreEntries` / `FinalEntries` | **same as Master** (PRE/FINAL entries live there) |
 
-Connection pool: a PRE/FINAL save holds one master connection and opens a second one from the same pool for the entry insert. With many simultaneous saves the default pool (100) can run out; add `Max Pool Size=200` to the Master/PRE/FINAL connection strings if more than about 50 inspectors save at once. Admin deletes of a machine or phenomenon that is being used by saves at that moment give up after 3 seconds with "in use … try again" instead of waiting.
 | `Jwt:Key` | random, at least 32 bytes. Changing it signs everybody out. |
 | `Jwt:Issuer` / `Audience` / `ExpiryMinutes` | defaults in `appsettings.json` (480 min) |
 | `Bootstrap:AdminEmployeeCode` / `AdminUsername` / `AdminPassword` / `AdminDisplayName` | only for the very first start (empty Users table); password at least 12 characters; **remove after the first start** |
@@ -58,6 +57,9 @@ Connection pool: a PRE/FINAL save holds one master connection and opens a second
 | `Swagger:Enabled` | optional, default off outside Development |
 | `Plant:TimeZoneId` | optional, default `Asia/Kolkata`; time zone of the shift times in `qa.ShiftDefinitions` |
 | `Corrections:MaxAgeDays` | optional, default 30; inspectors cannot request corrections of older production days |
+| `Health:RequestsPerMinutePerClient` | optional, default 60; limit of `/api/health/ready` per address |
+
+Connection pool: a PRE/FINAL save holds one master connection and opens a second one from the same pool for the entry insert. With many simultaneous saves the default pool (100) can run out; add `Max Pool Size=200` to the Master/PRE/FINAL connection strings if more than about 50 inspectors save at once. Admin deletes of a machine or phenomenon that is being used by saves at that moment give up after 3 seconds with "in use … try again" instead of waiting.
 
 Template (no secrets): `src/Quality.Api/appsettings.json`. Development example:
 ```bash
@@ -144,6 +146,8 @@ Release, signed (values come from the Apple Developer account; never commit them
 QR_IOS_CODESIGN_KEY="Apple Distribution: <team>" QR_IOS_PROVISION="<profile name>" dotnet publish src/Quality.Mobile -f net10.0-ios -c Release
 ```
 The `.ipa` is uploaded to App Store Connect (Transporter app) for TestFlight or Business Manager distribution.
+
+**Privacy manifest:** `Platforms/iOS/PrivacyInfo.xcprivacy` is bundled with the app. App Store Connect, including TestFlight and custom apps, requires it. It declares no tracking and no collected data, and the "required reason" APIs: user defaults (settings), file timestamps, system boot time and disk space (the last three are used by .NET). Update it if the app starts using other such APIs.
 
 ### First-device checklist (iOS)
 1. The app starts and shows **Server settings**; enter `https://<server>:<port>` and **Test connection**. The server's certificate must be trusted by iOS (public CA, or an internal CA installed and **enabled for full trust** by MDM).

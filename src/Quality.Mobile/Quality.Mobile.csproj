@@ -28,6 +28,10 @@
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
     <CodesignEntitlements>Platforms/iOS/Entitlements.plist</CodesignEntitlements>
   </PropertyGroup>
+  <!-- Apple privacy manifest: required for App Store Connect uploads (TestFlight, custom apps). -->
+  <ItemGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'">
+    <BundleResource Include="Platforms/iOS/PrivacyInfo.xcprivacy" LogicalName="PrivacyInfo.xcprivacy" />
+  </ItemGroup>
   <!-- iOS signing for distribution: supply the values as environment variables on the Mac (never commit them).
        QR_IOS_CODESIGN_KEY = signing identity (e.g. "Apple Distribution: RJWL ..."), QR_IOS_PROVISION = provisioning profile name. -->
   <PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios' And '$(Configuration)' == 'Release' And '$(QR_IOS_CODESIGN_KEY)' != ''">

@@ -67,8 +67,10 @@ public sealed class HealthController : ControllerBase
                 // missing column (script 12 not run) or a missing SELECT grant (db/15) shows here instead of every report
                 // silently listing the shop as unavailable. Details go to the log; the anonymous answer stays generic.
                 components["entries:" + key] = "unavailable";
-                warnings.Add($"entries:{key}: connected, but reading the entries table failed (SQL error {Quality.Core.Abstractions.DbErrors.SqlNumber(ex)?.ToString() ?? "–"}); check scripts 08-16 and the API permissions (db/15). Details are in the server log.");
-                HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError(ex, "Readiness: reading the entries table of {Store} failed.", key);
+                warnings.Add($"entries:{key}: connected, but reading the entries table failed; see the server log.");   // anonymous: no error details
+                HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError(ex,
+                    "Readiness: reading the entries table of {Store} failed (SQL error {SqlError}). Check that scripts 08-16 ran in that database and the API permissions (db/15).",
+                    key, Quality.Core.Abstractions.DbErrors.SqlNumber(ex));
             }
         }
         var ok = components.Values.All(v => v == "ok");

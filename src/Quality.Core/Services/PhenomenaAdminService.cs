@@ -189,18 +189,19 @@ public sealed class PhenomenaAdminService
         if (p is null) return ServiceResult<bool>.Fail(ErrorKind.NotFound, "phenomenon_not_found", "Phenomenon not found.");
 
         var old = Snapshot(p);
-        var inUse = false;
-        await _master.InTransactionAsync(async () =>
+        // Refused ("in use"): rolled back, so the lock's no-op UPDATE does not change the version the admin's next edit sends.
+        var deleted = await _master.InTransactionCommitIfAsync(async () =>
         {
             await _master.LockPhenomenonExclusiveAsync(p.Id);                 // Q9: lock first ...
             foreach (var store in _router.All())                             // ... then check every entry database
-                if (await store.IsPhenomenonUsedAsync(p.Id)) { inUse = true; return; }
-            if (await _master.IsPhenomenonReferencedInMasterAsync(p.Id)) { inUse = true; return; }   // and correction requests
+                if (await store.IsPhenomenonUsedAsync(p.Id)) return false;
+            if (await _master.IsPhenomenonReferencedInMasterAsync(p.Id)) return false;   // and correction requests
             _master.RemovePhenomenon(p);
             _master.AddAudit(new AuditLogEntry { UserId = user.Id, Action = AuditActions.PhenomenonDeleted, EntityType = Entity, EntityId = p.Id.ToString(), OldValue = old, Timestamp = _time.GetUtcNow().UtcDateTime });
             await _master.SaveChangesAsync();
+            return true;
         });
-        if (inUse) return ServiceResult<bool>.Fail(ErrorKind.Conflict, "phenomenon_in_use", "This phenomenon is used in saved rejection entries or correction requests and cannot be deleted. Deactivate it instead.");
+        if (!deleted) return ServiceResult<bool>.Fail(ErrorKind.Conflict, "phenomenon_in_use", "This phenomenon is used in saved rejection entries or correction requests and cannot be deleted. Deactivate it instead.");
         return ServiceResult<bool>.Ok(true);
     }
 

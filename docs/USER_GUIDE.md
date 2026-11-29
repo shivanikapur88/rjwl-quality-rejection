@@ -61,7 +61,8 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
   2. Click **Install app** in the dashboard header. If that button is not shown, use the browser menu instead: Edge **⋯ → Apps → Install this site as an app**; Chrome **⋮ → Cast, save and share → Install page as app**.
   3. Confirm **Install**. Pin it to the taskbar if you like. It opens with its own window from then on.
   * It is the same dashboard: same sign-in, same data, same updates (a new version from the server is used automatically).
-  * It needs the server; it does not work offline. With no connection the window opens but shows the sign-in or a connection message.
+  * It needs the server; it does not work offline. With no connection the window opens but shows the sign-in or a connection message with **Try again** (it also retries by itself when the network comes back).
+  * The line under the filters says which production day and shift it is and when the numbers were loaded ("Numbers as of 14:05"). A window left open moves on to the new day and shift when you next show numbers, and reloads them when you come back to it after more than 5 minutes.
   * Sign-in lasts while the window is open. Closing the window signs you out, which is safer on a shared PC.
   * The app keeps only its own pages and pictures on the PC, never rejection data.
   * To remove it: Start menu → right-click **Quality Rejections** → Uninstall (or Edge `edge://apps`, Chrome `chrome://apps`).

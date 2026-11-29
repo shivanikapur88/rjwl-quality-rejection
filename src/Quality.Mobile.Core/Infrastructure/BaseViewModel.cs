@@ -93,6 +93,11 @@ public abstract class BaseViewModel : ObservableObject, INavigationAware
 		return Task.CompletedTask;
 	}
 
+	/// <summary>The page left the screen (another page on top, or it was closed).</summary>
+	public virtual void OnDisappearing()
+	{
+	}
+
 	protected async Task RunBusyAsync(Func<Task> work)
 	{
 		IsBusy = true;

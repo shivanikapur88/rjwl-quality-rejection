@@ -92,6 +92,9 @@ public interface IMasterData
     Task SaveChangesAsync();
     /// <summary>Runs <paramref name="work"/> in one database transaction (commit on success, roll back on exception).</summary>
     Task InTransactionAsync(Func<Task> work);
+    /// <summary>Like <see cref="InTransactionAsync"/>, but commits only when <paramref name="work"/> returns true; false rolls
+    /// back (Fable review: a refused delete must not keep the row-version change of its exclusive lock).</summary>
+    Task<bool> InTransactionCommitIfAsync(Func<Task<bool>> work);
 }
 
 /// <summary>A unique constraint or unique index was violated. <see cref="Name"/> is the constraint/index name when known.</summary>

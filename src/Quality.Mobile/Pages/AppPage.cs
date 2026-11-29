@@ -23,4 +23,10 @@ public abstract class AppPage : ContentPage, IQueryAttributable
         try { await Vm.OnAppearingAsync(); }
         catch (Exception) { /* view-models report their own errors; never crash the page */ }
     }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        Vm.OnDisappearing();
+    }
 }

@@ -1,0 +1,27 @@
+{
+  "startFailedShowsTryAgain": true,
+  "recoveredAfterTryAgain": true,
+  "statusShowsTime": true,
+  "calendarRefreshed": {
+    "to": "2026-11-30",
+    "max": "2026-11-30",
+    "expected": "2026-11-30",
+    "status": "Today's production date: Mon, Nov 30, 2026, current shift A (Asia/Kolk"
+  },
+  "calendarRefreshedOk": true,
+  "futureToClamped": true,
+  "filterBarHeight1024": 89.5,
+  "quickFocusOutlineOffset": "-3px",
+  "entriesErrorIsAlert": true,
+  "expiredMessage": "Your session has expired. Please sign in again.",
+  "userFocused": "user",
+  "phoneChartScrolledToEnd": true,
+  "labelsBrandHeight": 26,
+  "labelsHelpGap": 381,
+  "themeColors": [
+    "(prefers-color-scheme: light) #1f3a5f",
+    "(prefers-color-scheme: dark) #16263b"
+  ],
+  "installabilityErrors": [],
+  "consoleErrors": []
+}

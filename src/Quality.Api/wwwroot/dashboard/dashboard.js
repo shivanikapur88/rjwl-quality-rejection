@@ -17,6 +17,7 @@
 
   const isoDay = d => d.toISOString().slice(0, 10);
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return isoDay(d); };
+  const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
   const longDay = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   const shortDay = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const pct = (x, digits = 1) => (x * 100).toFixed(digits) + '%';
@@ -45,7 +46,7 @@
   /** Applies the URL state (on start, and when a shared link is pasted into a tab that already shows the dashboard). */
   function applyHash() {
     const h = readHash();
-    el('to').value = validDay(h.to) ? h.to : cal.productionDate;
+    el('to').value = validDay(h.to) && h.to <= cal.productionDate ? h.to : cal.productionDate;   // no future end date (Fable review)
     el('from').value = validDay(h.from) && h.from <= el('to').value ? h.from : addDays(el('to').value, -6);
     el('shop').value = h.shop && [...el('shop').options].some(o => o.value === h.shop) ? h.shop : '';
     el('shift').value = h.shift && [...el('shift').options].some(o => o.value === h.shift) ? h.shift : '';
@@ -55,24 +56,71 @@
     rangeBeforeDay = null;
   }
 
+  // ---- start-up and the plant calendar ----
+  // Fable review: the handlers are wired before the first request, and a failed start offers "Try again" (and retries
+  // when the network comes back), so a desktop window opened while the server is down recovers without a reload.
+  // The calendar ("today", current shift) is re-read when it is more than CAL_MAX_AGE old: a window stays open across
+  // shift changes and the 06:00 day change.
+  const CAL_MAX_AGE = 2 * 60 * 1000;
+  let calReadAt = 0, started = false, lastLoadAt = 0;
+
+  function showCalendar() {
+    el('from').max = el('to').max = cal.productionDate;
+    text(el('status'), `Today's production date: ${longDay(cal.productionDate)}, current shift ${cal.currentShift} (${cal.timeZone}).`
+      + (lastLoadAt ? ` Numbers as of ${new Date(lastLoadAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''));
+  }
+
+  /** Re-reads the calendar if it is old. A range that ended on the old "today" moves on with it (same length). */
+  async function refreshCalendar() {
+    if (!cal || Date.now() - calReadAt < CAL_MAX_AGE) return;
+    const c = await api('/api/reports/calendar');
+    const old = cal.productionDate;
+    cal = c; shifts = c.shifts; calReadAt = Date.now();
+    if (c.productionDate !== old && el('to').value === old) {
+      const len = daysBetween(el('from').value, old);
+      el('to').value = c.productionDate; el('from').value = addDays(c.productionDate, -len);
+    }
+    showCalendar();
+  }
+
+  function startFailed(e) {
+    showError(e);
+    const retry = make('button', 'link-dark', 'Try again'); retry.type = 'button';
+    retry.addEventListener('click', start);
+    el('error').append(' ', retry);
+    retry.focus();
+  }
+
+  async function start() {
+    el('error').hidden = true;
+    try {
+      const [c, shops] = await Promise.all([api('/api/reports/calendar'), api('/api/shops')]);
+      cal = c; shifts = c.shifts; calReadAt = Date.now();
+      if (!started) {
+        for (const sh of shops) el('shop').append(new Option(sh.shopName, sh.id));
+        for (const sh of shifts) el('shift').append(new Option(`${sh.shiftName} (from ${sh.startTime})`, sh.shiftCode));
+        started = true;
+      }
+      applyHash();
+      showCalendar();
+      await load();
+    } catch (e) { started = started && !!cal; startFailed(e); }
+  }
+
   wireLogin(async s => {
     el('dash').hidden = false;
     if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); }
-    try {
-      const [c, shops] = await Promise.all([api('/api/reports/calendar'), api('/api/shops')]);
-      cal = c; shifts = c.shifts;
-      for (const sh of shops) el('shop').append(new Option(sh.shopName, sh.id));
-      for (const sh of shifts) el('shift').append(new Option(`${sh.shiftName} (from ${sh.startTime})`, sh.shiftCode));
-      el('from').max = el('to').max = c.productionDate;
-      applyHash();
-      window.addEventListener('hashchange', () => { if (location.hash !== lastHash) { applyHash(); load(); } });
-      text(el('status'), `Today's production date: ${longDay(c.productionDate)}, current shift ${c.currentShift} (${c.timeZone}).`);
-      document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', () => {
-        el('to').value = c.productionDate; el('from').value = addDays(c.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; pushNext = true; load();
-      }));
-      el('filters').addEventListener('submit', ev => { ev.preventDefault(); rangeBeforeDay = null; pushNext = true; load(); });
-      await load();
-    } catch (e) { showError(e); }
+    window.addEventListener('hashchange', () => { if (cal && location.hash !== lastHash) { applyHash(); load(); } });
+    document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', async () => {
+      if (!cal) return start();
+      try { await refreshCalendar(); } catch { /* load() reports the problem */ }
+      el('to').value = cal.productionDate; el('from').value = addDays(cal.productionDate, 1 - Number(b.dataset.days)); rangeBeforeDay = null; pushNext = true; load();
+    }));
+    el('filters').addEventListener('submit', ev => { ev.preventDefault(); if (!cal) return start(); rangeBeforeDay = null; pushNext = true; load(); });
+    window.addEventListener('online', () => { if (!cal) start(); });
+    // Back to an open window after a while (desktop app): show current numbers.
+    document.addEventListener('visibilitychange', () => { if (cal && document.visibilityState === 'visible' && Date.now() - lastLoadAt > 5 * 60 * 1000) load(); });
+    await start();
   });
 
   /** The quick-range button matching the current dates shows as selected (aria-pressed). */
@@ -109,6 +157,7 @@
 
   async function load(focusChips = false) {
     el('error').hidden = true;
+    try { await refreshCalendar(); } catch { /* the report request below shows a connection problem */ }
     el('tip').hidden = true;   // the hovered element is about to be rebuilt, so its mouseleave never fires
     if (focusChips) pushNext = true;   // a drill-down or chip removal: Back undoes it
     const hashBefore = lastHash, pushed = pushNext;
@@ -138,6 +187,7 @@
       renderEntries(entries);
       text(el('announce'), `Showing ${fmt(r.total.quantity)} rejected parts` + (el('chips').childElementCount ? `, filtered by ${[...el('chips').children].map(c => c.dataset.label).join(', ')}` : '') + '.');
       shown = snapshot();
+      lastLoadAt = Date.now(); showCalendar();
       markQuickRange();
       if (focusChips) {
         // No chip left (the last one was removed): focus the first filter instead of losing focus to the page.
@@ -361,6 +411,7 @@
     });
     svg.setAttribute('aria-hidden', 'true');   // the container's role="img" label describes it; the table holds the numbers
     host.append(svg);
+    host.scrollLeft = host.scrollWidth;   // a phone shows the newest days first (Fable review); older ones scroll into view
     renderTrendTable();
 
     function renderTrendTable() {
@@ -426,7 +477,7 @@
   function renderEntries(res) {
     lastEntries = res;
     const host = el('entries'); host.replaceChildren();
-    if (res && res.error) { text(el('entriesNote'), res.error.message); return; }
+    if (res && res.error) { text(el('entriesNote'), ''); const p = make('p', 'error', res.error.message); p.setAttribute('role', 'alert'); host.append(p); return; }
     const all = res ? res.items : [];
     const items = showAllEntries ? all : all.slice(0, COLLAPSED_ENTRIES);
     text(el('entriesNote'), all.length === 0 ? '' : `${res.hasMore ? 'Newest ' + all.length + ' loaded (more exist: narrow the selection)' : all.length + ' entries'}` + (res.unavailableShops.length ? ` · not available: ${res.unavailableShops.join(', ')}` : ''));

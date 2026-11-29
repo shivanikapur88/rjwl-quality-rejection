@@ -33,6 +33,20 @@ public sealed class IosConfigurationTests
     }
 
     [Fact]
+    public void Privacy_manifest_declares_the_required_reason_apis_and_is_bundled()
+    {
+        // Fable review: App Store Connect (TestFlight, custom apps) rejects uploads without these declarations.
+        var manifest = PlistDict("PrivacyInfo.xcprivacy");
+        var types = manifest["NSPrivacyAccessedAPITypes"].Elements("dict")
+            .Select(d => d.Elements().ToList()).Select(e => e[e.FindIndex(x => x.Value == "NSPrivacyAccessedAPIType") + 1].Value).ToList();
+        foreach (var t in new[] { "UserDefaults", "FileTimestamp", "SystemBootTime", "DiskSpace" })
+            Assert.Contains("NSPrivacyAccessedAPICategory" + t, types);
+        Assert.Equal("false", manifest["NSPrivacyTracking"].Name.LocalName);
+        var csproj = XDocument.Load(Path.Combine(Root(), "Quality.Mobile.csproj"));
+        Assert.Contains(csproj.Descendants("BundleResource"), b => (string?)b.Attribute("LogicalName") == "PrivacyInfo.xcprivacy");
+    }
+
+    [Fact]
     public void Keychain_group_matches_the_application_id()
     {
         var csproj = XDocument.Load(Path.Combine(Root(), "Quality.Mobile.csproj"));

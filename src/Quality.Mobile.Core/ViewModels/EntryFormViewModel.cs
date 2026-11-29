@@ -27,7 +27,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	private EntryDraft? _resume;
 
-	private PendingSubmission? _resumePending;   // fifth review: an unknown-outcome save of this selection, shown again
+	private PendingSubmission? _resumePending;
+
+	private bool _visible = true;   // Fable review: an answer arriving after the inspector left the form must not navigate   // fifth review: an unknown-outcome save of this selection, shown again
 
 	/// <summary>The draft already put back: Shell can apply the same query again (e.g. coming back to this page), and it must not be restored twice.</summary>
 	private EntryDraft? _restored;
@@ -269,6 +271,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// <summary>"Clear": empties the form, after a confirmation when it holds anything worth keeping.</summary>
 	public async Task ClearAsync()
 	{
+		if (_submitting)
+		{
+			return;   // Fable review: not while a save is on its way (its id must survive for the retry)
+		}
 		if (HasFormData && !await _dialogs.ConfirmAsync("Clear this entry?", "The selected phenomenon, quantity and remarks will be removed.", "Clear", "Keep"))
 		{
 			return;
@@ -337,6 +343,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	public override Task OnAppearingAsync()
 	{
+		_visible = true;
 		if (_submittedOk)
 		{
 			_submittedOk = false;
@@ -398,13 +405,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	public void Reset()
 	{
+		ExpireOutcomeIfStale();
 		SelectedPhenomenon = null;
 		Remarks = "";
 		SearchText = "";
 		QuantityText = "1";
 		SetRemarksOpen(false);
 		ErrorMessage = null;
-		if (_outcomeUnknown)
+		if (_outcomeUnknown || _submitting)
 		{
 			return;   // same id: if the earlier attempt was saved, the server answers "already saved" or "payload mismatch"
 		}
@@ -412,12 +420,31 @@ public sealed class EntryFormViewModel : BaseViewModel
 		OnPropertyChanged("SubmissionId");
 	}
 
+	/// <summary>Fable review: the 30-minute limit of an unanswered save also applies to a form that stays open (the store
+	/// forgets it; the form then stops reusing its id). Also when another form has settled it in the meantime.</summary>
+	private void ExpireOutcomeIfStale()
+	{
+		if (!_outcomeUnknown || _submitting || _session.User?.UserId is not int uid || _shop is null || _stage is null || _machine is null)
+		{
+			return;
+		}
+		if (_drafts.PendingFor(uid, _shop.Id, _stage.Id, _machine.Id) != SubmissionId)
+		{
+			_outcomeUnknown = false;
+			SubmissionId = Guid.NewGuid();
+			OnPropertyChanged("SubmissionId");
+		}
+	}
+
+	public override void OnDisappearing() => _visible = false;
+
 	public async Task SubmitAsync()
 	{
 		if (_submitting)
 		{
 			return;
 		}
+		ExpireOutcomeIfStale();
 		if ((object)_selected == null)
 		{
 			ErrorMessage = "Select a rejection phenomenon.";
@@ -450,6 +477,15 @@ public sealed class EntryFormViewModel : BaseViewModel
 		var userId = _session.User?.UserId;   // captured now: an expired session clears it
 		var sentId = SubmissionId;
 		var answered = false;
+		// Fable review: remembered BEFORE sending, with the details sent. Clear or Back while the request is on its way can
+		// then no longer give the retry a new id, and a reopened form shows what was actually sent.
+		PendingSubmission? sent = userId is int su
+			? new PendingSubmission(su, _shop!.Id, _stage!.Id, _machine!.Id, sentId, _selected!.Id, QuantityText, Remarks ?? "")
+			: null;
+		if (sent is not null)
+		{
+			_drafts.SetPending(sent);
+		}
 		try
 		{
 			IsBusy = true;
@@ -467,10 +503,17 @@ public sealed class EntryFormViewModel : BaseViewModel
 			{
 				_outcomeUnknown = true;
 			}
-			RememberOutcome(userId, sentId);
+			RememberOutcome(sent, sentId);
 			if (r.IsSuccess)
 			{
 				_submittedOk = true;
+				if (!_visible)
+				{
+					// Fable review: the inspector already left this form; do not push a page over whatever is on screen now.
+					await _dialogs.AlertAsync(r.Value.AlreadySubmitted ? "Entry already saved" : "Entry saved",
+						$"Entry #{r.Value.Entry.Id}: {r.Value.Entry.PhenomenonName} × {r.Value.Entry.Quantity} on {r.Value.Entry.MachineCode} is saved.");
+					return;
+				}
 				await _nav.GoToAsync("confirmation", new Dictionary<string, object>
 				{
 					["entry"] = r.Value.Entry,
@@ -495,7 +538,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 				// The machine was deactivated after the list was loaded: go back to a refreshed machine list (the form is not saved).
 				ErrorMessage = e.Message;
 				await _dialogs.AlertAsync("Machine no longer active", e.Message);
-				await _nav.GoBackAsync();
+				if (_visible)
+				{
+					await _nav.GoBackAsync();   // only from this form, never from a page the inspector has moved on to
+				}
 				break;
 			case "submission_payload_mismatch":
 				SubmissionId = Guid.NewGuid();
@@ -519,7 +565,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (!answered)
 			{
 				_outcomeUnknown = true;
-				RememberOutcome(userId, sentId);
+				RememberOutcome(sent, sentId);
 			}
 			ErrorMessage = "Something went wrong. Please try again. Your entry may not have been saved. Tap Save again – it will not create a duplicate.";
 		}
@@ -539,15 +585,15 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 
 	/// <summary>Keeps the id of a save with an unknown outcome in the app-wide store (it outlives this form); forgets it once settled.</summary>
-	private void RememberOutcome(int? userId, Guid submissionId)
+	private void RememberOutcome(PendingSubmission? sent, Guid submissionId)
 	{
 		if (!_outcomeUnknown)
 		{
 			_drafts.SettlePending(submissionId);
 		}
-		else if (userId is int uid && _shop is not null && _stage is not null && _machine is not null)
+		else if (sent is not null)
 		{
-			_drafts.SetPending(new PendingSubmission(uid, _shop.Id, _stage.Id, _machine.Id, submissionId, _selected?.Id, QuantityText, Remarks ?? ""));
+			_drafts.SetPending(sent);   // the details SENT, not the form's current fields (they may have changed meanwhile)
 		}
 	}
 }

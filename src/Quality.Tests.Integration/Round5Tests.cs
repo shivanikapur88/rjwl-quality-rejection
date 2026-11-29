@@ -81,9 +81,9 @@ public sealed class Round5Tests(SqlFixture f) : SqlTest(f)
             var dto = (await ready.Content.ReadFromJsonAsync<ReadinessDto>())!;
             Assert.Equal("unavailable", dto.Components["entries:GDC"]);
             Assert.Equal("ok", dto.Components["entries:CNC"]);
-            Assert.Contains(dto.Warnings!, w => w.StartsWith("entries:GDC: connected, but reading the entries table failed"));
-            Assert.DoesNotContain(dto.Warnings!, w => w.Contains("permission denied"));   // details only in the log (anonymous endpoint)
-            Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("entries table of GDC"));
+            Assert.Contains(dto.Warnings!, w => w == "entries:GDC: connected, but reading the entries table failed; see the server log.");
+            Assert.DoesNotContain(dto.Warnings!, w => w.Contains("permission denied") || w.Contains("SQL error"));   // details only in the log (anonymous endpoint)
+            Assert.Contains(log.Entries, e => e.Level == LogLevel.Error && e.Message.Contains("entries table of GDC") && e.Message.Contains("db/15"));
 
             var http = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
             http.DefaultRequestHeaders.Authorization = new("Bearer", await F.AdminTokenAsync());
@@ -91,6 +91,24 @@ public sealed class Round5Tests(SqlFixture f) : SqlTest(f)
             Assert.Contains("GDC", r.UnavailableShops);
             Assert.Contains(log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("shop GDC") && e.Category.EndsWith("ReportService"));
         }
+    }
+
+    [Fact]
+    public async Task A_refused_delete_does_not_change_the_version_so_deactivating_next_still_works()
+    {
+        // Fable review (after the fifth Sonnet review): the delete's exclusive lock is a no-op UPDATE; on "in use" it used
+        // to be committed, moving the row version, and the admin's next Deactivate failed with concurrent_edit.
+        var shops = await F.ShopsAsync();
+        var admin = F.Client(await F.AdminTokenAsync());
+        var m = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(shops["GDC"].Id, "R5D-" + F.Prefix[^5..], "in use", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+        var recent = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-3);
+        Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[] { new ProductionCountRow("GDC", m.MachineCode, recent, "A", 10) }, DryRun: false))).Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
+
+        var del = await admin.DeleteAsync($"/api/admin/machines/{m.Id}");
+        Assert.Equal(HttpStatusCode.Conflict, del.StatusCode);
+        var status = await admin.PatchAsJsonAsync($"/api/admin/machines/{m.Id}/status", new SetStatusRequest(false, m.Version));   // the version the list showed
+        Assert.Equal(HttpStatusCode.OK, status.StatusCode);
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM qa.AuditLog WHERE EntityType = 'Machine' AND EntityId = '{m.Id}' AND Action = 'MACHINE_DEACTIVATED'"));
     }
 
     [Fact]

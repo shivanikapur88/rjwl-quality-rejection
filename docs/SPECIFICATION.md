@@ -132,7 +132,7 @@ Errors are RFC 7807 problem documents with a stable `code`: `validation` 400, `u
 * **Tokens:** HS256 JWT, 480 minutes by default, claims `sub`, `emp`, `role`, `tv` (token version). Every request re-checks: user exists, is active, still has that role, and `tv` equals `Users.TokenVersion`. Password reset, deactivation and role change increase `TokenVersion`, so **all earlier tokens stop working immediately**, and reactivating or changing the role back does not revive them. Tokens with missing or malformed claims get 401, not 500.
 * **Login throttling:**
   * Failed attempts are counted per client address + login (5 in 5 min) and per client address (30 in 15 min). A login that has already signed in successfully from that address (within 30 days) is exempt from the per-address cap, so one faulty tablet behind the plant's shared address cannot block everybody.
-  * Login keys ignore case, accents and full-width forms. Identifiers longer than 50 characters, passwords longer than 128 and request bodies over 8 KB are refused without a database lookup.
+  * Login keys ignore case, accents and full-width forms. Identifiers longer than 50 characters, passwords longer than 128 and request bodies over 8 KB are refused without checking the password (only the throttle's known-login lookup runs, bounded by the 300/min request limit).
   * Per login (10 in 15 min), counted **only for clients that have not signed in as that login before** (within 30 days). Someone guessing from elsewhere therefore cannot lock the real user out of their usual device.
   * Checking and counting are one atomic step, so a parallel burst cannot slip past.
   * A success clears that login's counters.
@@ -225,5 +225,5 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
 
 ### 13.5 Limits and scope notes
 * Correction lists return at most the 200 newest requests; the count endpoint counts all. Older pending requests are reached by filtering by shop.
-* Reports cover the **active** shops in the caller's scope. A deactivated shop's entries are no longer shown in totals and trends (they remain in the database and in history views).
+* Reports cover the **active** shops in the caller's scope. A deactivated shop's entries are no longer shown anywhere in the app or the dashboard: not in totals and trends, not in entry history, and its pending correction requests cannot be decided. They remain in the database. Decide pending requests before deactivating a shop.
 * The per-day "produced" figure in report data exists only for days with rejections; the rate itself uses all production counts in the selection.

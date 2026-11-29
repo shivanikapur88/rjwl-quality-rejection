@@ -258,4 +258,12 @@ public sealed class EfMasterData : IMasterData
         await work();
         await tx.CommitAsync();   // disposing without commit rolls back on exception
     }
+
+    public async Task<bool> InTransactionCommitIfAsync(Func<Task<bool>> work)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        if (!await work()) { await tx.RollbackAsync(); _db.ChangeTracker.Clear(); return false; }
+        await tx.CommitAsync();
+        return true;
+    }
 }
