@@ -5,8 +5,10 @@ using Quality.Core.Dtos;
 
 namespace Quality.Mobile.Core.Services;
 
+/// <param name="Interrupted">Fable review: kept because a Save was interrupted (the form was left, or the sign-in or server
+/// changed while it was being checked), not because the session expired.</param>
 public sealed record EntryDraft(int UserId, ShopDto Shop, StageDto Stage, MachineDto Machine, int? PhenomenonId,
-    string QuantityText, string Remarks, Guid SubmissionId, string Server = "");
+    string QuantityText, string Remarks, Guid SubmissionId, string Server = "", bool Interrupted = false);
 
 public sealed class EntryDraftStore
 {
@@ -25,8 +27,12 @@ public sealed class EntryDraftStore
         _drafts.Add(d);
     }
 
-    /// <summary>Clears the CURRENT server's drafts only.</summary>
-    public void Clear() { var server = CurrentServer(); _drafts.RemoveAll(x => x.Server == server); }
+    /// <summary>Fable review: clears <paramref name="userId"/>'s drafts on the CURRENT server only (an inspector's sign-out never
+    /// discards another inspector's kept entry on a shared handset).</summary>
+    public void Clear(int userId) { var server = CurrentServer(); _drafts.RemoveAll(x => x.Server == server && x.UserId == userId); }
+
+    /// <summary>Fable review: a kept copy is obsolete once its id is sent again or settled.</summary>
+    private void RemoveDraftsFor(Guid submissionId) => _drafts.RemoveAll(x => x.SubmissionId == submissionId);
 
     private EntryDraft? Newest(int userId, Func<EntryDraft, bool>? where = null)
     {
@@ -219,6 +225,7 @@ public sealed class EntryDraftStore
     public void SettlePending(Guid submissionId)
     {
         _pending.Remove(submissionId);
+        RemoveDraftsFor(submissionId);
         _answered[submissionId] = Now();
         Persist();   // a failed write keeps the old file (the id stays pending there: safe, it is settled by lookup later)
     }
@@ -289,9 +296,18 @@ public sealed class EntryDraftStore
     {
         other = null;
         if (!TryLoad()) return BeginSendResult.Blocked;
+        // Fable review: the outgoing id itself is an unsettled save bound to ANOTHER server (or to an unconfirmed origin): it is
+        // never overwritten or re-bound by this send. It is returned as the other save; the form moves to a fresh id.
+        if (_pending.TryGetValue(sent.SubmissionId, out var own) && own.Server != (string.IsNullOrEmpty(sent.Server) ? CurrentServer() : sent.Server))
+        {
+            other = own;
+            return BeginSendResult.OtherPending;
+        }
         other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || distinct.Contains(id));
         if (other is not null) return BeginSendResult.OtherPending;
-        return SetPending(sent) ? BeginSendResult.Recorded : BeginSendResult.Blocked;
+        if (!SetPending(sent)) return BeginSendResult.Blocked;
+        RemoveDraftsFor(sent.SubmissionId);   // a kept copy of this entry is now superseded by the recorded save
+        return BeginSendResult.Recorded;
     }
 
     /// <summary>The inspector said the origin-unknown save <paramref name="submissionId"/> was NOT made on <paramref name="server"/>:
@@ -303,6 +319,18 @@ public sealed class EntryDraftStore
         if (p.DeclinedServers?.Contains(server) ?? false) return true;
         _pending[submissionId] = p with { DeclinedServers = [.. p.DeclinedServers ?? [], server] };
         return Persist();
+    }
+
+    /// <summary>Fable review: how many unsettled saves (and kept entries) <paramref name="userId"/> has on the current server, for
+    /// the Home screen: a save that never reached the server is otherwise only offered on its own machine.</summary>
+    public (int Saves, int Kept) UnsettledFor(int userId)
+    {
+        TryLoad();
+        var server = CurrentServer();
+        var saves = _pending.Values.Count(p => p.UserId == userId && (p.Server == server
+            || (p.Server == UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false))));
+        var kept = _drafts.Count(d => d.Server == server && d.UserId == userId);
+        return (saves, kept);
     }
 
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>

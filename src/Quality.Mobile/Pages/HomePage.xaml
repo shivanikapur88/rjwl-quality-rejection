@@ -13,6 +13,11 @@
             </Border>
             <ctl:StatusBar />
 
+            <!-- Fable review: unsettled saves / kept entries of this inspector -->
+            <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasUnsettled}">
+                <Label Text="{Binding UnsettledNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding UnsettledNotice}" />
+            </Border>
+
             <!-- Inspectors: record a rejection -->
             <VerticalStackLayout Spacing="12" IsVisible="{Binding CanRecord}">
                 <Button Text="Scan machine QR" Command="{Binding ScanCommand}" Style="{StaticResource HeroButton}" AutomationId="scan" />

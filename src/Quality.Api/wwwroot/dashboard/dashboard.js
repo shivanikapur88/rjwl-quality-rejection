@@ -205,15 +205,17 @@
     // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
     ++viewSeq;   // Astra eighth recheck: ANY new view (Show, a chart day, a chip, a link) supersedes a quick range still waiting
     const requested = snapshot();
+    // Fable review: a history step asked for by THIS load's action is taken now, so a superseded load cannot leave it for the next.
+    const pushThis = pushNext || focusChips; pushNext = false;
     const seq = ++loadSeq;   // Astra fifth recheck: numbered BEFORE the first wait, so a later Show always wins
     el('error').hidden = true;
     try { await refreshCalendar(requested); } catch { /* the report request below shows a connection problem */ }
     if (seq !== loadSeq) return;   // a newer load started while the calendar was read: this one changes nothing
     el('tip').hidden = true;   // the hovered element is about to be rebuilt, so its mouseleave never fires
-    if (focusChips) pushNext = true;   // a drill-down or chip removal: Back undoes it
+    pushNext = pushThis;   // a user action (Show, quick range, drill-down, chip removal): Back undoes it
     const hashBefore = lastHash, pushed = pushNext;
     writeHash(requested);
-    renderChips();
+    renderChips(requested);
     document.body.classList.add('busy');
     try {
       const countQ = 'status=Pending' + (requested.shop ? '&shopId=' + requested.shop : '');
@@ -232,7 +234,7 @@
       if (m) { drill.machineLabel = m.machineCode; drill.machineKnown = true; } else if (drill.machineId && !drill.machineKnown) drill.machineLabel = '#' + drill.machineId;
       const p = drill.phenomenonId && r.topPhenomena.find(x => String(x.phenomenonId) === drill.phenomenonId);
       if (p) { drill.phenomenonLabel = p.phenomenonName; drill.phenomenonKnown = true; } else if (drill.phenomenonId && !drill.phenomenonKnown) drill.phenomenonLabel = '#' + drill.phenomenonId;
-      if (drill.machineId || drill.phenomenonId) { writeHash(requested); renderChips(); }
+      if (drill.machineId || drill.phenomenonId) { writeHash(requested); renderChips(requested); }
       render(r);
       text(el('tPending'), pending === null ? '–' : fmt(pending));
       // Astra review + recheck: the list shows the same shops as the totals above it. When the totals left a shop out
@@ -269,7 +271,9 @@
   }
 
   // ---- drill-down chips ----
-  function renderChips() {
+  /** sel: the selection being shown (Fable review: chips describe the request, not fields edited meanwhile). */
+  function renderChips(sel) {
+    const v = sel || { from: el('from').value, to: el('to').value, shop: el('shop').value, shift: el('shift').value };
     const host = el('chips'); host.replaceChildren();
     const chip = (label, onRemove) => {
       const b = make('button', 'chip'); b.type = 'button';
@@ -278,12 +282,13 @@
       b.addEventListener('click', () => { onRemove(); load(true); });
       host.append(b);
     };
-    if (el('from').value && el('from').value === el('to').value) chip(`Day: ${shortDay(el('from').value)}`, () => {
+    if (v.from && v.from === v.to) chip(`Day: ${shortDay(v.from)}`, () => {
       if (rangeBeforeDay) { el('from').value = rangeBeforeDay.from; el('to').value = rangeBeforeDay.to; followsToday = !!rangeBeforeDay.follows; rangeBeforeDay = null; }
       else el('from').value = addDays(el('to').value, -6);
     });
-    if (el('shop').value) chip(`Shop: ${el('shop').selectedOptions[0].text}`, () => { el('shop').value = ''; });
-    if (el('shift').value) chip(`Shift ${el('shift').value}`, () => { el('shift').value = ''; });
+    const shopOpt = v.shop && [...el('shop').options].find(o => o.value === v.shop);
+    if (v.shop) chip(`Shop: ${shopOpt ? shopOpt.text : v.shop}`, () => { el('shop').value = ''; });
+    if (v.shift) chip(`Shift ${v.shift}`, () => { el('shift').value = ''; });
     if (drill.machineId) chip(`Machine: ${drill.machineLabel || drill.machineId}`, () => { drill.machineId = drill.machineLabel = null; });
     if (drill.phenomenonId) chip(`Phenomenon: ${drill.phenomenonLabel || drill.phenomenonId}`, () => { drill.phenomenonId = drill.phenomenonLabel = null; });
     host.hidden = host.childElementCount === 0;

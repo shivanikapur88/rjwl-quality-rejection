@@ -190,7 +190,7 @@ Astra's eighth recheck at `3126764` reproduced four high-severity shared-handset
 * a draft erased by another inspector;
 * a decision reused after editing.
 
-The pilot handset test must include an inspector handoff.
+The pilot handset test must include an inspector handoff. The complete Fable review at `1f6ddd6` found four more mobile defects (an unconfirmed id adopted too early, a kept copy outliving its save, a sign-out erasing others' entries, an unbound Start new) and a missing notice of unsettled saves. All are fixed and covered by tests.
 
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
 

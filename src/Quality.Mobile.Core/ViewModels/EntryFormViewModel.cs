@@ -278,10 +278,12 @@ public sealed class EntryFormViewModel : BaseViewModel
 		{
 			return;   // Fable review: not while a save is on its way (its id must survive for the retry)
 		}
+		var op = _opSeq; var signIn = _session.User;
 		if (HasFormData && !await _dialogs.ConfirmAsync("Clear this entry?", "The selected phenomenon, quantity and remarks will be removed.", "Clear", "Keep"))
 		{
 			return;
 		}
+		if (op != _opSeq || !ReferenceEquals(_session.User, signIn) || _submitting) return;   // Fable review: not after a hand-over
 		Reset();
 	}
 
@@ -307,13 +309,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 			&& _drafts.PendingEntry(pu, _shop.Id, _stage.Id, _machine.Id) is { } pending && pending.SubmissionId != SubmissionId)
 		{
 			// Review fix: an earlier save of this form (this user, shop, stage and machine) may have reached the server.
-			// The same id is sent again: the server replays it if the entry matches, or answers payload mismatch (new id).
-			// Fifth review: its details are put back on the form with a notice (once the phenomena are loaded), so the
-			// inspector sees which entry the retry is for instead of a blank form silently tied to the old id.
-			SubmissionId = pending.SubmissionId;
-			_outcomeUnknown = true;
+			// Fifth review: its details are put back on the form with a notice (once the phenomena are loaded).
+			// Fable review: its id is NOT adopted here. Only ReconcileAsync puts it on the form, in the branches that show the
+			// earlier save; until then (or if that is interrupted) the form keeps its own fresh id, and Save asks about the
+			// earlier save before sending anything.
 			_resumePending = pending;
-			OnPropertyChanged("SubmissionId");
 		}
 		OnPropertyChanged("ShopText");
 		OnPropertyChanged("StageText");
@@ -427,9 +427,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 	public async Task StartNewAsync()
 	{
 		if (!_outcomeUnknown || _submitting) return;
+		var op = _opSeq; var signIn = _session.User; var server = _drafts.CurrentServer(); var asked = SubmissionId;
 		if (!await _dialogs.ConfirmAsync("Start a new rejection?",
 			"Your earlier save on this machine may already be recorded. Only continue if this is a DIFFERENT rejection; otherwise tap Save entry. Check My entries if unsure.",
 			"New rejection", "Cancel"))
+			return;
+		// Fable review: acted on only for the same visit, sign-in, server and save that was asked about.
+		if (op != _opSeq || !_visible || signIn is null || !ReferenceEquals(_session.User, signIn) || _drafts.CurrentServer() != server
+			|| SubmissionId != asked || !_outcomeUnknown || _submitting)
 			return;
 		_drafts.Abandon(SubmissionId);
 		_outcomeUnknown = false;
@@ -441,6 +446,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// <summary>Puts back an entry that was being saved when the session expired, keeping its submission id.</summary>
 	private void Restore(EntryDraft d)
 	{
+		if (_drafts.WasAnswered(d.SubmissionId))
+		{
+			_resume = null; _drafts.Remove(d);   // Fable review: the server already answered this id; the copy is obsolete
+			return;
+		}
 		_resume = null;
 		_restored = d;
 		_drafts.Remove(d);   // on screen now: no longer needed in the store
@@ -450,7 +460,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		SubmissionId = d.SubmissionId;
 		_outcomeUnknown = _drafts.IsPending(d.SubmissionId);   // Clear keeps a pending id
 		OnPropertyChanged("SubmissionId");
-		ErrorMessage = "Your session expired while this entry was being saved. Check the details and tap Save again - it will not create a duplicate.";
+		ErrorMessage = d.Interrupted
+			? "This entry was not sent: the form was left, or the sign-in or server changed, while it was being checked. Check the details and tap Save entry."
+			: "Your session expired while this entry was being saved. Check the details and tap Save again - it will not create a duplicate.";
 	}
 
 	public override Task OnAppearingAsync()
@@ -603,7 +615,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		{
 			while (true)
 			{
-				if (!Valid()) { KeepForLater(cu, startServer); return; }
+				if (!Valid()) { KeepForLater(cu, startServer, signIn); return; }
 				if ((object)_selected == null || !ParsedQuantity.HasValue || Remarks.Length > 500) { EndSubmitting(); ErrorMessage = (object)_selected == null ? "Select a rejection phenomenon." : QuantityHint + "."; return; }
 				var probe = new PendingSubmission(cu, _shop!.Id, _stage!.Id, _machine!.Id, SubmissionId, _selected!.Id, QuantityText.Trim(), Remarks ?? "", Server: startServer);
 				var begun = _drafts.BeginSend(probe, DistinctNow(), out var other);
@@ -616,8 +628,15 @@ public sealed class EntryFormViewModel : BaseViewModel
 						: "Not sent: the app could not store this entry safely on the phone (storage full or unavailable). Free some space or restart the app, then tap Save entry again.";
 					return;
 				}
+				if (other.SubmissionId == SubmissionId)
+				{
+					// Fable review: the form's own id is an unsettled save of another (or an unconfirmed) server. This entry
+					// gets a fresh id; the earlier save is then asked about like any other.
+					SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId");
+					continue;
+				}
 				var go = await SettleOtherBeforeSendAsync(other, Valid);
-				if (!Valid()) { KeepForLater(cu, startServer); return; }
+				if (!Valid()) { KeepForLater(cu, startServer, signIn); return; }
 				if (!go) { EndSubmitting(); return; }
 			}
 		}
@@ -755,11 +774,18 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	/// <summary>Save was interrupted (the form was left, or the inspector or server changed): nothing is sent; the entry is kept
 	/// for the inspector and server it was typed for, and offered again when that inspector opens this machine there.</summary>
-	private void KeepForLater(int userId, string server)
+	private void KeepForLater(int userId, string server, LoginResponse? signIn)
 	{
-		if (_shop is not null && _stage is not null && _machine is not null)
-			_drafts.Save(new EntryDraft(userId, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, server));
 		EndSubmitting();
+		if (_visible && signIn is not null && ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == server)
+		{
+			// Fable review: only the visit ended (the form was left and shown again); the entry is still on this form for the
+			// same inspector, so no separate copy is kept (it could outlive this entry's own save).
+			ErrorMessage = "Not sent: this screen was left while the entry was being checked. Your entry is still on the form: tap Save entry again.";
+			return;
+		}
+		if (_shop is not null && _stage is not null && _machine is not null)
+			_drafts.Save(new EntryDraft(userId, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, server, Interrupted: true));
 		ErrorMessage = "Not sent: the form was left, or the sign-in or server changed, while this entry was being checked. It is kept: open this machine again as the same inspector and tap Save entry.";
 	}
 

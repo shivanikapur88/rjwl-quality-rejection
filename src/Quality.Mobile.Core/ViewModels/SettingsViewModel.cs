@@ -182,7 +182,8 @@ public sealed class SettingsViewModel : BaseViewModel
 	{
 		if (await _dialogs.ConfirmAsync("Sign out", "Sign out of this device?", "Sign out", "Cancel"))
 		{
-			_drafts?.Clear();   // review fix: an explicit sign-out discards the entry kept for an expired session
+			// Review fix: an explicit sign-out discards the entry kept for an expired session. Fable review: only THIS inspector's.
+			if (_session.User?.UserId is int me) _drafts?.Clear(me);
 			await _session.EndAsync();
 			await _nav.GoToAsync("//login");
 		}

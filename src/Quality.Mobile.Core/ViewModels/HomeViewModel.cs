@@ -16,6 +16,26 @@ public sealed class HomeViewModel : BaseViewModel
 
 	private readonly ISession _session;
 
+	private readonly EntryDraftStore? _drafts;
+
+	/// <summary>Fable review: unsettled saves and kept entries of the signed-in inspector on this server. Without this, a save
+	/// that never reached the server is only offered again on its own machine, and nobody is told.</summary>
+	public string? UnsettledNotice
+	{
+		get
+		{
+			if (_drafts is null || _session.User?.UserId is not int me || !_session.IsInspector) return null;
+			var (saves, kept) = _drafts.UnsettledFor(me);
+			if (saves == 0 && kept == 0) return null;
+			var parts = new List<string>();
+			if (saves > 0) parts.Add(saves == 1 ? "1 save on this phone has had no answer from the server" : $"{saves} saves on this phone have had no answer from the server");
+			if (kept > 0) parts.Add(kept == 1 ? "1 entry was kept unsent" : $"{kept} entries were kept unsent");
+			return string.Join("; ", parts) + ". Open the machine it was for to finish it (no duplicate is created).";
+		}
+	}
+
+	public bool HasUnsettled => UnsettledNotice is not null;
+
 	public ObservableCollection<ShopDto> Shops { get; } = new ObservableCollection<ShopDto>();
 
 	public string Welcome => ((object)_session.User == null) ? "" : (_session.User.DisplayName + " (" + _session.User.EmployeeCode + ")");
@@ -73,8 +93,9 @@ public sealed class HomeViewModel : BaseViewModel
 
 	public AsyncCommand RefreshCommand { get; }
 
-	public HomeViewModel(IApiClient api, INavigator nav, ISession session)
+	public HomeViewModel(IApiClient api, INavigator nav, ISession session, EntryDraftStore? drafts = null)
 	{
+		_drafts = drafts;
 		_api = api;
 		_nav = nav;
 		_session = session;
@@ -107,6 +128,8 @@ public sealed class HomeViewModel : BaseViewModel
 		OnPropertyChanged("EntriesButtonText");
 		OnPropertyChanged(nameof(CanReview));
 		OnPropertyChanged(nameof(CorrectionsButtonText));
+		OnPropertyChanged(nameof(UnsettledNotice));
+		OnPropertyChanged(nameof(HasUnsettled));
 		if (CanRecord)
 		{
 			await LoadAsync();

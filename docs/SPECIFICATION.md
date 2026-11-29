@@ -294,6 +294,12 @@ For supervisors and administrators on Windows PCs. The dashboard is installable 
   * drafts are kept per server, inspector and machine;
   * "different rejection" decisions are bound to the confirmed details;
   * every dashboard load advances the view sequence.
+* **Complete Fable review:**
+  * the form never adopts an unconfirmed pending id, and `BeginSend` never rebinds one;
+  * kept copies are removed when their id is sent or settled;
+  * sign-out clears only the signed-in inspector's drafts;
+  * Start new and Clear are bound to the visit and sign-in;
+  * Home shows unsettled saves.
 * New entries require an authoritative shift calendar. If `qa.ShiftDefinitions` cannot be read, or is empty or unusable, the save is refused with 503 `shifts_unavailable`, and the app retries with the same id.
 
 ### 13.5 Limits and scope notes
