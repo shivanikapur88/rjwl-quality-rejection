@@ -542,3 +542,28 @@ Clean clone of `1008720`, fresh databases, script `verify3.sh` (output in `docs/
 * no console errors.
 
 **Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 23. Fixes after Astra's sixth recheck (commit `8920da6`)
+
+Clean clone of `8920da6`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck6/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 219 / 219 passed (5 new; 1 updated to the inspector's choice) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `2df300d0…d9495` |
+
+**Guard checks** (each disabled in turn; the matching test fails):
+* a read failure in `BeginSend` stopping that Save;
+* a declined origin being remembered.
+
+**Browser check** (`docs/evidence/astra-recheck6/astra7.js`, `browser_checks.json`):
+* the older click's calendar answer (29 Nov, shift C) arrived after the newer one's (30 Nov, shift A);
+* the status line and the date limit stayed at 30 Nov / A, and the latest selection reached the link;
+* on `0ba2094` the same check rolls back to 29 Nov / C;
+* the fourth- and fifth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
