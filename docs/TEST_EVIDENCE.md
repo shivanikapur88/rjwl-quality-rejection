@@ -485,3 +485,35 @@ Clean clone of `fc01691`, fresh databases, script `verify3.sh` (output in `docs/
 * an explicit 0 today shows "Production counts show 0 produced", not "no counts received";
 * after a failed refresh, the controls and the link return to the dates actually shown (2026-11-27);
 * no console errors.
+
+## 21. Fixes after Astra's fourth recheck (commits `d7d7dba`, `a771f9d`)
+
+Clean clone of `a771f9d`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck4/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 207 / 207 passed (5 new; 3 older tests updated to the stricter "only stored settles" rule) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `3a2d8e98…32bc9` |
+
+**First clean-clone run (`d7d7dba`), recorded as it happened** (`docs/evidence/astra-recheck4/verify-first-run/`): 1 failure with RCSI OFF, plus 1 extra warning.
+* The failing test (seed re-run) compared the re-seeded code with the highest FINAL code *after* the seed, and a parallel concurrency test can raise that code. In `a771f9d` the test requires a new code above every code that existed before the seed.
+* The warning came from an unused field, now removed.
+* The RCSI-OFF suite was then run twice locally (69/69 each), followed by the run above.
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* stored-only settlement;
+* "may have been delivered" after a restart;
+* the in-memory outcome kept when its write fails;
+* the draft taking its request's server;
+* an unreadable file blocking sends.
+
+**Durable write** (`docs/evidence/astra-recheck4/strace_durable_write.txt`, Linux): file `fsync` → `rename` → directory `open` → directory `fsync`. Power loss and a phone are **not tested**.
+
+**Browser checks** (`docs/evidence/astra-recheck4/astra5.js`, `browser_checks.json`):
+* with the calendar refresh held open, a date typed after Show did not reach the request or the link (both kept 2026-11-27);
+* a 7-day range still follows "today";
+* the third-recheck checks still pass;
+* no console errors.
