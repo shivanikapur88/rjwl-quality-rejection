@@ -49,6 +49,7 @@ def mr_def(m, d, k):   # k=0 bearing bore oversize, k=1 tool mark
     return (d * (k + 2) + len(m)) % 5 + (2 if k == 0 else 1)
 def pt_leak(m, d): return (d + len(m)) % 4 + 1 if m.startswith('SPL') else 0
 def fin(m, d): return (d + len(m)) % 3 if m != 'CQ-7' else 0
+def mcram(m, d): return 1 + d % 2 if m == 'AX-14' and d % 5 == 0 else 0     # CRAM found at machining (the workbook's "Machine shop CRAM")
 
 register, stage, vols = [], [], []
 exp_days = {}
@@ -67,13 +68,15 @@ for d in range(1, 31):
         if q: stage.append({'date': iso(day), 'model': m, 'stage': 'PT', 'defect': 'Air leakage', 'defectClass': 'Cram', 'quantity': q, 'sheet': 'PT Stage'})
         q = fin(m, d)
         if q: stage.append({'date': iso(day), 'model': m, 'stage': 'FINAL', 'defect': 'Dent', 'defectClass': 'Cram', 'quantity': q, 'sheet': 'Final Stage'})
+        q = mcram(m, d)
+        if q: stage.append({'date': iso(day), 'model': m, 'stage': 'MACHINING', 'defect': 'Blow hole after machining', 'defectClass': 'Cram', 'quantity': q, 'sheet': 'Machine shop CRAM'})
     if warm(d): stage.append({'date': iso(day), 'model': None, 'stage': 'GDC', 'defect': 'Warm-up shots', 'defectClass': 'WarmUp', 'quantity': warm(d), 'sheet': 'GDC Stage'})
     if setting(d): stage.append({'date': iso(day), 'model': None, 'stage': 'MACHINING', 'defect': 'Machine setting', 'defectClass': 'MachineSetting', 'quantity': setting(d), 'sheet': 'Machining Stage'})
 
     gdc = sum(cast(m, d) for m in MODELS)
     cdef = sum(gdc_def(m, d, k) for m in MODELS for k in range(4))
     mr = sum(mr_def(m, d, k) for m in MODELS for k in range(2))
-    pt = sum(pt_leak(m, d) for m in MODELS); fn = sum(fin(m, d) for m in MODELS)
+    pt = sum(pt_leak(m, d) for m in MODELS); fn = sum(fin(m, d) for m in MODELS); mc = sum(mcram(m, d) for m in MODELS)
     base = warm(d) + cdef
     if d > THROUGH.day: continue                      # 28-30 Nov: awaiting register
     if d <= 13: cr_reg, rule, cr_eff = base + setting(d), 'AlreadyIncluded' if setting(d) else 'Matches', base + setting(d)
@@ -82,12 +85,12 @@ for d in range(1, 31):
     if d in NO_CAST: cr_reg, rule, cr_eff = 0, 'Matches', 0
     mr_reg = mr - 2 if d == 27 else mr
     gdc_reg = None if d in MISSING_GDC else gdc
-    overall_reg = None if not gdc_reg else round((cr_reg + mr_reg + pt + fn) / gdc_reg, 4)
+    overall_reg = None if not gdc_reg else round((cr_reg + mr_reg + mc + pt + fn) / gdc_reg, 4)
     register.append({'date': iso(day), 'gdcProduction': gdc_reg, 'warmUp': warm(d), 'castingDefects': cdef, 'machineSetting': setting(d), 'crRegister': cr_reg,
-                     'machiningProduction': sum(mach(m, d) for m in MODELS), 'mrRegister': mr_reg, 'cramPt': pt, 'cramFinal': fn,
+                     'machiningProduction': sum(mach(m, d) for m in MODELS), 'mrRegister': mr_reg, 'cramMachining': mc, 'cramPt': pt, 'cramFinal': fn,
                      'overallRegister': overall_reg, 'noCastingConfirmed': d in NO_CAST, 'sheet': 'Daily'})
     exp_days[d] = {'gdc': gdc_reg, 'gdc_calc': gdc, 'warm': warm(d), 'cdef': cdef, 'setting': setting(d), 'cr_reg': cr_reg, 'cr_eff': cr_eff, 'rule': rule,
-                   'cr_calc': warm(d) + cdef + setting(d), 'mr_reg': mr_reg, 'mr_calc': mr, 'pt': pt, 'fin': fn, 'rejects': cr_eff + mr_reg + pt + fn}
+                   'cr_calc': warm(d) + cdef + setting(d), 'mr_reg': mr_reg, 'mr_calc': mr, 'mcram': mc, 'pt': pt, 'fin': fn, 'rejects': cr_eff + mr_reg + mc + pt + fn}
 
 warm_total = sum(warm(d) for d in range(1, 31))
 bore_gdc = sum(gdc_def(m, d, 0) for m in MODELS for d in range(1, 31))

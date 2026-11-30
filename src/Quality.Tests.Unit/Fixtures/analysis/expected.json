@@ -11,6 +11,7 @@
   "cr_calc": 147,
   "mr_reg": 26,
   "mr_calc": 28,
+  "mcram": 0,
   "pt": 2,
   "fin": 4,
   "rejects": 179
@@ -27,9 +28,10 @@
   "cr_calc": 0,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 1,
   "pt": 8,
   "fin": 2,
-  "rejects": 38
+  "rejects": 39
  },
  "day15": {
   "gdc": 0,
@@ -43,9 +45,10 @@
   "cr_calc": 0,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 2,
   "pt": 2,
   "fin": 4,
-  "rejects": 34
+  "rejects": 36
  },
  "day22": {
   "gdc": 0,
@@ -59,6 +62,7 @@
   "cr_calc": 0,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 0,
   "pt": 8,
   "fin": 2,
   "rejects": 38
@@ -75,9 +79,10 @@
   "cr_calc": 140,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 1,
   "pt": 4,
   "fin": 6,
-  "rejects": 171
+  "rejects": 172
  },
  "day5": {
   "gdc": null,
@@ -91,9 +96,10 @@
   "cr_calc": 148,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 2,
   "pt": 6,
   "fin": 6,
-  "rejects": 188
+  "rejects": 190
  },
  "day14": {
   "gdc": 4620,
@@ -107,16 +113,17 @@
   "cr_calc": 112,
   "mr_reg": 28,
   "mr_calc": 28,
+  "mcram": 0,
   "pt": 8,
   "fin": 6,
   "rejects": 154
  },
  "period": {
-  "numerator": 3950,
+  "numerator": 3956,
   "denominator": 104622,
-  "overall": 0.037754965494829006,
-  "noCastingRejects": 110,
-  "missingCountRejects": 188,
+  "overall": 0.03781231480950469,
+  "noCastingRejects": 113,
+  "missingCountRejects": 190,
   "awaiting": [
    "2026-11-28",
    "2026-11-29",

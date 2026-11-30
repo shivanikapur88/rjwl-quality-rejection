@@ -104,6 +104,8 @@ Unanswered saves stay with the server they were made on. The server address cann
   * **Analysis → Rework Workload** (operations by cause, date and model) and **Casting WIP & Late Detection** (stock movement and rejects found at PT and final). A view whose source is missing says which sheet would unlock it.
   * **Supervisor → Daily Reconciliation:** pick a production day (or tap a day in the month chart). Each measure shows register, calculated, **difference = calculated − register**, a status and its sources. Tap **View rows** to see the rows behind a figure; **Back to all measures** (or the browser's Back) returns to the same day. A **no-casting** day shows "No casting" and the plant's 0% in grey; its rejects still count in the month. The register is daily: a shift you pick applies only to the **Live app records** table below it.
   * **In the app:** Shift summary → **Plant register** → **Compare with plant register** shows the same comparison for the day and shift on screen; **Open daily reconciliation** opens this screen in the browser for that day and shift (sign in there once).
+  * **Charts:** every column fits the card. Tap, focus or hover a column to read it, or use **‹ ›** under the chart to step through the days (and **Open** to open the stepped day). Dashed line: the 5% target.
+  * **Statuses:** *Data missing* (a day without CR, MR or CRAM is never shown as 0%), *Not compared* (only the register gives the figure), *No test evidence* (a casting date with no recorded test for that model: no rate).
   * Inspectors cannot open these screens. A supervisor must be assigned to every shop the dataset covers.
 
 ## Administrator
