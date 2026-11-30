@@ -774,3 +774,34 @@ The production-count upload now says to write 0 only for a machine-shift confirm
 * stored members count towards the unpack limit.
 
 See `docs/evidence/thirteenth-recheck/dashboard/README.md`.
+
+### Astra fourteenth recheck at `e00d558` (PR #9)
+
+Astra confirmed that the edited-wheel hand-over fix holds across all five outcomes and that the failed-release notice is closed. It reproduced three release blockers and four medium findings with 305 unit tests, seeds 1–2,550, 22 synthetic mobile cases and five Chromium checks. Each app finding has a regression test in `MobileFourteenthRecheckTests.cs`, and each test fails when its guard is disabled (`docs/evidence/fourteenth-recheck/mutation_check.txt`).
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | Acknowledging A's receipt (Home on its confirmation) dropped it while a re-entry of A was kept Save-pressed on another form. After a restart that copy posted a second row. | The acknowledgement is decided **when the action happens**. A receipt that a kept copy or unsettled save on the phone still matches (same owner, machine and details) stays. | `V1_acknowledging_a_receipt_never_releases_a_kept_copy_that_depends_on_it` |
+| 2 | **High** | After a server switch whose defect list failed, server A's defects stayed selectable and their ids were posted to B. | The defect list is **bound to its server**. It is dropped when the server changes (on navigation and on rebind), and Save refuses a defect from another server's list. | `V2_a_defect_list_from_another_server_is_never_offered_or_sent` |
+| 3 | **High** | The analysis dashboard could publish one workbook under another workbook's name (retry after rollback; overlapping reads). | Each selection owns its result, files and retry state, and late reads are ignored. Published files are checked against the stored size, and success is read back. | dashboard acceptance cases Q and R |
+| 4 | Medium | The owner could not always reach the discard action: Clear was hidden without a selected defect, and a pending save on a deactivated machine could not be opened. | **Discard this kept entry** appears on the form when a restored entry's defect is no longer offered. Home has **Check or discard these**: each of the owner's saves is looked up (recorded ones are settled; ones the server does not have can be discarded) and each kept entry can be discarded. | `V4_a_kept_entry_with_a_retired_defect_can_be_discarded_without_choosing_another`, `V4_Home_resolves_a_save_whose_machine_can_no_longer_be_opened` |
+| 5 | Medium | A confirmation already on screen kept the previous owner's details after a sign-in change, and its Record another still navigated. | The page listens for sign-in changes (`ISession.Changed`) and hides the entry **at once**. An obsolete page acknowledges nothing and returns to Home. | `V3_a_confirmation_on_screen_hides_at_once_when_the_sign_in_changes` |
+| 6 | Medium | A stale 401 answered after the second inspector signed out was taken as an expiry of the request's own sign-in. | The session records which sign-in a 401 **actually ended** (`EndedByExpiry`). A 401 that ended nothing goes to its owner's Home notice. | `V5_a_401_answered_after_the_next_inspector_signed_out_still_goes_to_its_owner` |
+| 7 | Medium | Incomplete zero-count wording still said "nothing was produced in the selection" and, with no slots due, "No production on any machine-shift". | Incomplete selections say "no rate can be calculated from the reported production". Whole-selection wording is kept for complete selections only. | browser check `zero_only_wording.js` (three cases) |
+
+**Simulator.** Confirmation pages now **stay on screen** across steps; they are left with Record another or Home in a later step. Meanwhile other forms can keep copies, the inspector can change, and a restart can kill them.
+
+It found one more app defect:
+* **S17 (seed 1030):** on a session expiry, the app kept the form's **current** content as a Save-pressed entry, even when the inspector had typed a new wheel on the form while the earlier save was on its way. Only what was sent is now a pressed entry: the sent save stays pending under its own id, and other content is kept unpressed. Test: `V6_a_session_expiry_keeps_only_what_was_sent_as_a_pressed_entry`.
+
+* **S18 (seed 1188):** a restored Save-pressed kept entry was edited away and then back to equal details for a genuinely different wheel; the form still carried the kept entry's id and the two merged. Now editing away from a restored Save-pressed entry gives the form a fresh id. A Save whose details equal a Save-pressed entry kept under **another** id asks whether it is a different rejection (the existing "Earlier save on this machine" question) instead of merging it or sending it twice. Tests: `V7_a_genuine_twin_typed_over_a_restored_pressed_entry_is_asked_about_and_kept_apart`, and `H2_…` updated to the new question.
+
+It also exposed three faults of its own, all fixed in the simulator:
+* the page's own navigation consumed an injected slow-page hold and was awaited forever (seed 308);
+* an injected navigation failure was not caught on the page's buttons;
+* the healing phase never re-read a file whose start-up read had failed (seed 2073; in the app, Home and the next Save read it again).
+
+The remapping of an unpressed kept copy pressed for another rejection now covers kept entries as well as pending saves (seed 1030).
+
+**Analysis dashboard (page version 12).** Following the owner's instruction, a workbook whose checks differ can be published with the differences shown once the editor confirms them (Astra had recommended a hard block). Rows are read in any order. Unreadable rework totals, merges over counted columns, content in rows with no model, rows dated outside their block and second date blocks are refused. Four day-by-day checks were added. See `docs/evidence/fourteenth-recheck/dashboard/README.md`.
+

@@ -1,0 +1,5 @@
+Pre-commit SQL integration run (working tree of claude/fourteenth-recheck, before the commit), RCSI ON, 2026-11-30T14:50:48Z
+  total: 72
+  failed: 0
+  succeeded: 72
+  duration: 24s 929ms

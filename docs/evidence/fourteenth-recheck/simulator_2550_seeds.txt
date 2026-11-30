@@ -1,0 +1,21 @@
+Simulator seeds 1-2,550 on the final app code (batches: 1+650, 651+650, 1301+650, 1951+600)
+== RJ_SIM_FIRST=1
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 8m 12s 049ms
+== RJ_SIM_FIRST=651
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 8m 12s 987ms
+== RJ_SIM_FIRST=1301
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 8m 13s 966ms
+== RJ_SIM_FIRST=1951
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 7m 31s 234ms

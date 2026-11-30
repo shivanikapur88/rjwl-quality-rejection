@@ -465,6 +465,16 @@ public sealed class EntryDraftStore
         }
         other = Find(sent.UserId, sent.ShopId, sent.StageId, sent.MachineId, id => id == sent.SubmissionId || Decided(id));
         if (other is not null) return BeginSendResult.OtherPending;
+        // Simulator seed 1188: a Save-pressed entry kept on this phone under ANOTHER id with exactly these details is a confirmed
+        // rejection still to be sent. This entry may be a second wheel or the same one typed again: the inspector is asked (as for an
+        // earlier save), never merged or doubled silently.
+        var server = string.IsNullOrEmpty(sent.Server) ? CurrentServer() : sent.Server;
+        if (_drafts.FirstOrDefault(d => d.Pressed && d.SubmissionId != sent.SubmissionId && d.UserId == sent.UserId && d.Machine.Id == sent.MachineId
+                && d.Server == server && DraftHash(d) == hash && !Decided(d.SubmissionId)) is { } kept)
+        {
+            other = new PendingSubmission(kept.UserId, kept.Shop.Id, kept.Stage.Id, kept.Machine.Id, kept.SubmissionId, kept.PhenomenonId, kept.QuantityText, kept.Remarks, Server: kept.Server);
+            return BeginSendResult.OtherPending;
+        }
         receipt = FindReceipt(sent, hash);
         if (receipt is not null) return BeginSendResult.OtherReceipt;
         // The kept copy of THIS entry (its exact id; a copy kept under an earlier id was moved with the form, MoveKeptCopy) is
@@ -575,8 +585,19 @@ public sealed class EntryDraftStore
     /// wheel and is not questioned). Receipts that protect an uncertain or contested save stay.</summary>
     public void AcknowledgeReceipt(Guid submissionId)
     {
-        if (_receipts.RemoveAll(x => x.SubmissionId == submissionId) > 0) Persist();
+        // Astra fourteenth recheck: checked AT acknowledgement time. A re-entry of the same details that was Save-pressed and kept
+        // (or recorded for sending) while the confirmation was on screen still depends on this receipt: it stays until that copy is
+        // resolved, so the copy is asked about again instead of posting a second row.
+        if (_receipts.FirstOrDefault(x => x.SubmissionId == submissionId) is not { } r) return;
+        var depends = _pending.Values.Any(p => p.SubmissionId != submissionId && p.UserId == r.OwnerUserId && p.MachineId == r.MachineId && Matches(r, p))
+            || _drafts.Any(d => d.SubmissionId != submissionId && d.UserId == r.OwnerUserId && d.Machine.Id == r.MachineId
+                && Matches(r, new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
+        if (depends) return;
+        _receipts.Remove(r); Persist();
     }
+
+    /// <summary>Astra fourteenth recheck: the owner discards one kept entry from Home (by its own id and fingerprint).</summary>
+    public void DiscardKept(EntryDraft d) => DropKeptCopy(d.SubmissionId, DraftHash(d));
 
     /// <summary>A receipt for <paramref name="saved"/>'s id holding the details the SERVER returned (Astra eleventh recheck).</summary>
     public void RecordReceipt(PendingSubmission saved, EntryDto stored, string? deployment = null) { AddReceipt(saved, stored, deployment); Persist(); }

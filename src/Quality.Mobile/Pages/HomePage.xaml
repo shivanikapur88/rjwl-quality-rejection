@@ -21,7 +21,11 @@
                 <Label Text="{Binding OwnerNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding OwnerNotice}" />
             </Border>
             <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasUnsettled}">
-                <Label Text="{Binding UnsettledNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding UnsettledNotice}" />
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="{Binding UnsettledNotice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding UnsettledNotice}" />
+                    <!-- Astra fourteenth recheck: resolve each kept save here, also when its machine or defect is no longer offered -->
+                    <Button Text="Check or discard these" Command="{Binding ResolveCommand}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="resolve-kept" />
+                </VerticalStackLayout>
             </Border>
 
             <!-- Inspectors: record a rejection -->

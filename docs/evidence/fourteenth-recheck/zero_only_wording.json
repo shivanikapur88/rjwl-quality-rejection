@@ -1,0 +1,19 @@
+{
+  "incomplete": {
+    "value": "0 produced",
+    "note": "0 produced on reported shifts; 1 machine-shift has no count yet · 3 rejected parts booked on shifts with no production · 4 rejected parts on shifts with no count (left out) · no rate can be calculated from the reported production.",
+    "machineCell": "0 produced⚠ incomplete"
+  },
+  "complete": {
+    "value": "No production",
+    "note": "No production on any machine-shift in the selection · 3 rejected parts booked on shifts with no production · no rate: nothing was produced in the selection.",
+    "machineCell": "No production"
+  },
+  "todayNoSlotsDue": {
+    "value": "0 produced",
+    "note": "0 produced on reported shifts · 4 rejected parts on shifts with no count (left out) · no rate can be calculated from the reported production.",
+    "machineCell": "0 produced⚠ incomplete"
+  },
+  "pass": true,
+  "consoleErrors": []
+}

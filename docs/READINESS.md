@@ -250,6 +250,17 @@ Astra's thirteenth recheck at `bd0a15b` reproduced three high and five medium mo
 
 The simulator found one more defect, also fixed: a reset while the confirmation opened. The shared analysis dashboard's upload reader was hardened (page version 11). **Workbook replacement and live capture stay on hold** until the plant acceptance checks pass.
 
+Astra's fourteenth recheck at `e00d558` found three release blockers and four medium findings, all fixed with regression tests (`MobileFourteenthRecheckTests.cs`):
+* a receipt acknowledgement that released a kept copy's protection;
+* a cross-server defect list;
+* the dashboard publishing one workbook under another's name;
+* discard paths;
+* a confirmation on screen during a sign-in change;
+* a stale 401 after sign-out;
+* the zero-count wording.
+
+On the owner's instruction, a workbook with differing checks can be published once the editor confirms the differences shown. **Live capture on shared handsets and production workbook replacement stay on hold.**
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR. On 30 Nov the plant set the overall target at **5%** (warm-up included), asked for defect counts from the GDC Stage tab, and ruled that rejects on a day with no casting count in the month while that day shows 0 ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md#plant-answers-on-the-november-workbook-30-nov-2026)); whether that last rule also applies to the app's machine-shift rate is to confirm.
 
 Its pilot gate adds:

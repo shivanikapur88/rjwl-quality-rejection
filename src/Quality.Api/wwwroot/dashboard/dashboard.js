@@ -401,11 +401,14 @@
 
   /** Counts received but all 0: what is known and what is not (Astra thirteenth recheck). */
   function zeroOnlyText(rate) {
-    const missingSlots = Math.max(0, (rate.expectedSlots || 0) - (rate.countSlots || 0)), parts = [];
-    parts.push(missingSlots ? `0 produced on reported shifts; ${fmt(missingSlots)} machine-shift${missingSlots === 1 ? ' has' : 's have'} no count yet` : 'No production on any machine-shift in the selection');
+    // Astra fourteenth recheck: with any count missing (a machine-shift due, or rejected parts on a shift with no count), nothing is
+    // known about the whole selection's production: only that the REPORTED shifts produced 0.
+    const missingSlots = Math.max(0, (rate.expectedSlots || 0) - (rate.countSlots || 0)), complete = !missingSlots && !rate.rejectedWithoutCount, parts = [];
+    if (complete) parts.push('No production on any machine-shift in the selection');
+    else parts.push('0 produced on reported shifts' + (missingSlots ? `; ${fmt(missingSlots)} machine-shift${missingSlots === 1 ? ' has' : 's have'} no count yet` : ''));
     if (inRate(rate)) parts.push(`${fmt(inRate(rate))} rejected parts booked on shifts with no production`);
     if (rate.rejectedWithoutCount) parts.push(`${fmt(rate.rejectedWithoutCount)} rejected parts on shifts with no count (left out)`);
-    parts.push('no rate: nothing was produced in the selection');
+    parts.push(complete ? 'no rate: nothing was produced in the selection' : 'no rate can be calculated from the reported production');
     return parts.join(' · ') + '.';
   }
 

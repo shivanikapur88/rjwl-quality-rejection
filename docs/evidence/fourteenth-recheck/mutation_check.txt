@@ -1,0 +1,18 @@
+V1 an acknowledgement keeps a receipt a kept copy depends on [Quality.Tests.Unit, tests *MobileViewModelTests.V1_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V1_acknowledging_a_receipt_never_releases_a_kept_copy_that_depends_on_it (164ms)
+V2 the defect list is bound to its server (Save refuses another server's list) [Quality.Tests.Unit, tests *MobileViewModelTests.V2_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V2_a_defect_list_from_another_server_is_never_offered_or_sent (142ms)
+V3 a confirmation on screen hides when the sign-in changes [Quality.Tests.Unit, tests *MobileViewModelTests.V3_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V3_a_confirmation_on_screen_hides_at_once_when_the_sign_in_changes (154ms)
+V4 a restored entry with a retired defect can be discarded [Quality.Tests.Unit, tests *MobileViewModelTests.V4_a_kept*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V4_a_kept_entry_with_a_retired_defect_can_be_discarded_without_choosing_another (124ms)
+V4 Home lets the owner discard a save the server does not have [Quality.Tests.Unit, tests *MobileViewModelTests.V4_Home*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V4_Home_resolves_a_save_whose_machine_can_no_longer_be_opened (145ms)
+V6 on a session expiry only what was sent is a pressed entry [Quality.Tests.Unit, tests *MobileViewModelTests.V6_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V6_a_session_expiry_keeps_only_what_was_sent_as_a_pressed_entry (137ms)
+V7 a Save equal to a pressed entry kept under another id is asked about [Quality.Tests.Unit, tests *MobileViewModelTests.V7_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V7_a_genuine_twin_typed_over_a_restored_pressed_entry_is_asked_about_and_kept_apart (212ms)
+V7 editing away from a restored pressed entry gives a fresh id [Quality.Tests.Unit, tests *MobileViewModelTests.V7_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V7_a_genuine_twin_typed_over_a_restored_pressed_entry_is_asked_about_and_kept_apart (129ms)
+V5 a 401 that ended nothing is not an expiry of the request's sign-in [Quality.Tests.Unit, tests *MobileViewModelTests.V5_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.V5_a_401_answered_after_the_next_inspector_signed_out_still_goes_to_its_owner (180ms)

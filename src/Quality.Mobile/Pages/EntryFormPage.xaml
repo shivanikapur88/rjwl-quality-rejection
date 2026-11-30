@@ -30,6 +30,9 @@
             <!-- Astra recheck: its own visibility, so it is there right after a timeout too (not only with a notice) -->
             <Button Text="Start a new rejection" Command="{Binding StartNewCommand}" IsVisible="{Binding CanStartNew}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="start-new"
                     SemanticProperties.Hint="Only for a different rejection: your earlier save on this machine may already be recorded" />
+            <!-- Astra fourteenth recheck: a kept entry whose defect is no longer offered can be discarded without choosing another defect -->
+            <Button Text="Discard this kept entry" Command="{Binding DiscardRestoredCommand}" IsVisible="{Binding CanDiscardRestored}" Style="{StaticResource TertiaryButton}" HorizontalOptions="Start" AutomationId="discard-kept"
+                    SemanticProperties.Hint="The entry was never sent; discarding removes it from this phone" />
         </VerticalStackLayout>
 
         <!-- Step 1: choose the phenomenon (phenomena for THIS stage, loaded from the server) -->

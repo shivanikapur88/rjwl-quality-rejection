@@ -56,7 +56,12 @@ public sealed partial class MobileViewModelTests
         var b1 = Guid.NewGuid(); var b2 = Guid.NewGuid();
         drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "2", "twin", b1, Interrupted: true, Pressed: true));
         drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "2", "twin", b2, Interrupted: true, Pressed: true));
-        Assert.Equal(BeginSendResult.Recorded, drafts.BeginSend(new PendingSubmission(42, Shop.Id, Stage.Id, Machine.Id, b2, Phen.Id, "2", "twin"), out _, out _));
+        var send2 = new PendingSubmission(42, Shop.Id, Stage.Id, Machine.Id, b2, Phen.Id, "2", "twin");
+        // Simulator seed 1188 (fourteenth recheck): the other Save-pressed twin is asked about first ("a different rejection?") ...
+        Assert.Equal(BeginSendResult.OtherPending, drafts.BeginSend(send2, out var asked, out _));
+        Assert.Equal(b1, asked!.SubmissionId);
+        // ... and, once the inspector said it is a different wheel, b2 is recorded without touching b1.
+        Assert.Equal(BeginSendResult.Recorded, drafts.BeginSend(send2, new HashSet<Guid> { b1 }, out _));
         Assert.Contains(drafts.AllDrafts, d => d.SubmissionId == b1);       // the other wheel's entry is still kept
         drafts.DropKeptCopy(b2);
         Assert.Contains(drafts.AllDrafts, d => d.SubmissionId == b1);
