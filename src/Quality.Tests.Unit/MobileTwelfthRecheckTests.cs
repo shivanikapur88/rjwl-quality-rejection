@@ -47,7 +47,12 @@ public sealed partial class MobileViewModelTests
         var vm = await OpenAs(drafts, dialogs);
         vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "wheel";
         await vm.SubmitAsync();                                                           // the confirmation opened
-        Assert.Empty(drafts.AllReceipts);                                                 // seen: an ordinary receipt is dropped
+        // Astra thirteenth recheck: navigation returning is not proof the inspector saw it; the page's own action acknowledges.
+        Assert.Single(drafts.AllReceipts);
+        var (route, args) = _nav.Calls.Last(); Assert.Equal("confirmation", route);
+        var page = new ConfirmationViewModel(_nav, _session, drafts); await page.OnNavigatedToAsync(args!); await page.OnAppearingAsync();
+        await page.RecordAnotherCommand.ExecuteAsync();
+        Assert.Empty(drafts.AllReceipts);                                                 // seen and left: an ordinary receipt is dropped
         vm.Reset(); vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "wheel";
         await vm.SubmitAsync();
         Assert.Empty(dialogs.Confirms);

@@ -18,7 +18,7 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
    * **Choose the phenomenon:** the list fills the screen; type in the search box to narrow it, then tap the phenomenon.
    * **Quantity and save:** the chosen phenomenon is shown at the top (tap **Change** to pick another), set the quantity (1-9,999; type it or use + / −), tap **+ Add remarks** if needed (up to 500 characters), then tap **Save entry** once. **Clear** asks before it empties the form.
    * If the list cannot be loaded, a red message with **Try again** appears.
-5. **Confirmation** shows what the server saved: shop, stage, machine, phenomenon, quantity, remarks and server time. Tap **Record another** for the next one.
+5. **Confirmation** shows what the server saved: shop, stage, machine, phenomenon, quantity, remarks and server time. Tap **Record another** for the next one (or **Home**). Until you do, the app treats the save as not yet seen: if the app closes before the confirmation appears, entering the same details again asks whether it is the same rejection. A confirmation opened after another inspector signed in shows nothing of the entry; its owner gets a note on Home.
 
 **If something goes wrong**
 
@@ -38,6 +38,7 @@ Unanswered saves stay with the server they were made on. The server address cann
 **From Save onwards, a rejection is never lost or stored twice.** Once you tap **Save entry**, the details are kept on the phone until the server has them, even if the network fails, the app is closed, or someone else signs in. Text typed but never saved is kept when it can be, but only a saved entry is guaranteed.
 * **"Checking an earlier save on this machine…"**: the form is read-only for a moment while the app asks the server about an earlier save. Wait for the answer; typing is not possible until then.
 * **"An entry kept for you on this machine is still on the phone"**: you typed a new entry while an earlier kept one was waiting to be shown. Your typing is never replaced; save or clear this entry and the kept one is shown again.
+* **Clearing a kept entry:** if a kept entry's defect has been retired (it no longer appears in the list), the form shows it without a defect; tap **Clear** to discard it.
 * **Signing out keeps saved entries.** A rejection you tapped **Save entry** on stays on the phone through sign-out until it reaches the server. Text you typed but never saved is cleared at sign-out.
 * **If you change a refused entry and then type the same details again**, the app asks whether it is a different rejection, instead of assuming it is the same one. Answer honestly: equal details do not prove it is the same wheel.
 * **After a timeout, the form keeps the same save id.** Typing the same details again (even after Clear) re-sends that save, never a duplicate. For a genuinely **new** wheel with the same details, tap **Start a new rejection** first.

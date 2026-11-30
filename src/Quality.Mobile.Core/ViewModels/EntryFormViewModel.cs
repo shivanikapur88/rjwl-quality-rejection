@@ -223,6 +223,16 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 	private Guid? _divergedId;
 
+	/// <summary>Astra thirteenth recheck: when the form is handed over (or rebound) while it no longer represents the save on its way
+	/// (the inspector edited away from it during the attempt, even if back to equal details), what it shows is kept as its OWN entry
+	/// under a fresh id: the owner is asked about the earlier save when saving it, so two wheels never merge into one id.</summary>
+	private Guid KeptIdOnHandOver()
+	{
+		if (_divergedId != SubmissionId) return SubmissionId;
+		_divergedId = null;
+		return Guid.NewGuid();
+	}
+
 	/// <summary>Astra eleventh recheck: the form takes a fresh id, and the Save-pressed copy of THESE details moves with it (an explicit
 	/// link; a copy of other details under the old id is another entry and stays where it is).</summary>
 	private void RotateId(PendingSubmission shown)
@@ -382,14 +392,21 @@ public sealed class EntryFormViewModel : BaseViewModel
 			&& (_session.User?.UserId != _openedUser || _drafts.CurrentServer() != _openedServer || nextMachine?.Id != _machine.Id))
 		{
 			if (HasFormData && _openedUser is int prev && _openedServer is { } prevServer)
-				_drafts.Save(new EntryDraft(prev, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, prevServer, Interrupted: true));
+				_drafts.Save(new EntryDraft(prev, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", KeptIdOnHandOver(), prevServer, Interrupted: true));
 			if (_submitting) _foreignSave = true;
 			_opSeq++; _resume = null; _resumePending = null; _restored = null; _outcomeUnknown = false;
 			Internally(() => { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); });
 			SubmissionId = Guid.NewGuid(); OnPropertyChanged("SubmissionId"); ErrorMessage = null; Notice = null; RaiseGate();
 		}
-		_shop = BaseViewModel.Arg<ShopDto>(args, "shop");
-		_stage = BaseViewModel.Arg<StageDto>(args, "stage");
+		var nextShop = BaseViewModel.Arg<ShopDto>(args, "shop"); var nextStage = BaseViewModel.Arg<StageDto>(args, "stage");
+		if (nextShop?.Id != _shop?.Id || nextStage?.Id != _stage?.Id)
+		{
+			// Astra thirteenth recheck: the previous stage's defects are never selectable under the new stage's heading, even if the
+			// new list fails to load (Save stays disabled until it does).
+			_all = new List<PhenomenonDto>(); Phenomena.Clear(); Internally(() => SelectedPhenomenon = null);
+		}
+		_shop = nextShop;
+		_stage = nextStage;
 		_machine = BaseViewModel.Arg<MachineDto>(args, "machine");
 		_openedUser = _session.User?.UserId; _openedServer = _drafts.CurrentServer(); _openedSignIn = _session.User;
 		EntryDraft? draft = BaseViewModel.Arg<EntryDraft>(args, "draft");
@@ -726,6 +743,12 @@ public sealed class EntryFormViewModel : BaseViewModel
 		ExpireOutcomeIfStale();
 		// Astra tenth + eleventh recheck: clearing the form (Clear, discard, saved, start new) drops the copy kept for exactly what it
 		// shows: its id (or the restored copy's id) with these details. Another entry with equal details is another rejection.
+		// Astra thirteenth recheck: the form still shows the restored record (same id; its defect may no longer be selectable, e.g.
+		// retired): Clear discards THAT record by its own id and fingerprint, so a kept entry can always be discarded by its owner.
+		if (_restored is { } shown0 && !_foreignSave && shown0.SubmissionId == SubmissionId && shown0.UserId == _openedUser
+			&& EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(shown0.QuantityText) && (Remarks ?? "").Trim() == shown0.Remarks.Trim()
+			&& (_selected?.Id == shown0.PhenomenonId || (_selected is null && !_all.Any(p => p.Id == shown0.PhenomenonId))))
+			_drafts.DropKeptCopy(shown0.SubmissionId, EntryDraftStore.Hash(new PendingSubmission(shown0.UserId, shown0.Shop.Id, shown0.Stage.Id, shown0.Machine.Id, shown0.SubmissionId, shown0.PhenomenonId, shown0.QuantityText, shown0.Remarks)));
 		if (HasFormData && !_foreignSave && _shop is not null && _stage is not null && _machine is not null && _openedUser is int owner)
 		{
 			var h = EntryDraftStore.Hash(new PendingSubmission(owner, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? ""));
@@ -739,7 +762,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 		SetRemarksOpen(false);
 		ErrorMessage = null;
 		Notice = null;
-		if (_outcomeUnknown || _submitting)
+		// Astra thirteenth recheck (simulator seed 1686): a form reset while its save is still finishing (the confirmation page was
+		// opening) gives up the id once the server has STORED it; otherwise, after "Record another" acknowledged the receipt, an
+		// identical genuine wheel typed on this form was sent under the stored id and merged as a replay.
+		if (_outcomeUnknown || (_submitting && !_drafts.WasAnswered(SubmissionId)))
 		{
 			return;   // same id: if the earlier attempt was saved, the server answers "already saved" or "payload mismatch"
 		}
@@ -781,7 +807,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if (user is null) return false;   // signed out (e.g. session expired): the next sign-in rebinds; what was kept stays as kept
 		if (user == _openedUser && server == _openedServer) return false;
 		if (HasFormData && _openedUser is int prev && _openedServer is { } prevServer)
-			_drafts.Save(new EntryDraft(prev, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, prevServer, Interrupted: true));
+			_drafts.Save(new EntryDraft(prev, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", KeptIdOnHandOver(), prevServer, Interrupted: true));
 		_openedUser = user; _openedServer = server; _openedSignIn = _session.User; _resume = null; _outcomeUnknown = false;
 		Internally(() => { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); });
 		SubmissionId = Guid.NewGuid(); OnPropertyChanged("SubmissionId");
@@ -957,7 +983,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				: AttemptOutcome.NotStored,
 				// Astra twelfth recheck: no visit can show this outcome (left, handed over, or nobody signed in): its owner's Home
 				// notice is written with the outcome, from what is actually kept afterwards.
-				!here && !r.IsSuccess && r.Error!.Kind != ApiErrorKind.SessionExpired && userId is int noticeOwner ? kept => new OwnerNotice(startServer, noticeOwner, RefusalNotice(sent, r.Error!, kept), DateTimeOffset.UtcNow) : null);
+				!here && !r.IsSuccess && !ExpiredHere(r.Error!, signIn) && userId is int noticeOwner ? kept => new OwnerNotice(startServer, noticeOwner, RefusalNotice(sent, r.Error!, kept), DateTimeOffset.UtcNow) : null);
 			if (r.IsSuccess)
 			{
 				savedOk = true;
@@ -981,12 +1007,13 @@ public sealed class EntryFormViewModel : BaseViewModel
 					{
 						["entry"] = r.Value.Entry,
 						["already"] = r.Value.AlreadySubmitted,
-						["shopName"] = ShopText   // app design round: the confirmation shows the shop name, not its code
+						["shopName"] = ShopText,   // app design round: the confirmation shows the shop name, not its code
+						// Astra thirteenth recheck: the page is bound to the sign-in and server that saved it (it shows nothing to anyone
+						// else), and only ITS owner-bound action (Record another, Home) acknowledges the receipt: a navigation that
+						// returns is not proof that the inspector saw "saved".
+						["signIn"] = signIn!, ["server"] = startServer, ["submissionId"] = sentId, ["acknowledge"] = !receiptNeeded
 					});
-					// The confirmation is on screen for this visit: the inspector has seen "saved". An ordinary receipt is dropped
-					// (a later identical entry is a new wheel). If the visit changed meanwhile, the receipt stays and the owner is told.
-					if (Valid()) { if (!receiptNeeded) _drafts.AcknowledgeReceipt(sentId); }
-					else if (userId is int seenBy) _drafts.AddNotice(seenBy, $"Entry #{e0.Id}: {e0.PhenomenonName} × {e0.Quantity} on {e0.MachineCode} was saved.", startServer);
+					if (!Valid() && userId is int seenBy) _drafts.AddNotice(seenBy, $"Entry #{e0.Id}: {e0.PhenomenonName} × {e0.Quantity} on {e0.MachineCode} was saved.", startServer);
 				}
 				catch (Exception)
 				{
@@ -1003,7 +1030,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				return;
 			}
 			// A session that expired on THIS request is not another visit: it keeps the entry for its sign-in again (switch below).
-			if (!here && r.Error!.Kind != ApiErrorKind.SessionExpired)
+			if (!here && !ExpiredHere(r.Error!, signIn))
 			{
 				// Another visit or inspector is on screen now, or nobody is signed in (Astra twelfth recheck). The refusal goes to its
 				// owner's Home, built from what is ACTUALLY kept on the phone (Astra tenth recheck); the form is not changed. For a
@@ -1084,6 +1111,12 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 	}
 
+
+	/// <summary>Astra thirteenth recheck: a 401 is the expiry of THIS sign-in only when nobody else is signed in now (the session ended
+	/// with it, or it is still the current one). A 401 for an older token, answered after another inspector signed in, is an outcome
+	/// for its owner (Home notice); the current inspector's form never says "your session has expired".</summary>
+	private bool ExpiredHere(ApiError error, LoginResponse? signIn) =>
+		error.Kind == ApiErrorKind.SessionExpired && (_session.User is null || ReferenceEquals(_session.User, signIn));
 
 	private string RefusalNotice(PendingSubmission? sent, ApiError error, bool kept)
 	{

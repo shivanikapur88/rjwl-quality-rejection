@@ -109,7 +109,7 @@ public sealed partial class MobileViewModelTests
         Assert.Equal("confirmation", route);
         Assert.Equal("GDC Shop", args!["shopName"]);
 
-        var confirmation = new ConfirmationViewModel(_nav);
+        var confirmation = new ConfirmationViewModel(_nav, _session, null);   // bound to the sign-in that saved (Astra thirteenth recheck)
         await confirmation.OnNavigatedToAsync(args);
         Assert.Equal("GDC Shop", confirmation.Shop);
         await confirmation.OnNavigatedToAsync(new Dictionary<string, object> { ["entry"] = Saved(Guid.NewGuid()) });

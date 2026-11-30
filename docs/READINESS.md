@@ -238,6 +238,18 @@ Astra's twelfth recheck at `b6b5e48` reproduced five high and three medium defec
 
 Decision 13's zero-count rule is now built in the reports. **Live capture on shared handsets stays on hold.** Before it, run the release test pair on a release-signed handset, including an installed-version upgrade, a storage failure and a process death between the POST reply and the visible confirmation. The plant SQL-login concurrency check and the rollback rehearsal remain separate gates.
 
+Astra's thirteenth recheck at `bd0a15b` reproduced three high and five medium mobile defects, all fixed with regression tests (`MobileThirteenthRecheckTests.cs`):
+* a hand-over merging a twin;
+* navigation treated as acknowledgement;
+* a late confirmation shown to the next inspector;
+* Clear of a kept entry with a retired defect;
+* a wrong notice after a failed write;
+* a stale 401;
+* a failed catalogue;
+* receipts at capacity.
+
+The simulator found one more defect, also fixed: a reset while the confirmation opened. The shared analysis dashboard's upload reader was hardened (page version 11). **Workbook replacement and live capture stay on hold** until the plant acceptance checks pass.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR. On 30 Nov the plant set the overall target at **5%** (warm-up included), asked for defect counts from the GDC Stage tab, and ruled that rejects on a day with no casting count in the month while that day shows 0 ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md#plant-answers-on-the-november-workbook-30-nov-2026)); whether that last rule also applies to the app's machine-shift rate is to confirm.
 
 Its pilot gate adds:

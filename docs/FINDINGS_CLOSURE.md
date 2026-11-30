@@ -735,3 +735,42 @@ Astra confirmed the original reproductions now produce their intended results. I
 * a failed switch of any source puts back the ones already switched (all or nothing).
 
 The acceptance run, including a non-editor and a 1904-date workbook, is in `docs/evidence/twelfth-recheck/dashboard/`. A non-editor's write was refused by the live store.
+
+### Astra thirteenth recheck at `bd0a15b` (PR #8)
+
+Astra confirmed the failed re-key fix and the zero-count arithmetic, then reproduced three high and five medium mobile defects. The checks were 296 unit tests, seeds 1–2,550, 20 synthetic probes and four Chromium report checks; the dashboard upload review is separate. Each mobile finding has a regression test in `MobileThirteenthRecheckTests.cs`, and each test fails when its guard is disabled (`docs/evidence/thirteenth-recheck/mutation_check.txt`).
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | Hand-over still merged a genuine twin. Edit away and back during A's save, hand over, a 429, return, Save: one row, nothing pending. | When the form is handed over while it no longer represents the save on its way (it diverged during the attempt), what it shows is kept as its **own** entry under a fresh id. Saving it asks about A. | `U1_a_hand_over_never_merges_a_genuine_twin_into_the_save_on_its_way` |
+| 2 | **High** | Navigation completion was an unreliable acknowledgement: the receipt could be dropped before the page showed the entry. | Only the confirmation page's **own action** (Record another or Home) acknowledges the receipt, and only for the sign-in that saved. Leaving the entry page, backgrounding or a process death keeps the receipt. | `U2_a_navigation_that_returns_is_not_an_acknowledgement_only_the_pages_action_is`, `T1_after…` (updated) |
+| 3 | **High** | A confirmation that opened after a hand-over showed the earlier inspector's rejection. | The confirmation page is **bound** to the sign-in and server that saved it. For anyone else it shows nothing of the entry, says so, and acknowledges nothing. This is checked when the page is opened and on every appearance. | `U3_a_confirmation_that_opens_after_a_hand_over_shows_nothing_of_the_entry` |
+| 4 | Medium | A kept entry whose defect was retired survived its owner's Clear and kept blocking a server change. | Clear discards the restored record by its **own id and fingerprint** when the form still shows it, even if its defect is no longer selectable. | `U4_Clear_discards_a_kept_entry_whose_defect_was_retired` |
+| 5 | Medium | A release whose write failed left a durable notice saying "not kept" while the save was still pending. | After the outcome, the notice is rebuilt from what is **actually** kept (before any later write stores it). | `U5_a_release_that_could_not_be_written_never_tells_the_owner_it_was_not_kept` |
+| 6 | Medium | A 401 for the previous inspector's token showed "Your session has expired" on the next inspector's form. | Only an expiry of the **current** sign-in (or of the only one) takes the session-expiry path. An obsolete token's 401 goes to its owner's Home notice. | `U6_a_401_for_the_previous_inspectors_token_goes_to_that_inspector_not_the_next_ones_form` |
+| 7 | Medium | When the new stage's list failed, the previous stage's defects stayed selectable. | A new shop or stage binding drops the previous catalogue and selection before loading. | `U7_a_failed_catalogue_for_a_new_stage_leaves_nothing_of_the_old_stage_selectable` |
+| 8 | Medium | A restart at receipt capacity dropped a receipt whose owner had not seen it. | Receipts stay until acknowledged (item 2) or older than the 14-day window. No count trimming happens inside the window. Beyond it, a receipt is kept only for an **exact** copy still on the phone, not for any save on that machine. | `U8_a_restart_at_receipt_capacity_keeps_a_receipt_whose_owner_has_not_seen_it` |
+
+**Simulator finding S16 (High, seed 1686).** A form reset while its confirmation page was still opening kept the stored id. After Record another acknowledged the receipt, an identical genuine wheel was sent under that id as a replay. A reset now gives up the id once the server has stored it. Test: `U9_a_form_reset_while_its_confirmation_opens_gives_up_the_stored_id`.
+
+**Simulator**, along Astra's limits:
+* The **confirmation page** is modelled. The inspector leaves it with Record another; a page for another sign-in shows nothing.
+* **Session expiry** (401) and **certificate failures** are interleaved with the other POST outcomes.
+
+**Decision 13 wording.** When all received counts are 0, the web dashboard no longer says an unqualified "No production" unless the selection is complete:
+* incomplete: "0 produced on reported shifts; N machine-shift(s) have no count yet", with both reject quantities;
+* zero-count rows: "No production" or "0 produced ⚠ incomplete", never the bare "–" of an unknown rate.
+
+The production-count upload now says to write 0 only for a machine-shift confirmed not to have run, and to leave unknown ones out. Browser check: `zero_only_wording.js`.
+
+**Shared analysis dashboard (page version 11).** Each of Astra's upload findings is fixed:
+* read-back verification and rollback after a lost reply;
+* rejects on days without production kept;
+* strict cell validation that names the sheet and cell;
+* single rework operations kept;
+* the second read on one page works;
+* a workbook whose checks differ cannot replace the data;
+* `apply()` requires edit rights;
+* stored members count towards the unpack limit.
+
+See `docs/evidence/thirteenth-recheck/dashboard/README.md`.

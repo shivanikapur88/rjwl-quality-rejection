@@ -181,6 +181,9 @@ public sealed partial class MobileViewModelTests
                     break;
                 case "lost": if (existing is null) Store(q); q.Tcs.TrySetException(new TaskCanceledException("answer lost")); break;
                 case "fail": q.Tcs.TrySetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)); break;
+                // Astra thirteenth recheck: session expiry (the token of the request) and a certificate failure are interleaved too.
+                case "expired": q.Tcs.TrySetResult(Problem(HttpStatusCode.Unauthorized, "token_expired", "Expired.")); break;
+                case "cert": q.Tcs.TrySetException(new HttpRequestException("ssl", new System.Security.Authentication.AuthenticationException("untrusted"))); break;
                 default: q.Tcs.TrySetResult(new HttpResponseMessage((HttpStatusCode)429)); break;   // refused: not stored
             }
         }
@@ -299,7 +302,11 @@ public sealed partial class MobileViewModelTests
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == e.SubmissionId && shown.Contains(f));
                 if (vm is null) continue;
                 vm.OnDisappearing(); shown.Remove(vm); await Quiet();
-                _ = Appear(vm); await Quiet(); log.Add("confirmation, back to the form");   // its opening check may wait for a later step
+                // Astra thirteenth recheck: the confirmation PAGE is modelled: it is bound to the sign-in that saved, and the inspector
+                // leaves it with "Record another", the action that acknowledges its receipt (a page for another sign-in shows nothing).
+                var page = new ConfirmationViewModel(_nav, _session, drafts); await page.OnNavigatedToAsync(args); await page.OnAppearingAsync();
+                if (page.EntryNumber != "") await page.RecordAnotherCommand.ExecuteAsync();
+                _ = Appear(vm); await Quiet(); log.Add(page.EntryNumber != "" ? "confirmation, record another" : "confirmation for another sign-in, back");   // its opening check may wait
             }
         }
 
@@ -397,7 +404,7 @@ public sealed partial class MobileViewModelTests
             else if (pick < 58 && requests.Count > 0)
             {
                 var q = requests[rnd.Next(requests.Count)];
-                var outcome = q.Kind is "lookup" or "phen" ? (rnd.Next(4) == 0 ? "fail" : "ok") : new[] { "ok", "ok", "lost", "fail", "refused" }[rnd.Next(5)];
+                var outcome = q.Kind is "lookup" or "phen" ? (rnd.Next(4) == 0 ? "fail" : "ok") : new[] { "ok", "ok", "ok", "lost", "lost", "fail", "fail", "refused", "refused", "expired", "cert" }[rnd.Next(11)];
                 log.Add($"{q.Kind} {outcome}"); Resolve(q, outcome);
             }
             else if (pick < 72 && dialogs.Open.Count > 0) { var d = dialogs.Open[rnd.Next(dialogs.Open.Count)]; var dismiss = rnd.Next(6) == 0; log.Add($"dialog {d.Title}{(dismiss ? " dismissed" : "")}"); Answer(d, dismiss); }

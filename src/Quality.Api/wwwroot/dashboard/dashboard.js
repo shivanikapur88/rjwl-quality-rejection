@@ -399,10 +399,24 @@
     ? `Counts received for ${fmt(rate.countSlots)} of ${fmt(rate.expectedSlots)} machine-shifts (completed days)` + (rate.rosterUncertain ? ' (machine list partly uncertain: older bulk-load history)' : '') + '.'
     : '';
 
+  /** Counts received but all 0: what is known and what is not (Astra thirteenth recheck). */
+  function zeroOnlyText(rate) {
+    const missingSlots = Math.max(0, (rate.expectedSlots || 0) - (rate.countSlots || 0)), parts = [];
+    parts.push(missingSlots ? `0 produced on reported shifts; ${fmt(missingSlots)} machine-shift${missingSlots === 1 ? ' has' : 's have'} no count yet` : 'No production on any machine-shift in the selection');
+    if (inRate(rate)) parts.push(`${fmt(inRate(rate))} rejected parts booked on shifts with no production`);
+    if (rate.rejectedWithoutCount) parts.push(`${fmt(rate.rejectedWithoutCount)} rejected parts on shifts with no count (left out)`);
+    parts.push('no rate: nothing was produced in the selection');
+    return parts.join(' · ') + '.';
+  }
+
   /** Rate cell for machine/shop rows: "⚠" marks a rate based on less than 80% of that row's rejected parts (see the note). */
   function rowRate(rate) {
-    if (rate && (rate.rate === null || rate.rate === undefined) && rate.countRows && !rate.produced && inRate(rate) > 0)
-      return { text: 'No production', title: `${fmt(inRate(rate))} rejected parts booked on machine-shifts counted as 0 produced: no rate for this row; they count in the period total.` };
+    // Astra thirteenth recheck: counts received but all 0. "No production" only when the row's counts are complete and no rejected
+    // part is left out for a missing count; otherwise it says "0 produced" and what is missing (never the bare "–" of an unknown rate).
+    if (rate && (rate.rate === null || rate.rate === undefined) && rate.countRows && !rate.produced) {
+      const missingSlots = Math.max(0, (rate.expectedSlots || 0) - (rate.countSlots || 0)), complete = !missingSlots && !rate.rejectedWithoutCount;
+      return { text: complete ? 'No production' : '0 produced', extra: complete ? '' : '⚠ incomplete', title: zeroOnlyText(rate) };
+    }
     if (!rate || rate.rate === null || rate.rate === undefined) return '–';
     // The rate stays right-aligned with the others; the coverage mark goes on its own line underneath.
     const cov = covered(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
@@ -417,8 +431,9 @@
       // Astra recheck: completeness is shown even when the rate is undefined (e.g. one machine counted 0, another missing).
       const counts = countsLine(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
       const none = !rate.countRows;   // no count row at all in the selection (Astra third recheck: an explicit 0 today is a count)
-      const booked = !none && inRate(rate) > 0 ? ` ${fmt(inRate(rate))} rejected parts are booked on shifts with no production; with nothing produced in the selection there is no rate.` : '';
-      return { value: none ? '–' : 'No production', warn: missing, note: (none ? 'No production counts received yet.' : 'Production counts show 0 produced.') + booked + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
+      if (none) return { value: '–', warn: missing, note: 'No production counts received yet.' + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
+      const complete = !missing && !rate.rejectedWithoutCount;
+      return { value: complete ? 'No production' : '0 produced', warn: !complete, note: zeroOnlyText(rate) };
     }
     const cov = covered(rate);
     const missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
