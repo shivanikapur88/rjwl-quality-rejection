@@ -27,6 +27,7 @@
 | `13_upgrade_master_production_counts.sql` | QualityMasterDB | **yes** | **yes** | `qa.ProductionCounts` for the rejection rate |
 | `14_production_counts_feed_TEMPLATE.sql` | QualityMasterDB | no | when a feed is agreed | **template**: read-only feed of production counts from the production systems; fill in the source names first |
 | `16_upgrade_master_login_known_clients.sql` | QualityMasterDB | **yes** | **yes** | remembers which logins signed in from which address, so login-throttle exemptions survive API restarts |
+| `17_upgrade_master_phenomenon_report_class.sql` | QualityMasterDB | **yes** | **yes** | stable reporting class on phenomena: the machining-stage "SETTING" phenomenon counts in CR (plant rule, 30 Nov 2026); a later rename does not change it. **Required by this API version** (reports read the column) |
 | `15_api_permissions.sql` (run **after** 16) | **each** of the three databases | **yes** | **yes** | least-privilege rights for the API login (`@ApiUser`, default `qr_api`); replaces the older schema-wide grants |
 
 All scripts set `QUOTED_IDENTIFIER ON` themselves where needed. `sqlcmd` starts with it OFF, and SQL Server then refuses the filtered indexes in 11; a unit test now checks this for every script.
@@ -46,6 +47,7 @@ sqlcmd -S <I> -E -b -d QualityMasterDB -i db/11_upgrade_master_shifts_correction
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/12_upgrade_entries_shift_reversal.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/13_upgrade_master_production_counts.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/16_upgrade_master_login_known_clients.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/17_upgrade_master_phenomenon_report_class.sql
 ```
 3. Existing entry databases (check first that schema `qa` and `qa.QualityRejectionEntries` do not already exist there for something else):
 ```bash

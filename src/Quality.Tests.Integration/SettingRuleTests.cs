@@ -16,7 +16,8 @@ public sealed class SettingRuleTests(SqlFixture f) : SqlTest(f)
         async Task<int> Machine(ShopDto shop, string code) =>
             (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(shop.Id, code, code + " name", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!.Id;
         var g = await Machine(gdc, "SG-" + tag); var c = await Machine(cnc, "SC-" + tag);
-        var setting = await SqlFixture.Scalar<int>(F.MasterCs, "SELECT TOP 1 Id FROM qa.RejectionPhenomena WHERE NormalizedName = N'SETTING' ORDER BY Id");
+        // db/17: the machine-setting phenomenon is found by its stable reporting class (not by its name).
+        var setting = await SqlFixture.Scalar<int>(F.MasterCs, "SELECT TOP 1 Id FROM qa.RejectionPhenomena WHERE ReportClass = N'MachineSetting' ORDER BY Id");
         var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-317);
         async Task Insert(string cs, ShopDto shop, string stage, int machine, string code, int phen, string phenName, int qty) =>
             await SqlFixture.Scalar<int>(cs, $"""
@@ -46,12 +47,17 @@ public sealed class SettingRuleTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(all.Total.Quantity, all.Shops.Sum(s => s.Quantity));                  // moved once: the shops still add up to the total
 
         var gOnly = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A&shopId={gdc.Id}"))!;
+        // Astra seventeenth recheck: the GDC drill-down keeps the CR it has in the all-shop view (setting from the machining shops the
+        // viewer may access is still counted in it).
+        var g1 = Assert.Single(gOnly.Shops);
+        Assert.Equal((gRow.Quantity, gRow.SettingMovedIn, gRow.Rate!.Rate, gRow.Rate.Produced), (g1.Quantity, g1.SettingMovedIn, g1.Rate!.Rate, g1.Rate.Produced));
+        Assert.Equal(g1.Quantity, gOnly.Total.Quantity);
+        Assert.True(gOnly.SettingTransfer!.ToShopInView);
         var cOnly = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A&shopId={cnc.Id}"))!;
         // A single-shop view: the machining shop still excludes setting (MR), and says where it went.
         var c1 = Assert.Single(cOnly.Shops);
         Assert.Equal(c1.Quantity + c1.SettingMovedOut, cOnly.Total.Quantity);
         Assert.False(cOnly.SettingTransfer!.ToShopInView);
-        Assert.Null(gOnly.SettingTransfer);                                                 // the GDC-only view holds no CNC rows
 
         // This test's own machines: CR = 5 casting + 3 setting on GDC production 100; MR = 2 on CNC production 200.
         var gr = all.Shops.Single(s => s.ShopCode == "GDC").Rate!; var cr = all.Shops.Single(s => s.ShopCode == "CNC").Rate!;
@@ -63,5 +69,35 @@ public sealed class SettingRuleTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(0.01m, m.Rate!.Rate);                                                  // 2 / 200
         var machineRow = Assert.Single(mine.TopMachines);
         Assert.Equal(5, machineRow.Quantity);                                               // machine rows keep everything booked on the machine
+
+        // Astra seventeenth recheck: filtered to SETTING, the casting row keeps the CASTING denominator.
+        var bySetting = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A&phenomenonId={setting}"))!;
+        var gs = bySetting.Shops.Single(s => s.ShopCode == "GDC");
+        Assert.True(gs.SettingMovedIn >= 3);
+        Assert.NotNull(gs.Rate);
+        Assert.Equal(gRow.Rate.Produced, gs.Rate!.Produced);
+        Assert.Equal(gs.Rate.Produced, bySetting.Total.Rate!.Produced);                    // the total's denominator is casting production
+
+        // A setting reject on a machine-shift with NO count is shown as awaiting a count (decision 13: outside the rate until counted).
+        await Insert(F.CncCs, cnc, "CNC_SHOP", c, "SC-" + tag, setting, "SETTING", 1);     // shift A has a count: in the rate
+        await SqlFixture.Scalar<int>(F.CncCs, $"UPDATE TOP (1) qa.QualityRejectionEntries SET ShiftCode = 'B' WHERE MachineId = {c} AND Quantity = 1 AND RejectionPhenomenonId = {setting}; SELECT 1");
+        var withB = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shopId={gdc.Id}"))!;
+        Assert.True(withB.SettingTransfer!.AwaitingCount >= 1 && withB.SettingTransfer.InRate >= 3);
+
+        // Astra seventeenth recheck: renaming the phenomenon does not rewrite historical CR (classification is stable, db/17).
+        var phen = (await (await admin.GetAsync("/api/admin/phenomena")).Content.ReadFromJsonAsync<List<AdminPhenomenonDto>>())!.Single(p => p.Id == setting);
+        var renamed = await admin.PutAsJsonAsync($"/api/admin/phenomena/{setting}", new UpdatePhenomenonRequest("Machine setup " + tag, phen.Version));
+        renamed.EnsureSuccessStatusCode();
+        try
+        {
+            var after = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A"))!;
+            Assert.Equal(gRow.Quantity, after.Shops.Single(s => s.ShopCode == "GDC").Quantity);
+            Assert.Equal(cRow.Quantity, after.Shops.Single(s => s.ShopCode == "CNC").Quantity);
+        }
+        finally
+        {
+            var now = (await renamed.Content.ReadFromJsonAsync<AdminPhenomenonDto>())!;
+            (await admin.PutAsJsonAsync($"/api/admin/phenomena/{setting}", new UpdatePhenomenonRequest(phen.PhenomenonName, now.Version))).EnsureSuccessStatusCode();
+        }
     }
 }

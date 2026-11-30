@@ -84,7 +84,35 @@ public sealed class ReportService
         var (scope, err) = await ScopeAsync(user, q);
         if (err is not null) return ServiceResult<ReportDto>.Fail(err);
         var (shops, from, to, shift, top) = (scope!.Shops, scope.From, scope.To, scope.Shift, scope.Top);
-        var (rows, unavailable) = await LoadAsync(shops, from, to, shift, q.MachineId, q.PhenomenonId);
+        // Plant rule (30 Nov 2026): machine-setting wheels are casting rejections used in setting; their rejections (phenomena with the
+        // stable reporting class MachineSetting, db/17) count in CR (the casting shop) ONLY. Astra seventeenth recheck: recognised by that
+        // class, never by the display name (a rename must not rewrite history).
+        var phenAll = await _master.GetPhenomenaAsync(null, null, null);
+        var settingIds = phenAll.Where(p => p.ReportClass == MachineSettingClass).Select(p => p.Id).ToHashSet();
+        var settingFilter = q.PhenomenonId is int pf && settingIds.Contains(pf);
+        // Astra seventeenth recheck: a view that includes the casting shop but not the machining shops (its drill-down from the all-shop
+        // table) still counts their setting rejections in CR, from the shops this viewer may access, so the GDC row keeps the quantity and
+        // rate it has in the all-shop view. Shops the viewer cannot access are named as a coverage limit.
+        var settingSources = new List<Shop>(); var settingSourcesHidden = false;
+        if (shops.Any(s => s.ShopCode == CastingShopCode) && q.MachineId is null && settingIds.Count > 0 && (q.PhenomenonId is null || settingFilter))
+        {
+            var accessible = await _guard.AccessibleShopsAsync(user);
+            settingSources = accessible.Where(s => s.ShopCode != CastingShopCode && shops.All(v => v.Id != s.Id)).ToList();
+            settingSourcesHidden = (await _master.GetAllShopsAsync()).Any(s => s.IsActive && s.ShopCode != CastingShopCode && accessible.All(a => a.Id != s.Id));
+        }
+        var settingSourcesUnavailable = new List<string>();
+        async Task<(List<(Shop Shop, EntryAggregateRow Row)> Rows, List<string> Unavailable)> LoadView(DateOnly f, DateOnly t)
+        {
+            var (r, u) = await LoadAsync(shops, f, t, shift, q.MachineId, q.PhenomenonId);
+            if (settingSources.Count > 0)
+            {
+                var (x, ux) = await LoadAsync(settingSources, f, t, shift, null, q.PhenomenonId);
+                r.AddRange(x.Where(z => settingIds.Contains(z.Row.PhenomenonId)));
+                settingSourcesUnavailable.AddRange(ux.Where(c => !settingSourcesUnavailable.Contains(c)));
+            }
+            return (r, u);
+        }
+        var (rows, unavailable) = await LoadView(from, to);
 
         // ---- previous period of the same length (round 3) ----
         DateOnly? prevFrom = null, prevTo = null;
@@ -93,7 +121,7 @@ public sealed class ReportService
         {
             var days = to.DayNumber - from.DayNumber + 1;
             prevTo = from.AddDays(-1); prevFrom = from.AddDays(-days);
-            var (prev, prevUnavailable) = await LoadAsync(shops, prevFrom.Value, prevTo.Value, shift, q.MachineId, q.PhenomenonId);
+            var (prev, prevUnavailable) = await LoadView(prevFrom.Value, prevTo.Value);
             // A shop that could not be read in EITHER period is left out of BOTH, so the comparison and every total cover
             // the same shops (otherwise one period would include it and the other not).
             unavailable = unavailable.Union(prevUnavailable).ToList();
@@ -108,7 +136,21 @@ public sealed class ReportService
         // With a phenomenon selected, only the shops where that phenomenon occurs (its stage's shop) put production into the
         // denominator: "Pin Deep" is a GDC phenomenon, so CNC/PRE/FINAL production must not dilute its rate (UI review F1).
         var rateShops = shops.Where(s => !unavailable.Contains(s.ShopCode)).Select(s => s.Id).ToList();
-        if (q.PhenomenonId is int phenId)
+        if (settingFilter)
+        {
+            // Astra seventeenth recheck: machine setting counts in CR, so its rate is on CASTING production (the casting shop in view);
+            // without the casting shop in view, the stage's own shops as for any phenomenon.
+            var casting = rateShops.Where(id => shops.Any(s => s.Id == id && s.ShopCode == CastingShopCode)).ToList();
+            if (casting.Count > 0) rateShops = casting;
+            else
+            {
+                var selected0 = await _master.GetPhenomenonAsync(q.PhenomenonId!.Value);
+                var mapped0 = new List<int>();
+                if (selected0 is not null) foreach (var id in rateShops) if (await _master.IsStageMappedToShopAsync(id, selected0.InspectionStageId)) mapped0.Add(id);
+                rateShops = mapped0;
+            }
+        }
+        else if (q.PhenomenonId is int phenId)
         {
             // The shops whose stage the phenomenon belongs to (not "shops that happened to record it in this period":
             // a phenomenon with no rejections has a 0% rate, not "no production data").
@@ -124,11 +166,17 @@ public sealed class ReportService
         // (no production that shift: Sunday or holiday working, stock found later) COUNT in the period rate, as the plant's own
         // month totals do; that shift on its own has no rate ("No production"). Rejections on a machine-shift with NO count at
         // all stay outside the rate (a missing upload must not change it) and show up as lower coverage.
-        var produced = counts.GroupBy(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Select(g => (g.Key, Qty: g.Sum(c => (long)c.ProducedQuantity)))
+        // Astra seventeenth recheck: setting rejections counted in CR were booked on machining machine-shifts; whether each one is IN the
+        // rate follows its OWN machine-shift's count (decision 13: produced, explicit zero, or missing). Those counts classify the
+        // rejections only: they are never added to a denominator.
+        var settingShopIds = rows.Where(r => settingIds.Contains(r.Row.PhenomenonId) && r.Shop.ShopCode != CastingShopCode).Select(r => r.Shop.Id).Distinct()
+            .Where(id => !rateShops.Contains(id)).ToList();
+        var classCounts = settingShopIds.Count == 0 ? (IReadOnlyList<ProductionCount>)Array.Empty<ProductionCount>() : await _master.GetProductionCountsAsync(settingShopIds, from, to, shift, null);
+        var produced = counts.Concat(classCounts).GroupBy(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Select(g => (g.Key, Qty: g.Sum(c => (long)c.ProducedQuantity)))
             .Where(x => x.Qty > 0).ToDictionary(x => x.Key, x => x.Qty);
         // Astra review: completeness of the counts themselves. Expected = every active machine in scope × shift × completed
         // production day; a machine that did not run should be uploaded with an explicit 0 (then it counts as reported).
-        var countKeys = counts.Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).ToHashSet();
+        var countKeys = counts.Concat(classCounts).Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).ToHashSet();
         var lastCompleted = scope.Today.AddDays(-1) < to ? scope.Today.AddDays(-1) : to;
         var slotShifts = shift is null ? scope.ActiveShifts : new[] { shift };
         // Astra recheck + second recheck: the machines expected on a production day are those ACTIVE at the exact start of that
@@ -175,8 +223,6 @@ public sealed class ReportService
         // Plant rule (30 Nov 2026): machine-setting wheels are casting rejections used in setting and are booked in CR ONLY. Their
         // rejections (phenomenon "SETTING", recorded in a machining shop) leave that shop's row (MR) and count in the casting shop's row
         // (CR), once. The grand total is unchanged; machine rows keep every rejection booked on the machine.
-        var phenAll = await _master.GetPhenomenaAsync(null, null, null);
-        var settingIds = phenAll.Where(p => IsSettingName(p.PhenomenonName)).Select(p => p.Id).ToHashSet();
         bool IsSetting((Shop Shop, EntryAggregateRow Row) r) => settingIds.Contains(r.Row.PhenomenonId) && r.Shop.ShopCode != CastingShopCode;
         var setting = rows.Where(IsSetting).ToList();
         var castingInView = shops.Any(s => s.ShopCode == CastingShopCode && !unavailable.Contains(s.ShopCode));
@@ -189,8 +235,11 @@ public sealed class ReportService
                 return new ShopTotalDto(s.Id, s.ShopCode, s.ShopName, mine.Sum(r => r.Row.Quantity), mine.Sum(r => r.Row.Entries), Rate(mine, (shopId, _) => shopId == s.Id),
                     movedOut.Sum(r => r.Row.Quantity), s.ShopCode == CastingShopCode ? setting.Sum(r => r.Row.Quantity) : 0);
             }).ToList();
-        var settingTransfer = setting.Count == 0 ? null : new SettingTransferDto(setting.Sum(r => r.Row.Quantity), setting.Sum(r => r.Row.Entries),
-            setting.Select(r => r.Shop.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList(), CastingShopCode, castingInView);
+        var settingInRate = setting.Where(r => countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
+        var settingTransfer = setting.Count == 0 && !settingSourcesHidden && settingSourcesUnavailable.Count == 0 ? null
+            : new SettingTransferDto(setting.Sum(r => r.Row.Quantity), setting.Sum(r => r.Row.Entries),
+                setting.Select(r => r.Shop.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList(), CastingShopCode, castingInView,
+                settingInRate, setting.Sum(r => r.Row.Quantity) - settingInRate, settingSourcesHidden, settingSourcesUnavailable);
         // Astra review: built from the union of rejection AND production keys, so clean shifts (production, no rejects) are
         // listed and the produced figures add up to the headline; an explicit 0 count stays 0, a missing count stays null.
         var byDay = rows.Select(r => (r.Row.ProductionDate, r.Row.ShiftCode)).Concat(counts.Select(c => (c.ProductionDate, c.ShiftCode))).Distinct()
@@ -219,8 +268,8 @@ public sealed class ReportService
 
     /// <summary>The shop whose rejections are CR (casting); machine-setting rejections count here (plant rule, 30 Nov 2026).</summary>
     public const string CastingShopCode = "GDC";
-    /// <summary>A machine-setting phenomenon: its name is "SETTING" (case and spacing ignored; seeded as CNC_SHOP-006).</summary>
-    public static bool IsSettingName(string? name) => string.Equals(string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), "SETTING", StringComparison.OrdinalIgnoreCase);
+    /// <summary>The reporting class of machine-setting phenomena (db/17): counted in CR, the casting shop.</summary>
+    public const string MachineSettingClass = "MachineSetting";
 
     /// <summary>Round 3 drill-down: the entries behind a report selection (same filters, reversed excluded), newest first.</summary>
     /// <param name="excludeShops">Astra recheck: shop codes the totals left out (unreadable in either period). They are left out

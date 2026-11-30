@@ -483,8 +483,12 @@
         onClick: () => { el('shop').value = String(s.shopId); load(true); },
       })), 'No shops.', 1);
     const st = r.settingTransfer;
-    if (st) el('shops').append(make('p', 'muted small', `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).`
-      + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`) + ' Machine rows list everything booked on the machine.'));
+    if (st) el('shops').append(make('p', 'muted small', (st.quantity ? `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).` : 'Machine setting counts in CR (plant rule, 30 Nov).')
+      + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`)
+      + (st.awaitingCount ? ` ${fmt(st.awaitingCount)} of them are on machine-shifts with no production count yet, so they are outside the rate until counted.` : '')
+      + (st.sourcesNotVisible ? ' Machining shops you cannot view may hold more setting rejections that belong in CR.' : '')
+      + (st.sourcesUnavailable && st.sourcesUnavailable.length ? ` ${st.sourcesUnavailable.join(', ')} could not be read for setting rejections just now.` : '')
+      + ' Machine rows list everything booked on the machine.'));
   }
 
   // Redraw the chart when its width changes (window resize, phone rotation): its size is computed from the width.

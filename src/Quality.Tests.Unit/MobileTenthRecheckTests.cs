@@ -8,7 +8,7 @@ namespace Quality.Tests.Unit;
 /// <summary>Astra's tenth recheck at aeec89f: one test per reproduced defect (Z1–Z8 partly closed, blockers 1–6).</summary>
 public sealed partial class MobileViewModelTests
 {
-    private const string PlantA = "https://plant-a.example", PlantB = "https://plant-b.example";
+    private const string PlantA = "https://plant-a.example", PlantB = "https://plant-b.example", PlantC = "https://plant-c.example";
 
     private static PendingSubmission PendA(Guid id, string server, string qty = "3", string remarks = "from A") =>
         new(42, Shop.Id, Stage.Id, Machine.Id, id, Phen.Id, qty, remarks, Server: server);

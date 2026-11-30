@@ -119,3 +119,38 @@ public sealed partial class MobileViewModelTests
         Assert.True(home.HasUnsettled);
     }
 }
+
+/// <summary>Astra's seventeenth recheck at d125b98: Y1 (a later server exclusion of a discarded save) and Y2 (no count limit inside the window).</summary>
+public sealed partial class MobileViewModelTests
+{
+    [Fact]
+    public async Task Y1_an_exclusion_made_after_a_legacy_save_was_discarded_is_kept_across_a_restart()
+    {
+        var id = Guid.NewGuid(); var storage = new MemoryStorage { Json = LegacyFile(id) }; var settings = new Settings { BaseUrl = PlantB };
+        var drafts = new EntryDraftStore(storage, settings);
+        await SignInAs(42);
+        _http.Respond = PhenomenaThen(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+        await new HomeViewModel(_api, _nav, _session, drafts, new QueueDialogs(true)).ResolveCommand.ExecuteAsync();   // B: discard
+        Assert.True(drafts.IsWatched(id));
+        Assert.True(drafts.DeclineOrigin(id, PlantC));                                    // later, on C: "another server"
+        var restarted = new EntryDraftStore(new MemoryStorage { Json = storage.Json }, new Settings { BaseUrl = PlantC });
+        var probe = new PendingSubmission(42, Shop.Id, Stage.Id, Machine.Id, Guid.NewGuid(), Phen.Id, "3", "legacy", Server: PlantC);
+        Assert.Equal(BeginSendResult.Recorded, restarted.BeginSend(probe, out _, out _));   // C was excluded: not asked again
+    }
+
+    [Fact]
+    public void Y2_every_watch_inside_the_window_survives_a_restart_however_many_there_are()
+    {
+        var storage = new MemoryStorage(); var drafts = new EntryDraftStore(storage);
+        var first = Guid.Empty;
+        for (var i = 0; i < EntryDraftStore.MaxRemembered + 1; i++)
+        {
+            var p = new PendingSubmission(42, Shop.Id, Stage.Id, Machine.Id, Guid.NewGuid(), Phen.Id, "1", "w" + i);
+            if (i == 0) first = p.SubmissionId;
+            drafts.SetPending(p); drafts.EndAttempt(p, AttemptOutcome.Unknown); drafts.Abandon(p.SubmissionId);
+        }
+        var restarted = new EntryDraftStore(new MemoryStorage { Json = storage.Json });
+        Assert.Equal(EntryDraftStore.MaxRemembered + 1, restarted.AllWatched.Count);
+        Assert.True(restarted.IsWatched(first));                                          // the oldest, still inside 14 days
+    }
+}

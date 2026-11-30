@@ -62,6 +62,7 @@ public sealed class MasterDbContext : DbContext
             e.ToTable("RejectionPhenomena");
             e.Property(x => x.PhenomenonCode).HasMaxLength(40);
             e.Property(x => x.PhenomenonName).HasMaxLength(200); e.Property(x => x.NormalizedName).HasMaxLength(200);
+            e.Property(x => x.ReportClass).HasMaxLength(30);   // db/17
             e.Property(x => x.CreatedAt).HasColumnType("datetime2(0)"); e.Property(x => x.ModifiedAt).HasColumnType("datetime2(0)");
             e.Property(x => x.RowVer).IsRowVersion();   // optimistic concurrency -> DbUpdateConcurrencyException -> HTTP 409
             e.HasOne(x => x.InspectionStage).WithMany().HasForeignKey(x => x.InspectionStageId);
