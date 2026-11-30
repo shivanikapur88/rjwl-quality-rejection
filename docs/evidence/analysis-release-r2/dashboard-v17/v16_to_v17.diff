@@ -1,0 +1,7 @@
+1378c1378,1379
+<   const leakLast = () => { const t = dash.data('leak_tests'); return t.status === 'ok' && t.data.length ? d3.max(t.data, (r) => r.test_date) : null; };
+---
+>   // Astra, PR #13: the test cutoff is the SELECTED model's own last test date (another model's later test is not coverage for it).
+>   const leakLast = () => { const t = leakSel('leak_tests'); return t && t.length ? d3.max(t, (r) => r.test_date) : null; };
+1388a1390
+>     if (!cover) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No leak tests recorded for this model yet: no casting-date rates.' })); return; }   // Fable check (r3)

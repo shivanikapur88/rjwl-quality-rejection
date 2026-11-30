@@ -309,4 +309,10 @@ denominators), and **Air Leakage** die and casting-date views (machine view for 
 BUSINESS_DECISIONS A7–A8. Before the trial: the owner's approval of the formulas (A10), the plant's answer on A1, and loading the
 real November dataset on the test server (not in Git).
 
+**After Astra's review of PR #13 (round r2):** the nine findings are fixed with tests: machining CRAM counted, no green 0% for a day
+without rejection data, publish bound to the checked file, die rates never borrow the model's tested count, leak rates only with
+test evidence, GDC entries include setting, rates on matching dates, rework and WIP guards. A complete Fable check found 0
+arithmetic mismatches; its findings are fixed. Recommendation unchanged: a **synthetic walkthrough** with the plant team now; the
+**isolated November trial** after the owner signs off the formulas (A10) and answers A1 and A11; live capture stays on hold.
+
 **Live shared-handset capture readiness:** unchanged — **on hold** (see above). The analysis screens do not depend on it.

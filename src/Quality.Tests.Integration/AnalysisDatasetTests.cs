@@ -14,7 +14,8 @@ public sealed class AnalysisDatasetTests(SqlFixture f) : SqlTest(f)
     private static AnalysisBundle Bundle(string source, int rework) => new()
     {
         Source = source, PeriodFrom = new(2026, 11, 1), PeriodTo = new(2026, 11, 30), DataThrough = new(2026, 11, 27), ShopCodes = ["GDC", "CNC"],
-        Register = [new RegisterDay { Date = new(2026, 11, 27), GdcProduction = 4540, WarmUp = 70, CastingDefects = 64, MachineSetting = 13, CrRegister = 134, MrRegister = 26 }],
+        Register = [new RegisterDay { Date = new(2026, 11, 27), GdcProduction = 4540, WarmUp = 70, CastingDefects = 64, MachineSetting = 13, CrRegister = 134, MrRegister = 26,
+            CramMachining = 3, CramPt = 2, CramFinal = 1 }],   // Astra, PR #13: a day needs a CRAM source too, or it is "Rejection data missing (CRAM)"
         Rework = Enumerable.Range(1, rework).Select(i => new ReworkRow { Date = new(2026, 11, i), Cause = "Welding", Operations = 1 }).ToList(),
     };
 
@@ -55,5 +56,6 @@ public sealed class AnalysisDatasetTests(SqlFixture f) : SqlTest(f)
         var rec = await F.Client(await F.LoginAsync(s2u, s2p)).GetFromJsonAsync<ReconciliationDto>("/api/analysis/reconciliation?date=2026-11-27");
         Assert.Equal("Production day", rec!.DayLabel);
         Assert.Equal(26m, rec.Rows.Single(r => r.Key == "mr").Register);
+        Assert.Equal((3m, 2m, 1m), (rec.Rows.Single(r => r.Key == "cram_machining").Register!.Value, rec.Rows.Single(r => r.Key == "cram_pt").Register!.Value, rec.Rows.Single(r => r.Key == "cram_final").Register!.Value));
     }
 }
