@@ -833,4 +833,6 @@ And three faults of its own:
 * after a Home discard, twins share a tag, so the discard exempted the wrong twin from I4 (seed 36). A discarded tag now exempts every rejection carrying it, until any of them is pressed again;
 * after the owner discarded a kept entry from Home, the form kept that never-sent id and saved the next rejection under it; the simulator still credited the row to the discarded one (seeds 672 and 1992). The app stored exactly one row, which is correct. At a Save press, an id whose rejection the owner discarded, and that nothing on the phone holds any more, now carries the rejection being pressed.
 
+**Plant rule (30 Nov, second reply).** Machine-setting rejects are casting rejections booked in CR only. This is applied in the shared dashboard (page version 14); the app's reports are not changed yet (BUSINESS_DECISIONS, "Second reply").
+
 **Not covered:** Android foreground and frame timing, and the release-signed handset acceptance pair (redesign §2), still need a device.

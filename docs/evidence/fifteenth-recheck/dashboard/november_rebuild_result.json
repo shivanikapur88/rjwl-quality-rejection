@@ -1,6 +1,6 @@
 {
- "ms": 2443,
- "phase": "checked",
+ "ms": 2648,
+ "phase": "differs",
  "error": null,
  "tables": {
   "daily": {

@@ -843,3 +843,50 @@ Clean clone of `b377863`, fresh databases, script `verify3.sh` (output in `docs/
 * RJWL servers;
 * the final 1–30 November workbook.
 
+
+## 32. Astra's fifteenth recheck (branch `claude/fifteenth-recheck`)
+
+Clean clone of `a8c389a` (final app and simulator code), fresh databases, script `verify3.sh` (output in `docs/evidence/fifteenth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 327 / 327 passed (14 new in `MobileFifteenthRecheckTests.cs`; `V4_Home…` updated to "Not found yet") |
+| Integration tests, RCSI ON / OFF | 72 / 72 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `94412906…1e4b` |
+
+**Pre-commit SQL run:** 72 / 72 with RCSI ON on the working tree before the first commit (`precommit_sql_integration_ON.txt`). The later commits change only the mobile app and tests.
+
+**Intermittent integration failure (open):** the clean clone of the first fix commit (`9f4ef4b`) had **1 failure with RCSI OFF**: a totals report returned 409 while four simulator batches saturated the CPU. Three idle reruns passed 72 / 72, and the final commit passed 72 / 72 in both modes. No server code changed this round; the cause is not proven (`verify/integration_OFF_intermittent_409_note.txt`). That run's full log was overwritten when the script ran again.
+
+**Guard checks:** 13 / 13 (`mutation_check.txt`). Each guard was disabled in a copy of the code and its named test fails; the unmutated copy passes 326 / 326 (without the long simulator test).
+
+**Simulator** (60 seeds in the normal suite):
+* **Seeds 1–2,550 pass** on `a8c389a` (`simulator_2550_seeds.txt`).
+* New paths: POSTs commit late; Home's **Check or discard these** runs at any step; every third seed is a focus seed. Per-seed counts are in `simulator_stats.txt`. Over the 2,550 seeds:
+  * late commits in 748 seeds;
+  * Home checks in 2,030;
+  * discarded (watched) saves in 419;
+  * questions about them in 62.
+* It found four app defects, each fixed with a regression test and a guard:
+  * S19 (seed 30): "Use the earlier save" on a discarded save;
+  * S20 (seed 36): a twin merged into the form's own kept Save-pressed entry;
+  * S21 (seed 2022): a twin replayed into a stored id settled from Home;
+  * S22 (seeds 483 and 2526): clearing discarded a restored entry the form had moved off.
+* It also found three faults of its own (seeds 36, 672/1992, 777/1401), all fixed in the simulator.
+* Earlier runs of this round failed on these until they were fixed. The figures above are the final run.
+
+**Shared analysis dashboard (page version 14, store version 15):**
+* The new acceptance cases Z, Z2, AA, AB, AC and AD behave as intended, and the earlier cases A–Y are unchanged (`dashboard/README.md`).
+* The November workbook rebuilds all five tables with 0 differences.
+* The plant's rule of 30 Nov (machine setting in CR only) is applied: November CR 8,134 (3.68%), overall 7.70%. The two CR checks show the register's 342 setting rejects left out of CR.
+
+**Not tested:**
+* a release-signed Android device (Astra's acceptance pair, with Home recovery open and the app backgrounded; foreground/background and frame timing);
+* a real installed-version upgrade;
+* power loss;
+* the iOS build;
+* RJWL servers;
+* the final 1–30 November workbook;
+* whether the live store lets the page fetch published files.

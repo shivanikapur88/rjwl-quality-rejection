@@ -454,15 +454,17 @@
         <li><b>Rework counts operations.</b> A wheel can go to welding and runout and counts in each. A wheel scrapped after rework is booked as non-filling (welding) or bend/sizing (runout).</li>
         <li><b>November totals cover 1–30 Nov.</b> The 1 Dec row in Rej. Trends is not part of November.</li>
         <li><b>Workbooks with differing checks</b> (owner, 30 Nov): the final November sheet may be published with its reconciliation differences shown, once the editor has reviewed them and ticked the confirmation. The differences stay visible under Data &amp; KPIs.</li>
+        <li><b>Machine-setting rejects</b> (plant, 30 Nov): setting wheels are casting rejections used in setting and are booked in <b>CR only</b>, every day. CR and the overall rate include all of them. The register booked them into CR on 1–13 Nov only; the dashboard adds the rest to CR, and the reconciliation shows the register's difference.</li>
+        <li><b>Leak test</b> (plant, 30 Nov): each wheel is tested <b>once</b>; a leaking wheel cannot be corrected, so a first-test failure is a final reject (no retests). The plant keeps a model-wise and die-wise leakage tracker; the full month's report is to follow.</li>
       </ol></div>
     <div class="rj-card" id="requests"><h3>Requests to the plant</h3>
       <ol class="rj-list">
         <li>Signed 27 Nov machine-by-shift register (346 CR + 85 MR + 313 CRAM = 744)</li>
-        <li>SPL FR LW / SPL RR LW leak-test records, passes included</li>
+        <li>Leakage tracker, model-wise and die-wise, for the full month (promised by the plant, 30 Nov)</li>
         <li>Opening WIP for 10, 15 and 22 Nov</li>
         <li>PT runout rework log</li>
         <li>Final November sheet, 1–30 Nov, with the Defect Sum heading corrected (promised for 1 Dec)</li>
-        <li>Decisions still open: machine-setting rejects in CR (1–13 Nov only) · LM block · "Other" casting-rework causes</li>
+        <li>Decisions still open: LM block · "Other" casting-rework causes · point 2 of 30 Nov (the plant replies tomorrow)</li>
       </ol></div>
   </section>
 </div>
@@ -608,9 +610,16 @@
 
 <script>
   // ---------- calculations (readers see these in Sources) ----------
-  dash.calc('days', { inputs: ['daily'], title: 'Daily rates',
-    description: 'Each day: CR on GDC production, MR and CRAM on net machining production, overall (CR + MR + CRAM) on GDC production, as in the workbook. Plant rule (30 Nov): on a day with machining but no GDC production (Sunday or holiday working), that day\'s CR and overall rates are shown as 0; its rejects still count in the month total.',
-    fn: (daily) => daily.map((r) => { const g = +r.gdc_production, m = +r.mshop_production, cr = +r.cr, mr = +r.mr, cram = +r.cram, rate = (a, b) => (b > 0 ? a / b : null);
+  // Plant rule (Samarth, 30 Nov): machine-setting wheels are casting rejections used in setting, and they are booked in CR ONLY, every
+  // day. The register booked them into CR on some days only (1–13 Nov): on the other days that day's setting is added to its CR.
+  // A day counts as already booked when its register CR is closer to warm-up + casting defects + setting than to warm-up + casting defects.
+  window.RJCRRULE = (daily, md) => { const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+    return daily.map((r) => { const base = (+r.warm_up || 0) + (gdcRej[r.date] || 0), st = +r.machine_setting || 0, reg = +r.cr || 0;
+      const booked = st > 0 && Math.abs(reg - base - st) < Math.abs(reg - base), added = st > 0 && !booked ? st : 0;
+      return { ...r, cr_register: reg, setting_added: added, cr: reg + added }; }); };
+  dash.calc('days', { inputs: ['daily', 'model_daily'], title: 'Daily rates',
+    description: 'Each day: CR on GDC production, MR and CRAM on net machining production, overall (CR + MR + CRAM) on GDC production, as in the workbook. Plant rules (30 Nov): CR includes every machine-setting reject (the register\'s CR plus any setting it left out that day); on a day with machining but no GDC production (Sunday or holiday working), that day\'s CR and overall rates are shown as 0, and its rejects still count in the month total.',
+    fn: (daily0, md) => window.RJCRRULE(daily0, md).map((r) => { const g = +r.gdc_production, m = +r.mshop_production, cr = +r.cr, mr = +r.mr, cram = +r.cram, rate = (a, b) => (b > 0 ? a / b : null);
       const noGdc = !(g > 0) && m > 0;   // machining ran, casting did not: 0 for the day, counted in the month
       return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? 0 : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
         overall_pct: noGdc ? 0 : rate(cr + mr + cram, g), no_gdc: noGdc, warm_up: +r.warm_up || 0, warm_pct: rate(+r.warm_up || 0, g) }; }) });
@@ -625,23 +634,24 @@
       const a = new Date(d[0] + 'T00:00:00Z'), b = new Date(d[d.length - 1] + 'T00:00:00Z'), month = a.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
       return [{ first: d[0], last: d[d.length - 1], first_day: a.getUTCDate(), last_day: b.getUTCDate(), month, year: a.getUTCFullYear(), days: d.length }]; } });
 
-  dash.calc('mtd', { inputs: ['daily'], title: 'Month to date by department', description: 'Parts rejected and produced over the reporting period, and the rejection rate.',
-    fn: (daily) => { const s = (k) => daily.reduce((t, r) => t + (+r[k] || 0), 0); const g = s('gdc_production'), m = s('mshop_production'), cr = s('cr'), mr = s('mr'), cram = s('cram');
+  dash.calc('mtd', { inputs: ['daily', 'model_daily'], title: 'Month to date by department', description: 'Parts rejected and produced over the reporting period, and the rejection rate. CR includes every machine-setting reject (plant rule, 30 Nov).',
+    fn: (daily0, md) => { const daily = window.RJCRRULE(daily0, md); const s = (k) => daily.reduce((t, r) => t + (+r[k] || 0), 0); const g = s('gdc_production'), m = s('mshop_production'), cr = s('cr'), mr = s('mr'), cram = s('cram');
       return [{ dept: 'Overall', rejected: cr + mr + cram, produced: g, pct: (cr + mr + cram) / g }, { dept: 'CR', rejected: cr, produced: g, pct: cr / g },
               { dept: 'MR', rejected: mr, produced: m, pct: mr / m }, { dept: 'CRAM', rejected: cram, produced: m, pct: cram / m }]; } });
 
   dash.calc('lastday', { inputs: ['days'], title: 'Last production day', description: 'The latest day with both GDC and machining production.',
     fn: (days) => days.filter((r) => r.gdc_production > 0 && r.mshop_production > 0).slice(-1) });
 
-  dash.calc('crsplit', { inputs: ['daily', 'model_stage', 'model_daily'], title: 'CR split', description: 'Register CR split into warm-up shots, casting defects and machine-setting rejects, on the days the register books setting into CR.',
+  dash.calc('crsplit', { inputs: ['daily', 'model_stage', 'model_daily'], title: 'CR split', description: 'CR split into warm-up shots, casting defects and machine-setting rejects (all of them: plant rule, 30 Nov), with the setting the register left out of CR.',
     fn: (daily, stage, md) => { const gdc = stage.filter((r) => r.stage === 'GDC (CR)'); const wu = gdc.reduce((t, r) => t + +r.warm_up, 0), cast = gdc.reduce((t, r) => t + +r.rejected, 0);
       const prod = daily.reduce((t, r) => t + +r.gdc_production, 0), reg = daily.reduce((t, r) => t + +r.cr, 0);
       const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
       // A day's machine-setting rejects count in CR when the register's CR equals warm-up + casting defects + setting that day.
       const settingInCr = daily.reduce((t, r) => { const base = (+r.warm_up || 0) + (gdcRej[r.date] || 0), st = +r.machine_setting || 0;
         return t + (st && Math.abs(+r.cr - base - st) < Math.abs(+r.cr - base) ? st : 0); }, 0);
-      const setting = settingInCr;
-      return [{ warm_up: wu, casting: cast, setting_in_cr: setting, cr_register: reg, excl_pct: cast / prod, warm_pct: wu / prod, setting_pct: setting / prod }]; } });
+      const setting = daily.reduce((t, r) => t + (+r.machine_setting || 0), 0);
+      return [{ warm_up: wu, casting: cast, setting_in_cr: setting, setting_in_register: settingInCr, setting_added: setting - settingInCr, cr_register: reg, cr: reg + setting - settingInCr,
+        excl_pct: cast / prod, warm_pct: wu / prod, setting_pct: setting / prod }]; } });
 
   dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
     description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
@@ -708,7 +718,8 @@
       return row(check, daily.length, daily.length - bad.length, bad.length ? `${bad.length} day${bad.length > 1 ? 's differ' : ' differs'}: ${bad.slice(0, 8).map(label).join(', ')}${bad.length > 8 ? ', …' : ''}` : null, bad); };
     return [
       row('GDC production', s('gdc_production'), st('GDC (CR)', 'processed')),
-      row('CR = warm-up + casting defects + setting (days booked to CR)', s('cr'), st('GDC (CR)', 'warm_up') + st('GDC (CR)', 'rejected') + settingCr),
+      row('CR = warm-up + casting defects + all machine setting (plant rule)', s('cr'), st('GDC (CR)', 'warm_up') + st('GDC (CR)', 'rejected') + st('Machine setting', 'rejected'),
+        settingCr < s('machine_setting') ? `the register left ${s('machine_setting') - settingCr} setting rejects out of CR` : null),
       row('MR rejects', s('mr'), st('Machining (MR)', 'rejected')),
       row('Net machining = received - setting', s('mshop_production'), st('Machining (MR)', 'processed') - st('Machine setting', 'rejected')),
       row('CRAM = machining + PT + final', s('cram'), RJ.CRAM_STAGES.reduce((t, n) => t + st(n, 'rejected'), 0)),
@@ -716,7 +727,7 @@
       row('Machine-setting rejects', s('machine_setting'), st('Machine setting', 'rejected')),
       row('Warm-up shots', s('warm_up'), st('GDC (CR)', 'warm_up')),
       day('Day by day: GDC production', (r) => Math.round(+r.gdc_production) === Math.round(gdcP[r.date] || 0)),
-      day('Day by day: CR', (r) => { const base = (+r.warm_up || 0) + (gdcRej[r.date] || 0); return Math.round(+r.cr) === Math.round(base) || Math.round(+r.cr) === Math.round(base + (+r.machine_setting || 0)); }),
+      day('Day by day: CR (setting included)', (r) => Math.round(+r.cr) === Math.round((+r.warm_up || 0) + (gdcRej[r.date] || 0) + (+r.machine_setting || 0))),
       day('Day by day: MR rejects', (r) => Math.round(+r.mr) === Math.round(mrD[r.date] || 0)),
       day('Day by day: CRAM', (r) => Math.round(+r.cram) === Math.round(cramD[r.date] || 0)),
     ]; };
@@ -1046,7 +1057,7 @@
     else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
       const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
       const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-      const s = (k) => x.daily.reduce((t, r) => t + (+r[k] || 0), 0), g = s('gdc_production'), m = s('mshop_production');
+      const ruled = window.RJCRRULE(x.daily, x.model_daily), s = (k) => ruled.reduce((t, r) => t + (+r[k] || 0), 0), g = s('gdc_production'), m = s('mshop_production');   // CR with all setting (plant rule)
       const prod = (r) => +r.gdc_production > 0 || +r.mshop_production > 0, booked = (r) => ['cr', 'mr', 'cram', 'warm_up', 'machine_setting'].some((k) => +r[k] > 0);
       const prodDays = x.daily.filter(prod).length, rejOnly = x.daily.filter((r) => !prod(r) && booked(r)).length;
       box.append(msg('', `${UP.fileName}: ${mon}, days ${+first.slice(8)}–${+last.slice(8)}: ${prodDays} with production${rejOnly ? `, ${rejOnly} with rejects but no production` : ''}; ${fmt(x.model_stage.filter((r) => r.stage === 'GDC (CR)').length)} models.`));

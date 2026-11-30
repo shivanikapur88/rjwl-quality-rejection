@@ -45,9 +45,24 @@ G10 'Use the earlier save' on a discarded save keeps the entry under its id (S19
   test: *W1_the_same_wheel_shown*
   result: DETECTED (the named test fails) | failed: 1
 
+G11 editing away from the form's own kept Save-pressed entry gives a fresh id (S20)
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `if (_drafts.AllDrafts.LastOrDefault(d => d.Pressed && d.SubmissionId == SubmissionId) is { } rc`
+  test: *W7_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G12 editing away from the stored details gives a fresh id (S21)
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `if (!_drafts.IsInFlight(SubmissionId) && _drafts.StoredDetails(SubmissionId) is { } stored`
+  test: *W8_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G13 a form edited away from its restored entry leaves it (S22)
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `private void LeaveRestored() { if (_restored is { } r && r.SubmissionId == SubmissionId) { _restored = null; O`
+  test: *W9_*
+  result: DETECTED (the named test fails) | failed: 1
+
 G9 the watch survives a restart (persisted)
   mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `_watched.AddRange(p.Watched ?? new());`
   test: *W1_the_watch_survives*
   result: DETECTED (the named test fails) | failed: 1
 
-Unmutated control (the same copy, every guard restored): full unit suite without the long simulator test: total: 323 failed: 0 succeeded: 323
+Unmutated control (the same copy, every guard restored): full unit suite without the long simulator test: total: 326 failed: 0 succeeded: 326

@@ -39,4 +39,17 @@ RJWL answered the reconciliation questions on the Daily Production Rejection Rep
 | 6 | Which dates belong in November? | **1–30 Nov.** | The upload reader keeps only the report's month (the 1 Dec row is dropped). |
 | 7 | Complete November figures | Promised for 1 Dec. | To be loaded with **Upload sheets** when received. |
 
-Still open from the workbook review: machine-setting rejects booked to CR on 1–13 Nov only, the LM block, and "Other" casting-rework causes.
+Still open from the workbook review: the LM block and "Other" casting-rework causes.
+
+### Second reply (30 Nov 2026, plant quality contact)
+
+| # | Question | Plant answer | Applied |
+|---|---|---|---|
+| 1 | Machine-setting rejects: booked to CR on 1–13 Nov only | Setting wheels are **casting rejections used in setting**, and they are booked in **CR only**: apply this rule only. | Shared dashboard (page version 14): CR and the overall rate include every machine-setting reject. The register's CR is kept where it already includes that day's setting, and the setting it left out is added (14–27 Nov: 342 parts). November CR becomes 8,134 (3.68%) and the overall rate 7.70% (17,002 of 220,790). MR and CRAM still use net machining (received minus setting). The reconciliation shows the register's difference (342; 14 days), and the KPI register and workbook issues are updated. |
+| 2 | (pending) | The plant will reply tomorrow. | — |
+| 3 | Leak test: retests and passes | Leak-test wheels are tested **once**: a leaking wheel cannot be corrected, so a first-test failure is final (no retests). The plant keeps a **model-wise and die-wise leakage tracker** and will share the full month. | KPI register: leak-test failure % = failures ÷ pieces tested, no retests; source the leakage tracker (to follow). The request list asks for the tracker. |
+| — | WIP: casting-stage or machining-stage? (question from the plant) | — | To answer: see the recommendation below. |
+
+**App implication (not built yet):** the app records machining-shop rejections with the phenomenon `SETTING` (`CNC_SHOP-006`, `db/04_seed_phenomena.sql`), and its reports count them in that shop. Under rule 1 they belong in CR (casting) and out of the machining rate, with machining production net of them. Changing the app's reports needs the owner's go-ahead; until then the app's shop-level figures for setting differ from the plant's definition.
+
+**WIP recommendation:** ask for **casting-stage WIP** first: castings made but not yet received by machining, by model, at the start and end of November, and on 10, 15 and 22 Nov. It explains machining on days with no casting and the model gaps (e.g. JC151013 cast but not machined, DH-85 machined but not cast). Machining-stage WIP (received but not yet through PT and final) is needed later, to tie CRAM found at PT and final to the month it was cast.

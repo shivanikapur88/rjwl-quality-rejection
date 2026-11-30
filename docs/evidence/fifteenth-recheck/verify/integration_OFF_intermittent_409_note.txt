@@ -1,0 +1,14 @@
+Intermittent integration failure seen during this round (recorded at the time; the full log was overwritten when the
+verification script was re-run for the final commit, which clears its output folder).
+
+Clean clone of 9f4ef4b (first fix commit), QR_TEST_RCSI=OFF, while four simulator batches (2,550 seeds) saturated the CPU:
+  total: 72  failed: 1  succeeded: 71
+  failed Quality.Tests.Integration.AstraTests.Historical_completeness_uses_the_machines_active_on_that_day (6s 615ms)
+  System.Net.Http.HttpRequestException : Response status code does not indicate success: 409 (Conflict).
+    at AstraTests.cs:49 (the test's Rate() helper: GET /api/reports/totals)
+
+Same clean clone, RCSI OFF, three reruns with the machine otherwise idle: 72/72, 72/72, 72/72.
+RCSI ON on that clone: 72/72. Final commit a8c389a: RCSI ON 72/72, RCSI OFF 72/72 (integration_ON.txt, integration_OFF.txt).
+
+No server code changed in this round. A 409 on a GET means the read lost three deadlocks in a row (the GET retry covers two)
+or hit SQL error 1222 (lock timeout), which the retry does not cover. The cause is not proven; it is reported as open.

@@ -23,17 +23,19 @@ const [,, url, good, dir] = process.argv;
   const sources = (p) => p.evaluate((IDS) => IDS.map((id) => window.__db['datasets/' + id]?.source?.url), IDS);
   const read = async (p, file) => { await p.evaluate(() => { RJUP.phase = 'reading'; }); await p.setInputFiles('#upload-file', file); await p.waitForFunction(() => ['checked', 'differs', 'error'].includes(RJUP.phase), null, { timeout: 180000 });
     return p.evaluate(() => ({ phase: RJUP.phase, error: RJUP.error, applyDisabled: document.querySelector('#upload-apply').disabled })); };
+  // Plant rule of 30 Nov (setting in CR only): the November register differs by its 342 setting rejects, so the editor confirms.
+  const readOk = async (p, file) => { const r = await read(p, file); if (r.phase === 'differs') { await p.check('#upload-accept-diff'); r.accepted = true; } return r; };
 
   // A: a sound workbook is applied: every source switches; 1 Dec is not part of November.
   let p = await page(); out.buttonForEditor = await p.isVisible('#upload-sheets'); await p.click('#upload-sheets');
-  out.A_read = await read(p, good);
+  out.A_read = await readOk(p, good);
   out.A_dates = await p.evaluate(() => { const x = RJUP.result; const all = [...x.daily, ...x.model_daily, ...x.rework_daily].map((r) => r.date); return { first: x.daily[0].date, last: x.daily.at(-1).date, outsideNov: all.filter((d) => !d.startsWith('2026-11')).length }; });
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   out.A_apply = { phase: await p.evaluate(() => RJUP.phase), error: await p.evaluate(() => RJUP.error), switched: (await sources(p)).filter((u) => !u.includes('published')).length };
   await p.close();
 
   // B: the third switch fails: the first two are put back, nothing mixes, "Replace" can be pressed again.
-  p = await page({ failAt: 'datasets/model_defect' }); await p.click('#upload-sheets'); await read(p, good);
+  p = await page({ failAt: 'datasets/model_defect' }); await p.click('#upload-sheets'); await readOk(p, good);
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   out.B_failedWrite = { phase: await p.evaluate(() => RJUP.phase), stillPublished: (await sources(p)).filter((u) => u.includes('published')).length, applyEnabled: await p.isEnabled('#upload-apply') };
   await p.evaluate(() => { window.claude.__ok = true; }); await p.evaluate(() => { const use = window.claude.use; window.claude.use = async (n) => { const x = await use(n); if (n !== 'db') return x; return { doc: (path) => { const d = x.doc(path); return { get: d.get, update: async (v) => { window.__db[path] = Object.assign({}, window.__db[path], JSON.parse(JSON.stringify(v))); } }; } }; }; });
@@ -42,13 +44,13 @@ const [,, url, good, dir] = process.argv;
   await p.close();
 
   // B2: the third switch COMMITS and its reply is lost: the reader reads back, puts back what changed and reports only a verified state.
-  p = await page({ commitThenFail: 'datasets/model_defect' }); await p.click('#upload-sheets'); await read(p, good);
+  p = await page({ commitThenFail: 'datasets/model_defect' }); await p.click('#upload-sheets'); await readOk(p, good);
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   out.B2_lostReply = { phase: await p.evaluate(() => RJUP.phase), stillPublished: (await sources(p)).filter((u) => u.includes('published')).length };
   await p.close();
 
   // I: two workbooks read one after the other on the same open page.
-  p = await page(); await p.click('#upload-sheets'); const first = await read(p, good); const second = await read(p, good);
+  p = await page(); await p.click('#upload-sheets'); const first = await readOk(p, good); const second = await readOk(p, good);
   out.I_twoReads = { first: first.phase, second: second.phase, error: second.error }; await p.close();
 
   // J: rejects booked on 30 Nov with no production are kept; the checks then differ (the stage sheets lack them), so replace is blocked.
@@ -62,10 +64,10 @@ const [,, url, good, dir] = process.argv;
 
   // Q: A's third switch commits and loses its reply (rolled back); then B (a different, balanced workbook) is chosen and replaced.
   //    Everything published must be B's: its file name, and its own CSV contents (B has one "Cessing" rework operation; A has none).
-  p = await page({ commitThenFail: 'datasets/model_defect' }); await p.click('#upload-sheets'); await read(p, good);
+  p = await page({ commitThenFail: 'datasets/model_defect' }); await p.click('#upload-sheets'); await readOk(p, good);
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   const qFirst = await p.evaluate(() => RJUP.phase);
-  await read(p, dir + '/single-rework-op.xlsm'); await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
+  await readOk(p, dir + '/single-rework-op.xlsm'); await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   out.Q_retryWithAnotherWorkbook = await p.evaluate(() => { const url = window.__db['datasets/rework_daily'].source.url, id = url.replace('/_blob/', '');
     return { phase: RJUP.phase, nameInDescription: /Upload sheets: single-rework-op\.xlsm/.test(JSON.stringify(window.__db['datasets/rework_daily'].updated)),
       publishedHasBsCessing: (window.__blobs[id] || '').includes('Cessing'), allFiveNew: Object.entries(window.__db).filter(([k]) => k.startsWith('datasets/')).every(([, d]) => !d.source.url.includes('published')) }; });

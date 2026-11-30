@@ -19,12 +19,14 @@
  "AA_acceptedDifferencesAfterReopen": {
   "read": "differs",
   "previewDiffers": [
-   "Day by day: CR: 2 days differ: 1 Nov, 2 Nov"
+   "CR = warm-up + casting defects + all machine setting (plant rule): the register left 342 setting rejects out of CR",
+   "Day by day: CR (setting included): 16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …"
   ],
   "phase": "done",
-  "description": "Published with 1 differing check, reviewed by the editor: Day by day: CR (2 days differ: 1 Nov, 2 Nov).",
+  "description": "Published with 2 differing checks, reviewed by the editor: CR = warm-up + casting defects + all machine setting (plant rule) (the register left 342 setting rejects out of CR); Day by day: CR (setting included) (16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …).",
   "reopenedDiffering": [
-   "Day by day: CR 27 25 −2 Differs 2 days differ: 1 Nov, 2 Nov"
+   "CR = warm-up + casting defects + all machine setting (plant rule) 7,792 8,134 342 Differs the register left 342 setting rejects out of CR",
+   "Day by day: CR (setting included) 27 11 −16 Differs 16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …"
   ]
  },
  "AB_shiftedColumns": {

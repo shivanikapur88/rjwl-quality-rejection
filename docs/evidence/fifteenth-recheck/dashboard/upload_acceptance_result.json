@@ -1,9 +1,10 @@
 {
  "buttonForEditor": true,
  "A_read": {
-  "phase": "checked",
+  "phase": "differs",
   "error": null,
-  "applyDisabled": false
+  "applyDisabled": true,
+  "accepted": true
  },
  "A_dates": {
   "first": "2026-11-01",
@@ -29,8 +30,8 @@
   "stillPublished": 5
  },
  "I_twoReads": {
-  "first": "checked",
-  "second": "checked",
+  "first": "differs",
+  "second": "differs",
   "error": null
  },
  "J_monthEnd": {
@@ -51,7 +52,7 @@
   "stillPublished": 5
  },
  "K_singleRework": {
-  "phase": "checked",
+  "phase": "differs",
   "rows": [
    {
     "date": "2026-11-05",
@@ -70,26 +71,27 @@
   "firstAttempt": "failed"
  },
  "R_overlappingReads": {
-  "phase": "checked",
+  "phase": "differs",
   "fileName": "B.xlsm",
   "resultFile": "B.xlsm",
   "hasCessing": true
  },
  "S_rowsOutOfOrder": {
-  "phase": "checked",
+  "phase": "differs",
   "cessing": 1
  },
  "X_swappedDays": {
   "phase": "differs",
   "failing": [
-   "Day by day: CR: 2 days differ: 1 Nov, 2 Nov"
+   "CR = warm-up + casting defects + all machine setting (plant rule): the register left 342 setting rejects out of CR",
+   "Day by day: CR (setting included): 16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …"
   ]
  },
  "Y_publishWithDifferences": {
   "enabledBeforeTick": false,
   "enabledAfterTick": true,
   "phase": "done",
-  "description": " booked to CR) (differs by -3); Day by day: CR (1 day differ: 30 Nov).",
+  "description": "r: 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, 20 Nov, 21 Nov, …).",
   "last": "2026-11-30,0,3,0,0,0,0,0,0"
  },
  "C_damagedSheet": {
@@ -138,14 +140,14 @@
   "phase": "error",
   "error": "The workbook cannot be used as it is: Rej. Trends!H46: not a whole number.",
   "applyDisabled": true,
-  "seconds": 3,
+  "seconds": 2,
   "stillPublished": 5
  },
  "O_badTextReference": {
   "phase": "error",
   "error": "The workbook cannot be used as it is: GDC Stage!K24: invalid text reference.",
   "applyDisabled": true,
-  "seconds": 3,
+  "seconds": 2,
   "stillPublished": 5
  },
  "P_duplicateCell": {
@@ -159,14 +161,14 @@
   "phase": "error",
   "error": "The workbook cannot be used as it is: Detailed Rework Data!AQ37: formula without a saved value (open and save the workbook in Excel).",
   "applyDisabled": true,
-  "seconds": 3,
+  "seconds": 2,
   "stillPublished": 5
  },
  "U_mergedDefectCells": {
   "phase": "error",
   "error": "The workbook cannot be used as it is: GDC Stage!K24:L24: merged cells over counted columns.",
   "applyDisabled": true,
-  "seconds": 3,
+  "seconds": 2,
   "stillPublished": 5
  },
  "V_headingRowMidMonth": {

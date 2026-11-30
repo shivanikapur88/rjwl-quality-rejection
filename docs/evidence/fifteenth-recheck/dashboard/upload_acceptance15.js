@@ -26,12 +26,14 @@ const [,, url, good, dir, srcDir, workDir] = process.argv;
   };
   const read = async (p, file) => { await p.evaluate(() => { RJUP.phase = 'reading'; }); await p.setInputFiles('#upload-file', file); await p.waitForFunction(() => ['checked', 'differs', 'error'].includes(RJUP.phase), null, { timeout: 180000 });
     return p.evaluate(() => ({ phase: RJUP.phase, error: RJUP.error })); };
+  // Plant rule of 30 Nov (setting in CR only): the November register differs by its 342 setting rejects, so the editor confirms.
+  const readOk = async (p, file) => { const r = await read(p, file); if (r.phase === 'differs') { await p.check('#upload-accept-diff'); r.accepted = true; } return r; };
   const published = (p) => p.evaluate((IDS) => Object.fromEntries(IDS.map((id) => { const d = window.__db['datasets/' + id]; const bid = d.source.url.replace('/_blob/', '');
     return [id, { url: d.source.url, by: d.updated && d.updated.by, description: d.description, csv: window.__blobs[bid] || null }]; })), IDS);
   const b64 = (f) => fs.readFileSync(f).toString('base64');
 
   // Z: Replace on A, the edit-permission answer held; B is chosen (the picker and a programmatic read) while it is held; then released.
-  let p = await page({ holdCanEdit: true }); await p.click('#upload-sheets'); await read(p, good);
+  let p = await page({ holdCanEdit: true }); await p.click('#upload-sheets'); await readOk(p, good);
   const aCsv = await p.evaluate(() => RJUP.csv(RJUP.result.daily, RJUP.COLS.daily));
   await p.click('#upload-apply'); await p.waitForFunction(() => typeof window.__release === 'function');
   const pickerDisabled = await p.isDisabled('#upload-file'), applyDisabled = await p.isDisabled('#upload-apply');
@@ -41,7 +43,7 @@ const [,, url, good, dir, srcDir, workDir] = process.argv;
   out.Z_selectionDuringReplace = { pickerDisabled, applyDisabled, readDuring, phase: await p.evaluate(() => RJUP.phase),
     namedA: IDS.every((id) => pub[id].by === 'Upload sheets: ' + path.basename(good)), dailyIsA: pub.daily.csv === aCsv, hasBsCessing: (pub.rework_daily.csv || '').includes('Cessing') };
   // Z2: afterwards B is chosen and replaced: both its files and its metadata are B's.
-  await read(p, dir + '/single-rework-op.xlsm'); await p.evaluate(() => { window.claude.use = ((u) => async (n) => { const x = await u(n); return n === 'user' ? { canEdit: async () => true } : x; })(window.claude.use); });
+  await readOk(p, dir + '/single-rework-op.xlsm'); await p.evaluate(() => { window.claude.use = ((u) => async (n) => { const x = await u(n); return n === 'user' ? { canEdit: async () => true } : x; })(window.claude.use); });
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   pub = await published(p);
   out.Z2_thenB = { phase: await p.evaluate(() => RJUP.phase), namedB: IDS.every((id) => pub[id].by === 'Upload sheets: single-rework-op.xlsm'), hasBsCessing: (pub.rework_daily.csv || '').includes('Cessing') };
@@ -73,7 +75,7 @@ const [,, url, good, dir, srcDir, workDir] = process.argv;
   out.AD_receivedAsDefect = { ...ad, confirmationOffered: await p.isVisible('#upload-accept-diff') }; await p.close();
 
   // AC: the store serves a published file that is not this workbook's table: Replace fails and every source is put back.
-  p = await page({ corrupt: 'date,stage,model,processed' }); await p.click('#upload-sheets'); await read(p, good);
+  p = await page({ corrupt: 'date,stage,model,processed' }); await p.click('#upload-sheets'); await readOk(p, good);
   await p.click('#upload-apply'); await p.waitForFunction(() => ['done', 'partial', 'failed'].includes(RJUP.phase));
   out.AC_publishedFileDiffers = { phase: await p.evaluate(() => RJUP.phase), error: await p.evaluate(() => RJUP.error),
     stillPublished: Object.values(await published(p)).filter((x) => x.url.includes('published')).length }; await p.close();
