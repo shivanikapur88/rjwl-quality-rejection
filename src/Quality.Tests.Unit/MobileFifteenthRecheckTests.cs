@@ -230,6 +230,48 @@ public sealed partial class MobileViewModelTests
         Assert.NotEmpty(drafts.AllReceipts);                                               // A's copy still does
     }
 
+    [Fact]
+    public async Task W7_a_genuine_twin_typed_over_the_forms_own_kept_pressed_entry_is_asked_about_and_kept_apart()
+    {
+        // Simulator seed 36 (S20): the form's own Save was interrupted and its entry kept, Save-pressed, under the form's id; the
+        // inspector types other details and then equal details for a second wheel. The form takes a fresh id, and Save asks.
+        var server = new FakeServer(); var drafts = new EntryDraftStore(new MemoryStorage());
+        await SignInAs(42); ServeAndStore(server);
+        var dialogs = new QueueDialogs(true);                                              // "Different: save it"
+        var vm = await OpenAs(drafts, dialogs);
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "wheel";
+        var keptId = vm.SubmissionId;
+        drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "3", "wheel", keptId, Interrupted: true, Pressed: true));
+        vm.Remarks = "other"; vm.Remarks = "wheel";                                        // away, then the second wheel's equal details
+        Assert.NotEqual(keptId, vm.SubmissionId);
+        await vm.SubmitAsync();
+        Assert.Equal("Earlier save on this machine", dialogs.Confirms.Single());
+        Assert.Single(server.Stored);
+        Assert.False(server.Stored.ContainsKey(keptId));
+        Assert.Contains(drafts.AllDrafts, d => d.SubmissionId == keptId && d.Pressed);    // the first wheel is still kept to be sent
+    }
+
+    [Fact]
+    public async Task W8_a_genuine_twin_on_a_form_whose_save_Home_found_recorded_is_asked_about_not_replayed()
+    {
+        // Simulator seed 2022 (S21): the form's save lost its answer; Home found it recorded and settled it. The inspector then types
+        // other details on that form and equal details for a second wheel: the form must not replay the stored id.
+        var server = new FakeServer { LoseNextAnswer = true }; var drafts = new EntryDraftStore(new MemoryStorage());
+        await SignInAs(42); ServeAndStore(server);
+        var dialogs = new QueueDialogs(true);                                              // "Different: save it"
+        var vm = await OpenAs(drafts, dialogs);
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "wheel";
+        await vm.SubmitAsync();                                                           // stored, answer lost
+        var first = vm.SubmissionId;
+        await new HomeViewModel(_api, _nav, _session, drafts, new QueueDialogs()).ResolveCommand.ExecuteAsync();   // found recorded
+        Assert.False(drafts.IsPending(first));
+        vm.Remarks = "other"; vm.Remarks = "wheel";                                        // away, then the second wheel's equal details
+        Assert.NotEqual(first, vm.SubmissionId);
+        await vm.SubmitAsync();
+        Assert.Equal("Already recorded", dialogs.Confirms.Single());
+        Assert.Equal(2, server.Stored.Count);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private async Task<WeakReference> ShowAndDismissConfirmation(EntryDraftStore drafts, IDictionary<string, object> args)
     {

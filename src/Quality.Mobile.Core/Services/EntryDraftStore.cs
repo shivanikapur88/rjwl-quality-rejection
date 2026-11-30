@@ -679,6 +679,9 @@ public sealed class EntryDraftStore
     private readonly HashSet<Guid> _contested = new();
     /// <summary>The details each id settled in this run was stored with (receipts keep them across a restart).</summary>
     private readonly Dictionary<Guid, string> _storedHash = new();
+    /// <summary>Simulator seed 2022 (S21): the details the server holds under <paramref name="id"/>, when known ("!" + hash: other details
+    /// than that hash); null when the id is not known to be stored.</summary>
+    public string? StoredDetails(Guid id) => WasAnswered(id) || _receipts.Any(r => r.SubmissionId == id) ? StoredHash(id) : null;
     private string? StoredHash(Guid id) => _storedHash.TryGetValue(id, out var h) ? h
         : _receipts.FirstOrDefault(r => r.SubmissionId == id)?.PayloadHash;
     /// <summary>Simulator: another form (or visit) has seen this save while it was unsettled. Its receipt is then remembered even

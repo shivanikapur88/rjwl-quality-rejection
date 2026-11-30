@@ -219,8 +219,20 @@ public sealed class EntryFormViewModel : BaseViewModel
 			// Simulator seed 1188: the form shows a RESTORED Save-pressed entry (not yet recorded for sending). Edited away from it, the
 			// form is no longer that entry: it takes a fresh id; the kept entry stays under its own id, and equal details typed again
 			// are asked about at Save.
-			if (_restored is { Pressed: true } rc && rc.SubmissionId == SubmissionId && _drafts.HasKept(rc.SubmissionId)
-				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && (Remarks ?? "").Trim() == rc.Remarks.Trim()))
+			// Simulator seed 36 (S20): the same for a Save-pressed entry kept under the form's id by the form ITSELF (its Save was
+			// interrupted, e.g. by leaving for Home), not only for a restored one.
+			if (_drafts.AllDrafts.LastOrDefault(d => d.Pressed && d.SubmissionId == SubmissionId) is { } rc
+				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && EntryDraftStore.PostedRemarks(Remarks) == EntryDraftStore.PostedRemarks(rc.Remarks)))
+			{
+				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
+				return;
+			}
+			// Simulator seed 2022 (S21): the form's id is STORED on the server (settled elsewhere, e.g. found recorded from Home). Edited away
+			// from the stored details, the form is no longer that entry: it takes a fresh id, so equal details typed again later meet the
+			// receipt and are asked about instead of being replayed into the stored row.
+			if (!_drafts.IsInFlight(SubmissionId) && _drafts.StoredDetails(SubmissionId) is { } stored && _session.User?.UserId is int su
+				&& _shop is not null && _stage is not null && _machine is not null
+				&& stored != EntryDraftStore.Hash(new PendingSubmission(su, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? "")))
 			{
 				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 			}
