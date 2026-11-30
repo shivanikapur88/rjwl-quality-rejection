@@ -1063,7 +1063,7 @@
       box.append(msg(bad ? 'bad' : 'ok', bad ? `${bad} check${bad > 1 ? 's differ' : ' differs'} (shown above). Publish only if these differences are understood; they stay visible under Data & KPIs, and the published descriptions name them.`
         : 'Every check agrees with the register. Replace to show this workbook on the dashboard for everyone.'));
       if (bad && UP.phase === 'differs') { const lab = document.createElement('label'); lab.className = 'rj-up-accept'; const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'upload-accept-diff'; cb.checked = !!UP.acceptDiff;
-        const t = document.createElement('span'); t.textContent = `I have reviewed the ${bad} difference${bad > 1 ? 's' : ''}; publish this workbook with them.`; lab.append(cb, t); box.append(lab); }
+        const t = document.createElement('span'); t.textContent = `I have reviewed the ${bad} difference${bad > 1 ? 's' : ''}; publish this workbook with ${bad > 1 ? 'them' : 'it'}.`; lab.append(cb, t); box.append(lab); }
       if (UP.phase === 'uploading') box.append(msg('', `Uploading… ${UP.step || 0} of 5 tables.`));
       if (UP.phase === 'failed') box.append(msg('bad', 'Not saved: ' + UP.error + '. The dashboard still shows the previous data. Press Replace to try again.'));
       if (UP.phase === 'partial') box.append(msg('bad', `Partly saved (${((UP.job && UP.job.written) || []).join(', ')}): ${UP.error}. Press Replace again to finish; the uploaded files are reused.`));

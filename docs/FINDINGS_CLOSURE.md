@@ -824,8 +824,9 @@ Astra confirmed that acknowledgement with a kept or pending re-entry, the per-se
 It found one more app defect:
 * **S19 (seed 30):** after "Use the earlier save" on a **discarded** save, the form dropped its Save-pressed copy and showed the earlier id; but a discarded save is only watched, not kept, so leaving the form before pressing Save again lost the confirmed rejection. The copy now **moves to the earlier id** (it stays kept until it is sent under that id). Test: `W1_the_same_wheel_shown_under_the_discarded_id_stays_kept_until_it_is_sent`.
 
-And two faults of its own, both in attributing rows to rejections after a Home discard:
-* twins share a tag, so a Home discard exempted the wrong twin from I4 (seed 36). A discarded tag now exempts every rejection carrying it, until any of them is pressed again;
-* after the owner discarded a kept entry, the form kept that never-sent id and saved the next rejection under it; the simulator still credited the row to the discarded one (seeds 672 and 1992). The app stored exactly one row, which is correct. At a Save press, an id whose rejection the owner discarded, and that nothing on the phone holds any more, now carries the rejection being pressed.
+And three faults of its own:
+* a "copy" typed onto a form that already showed exactly those details (the screen does not change, so the app cannot tell the two apart) was counted as another rejection (seeds 777 and 1401); such copies are no longer generated, as for twins;
+* after a Home discard, twins share a tag, so the discard exempted the wrong twin from I4 (seed 36). A discarded tag now exempts every rejection carrying it, until any of them is pressed again;
+* after the owner discarded a kept entry from Home, the form kept that never-sent id and saved the next rejection under it; the simulator still credited the row to the discarded one (seeds 672 and 1992). The app stored exactly one row, which is correct. At a Save press, an id whose rejection the owner discarded, and that nothing on the phone holds any more, now carries the rejection being pressed.
 
 **Not covered:** Android foreground and frame timing, and the release-signed handset acceptance pair (redesign §2), still need a device.

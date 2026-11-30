@@ -430,6 +430,9 @@ public sealed partial class MobileViewModelTests
                 // Astra fifteenth recheck: a save discarded from Home is the copy most worth retyping (the owner re-enters the wheel).
                 var discardedCopies = copies.Where(c => drafts.AllWatched.Any(w => w.Save.UserId == me && idOf.GetValueOrDefault(w.Save.SubmissionId) == c.Ident)).ToList();
                 if (discardedCopies.Count > 0 && rnd.Next(2) == 0) copies = discardedCopies;
+                // A copy typed onto a form that already shows exactly those details changes nothing on screen: indistinguishable, not
+                // generated (as for twins; simulator seed 777).
+                copies = copies.Where(c => !(form.Remarks == c.Tag && EntryDraftStore.PostedQuantity(form.QuantityText) == c.Qty && IdentOfForm(form) != c.Ident)).ToList();
                 if (copies.Count > 0) { var c = copies[rnd.Next(copies.Count)]; Type(form, c.Ident, c.Tag, rnd.Next(3) == 0 ? "0" + c.Qty : c.Qty, "copy"); }
             }
             else if (pick < 20 && form is not null && form.CanEdit && form.Phenomena.Count > 0)

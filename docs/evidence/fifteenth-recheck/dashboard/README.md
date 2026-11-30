@@ -1,4 +1,4 @@
-# Shared analysis dashboard (claude.ai), page version 13
+# Shared analysis dashboard (claude.ai), page version 13 (store version 14)
 
 `analysis-dashboard-page-v13.html` is the page as published (version 13): code and wording only (a few plant figures appear in its notes). The plant data itself is CSV files in the dashboard's store and is not copied here.
 
