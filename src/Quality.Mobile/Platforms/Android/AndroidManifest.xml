@@ -10,4 +10,9 @@
   <!-- Round 2 (#8): scanning machine QR labels. Asked at runtime the first time the scan screen opens. -->
   <uses-permission android:name="android.permission.CAMERA" />
   <uses-feature android:name="android.hardware.camera" android:required="false" />
+  <!-- Analysis release: "Open daily reconciliation" opens the supervisor dashboard in a browser (Android 11+ package visibility). -->
+  <queries>
+    <intent><action android:name="android.intent.action.VIEW" /><data android:scheme="https" /></intent>
+    <intent><action android:name="android.support.customtabs.action.CustomTabsService" /></intent>
+  </queries>
 </manifest>

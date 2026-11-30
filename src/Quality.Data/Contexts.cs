@@ -22,6 +22,7 @@ public sealed class MasterDbContext : DbContext
     public DbSet<EntryCorrection> EntryCorrections => Set<EntryCorrection>();
     public DbSet<ProductionCount> ProductionCounts => Set<ProductionCount>();
     public DbSet<LoginKnownClient> LoginKnownClients => Set<LoginKnownClient>();
+    public DbSet<AnalysisDatasetRecord> AnalysisDatasets => Set<AnalysisDatasetRecord>();   // db/18
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -85,6 +86,12 @@ public sealed class MasterDbContext : DbContext
             e.ToTable("LoginKnownClients"); e.HasKey(x => new { x.ClientKey, x.LoginKey });
             e.Property(x => x.ClientKey).HasMaxLength(64); e.Property(x => x.LoginKey).HasMaxLength(60);
             e.Property(x => x.LastSuccessAt).HasColumnType("datetime2(0)");
+        });
+        b.Entity<AnalysisDatasetRecord>(e =>   // db/18
+        {
+            e.ToTable("AnalysisDatasets"); e.Property(x => x.Kind).HasMaxLength(40); e.Property(x => x.Source).HasMaxLength(200); e.Property(x => x.TableRows).HasMaxLength(2000);
+            e.Property(x => x.PeriodFrom).HasColumnType("date"); e.Property(x => x.PeriodTo).HasColumnType("date"); e.Property(x => x.DataThrough).HasColumnType("date");
+            e.Property(x => x.PublishedAt).HasColumnType("datetime2(3)");
         });
         b.Entity<ProductionCount>(e =>   // db/13
         {

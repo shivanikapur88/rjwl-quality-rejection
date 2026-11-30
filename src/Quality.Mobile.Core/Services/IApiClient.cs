@@ -41,6 +41,8 @@ public interface IApiClient
 	Task<ApiResult<CorrectionDto>> WithdrawCorrectionAsync(long id);
 	Task<ApiResult<CalendarDto>> GetCalendarAsync();
 	Task<ApiResult<ReportDto>> GetTotalsAsync(DateOnly fromDate, DateOnly toDate, string? shiftCode, int top = 5);
+	/// <summary>Analysis release: the plant register compared with independently calculated figures for one production day (supervisor/administrator).</summary>
+	Task<ApiResult<Quality.Core.Analysis.ReconciliationDto>> GetReconciliationAsync(DateOnly date, string? shiftCode);
 	Task<ApiResult<MachineLookupDto>> LookupMachineAsync(string scannedText);
 
 	Task<ApiResult<List<AdminPhenomenonDto>>> AdminListAsync(int? shopId, int? stageId, bool? isActive, string? search);

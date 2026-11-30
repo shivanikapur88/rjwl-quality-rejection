@@ -48,6 +48,7 @@ public static class MauiProgram
         s.AddTransient<UserEditorViewModel>(); s.AddTransient<UserEditorPage>();
         s.AddTransient<EntryDetailViewModel>(); s.AddTransient<EntryDetailPage>();   // round 2
         s.AddTransient<CorrectionsViewModel>(); s.AddTransient<CorrectionsPage>();
+        s.AddSingleton<IExternalLinks, Quality.Mobile.Platform.ExternalLinks>();   // analysis release: the dashboard's Daily Reconciliation
         s.AddTransient<SummaryViewModel>(); s.AddTransient<SummaryPage>();
         s.AddTransient<ScanViewModel>(); s.AddTransient<ScanPage>();
 

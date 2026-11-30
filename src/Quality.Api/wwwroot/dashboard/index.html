@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="dashboard.css">
   <script src="common.js" defer></script>
   <script src="dashboard.js" defer></script>
+  <script src="analysis.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -24,6 +25,17 @@
       <button id="logout" type="button" class="link">Sign out</button>
     </nav>
   </header>
+
+  <nav id="tabs" class="tabs" aria-label="Screens" hidden>
+    <a href="#" data-tab="overview">Overview</a>
+    <span class="tab-group" aria-hidden="true">Analysis</span>
+    <a href="#view=model" data-tab="model">Model &amp; Defect</a>
+    <a href="#view=leak" data-tab="leak">Air Leakage</a>
+    <a href="#view=rework" data-tab="rework">Rework Workload</a>
+    <a href="#view=wip" data-tab="wip">Casting WIP &amp; Late Detection</a>
+    <span class="tab-group" aria-hidden="true">Supervisor</span>
+    <a href="#view=recon" data-tab="recon">Daily Reconciliation</a>
+  </nav>
 
   <main>
     <section id="login" class="card narrow" hidden>
@@ -65,6 +77,12 @@
       </div>
 
       <div class="grid">
+        <section id="lossCard" class="card wide" aria-labelledby="lossTitle">
+          <h2 id="lossTitle">Casting loss breakdown</h2>
+          <p id="lossEq" class="readout"></p>
+          <div id="lossBody"><p class="muted small">Loading…</p></div>
+        </section>
+
         <section class="card wide">
           <h2>Rejected parts by production day and shift</h2>
           <p class="muted small">Click a day to see only that day (or use the day buttons in "Show as table").</p>
@@ -113,8 +131,28 @@
           </div>
           <div id="prodResult" role="status"></div>
         </section>
+
+        <section id="anaCard" class="card wide" hidden>
+          <h2>Analysis data (workbook dataset)</h2>
+          <p class="muted small">Publish the month's analysis dataset (register, stage sheets, model-wise production, rework, casting WIP and the
+            air-leakage tracker) as one JSON file in the format of <code>docs/ANALYSIS_DATASETS.md</code>. The whole file is checked first; a file
+            with any problem changes nothing and the current dataset stays visible. It never touches the rejection entries.</p>
+          <p id="anaCurrent" class="small"></p>
+          <div class="upload">
+            <input id="anaFile" type="file" accept=".json,application/json" aria-label="Analysis dataset JSON file">
+            <button type="button" id="anaCheck">Check file</button>
+            <button type="button" id="anaApply" class="primary" disabled>Publish dataset</button>
+          </div>
+          <label id="anaPeriodBox" class="check" hidden><input id="anaPeriodOk" type="checkbox"> <span id="anaPeriodText"></span></label>
+          <div id="anaResult" role="status"></div>
+        </section>
       </div>
       <p class="muted small foot">Counts of rejected parts recorded in the app; reversed entries (approved corrections) are excluded. Production days start at the first shift; night-shift entries after midnight belong to the previous day. The rejection rate uses the rejected parts of machines, days and shifts that have a production count, including shifts counted as 0 produced (plant decision, 30 Nov 2026); rejected parts on shifts with no count are left out, as shown by its coverage.</p>
+    </section>
+
+    <section id="analysis" hidden aria-live="off">
+      <div id="anaHead"></div>
+      <div id="anaView"></div>
     </section>
   </main>
   <div id="tip" class="tip" role="tooltip" hidden></div>

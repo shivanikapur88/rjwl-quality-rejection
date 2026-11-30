@@ -374,3 +374,53 @@ public sealed class MachineQrController : ApiControllerBase
         return Content(svg, "image/svg+xml");
     }
 }
+
+/// <summary>
+/// Analysis release (pilot): read-only screens over the published workbook dataset (db/18), kept apart from live entries.
+/// Supervisors assigned to every shop the dataset covers, and administrators. Inspectors get 403.
+/// </summary>
+[ApiController, Route("api/analysis"), Authorize(Roles = RoleNames.Supervisor + "," + RoleNames.Administrator)]
+public sealed class AnalysisController : ApiControllerBase
+{
+    private readonly Quality.Core.Analysis.AnalysisService _svc;
+    public AnalysisController(Quality.Core.Analysis.AnalysisService svc) => _svc = svc;
+
+    /// <summary>The visible dataset: revision, period, data-through date and rows per table (zero-row tables included).</summary>
+    [HttpGet("dataset")]
+    public async Task<IActionResult> Dataset() => Map(await _svc.InfoAsync(Me));
+
+    /// <summary>Model &amp; Defect: rejects by model, stage where found and defect; mode = count | rate.</summary>
+    [HttpGet("model-defect")]
+    public async Task<IActionResult> ModelDefect([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] string? stage, [FromQuery] string? model, [FromQuery] string? mode) =>
+        Map(await _svc.ModelDefectAsync(Me, fromDate, toDate, stage, model, mode));
+
+    /// <summary>Air leakage by die and casting date for one model; the cohort defaults to the dataset period.</summary>
+    [HttpGet("air-leakage")]
+    public async Task<IActionResult> AirLeakage([FromQuery] string? model, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate) =>
+        Map(await _svc.AirLeakageAsync(Me, model, fromDate, toDate));
+
+    /// <summary>Daily reconciliation: register vs independently calculated figures (difference = calculated − register).</summary>
+    [HttpGet("reconciliation")]
+    public async Task<IActionResult> Reconciliation([FromQuery] DateOnly? date, [FromQuery] string? shiftCode) => Map(await _svc.ReconciliationAsync(Me, date, shiftCode));
+
+    /// <summary>Casting loss: warm-up + casting defects + machine setting = CR.</summary>
+    [HttpGet("casting-loss")]
+    public async Task<IActionResult> CastingLoss([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate) => Map(await _svc.CastingLossAsync(Me, fromDate, toDate));
+
+    /// <summary>Rework workload by cause, date and model (operations).</summary>
+    [HttpGet("rework")]
+    public async Task<IActionResult> Rework([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] string? cause) => Map(await _svc.ReworkAsync(Me, fromDate, toDate, cause));
+
+    /// <summary>Casting WIP stock movement and late detection at PT and final.</summary>
+    [HttpGet("wip")]
+    public async Task<IActionResult> Wip([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] string? model) => Map(await _svc.WipAsync(Me, fromDate, toDate, model));
+}
+
+/// <summary>Analysis release: an administrator validates (dryRun, the default) or publishes a complete analysis dataset.</summary>
+[ApiController, Route("api/admin/analysis-datasets"), Authorize(Roles = RoleNames.Administrator)]
+public sealed class AdminAnalysisDatasetsController : ApiControllerBase
+{
+    [HttpPost, RequestSizeLimit(16_000_000)]
+    public async Task<IActionResult> Publish([FromBody] Quality.Core.Analysis.AnalysisPublishRequest request, [FromServices] Quality.Core.Analysis.AnalysisService svc) =>
+        Map(await svc.PublishAsync(Me, request));
+}

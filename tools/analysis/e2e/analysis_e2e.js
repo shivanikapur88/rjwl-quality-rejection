@@ -1,0 +1,163 @@
+// Analysis release: end-to-end acceptance on a FRESH test database with SYNTHETIC data only (tools/analysis/e2e/run.sh).
+// Seeds through the API, then drives the supervisor dashboard in Chromium and checks the six outcomes of the brief:
+//   1 one casting figure throughout (Overview → GDC → SETTING → Back)      4 a new casting date can await testing
+//   2 a late reject still reaches the month (no-casting day)               5 a supervisor can explain a difference; inspectors cannot read analysis
+//   3 a tracker can balance and still be wrong                             6 a partial dataset remains honest
+// Expected values come from the fixture generator's own arithmetic (expected.json), never from the application.
+// Usage: node analysis_e2e.js <baseUrl> <fixtureDir> <outDir>
+'use strict';
+const fs = require('fs'); const path = require('path');
+const { chromium } = require('playwright');
+const { seed, call, login, PW } = require('./seed');
+const [, , BASE = 'http://127.0.0.1:5090', FIX, OUT] = process.argv;
+const expected = JSON.parse(fs.readFileSync(path.join(FIX, 'expected.json'), 'utf8'));
+const results = []; let failures = 0;
+function check(name, cond, detail) { results.push({ name, pass: !!cond, detail }); if (!cond) failures++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); }
+const fmt = n => new Intl.NumberFormat('en-US').format(n);
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const s = await seed(path.join(FIX, 'synthetic-bundle.json'));
+  const b = await chromium.launch();
+  const page = async (vp) => {
+    const p = await b.newPage({ viewport: vp, locale: 'en-US', timezoneId: 'Asia/Kolkata' }); const errs = [];
+    p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/status of 40[34]/.test(m.text())) errs.push(m.text()); });
+    p.errs = errs;
+    await p.goto(BASE + '/dashboard/'); await p.fill('#user', 'sup1'); await p.fill('#pass', PW); await p.click('#loginForm button[type=submit]');
+    await p.waitForSelector('#tabs:not([hidden])'); await p.waitForFunction(() => document.querySelector('#tParts').textContent !== '–'); await p.waitForTimeout(500);
+    return p;
+  };
+  const settle = async p => { await p.waitForFunction(() => !document.body.classList.contains('busy')); await p.waitForTimeout(400); };
+  const shopRow = (p, name) => p.evaluate(n => { const r = [...document.querySelectorAll('#shops tbody tr')].find(tr => tr.querySelector('th').textContent.startsWith(n)); return r ? [...r.children].map(c => c.textContent.trim()) : null; }, name);
+  const rateTile = p => p.evaluate(() => ({ value: document.querySelector('#tRate').textContent, note: document.querySelector('#dRate').textContent, parts: document.querySelector('#tParts').textContent }));
+  const view = async (p, hash) => { await p.evaluate(h => { location.hash = h; }, hash); await p.waitForFunction(() => !document.querySelector('#anaView').textContent.startsWith('Loading')); await p.waitForTimeout(300); };
+
+  // ---------------- 1. One casting figure throughout ----------------
+  let p = await page({ width: 1366, height: 900 });
+  const all = { gdc: await shopRow(p, 'GDC Shop'), cnc: await shopRow(p, 'CNC Shop'), tile: await rateTile(p),
+    cncMachine: await p.evaluate(() => { const r = [...document.querySelectorAll('#machines tbody tr')].find(tr => tr.textContent.includes('CNC-E1')); return r && r.children[3].textContent; }) };
+  check('1a all shops: GDC row 8 parts, 8 ÷ 100 = 8.00%', all.gdc && all.gdc[1] === '8' && all.gdc[3] === '8 ÷ 100' && all.gdc[4] === '8.00%', all.gdc);
+  check('1b all shops: CNC row 2 ÷ 200 = 1.00%', all.cnc && all.cnc[1] === '2' && all.cnc[3] === '2 ÷ 200' && all.cnc[4] === '1.00%', all.cnc);
+  check('1c machine CNC-E1 keeps its 5 booked rejects; grand total 10', all.cncMachine === '5' && all.tile.parts === '10', all);
+  await p.screenshot({ path: path.join(OUT, 'e2e-1a-overview-all-shops.png'), fullPage: true });
+  await p.click('#shops tbody tr:has-text("GDC Shop") .rowbtn'); await settle(p);
+  const gdcView = { gdc: await shopRow(p, 'GDC Shop'), tile: await rateTile(p), note: await p.evaluate(() => document.querySelector('#shops p.muted')?.textContent || '') };
+  check('1d GDC drill-down: same 8 ÷ 100 = 8.00% (setting from CNC counted in CR)', gdcView.gdc && gdcView.gdc[1] === '8' && gdcView.gdc[3] === '8 ÷ 100' && gdcView.gdc[4] === '8.00%' && gdcView.tile.value === '8.00%', gdcView);
+  check('1e GDC drill-down names the transferred setting and its source shop', /3 rejected parts booked in CNC count in CR/.test(gdcView.note), gdcView.note);
+  await p.screenshot({ path: path.join(OUT, 'e2e-1b-overview-gdc.png'), fullPage: true });
+  await p.click('.prow:has-text("SETTING")'); await settle(p);
+  const setView = { gdc: await shopRow(p, 'GDC Shop'), tile: await rateTile(p) };
+  check('1f SETTING filter: 3 ÷ 100 casting production = 3.00%, all 3 in the rate', setView.gdc && setView.gdc[1] === '3' && setView.gdc[3] === '3 ÷ 100' && setView.gdc[4] === '3.00%' && /based on 100%/.test(setView.tile.note), setView);
+  await p.screenshot({ path: path.join(OUT, 'e2e-1c-overview-gdc-setting.png'), fullPage: true });
+  await p.goBack(); await settle(p);
+  const back1 = await shopRow(p, 'GDC Shop');
+  await p.goBack(); await settle(p);
+  const back2 = { gdc: await shopRow(p, 'GDC Shop'), cnc: await shopRow(p, 'CNC Shop') };
+  check('1g Back returns to GDC (8 ÷ 100) then all shops (8 ÷ 100, CNC 2 ÷ 200)', back1 && back1[3] === '8 ÷ 100' && back2.gdc[3] === '8 ÷ 100' && back2.cnc && back2.cnc[3] === '2 ÷ 200', { back1, back2 });
+  const loss = await p.evaluate(() => document.querySelector('#lossEq').textContent);
+  check('1h Overview Casting loss card states warm-up + casting defects + setting = CR', /^Warm-up [\d,]+ \+ casting defects [\d,]+ \+ machine setting [\d,]+ = CR [\d,]+/.test(loss), loss);
+
+  // ---------------- 2. A late reject still reaches the month ----------------
+  await view(p, '#view=recon&date=2026-11-10');
+  const d10 = await p.evaluate(() => ({ head: document.querySelector('#anaView .day-NoCasting h2')?.textContent, overall: [...document.querySelectorAll('#anaView table.recon tbody tr')].find(r => r.textContent.startsWith('Overall'))?.innerText,
+    col10: (() => { const c = [...document.querySelectorAll('.cols .col')].find(x => x.querySelector('.col-label').textContent === '10'); return c && { mark: c.querySelector('.col-mark')?.textContent, tone: c.querySelector('.col-stack').className, label: c.getAttribute('aria-label') }; })(),
+    col29: (() => { const c = [...document.querySelectorAll('.cols .col')].find(x => x.querySelector('.col-label').textContent === '29'); return c && { mark: c.querySelector('.col-mark')?.textContent, tone: c.querySelector('.col-stack').className }; })(),
+    tiles: [...document.querySelectorAll('#anaView .ana-tiles .tile')].map(t => t.innerText) }));
+  check('2a 10 Nov shows "No casting" with the plant display 0% (not a target-met day)', /No casting/.test(d10.head || '') && /0\.00%/.test(d10.overall || '') && /No casting/.test(d10.overall || ''), d10);
+  check('2b the 10 Nov column is neutral, marked 0%, and says its rejects count in the month', d10.col10 && d10.col10.mark === '0%' && /t-neutral/.test(d10.col10.tone) && /count in the month/.test(d10.col10.label), d10.col10);
+  check('2c a missing upload (29 Nov) is shown differently from a no-casting day', d10.col29 && d10.col29.mark === '…' && /t-missing/.test(d10.col29.tone), d10.col29);
+  const ep = expected.period;
+  check('2d period rate = Σ(CR+MR+CRAM) ÷ ΣGDC incl. no-casting rejects', d10.tiles[0].includes((ep.overall * 100).toFixed(2) + '%') && d10.tiles[0].includes(fmt(ep.denominator)) && d10.tiles[1].includes(fmt(ep.noCastingRejects)), { tiles: d10.tiles, expected: ep });
+  await p.screenshot({ path: path.join(OUT, 'e2e-2-recon-no-casting-day.png'), fullPage: true });
+
+  // ---------------- 5. A supervisor can explain a difference ----------------
+  await view(p, '#view=recon&date=2026-11-27');
+  const mrRow = await p.evaluate(() => [...document.querySelectorAll('#anaView table.recon tbody tr')].find(r => r.textContent.startsWith('MR'))?.innerText);
+  const e27 = expected.day27;
+  check('5a 27 Nov MR: register 26, calculated 28, +2 Differs', mrRow && mrRow.includes(String(e27.mr_reg)) && mrRow.includes(String(e27.mr_calc)) && mrRow.includes('+2') && mrRow.includes('Differs'), mrRow);
+  await p.click('#anaView table.recon tr:has-text("MR (machining") .rowsbtn'); await p.waitForSelector('#anaView .drill'); await p.waitForTimeout(300);
+  const drill = await p.evaluate(() => ({ hash: location.hash, title: document.querySelector('#anaView section.drill h2').textContent, total: [...document.querySelectorAll('#anaView section.drill p')].map(x => x.textContent).find(t => t.startsWith('Total')),
+    sheets: [...new Set([...document.querySelectorAll('#anaView section.drill tbody tr')].map(r => r.children[0].textContent))], focus: document.activeElement.textContent }));
+  check('5b opening MR lists its rows (sheet, date, model) totalling the calculated value', /open=mr/.test(drill.hash) && drill.total === `Total ${e27.mr_calc}.` && drill.sheets.join() === 'Machining Stage' && drill.focus === 'Back to all measures', drill);
+  await p.screenshot({ path: path.join(OUT, 'e2e-5-recon-drill-mr.png'), fullPage: true });
+  await p.click('text=Back to all measures'); await p.waitForTimeout(600);
+  const after = await p.evaluate(() => ({ hash: location.hash, drill: !!document.querySelector('#anaView section.drill'), date: document.querySelector('#anaView input[name=date]').value }));
+  check('5c Back returns to the same selection (27 Nov, no drill)', after.hash === '#view=recon&date=2026-11-27' && !after.drill && after.date === '2026-11-27', after);
+  const inspector = await call(s.insp, 'GET', '/api/analysis/reconciliation?date=2026-11-27');
+  const insp2 = await call(s.insp, 'GET', '/api/analysis/model-defect');
+  const supGdc = await call(await login('supgdc', PW), 'GET', '/api/analysis/reconciliation?date=2026-11-27');
+  check('5d an inspector gets 403 from the analysis API by direct call', inspector.status === 403 && insp2.status === 403, [inspector.status, insp2.status]);
+  check('5e a supervisor not assigned to every dataset shop gets 403', supGdc.status === 403, supGdc.body && supGdc.body.title);
+
+  // ---------------- 3 + 4. Air leakage ----------------
+  await view(p, '#view=leak&model=SPL+FR+LW');
+  const leak = await p.evaluate(() => ({ warn: document.querySelector('#anaView p.warning')?.textContent, tiles: [...document.querySelectorAll('#anaView .ana-tiles .tile')].map(t => t.innerText),
+    mism: [...document.querySelectorAll('#anaView table')].find(t => t.innerText.includes('Consolidate'))?.innerText,
+    s3: [...document.querySelectorAll('#anaView .hbar')].find(x => x.textContent.startsWith('Die S3'))?.textContent,
+    machines: [...document.querySelectorAll('#anaView .hbar')].filter(x => /dies /.test(x.textContent)).map(x => x.textContent),
+    nov24: [...document.querySelectorAll('#anaView table tbody tr')].find(r => r.children[0].textContent === 'Nov 24')?.innerText,
+    t11: [...document.querySelectorAll('.cols .col')].map(c => c.getAttribute('aria-label')).find(l => /Wed, Nov 11, 2026: Test run/.test(l || '')),
+    t16: [...document.querySelectorAll('.cols .col')].map(c => c.getAttribute('aria-label')).find(l => /Mon, Nov 16, 2026: No record/.test(l || '')) }));
+  const lf = expected.leakFR;
+  check('3a the tracker check names the disagreement although die S3 totals balance', /disagree on 2/.test(leak.warn || '') && /S3/.test(leak.mism || '') && /Nov 6/.test(leak.mism || '') && /Nov 13/.test(leak.mism || ''), { warn: leak.warn, mism: leak.mism });
+  check('3b die S3 machine attribution is withheld; no machine bar includes S3', /machine withheld/.test(leak.s3 || '') && leak.machines.filter(m => !/^Attribution suppressed/.test(m)).every(m => !/S3/.test(m)) && leak.machines.some(m => /^Attribution suppressed/.test(m)), leak.machines);
+  check('4a cohort measure: November-cast failures only; test-period failures include October-cast wheels', leak.tiles[0].includes(`${lf.cohortFailures} known failures`) && leak.tiles[1].includes(String(lf.testPeriodFailures)) && leak.tiles[1].includes(`incl. ${lf.octoberCast}`), leak.tiles.slice(0, 2));
+  check('4b a casting date after the last test awaits tests (no rate)', /Awaiting tests/.test(leak.nov24 || '') && /–\s*$/.test(leak.nov24 || ''), leak.nov24);
+  check('4c a test run with no failures, and a day with no record, are distinct', !!leak.t11 && !!leak.t16, [leak.t11, leak.t16]);
+  await p.screenshot({ path: path.join(OUT, 'e2e-3-air-leakage.png'), fullPage: true });
+
+  // ---------------- 6. A partial dataset remains honest ----------------
+  const bundle = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic-bundle.json'), 'utf8'));
+  const partial = { ...bundle, wip: [], leak: { ...bundle.leak, dieMachine: [] }, stageDefects: bundle.stageDefects.map((r, i) => i % 9 === 0 && r.defectClass === 'CastingDefect' ? { ...r, model: null } : r) };
+  const bad = { ...bundle, register: [{ ...bundle.register[0], gdcProduction: -5 }, ...bundle.register.slice(1)] };
+  const refused = await call(s.admin, 'POST', '/api/admin/analysis-datasets', { bundle: bad, dryRun: false, basedOnRevision: s.revision });
+  const still = await call(s.admin, 'GET', '/api/analysis/dataset');
+  check('6a a refused dataset changes nothing (last complete version stays)', refused.status === 200 && refused.body.published === false && refused.body.problems.length > 0 && still.body.revision === s.revision, { problems: refused.body.problems && refused.body.problems.slice(0, 2), revision: still.body.revision });
+  const pub = await call(s.admin, 'POST', '/api/admin/analysis-datasets', { bundle: partial, dryRun: false, basedOnRevision: s.revision });
+  const stale = await call(s.admin, 'POST', '/api/admin/analysis-datasets', { bundle, dryRun: false, basedOnRevision: s.revision });
+  check('6b a stale publisher (based on an older revision) is refused', pub.status === 200 && stale.status === 409, [pub.status, stale.status, stale.body && stale.body.title]);
+  const info = (await call(s.admin, 'GET', '/api/analysis/dataset')).body;
+  check('6c zero-row tables keep revision and period metadata', info.tableRows.wip === 0 && info.tableRows['leak.dieMachine'] === 0 && info.periodFrom === '2026-11-01' && info.revision === pub.body.revision, info);
+  await view(p, '#view=wip');
+  const wip = await p.evaluate(() => document.querySelector('#anaView').innerText);
+  check('6d WIP missing: stock view names the record that unlocks it; late detection still works', /Upload the Casting WIP sheet/.test(wip) && /Late detection \(table\)/.test(wip) && /Not linked: no lot, heat or wheel identifier/.test(wip), wip.slice(0, 300));
+  await p.screenshot({ path: path.join(OUT, 'e2e-6a-wip-partial.png'), fullPage: true });
+  await view(p, '#view=leak&model=SPL+FR+LW');
+  const leakP = await p.evaluate(() => ({ tiles: [...document.querySelectorAll('#anaView .ana-tiles .tile')].map(t => t.innerText), missing: document.querySelector('#anaView details.missing')?.innerText, unknown: [...document.querySelectorAll('#anaView .hbar')].find(x => x.textContent.startsWith('Unknown machine'))?.textContent }));
+  check('6e machine assignment missing: Unknown machine visible, coverage low, rates still shown', /Unknown machine/.test(leakP.unknown || '') && /Machine for the die/.test(leakP.missing || '') && /0\.\d\d/.test(leakP.tiles[0]), leakP);
+  await view(p, '#view=model');
+  const md = await p.evaluate(() => document.querySelector('#anaView').innerText);
+  check('6f model missing on some rows: shown as "Model not recorded" with no rate, and named', /Model not recorded/.test(md) && /Model not recorded for/.test(md), md.slice(0, 200));
+  // Restore the complete dataset for the screenshots.
+  const restored = await call(s.admin, 'POST', '/api/admin/analysis-datasets', { bundle, dryRun: false, basedOnRevision: pub.body.revision });
+  check('6g the complete dataset is published again', restored.status === 200 && restored.body.published, restored.status);
+
+  // ---------------- Model & Defect drill-down keeps filters; Back restores ----------------
+  await view(p, '#view=model&mode=rate&stage=GDC');
+  const first = await p.evaluate(() => document.querySelector('#anaView .hbar')?.textContent);
+  check('M1 rate ranking shows numerator and denominator beside the rate; low volume first row visible', /CQ-7/.test(first || '') && /50\.00% \(1 ÷ 2\)/.test(first || ''), first);
+  await p.click('#anaView .hbar:has-text("AX-14")'); await p.waitForTimeout(800);
+  const drilled = await p.evaluate(() => ({ hash: location.hash, chips: [...document.querySelectorAll('#anaView .chip')].map(c => c.textContent) }));
+  check('M2 selecting a model keeps dates, stage and mode', /model=AX-14/.test(drilled.hash) && /stage=GDC/.test(drilled.hash) && /mode=rate/.test(drilled.hash), drilled);
+  await p.goBack(); await p.waitForTimeout(800);
+  check('M3 Back restores the previous filters', await p.evaluate(() => location.hash === '#view=model&mode=rate&stage=GDC' || (location.hash.includes('stage=GDC') && !location.hash.includes('model='))), await p.evaluate(() => location.hash));
+  check('P1 no page errors (desktop)', p.errs.length === 0, p.errs);
+  await p.close();
+
+  // ---------------- screenshots: desktop and phone; phone pages never scroll sideways ----------------
+  for (const [tag, vp] of [['desktop', { width: 1366, height: 900 }], ['phone', { width: 390, height: 844 }]]) {
+    const q = await page(vp);
+    await q.screenshot({ path: path.join(OUT, `${tag}-overview.png`), fullPage: true });
+    for (const [name, hash] of [['model-defect', '#view=model'], ['air-leakage', '#view=leak'], ['daily-reconciliation', '#view=recon&date=2026-11-27'], ['rework', '#view=rework'], ['casting-wip', '#view=wip']]) {
+      await view(q, hash);
+      const w = await q.evaluate(() => document.documentElement.scrollWidth);
+      check(`R ${tag} ${name}: no sideways page scroll`, w <= vp.width + 1, w);
+      await q.screenshot({ path: path.join(OUT, `${tag}-${name}.png`), fullPage: true });
+    }
+    check(`P2 no page errors (${tag})`, q.errs.length === 0, q.errs);
+    await q.close();
+  }
+  fs.writeFileSync(path.join(OUT, 'e2e_results.json'), JSON.stringify({ base: 'fresh synthetic test database', passed: results.length - failures, failed: failures, results }, null, 1));
+  console.log(`\n${results.length - failures} passed, ${failures} failed`);
+  await b.close(); process.exit(failures ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });
