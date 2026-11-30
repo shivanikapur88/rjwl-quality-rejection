@@ -657,20 +657,19 @@ Clean clone of `50dd4f1`, fresh databases, script `verify3.sh` (output in `docs/
 
 **Not tested:** a release-signed Android device (including the release test pair in the design, §2), power loss, the iOS build, RJWL servers. The simulator covers storage **read** failures; storage **write** failures are covered by the existing unit tests.
 
-## 27. Astra's tenth recheck (commits `e649096`, `29daee2`)
+## 27. Astra's tenth recheck (commits `e649096`, `29daee2`, `3b3eb24`)
 
-Clean clone of `29daee2`, fresh databases, script `verify3.sh` (output in `docs/evidence/tenth-recheck/verify/`):
+Clean clone of `3b3eb24`, fresh databases, script `verify3.sh` (output in `docs/evidence/tenth-recheck/verify/`):
 
 | Check | Result |
 |---|---|
 | Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
 | Unit tests | 267 / 267 passed (14 new for the tenth recheck; 5 older tests rewritten to the new rules) |
-| Integration tests, RCSI ON | 71 / 71 passed (1 new: possible-duplicates pair across the production-day change) |
-| Integration tests, RCSI OFF | **first run 70 / 71**, rerun 71 / 71 (`integration_OFF.txt`, `integration_OFF_rerun.txt`) |
+| Integration tests, RCSI ON / OFF | 71 / 71 passed each (1 new: possible-duplicates pair across the production-day change) |
 | Fresh install, upgrade path, import check | exit 0 |
-| Debug APK | built, SHA-256 `e23f395d…24cb` |
+| Debug APK | built, SHA-256 `c064b2cb…b661` |
 
-**RCSI OFF first run.** The failing test was `Q7_retry_with_changed_remarks_is_a_conflict_identical_retry_is_a_replay`, which predates this round. Its setup request for the machine list got 409 while the simulator was running alongside on the same machine. That matches the API's "busy" answer while a parallel test holds the machine/production-count lock with RCSI off. The rerun on the same clean clone passed 71 / 71. It is recorded as a timing failure under load, not hidden.
+**Earlier clean clone of `29daee2`, RCSI OFF** (`docs/evidence/tenth-recheck/verify-29daee2/`): the first run passed **70 / 71**. The failing test was `Q7_retry_with_changed_remarks_is_a_conflict_identical_retry_is_a_replay`, which predates this round. Its setup request for the machine list got 409 while the simulator was running alongside on the same machine. That matches the API's "busy" answer while a parallel test holds the machine/production-count lock with RCSI off. The rerun on the same clean clone passed 71 / 71. It is recorded as a timing failure under load, not hidden.
 
 **Tenth-recheck tests on the reviewed code:**
 * Each of the 14 new tests **fails** when built against the app code of `aeec89f` (`tests_on_aeec89f.txt`).
