@@ -71,6 +71,10 @@ public sealed class EfAnalysisDatasetStore : IAnalysisDatasetStore
             Source = next.Bundle.Source, TableRows = JsonSerializer.Serialize(next.TableRows, AnalysisJson.Options), Payload = AnalysisJson.Serialize(next.Bundle),
             IsCurrent = true, BasedOnRevision = basedOn, PublishedAt = next.PublishedAtUtc, PublishedBy = next.PublishedBy,
         });
+        // Fable check: publication is audited like a production-count import (same transaction).
+        _db.AuditLog.Add(new Quality.Core.Entities.AuditLogEntry { UserId = next.PublishedBy, Action = Quality.Core.Common.AuditActions.AnalysisDatasetPublished, EntityType = "AnalysisDatasets",
+            EntityId = next.Revision.ToString(), OldValue = current?.Revision.ToString(), Timestamp = next.PublishedAtUtc,
+            NewValue = JsonSerializer.Serialize(new { next.Bundle.Source, next.Bundle.PeriodFrom, next.Bundle.PeriodTo, next.Bundle.DataThrough, Rows = next.TableRows }, AnalysisJson.Options) });
         await _db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         Parsed.TryAdd(next.Revision, next.Bundle);

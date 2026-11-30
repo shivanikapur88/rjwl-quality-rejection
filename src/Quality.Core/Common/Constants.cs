@@ -49,4 +49,5 @@ public static class AuditActions
     /// <summary>A half-applied approval was found and completed while someone else acted on the request (UserId = that caller).</summary>
     public const string CorrectionApprovalCompleted = "CORRECTION_APPROVAL_COMPLETED";
     public const string ProductionCountsImported = "PRODUCTION_COUNTS_IMPORTED";
+    public const string AnalysisDatasetPublished = "ANALYSIS_DATASET_PUBLISHED";   // analysis release (db/18)
 }

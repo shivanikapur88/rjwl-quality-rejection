@@ -297,7 +297,12 @@ button.hbar { cursor: pointer; } .hbar:hover { background: var(--row-hover); }
 .hbars.compact .hbar { padding: 3px 6px; }
 
 /* column chart: one column per day, stacked segments, label below */
-.cols-wrap { overflow-x: auto; padding-bottom: 4px; }
+.cols-wrap { padding-bottom: 4px; }
+.cols-scroll { overflow-x: auto; padding-bottom: 4px; }
+.col-readout { min-height: 2.6em; margin: 6px 0 0; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); color: var(--text-primary); }
+.cols-ref-note { color: var(--bad); font-weight: 700; margin: 4px 0 0; }
+.hbar-track.capped { position: relative; }
+.hbar-track.capped::after { content: "▶"; position: absolute; right: -2px; top: 50%; transform: translateY(-50%); font-size: 10px; color: var(--text-primary); }
 .cols { position: relative; display: flex; align-items: flex-end; gap: 3px; min-width: max-content; height: calc(var(--h) + 34px); padding-top: 14px; border-bottom: 1px solid var(--grid); }
 .col { all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 22px; height: 100%; cursor: default; border-radius: 4px; }
 button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
@@ -309,12 +314,15 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
 .col-mark { order: 99; font-size: 0.625rem; font-weight: 700; text-align: center; color: var(--text-secondary); line-height: 1.4; }
 .col-label { font-size: 0.6875rem; color: var(--text-secondary); margin-top: 2px; height: 18px; font-variant-numeric: tabular-nums; }
 .cols-ref { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--bad); pointer-events: none; margin-bottom: 20px; }
-.cols-ref-label { position: absolute; right: 0; top: -16px; font-size: 0.6875rem; color: var(--bad); font-weight: 700; background: var(--surface-1); padding: 0 4px; }
 .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 /* tones (segments, swatches, bars, pills): prefixed t- so they never pick up the .ok / .warning message styles */
-.t-s1 { --tone: var(--series-1); } .t-s2 { --tone: var(--series-2); } .t-s3 { --tone: var(--series-3); } .t-s4 { --tone: var(--series-4); } .t-s5 { --tone: var(--series-other); }
+/* Fable check: amber fills reach 3:1 against the light surface (bars are graphics: WCAG 1.4.11). */
+:root { --warn-bar: #a86f00; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --warn-bar: var(--series-4); } }
+:root[data-theme="dark"] { --warn-bar: var(--series-4); }
+.t-s1 { --tone: var(--series-1); } .t-s2 { --tone: var(--series-2); } .t-s3 { --tone: var(--series-3); } .t-s4 { --tone: var(--warn-bar); } .t-s5 { --tone: var(--series-other); }
 .t-ok, .t-good { --tone: var(--good); } .t-bad, .t-over { --tone: var(--bad); } .t-prov { --tone: color-mix(in srgb, var(--good) 45%, var(--series-4)); }
-.t-await, .t-none { --tone: var(--series-other); } .t-neutral { --tone: var(--border-strong); } .t-missing { --tone: var(--warn); } .t-warn { --tone: var(--series-4); }
+.t-await, .t-none { --tone: var(--series-other); } .t-neutral { --tone: var(--border-strong); } .t-missing { --tone: var(--warn); } .t-warn { --tone: var(--warn-bar); }
 .col-seg, .sw, .hbar-fill { background: var(--tone, var(--bar)); }
 .hbar-fill.t-low { background: repeating-linear-gradient(45deg, var(--bar), var(--bar) 4px, color-mix(in srgb, var(--bar) 45%, transparent) 4px, color-mix(in srgb, var(--bar) 45%, transparent) 8px); }
 .col-mark { color: var(--tone, var(--text-secondary)); }
@@ -333,7 +341,12 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
   .seg { align-self: stretch; } .seg button { flex: 1; }
   table.recon td:nth-child(7) { min-width: 180px; }
   /* Tables keep readable columns and scroll sideways inside their card (the page itself never scrolls sideways). */
-  #anaView .table-wrap table, #lossCard .table-wrap table { min-width: 560px; }
+  #anaView .table-wrap table:not(.stack), #lossCard .table-wrap table:not(.stack) { min-width: 560px; }
+  /* Stacked tables (one card per row): label above each value, the row's buttons full width. */
+  #analysis table.stack tr, #lossCard table.stack tr { grid-template-columns: 1fr 1fr; }
+  #analysis table.stack td .rowsbtn { width: 100%; }
+  #analysis table.stack tr.differs { background: color-mix(in srgb, var(--bad-bg) 55%, transparent); border-radius: 8px; padding: 12px 8px; }
+  #analysis table.stack tr.differs > * { background: none; }
   #anaView .table-wrap tbody th { min-width: 96px; }
 }
-@media (pointer: coarse) { #tabs a { padding: 12px 14px; } .hbar { min-height: 44px; } .col { min-width: 24px; } }
+@media (pointer: coarse) { #tabs a { padding: 12px 14px; } .hbar { min-height: 44px; } .col { width: 28px; } .rowsbtn { min-height: 44px; padding: 8px 14px; } }

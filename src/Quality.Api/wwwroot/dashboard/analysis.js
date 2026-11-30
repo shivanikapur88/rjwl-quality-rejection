@@ -27,6 +27,7 @@
   const signed = x => x === null || x === undefined ? '–' : (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(Math.abs(x));
   const node = (tag, cls, ...kids) => { const n = make(tag, cls); for (const k of kids) if (k !== null && k !== undefined && k !== false) n.append(k); return n; };
   const tc = t => t ? 't-' + t : '';   // chart tone class (prefixed: .ok/.warning are message styles)
+  const keyed = (n, k) => { n.dataset.key = k; return n; };
   const btn = (label, cls, onClick) => { const b = make('button', cls, label); b.type = 'button'; b.addEventListener('click', onClick); return b; };
 
   // ---------- navigation ----------
@@ -35,21 +36,36 @@
     for (const [k, v] of Object.entries(p || {})) if (v !== null && v !== undefined && v !== '') h.set(k, v);
     return '#' + h.toString();
   }
+  // Fable check: Back and drill-downs keep the user's place. Before each navigation the scroll position and the focused control (its
+  // data-key) are saved for the address being left; when that address is shown again, both are restored.
+  const places = new Map();
+  const savePlace = () => { const a = document.activeElement; places.set(location.hash, { y: window.scrollY, key: a && a.dataset ? a.dataset.key : null }); };
+  function restorePlace(hash) {
+    const pl = places.get(hash); if (!pl) return false;
+    if (pl.y !== null) window.scrollTo(0, pl.y);
+    if (pl.key) { const n = [...document.querySelectorAll('#analysis [data-key]')].find(x => x.dataset.key === pl.key); if (n) { n.focus({ preventScroll: pl.y !== null }); return true; } }
+    return true;
+  }
   /** A user action: a history step (Back undoes it), then the screen is redrawn from the address. */
   function go(view, p, opts = {}) {
     const next = hashFor(view, p);
+    savePlace();
     if (next !== location.hash) { if (opts.replace) history.replaceState(null, '', next); else history.pushState(null, '', next); }
     route(opts.focus !== false);
   }
   function markTabs(view) {
     const p = params(), keep = {};
     for (const k of ['from', 'to']) if (p.get(k) && view && view !== 'recon' && view !== 'leak') keep[k] = p.get(k);
+    let active = null;
     document.querySelectorAll('#tabs a').forEach(a => {
       const t = a.dataset.tab, on = (view || 'overview') === t;
-      a.setAttribute('aria-current', on ? 'page' : 'false');
+      a.setAttribute('aria-current', on ? 'page' : 'false'); if (on) active = a;
       if (t === 'overview') a.href = (QR.overviewHash && QR.overviewHash()) || '#';
       else a.href = hashFor(t, t === 'recon' || t === 'leak' ? {} : keep);
     });
+    // Fable check: the active tab is scrolled into the visible part of the tab strip (phones), without moving the page.
+    const bar = el('tabs');
+    if (active && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2);
   }
   function route(focus = false) {
     if (!session) return;
@@ -65,10 +81,12 @@
     el('dash').hidden = true; el('analysis').hidden = false; el('tip').hidden = true;
     document.title = VIEWS[view] + ' · Quality Rejection';
     const run = { model: showModel, leak: showLeak, rework: showRework, wip: showWip, recon: showRecon }[view];
-    run(p, ++seq, focus);
+    const mine = ++seq;
+    Promise.resolve(run(p, mine, focus && !places.has(key))).then(() => { if (mine === seq && !focus) restorePlace(key); });
   }
   window.addEventListener('hashchange', () => route(false));
   window.addEventListener('popstate', () => route(false));
+  window.addEventListener('scroll', () => { if (shownView) { const pl = places.get(location.hash); if (pl) pl.y = window.scrollY; } }, { passive: true });
 
   // ---------- page frame: title, source line, missing fields ----------
   function frame(view, p) {
@@ -93,12 +111,17 @@
     if (h.notes && h.notes.length) { const ul = make('ul', 'notes small'); for (const m of h.notes) ul.append(make('li', null, m)); box.append(ul); }
     return box;
   }
+  /** Fable check: an error is never a dead end: the user can go back, reset the filters or try again. */
   function failed(body, e, view) {
     body.replaceChildren();
     const box = node('div', 'card empty-state');
     box.append(make('h2', null, e.message.includes('No analysis dataset') ? 'No analysis dataset yet' : 'Could not load ' + VIEWS[view]));
     box.append(make('p', null, e.message));
-    box.append(btn('Try again', 'link-dark', () => { lastRouted = null; route(); }));
+    const acts = make('div', 'daynav');
+    if (history.length > 1) acts.append(btn('Back', null, () => history.back()));
+    if (location.hash !== hashFor(view, {})) acts.append(btn('Reset filters', 'primary', () => go(view, {})));
+    acts.append(btn('Try again', 'link-dark', () => { lastRouted = null; route(); }));
+    box.append(acts);
     body.append(box);
   }
   function chip(label, onRemove) { const b = make('button', 'chip'); b.type = 'button'; b.append(document.createTextNode(label + ' '), make('span', 'chip-x', '×')); b.setAttribute('aria-label', 'Remove filter ' + label); b.addEventListener('click', onRemove); return b; }
@@ -127,45 +150,59 @@
   }
 
   // ---------- charts (HTML) ----------
-  /** Horizontal bars. items: { label, value, text, title, tone, onClick, sub }. Values are printed; each bar has a full label. */
+  /** Horizontal bars. items: { label, value, text, title, tone, onClick, sub, key }. Values are printed; each bar has a full label.
+   *  opts.max: the scale (Fable check: a low-volume 50% row no longer flattens the others; its bar is capped and marked). */
   function hbars(items, opts = {}) {
     const host = make('div', 'hbars' + (opts.compact ? ' compact' : ''));
     if (!items.length) { host.append(make('p', 'muted small', opts.empty || 'Nothing to show.')); return host; }
-    const max = Math.max(...items.map(i => i.value || 0), opts.max || 0) || 1;
+    const max = opts.max || Math.max(...items.map(i => i.value || 0)) || 1;
     for (const it of items) {
       const row = it.onClick ? make('button', 'hbar') : make('div', 'hbar');
       if (it.onClick) { row.type = 'button'; row.addEventListener('click', it.onClick); } else row.tabIndex = 0;
+      row.dataset.key = 'bar:' + (it.key || it.label);
       row.setAttribute('aria-label', it.title || `${it.label}: ${it.text}`); row.title = it.title || '';
       const lab = node('span', 'hbar-label', it.label); if (it.sub) lab.append(make('span', 'hbar-sub', it.sub));
       const track = make('span', 'hbar-track'); const fill = make('span', 'hbar-fill ' + tc(it.tone));
-      fill.style.width = Math.max(0, Math.min(100, 100 * (it.value || 0) / max)) + '%'; track.append(fill);
+      const w = 100 * (it.value || 0) / max; fill.style.width = Math.max(0, Math.min(100, w)) + '%'; if (w > 100) track.classList.add('capped'); track.append(fill);
       row.append(lab, track, make('span', 'hbar-val', it.text));
       host.append(row);
     }
     return host;
   }
-  /** Vertical (column) bars per day. cols: { key, label, title, segments: [{ value, tone }], total, tone, onClick, mark }. */
+  /** Vertical (column) bars per day. cols: { key, label, title, segments: [{ value, tone }], total, tone, onClick, mark, selected }.
+   *  Fable check: every column is a button; tapping, focusing or hovering shows its value in the readout under the chart (touch and
+   *  keyboard users read values there). A column with an action runs it on tap. The selected column is scrolled into view. */
   function columns(cols, opts = {}) {
     const wrap = make('div', 'cols-wrap');
-    const host = make('div', 'cols'); host.setAttribute('role', 'list'); host.setAttribute('aria-label', opts.label || 'Chart');
+    const scroller = make('div', 'cols-scroll');
+    const host = make('div', 'cols'); host.setAttribute('role', 'group'); host.setAttribute('aria-label', opts.label || 'Chart');
     const max = Math.max(...cols.map(c => c.total || 0), opts.ref || 0) || 1;
     const h = opts.height || 140;
     host.style.setProperty('--h', h + 'px');
-    if (opts.ref) { const line = make('span', 'cols-ref'); line.style.bottom = (h * opts.ref / max) + 'px'; line.title = opts.refLabel || ''; host.append(line); if (opts.refLabel) line.append(make('span', 'cols-ref-label', opts.refLabel)); }
+    const out = make('p', 'col-readout small'); out.setAttribute('aria-live', 'polite');
+    const hint = opts.hint || (cols.some(c => c.onClick) ? 'Tap a column to open that day; focus or hover to read its value.' : 'Tap, focus or hover a column to read its value.');
+    out.textContent = hint;
+    if (opts.ref) { const line = make('span', 'cols-ref'); line.style.bottom = (h * opts.ref / max) + 'px'; line.title = opts.refLabel || ''; host.append(line); }
+    let selectedCol = null;
     for (const c of cols) {
-      const col = c.onClick ? make('button', 'col') : make('div', 'col');
-      col.setAttribute('role', 'listitem');
-      if (c.onClick) { col.type = 'button'; col.addEventListener('click', c.onClick); } else col.tabIndex = 0;
-      col.setAttribute('aria-label', c.title); col.title = c.title;
-      if (c.selected) col.classList.add('selected');
+      const col = make('button', 'col'); col.type = 'button';
+      col.dataset.key = 'col:' + c.key;
+      col.addEventListener('click', () => { out.textContent = c.title; if (c.onClick) c.onClick(); });
+      col.addEventListener('focus', () => { out.textContent = c.title; });
+      col.addEventListener('mouseenter', () => { out.textContent = c.title; });
+      col.setAttribute('aria-label', c.title);
+      if (c.selected) { col.classList.add('selected'); col.setAttribute('aria-current', 'date'); selectedCol = col; out.textContent = c.title; }
       const stack = make('span', 'col-stack ' + tc(c.tone));
       if (c.mark) { const m = make('span', 'col-mark ' + tc(c.tone), c.mark); stack.append(m); }
       for (const s of (c.segments || [])) { const seg = make('span', 'col-seg ' + tc(s.tone)); seg.style.height = (h * (s.value || 0) / max) + 'px'; stack.append(seg); }
       col.append(stack, make('span', 'col-label', c.label));
       host.append(col);
     }
-    wrap.append(host);
+    scroller.append(host); wrap.append(scroller);
+    if (opts.refLabel) wrap.append(make('p', 'cols-ref-note small', '- - - ' + opts.refLabel));
+    wrap.append(out);
     if (opts.legend) { const lg = make('div', 'legend'); for (const [tone, l] of opts.legend) { const s = make('span'); s.append(make('i', 'sw ' + tc(tone)), document.createTextNode(l)); lg.append(s); } wrap.append(lg); }
+    if (selectedCol) requestAnimationFrame(() => { if (scroller.scrollWidth > scroller.clientWidth) scroller.scrollLeft = Math.max(0, selectedCol.offsetLeft - (scroller.clientWidth - selectedCol.offsetWidth) / 2); });
     return wrap;
   }
   function tiles(list) {
@@ -177,7 +214,8 @@
   function table(head, rows, opts = {}) {
     const wrap = make('div', 'table-wrap');
     if (!rows.length) { wrap.append(make('p', 'muted small', opts.empty || 'No rows.')); return wrap; }
-    const t = make('table', opts.cls || ''); if (opts.caption) t.append(make('caption', 'sr-only', opts.caption));
+    // Fable check: wide tables become one card per row on phones (opts.stack), so every column stays readable without sideways scrolling.
+    const t = make('table', [opts.cls || '', opts.stack ? 'stack' : ''].join(' ').trim()); if (opts.caption) t.append(make('caption', 'sr-only', opts.caption));
     const tr = make('tr'); head.forEach((h, i) => { const th = make('th', (opts.num || []).includes(i) ? 'num' : '', h); th.scope = 'col'; tr.append(th); });
     const thead = make('thead'); thead.append(tr); t.append(thead);
     const tb = make('tbody');
@@ -186,9 +224,9 @@
     rows.forEach((r, idx) => {
       const row = make('tr', (r.cls || '') + (r.onClick ? ' clickable' : ''));
       r.cells.forEach((c, i) => {
-        const td = make(i === 0 ? 'th' : 'td', (opts.num || []).includes(i) ? 'num' : ''); if (i === 0) td.scope = 'row';
+        const td = make(i === 0 ? 'th' : 'td', (opts.num || []).includes(i) ? 'num' : ''); if (i === 0) td.scope = 'row'; td.dataset.label = head[i];
         const o = c && typeof c === 'object' && !(c instanceof Node) ? c : { text: c };
-        if (i === 0 && r.onClick) { const b = btn(o.text ?? '', 'rowbtn', ev => { ev.stopPropagation(); r.onClick(); }); if (r.label) b.setAttribute('aria-label', r.label); td.append(b); }
+        if (i === 0 && r.onClick) { const b = btn(o.text ?? '', 'rowbtn', ev => { ev.stopPropagation(); r.onClick(); }); b.dataset.key = 'row:' + (r.key || o.text); if (r.label) b.setAttribute('aria-label', r.label); td.append(b); }
         else if (o.node) td.append(o.node); else if (c instanceof Node) td.append(c); else td.textContent = o.text ?? '';
         if (o.cls) td.classList.add(...o.cls.split(' ')); if (o.title) td.title = o.title;
         row.append(td);
@@ -235,17 +273,19 @@
 
     const top = r.rows.slice(0, 12);
     const chart = hbars(top.map(x => ({
-      label: `${x.model || 'Model not recorded'} · ${x.defect}`, sub: x.stageLabel,
+      label: `${x.model || 'Model not recorded'} · ${x.defect}`,
       value: mode === 'rate' ? (x.rate || 0) : x.rejected,
       text: mode === 'rate' ? (x.rate === null ? 'no rate' : `${pct(x.rate, 2)} (${fmt(x.rejected)} ÷ ${fmt(x.denominator)})`) : `${fmt(x.rejected)} · ${pct(x.shareOfRejects)} of rejects`,
-      tone: x.lowVolume ? 'low' : mode === 'rate' && x.rate === null ? 'none' : '',
+      tone: x.lowVolume ? 'low' : mode === 'rate' && x.rate === null ? 'none' : '', sub: x.stageLabel + (x.lowVolume ? ` · low volume (${fmt(x.denominator)} pieces)` : ''),
       title: `${x.model || 'Model not recorded'}, ${x.defect}, found at ${x.stageLabel}: ${fmt(x.rejected)} rejected (${pct(x.shareOfRejects)} of rejects in view)`
         + (x.rate === null ? `; no rate: ${x.rateUnavailable}` : `; ${x.rateLabel}: ${pct(x.rate, 2)} = ${fmt(x.rejected)} ÷ ${fmt(x.denominator)} ${x.denominatorLabel}`) + (x.lowVolume ? '; low volume' : ''),
-      onClick: x.model && !r.model ? () => set({ model: x.model }) : null,
-    })), { empty: 'No rejects in this selection.' });
+      onClick: x.model && !r.model ? () => set({ model: x.model }) : null, key: `${x.model}|${x.stage}|${x.defect}`,
+    })), { empty: 'No rejects in this selection.',
+      // Fable check: in rate mode the scale comes from rows with enough volume, so one low-volume row cannot flatten the rest.
+      max: mode === 'rate' ? Math.max(...top.filter(x => !x.lowVolume).map(x => x.rate || 0), 0) || undefined : undefined });
     body.append(card(r.model ? `Defect breakdown of ${r.model}` : (mode === 'rate' ? 'Highest rejection rate' : 'Most rejects') + ' · top ' + top.length,
       make('p', 'muted small', mode === 'rate'
-        ? `Rate = rejects ÷ the quantity recorded for the stage (shown beside it). Rows with fewer than ${r.lowVolumeThreshold} pieces are marked low volume. Rows with no denominator have no rate and rank last, never as 0%.`
+        ? `Rate = rejects ÷ the quantity recorded for the stage (shown beside it). Hatched bars are low volume (fewer than ${r.lowVolumeThreshold} pieces): read them with their numbers; the scale is set by the other rows, and a bar that runs off it ends in an arrow. Rows with no denominator have no rate and rank last, never as 0%.`
         : 'Share of rejects = this row ÷ all rejects in view (not a rejection rate). Select a row to see that model’s defects.'), chart));
 
     if (r.summaryChecks.length) {
@@ -259,15 +299,15 @@
           m.gdcRate === null ? (m.cast === null ? 'no cast count' : '–') : `${pct(m.gdcRate, 2)} (${fmt(m.gdcRejected)} ÷ ${fmt(m.cast)})`,
           m.laterPerMachiningPiece === null ? (m.machiningPieces === null ? 'no machining count' : '–') : `${pct(m.laterPerMachiningPiece, 2)} (${fmt(m.laterRejected)} ÷ ${fmt(m.machiningPieces)})`],
         onClick: m.model ? () => set({ model: m.model }) : null, label: m.model ? 'Show defects of ' + m.model : null,
-      })), { num: [1, 2, 3, 4] })));
+      })), { num: [1, 2, 3, 4], stack: true })));
     body.append(card(r.model ? `All defects of ${r.model}` : 'All rows', make('p', 'muted small', `${fmt(r.totalRejects)} rejects in view. Found at = the stage where the defect was found, not its cause.`),
       table(['Model', 'Found at', 'Defect', 'Rejected', 'Share of rejects', 'Denominator', 'Rate', 'Note'], r.rows.map(x => ({
         cells: [x.model || 'Model not recorded', x.stageLabel, x.defect, fmt(x.rejected), pct(x.shareOfRejects),
           x.denominator === null ? '–' : `${fmt(x.denominator)} ${x.denominatorLabel}`,
           { text: x.rate === null ? 'no rate' : pct(x.rate, 2), title: x.rateLabel },
           [x.lowVolume ? 'Low volume' : '', x.rate === null ? x.rateUnavailable : x.rateLabel, x.confirmedCause ? 'Confirmed cause: ' + x.confirmedCause : ''].filter(Boolean).join(' · ')],
-        onClick: x.model && !r.model ? () => set({ model: x.model }) : null, label: x.model ? 'Show defects of ' + x.model : null,
-      })), { num: [3, 4, 6], cls: 'dense' })));
+        onClick: x.model && !r.model ? () => set({ model: x.model }) : null, label: x.model ? 'Show defects of ' + x.model : null, key: `${x.model}|${x.stage}|${x.defect}`,
+      })), { num: [3, 4, 6], cls: 'dense', stack: true })));
     if (focus) h1.focus();
   }
 
@@ -280,19 +320,24 @@
   async function showLeak(p, mine, focus) {
     const { body, h1 } = frame('leak', p);
     const q = new URLSearchParams(); if (p.get('model')) q.set('model', p.get('model')); if (p.get('from')) q.set('fromDate', p.get('from')); if (p.get('to')) q.set('toDate', p.get('to'));
+    if (p.get('die')) q.set('die', p.get('die'));
     let r; try { r = await api('/api/analysis/air-leakage?' + q); } catch (e) { if (mine === seq) failed(body, e, 'leak'); return; }
     if (mine !== seq) return;
-    const h = r.header, state = { model: r.model, from: r.cohortFrom, to: r.cohortTo };
+    const h = r.header, state = { model: r.model, from: r.cohortFrom, to: r.cohortTo, die: r.die || '' };
     const set = patch => go('leak', { ...state, ...patch });
     body.replaceChildren(sourceBlock(h));
     body.append(filters([
       { name: 'model', label: 'Model', type: 'select', value: r.model, auto: true, options: r.models.map(m => [m, m]) },
+      { name: 'die', label: 'Die', type: 'select', value: state.die, auto: true, options: [['', 'All dies'], ...r.allDies.map(d => [d, 'Die ' + d])] },
       { name: 'from', label: 'Cast from', type: 'date', value: r.cohortFrom, min: h.periodFrom, max: h.periodTo },
       { name: 'to', label: 'Cast to', type: 'date', value: r.cohortTo, min: h.periodFrom, max: h.periodTo },
-    ], v => set(v)));
+    ], v => set(v.model !== state.model ? { ...v, die: '' } : v)));
+    if (r.die) body.append(node('div', 'chips', chip('Die: ' + r.die, () => set({ die: '' }))));
     const att = r.attribution;
     body.append(tiles([
-      { label: r.measureLabel, value: r.cohortPer100 === null ? '–' : p100(r.cohortPer100), note: r.cohortCast === null ? `${fmt(r.cohortFailures)} known failures; no wheels-cast count for this cohort` : `${fmt(r.cohortFailures)} known failures ÷ ${fmt(r.cohortCast)} wheels cast × 100`, hero: true },
+      { label: r.measureLabel, value: r.cohortPer100 === null ? '–' : p100(r.cohortPer100), hero: true,
+        note: (r.cohortCast === null ? `${fmt(r.cohortFailures)} known failures; no wheels-cast count for this cohort` : `${fmt(r.cohortFailures)} known failures ÷ ${fmt(r.cohortCast)} wheels cast × 100`)
+          + (r.rateCastTo && r.rateCastTo < r.cohortTo ? ` · wheels cast after ${dd(r.rateCastTo)} are not tested yet and are left out` : '') + ' · provisional: recent casting dates are still being tested' },
       { label: 'Failures found during the test period', value: fmt(r.testPeriod.failures), note: `incl. ${fmt(r.testPeriod.castBeforePeriod)} from wheels cast before ${dd(h.periodFrom)} (test activity, not this cohort)` },
       { label: 'Last test date covered', value: r.lastTestDate ? dd(r.lastTestDate) : '–', note: `Casting dates within ${r.provisionalDays} days of it are provisional; later ones await tests.` },
       { label: 'Failures with a machine', value: att.coverage === null ? '–' : pct(att.coverage, 0), note: `${fmt(att.assigned)} assigned · ${fmt(att.unknownMachine)} unknown machine · ${fmt(att.suppressed)} withheld (tracker conflict)` },
@@ -302,18 +347,20 @@
 
     const dies = r.dies;
     const hasRate = dies.some(d => d.per100 !== null);
-    body.append(card('Dies · ' + (hasRate ? r.measureLabel : 'known failures (counts only: no wheels-cast count for this cohort)'),
-      hbars(dies.map(d => ({ label: 'Die ' + d.die, sub: d.attribution === 'Suppressed: tracker conflict' ? 'machine withheld' : d.machines.join(', ') || 'no machine recorded',
+    body.append(card('Dies · ' + (hasRate ? 'known failures per 100 wheels cast on the die (die matrix)' : 'known failures (counts only: no wheels-cast count for this cohort)'),
+      make('p', 'muted small', r.die ? `Showing die ${r.die}: its casting dates and machines are below. Remove the die filter to compare all dies.` : 'Select a die to see its casting dates and machines.'),
+      hbars(dies.map(d => ({ label: 'Die ' + d.die, key: 'die:' + d.die, onClick: r.die ? null : () => set({ die: d.die }), sub: d.attribution === 'Suppressed: tracker conflict' ? 'machine withheld' : d.machines.join(', ') || 'no machine recorded',
         value: hasRate ? (d.per100 || 0) : d.failuresCohort, tone: d.attribution.startsWith('Suppressed') ? 'warn' : '',
         text: hasRate ? (d.per100 === null ? 'no rate' : `${p100(d.per100)} (${fmt(d.failuresCohort)} ÷ ${num(d.castCohort)})`) : `${fmt(d.failuresCohort)} failures`,
         title: `Die ${d.die}: ${fmt(d.failuresCohort)} known failures from wheels cast ${dd(r.cohortFrom)}–${dd(r.cohortTo)}, tests through ${r.lastTestDate ? dd(r.lastTestDate) : '—'}; ${d.castNote}`
           + (d.per100 === null ? '' : `; ${p100(d.per100)} per 100 wheels cast`) + `; ${fmt(d.failuresTestPeriod)} failures in the test period; machines: ${d.machines.join(', ') || 'none recorded'} (${d.attribution})` }))),
-      make('p', 'muted small', 'Cutoff: tests through ' + (r.lastTestDate ? ddd(r.lastTestDate) : '—') + '. Each bar uses wheels cast on the die over the same casting period (die matrix).')));
+      make('p', 'muted small', 'Cutoff: tests through ' + (r.lastTestDate ? ddd(r.lastTestDate) : '—') + '. Each bar uses wheels cast on the die over the same casting period (die matrix)'
+        + (r.untestedShareOfDieCast > 0 ? `; ${pct(r.untestedShareOfDieCast, 0)} of those wheels were cast after the last test, so these rates are provisional and understated.` : '.'))));
 
     const cd = r.castingDates;
-    body.append(card('Casting dates · known failures per 100 wheels cast that day',
-      columns(cd.map(d => ({ key: d.date, label: dnum(d.date), tone: LEAK_TONE[d.status], total: d.per100 ?? 0,
-        segments: d.per100 === null ? [] : [{ value: d.per100, tone: LEAK_TONE[d.status] }], mark: d.status === 'AwaitingTests' ? '…' : d.status === 'NoCasting' ? '0' : null,
+    body.append(card(r.die ? `Casting dates · die ${r.die} · known failures (counts: wheels cast per die per day are not recorded)` : 'Casting dates · known failures per 100 wheels cast that day',
+      columns(cd.map(d => ({ key: d.date, label: dnum(d.date), tone: LEAK_TONE[d.status], total: r.die ? d.failures : (d.per100 ?? 0),
+        segments: r.die ? (d.failures ? [{ value: d.failures, tone: LEAK_TONE[d.status] }] : []) : d.per100 === null ? [] : [{ value: d.per100, tone: LEAK_TONE[d.status] }], mark: d.status === 'AwaitingTests' ? '…' : d.status === 'NoCasting' ? '0' : null,
         title: `${ddd(d.date)}: ${LEAK_LABEL[d.status]}` + (d.cast === null ? ', no wheels-cast count' : `, ${fmt(d.cast)} wheels cast`) + `, ${fmt(d.failures)} known failures` + (d.per100 === null ? '' : ` (${p100(d.per100)} per 100)`) })),
         { label: 'Known failures per 100 wheels cast by casting date', legend: [['ok', 'Tested'], ['prov', 'Provisional (follow-up incomplete)'], ['await', 'Awaiting tests (no rate)'], ['neutral', 'No casting']] }),
       make('h3', 'sub', 'Leak-test days'),
@@ -332,15 +379,16 @@
       make('p', 'muted small', `${fmt(r.lag.knownFailures)} failures with both dates · median ${r.lag.medianDays ?? '–'} days · 90% within ${r.lag.p90Days ?? '–'} days.`)));
 
     body.append(card('Dies (table)', table(['Die', 'Wheels cast (cohort)', 'Known failures (cohort)', 'Per 100 cast', 'Failures in test period', 'Machines', 'Attribution'],
-      dies.map(d => ({ cells: [d.die, { text: num(d.castCohort), title: d.castNote }, fmt(d.failuresCohort), p100(d.per100), fmt(d.failuresTestPeriod), d.machines.join(', ') || '–', d.attribution] })), { num: [1, 2, 3, 4] })));
+      dies.map(d => ({ key: 'die:' + d.die, cells: [d.die, { text: num(d.castCohort), title: d.castNote }, fmt(d.failuresCohort), p100(d.per100), fmt(d.failuresTestPeriod), d.machines.join(', ') || '–', d.attribution],
+        onClick: r.die ? null : () => set({ die: d.die }), label: 'Show die ' + d.die })), { num: [1, 2, 3, 4], stack: true })));
     body.append(card('Wheels cast by die vs by casting date', make('p', 'muted small', 'Each count is used only for its own view; differences are kept for reconciliation.'),
       table(['Model', 'By die (matrix)', 'Matrix period', 'By casting date', 'Difference (date − die)', 'Note'],
-        r.castComparison.map(c => ({ cells: [c.model, num(c.byDie), c.byDiePeriod, num(c.byDate), signed(c.difference), c.note] })), { num: [1, 3, 4] })));
+        r.castComparison.map(c => ({ cells: [c.model, num(c.byDie), c.byDiePeriod, num(c.byDate), signed(c.difference), c.note] })), { num: [1, 3, 4], stack: true })));
     const rec = r.reconciliation;
     body.append(card('Tracker reconciliation · Consolidate vs daily sheets',
       make('p', 'small', `${fmt(rec.keysCompared)} model + die + casting-date keys compared; ${fmt(rec.keysMatched)} agree.` + (rec.dieTotalsBalancedButDatesDiffer.length ? ' ' + rec.dieTotalsBalancedButDatesDiffer.join('; ') + '.' : '')),
       table(['Model', 'Die', 'Casting date', 'Consolidate', 'Daily sheets', 'Difference (daily − consolidate)'],
-        rec.mismatches.map(m => ({ cells: [m.model, m.die, dd(m.castingDate), fmt(m.consolidate), fmt(m.daily), signed(m.difference)] })), { num: [3, 4, 5], empty: 'Every key agrees.' }),
+        rec.mismatches.map(m => ({ cells: [m.model, m.die, dd(m.castingDate), fmt(m.consolidate), fmt(m.daily), signed(m.difference)] })), { num: [3, 4, 5], empty: 'Every key agrees.', stack: true }),
       ...rec.suppressed.map(s => make('p', 'warning small', `${s.model} die ${s.die} (${s.dates.map(dd).join(', ')}): ${s.reason}`))));
     body.append(card('Casting dates (table)', table(['Casting date', 'Status', 'Wheels cast', 'Known failures', 'Per 100 cast'],
       cd.map(d => ({ cells: [dd(d.date), LEAK_LABEL[d.status], num(d.cast), fmt(d.failures), p100(d.per100)] })), { num: [2, 3, 4] })));
@@ -362,7 +410,7 @@
     const set = (patch, o) => go('recon', { ...state, ...patch }, o);
     body.replaceChildren(sourceBlock(h));
     const nav = make('div', 'daynav');
-    nav.append(btn('‹ Previous day', 'link-dark', () => set({ date: addDays(r.date, -1), open: '' })));
+    const prev = btn('‹ Previous day', 'link-dark', () => set({ date: addDays(r.date, -1), open: '' })); prev.disabled = r.date <= h.periodFrom; nav.append(prev);
     if (r.date < h.periodTo) nav.append(btn('Next day ›', 'link-dark', () => set({ date: addDays(r.date, 1), open: '' })));
     body.append(filters([
       { name: 'date', label: 'Production date', type: 'date', value: r.date, min: h.periodFrom, max: h.periodTo },
@@ -383,7 +431,10 @@
       { label: 'Left out: missing production count', value: fmt(per.missingCountRejects), note: per.missingCountDays.length ? per.missingCountDays.map(dd).join(', ') : 'none' },
       { label: 'Awaiting register', value: fmt(per.awaitingRegister.length) + ' days', note: per.awaitingRegister.length ? per.awaitingRegister.map(dd).join(', ') : 'none' },
     ]));
-    body.append(card('Overall rejection by production day', strip, make('p', 'muted small', 'Select a day to reconcile it. A no-casting day shows the plant’s 0% display in neutral grey: it is not a day that met target.')));
+    const rates = make('details'); rates.append(make('summary', null, 'Show daily rates as a table'));
+    rates.append(table(['Day', 'Status', 'Rejects', 'GDC production', 'Overall (day)'], per.days.map(d => ({ key: 'day:' + d.date, cells: [dd(d.date), d.label, d.status === 'AwaitingRegister' ? '–' : fmt(d.rejects), d.gdcProduction === null ? '–' : fmt(d.gdcProduction),
+      d.status === 'NoCasting' ? 'No casting (0% display)' : d.displayRate === null ? '–' : pct(d.displayRate, 2)], onClick: () => set({ date: d.date, open: '' }), label: 'Reconcile ' + dd(d.date) })), { num: [2, 3, 4], limit: 0 }));
+    body.append(card('Overall rejection by production day', strip, make('p', 'muted small', 'Select a day to reconcile it. A no-casting day shows the plant’s 0% display in neutral grey: it is not a day that met target.'), rates));
 
     const dayBox = card(`${ddd(r.date)} · ${r.dayLabel}`);
     dayBox.classList.add('day-' + r.dayStatus);
@@ -394,19 +445,21 @@
       const dif = x.difference === null ? '–' : x.isRate ? (x.difference > 0 ? '+' : '') + (Number(x.difference) * 100).toFixed(2) + ' pts' : signed(Number(x.difference));
       return { cls: x.status === 'Differs' ? 'differs' : '', cells: [x.measure, v(x.register), v(x.calculated), dif,
         { node: pill(x.status, STATUS_TONE[x.status] || 'missing') },
-        x.contributors.length ? { node: btn(`View ${x.contributors.length} rows`, 'rowsbtn', ev => { ev.stopPropagation(); set({ open: x.key }); }) } : '–',
+        x.contributors.length ? { node: keyed(btn(`View ${x.contributors.length} rows`, 'rowsbtn', ev => { ev.stopPropagation(); set({ open: x.key }); }), 'rows:' + x.key) } : '–',
         x.explanation, `${x.registerSource} | ${x.calculatedSource}`],
         onClick: x.contributors.length ? () => set({ open: x.key }) : null, label: x.contributors.length ? `Show the ${x.contributors.length} rows behind ${x.measure}` : null };
-    }), { num: [1, 2, 3], cls: 'recon' }));
+    }).map((row, i) => ({ ...row, key: r.rows[i].key })), { num: [1, 2, 3], cls: 'recon', stack: true }));
     body.append(dayBox);
     const sel = r.rows.find(x => x.key === open);
     if (sel) {
       const box = card(`Rows behind “${sel.measure}” · ${ddd(r.date)}`);
       box.classList.add('drill');
       box.append(make('p', 'small', `Register ${sel.register ?? '–'} (${sel.registerSource}); calculated ${sel.calculated ?? '–'} from ${sel.calculatedSource}. ${sel.explanation}`));
-      box.append(table(['Sheet', 'Date', 'Model', 'Item', 'Quantity'], sel.contributors.map(c => ({ cells: [c.sheet, dd(c.date), c.model || '—', c.item, fmt(c.quantity)] })), { num: [4] }));
+      box.append(table(['Sheet', 'Date', 'Model', 'Item', 'Quantity'], sel.contributors.map(c => ({ cells: [c.sheet, dd(c.date), c.model || '—', c.item, fmt(c.quantity)] })), { num: [4], stack: true }));
       box.append(make('p', 'small', `Total ${fmt(sel.contributors.reduce((a, c) => a + c.quantity, 0))}.`));
-      const back = btn('Back to all measures', 'primary', () => history.back()); box.append(back);
+      // Fable check: returns to the same day without leaving the app (a shared link with &open= has no history to go back to).
+      const back = btn('Back to all measures', 'primary', () => { places.set(hashFor('recon', { ...state }), { y: null, key: 'rows:' + sel.key }); go('recon', { ...state, open: '' }, { replace: true, focus: false }); });
+      box.append(back);
       body.insertBefore(box, dayBox.nextSibling);
       back.focus();
     }
@@ -420,7 +473,7 @@
       const row = (name, q, rate) => ({ cells: [name, fmt(q), rate ? fmt(rate.rejectedWithProduction) : '–', rate ? fmt(rate.rejectedOnZeroCount || 0) : '–', rate ? fmt(rate.rejectedWithoutCount) : fmt(q),
         rate ? `${fmt(rate.countSlots)} / ${fmt(rate.expectedSlots)}` : '–', rate && rate.rate !== null ? pct(rate.rate, 2) : rate && rate.countRows && !rate.produced ? 'No production' : '–'] });
       live.append(table(['Shop', 'Rejected', 'On shifts with production', 'On confirmed-zero shifts', 'Left out (no count)', 'Counts received', 'Rate'],
-        [...t.shops.map(s => row(s.shopName, s.quantity, s.rate)), row('All shops', t.total.quantity, t.total.rate)], { num: [1, 2, 3, 4, 5, 6], empty: 'No live records for this day.' }));
+        [...t.shops.map(s => row(s.shopName, s.quantity, s.rate)), row('All shops', t.total.quantity, t.total.rate)], { num: [1, 2, 3, 4, 5, 6], empty: 'No live records for this day.', stack: true }));
       if (!t.total.quantity) live.append(make('p', 'muted small', 'No rejections were entered in the app for this selection (live shared-handset capture is on hold).'));
     }).catch(e => { if (mine === seq) live.append(make('p', 'error', e.message)); });
     if (focus && !sel) h1.focus();
@@ -456,7 +509,7 @@
       title: `${ddd(d.date)}: ${fmt(d.operations)} operations (${Object.entries(d.byCause).map(([c, v]) => `${c} ${v}`).join(', ')})` })),
       { label: 'Rework operations by date', legend: r.causes.map(c => [toneOf(c.cause), c.cause]) })));
     body.append(card('Measures that need more fields', table(['Measure', 'Available', 'Value', 'What it needs / how it is computed'],
-      r.measures.map(m => ({ cells: [m.name, m.available ? 'Yes' : 'Not yet', m.available ? (m.name === 'Recovery yield' ? pct(m.value) : fmt(Math.round(m.value * 10) / 10)) : '–', m.detail] })), { num: [2] })));
+      r.measures.map(m => ({ cells: [m.name, m.available ? 'Yes' : 'Not yet', m.available ? (m.name === 'Recovery yield' ? pct(m.value) : fmt(Math.round(m.value * 10) / 10)) : '–', m.detail] })), { num: [2], stack: true })));
     body.append(card('By model', table(['Model', 'Operations'], [...r.byModel.map(m => ({ cells: [m.model, fmt(m.operations)] })),
       ...(r.operationsWithoutModel ? [{ cells: ['Model not recorded', fmt(r.operationsWithoutModel)] }] : [])], { num: [1] })));
     body.append(card('Causes (table)', table(['Cause', 'Operations', 'Share'], r.causes.map(c => ({ cells: [c.cause, fmt(c.operations), pct(c.share)] })), { num: [1, 2] })));
@@ -473,7 +526,7 @@
     if (mine !== seq) return;
     const h = r.header, state = { from: h.from, to: h.to, model: p.get('model') || '' };
     const set = patch => go('wip', { ...state, ...patch });
-    const models = [...new Set([...r.stock.map(s => s.model), ...r.late.map(l => l.model).filter(Boolean)])].sort();
+    const models = r.availableModels;   // Fable check: every model of the dataset, not only those in the filtered view
     body.replaceChildren(sourceBlock(h));
     body.append(filters([
       { name: 'from', label: 'From', type: 'date', value: h.from, min: h.periodFrom, max: h.periodTo },
@@ -483,6 +536,7 @@
     // Graphs first: closing stock and late detection.
     const stockCard = card('Cast-wheel stock awaiting machining');
     if (!r.stockAvailable) stockCard.append(make('p', 'warning', r.stockNote + ' Upload the Casting WIP sheet (opening, cast, transferred to machining, adjustments, closing, by model and day) to unlock this view.'));
+    else if (!r.stock.length) stockCard.append(make('p', 'muted', r.stockNote + ' ' + (h.notes.find(n => n.startsWith('No casting-WIP records in the selected dates')) || '')));
     else {
       const byModel = {}; for (const s of r.stock) (byModel[s.model] ||= []).push(s);
       for (const [m, rows] of Object.entries(byModel)) {
@@ -506,16 +560,16 @@
     body.append(lateCard);
     if (r.stockAvailable) body.append(card('Stock movement (table)', table(['Date', 'Model', 'Opening', 'Cast', 'Transferred', 'Adjustments', 'Calculated closing', 'Reported closing', 'Unexplained', 'Status', 'Note'],
       r.stock.map(s => ({ cls: s.unexplained ? 'differs' : '', cells: [dd(s.date), s.model, num(s.opening), num(s.cast), num(s.transferred), num(s.adjustments), num(s.closingCalculated), num(s.closingReported), signed(s.unexplained), s.status, s.note] })),
-      { num: [2, 3, 4, 5, 6, 7, 8], cls: 'dense' })));
+      { num: [2, 3, 4, 5, 6, 7, 8], cls: 'dense', stack: true })));
     if (r.lateAvailable) body.append(card('Late detection (table)', table(['Detection date', 'Model', 'Found at', 'Defect', 'Quantity', 'Casting batch'],
-      r.late.map(l => ({ cells: [dd(l.date), l.model || 'Model not recorded', l.stage === 'PT' ? 'PT' : 'Final', l.defect, fmt(l.quantity), l.link] })), { num: [4], cls: 'dense' })));
+      r.late.map(l => ({ cells: [dd(l.date), l.model || 'Model not recorded', l.stage === 'PT' ? 'PT' : 'Final', l.defect, fmt(l.quantity), l.link] })), { num: [4], cls: 'dense', stack: true })));
     if (focus) h1.focus();
   }
 
   // =====================================================================================================================
   // Overview: Casting loss breakdown (warm-up + casting defects + machine setting = CR)
   // =====================================================================================================================
-  let lossSeq = 0, lossDay = null, lastOverview = null;
+  let lossSeq = 0, lossDay = null, lastOverview = null, lossFocus = null;
   async function renderLoss(detail) {
     lastOverview = detail;
     const mine = ++lossSeq, { sel, report } = detail;
@@ -530,12 +584,19 @@
     }
     if (mine !== lossSeq) return;
     const h = c.header;
-    text(el('lossEq'), `Warm-up ${fmt(c.warmUp)} + casting defects ${fmt(c.castingDefects)} + machine setting ${fmt(c.setting)} = CR ${fmt(c.cr)}`
-      + (c.unresolvedDays ? ` (incl. ${c.unresolvedDays} unresolved register day${c.unresolvedDays === 1 ? '' : 's'} shown as recorded)` : ''));
+    // Fable check: the parts and the CR add up on screen. An unresolved register day keeps its recorded CR, and the difference it
+    // makes is stated; days without a GDC count stay in the CR total but out of the rates, and are named.
+    const parts = c.warmUp + c.castingDefects + c.setting;
+    text(el('lossEq'), `Warm-up ${fmt(c.warmUp)} + casting defects ${fmt(c.castingDefects)} + machine setting ${fmt(c.setting)}`
+      + (c.unresolvedAdjustment ? ` = ${fmt(parts)}; CR ${fmt(c.cr)} (${signed(c.unresolvedAdjustment)} on ${c.unresolvedDays} unresolved register day${c.unresolvedDays === 1 ? '' : 's'}, shown as recorded)` : ` = CR ${fmt(c.cr)}`));
     const box = make('div');
     const outside = sel.from < h.periodFrom || sel.to > h.periodTo;
-    box.append(make('p', 'muted small', `Workbook dataset, ${dd(h.from)} – ${dd(h.to)} (data through ${dd(h.dataThrough)})` + (outside ? `; the Overview range extends beyond the dataset, which covers ${dd(h.periodFrom)} – ${dd(h.periodTo)}.` : '.')
-      + ` Overall rejection ${pct(c.overallRate, 2)} against the 5% target (incl. warm-up); CR ${pct(c.crRate, 2)} of ${fmt(c.gdcProduction)} wheels cast. ${c.daysOverWarmUpTarget} day(s) over ${c.warmUpTarget} warm-up shots.`));
+    box.append(node('p', 'small', node('b', null, 'Source: '), `${h.source}, ${dd(h.from)} – ${dd(h.to)} (data through ${dd(h.dataThrough)}, revision ${h.revision.slice(0, 8)})`
+      + (outside ? `. The Overview range extends beyond the dataset, which covers ${dd(h.periodFrom)} – ${dd(h.periodTo)}.` : '.')));
+    const excluded = c.missingCountDays.length ? ` (${c.missingCountDays.map(dd).join(', ')} left out of the rates: GDC count missing)` : '';
+    box.append(make('p', 'muted small', `Overall rejection ${pct(c.overallRate, 2)} = ${fmt(c.overallRejectsInRate)} ÷ ${fmt(c.gdcProduction)} wheels cast, against the 5% target (incl. warm-up). `
+      + `CR in the rate ${fmt(c.crInRate)} ÷ ${fmt(c.gdcProduction)} = ${pct(c.crRate, 2)}${excluded}. ${c.daysOverWarmUpTarget} day(s) over ${c.warmUpTarget} warm-up shots.`));
+    for (const m of h.missing) box.append(make('p', 'warning small', m));
     const gdc = report && report.shops.find(s => s.shopCode === 'GDC');
     if (gdc) {
       const live = make('p', 'small');
@@ -550,7 +611,7 @@
       mark: d.noCasting ? 'NC' : d.rule === 'Unresolved' ? '!' : null,
       title: `${ddd(d.date)}: warm-up ${fmt(d.warmUp)}` + (d.warmUpShare === null ? (d.noCasting ? ' (no casting: share undefined)' : ' (no GDC count)') : ` (${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast)`)
         + ` + casting defects ${fmt(d.castingDefects)} + setting ${fmt(d.setting)} = CR ${fmt(d.cr)}; register ${num(d.crRegister)}, ${{ SettingAdded: 'setting added', AlreadyIncluded: 'setting already included', Unresolved: 'unresolved (shown as recorded)', Matches: 'matches', NoRegister: 'no register CR' }[d.rule]}`,
-      onClick: () => { lossDay = lossDay === d.date ? null : d.date; renderLoss(lastOverview); } })),
+      onClick: () => { lossDay = lossDay === d.date ? null : d.date; lossFocus = 'col:' + d.date; renderLoss(lastOverview); } })),
       { label: 'Casting loss by day', legend: [['s1', 'Warm-up'], ['s4', 'Warm-up over 60'], ['s2', 'Casting defects (GDC Stage)'], ['s3', 'Machine setting'], ['neutral', 'NC = no casting, ! = unresolved']] }));
     const pick = days.find(d => d.date === lossDay);
     if (pick) {
@@ -560,13 +621,18 @@
       const a = make('a', 'link-dark', 'Open Daily Reconciliation for this day'); a.href = hashFor('recon', { date: pick.date }); d.append(a);
       box.append(d);
     }
-    box.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
+    // Fable check: graphs on top, tables below: the day table opens on request, like the Overview's other "Show as table".
+    const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = !!lossDay;
+    tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), fmt(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
         fmt(d.castingDefects), fmt(d.setting), fmt(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: 'Unresolved', Matches: 'Matches', NoRegister: 'No register CR' }[d.rule]],
-      onClick: () => { lossDay = d.date; renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
-    })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense' }));
+      onClick: () => { lossDay = d.date; lossFocus = 'row:' + dd(d.date); renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
+    })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
+    box.append(tableBox);
     box.append(make('p', 'muted small', h.notes.join(' ')));
     bodyEl.replaceChildren(box);
+    // Fable check: after tapping a day, keyboard focus stays on what was tapped (the card is rebuilt).
+    if (lossFocus) { const n = [...bodyEl.querySelectorAll('[data-key]')].find(x => x.dataset.key === lossFocus); lossFocus = null; if (n) n.focus({ preventScroll: true }); }
   }
   document.addEventListener('qr:overview', ev => { if (session) renderLoss(ev.detail); });
 

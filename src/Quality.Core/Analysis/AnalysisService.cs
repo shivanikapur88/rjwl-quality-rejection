@@ -35,10 +35,10 @@ public static class AnalysisValidator
 
     public static IReadOnlyDictionary<string, int> TableRows(AnalysisBundle b) => new Dictionary<string, int>
     {
-        ["register"] = b.Register.Count, ["stageDefects"] = b.StageDefects.Count, ["volumes"] = b.Volumes.Count, ["defectSummary"] = b.DefectSummary.Count,
-        ["rework"] = b.Rework.Count, ["wip"] = b.Wip.Count, ["leak.consolidate"] = b.Leak?.Consolidate.Count ?? 0, ["leak.daily"] = b.Leak?.Daily.Count ?? 0,
-        ["leak.castByDie"] = b.Leak?.CastByDie.Count ?? 0, ["leak.castByDate"] = b.Leak?.CastByDate.Count ?? 0, ["leak.dieMachine"] = b.Leak?.DieMachine.Count ?? 0,
-        ["leak.testDays"] = b.Leak?.TestDays.Count ?? 0, ["leak.tested"] = b.Leak?.Tested.Count ?? 0,
+        ["register"] = b.Register?.Count ?? 0, ["stageDefects"] = b.StageDefects?.Count ?? 0, ["volumes"] = b.Volumes?.Count ?? 0, ["defectSummary"] = b.DefectSummary?.Count ?? 0,
+        ["rework"] = b.Rework?.Count ?? 0, ["wip"] = b.Wip?.Count ?? 0, ["leak.consolidate"] = b.Leak?.Consolidate?.Count ?? 0, ["leak.daily"] = b.Leak?.Daily?.Count ?? 0,
+        ["leak.castByDie"] = b.Leak?.CastByDie?.Count ?? 0, ["leak.castByDate"] = b.Leak?.CastByDate?.Count ?? 0, ["leak.dieMachine"] = b.Leak?.DieMachine?.Count ?? 0,
+        ["leak.testDays"] = b.Leak?.TestDays?.Count ?? 0, ["leak.tested"] = b.Leak?.Tested?.Count ?? 0,
     };
 
     public static List<AnalysisProblem> Validate(AnalysisBundle? b)
@@ -46,6 +46,18 @@ public static class AnalysisValidator
         var p = new List<AnalysisProblem>();
         if (b is null) { p.Add(new("bundle", null, "No dataset in the request.")); return p; }
         void Bad(string table, int? row, string msg) { if (p.Count < 200) p.Add(new(table, row, msg)); }
+        // Fable check: a table sent as null (instead of []) is a problem in the list, never a server error or a published hole.
+        static bool Missing(object? o) => o is null;   // (a helper keeps the declared non-null types for the code below)
+        var nulls = new List<string>();
+        if (Missing(b.ShopCodes)) nulls.Add("shopCodes"); if (Missing(b.Register)) nulls.Add("register"); if (Missing(b.StageDefects)) nulls.Add("stageDefects");
+        if (Missing(b.Volumes)) nulls.Add("volumes"); if (Missing(b.DefectSummary)) nulls.Add("defectSummary"); if (Missing(b.Rework)) nulls.Add("rework"); if (Missing(b.Wip)) nulls.Add("wip");
+        if (b.Leak is { } lk)
+        {
+            if (Missing(lk.Models)) nulls.Add("leak.models"); if (Missing(lk.Consolidate)) nulls.Add("leak.consolidate"); if (Missing(lk.Daily)) nulls.Add("leak.daily");
+            if (Missing(lk.CastByDie)) nulls.Add("leak.castByDie"); if (Missing(lk.CastByDate)) nulls.Add("leak.castByDate"); if (Missing(lk.DieMachine)) nulls.Add("leak.dieMachine");
+            if (Missing(lk.TestDays)) nulls.Add("leak.testDays"); if (Missing(lk.Tested)) nulls.Add("leak.tested");
+        }
+        if (nulls.Count > 0) { foreach (var n in nulls) Bad(n, null, "Must be a list (use [] for a table with no rows)."); return p; }
         if (string.IsNullOrWhiteSpace(b.Source) || b.Source.Length > 200) Bad("bundle", null, "Source is required (at most 200 characters).");
         if (b.PeriodFrom == default || b.PeriodTo == default || b.PeriodFrom > b.PeriodTo) Bad("bundle", null, "Give periodFrom and periodTo, with periodFrom not after periodTo.");
         else if (b.PeriodTo.DayNumber - b.PeriodFrom.DayNumber + 1 > MaxPeriodDays) Bad("bundle", null, $"A dataset covers at most {MaxPeriodDays} days.");
@@ -68,6 +80,7 @@ public static class AnalysisValidator
                 (r.CrRegister, "crRegister"), (r.MachiningProduction, "machiningProduction"), (r.MrRegister, "mrRegister"), (r.CramPt, "cramPt"), (r.CramFinal, "cramFinal") }) Qty("register", n, v, f);
             if (r.OverallRegister is < 0 or > 1) Bad("register", n, "overallRegister is a fraction from 0 to 1.");
             if (r.NoCastingConfirmed && r.GdcProduction != 0) Bad("register", n, "A confirmed no-casting day has gdcProduction 0.");
+            if (r.Date > b.DataThrough && InPeriod(r.Date)) Bad("register", n, "Date after dataThrough: the register covers days up to dataThrough.");
         }
         for (var i = 0; i < b.StageDefects.Count; i++)
         {
@@ -115,6 +128,8 @@ public static class AnalysisValidator
         if (b.Leak is { } t)
         {
             var earliest = b.PeriodFrom.AddDays(-62);
+            bool InLeak(DateOnly d) => d >= earliest && d <= b.PeriodTo;
+            for (var i = 0; i < t.Models.Count; i++) Text("leak.models", i + 1, t.Models[i], "model");
             for (var i = 0; i < t.Consolidate.Count; i++) { var r = t.Consolidate[i]; var n = i + 1; if (r is null) { Bad("leak.consolidate", n, "Empty row."); continue; } Text("leak.consolidate", n, r.Model, "model"); Text("leak.consolidate", n, r.Die, "die"); Qty("leak.consolidate", n, r.Failures, "failures"); if (r.CastingDate < earliest || r.CastingDate > b.PeriodTo) Bad("leak.consolidate", n, "Casting date outside the tracker's range."); }
             for (var i = 0; i < t.Daily.Count; i++)
             {
@@ -125,14 +140,14 @@ public static class AnalysisValidator
                 if (r.CastingDate > r.TestDate) Bad("leak.daily", n, "Casting date after the test date.");
                 if (r.CastingDate < earliest) Bad("leak.daily", n, "Casting date more than 62 days before the period.");
             }
-            for (var i = 0; i < t.CastByDie.Count; i++) { var r = t.CastByDie[i]; var n = i + 1; if (r is null) { Bad("leak.castByDie", n, "Empty row."); continue; } Text("leak.castByDie", n, r.Model, "model"); Text("leak.castByDie", n, r.Die, "die"); Qty("leak.castByDie", n, r.Cast, "cast"); if (r.From > r.To) Bad("leak.castByDie", n, "from after to."); }
-            if (t.CastByDie.Where(r => r is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.Die.Trim().ToUpperInvariant(), r.From, r.To)).Any(g => g.Count() > 1)) Bad("leak.castByDie", null, "A model, die and period appear twice.");
-            for (var i = 0; i < t.CastByDate.Count; i++) { var r = t.CastByDate[i]; var n = i + 1; if (r is null) { Bad("leak.castByDate", n, "Empty row."); continue; } Text("leak.castByDate", n, r.Model, "model"); Qty("leak.castByDate", n, r.Cast, "cast"); }
-            if (t.CastByDate.Where(r => r is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.CastingDate)).Any(g => g.Count() > 1)) Bad("leak.castByDate", null, "A model and casting date appear twice.");
-            for (var i = 0; i < t.DieMachine.Count; i++) { var r = t.DieMachine[i]; var n = i + 1; if (r is null) { Bad("leak.dieMachine", n, "Empty row."); continue; } Text("leak.dieMachine", n, r.Model, "model"); Text("leak.dieMachine", n, r.Die, "die"); Text("leak.dieMachine", n, r.Machine, "machine"); }
-            if (t.DieMachine.Where(r => r is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.Die.Trim().ToUpperInvariant(), r.Date)).Any(g => g.Count() > 1)) Bad("leak.dieMachine", null, "A die has two machines on one date.");
+            for (var i = 0; i < t.CastByDie.Count; i++) { var r = t.CastByDie[i]; var n = i + 1; if (r is null) { Bad("leak.castByDie", n, "Empty row."); continue; } Text("leak.castByDie", n, r.Model, "model"); Text("leak.castByDie", n, r.Die, "die"); Qty("leak.castByDie", n, r.Cast, "cast"); if (r.From > r.To) Bad("leak.castByDie", n, "from after to."); if (!InLeak(r.From) || !InLeak(r.To)) Bad("leak.castByDie", n, "Period outside the tracker's range."); }
+            if (t.CastByDie.Where(r => r is not null && r.Model is not null && r.Die is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.Die.Trim().ToUpperInvariant(), r.From, r.To)).Any(g => g.Count() > 1)) Bad("leak.castByDie", null, "A model, die and period appear twice.");
+            for (var i = 0; i < t.CastByDate.Count; i++) { var r = t.CastByDate[i]; var n = i + 1; if (r is null) { Bad("leak.castByDate", n, "Empty row."); continue; } Text("leak.castByDate", n, r.Model, "model"); Qty("leak.castByDate", n, r.Cast, "cast"); if (!InLeak(r.CastingDate)) Bad("leak.castByDate", n, "Casting date outside the tracker's range."); }
+            if (t.CastByDate.Where(r => r is not null && r.Model is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.CastingDate)).Any(g => g.Count() > 1)) Bad("leak.castByDate", null, "A model and casting date appear twice.");
+            for (var i = 0; i < t.DieMachine.Count; i++) { var r = t.DieMachine[i]; var n = i + 1; if (r is null) { Bad("leak.dieMachine", n, "Empty row."); continue; } Text("leak.dieMachine", n, r.Model, "model"); Text("leak.dieMachine", n, r.Die, "die"); Text("leak.dieMachine", n, r.Machine, "machine"); if (!InLeak(r.Date)) Bad("leak.dieMachine", n, "Date outside the tracker's range."); }
+            if (t.DieMachine.Where(r => r is not null && r.Model is not null && r.Die is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.Die.Trim().ToUpperInvariant(), r.Date)).Any(g => g.Count() > 1)) Bad("leak.dieMachine", null, "A die has two machines on one date.");
             for (var i = 0; i < t.TestDays.Count; i++) { var r = t.TestDays[i]; var n = i + 1; if (r is null) { Bad("leak.testDays", n, "Empty row."); continue; } if (r.Status is not ("Run" or "NotRun")) Bad("leak.testDays", n, "status is Run or NotRun."); if (!InPeriod(r.TestDate)) Bad("leak.testDays", n, "Test date outside the period."); }
-            for (var i = 0; i < t.Tested.Count; i++) { var r = t.Tested[i]; var n = i + 1; if (r is null) { Bad("leak.tested", n, "Empty row."); continue; } Text("leak.tested", n, r.Model, "model"); Qty("leak.tested", n, r.Tested, "tested"); if (r.CastingFrom > r.CastingTo) Bad("leak.tested", n, "castingFrom after castingTo."); }
+            for (var i = 0; i < t.Tested.Count; i++) { var r = t.Tested[i]; var n = i + 1; if (r is null) { Bad("leak.tested", n, "Empty row."); continue; } Text("leak.tested", n, r.Model, "model"); Qty("leak.tested", n, r.Tested, "tested"); if (r.CastingFrom > r.CastingTo) Bad("leak.tested", n, "castingFrom after castingTo."); if (!InLeak(r.CastingFrom) || !InLeak(r.CastingTo) || r.TestedThrough < r.CastingFrom || r.TestedThrough > b.PeriodTo) Bad("leak.tested", n, "Dates outside the tracker's range."); }
         }
         return p;
     }
@@ -145,8 +160,8 @@ public static class AnalysisValidator
 public sealed class AnalysisService
 {
     public const string Kind = "workbook-month";
-    private readonly IAnalysisDatasetStore _store; private readonly ShopAccessGuard _guard; private readonly TimeProvider _time;
-    public AnalysisService(IAnalysisDatasetStore store, ShopAccessGuard guard, TimeProvider time) => (_store, _guard, _time) = (store, guard, time);
+    private readonly IAnalysisDatasetStore _store; private readonly ShopAccessGuard _guard; private readonly TimeProvider _time; private readonly IShiftCalendarProvider? _calendar;
+    public AnalysisService(IAnalysisDatasetStore store, ShopAccessGuard guard, TimeProvider time, IShiftCalendarProvider? calendar = null) => (_store, _guard, _time, _calendar) = (store, guard, time, calendar);
 
     private static ServiceError Forbidden(string msg) => new(ErrorKind.Forbidden, "forbidden", msg);
 
@@ -193,12 +208,18 @@ public sealed class AnalysisService
         return ServiceResult<ModelDefectDto>.Ok(AnalysisCalculator.ModelDefect(ds!, f, t, stage, Clean(model), mode == "rate" ? "rate" : "count"));
     }
 
-    public async Task<ServiceResult<AirLeakageDto>> AirLeakageAsync(CurrentUser user, string? model, DateOnly? from, DateOnly? to)
+    public async Task<ServiceResult<AirLeakageDto>> AirLeakageAsync(CurrentUser user, string? model, DateOnly? from, DateOnly? to, string? die = null)
     {
         var (ds, err) = await LoadAsync(user); if (err is not null) return ServiceResult<AirLeakageDto>.Fail(err);
         if (ds!.Bundle.Leak is null) return ServiceResult<AirLeakageDto>.Fail(ErrorKind.NotFound, "no_leak_tracker", "This dataset has no air-leakage tracker. Publish one with the die matrix, Consolidate and daily leak-test sheets.");
         var (f, t, rerr) = Range(ds, from, to); if (rerr is not null) return ServiceResult<AirLeakageDto>.Fail(rerr);
-        return ServiceResult<AirLeakageDto>.Ok(AnalysisCalculator.AirLeakage(ds, Clean(model), f, t));
+        // Fable check: an unknown model or die is an error, not a silent switch to another one.
+        var models = ds.Bundle.Leak.Models.Count > 0 ? ds.Bundle.Leak.Models : ds.Bundle.Leak.Daily.Select(r => r.Model).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (Clean(model) is string m && !models.Any(x => string.Equals(x.Trim(), m, StringComparison.OrdinalIgnoreCase)))
+            return ServiceResult<AirLeakageDto>.Fail(ErrorKind.Validation, "model_unknown", $"The tracker has no model '{m}'. Choose one of: {string.Join(", ", models)}.");
+        var r = AnalysisCalculator.AirLeakage(ds, Clean(model), f, t, Clean(die));
+        if (Clean(die) is string dd && r.Die is null) return ServiceResult<AirLeakageDto>.Fail(ErrorKind.Validation, "die_unknown", $"The tracker has no die '{dd}' for {r.Model}.");
+        return ServiceResult<AirLeakageDto>.Ok(r);
     }
 
     public async Task<ServiceResult<ReconciliationDto>> ReconciliationAsync(CurrentUser user, DateOnly? date, string? shift)
@@ -206,7 +227,9 @@ public sealed class AnalysisService
         var (ds, err) = await LoadAsync(user); if (err is not null) return ServiceResult<ReconciliationDto>.Fail(err);
         var d = date ?? ds!.Bundle.DataThrough;
         var (_, _, rerr) = Range(ds!, d, d); if (rerr is not null) return ServiceResult<ReconciliationDto>.Fail(rerr);
-        var sh = Clean(shift); if (sh is { Length: > 10 }) return ServiceResult<ReconciliationDto>.Fail(ErrorKind.Validation, "shift_invalid", "Unknown shift.");
+        var sh = Clean(shift);
+        if (sh is { Length: > 10 } || (sh is not null && _calendar is not null && !(await _calendar.GetAsync()).IsKnownShift(sh)))
+            return ServiceResult<ReconciliationDto>.Fail(ErrorKind.Validation, "shift_invalid", "Unknown shift.");
         return ServiceResult<ReconciliationDto>.Ok(AnalysisCalculator.Reconciliation(ds!, d, sh));
     }
 
@@ -240,6 +263,12 @@ public sealed class AnalysisService
         if (!user.IsAdministrator) return ServiceResult<AnalysisPublishResult>.Fail(ErrorKind.Forbidden, "forbidden", "Administrator access is required.");
         var b = req?.Bundle;
         var problems = AnalysisValidator.Validate(b);
+        // Fable check: a shop code that is not a shop would hide the dataset from every supervisor.
+        if (b?.ShopCodes is { } codes)
+        {
+            var known = (await _guard.AccessibleShopsAsync(user)).Select(s => s.ShopCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var c in codes.Where(c => !string.IsNullOrWhiteSpace(c) && !known.Contains(c.Trim()))) problems.Add(new("bundle", null, $"Unknown shop code '{c}'."));
+        }
         var current = await _store.GetCurrentAsync(Kind);
         string? Period(StoredAnalysisDataset? c) => c is null ? null : $"{c.Bundle.PeriodFrom:yyyy-MM-dd}..{c.Bundle.PeriodTo:yyyy-MM-dd}";
         var rows = b is null ? new Dictionary<string, int>() : AnalysisValidator.TableRows(b);

@@ -97,7 +97,18 @@ Unanswered saves stay with the server they were made on. The server address cann
   * To remove it: Start menu → right-click **Quality Rejections** → Uninstall (or Edge `edge://apps`, Chrome `chrome://apps`).
   * The **Install app** button appears only over HTTPS (or on the server itself) and only in browsers that support installing. It is hidden once installed.
 
+* **Analysis screens (pilot, workbook dataset):** the tabs under the dashboard header. See [ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md) for every formula.
+  * **Overview → Casting loss breakdown:** warm-up + casting defects (GDC Stage) + machine setting = CR for the Overview's dates, with warm-up per day against 60 shots and as a share of that day's casting. Click a day for its breakdown and a link to its reconciliation. The live app's GDC row (with setting from the machining shops) is shown under it with **Open GDC**.
+  * **Analysis → Model & Defect:** switch **Most rejects** / **Highest rejection rate**. The rate is shown with its numerator and denominator; "per machining piece (not a PT inspection rate)" means the PT-tested quantity is not recorded. Select a row or model to see that model's defects; the dates and stage stay. *Found at* is where the defect was found, not its cause.
+  * **Analysis → Air Leakage:** choose the model and the casting period (cohort). The headline is *known failures per 100 wheels cast, tests through <date>*: failures from wheels cast in that period only. Failures found in the test period include wheels cast earlier (shown apart). Casting dates near the last test are **provisional**; later ones **await tests**. Test days show a run with no failures (✓), not run (–) and no record (?) differently. **Unknown machine** means no machine was recorded for the die that day; **attribution withheld** means the tracker's sheets disagree for that die.
+  * **Analysis → Rework Workload** (operations by cause, date and model) and **Casting WIP & Late Detection** (stock movement and rejects found at PT and final). A view whose source is missing says which sheet would unlock it.
+  * **Supervisor → Daily Reconciliation:** pick a production day (or tap a day in the month chart). Each measure shows register, calculated, **difference = calculated − register**, a status and its sources. Tap **View rows** to see the rows behind a figure; **Back to all measures** (or the browser's Back) returns to the same day. A **no-casting** day shows "No casting" and the plant's 0% in grey; its rejects still count in the month. The register is daily: a shift you pick applies only to the **Live app records** table below it.
+  * **In the app:** Shift summary → **Plant register** → **Compare with plant register** shows the same comparison for the day and shift on screen; **Open daily reconciliation** opens this screen in the browser for that day and shift (sign in there once).
+  * Inspectors cannot open these screens. A supervisor must be assigned to every shop the dataset covers.
+
 ## Administrator
+
+* **Analysis data (Overview, bottom):** publish the month's analysis dataset as one JSON file ([ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md)). **Check file** lists rows per table and every problem; **Publish dataset** makes it visible only if the whole file is valid. If another administrator published meanwhile, or the period differs, you are asked to check again or confirm. Plant workbooks and row-level plant data stay out of the repository.
 
 Home shows an **Administration** card with **Rejection phenomena**, **Machines** and **Users**.
 

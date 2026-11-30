@@ -378,6 +378,77 @@ public sealed class AnalysisReleaseTests
         Assert.Equal(ErrorKind.Forbidden, (await svc.PublishAsync(sup, new AnalysisPublishRequest(Small(), DryRun: false))).Error!.Kind);
     }
 
+    // ---------------- Fable check ----------------
+    [Fact]
+    public void The_leak_headline_leaves_out_wheels_cast_after_the_last_test_and_works_for_any_cohort()
+    {
+        var e = Expected().GetProperty("leakFR");
+        var r = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", null, null);
+        Assert.Equal(I(e, "castByDateToLastTest"), r.CohortCast);                                 // wheels cast 1–23 Nov, by casting date
+        Assert.Equal(100.0 * I(e, "cohortFailures") / I(e, "castByDateToLastTest"), r.CohortPer100!.Value, 10);
+        Assert.Equal(D(23), r.RateCastTo); Assert.Contains("cast 1 Nov–23 Nov", r.MeasureLabel);
+        Assert.Equal(e.GetProperty("untestedShareOfDieCast").GetDouble(), r.UntestedShareOfDieCast, 10);
+        Assert.Contains("provisional", r.Dies[0].CastNote);
+        var narrow = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", D(1), D(19));
+        Assert.NotNull(narrow.CohortPer100);                                                      // a narrower cohort still has a model rate
+        Assert.All(narrow.Dies, d => Assert.Null(d.Per100));                                      // …but no die rate (matrix period differs)
+    }
+
+    [Fact]
+    public void A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only()
+    {
+        var e = Expected().GetProperty("leakFR").GetProperty("dies").GetProperty("S3");
+        var r = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", null, null, "S3");
+        Assert.Equal("S3", r.Die); Assert.Equal(6, r.AllDies.Count);
+        Assert.Equal(I(e, "failures"), r.CastingDates.Sum(d => d.Failures));
+        Assert.All(r.CastingDates, d => Assert.Null(d.Per100));                                    // no per-die per-date cast count
+        Assert.Equal(I(e, "cast"), r.CohortCast); Assert.Equal(Math.Round(I(e, "failures") * 100.0 / I(e, "cast"), 4), Math.Round(r.CohortPer100!.Value, 4));
+        Assert.All(r.Machines, m => Assert.Equal("suppressed", m.Kind));                           // S3's attribution is withheld
+        Assert.Equal("S3", Assert.Single(r.Dies).Die);
+    }
+
+    [Fact]
+    public void Casting_loss_states_the_unresolved_adjustment_and_the_CR_in_the_rate()
+    {
+        var e = Expected().GetProperty("castingLoss");
+        var c = AnalysisCalculator.CastingLoss(Ds(Bundle()), D(1), D(30));
+        Assert.Equal(I(e, "unresolvedAdjustment"), c.UnresolvedAdjustment);
+        Assert.Equal(c.Cr, c.WarmUp + c.CastingDefects + c.Setting + c.UnresolvedAdjustment);
+        Assert.Equal(I(e, "crInRate"), c.CrInRate); Assert.Equal([D(5)], c.MissingCountDays);
+        Assert.Equal((double)c.CrInRate / c.GdcProduction, c.CrRate!.Value, 10);
+    }
+
+    [Fact]
+    public void A_stage_filter_never_shows_a_false_zero_rate_for_another_stage()
+    {
+        var r = AnalysisCalculator.ModelDefect(Ds(Bundle()), D(1), D(30), "PT", null, "count");
+        Assert.All(r.Models, m => Assert.Null(m.GdcRate));
+        var g = AnalysisCalculator.ModelDefect(Ds(Bundle()), D(1), D(30), "GDC", null, "count");
+        Assert.All(g.Models, m => Assert.Null(m.LaterPerMachiningPiece));
+    }
+
+    [Fact]
+    public void Null_tables_and_unknown_shops_are_listed_problems_never_server_errors()
+    {
+        var b = Small() with { Rework = null!, Leak = new LeakTracker { Models = null! } };
+        var p = AnalysisValidator.Validate(b);
+        Assert.Contains(p, x => x.Table == "rework"); Assert.Contains(p, x => x.Table == "leak.models");
+        Assert.Equal(0, AnalysisValidator.TableRows(b)["rework"]);
+        Assert.Contains(AnalysisValidator.Validate(Small() with { Register = [new RegisterDay { Date = D(20) }] }), x => x.Message.Contains("after dataThrough"));
+    }
+
+    [Fact]
+    public async Task Publishing_refuses_an_unknown_shop_code_and_an_unknown_model_or_die_is_an_error()
+    {
+        var (svc, _) = Service(admin: true);
+        var r = await svc.PublishAsync(Admin, new AnalysisPublishRequest(Small() with { ShopCodes = ["GDC", "CNCX"] }, DryRun: false));
+        Assert.False(r.Value!.Published); Assert.Contains(r.Value.Problems, x => x.Message.Contains("CNCX"));
+        await svc.PublishAsync(Admin, new AnalysisPublishRequest(Bundle(), DryRun: false));
+        Assert.Equal("model_unknown", (await svc.AirLeakageAsync(Admin, "SPL XX", null, null)).Error!.Code);
+        Assert.Equal("die_unknown", (await svc.AirLeakageAsync(Admin, "SPL FR LW", null, null, "S99")).Error!.Code);
+        Assert.Equal("S2", (await svc.AirLeakageAsync(Admin, "SPL FR LW", null, null, "s2")).Value!.Die);
+    }
+
     // ---------------- helpers ----------------
     private static readonly CurrentUser Admin = new(1, "A1", RoleNames.Administrator);
 

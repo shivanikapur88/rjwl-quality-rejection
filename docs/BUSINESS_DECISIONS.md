@@ -60,3 +60,20 @@ Still open from the workbook review: the LM block and "Other" casting-rework cau
 **Leakage tracker (30 Nov, plant quality contact):** the die × casting-date air-leakage tracker for SPL FR LW and SPL RR LW, with leak tests to 23 Nov, is shown in the shared dashboard (Defects & detection). The update for the rest of November is promised. The plant will also send model-wise casting data for the selected dates, with a caveat: the daily inventory has errors.
 
 **WIP recommendation:** ask for **casting-stage WIP** first: castings made but not yet received by machining, by model, at the start and end of November, and on 10, 15 and 22 Nov. It explains machining on days with no casting and the model gaps (e.g. JC151013 cast but not machined, DH-85 machined but not cast). Machining-stage WIP (received but not yet through PT and final) is needed later, to tie CRAM found at PT and final to the month it was cast.
+
+## Analysis release (pilot): open plant decisions
+
+The analysis screens ([ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md)) read a workbook dataset kept apart from live entries. They need:
+
+| # | Decision or data | Why | Until then |
+|---|---|---|---|
+| A1 | **Machining production: gross or net of setting?** | Setting rejects count in CR; MR's denominator must not count them twice | Used as uploaded; no second deduction; labelled |
+| A2 | **PT-tested and final-inspected quantities by model** | A PT or final inspection rate needs its own denominator | PT/final rejects shown per machining piece, labelled "not a PT inspection rate" |
+| A3 | **Wheels leak-tested per casting cohort** (each wheel tested once) | The leak-test failure rate | Known failures per 100 wheels cast, with the test cutoff |
+| A4 | **Leak-test run log for every day** | A day with no failures counts as tested only with a recorded run | "No record" shown apart from "run, no failures" |
+| A5 | **Die-to-machine record for every casting date**, and the tracker's Consolidate vs daily-sheet differences | Machine attribution; a balanced die total can hide moved dates | Unknown machine shown; a conflicting die's attribution is withheld |
+| A6 | **Wheels cast per die for the exact cohort** (die matrix period) | The per-die rate needs matching numerator and denominator | Counts only when the matrix period differs |
+| A7 | **Casting-stage WIP by model** (opening, cast, transferred, adjustments, closing) and the corrected inventory | Explains machining on no-casting days | Shown as provisional; unexplained differences flagged |
+| A8 | **Lot, heat or wheel identifier** on PT/final rejects and rework | Links a late reject to its casting batch; unique wheels, repeats, recovery yield | Not linked; those rework measures disabled |
+| A9 | Which supervisors see plant-level analysis | The dataset covers several shops | A supervisor needs every shop the dataset covers |
+| A10 | **Owner approval** of the formulas in ANALYSIS_DATASETS.md for an isolated November trial | Analysis readiness is separate from live-capture readiness | Pilot only; synthetic data in Git |

@@ -396,8 +396,8 @@ public sealed class AnalysisController : ApiControllerBase
 
     /// <summary>Air leakage by die and casting date for one model; the cohort defaults to the dataset period.</summary>
     [HttpGet("air-leakage")]
-    public async Task<IActionResult> AirLeakage([FromQuery] string? model, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate) =>
-        Map(await _svc.AirLeakageAsync(Me, model, fromDate, toDate));
+    public async Task<IActionResult> AirLeakage([FromQuery] string? model, [FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] string? die) =>
+        Map(await _svc.AirLeakageAsync(Me, model, fromDate, toDate, die));
 
     /// <summary>Daily reconciliation: register vs independently calculated figures (difference = calculated − register).</summary>
     [HttpGet("reconciliation")]

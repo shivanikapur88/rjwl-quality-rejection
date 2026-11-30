@@ -82,7 +82,10 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   await p.screenshot({ path: path.join(OUT, 'e2e-5-recon-drill-mr.png'), fullPage: true });
   await p.click('text=Back to all measures'); await p.waitForTimeout(600);
   const after = await p.evaluate(() => ({ hash: location.hash, drill: !!document.querySelector('#anaView section.drill'), date: document.querySelector('#anaView input[name=date]').value }));
-  check('5c Back returns to the same selection (27 Nov, no drill)', after.hash === '#view=recon&date=2026-11-27' && !after.drill && after.date === '2026-11-27', after);
+  const focusAfter = await p.evaluate(() => document.activeElement?.dataset?.key);
+  check('5c Back returns to the same selection (27 Nov, no drill), focus on the MR rows button', after.hash === '#view=recon&date=2026-11-27' && !after.drill && after.date === '2026-11-27' && focusAfter === 'rows:mr', { after, focusAfter });
+  await view(p, '#view=recon&date=2026-11-01');
+  check('M4 Previous day is disabled on the first day of the period', await p.evaluate(() => [...document.querySelectorAll('#anaView .daynav button')].find(b => /Previous/.test(b.textContent))?.disabled === true), null);
   const inspector = await call(s.insp, 'GET', '/api/analysis/reconciliation?date=2026-11-27');
   const insp2 = await call(s.insp, 'GET', '/api/analysis/model-defect');
   const supGdc = await call(await login('supgdc', PW), 'GET', '/api/analysis/reconciliation?date=2026-11-27');
@@ -105,6 +108,16 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   check('4b a casting date after the last test awaits tests (no rate)', /Awaiting tests/.test(leak.nov24 || '') && /–\s*$/.test(leak.nov24 || ''), leak.nov24);
   check('4c a test run with no failures, and a day with no record, are distinct', !!leak.t11 && !!leak.t16, [leak.t11, leak.t16]);
   await p.screenshot({ path: path.join(OUT, 'e2e-3-air-leakage.png'), fullPage: true });
+  // Fable check: die drill-down, column values by keyboard, Back keeps the place.
+  await p.click('#anaView .hbar:has-text("Die S3")'); await p.waitForTimeout(900);
+  const dieView = await p.evaluate(() => ({ hash: location.hash, heads: [...document.querySelectorAll('#anaView h2')].map(h => h.textContent), chip: document.querySelector('#anaView .chip')?.textContent }));
+  check('H2 a die opens its casting dates and machines (filter kept in the address)', /die=S3/.test(dieView.hash) && dieView.heads.some(h => /Casting dates · die S3/.test(h)) && /Die: S3/.test(dieView.chip || ''), dieView);
+  await p.focus('#anaView .cols .col[data-key="col:2026-11-06"]');
+  const readout = await p.evaluate(() => document.querySelector('#anaView .col-readout')?.textContent);
+  check('H1 focusing a column shows its value in the readout', /Fri, Nov 6, 2026/.test(readout || '') && /known failures/.test(readout || ''), readout);
+  await p.goBack(); await p.waitForTimeout(900);
+  const backDie = await p.evaluate(() => ({ hash: location.hash, focus: document.activeElement?.dataset?.key }));
+  check('M5 Back returns to all dies with focus on the die that was opened', !/die=/.test(backDie.hash) && backDie.focus === 'bar:die:S3', backDie);
 
   // ---------------- 6. A partial dataset remains honest ----------------
   const bundle = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic-bundle.json'), 'utf8'));

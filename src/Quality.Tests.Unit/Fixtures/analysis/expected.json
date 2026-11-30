@@ -130,7 +130,9 @@
   "cr": 3140,
   "settingAdded": 128,
   "unresolvedDays": 1,
-  "daysOverWarmUp": 8
+  "daysOverWarmUp": 8,
+  "unresolvedAdjustment": -7,
+  "crInRate": 2992
  },
  "boreSummary": {
   "summary": 1490,
@@ -193,7 +195,9 @@
   "suppressedMachines": [
    "M-01",
    "M-02"
-  ]
+  ],
+  "castByDateToLastTest": 18440,
+  "untestedShareOfDieCast": 0.25884244372990356
  },
  "leakRR": {
   "unknownMachineFailures": 2

@@ -15,7 +15,7 @@ public sealed record ModelTotalDto(string? Model, int Rejected, double ShareOfRe
 public sealed record SummaryCheckDto(string Sheet, string Heading, int SummaryQuantity, int GdcStageQuantity, int WarmUpTotal, bool EqualsWarmUp, string Explanation);
 public sealed record ModelDefectDto(AnalysisHeaderDto Header, string Mode, string? Stage, string? Model, int TotalRejects, int ExcludedWarmUp, int ExcludedSetting,
     IReadOnlyList<ModelDefectRowDto> Rows, IReadOnlyList<ModelTotalDto> Models, IReadOnlyList<SummaryCheckDto> SummaryChecks, IReadOnlyList<string> AvailableModels,
-    int LowVolumeThreshold);
+    int LowVolumeThreshold, DateOnly? StageSheetsFrom, DateOnly? StageSheetsTo);
 
 // ---------------- Air leakage ----------------
 public sealed record LeakDieDto(string Die, int? CastCohort, string CastNote, int FailuresTestPeriod, int FailuresCohort, double? Per100, double ShareOfCohortFailures,
@@ -32,8 +32,9 @@ public sealed record LeakLagDto(int KnownFailures, double? MedianDays, int? P90D
 public sealed record LeakLagBucketDto(string Label, int Failures);
 public sealed record LeakAttributionDto(int CohortFailures, int Assigned, int UnknownMachine, int Suppressed, double? Coverage);
 public sealed record LeakTestPeriodDto(int Failures, int CastBeforePeriod, int CastInCohort, int CastOtherwise);
-public sealed record AirLeakageDto(AnalysisHeaderDto Header, IReadOnlyList<string> Models, string? Model, DateOnly CohortFrom, DateOnly CohortTo, DateOnly? LastTestDate,
-    int ProvisionalDays, string MeasureLabel, int CohortFailures, int? CohortCast, double? CohortPer100, double? LeakTestRate, string LeakTestRateNote,
+public sealed record AirLeakageDto(AnalysisHeaderDto Header, IReadOnlyList<string> Models, string? Model, string? Die, IReadOnlyList<string> AllDies, DateOnly CohortFrom, DateOnly CohortTo, DateOnly? LastTestDate,
+    int ProvisionalDays, string MeasureLabel, int CohortFailures, int? CohortCast, double? CohortPer100, DateOnly? RateCastFrom, DateOnly? RateCastTo, double UntestedShareOfDieCast,
+    double? LeakTestRate, string LeakTestRateNote,
     LeakTestPeriodDto TestPeriod, IReadOnlyList<LeakDieDto> Dies, IReadOnlyList<LeakCastingDateDto> CastingDates, IReadOnlyList<LeakTestDayDto> TestDays,
     LeakLagDto Lag, IReadOnlyList<LeakMachineDto> Machines, LeakAttributionDto Attribution, IReadOnlyList<LeakCastComparisonDto> CastComparison,
     LeakReconciliationDto Reconciliation);
@@ -54,7 +55,7 @@ public sealed record CastingLossDayDto(DateOnly Date, int? GdcProduction, int Wa
     double? WarmUpShare, bool OverWarmUpTarget, bool NoCasting);
 public sealed record CastingLossDto(AnalysisHeaderDto Header, int WarmUp, int CastingDefects, int Setting, int Cr, int CrRegister, int SettingAdded,
     int UnresolvedDays, long GdcProduction, double? CrRate, double? OverallRate, double OverallTarget, int WarmUpTarget, int DaysOverWarmUpTarget,
-    IReadOnlyList<CastingLossDayDto> Days);
+    IReadOnlyList<CastingLossDayDto> Days, int UnresolvedAdjustment, int CrInRate, IReadOnlyList<DateOnly> MissingCountDays, long OverallRejectsInRate);
 
 // ---------------- Rework ----------------
 public sealed record ReworkCauseDto(string Cause, int Operations, double Share);
@@ -70,4 +71,4 @@ public sealed record WipStockDto(DateOnly Date, string Model, int? Opening, int?
     int? Unexplained, string Status, string Note);
 public sealed record LateDetectionDto(DateOnly Date, string? Model, string Stage, string Defect, int Quantity, string Link);
 public sealed record WipDto(AnalysisHeaderDto Header, bool StockAvailable, string StockNote, IReadOnlyList<WipStockDto> Stock, bool LateAvailable, string LateNote,
-    IReadOnlyList<LateDetectionDto> Late, IReadOnlyDictionary<string, int> LateByStage);
+    IReadOnlyList<LateDetectionDto> Late, IReadOnlyDictionary<string, int> LateByStage, IReadOnlyList<string> AvailableModels);

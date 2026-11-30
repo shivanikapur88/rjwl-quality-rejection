@@ -43,6 +43,10 @@ public sealed partial class MobileViewModelTests
         Assert.Equal("https://qr.plant.example/dashboard/#view=recon&date=2026-11-27&shift=B", Assert.Single(links.Opened).ToString());
         await vm.PreviousDayCommand.ExecuteAsync();                                       // another day: the old comparison is not kept under it
         Assert.False(vm.HasRegister); Assert.Empty(vm.RegisterLines);
+        Assert.StartsWith("Compare this day", vm.RegisterNote);                           // nor its note
+        await vm.NextDayCommand.ExecuteAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
+        vm.SelectedShift = vm.ShiftOptions[1];                                            // another shift: reset too
+        Assert.False(vm.HasRegister); Assert.StartsWith("Compare this day", vm.RegisterNote);
     }
 
     [Fact]
@@ -59,5 +63,21 @@ public sealed partial class MobileViewModelTests
         await vm.CompareRegisterCommand.ExecuteAsync();
         Assert.False(vm.HasRegister); Assert.Contains("No analysis dataset", vm.RegisterNote);
         Assert.False(vm.OpenReconciliationCommand.CanExecute(null));                     // no browser link without settings and a link opener
+    }
+
+    private sealed class FailingLinks : IExternalLinks { public Task OpenAsync(Uri uri) => throw new InvalidOperationException("no browser"); }
+
+    [Fact]
+    public async Task Summary_says_so_when_the_browser_cannot_be_opened()
+    {
+        await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 3, "S1", "Sup", "Supervisor"));
+        var day = new DateOnly(2026, 11, 27);
+        _http.Respond = r => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/calendar")
+            ? Json(HttpStatusCode.OK, new CalendarDto(day, "A", "Asia/Kolkata", new[] { new ShiftDto("A", "Shift A", "06:00") }))
+            : Json(HttpStatusCode.OK, new ReportDto(day, day, "A", new ReportTotal(0, 0), Array.Empty<ShopTotalDto>(), Array.Empty<DayShiftTotalDto>(), Array.Empty<PhenomenonTotalDto>(), Array.Empty<MachineTotalDto>(), Array.Empty<string>())));
+        var vm = new SummaryViewModel(_api, new AnaSettings(), new FailingLinks());
+        await vm.OnAppearingAsync();
+        await vm.OpenReconciliationCommand.ExecuteAsync();
+        Assert.Contains("browser could not be opened", vm.ErrorMessage);
     }
 }

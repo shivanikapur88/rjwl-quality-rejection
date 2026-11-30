@@ -298,8 +298,15 @@ public sealed class SummaryViewModel : BaseViewModel
     }
     private string? ShiftCode => _shift?.Id is int i && i < _shiftCodes.Count ? _shiftCodes[i] : null;
 
-    private Task OpenReconciliationAsync() => _links is null || _settings is null || _day == default ? Task.CompletedTask
-        : _links.OpenAsync(ReconciliationUrl(_settings.BaseUrl, _day, ShiftCode));
+    /// <summary>Another day or shift: the earlier comparison (and its note) is not kept under it.</summary>
+    private void ResetRegister() { Interlocked.Increment(ref _registerSeq); RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Compare this day with the plant's register (workbook dataset)."; }
+
+    private async Task OpenReconciliationAsync()
+    {
+        if (_links is null || _settings is null || _day == default) return;
+        try { await _links.OpenAsync(ReconciliationUrl(_settings.BaseUrl, _day, ShiftCode)); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ErrorMessage = "The browser could not be opened. Open the dashboard and choose Daily Reconciliation for this day."; }
+    }
 
     private async Task CompareRegisterAsync()
     {
@@ -326,7 +333,7 @@ public sealed class SummaryViewModel : BaseViewModel
 
     private void SetDay(DateOnly day)
     {
-        if (_day != day) { RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Compare this day with the plant's register (workbook dataset)."; }
+        if (_day != day) ResetRegister();
         _day = day;
         CompareRegisterCommand?.RaiseCanExecuteChanged(); OpenReconciliationCommand?.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(DayText));
@@ -353,7 +360,7 @@ public sealed class SummaryViewModel : BaseViewModel
     public string EntriesText { get => _entries; private set => Set(ref _entries, value, nameof(EntriesText)); }
     public string IncompleteNotice { get => _incomplete; private set { if (Set(ref _incomplete, value, nameof(IncompleteNotice))) OnPropertyChanged(nameof(IsIncomplete)); } }
     public bool IsIncomplete => _incomplete.Length > 0;
-    public Option? SelectedShift { get => _shift; set { if (Set(ref _shift, value, nameof(SelectedShift))) { RegisterLines.Clear(); RegisterStatus = ""; if (_day != default) _ = LoadAsync(); } } }
+    public Option? SelectedShift { get => _shift; set { if (Set(ref _shift, value, nameof(SelectedShift))) { ResetRegister(); if (_day != default) _ = LoadAsync(); } } }
 
     public override Task OnAppearingAsync() => RefreshAllAsync();
 

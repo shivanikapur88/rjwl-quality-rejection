@@ -298,3 +298,15 @@ See [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#independent-review-by-astra-codex-
 * RJWL's approval of the machine list, shift boundaries, production-count source, and the rework and multiple-defect rules.
 
 **Release-candidate verdict:** the server, database and app logic are complete and tested against SQL Server. The build is **not** ready for production use until the ✗ items in the "Tested on Android" and "Blocked" columns are done: the device acceptance run, the machine list, the package id, keystore and certificate, and business acceptance. See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md) and the checklist in [TEST_EVIDENCE.md §3](TEST_EVIDENCE.md).
+
+### Analysis release (pilot) — readiness separate from live capture
+
+**Analysis readiness** (isolated November trial on a test server, workbook dataset): the six screens are built, tested with
+synthetic data (unit, SQL integration and an end-to-end browser run) and documented ([ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md)).
+Ready for an isolated trial: **Daily Reconciliation**, **Casting loss breakdown**, **Model & Defect** (with the labelled
+denominators), and **Air Leakage** die and casting-date views (machine view for investigation only). **Rework Workload** and
+**Casting WIP & Late Detection** show what the current sheets support; their further measures wait for the fields in
+BUSINESS_DECISIONS A7–A8. Before the trial: the owner's approval of the formulas (A10), the plant's answer on A1, and loading the
+real November dataset on the test server (not in Git).
+
+**Live shared-handset capture readiness:** unchanged — **on hold** (see above). The analysis screens do not depend on it.

@@ -102,8 +102,10 @@ public static class AnalysisCalculator
             var cast = Vol(g.Key, VolumeBases.Cast); var mach = Vol(g.Key, VolumeBases.MachiningProcessed);
             var gdc = byStage.GetValueOrDefault(AnalysisStages.Gdc); var later = g.Where(r => r.Stage != AnalysisStages.Gdc).Sum(r => r.Quantity);
             var all = defects.Sum(r => r.Quantity);
+            // Fable check: with a stage filter, a column outside it has no rate (never a false 0%).
+            var gdcIn = stage is null || stage == AnalysisStages.Gdc; var laterIn = stage != AnalysisStages.Gdc;
             return new ModelTotalDto(g.Key, g.Sum(r => r.Quantity), all > 0 ? (double)g.Sum(r => r.Quantity) / all : 0, byStage, cast, mach,
-                gdc, cast is > 0 ? (double)gdc / cast.Value : null, later, mach is > 0 ? (double)later / mach.Value : null);
+                gdc, gdcIn && cast is > 0 ? (double)gdc / cast.Value : null, later, laterIn && mach is > 0 ? (double)later / mach.Value : null);
         }).OrderByDescending(m => m.Rejected).ThenBy(m => m.Model, StringComparer.Ordinal).ToList();
 
         // The old Defect Summary sheet is checked against GDC Stage and the warm-up total, never counted.
@@ -125,8 +127,10 @@ public static class AnalysisCalculator
         if (!vols.Any(v => v.Basis == VolumeBases.FinalInspected)) missing.Add("Final-inspected quantity: not in the source. Final rejects are shown per machining piece, labelled.");
         if (!defects.Any(r => r.ConfirmedCause is not null)) missing.Add("Confirmed source or cause: not recorded. The stage is where a defect was FOUND.");
         var notes = new List<string> { "Live app entries record shop, machine, stage and phenomenon, not model: this screen reads the workbook dataset." };
-        if (excludedWarm > 0 || excludedSetting > 0) notes.Add($"Warm-up ({N(excludedWarm)}) and machine setting ({N(excludedSetting)}) are casting losses, not defects: see Casting loss on Overview.");
-        return new ModelDefectDto(Header(ds, from, to, missing, notes), mode, stage, model, total, excludedWarm, excludedSetting, rows, modelTotals, checks, models, LowVolumeThreshold);
+        DateOnly? sFrom = b.StageDefects.Count == 0 ? null : b.StageDefects.Min(r => r.Date), sTo = b.StageDefects.Count == 0 ? null : b.StageDefects.Max(r => r.Date);
+        if (excludedWarm > 0 || excludedSetting > 0) notes.Add($"Warm-up ({N(excludedWarm)}) and machine setting ({N(excludedSetting)}) are casting losses, not defects: see Casting loss on Overview"
+            + (sTo > b.DataThrough ? $" (stage sheets run to {D(sTo!.Value)}; the register, and so the Casting loss card, to {D(b.DataThrough)})." : "."));
+        return new ModelDefectDto(Header(ds, from, to, missing, notes), mode, stage, model, total, excludedWarm, excludedSetting, rows, modelTotals, checks, models, LowVolumeThreshold, sFrom, sTo);
     }
 
     private sealed class KeyComparer : IEqualityComparer<(string? Model, string Stage, string Defect)>
@@ -140,17 +144,21 @@ public static class AnalysisCalculator
     // =================================================================================================================
     // Air leakage by die and casting date
     // =================================================================================================================
-    public static AirLeakageDto AirLeakage(StoredAnalysisDataset ds, string? model, DateOnly? cohortFrom, DateOnly? cohortTo)
+    public static AirLeakageDto AirLeakage(StoredAnalysisDataset ds, string? model, DateOnly? cohortFrom, DateOnly? cohortTo, string? die = null)
     {
         var b = ds.Bundle; var t = b.Leak!;
         var models = t.Models.Count > 0 ? t.Models.ToList()
             : t.Daily.Select(r => r.Model).Concat(t.CastByDate.Select(r => r.Model)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.Ordinal).ToList();
         model = models.FirstOrDefault(m => Same(m, model)) ?? models.FirstOrDefault();
         var cf = cohortFrom ?? b.PeriodFrom; var ct = cohortTo ?? b.PeriodTo;
-        var daily = t.Daily.Where(r => Same(r.Model, model)).ToList();
+        var modelDaily = t.Daily.Where(r => Same(r.Model, model)).ToList();
+        var allDies = t.CastByDie.Where(r => Same(r.Model, model)).Select(r => r.Die).Concat(modelDaily.Select(r => r.Die))
+            .Concat(t.Consolidate.Where(r => Same(r.Model, model)).Select(r => r.Die)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        die = allDies.FirstOrDefault(x => Same(x, die));   // Fable check: a die drill-down (casting dates and machines of that die)
+        var daily = die is null ? modelDaily : modelDaily.Where(r => Same(r.Die, die)).ToList();
         // Last test date covered: the latest date with a recorded run or a recorded failure.
         var runDates = t.TestDays.Where(d => d.Status == "Run" && (d.Model is null || Same(d.Model, model))).Select(d => d.TestDate);
-        DateOnly? lastTest = daily.Select(r => r.TestDate).Concat(runDates).DefaultIfEmpty().Max() is var lt && lt == default ? null : lt;
+        DateOnly? lastTest = modelDaily.Select(r => r.TestDate).Concat(runDates).DefaultIfEmpty().Max() is var lt && lt == default ? null : lt;
 
         // ---- reconciliation: Consolidate vs the daily sheets on model + die + actual casting date (all models) ----
         var rec = Reconcile(t);
@@ -170,7 +178,10 @@ public static class AnalysisCalculator
         var cutoff = lastTest ?? ct;
         var cohortFound = cohortRows.Where(r => r.TestDate <= cutoff).ToList();
         var cohortFailures = cohortFound.Sum(r => r.Failures);
-        var measure = $"Known failures per 100 wheels cast, cast {D(cf)}–{D(ct)}, tests through {(lastTest is null ? "—" : D(lastTest.Value))}";
+        // Fable check: the headline uses wheels cast by date over the cohort's casting dates UP TO the last test date (later wheels cannot
+        // have been tested), so untested wheels never dilute it; it works for any cohort the by-date counts cover.
+        var rateTo = lastTest is null || lastTest > ct ? ct : lastTest.Value;
+        var measure = $"Known failures per 100 wheels cast, cast {D(cf)}–{D(rateTo)}, tests through {(lastTest is null ? "—" : D(lastTest.Value))}";
 
         // ---- casting dates ----
         var castByDate = t.CastByDate.Where(r => Same(r.Model, model)).GroupBy(r => r.CastingDate).ToDictionary(g => g.Key, g => g.Sum(r => r.Cast));
@@ -185,7 +196,7 @@ public static class AnalysisCalculator
             else if (lastTest is null || d > lastTest) status = "AwaitingTests";
             else if (d > lastTest.Value.AddDays(-provisionalDays)) status = "Provisional";
             else status = "Covered";
-            double? per100 = cast is > 0 && status is "Covered" or "Provisional" ? 100.0 * f / cast.Value : null;
+            double? per100 = die is null && cast is > 0 && status is "Covered" or "Provisional" ? 100.0 * f / cast.Value : null;   // per die: no per-date cast count
             dates.Add(new LeakCastingDateDto(d, cast, f, per100, status));
         }
 
@@ -200,14 +211,16 @@ public static class AnalysisCalculator
         }
 
         // ---- dies ----
-        var dieNames = t.CastByDie.Where(r => Same(r.Model, model)).Select(r => r.Die).Concat(daily.Select(r => r.Die))
-            .Concat(t.Consolidate.Where(r => Same(r.Model, model)).Select(r => r.Die)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var dieMachine = t.DieMachine.Where(r => Same(r.Model, model)).ToList();
+        var dieNames = die is null ? allDies : [die];
+        var dieMachine = t.DieMachine.Where(r => Same(r.Model, model) && (die is null || Same(r.Die, die))).ToList();
+        var untestedCast = castByDate.Where(kv => In(kv.Key, cf, ct) && lastTest is not null && kv.Key > lastTest).Sum(kv => kv.Value);
+        var cohortCastAll = castByDate.Where(kv => In(kv.Key, cf, ct)).Sum(kv => kv.Value);
+        var untestedShare = cohortCastAll > 0 ? (double)untestedCast / cohortCastAll : 0;
         var dies = dieNames.Select(die =>
         {
             var rows = t.CastByDie.Where(r => Same(r.Model, model) && Same(r.Die, die)).ToList();
             var match = rows.FirstOrDefault(r => r.From == cf && r.To == ct);
-            var note = match is not null ? $"Wheels cast {D(cf)}–{D(ct)} (die matrix)"
+            var note = match is not null ? $"Wheels cast {D(cf)}–{D(ct)} (die matrix)" + (untestedShare > 0 ? $"; {untestedShare:P0} of them cast after the last test (provisional, understated)" : "")
                 : rows.Count > 0 ? $"Die matrix covers {D(rows[0].From)}–{D(rows[0].To)}, not the selected cohort: counts only"
                 : "No wheels-cast count for this die: counts only";
             var fc = cohortFound.Where(r => Same(r.Die, die)).Sum(r => r.Failures);
@@ -250,8 +263,11 @@ public static class AnalysisCalculator
         }).ToList();
 
         // ---- whole-cohort rate and the leak-test failure rate (only with a tested count for the same population) ----
-        var cohortDie = t.CastByDie.Where(r => Same(r.Model, model) && r.From == cf && r.To == ct).ToList();
-        int? cohortCast = cohortDie.Count > 0 ? cohortDie.Sum(r => r.Cast) : null;
+        var rateDates = castByDate.Where(kv => kv.Key >= cf && kv.Key <= rateTo).ToList();
+        int? cohortCast;
+        if (die is null) cohortCast = rateDates.Count > 0 ? rateDates.Sum(kv => kv.Value) : null;
+        else { var m = t.CastByDie.FirstOrDefault(r => Same(r.Model, model) && Same(r.Die, die) && r.From == cf && r.To == ct); cohortCast = m?.Cast; }
+        var rateFailures = die is null ? cohortFound.Where(r => r.CastingDate <= rateTo).Sum(r => r.Failures) : cohortFailures;
         var tested = t.Tested.FirstOrDefault(r => Same(r.Model, model) && r.CastingFrom == cf && r.CastingTo == ct);
         double? testRate = null; string testNote;
         if (tested is { Tested: > 0 })
@@ -276,8 +292,11 @@ public static class AnalysisCalculator
             $"Recent casting dates (within {provisionalDays} days of the last test, the lag that covers 90% of known failures) are provisional; later dates await tests.",
         };
         if (!rec.Verified) notes.Add("The tracker's Consolidate sheet and daily sheets disagree on some casting dates: see Reconciliation. Affected machine attribution is suppressed.");
-        return new AirLeakageDto(Header(ds, cf, ct, missing, notes), models, model, cf, ct, lastTest, provisionalDays, measure, cohortFailures, cohortCast,
-            cohortCast is > 0 ? 100.0 * cohortFailures / cohortCast.Value : null, testRate, testNote, testPeriod, dies, dates, testDays,
+        if (die is not null) notes.Add($"Die {die}: casting dates show failure counts only (wheels cast per die per date are not recorded); its rate uses the die matrix.");
+        if (die is not null) measure = $"Known failures per 100 wheels cast on die {die}, cast {D(cf)}–{D(ct)} (die matrix), tests through {(lastTest is null ? "—" : D(lastTest.Value))}";
+        return new AirLeakageDto(Header(ds, cf, ct, missing, notes), models, model, die, allDies, cf, ct, lastTest, provisionalDays, measure, rateFailures, cohortCast,
+            cohortCast is > 0 ? 100.0 * rateFailures / cohortCast.Value : null, die is null && rateDates.Count > 0 ? cf : null, die is null && rateDates.Count > 0 ? rateTo : null, untestedShare,
+            testRate, testNote, testPeriod, dies, dates, testDays,
             new LeakLagDto(known, median, p90, buckets), machinesOut, new LeakAttributionDto(cohortFailures, assigned, unknown, supp, cohortFailures > 0 ? (double)assigned / cohortFailures : null),
             comparison, rec);
     }
@@ -366,9 +385,12 @@ public static class AnalysisCalculator
             "Register days: setting is added only where the register equals warm-up + casting defects; kept where it already equals base + setting; any other register value is unresolved and shown as recorded.",
             "Machining production is used as uploaded (gross or net of setting is still to be confirmed by the plant); no second deduction is made.",
         };
+        // Fable check: the parts add up to CR except where a register day is unresolved (its CR is shown as recorded); the difference is stated.
+        var parts = days.Sum(d => d.WarmUp + d.CastingDefects + d.Setting);
         return new CastingLossDto(Header(ds, from, to, missing, notes), days.Sum(d => d.WarmUp), days.Sum(d => d.CastingDefects), days.Sum(d => d.Setting), cr,
             days.Sum(d => d.CrRegister ?? 0), days.Where(d => d.Rule == "SettingAdded").Sum(d => d.Setting), days.Count(d => d.Rule == "Unresolved"), gdc,
-            gdc > 0 ? (double)crCounted / gdc : null, gdc > 0 ? (double)rejects / gdc : null, OverallTarget, WarmUpTarget, days.Count(d => d.OverWarmUpTarget), days);
+            gdc > 0 ? (double)crCounted / gdc : null, gdc > 0 ? (double)rejects / gdc : null, OverallTarget, WarmUpTarget, days.Count(d => d.OverWarmUpTarget), days,
+            cr - parts, crCounted, days.Where(d => d.GdcProduction is null).Select(d => d.Date).ToList(), rejects);
     }
 
     // =================================================================================================================
@@ -411,7 +433,8 @@ public static class AnalysisCalculator
 
         var castRows = vols.Where(v => v.Basis == VolumeBases.Cast).ToList();
         Row("gdc", "GDC production", reg?.GdcProduction, SumOrNull(castRows.Select(v => v.Quantity)), "Register: GDC production", "Model-wise production: wheels cast", FromVol(castRows),
-            reg is not null && NoCasting(reg) && castRows.Sum(v => v.Quantity) == 0 ? "Confirmed no-casting day: both sources show no casting." : null);
+            reg is not null && NoCasting(reg) ? (castRows.Count == 0 ? "Confirmed no-casting day: the register shows 0; the model-wise sheet has no casting rows for this day."
+                : castRows.Sum(v => v.Quantity) == 0 ? "Confirmed no-casting day: both sources show no casting." : null) : null);
         var warm = stage.Where(x => x.DefectClass == DefectClasses.WarmUp).ToList();
         Row("warmup", "Warm-up shots", reg?.WarmUp, SumOrNull(warm.Select(x => x.Quantity)), "Register: warm-up", "GDC Stage: warm-up column", FromStage(warm));
         var castDef = stage.Where(x => x.DefectClass == DefectClasses.CastingDefect).ToList();
@@ -460,9 +483,12 @@ public static class AnalysisCalculator
             else
             {
                 if (calcParts is { Item2: > 0 } cp) calcRate = Math.Round((decimal)cp.Item1 / cp.Item2, 6);
-                expl = $"(CR + MR + CRAM) ÷ GDC production. With the plant rule applied: {dayRejects:N0} ÷ {reg.GdcProduction:N0}."
-                    + (p.Rule == "SettingAdded" ? $" The register's own % leaves out the {p.Setting:N0} setting rejects the rule adds to CR." : "")
-                    + " Calculated uses the stage sheets and model-wise wheels cast.";
+                // Fable check: three figures, each named: the register's own %, the month's figure (plant rule), and the independent one.
+                var month = reg.GdcProduction > 0 ? (decimal)dayRejects / reg.GdcProduction.Value : 0;
+                expl = $"(CR + MR + CRAM) ÷ GDC production. Register: {(reg.OverallRegister is decimal o ? (o * 100).ToString("0.00", Inv) + "%" : "not recorded")} (the plant's own figure)."
+                    + $" Used in the month total, with the plant rule: {dayRejects:N0} ÷ {reg.GdcProduction:N0} = {(month * 100).ToString("0.00", Inv)}%."
+                    + (calcParts is { Item2: > 0 } c2 ? $" Calculated from the stage sheets: {c2.Item1:N0} ÷ {c2.Item2:N0} = {((decimal)c2.Item1 / c2.Item2 * 100).ToString("0.00", Inv)}%." : "")
+                    + (p.Rule == "SettingAdded" ? $" The register's % leaves out the {p.Setting:N0} setting rejects the rule adds to CR." : "");
             }
             var st = NoCasting(reg) ? "No casting" : reg.GdcProduction is null ? "Missing production count" : reg.OverallRegister is null ? "Not in register"
                 : calcRate is null ? "No independent comparison available" : Math.Round(reg.OverallRegister.Value, 4) == Math.Round(calcRate.Value, 4) ? "Matched" : "Differs";
@@ -548,7 +574,8 @@ public static class AnalysisCalculator
                 $"Recovered ÷ operations with a result. Pending (no result recorded): {pending:N0} operations.")
             : new ReworkMeasureDto("Recovery yield", false, null, $"Needs the recovery result of each operation. Pending: {pending:N0} operations."));
         measures.Add(allIds || rows.Any(r => r.Attempt is not null)
-            ? new ReworkMeasureDto("Repeat attempts", true, allIds ? ids.GroupBy(r => r.WheelId).Count(g => g.Count() > 1) : rows.Count(r => r.Attempt > 1), "Wheels reworked more than once.")
+            ? new ReworkMeasureDto("Repeat attempts", true, allIds ? ids.GroupBy(r => r.WheelId).Count(g => g.Count() > 1) : rows.Where(r => r.Attempt > 1).Sum(r => r.Operations),
+                allIds ? "Wheels reworked more than once." : "Operations recorded as a repeat attempt (attempt > 1); wheels are not identified, so this is not a wheel count.")
             : new ReworkMeasureDto("Repeat attempts", false, null, "Needs a wheel identifier or an attempt number."));
         var mins = rows.Where(r => r.Minutes is not null && r.Recovered == true).ToList();
         measures.Add(mins.Count > 0 && allIds ? new ReworkMeasureDto("Minutes per recovered wheel", true, (double)mins.Sum(r => r.Minutes!.Value) / mins.Select(r => r.WheelId).Distinct().Count(), "Rework minutes ÷ recovered wheels.")
@@ -571,10 +598,11 @@ public static class AnalysisCalculator
         {
             int? calc = w.Opening is int o && w.Cast is int c && w.Transferred is int t ? o + c - t + (w.Adjustments ?? 0) : null;
             int? unexplained = calc is not null && w.ClosingReported is int rep ? rep - calc : null;
-            var note = w.Cast == 0 && w.Transferred > 0
-                ? $"No casting this day: machining drew {w.Transferred:N0} from opening stock ({w.Opening?.ToString("N0", Inv) ?? "not recorded"})."
-                : calc is null ? "A movement is missing: closing stock cannot be calculated." : unexplained is null ? "No reported closing stock."
-                : unexplained == 0 ? "Movements reconcile." : $"Unexplained difference {unexplained:+#,0;-#,0}: reported closing differs from opening + cast − transferred + adjustments.";
+            var parts = new List<string>();
+            if (w.Cast == 0 && w.Transferred > 0) parts.Add($"No casting this day: machining drew {w.Transferred:N0} from opening stock ({w.Opening?.ToString("N0", Inv) ?? "not recorded"}).");
+            parts.Add(calc is null ? "A movement is missing: closing stock cannot be calculated." : unexplained is null ? "No reported closing stock."
+                : unexplained == 0 ? "Movements reconcile." : $"Unexplained difference {unexplained:+#,0;-#,0}: reported closing differs from opening + cast − transferred + adjustments.");
+            var note = string.Join(" ", parts);
             return new WipStockDto(w.Date, w.Model, w.Opening, w.Cast, w.Transferred, w.Adjustments, w.ClosingReported, calc, unexplained,
                 w.Status ?? b.InventoryStatus ?? "as recorded", note);
         }).ToList();
@@ -589,9 +617,12 @@ public static class AnalysisCalculator
         if (!lateOk) missing.Add("PT and final stage records: none. Upload the PT and Final stage sheets.");
         if (lateOk && !lateRows.Any(r => r.Lot is not null)) missing.Add("Lot, heat or wheel identifier: not recorded, so late rejects are not linked to a casting batch.");
         var notes = new List<string> { "Reported closing stock is the plant's figure; calculated closing = opening + cast − transferred + adjustments. Each view works without the other." };
+        if (stockOk && stock.Count == 0) notes.Add("No casting-WIP records in the selected dates: the sheet has records on " + string.Join(", ", b.Wip.Select(w => w.Date).Distinct().OrderBy(d => d).Select(D)) + ".");
         return new WipDto(Header(ds, from, to, missing, notes), stockOk,
-            stockOk ? $"Stock basis as recorded by the plant; inventory {(b.InventoryStatus ?? "status not stated")}." : "No casting-WIP records in this dataset.",
+            stockOk ? (stock.Count == 0 ? "No casting-WIP records in the selected dates." : $"Stock basis as recorded by the plant; inventory {(b.InventoryStatus ?? "status not stated")}.") : "No casting-WIP records in this dataset.",
             stock, lateOk, lateOk ? "Rejects by the date and stage where they were found." : "No PT or final stage records in this dataset.", late,
-            lateRows.GroupBy(r => r.Stage).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity)));
+            lateRows.GroupBy(r => r.Stage).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity)),
+            b.Wip.Select(w => w.Model).Concat(b.StageDefects.Where(r => r.Stage is AnalysisStages.Pt or AnalysisStages.Final && r.Model is not null).Select(r => r.Model!))
+                .Select(m => m.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.Ordinal).ToList());
     }
 }
