@@ -1,4 +1,4 @@
-# Shared analysis dashboard (claude.ai), page version 15 (store version 16)
+# Shared analysis dashboard (claude.ai), page version 15 (store version 17)
 
 `analysis-dashboard-page-v15.html` is the page as published: code and wording only (a few plant figures appear in its notes). The plant data, including the new leakage tables, is CSV files in the dashboard's store and is not copied here.
 

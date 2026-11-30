@@ -890,3 +890,42 @@ Clean clone of `a8c389a` (final app and simulator code), fresh databases, script
 * RJWL servers;
 * the final 1–30 November workbook;
 * whether the live store lets the page fetch published files.
+
+## 33. Astra's sixteenth recheck (branch `claude/sixteenth-recheck`)
+
+Clean clone of `96ea217`, fresh databases, script `verify3.sh` (output in `docs/evidence/sixteenth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 333 / 333 passed (6 new in `MobileSixteenthRecheckTests.cs`; `W4_…` updated to the new question) |
+| Integration tests, RCSI OFF | 73 / 73 passed (1 new: `SettingRuleTests`) |
+| Integration tests, RCSI ON | first run 72 / 73, then 3 reruns at 73 / 73 (see below) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `f1300d96…49d6` |
+
+**Intermittent failure (open):** in the first RCSI ON run, `Round3Tests.A_shop_unreadable_in_one_period_is_left_out_of_both_periods` failed at a fixture step: the login of a supervisor it had just created returned **401**. The three reruns passed 73 / 73 (`integration_ON_first_run.txt`, `integration_ON_rerun1-3.txt`). This round changed no authentication or user code, and the log shows no throttle or lockout message. The cause is not proven. It is recorded with the earlier RCSI OFF 409 for investigation.
+
+**Pre-commit SQL run:** 73 / 73 with RCSI ON, on the working tree before the commit (`precommit_sql_integration_ON.txt`).
+
+**Guard checks:** 5 / 5 mobile guards detected (`mutation_check.txt`); the unmutated copy passes 332 / 332 (without the long simulator test). The report rule is checked too: with the setting transfer disabled, `SettingRuleTests` fails.
+
+**Simulator** (60 seeds in the normal suite):
+* **Seeds 1–2,550 pass** on the final app and simulator code (`simulator_2550_seeds.txt`).
+* A Home discard exempts only the record asked about, and POSTs are bound to their rejection when sent.
+* Per-seed counts are in `simulator_stats.txt`: late commits in 740 seeds, Home checks in 2,030, watched saves in 418, and questions about them in 126.
+
+**Shared analysis dashboard (page version 15, store version 17):**
+* The new acceptance cases AE–AL behave as intended, and the earlier cases A–Y and Z–AD are unchanged (`dashboard/README.md`).
+* The November workbook rebuilds all five tables with 0 differences.
+* The plant's leakage tracker parses with no problems: its Consolidate sheet equals the daily sheets.
+
+**Not tested:**
+* a release-signed Android device (Astra's acceptance pair, with Home recovery open and the app backgrounded; foreground/background and frame timing);
+* a real installed-version upgrade;
+* power loss;
+* the iOS build;
+* RJWL servers;
+* the final 1–30 November workbook;
+* the live store's lease under real concurrency;
+* whether the live store lets the page fetch published files.
