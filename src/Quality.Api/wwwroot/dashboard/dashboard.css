@@ -317,10 +317,10 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
 .legend .sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 /* tones (segments, swatches, bars, pills): prefixed t- so they never pick up the .ok / .warning message styles */
 /* Fable check: amber fills reach 3:1 against the light surface (bars are graphics: WCAG 1.4.11). */
-:root { --warn-bar: #a86f00; }
-@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --warn-bar: var(--series-4); } }
-:root[data-theme="dark"] { --warn-bar: var(--series-4); }
-.t-s1 { --tone: var(--series-1); } .t-s2 { --tone: var(--series-2); } .t-s3 { --tone: var(--series-3); } .t-s4 { --tone: var(--warn-bar); } .t-s5 { --tone: var(--series-other); }
+:root { --warn-bar: #a86f00; --a-s2: #c9541a; --a-s3: #00806a; }   /* Fable re-check: orange and green segments reach 3:1 on the light surface */
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --warn-bar: var(--series-4); --a-s2: var(--series-2); --a-s3: var(--series-3); } }
+:root[data-theme="dark"] { --warn-bar: var(--series-4); --a-s2: var(--series-2); --a-s3: var(--series-3); }
+.t-s1 { --tone: var(--series-1); } .t-s2 { --tone: var(--a-s2); } .t-s3 { --tone: var(--a-s3); } .t-s4 { --tone: var(--warn-bar); } .t-s5 { --tone: var(--series-other); }
 .t-ok, .t-good { --tone: var(--good); } .t-bad, .t-over { --tone: var(--bad); } .t-prov { --tone: color-mix(in srgb, var(--good) 45%, var(--series-4)); }
 .t-await, .t-none { --tone: var(--series-other); } .t-neutral { --tone: var(--border-strong); } .t-missing { --tone: var(--warn); } .t-warn { --tone: var(--warn-bar); }
 .col-seg, .sw, .hbar-fill { background: var(--tone, var(--bar)); }
@@ -341,7 +341,8 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
   .seg { align-self: stretch; } .seg button { flex: 1; }
   table.recon td:nth-child(7) { min-width: 180px; }
   /* Tables keep readable columns and scroll sideways inside their card (the page itself never scrolls sideways). */
-  #anaView .table-wrap table:not(.stack), #lossCard .table-wrap table:not(.stack) { min-width: 560px; }
+  #anaView .table-wrap table:not(.stack):not(.narrow), #lossCard .table-wrap table:not(.stack):not(.narrow) { min-width: 560px; }
+  #analysis table.stack .phone-hide, #lossCard table.stack .phone-hide { display: none; }
   /* Stacked tables (one card per row): label above each value, the row's buttons full width. */
   #analysis table.stack tr, #lossCard table.stack tr { grid-template-columns: 1fr 1fr; }
   #analysis table.stack td .rowsbtn { width: 100%; }
@@ -349,4 +350,4 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
   #analysis table.stack tr.differs > * { background: none; }
   #anaView .table-wrap tbody th { min-width: 96px; }
 }
-@media (pointer: coarse) { #tabs a { padding: 12px 14px; } .hbar { min-height: 44px; } .col { width: 28px; } .rowsbtn { min-height: 44px; padding: 8px 14px; } }
+@media (pointer: coarse) { #tabs a { padding: 12px 14px; } .hbar { min-height: 44px; } .col { width: 32px; } .rowsbtn { min-height: 44px; padding: 8px 14px; } }

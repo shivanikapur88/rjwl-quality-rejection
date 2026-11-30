@@ -39,11 +39,12 @@
   // Fable check: Back and drill-downs keep the user's place. Before each navigation the scroll position and the focused control (its
   // data-key) are saved for the address being left; when that address is shown again, both are restored.
   const places = new Map();
-  const savePlace = () => { const a = document.activeElement; places.set(location.hash, { y: window.scrollY, key: a && a.dataset ? a.dataset.key : null }); };
+  const savePlace = () => { if (loading) return; const a = document.activeElement; places.set(location.hash, { y: window.scrollY, key: a && a.dataset ? a.dataset.key : null }); };
   function restorePlace(hash) {
     const pl = places.get(hash); if (!pl) return false;
     if (pl.y !== null) window.scrollTo(0, pl.y);
-    if (pl.key) { const n = [...document.querySelectorAll('#analysis [data-key]')].find(x => x.dataset.key === pl.key); if (n) { n.focus({ preventScroll: pl.y !== null }); return true; } }
+    if (pl.key) { const n = [...document.querySelectorAll('#analysis [data-key]')].find(x => x.dataset.key === pl.key);
+      if (n) { n.focus({ preventScroll: true }); if (pl.y === null) n.scrollIntoView({ block: 'center' }); return true; } }
     return true;
   }
   /** A user action: a history step (Back undoes it), then the screen is redrawn from the address. */
@@ -81,12 +82,18 @@
     el('dash').hidden = true; el('analysis').hidden = false; el('tip').hidden = true;
     document.title = VIEWS[view] + ' · Quality Rejection';
     const run = { model: showModel, leak: showLeak, rework: showRework, wip: showWip, recon: showRecon }[view];
-    const mine = ++seq;
-    Promise.resolve(run(p, mine, focus && !places.has(key))).then(() => { if (mine === seq && !focus) restorePlace(key); });
+    const mine = ++seq; loading = true;
+    Promise.resolve(run(p, mine, focus && !places.has(key))).then(() => { if (mine !== seq) return; if (!focus) restorePlace(key); loading = false; }, () => { if (mine === seq) loading = false; });
   }
   window.addEventListener('hashchange', () => route(false));
   window.addEventListener('popstate', () => route(false));
-  window.addEventListener('scroll', () => { if (shownView) { const pl = places.get(location.hash); if (pl) pl.y = window.scrollY; } }, { passive: true });
+  // The place of the screen on show is kept up to date (scroll and focus), but never while a screen is loading: its "Loading…"
+  // frame collapses the page and would overwrite the saved position with 0 (Fable re-check N1). Forward then restores focus too.
+  let loading = false;
+  const notePlace = () => { if (!shownView || loading) return; const a = document.activeElement; const pl = places.get(location.hash) || {};
+    places.set(location.hash, { y: window.scrollY, key: a && a.dataset && a.dataset.key ? a.dataset.key : pl.key || null }); };
+  window.addEventListener('scroll', notePlace, { passive: true });
+  document.addEventListener('focusin', notePlace);
 
   // ---------- page frame: title, source line, missing fields ----------
   function frame(view, p) {
@@ -215,12 +222,12 @@
     const wrap = make('div', 'table-wrap');
     if (!rows.length) { wrap.append(make('p', 'muted small', opts.empty || 'No rows.')); return wrap; }
     // Fable check: wide tables become one card per row on phones (opts.stack), so every column stays readable without sideways scrolling.
-    const t = make('table', [opts.cls || '', opts.stack ? 'stack' : ''].join(' ').trim()); if (opts.caption) t.append(make('caption', 'sr-only', opts.caption));
+    const t = make('table', [opts.cls || '', opts.stack ? 'stack' : '', head.length <= 4 ? 'narrow' : ''].join(' ').trim()); if (opts.caption) t.append(make('caption', 'sr-only', opts.caption));
     const tr = make('tr'); head.forEach((h, i) => { const th = make('th', (opts.num || []).includes(i) ? 'num' : '', h); th.scope = 'col'; tr.append(th); });
     const thead = make('thead'); thead.append(tr); t.append(thead);
     const tb = make('tbody');
     // Long tables show their first rows; "Show all" opens the rest (phones especially).
-    const limit = opts.limit ?? 25;
+    const limit = opts.limit ?? (window.matchMedia('(max-width: 600px)').matches ? 8 : 25);   // Fable re-check N3: shorter on phones
     rows.forEach((r, idx) => {
       const row = make('tr', (r.cls || '') + (r.onClick ? ' clickable' : ''));
       r.cells.forEach((c, i) => {
@@ -229,6 +236,7 @@
         if (i === 0 && r.onClick) { const b = btn(o.text ?? '', 'rowbtn', ev => { ev.stopPropagation(); r.onClick(); }); b.dataset.key = 'row:' + (r.key || o.text); if (r.label) b.setAttribute('aria-label', r.label); td.append(b); }
         else if (o.node) td.append(o.node); else if (c instanceof Node) td.append(c); else td.textContent = o.text ?? '';
         if (o.cls) td.classList.add(...o.cls.split(' ')); if (o.title) td.title = o.title;
+        if ((opts.phoneHide || []).includes(i)) td.classList.add('phone-hide');
         row.append(td);
       });
       if (r.onClick) row.addEventListener('click', r.onClick);
@@ -361,7 +369,7 @@
     body.append(card(r.die ? `Casting dates · die ${r.die} · known failures (counts: wheels cast per die per day are not recorded)` : 'Casting dates · known failures per 100 wheels cast that day',
       columns(cd.map(d => ({ key: d.date, label: dnum(d.date), tone: LEAK_TONE[d.status], total: r.die ? d.failures : (d.per100 ?? 0),
         segments: r.die ? (d.failures ? [{ value: d.failures, tone: LEAK_TONE[d.status] }] : []) : d.per100 === null ? [] : [{ value: d.per100, tone: LEAK_TONE[d.status] }], mark: d.status === 'AwaitingTests' ? '…' : d.status === 'NoCasting' ? '0' : null,
-        title: `${ddd(d.date)}: ${LEAK_LABEL[d.status]}` + (d.cast === null ? ', no wheels-cast count' : `, ${fmt(d.cast)} wheels cast`) + `, ${fmt(d.failures)} known failures` + (d.per100 === null ? '' : ` (${p100(d.per100)} per 100)`) })),
+        title: `${ddd(d.date)}: ${LEAK_LABEL[d.status]}` + (d.cast === null ? ', no wheels-cast count' : `, ${fmt(d.cast)} wheels cast${r.die ? ' (all dies of the model)' : ''}`) + `, ${fmt(d.failures)} known failures${r.die ? ' on die ' + r.die : ''}` + (d.per100 === null ? '' : ` (${p100(d.per100)} per 100)`) })),
         { label: 'Known failures per 100 wheels cast by casting date', legend: [['ok', 'Tested'], ['prov', 'Provisional (follow-up incomplete)'], ['await', 'Awaiting tests (no rate)'], ['neutral', 'No casting']] }),
       make('h3', 'sub', 'Leak-test days'),
       columns(r.testDays.map(d => ({ key: d.date, label: dnum(d.date), tone: { FailuresRecorded: 'bad', RunNoFailures: 'ok', NotRun: 'neutral', NoRecord: 'missing', AfterLastTest: 'await' }[d.status],
@@ -448,7 +456,7 @@
         x.contributors.length ? { node: keyed(btn(`View ${x.contributors.length} rows`, 'rowsbtn', ev => { ev.stopPropagation(); set({ open: x.key }); }), 'rows:' + x.key) } : '–',
         x.explanation, `${x.registerSource} | ${x.calculatedSource}`],
         onClick: x.contributors.length ? () => set({ open: x.key }) : null, label: x.contributors.length ? `Show the ${x.contributors.length} rows behind ${x.measure}` : null };
-    }).map((row, i) => ({ ...row, key: r.rows[i].key })), { num: [1, 2, 3], cls: 'recon', stack: true }));
+    }).map((row, i) => ({ ...row, key: r.rows[i].key })), { num: [1, 2, 3], cls: 'recon', stack: true, phoneHide: [7], limit: 0 }));
     body.append(dayBox);
     const sel = r.rows.find(x => x.key === open);
     if (sel) {
@@ -461,7 +469,8 @@
       const back = btn('Back to all measures', 'primary', () => { places.set(hashFor('recon', { ...state }), { y: null, key: 'rows:' + sel.key }); go('recon', { ...state, open: '' }, { replace: true, focus: false }); });
       box.append(back);
       body.insertBefore(box, dayBox.nextSibling);
-      back.focus();
+      // Fable re-check N3: focus goes to the drill's heading (its top), not to the button at its bottom.
+      const h2 = box.querySelector('h2'); h2.tabIndex = -1; h2.focus({ preventScroll: true }); box.scrollIntoView({ block: 'start' });
     }
     // Live app records for the same date and shift: machine-shift coverage (decision 13). Shift detail exists only here.
     const live = card('Live app records · ' + ddd(r.date) + (r.shift ? ', shift ' + r.shift : ', all shifts'));
@@ -620,9 +629,10 @@
         + (pick.warmUpShare === null ? (pick.noCasting ? '. No casting: the warm-up share is undefined.' : '.') : `. Warm-up = ${pct(pick.warmUpShare, 2)} of that day's ${fmt(pick.gdcProduction)} wheels cast` + (pick.overWarmUpTarget ? ' (over 60 shots).' : '.'))));
       const a = make('a', 'link-dark', 'Open Daily Reconciliation for this day'); a.href = hashFor('recon', { date: pick.date }); d.append(a);
       box.append(d);
+      requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest' }));   // Fable re-check N2: the day's breakdown is brought into view
     }
     // Fable check: graphs on top, tables below: the day table opens on request, like the Overview's other "Show as table".
-    const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = !!lossDay;
+    const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = false;
     tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), fmt(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
         fmt(d.castingDefects), fmt(d.setting), fmt(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: 'Unresolved', Matches: 'Matches', NoRegister: 'No register CR' }[d.rule]],

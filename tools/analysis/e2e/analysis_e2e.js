@@ -78,11 +78,13 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   await p.click('#anaView table.recon tr:has-text("MR (machining") .rowsbtn'); await p.waitForSelector('#anaView .drill'); await p.waitForTimeout(300);
   const drill = await p.evaluate(() => ({ hash: location.hash, title: document.querySelector('#anaView section.drill h2').textContent, total: [...document.querySelectorAll('#anaView section.drill p')].map(x => x.textContent).find(t => t.startsWith('Total')),
     sheets: [...new Set([...document.querySelectorAll('#anaView section.drill tbody tr')].map(r => r.children[0].textContent))], focus: document.activeElement.textContent }));
-  check('5b opening MR lists its rows (sheet, date, model) totalling the calculated value', /open=mr/.test(drill.hash) && drill.total === `Total ${e27.mr_calc}.` && drill.sheets.join() === 'Machining Stage' && drill.focus === 'Back to all measures', drill);
+  check('5b opening MR lists its rows (sheet, date, model) totalling the calculated value', /open=mr/.test(drill.hash) && drill.total === `Total ${e27.mr_calc}.` && drill.sheets.join() === 'Machining Stage' && /^Rows behind/.test(drill.focus), drill);
   await p.screenshot({ path: path.join(OUT, 'e2e-5-recon-drill-mr.png'), fullPage: true });
   await p.click('text=Back to all measures'); await p.waitForTimeout(600);
   const after = await p.evaluate(() => ({ hash: location.hash, drill: !!document.querySelector('#anaView section.drill'), date: document.querySelector('#anaView input[name=date]').value }));
   const focusAfter = await p.evaluate(() => document.activeElement?.dataset?.key);
+  const inView = await p.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+  check('N1 after Back the focused "View rows" button is on screen (scroll restored)', inView, null);
   check('5c Back returns to the same selection (27 Nov, no drill), focus on the MR rows button', after.hash === '#view=recon&date=2026-11-27' && !after.drill && after.date === '2026-11-27' && focusAfter === 'rows:mr', { after, focusAfter });
   await view(p, '#view=recon&date=2026-11-01');
   check('M4 Previous day is disabled on the first day of the period', await p.evaluate(() => [...document.querySelectorAll('#anaView .daynav button')].find(b => /Previous/.test(b.textContent))?.disabled === true), null);

@@ -1,0 +1,18 @@
+Simulator (Random_interleavings) on the round-18 base (16dac59 mobile code), four batches run in parallel:
+== batch from seed 1
+  total: 1
+  failed: 0
+  succeeded: 1
+== batch from seed 651
+  total: 1
+  failed: 0
+  succeeded: 1
+== batch from seed 1301
+  total: 1
+  failed: 0
+  succeeded: 1
+== batch from seed 1951
+  total: 1
+  failed: 0
+  succeeded: 1
+seeds covered: 2550 (1-2,550)
