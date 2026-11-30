@@ -613,3 +613,46 @@ During this round the simulator found eight more defects, listed as S1–S8 belo
 **Server safety net (redesign §4, observation mode).** `GET /api/reports/possible-duplicates` (supervisor or administrator; same filters as the other reports) lists pairs of non-reversed entries with the same shop, inspector, machine, phenomenon and quantity saved within 10 minutes under different submission ids. It blocks nothing and is computed when read, so the save path is unchanged: there is no new table to deploy in the three entry databases and no extra write that could fail during a save. Unit tests: `PossibleDuplicateTests`. Integration test: `Possible_duplicates_lists_two_matching_entries_within_ten_minutes_only`.
 
 **Documentation correction (Astra).** Section 25 said four older tests were updated; the diff changed **two** test methods and added ten.
+
+### Astra tenth recheck at `aeec89f`
+
+Astra closed Z4 and Z7, found Z1–Z3, Z5, Z6 and Z8 only partly closed, and reproduced six further blockers, all with synthetic probes that the 253 unit tests and 2,560 simulator seeds did not catch. Astra also showed **why** the simulator missed them:
+* every genuine rejection had a unique tag and quantity 2;
+* a rejection was only tracked once it appeared in the store;
+* the visible screen was not checked.
+
+Every reproduction now has a regression test in `MobileTenthRecheckTests.cs`. Each of the 14 tests **fails on `aeec89f`** (its app code with the new tests: `docs/evidence/tenth-recheck/tests_on_aeec89f.txt`) and passes now.
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| Z1 | **High** | A receipt found for an origin-unknown save after a server switch was filed under the **new** server. | The opening check records a receipt under the server its lookup was **sent** to. | `Z1_a_receipt_found_by_a_lookup_is_filed_under_the_server_the_lookup_was_sent_to` |
+| Z2 | **High** | The answer for an earlier visit unlocked the form during the current visit's check; typing B was then silently replaced with A. | The read-only gate is a **count**: only the check that locked the form can unlock it. A stale answer re-runs the check for the visit on screen. A check never replaces details the inspector typed: it leaves them and asks at Save. | `Z2_an_answer_for_an_earlier_visit_does_not_unlock_the_form_and_typing_is_never_replaced` |
+| Z3 | **High** | A copy typed as `03` was a different payload from `3`. A copy held for 25 hours outlived its 24-hour receipt. | Details are compared **as the server compares them**: the integer posted, and the trimmed remarks, case-sensitive. Receipts are kept for 14 days, and beyond that while the owner still has an unsettled save or kept copy on that machine (at most 2,000). | `Z3_a_copy_typed_as_03_is_asked_about_like_3`, `Z3_a_receipt_is_kept_past_its_window_while_a_copy_of_it_is_still_kept_on_the_phone` |
+| Z5 | **High** | A sign-out prompt, or an administrator's "Change server anyway?", answered after **leaving Settings** still acted. | Settings prompts and the connection-test result are bound to the Settings **visit**, sign-in and server. | `Z5_a_sign_out_or_server_override_answered_after_leaving_Settings_does_nothing` |
+| Z6 | **High** | A reused Home showed 42's notice to 4. A reused form showed 42's quantity and remarks to 4 while 42's save was on its way. | Home clears its notice whenever another sign-in is current. A form shown to a new inspector during the previous inspector's save is cleared **at once**. Their typing is kept as their own entry, and the form stays read-only until that save ends; the save no longer touches the form. | `Z6_Home_clears_a_notice_when_another_inspector_is_signed_in`, `Z6_B1_…` |
+| Z8 | Medium | A background refresh during a held **Show** requested and committed dates that were typed but not shown. | A background refresh is skipped while **any** user-requested load is unfinished, and it reloads the selection **on screen**, never the typed fields. Cache v16. | browser check `docs/evidence/tenth-recheck/astra11.js` (fails on `aeec89f`, passes now); `astra10.js` still passes |
+| B1 | **High** | A success answered after a hand-over left a Home notice but **no receipt**. Re-entering A after a restart stored it twice. | When the visit that pressed Save cannot acknowledge the success, the receipt is **always** recorded, together with the settlement. | `Z6_B1_a_form_handed_over_during_a_save_hides_the_details_and_the_receipt_protects_a_later_copy` |
+| B2 | **High** | B, saved while the app asked about A, existed **only in memory**. A restart lost it. | Kept entries are now **written to the phone** (they used to be in memory only). B is written when Save is pressed, before any lookup or question. If that write fails, nothing is asked or sent and the inspector is told. | `B2_a_Save_waiting_for_a_question_is_already_kept_on_the_phone` |
+| B3 | **High** | A failed write after a payload mismatch lost the confirmed details. A change of case in the remarks overwrote an unsettled save. | Settling the old id and keeping the details under a new id is **one write**. If that write fails, both stay in memory and the inspector is told. Case-sensitive comparison (as above). | `B3_a_payload_mismatch_whose_write_fails_keeps_the_confirmed_details`, `B3_a_change_of_case_in_the_remarks_never_overwrites_an_unsettled_save` |
+| B4 | **High** | **Start a new rejection** dropped a confirmed save that the server never stored. A permanent refusal after a hand-over told the owner the entry "is kept" when it was not. | Start new keeps the earlier save: the new rejection gets a fresh id, and the earlier save stays on Home and is asked about at Save. Owner notices are built from what is **actually** kept ("was NOT saved… It was not kept" when it is gone). | `Start_a_new_rejection_gives_a_new_id_and_keeps_the_earlier_unknown_save`, `B4_a_permanent_refusal_after_a_hand_over_tells_the_owner_it_was_not_kept` |
+| B5 | **High** | Late work acted on a **different visit**: a confirmation page after leave-and-return, a Back after `machine_inactive`, an old Home shop choice navigating the next inspector. | After every wait, and immediately before any navigation or alert, the initiating sign-in, server and visit are checked. A late success goes to the form on screen as a notice, or to the owner's Home; it never navigates. The same check covers the Home shop list and the Settings test result. | `B5_a_save_answered_after_leaving_and_returning_does_not_navigate_the_new_visit`, `B5_a_shop_chosen_on_Home_before_a_hand_over_does_not_navigate_the_next_inspector`, updated `A_save_answered_after_leaving_the_form_goes_to_Home_…` |
+| B6 | Medium | An origin-unknown save (older app version) did not block an inspector's server change. | Origin-unknown saves not declined for the current server count as unresolved. | `B6_a_save_from_before_the_update_blocks_an_inspectors_server_change` |
+| R1 | Medium | The possible-duplicates report missed pairs across the production-day or shift change (05:59 / 06:01). | Each pair is anchored on its **later** entry. The day before and every shift are read for its predecessor, so a pair is listed once, on the later day and shift. | integration test `A_pair_across_the_production_day_change_is_listed_on_the_later_day` |
+
+**Simulator, rebuilt after Astra's analysis** (`MobileRecoverySimulatorTests`):
+* every rejection has an **identity** independent of its details, and *twins* (genuinely different rejections with identical details) are generated;
+* every **Save press** is recorded on its own;
+* the fake server compares the **full payload**;
+* quantities vary, and copies are sometimes typed as `03`;
+* phenomenon lists are slow or fail;
+* phone **writes fail**;
+* after every step it checks what the current inspector can see: forms (I5) and Home notices (I3).
+
+It runs the real HTTP client, which takes the address and token **at send time**, as the app does.
+
+During this round it found three more defects, all fixed:
+* **S9 (High):** putting a kept entry back on screen deleted it from the phone, so a second restart lost it. Kept entries now stay until they are recorded for sending, stored, or cleared.
+* **S10 (High):** one kept slot per machine let a later copy overwrite a Save-pressed one. Copies are now keyed by save id too, and an empty form is never kept.
+* **S11 (High):** typing over a restored copy replaced it under its id. A copy is never overwritten or removed by other details. The new details get a fresh id. A copy whose id the server stored with other details is restored under a fresh id instead of being discarded; stored details are now persisted with the answered id.
+
+**Not changed (RJWL to decide):** the possible-duplicates report is computed when read. A durable history of what supervisors reviewed and confirmed would need a stored review decision; that is a product decision for the observation period.

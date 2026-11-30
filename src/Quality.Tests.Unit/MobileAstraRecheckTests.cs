@@ -20,7 +20,7 @@ public sealed partial class MobileViewModelTests
     private static Guid PostedId(HttpRequestMessage r) => JsonDocument.Parse(r.Content!.ReadAsStringAsync().Result).RootElement.GetProperty("submissionId").GetGuid();
 
     [Fact]
-    public async Task A_late_timeout_of_an_abandoned_save_cannot_make_a_newer_save_be_stored_twice()
+    public async Task A_late_timeout_of_an_earlier_save_cannot_make_a_newer_save_be_stored_twice()
     {
         var a = await FormAsync();                                  // save A goes out on a slow network
         var gateA = new TaskCompletionSource<HttpResponseMessage>();
@@ -48,7 +48,7 @@ public sealed partial class MobileViewModelTests
 
         gateA.SetException(new TaskCanceledException("timeout"));  // A's late timeout arrives now
         await savingA;
-        Assert.False(_drafts.IsPending(idA));                       // the abandoned A is not revived
+        Assert.True(_drafts.IsPending(idA));                        // Astra tenth recheck: A is kept (it may never have been stored)
         Assert.True(_drafts.IsPending(idB));                        // and B is still the pending save
 
         _http.Calls.Clear();

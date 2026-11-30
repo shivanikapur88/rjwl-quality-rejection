@@ -79,7 +79,7 @@ public sealed partial class MobileViewModelTests
     }
 
     [Fact]
-    public async Task A_save_answered_after_leaving_the_form_shows_an_alert_instead_of_navigating()
+    public async Task A_save_answered_after_leaving_the_form_goes_to_Home_instead_of_navigating_or_alerting()
     {
         var vm = await FormAsync();
         var gate = new TaskCompletionSource<HttpResponseMessage>();
@@ -89,7 +89,8 @@ public sealed partial class MobileViewModelTests
         gate.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(vm.SubmissionId), false)));
         await saving;
         Assert.DoesNotContain(_nav.Calls, c => c.Route == "confirmation");
-        Assert.Contains("Entry saved", _dialogs.Alerts);
+        Assert.Empty(_dialogs.Alerts);                                       // Astra tenth recheck: no alert over another page either
+        Assert.Contains(_drafts.TakeNotices(42), n => n.Text.Contains("was saved"));   // the receipt waits on the owner's Home
     }
 
     private static Func<HttpRequestMessage, Task<HttpResponseMessage>> SummaryApi(Func<DateOnly> day, Func<string> current, Func<bool>? calendarUp = null) =>

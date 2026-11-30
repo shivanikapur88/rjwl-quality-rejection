@@ -241,10 +241,14 @@ public sealed class ReportService
         foreach (var s in scope!.Shops)
         {
             IReadOnlyList<QualityRejectionEntry> rows;
-            try { rows = await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, MaxDuplicateScan + 1); }
+            // Astra tenth recheck: each pair is anchored on its LATER entry. The earlier one may lie before the range or in another
+            // shift (05:59 / 06:01 across the production-day change), so the day before and every shift are read, and only pairs
+            // whose later entry is in the selection are listed.
+            try { rows = await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From.AddDays(-1), scope.To, null, q.MachineId, q.PhenomenonId, MaxDuplicateScan + 1); }
             catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex)) { DbErrors.LogShopUnavailable(_log, s.ShopCode, "possible duplicates", ex); unavailable.Add(s.ShopCode); continue; }
             if (rows.Count > MaxDuplicateScan) { truncated.Add(s.ShopCode); rows = rows.Take(MaxDuplicateScan).ToList(); }
-            pairs.AddRange(FindPossibleDuplicates(rows));
+            pairs.AddRange(FindPossibleDuplicates(rows).Where(p => p.Second.ProductionDate is DateOnly d && d >= scope.From && d <= scope.To
+                && (scope.Shift is null || p.Second.ShiftCode == scope.Shift)));
         }
         var ordered = pairs.OrderByDescending(p => p.Second.ServerCreatedAtUtc).ThenByDescending(p => p.Second.Id).ToList();
         return ServiceResult<PossibleDuplicatesDto>.Ok(new PossibleDuplicatesDto(ordered, (int)DuplicateWindow.TotalMinutes, unavailable, truncated));

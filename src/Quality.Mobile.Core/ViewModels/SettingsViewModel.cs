@@ -80,8 +80,20 @@ public sealed class SettingsViewModel : BaseViewModel
 		LogoutCommand = new AsyncCommand(LogoutAsync);
 	}
 
+	/// <summary>Astra tenth recheck: every prompt and result belongs to the Settings visit, sign-in and server that started it.
+	/// Leaving Settings (even if it is shown again) ends it.</summary>
+	private int _visit;
+	private bool _shown = true;   // a new Settings page is on screen
+	public override void OnDisappearing() { _shown = false; _visit++; }
+	private Func<bool> Bind()
+	{
+		var visit = _visit; var signIn = _session.User; var server = _settings.BaseUrl;
+		return () => visit == _visit && _shown && ReferenceEquals(_session.User, signIn) && SameServer(_settings.BaseUrl, server);
+	}
+
 	public override Task OnAppearingAsync()
 	{
+		_shown = true; _visit++;
 		ServerUrl = _settings.BaseUrl ?? "";
 		OnPropertyChanged("IsSignedIn");
 		OnPropertyChanged("UserText");
@@ -107,13 +119,14 @@ public sealed class SettingsViewModel : BaseViewModel
 				: "The entries saved on this phone could not be checked";
 			if (!_session.IsAdministrator)
 			{
-				ErrorMessage = $"Server not changed. {what}. Open each machine on Home to finish them, or ask an administrator to change the server.";
+				ErrorMessage = $"Server not changed. {what}. Open {(open == 1 ? "its machine on Home to finish it" : "each machine on Home to finish them")}, or ask an administrator to change the server.";
 				ServerUrl = previous;
 				return null;
 			}
-			var signIn = _session.User;
+			var still = Bind();
 			var go = await _dialogs.ConfirmAsync("Change server anyway?", $"{what}. They stay on this phone for the current server and are sent only when it is selected again.", "Change server", "Cancel");
-			if (!go || !ReferenceEquals(_session.User, signIn)) { ServerUrl = previous; return null; }
+			if (!still()) return null;   // Settings was left, or the sign-in or server changed: nothing is changed
+			if (!go) { ServerUrl = previous; return null; }
 		}
 		_settings.BaseUrl = normalized;
 		ServerUrl = normalized;
@@ -171,10 +184,12 @@ public sealed class SettingsViewModel : BaseViewModel
 			return;
 		}
 		var unsaved = !SameServer(_settings.BaseUrl, candidate);
+		var still = Bind();
 		IsBusy = true;
 		try
 		{
 			ApiResult<Unit> r = await _api.TestConnectionAsync(candidate);
+			if (!still() || !SameServer(ServerUrl, candidate)) return;   // an old test result is not shown on a later visit or address
 			if (r.IsSuccess)
 			{
 				InfoMessage = unsaved ? "Connected to the server. Tap Save to use this address." : "Connected to the server.";
@@ -197,9 +212,10 @@ public sealed class SettingsViewModel : BaseViewModel
 	public async Task LogoutAsync()
 	{
 		var signIn = _session.User;   // redesign: bound to the inspector who opened the prompt
+		var still = Bind();           // Astra tenth recheck: and to this Settings visit and server
 		if (await _dialogs.ConfirmAsync("Sign out", "Sign out of this device?", "Sign out", "Cancel"))
 		{
-			if (signIn is null || !ReferenceEquals(_session.User, signIn)) return;   // another inspector signed in meanwhile: nothing is done
+			if (signIn is null || !still()) return;   // Settings was left, or another inspector or server is current: nothing is done
 			// Review fix: an explicit sign-out discards the entry kept for an expired session. Fable review: only THIS inspector's.
 			if (_session.User?.UserId is int me) _drafts?.Clear(me);
 			await _session.EndAsync();

@@ -201,13 +201,20 @@
   }
 
   let userWaiting = 0;   // a user's view request (quick range) still waiting for the calendar
-  /** background: a refresh the user did not ask for (tab shown again, back online). It never supersedes a user request. */
+  let userLoads = 0;     // Astra tenth recheck: user-requested loads (Show, quick range, chip, link) not finished yet
+  /** background: a refresh the user did not ask for (tab shown again, back online). It never supersedes a user request:
+   *  it is skipped while one is outstanding, and it reloads the selection ON SCREEN (dates typed but not shown are ignored). */
   async function load(focusChips = false, background = false) {
-    if (background && userWaiting) return;   // Astra ninth recheck: the pending user selection loads instead
+    if (background && (userWaiting || userLoads)) return;   // Astra ninth + tenth recheck: the user's request wins
+    if (background) return loadView(false, true);
+    userLoads++;
+    try { return await loadView(focusChips, false); } finally { userLoads--; }
+  }
+  async function loadView(focusChips, background) {
     // Astra fourth recheck: the selection of THIS load is captured before anything is awaited; the calendar refresh, the
     // requests, the link and the restore after a failure all use it (fields typed meanwhile are not part of it).
     if (!background) ++viewSeq;   // Astra eighth recheck: ANY new view (Show, a chart day, a chip, a link) supersedes a quick range still waiting
-    const requested = snapshot();
+    const requested = background && shown ? { ...shown, drill: { ...shown.drill } } : snapshot();
     // Fable review: a history step asked for by THIS load's action is taken now, so a superseded load cannot leave it for the next.
     const pushThis = pushNext || focusChips; pushNext = false;
     const seq = ++loadSeq;   // Astra fifth recheck: numbered BEFORE the first wait, so a later Show always wins
