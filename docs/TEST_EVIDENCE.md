@@ -413,7 +413,11 @@ Clean clone and fresh databases for each commit, script `verify3.sh`:
 
 `c97df79` keeps pending saves written by the previous version (no server recorded); the new unit test fails without that fix.
 
-**Guard checks:** the new mobile tests use store features that did not exist before, so each guard was disabled in turn instead:
+**RCSI OFF failure in the final run:** `SettingRuleTests` got 409 from a report read (`/api/reports/totals`). The API log shows
+the read chosen as SQL Server's deadlock victim (error 1205) three times, which exhausts the API's two read retries. Readers and
+writers deadlock only without `READ_COMMITTED_SNAPSHOT`; it happened under parallel tests on a host also running the guard check.
+Three repeat runs of the suite with RCSI OFF passed 74 / 74 (`verify/integration_OFF_repeat.txt`); the earlier clean-clone run of
+`f3179f8` also passed 74 / 74 with RCSI OFF. The runbook now says to keep RCSI on in production. **Guard checks:** the new mobile tests use store features that did not exist before, so each guard was disabled in turn instead:
 * reviving answered or abandoned ids;
 * the server namespace;
 * durable storage before sending;
@@ -939,7 +943,7 @@ Base: PR #12 at `d125b98`, plus `16dac59` (the seventeenth-recheck fixes). Clean
 |---|---|
 | Build (.NET 10, all projects, incl. Android) | 0 errors, 136 warnings (recovered Mobile.Core) |
 | Unit tests | **374 / 374** (new: `AnalysisReleaseTests` 30, `MobileAnalysisReleaseTests` 3, seventeenth-recheck `Y1`, `Y2`) |
-| Integration tests, RCSI ON / OFF | **74 / 74** each (new: `AnalysisDatasetTests`: whole and concurrent publication, refused file, zero-row metadata, 403s; `SettingRuleTests` extended) |
+| Integration tests, RCSI ON / OFF | ON **74 / 74**; OFF **73 / 74** in this run, then **74 / 74** in three repeat runs (see below) (new: `AnalysisDatasetTests`: whole and concurrent publication, refused file, zero-row metadata, 403s; `SettingRuleTests` extended) |
 | Fresh install, upgrade path (with db/18), import check | exit 0 |
 | End to end (Chromium, fresh synthetic databases, `tools/analysis/e2e/run.sh`) | **50 / 50**: the brief's six outcomes, Fable fixes, no sideways scroll at 390 and 1366 px, no page errors |
 | Debug APK | built, SHA-256 `86e4ad7f…4bacc` |
@@ -955,3 +959,31 @@ lease; the month re-read under the lease); November rebuild 0 differences; leak 
 
 **Not tested:** a release-signed Android device (including the new "Plant register" card and the browser hand-off); iOS; RJWL
 servers; the real November dataset in the app (only synthetic); the shared dashboard's lease under real concurrency.
+
+## 35. Analysis release round r2: Astra's review of PR #13, complete Fable check, design (branch `claude/analysis-release-r2`)
+
+Base: PR #13 (`claude/analysis-release`, head `5267344`). Clean clone of `6a9ab5a`, fresh databases, script `verify7.sh` (output in
+`docs/evidence/analysis-release-r2/verify/`). Synthetic data only.
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 136 warnings (recovered Mobile.Core) |
+| Unit tests | **388 / 388** (`AnalysisReleaseTests` 41 methods: Astra's nine findings and the Fable check; `MobileAnalysisReleaseTests` 4) |
+| Integration tests, RCSI ON / OFF | ON **74 / 74**; OFF **73 / 74** in this run, then **74 / 74** in three repeat runs (see below) (`SettingRuleTests`: GDC entries include the setting entry booked in CNC; `AnalysisDatasetTests`: the bundle records CRAM at machining, PT and final) |
+| Fresh install, upgrade path, import check | exit 0 |
+| End to end (Chromium, fresh synthetic databases) | **53 / 53** (new: `A1` machining CRAM, `A6` GDC entries, `H3` file-selection race) |
+| Debug APK | built, SHA-256 `4745417a…57c260` |
+
+**First clean-clone run (`a1d4365`):** one integration test failed in both RCSI modes. Its one-day bundle had CR and MR but no CRAM
+source, which the new completeness rule correctly reports as "Rejection data missing (CRAM)". The fixture now records CRAM
+(`f3179f8`); the run is kept in `verify-first-run/`. **Guard checks:** 24 / 24 rules guarded (23 detected as written; G11 now hit a caption-only line and its replacement G11b is detected); control 265 / 265 (`mutation_check.txt`). **Design check:** no page
+scroll, no table wider than its container and no clipped chart at 360, 390, 768, 1024 and 1366 px (`design_check/`).
+**Fable:** complete check before the branch was updated (0 arithmetic mismatches) and its re-check; all findings fixed
+(`fable_check.md`).
+
+**Shared analysis dashboard v17** (published at completion as store version 19): the leak card's test cutoff is the selected
+model's own last test; a model without tests shows no casting-date rates (`dashboard-v17/`).
+
+**Not tested:** a release-signed Android device (the "Plant register" card and the browser hand-off); iOS; RJWL servers; the real
+November dataset in the app (only synthetic).
+

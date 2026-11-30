@@ -911,3 +911,12 @@ from the fixture (0 mismatches). Fixed after it:
 * Rework layout (a CSS class clash);
 * text ≥ 12 px; hatched series that must be told apart; dark-mode button and bar contrast; 44 px touch rows;
 * the tracker check scoped to the selected model; WIP marks; Model & Defect KPI tiles; short status badges.
+
+**Design check after the clean-clone run (own check, `6a9ab5a`).** Wide-table headers broke inside words at 1366 px ("REJECTE D");
+the first and last day labels of month charts were clipped by 3–6 px on phones; the tab strip hid its last tabs on tablets with no
+cue. All fixed; an overflow check at 360, 390, 768, 1024 and 1366 px finds no page scroll, no table wider than its container and no
+clipped chart (`docs/evidence/analysis-release-r2/design_check/`).
+
+**Guard check.** The earlier guard "leak headline leaves out wheels cast after the last test" mutated a line that, after this
+round's test-evidence rule, only sets the caption; removing it changes no figure, so no test failed. The rule now lives in the
+evidenced-dates filter, and the replacement guard (G11b) is detected by three tests.
