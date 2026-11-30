@@ -46,6 +46,8 @@ public sealed partial class MobileViewModelTests
         public Task<string?> PromptAsync(string t, string m, string a, string c, string? p = null, int n = 500) => Task.FromResult<string?>(null);
     }
 
+    private List<string> _simLog = new();
+
     private static async Task Quiet() { for (var i = 0; i < 3; i++) await Task.Delay(1); }
 
     [Fact]
@@ -59,7 +61,8 @@ public sealed partial class MobileViewModelTests
             // A seed that stops making progress (an await nothing ever completes) is a failure of its own, not a stalled run.
             if (Environment.GetEnvironmentVariable("RJ_SIM_PROGRESS") is { Length: > 0 } progress) File.AppendAllText(progress, $"{seed} {DateTime.UtcNow:HH:mm:ss.fff}\n");
             var run = RunSimulationAsync(seed, steps: 40);
-            var f = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)) == run ? await run : "hung (no progress for 30 s)";
+            var f = await Task.WhenAny(run, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)) == run ? await run
+                : "hung (no progress for 30 s) | " + string.Join(", ", _simLog.TakeLast(Environment.GetEnvironmentVariable("RJ_SIM_VERBOSE") == "1" ? 999 : 24));
             if (f is not null) failures.Add($"seed {seed}: {f}");
         }
         Assert.True(failures.Count == 0, string.Join("\n", failures));
@@ -93,7 +96,7 @@ public sealed partial class MobileViewModelTests
         var snaps = new List<(Guid Id, string Remarks, string? Ident)>();
         var tagOfIdent = new Dictionary<string, string>();
         string TagText(string ident) => tagOfIdent.GetValueOrDefault(ident, "");
-        var log = new List<string>();
+        var log = new List<string>(); _simLog = log;
         var heal = false;
         var seenPending = new HashSet<string>(); var seenKept = new HashSet<string>();
         var verbose = Environment.GetEnvironmentVariable("RJ_SIM_VERBOSE") == "1";
@@ -272,7 +275,7 @@ public sealed partial class MobileViewModelTests
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == e.SubmissionId && shown.Contains(f));
                 if (vm is null) continue;
                 vm.OnDisappearing(); shown.Remove(vm); await Quiet();
-                await Appear(vm); log.Add("confirmation, back to the form");
+                _ = Appear(vm); await Quiet(); log.Add("confirmation, back to the form");   // its opening check may wait for a later step
             }
         }
 

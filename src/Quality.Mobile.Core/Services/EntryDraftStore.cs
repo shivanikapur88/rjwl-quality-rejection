@@ -481,8 +481,8 @@ public sealed class EntryDraftStore
 
     private ReceiptRecord? FindReceipt(PendingSubmission probe, string hash)
     {
-        var dep = string.IsNullOrEmpty(probe.Server) ? CurrentServer() : probe.Server; var now = Now();
-        return _receipts.LastOrDefault(x => x.Deployment == dep && x.PayloadHash == hash && x.SubmissionId != probe.SubmissionId && now - x.At <= ReceiptWindow
+        var dep = string.IsNullOrEmpty(probe.Server) ? CurrentServer() : probe.Server;
+        return _receipts.LastOrDefault(x => x.Deployment == dep && x.PayloadHash == hash && x.SubmissionId != probe.SubmissionId
             && !IsDecided(probe.SubmissionId, hash, "r:" + x.EntryId));
     }
 

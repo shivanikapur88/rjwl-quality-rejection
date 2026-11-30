@@ -655,7 +655,7 @@ During this round it found four more defects, all fixed:
 * **S10 (High):** one kept slot per machine let a later copy overwrite a Save-pressed one. Copies are now keyed by save id too, and an empty form is never kept.
 * **S11 (High):** typing over a restored copy replaced it under its id. A copy is never overwritten or removed by other details. The new details get a fresh id. A copy whose id the server stored with other details is restored under a fresh id instead of being discarded; stored details are now persisted with the answered id.
 
-* **S12 (High):** a save that succeeded after its visit changed cleared the form but kept the stored id while the save was still finishing. A genuinely new rejection with identical details was then sent under that id and counted as a replay. The stored id now always leaves the form, so that rejection is asked about through its receipt.
+* **S12 (High):** a save that succeeded after its visit (or the sign-in) changed cleared the form but kept the stored id while the save was still finishing. A genuinely new rejection with identical details was then sent under that id and counted as a replay. The stored id now always leaves the form, so that rejection is asked about through its receipt. Receipts kept past the window (Z3) also match copies, because retention alone decides how long a receipt protects them.
 
 The simulator also models the confirmation page: after a save confirmed on its own visit, the inspector returns to the form ("Record another"), which the app clears.
 

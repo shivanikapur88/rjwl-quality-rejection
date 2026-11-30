@@ -656,3 +656,41 @@ Clean clone of `50dd4f1`, fresh databases, script `verify3.sh` (output in `docs/
 * no console errors.
 
 **Not tested:** a release-signed Android device (including the release test pair in the design, §2), power loss, the iOS build, RJWL servers. The simulator covers storage **read** failures; storage **write** failures are covered by the existing unit tests.
+
+## 27. Astra's tenth recheck (commits `e649096`, `29daee2`)
+
+Clean clone of `29daee2`, fresh databases, script `verify3.sh` (output in `docs/evidence/tenth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 267 / 267 passed (14 new for the tenth recheck; 5 older tests rewritten to the new rules) |
+| Integration tests, RCSI ON | 71 / 71 passed (1 new: possible-duplicates pair across the production-day change) |
+| Integration tests, RCSI OFF | **first run 70 / 71**, rerun 71 / 71 (`integration_OFF.txt`, `integration_OFF_rerun.txt`) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `e23f395d…24cb` |
+
+**RCSI OFF first run.** The failing test was `Q7_retry_with_changed_remarks_is_a_conflict_identical_retry_is_a_replay`, which predates this round. Its setup request for the machine list got 409 while the simulator was running alongside on the same machine. That matches the API's "busy" answer while a parallel test holds the machine/production-count lock with RCSI off. The rerun on the same clean clone passed 71 / 71. It is recorded as a timing failure under load, not hidden.
+
+**Tenth-recheck tests on the reviewed code:**
+* Each of the 14 new tests **fails** when built against the app code of `aeec89f` (`tests_on_aeec89f.txt`).
+* **Guard checks:** 16 / 16. Each new guard was disabled in turn in a copy of the code, and its test fails (`mutation_check.txt`).
+
+**Simulator** (rebuilt; 60 seeds in the normal suite):
+* **Seeds 1–2,400 pass** on the final app code (`simulator_2400_seeds.txt`). Seed 1741 found that S12 also applied after a re-sign-in, and seed 1485 hung in the simulator itself; both were fixed before this run.
+* During the round it found S9–S12 (app defects, all fixed); 5 older tests were rewritten to the new rules, one more (`A_reopened_form_keeps_the_adopted_id…`) because the stored id now leaves the first form. It also exposed four faults of its own, which were fixed in the simulator:
+  * identity mapping when the app restores a copy;
+  * the confirmation page was not modelled;
+  * a copy kept in the same step as a hand-over was attributed to the wrong rejection;
+  * a blocking reappearance hung one seed.
+
+**Browser checks:**
+* `docs/evidence/tenth-recheck/astra11.js`: Show 24 Nov is held, 25 Nov is typed, then the tab is shown again. On `aeec89f` 25 Nov is requested and shown; now only 24 Nov is.
+* `astra10.js` still passes.
+* No console errors.
+
+**Not tested:**
+* a release-signed Android device (the release test pair in the design, §2);
+* power loss;
+* the iOS build;
+* RJWL servers.

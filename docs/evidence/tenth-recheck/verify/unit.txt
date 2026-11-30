@@ -1,0 +1,10 @@
+Running tests from $WORK/verify30/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+$WORK/verify30/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64) passed (48s 867ms)
+
+Test run summary: Passed!
+  total: 267
+  failed: 0
+  succeeded: 267
+  skipped: 0
+  duration: 49s 130ms
+exit 0
