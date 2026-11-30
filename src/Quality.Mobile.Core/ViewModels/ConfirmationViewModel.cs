@@ -59,8 +59,15 @@ public sealed class ConfirmationViewModel : BaseViewModel
 		// Home rather than to another inspector's form.
 		RecordAnotherCommand = new AsyncCommand(() => { var bound = Bound; Acknowledge(); return bound ? _nav.GoBackAsync() : _nav.GoToAsync("//home"); });
 		HomeCommand = new AsyncCommand(() => { Acknowledge(); return _nav.GoToAsync("//home"); });
-		if (_session is not null) _session.Changed += OnSessionChanged;
+		// Astra fifteenth recheck: subscribed only while the page is shown (OnNavigatedTo / OnAppearing to OnDisappearing), so a
+		// dismissed page is not kept alive by the app-wide session; a page shown again checks its binding at once.
 	}
+
+	private bool _subscribed;
+	private void Subscribe() { if (_session is null || _subscribed) return; _session.Changed += OnSessionChanged; _subscribed = true; }
+	private void Unsubscribe() { if (_session is null || !_subscribed) return; _session.Changed -= OnSessionChanged; _subscribed = false; }
+
+	public override void OnDisappearing() { Unsubscribe(); base.OnDisappearing(); }
 
 	/// <summary>Astra fourteenth recheck: a confirmation already on screen hides the entry the moment another sign-in (or none) is
 	/// current, not only at its next appearance.</summary>
@@ -80,6 +87,7 @@ public sealed class ConfirmationViewModel : BaseViewModel
 
 	public override Task OnAppearingAsync()
 	{
+		Subscribe();
 		if (!Bound) Hide();
 		return base.OnAppearingAsync();
 	}
@@ -98,6 +106,7 @@ public sealed class ConfirmationViewModel : BaseViewModel
 		_server = BaseViewModel.Arg<string>(args, "server");
 		_submissionId = args.TryGetValue("submissionId", out var sid) && sid is System.Guid g ? g : null;
 		_acknowledge = args.TryGetValue("acknowledge", out var ack) && ack is bool b && b;
+		Subscribe();
 		if (!Bound) { Hide(); return Task.CompletedTask; }
 		_entry = BaseViewModel.Arg<EntryDto>(args, "entry");
 		_shopName = BaseViewModel.Arg<string>(args, "shopName");

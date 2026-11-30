@@ -1,0 +1,53 @@
+Guard checks, Astra fifteenth recheck: each guard removed in turn; its test must fail.
+
+G1 Abandon keeps a watch on the discarded uncertain save
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `_watched.Add(new WatchedSave(p with { MaybeDelivered = true }, Now()));`
+  test: *W1_a_save_discarded*
+  result: DETECTED (the named test fails) | failed: 1
+
+G2 BeginSend asks about an entry equal to a watched save
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `&& (w.Save.Server == server || w.Save.Server == UnknownOrigin) && Hash(w.Save with { Server = "" }) == hash &&`
+  test: *W1_the_same_wheel*
+  result: DETECTED (the named test fails) | failed: 2
+
+G3 the form keeps a watched id (no fresh id for 'Use the earlier save')
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `&& !_drafts.IsWatched(SubmissionId))`
+  test: *W1_the_same_wheel*
+  result: DETECTED (the named test fails) | failed: 1
+
+G4 Home's resolve flow is bound to the Home visit
+  mutation: src/Quality.Mobile.Core/ViewModels/HomeViewModel.cs: removed/changed `var visit = Bind(sameVisit: true);`
+  test: *W2_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G5 Home ends a save recorded with other details
+  mutation: src/Quality.Mobile.Core/ViewModels/HomeViewModel.cs: removed/changed `if (drop == true) _drafts.SettleStored(p, found.Value!, receipt: false, server);`
+  test: *W3_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G6 Home includes saves from an older version
+  mutation: src/Quality.Mobile.Core/ViewModels/HomeViewModel.cs: removed/changed `&& (p.Server == server || (p.Server == EntryDraftStore.UnknownOrigin && !(p.DeclinedServers?.Contains(server) `
+  test: *W4_a_save_from_an_older_version_is_resolved*
+  result: DETECTED (the named test fails) | failed: 1
+
+G7 a receipt's dependants are on its own server
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `&& d.Machine.Id == r.MachineId && d.Server == r.Deployment`
+  test: *W5_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G8 the confirmation page unsubscribes when it leaves
+  mutation: src/Quality.Mobile.Core/ViewModels/ConfirmationViewModel.cs: removed/changed `public override void OnDisappearing() { Unsubscribe(); base.OnDisappearing(); }`
+  test: *W6_*
+  result: DETECTED (the named test fails) | failed: 1
+
+G10 'Use the earlier save' on a discarded save keeps the entry under its id (S19)
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `if (discarded) _drafts.MoveKeptCopy(probe.SubmissionId, other.SubmissionId, EntryDraftStore.Hash(probe));`
+  test: *W1_the_same_wheel_shown*
+  result: DETECTED (the named test fails) | failed: 1
+
+G9 the watch survives a restart (persisted)
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `_watched.AddRange(p.Watched ?? new());`
+  test: *W1_the_watch_survives*
+  result: DETECTED (the named test fails) | failed: 1
+
+Unmutated control (the same copy, every guard restored): full unit suite without the long simulator test: total: 323 failed: 0 succeeded: 323

@@ -131,36 +131,67 @@ public sealed class HomeViewModel : BaseViewModel
 
 	/// <summary>Each of the signed-in inspector's saves on this server, one at a time: a save the server has is settled (and kept
 	/// as a receipt); a save the server does not have can be discarded by its owner; a kept entry can be discarded. Nothing is
-	/// sent from here, and every answer is bound to the sign-in that asked.</summary>
+	/// sent from here, and every answer is bound to the sign-in that asked.
+	/// Astra fifteenth recheck: also bound to THIS Home visit (leaving Home ends it; a late answer changes nothing); a save recorded
+	/// with other details and a save from an older version (server not recorded) each have an owner-controlled ending here, since
+	/// their machine may no longer be opened; a discarded save that may still arrive stays watched (see EntryDraftStore.Abandon).</summary>
 	public async Task ResolveAsync()
 	{
 		if (_drafts is null || _dialogs is null || _session.User is not { } signIn || !_session.IsInspector) return;
-		var me = signIn.UserId; var server = _drafts.CurrentServer(); bool Still() => ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == server;
-		foreach (var p in _drafts.AllPending.Where((p) => p.UserId == me && p.Server == server && !_drafts.IsInFlight(p.SubmissionId)).ToList())
+		var me = signIn.UserId; var server = _drafts.CurrentServer(); var visit = Bind(sameVisit: true);
+		bool Still() => visit() && _drafts.CurrentServer() == server;
+		async Task<bool?> Ask(string title, string message, string accept, string cancel)
+		{
+			if (!Still()) return null;
+			var answer = await _dialogs.ConfirmAsync(title, message, accept, cancel);
+			return Still() ? answer : null;
+		}
+		foreach (var p in _drafts.AllPending.Where((p) => p.UserId == me && !_drafts.IsInFlight(p.SubmissionId)
+			&& (p.Server == server || (p.Server == EntryDraftStore.UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false)))).ToList())
 		{
 			var what = $"{EntryDraftStore.PostedQuantity(p.QuantityText)} × defect {p.PhenomenonId}{(string.IsNullOrWhiteSpace(p.Remarks) ? "" : ", \"" + p.Remarks.Trim() + "\"")}, saved {p.SentAt.ToLocalTime():dd MMM HH:mm}";
+			var legacy = p.Server == EntryDraftStore.UnknownOrigin;
 			var found = await _api.FindEntryBySubmissionAsync(p.ShopId, p.SubmissionId);
 			if (!Still()) return;
+			if (!_drafts.IsPending(p.SubmissionId) || _drafts.IsInFlight(p.SubmissionId)) continue;   // settled or resent meanwhile
+			// A submission id is unique: an entry found under it on this server means the save was made here.
+			if (legacy && found.IsSuccess && !_drafts.ClaimOrigin(p.SubmissionId, server)) { await _dialogs.AlertAsync("Cannot check now", "Your answer could not be stored on the phone yet. Try again."); return; }
 			if (found.IsSuccess && EntryDraftStore.HashOf(found.Value!) == EntryDraftStore.Hash(p))
 			{
 				_drafts.SettleStored(p, found.Value!, receipt: true, server);
+				if (!Still()) return;
 				await _dialogs.AlertAsync("Already recorded", $"Your save ({what}) is recorded as entry #{found.Value!.Id}. Nothing else is needed.");
 			}
 			else if (found.IsSuccess)
-				await _dialogs.AlertAsync("Open the machine to finish it", $"Another entry is recorded under this save ({what}). Open its machine to keep your details as a new entry.");
+			{
+				// The server holds OTHER details under this save's id, so these details were never stored under it.
+				var drop = await Ask("Recorded with other details",
+					$"The server holds entry #{found.Value!.Id} under this save with other details, so your save ({what}) was not stored. If its machine is still in use, open it to send your details as a new entry. Discard your details here?",
+					"Discard", "Keep");
+				if (drop is null) return;
+				if (drop == true) _drafts.SettleStored(p, found.Value!, receipt: false, server);
+			}
 			else if (found.Error!.Code == "entry_not_found")
 			{
-				if (await _dialogs.ConfirmAsync("Not recorded", $"The server has no entry from this save ({what}). If its machine is still in use, open it to send the save (no duplicate is created). Discard it?", "Discard", "Keep") && Still())
-					_drafts.Abandon(p.SubmissionId);
+				var drop = legacy
+					? await Ask("Not found on this server",
+						$"This save ({what}) was kept by an earlier version of the app, which did not record its server. This server has no entry from it. Discard it, or keep it for the server it was made on?",
+						"Discard", "Keep for its server")
+					: await Ask("Not found yet",
+						$"The server has no entry from this save ({what}) right now. Its answer was lost, so it may still arrive. If its machine is still in use, open it to send the save (no duplicate is created). If you discard it, an entry with the same details is checked against it for 14 days before it is sent.",
+						"Discard", "Keep");
+				if (drop is null) return;
+				if (drop == true) _drafts.Abandon(p.SubmissionId);
+				else if (legacy) _drafts.DeclineOrigin(p.SubmissionId, server);   // kept for its own server; no longer counted here
 			}
 			else { await _dialogs.AlertAsync("Cannot check now", found.Error.Message); return; }
 			if (!Still()) return;
 		}
 		foreach (var d in _drafts.AllDrafts.Where((d) => d.UserId == me && d.Server == server).ToList())
 		{
-			if (await _dialogs.ConfirmAsync("Kept entry", $"An entry kept on this phone ({d.Machine.MachineCode}: {EntryDraftStore.PostedQuantity(d.QuantityText)}{(string.IsNullOrWhiteSpace(d.Remarks) ? "" : ", \"" + d.Remarks.Trim() + "\"")}) was never sent. Open its machine to send it, or discard it here.", "Discard", "Keep") && Still())
-				_drafts.DiscardKept(d);
-			if (!Still()) return;
+			var drop = await Ask("Kept entry", $"An entry kept on this phone ({d.Machine.MachineCode}: {EntryDraftStore.PostedQuantity(d.QuantityText)}{(string.IsNullOrWhiteSpace(d.Remarks) ? "" : ", \"" + d.Remarks.Trim() + "\"")}) was never sent. Open its machine to send it, or discard it here.", "Discard", "Keep");
+			if (drop is null) return;
+			if (drop == true) _drafts.DiscardKept(d);
 		}
 		OnPropertyChanged(nameof(UnsettledNotice)); OnPropertyChanged(nameof(HasUnsettled));
 	}

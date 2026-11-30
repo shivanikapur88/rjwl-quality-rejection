@@ -821,7 +821,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// Renewed only when the 30 minutes are over. An id answered meanwhile (by another form for this machine) is KEPT:
 		// saving again is then replayed as "already saved", never stored a second time (sixth Sonnet review).
 		// Astra recheck: decided by THIS id (not by the machine's newest pending save, which may be another one).
-		if (!_drafts.IsPending(SubmissionId) && !_drafts.WasAnswered(SubmissionId))
+		// Astra fifteenth recheck: a discarded save that is still watched keeps its id here ("Use the earlier save" sends it under
+		// that id, so a delayed commit is replayed rather than doubled).
+		if (!_drafts.IsPending(SubmissionId) && !_drafts.WasAnswered(SubmissionId) && !_drafts.IsWatched(SubmissionId))
 		{
 			_outcomeUnknown = false;
 			SubmissionId = Guid.NewGuid();
@@ -1273,6 +1275,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 				return false;
 			}
 		}
+		var discarded = _drafts.IsWatched(other.SubmissionId);
+		if (discarded && found.IsSuccess && EntryDraftStore.HashOf(found.Value!) != EntryDraftStore.Hash(other))
+		{
+			// Astra fifteenth recheck: the server holds other details under the discarded save's id, so those details were never
+			// stored: nothing to ask about; the watch ends and this entry is sent as it is.
+			_drafts.Unwatch(other.SubmissionId);
+			return true;
+		}
 		if (found.IsSuccess && EntryDraftStore.HashOf(found.Value!) != EntryDraftStore.Hash(other))
 		{
 			// Astra eleventh recheck: the server holds a DIFFERENT entry under the earlier save's id, so the earlier save was never
@@ -1312,8 +1322,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return false;
 		}
 		var state = found.Error!.Code == "entry_not_found" ? "is not recorded (yet: it may still be on its way)" : "has had no answer, and the server cannot be asked right now";
-		var differentRejection = await Ask("Earlier save on this machine",
-			$"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
+		// Astra fifteenth recheck: a save discarded from Home may still arrive; the same rejection is sent under ITS id (one row either way).
+		var differentRejection = await Ask("Earlier save on this machine", discarded
+			? $"Your save at {sentAt} ({details}) was discarded from Home when the server had no entry from it, but its answer had been lost and it {(found.Error!.Code == "entry_not_found" ? "may still arrive" : "cannot be checked right now")}.\n\nIs the entry on this form a DIFFERENT rejection?"
+			: $"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
 			"Different: save it", "No");
 		if (differentRejection is null) return false;
 		if (differentRejection == true)
@@ -1327,7 +1339,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if (useEarlier is null) return false;
 		if (useEarlier == true)
 		{
-			_drafts.DropKeptCopy(probe.SubmissionId, EntryDraftStore.Hash(probe));   // the inspector said this form was a copy of the earlier save
+			// The inspector said this form was a copy of the earlier save. A pending earlier save is itself kept, so the form's copy goes.
+			// Simulator seed 30 (S19): a DISCARDED earlier save is only watched, not kept: the Save-pressed copy moves to its id instead,
+			// so the rejection stays on the phone until it is sent under that id.
+			if (discarded) _drafts.MoveKeptCopy(probe.SubmissionId, other.SubmissionId, EntryDraftStore.Hash(probe));
+			else _drafts.DropKeptCopy(probe.SubmissionId, EntryDraftStore.Hash(probe));
 			ShowPending(other);
 			SubmissionId = other.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
 			Notice = $"The earlier save from {sentAt} is shown again: tap Save entry to send it (no duplicate).";

@@ -261,6 +261,16 @@ Astra's fourteenth recheck at `e00d558` found three release blockers and four me
 
 On the owner's instruction, a workbook with differing checks can be published once the editor confirms the differences shown. **Live capture on shared handsets and production workbook replacement stay on hold.**
 
+Astra's fifteenth recheck at `eb39bc3` found two release blockers, three medium findings and one low finding, all fixed (`MobileFifteenthRecheckTests.cs` and the dashboard acceptance cases):
+* Home could discard the only id protecting a delayed save (now watched for 14 days; the same wheel is sent under its id);
+* the dashboard's Replace could publish workbook A's file under B's name (now one frozen job; choosing a workbook is disabled while it runs);
+* an accepted day-level difference disappeared after publication (one shared set of twelve checks, recomputed from the published tables);
+* Home recovery dead ends and late answers after leaving Home;
+* shifted stage-sheet columns accepted as differences (header problems now refuse the workbook);
+* receipts kept for another server's copy, and dismissed confirmation pages kept alive.
+
+**Live capture on shared handsets and production workbook replacement stay on hold.** Astra's gate before live capture: the release-signed handset pair (a retyped copy leaves one row; a genuine identical second wheel leaves two rows with separate ids and the right owners), repeated with Home recovery open and the app backgrounded, after a lost reply, a hand-over and a process death.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR. On 30 Nov the plant set the overall target at **5%** (warm-up included), asked for defect counts from the GDC Stage tab, and ruled that rejects on a day with no casting count in the month while that day shows 0 ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md#plant-answers-on-the-november-workbook-30-nov-2026)); whether that last rule also applies to the app's machine-shift rate is to confirm.
 
 Its pilot gate adds:
