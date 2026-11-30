@@ -90,6 +90,7 @@ public sealed partial class MobileViewModelTests
         var idOf = new Dictionary<Guid, string>();                  // submission id -> identity
         var confirmed = new HashSet<string>();                      // identities whose Save was pressed
         var exempt = new HashSet<string>();                         // the app said it could not store them (failed phone write)
+        var snaps = new List<(Guid Id, string Remarks, string? Ident)>();
         var tagOfIdent = new Dictionary<string, string>();
         string TagText(string ident) => tagOfIdent.GetValueOrDefault(ident, "");
         var log = new List<string>();
@@ -215,8 +216,11 @@ public sealed partial class MobileViewModelTests
             }
             foreach (var k in drafts.AllDrafts.Where(k => !idOf.ContainsKey(k.SubmissionId)))
             {
+                // A kept copy is what a form showed under that id: now, or just before this step (a hand-over clears the form in
+                // the same step that keeps its copy).
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == k.SubmissionId && f.Remarks == k.Remarks);
-                idOf[k.SubmissionId] = (vm is not null ? IdentOfForm(vm) : null) ?? IdentOfRecordWithTag(k.Remarks) ?? originalOfTag.GetValueOrDefault(k.Remarks, "?" + k.Remarks);
+                var snap = snaps.FirstOrDefault(x => x.Id == k.SubmissionId && x.Remarks == k.Remarks && x.Ident is not null);
+                idOf[k.SubmissionId] = (vm is not null ? IdentOfForm(vm) : null) ?? snap.Ident ?? IdentOfRecordWithTag(k.Remarks) ?? originalOfTag.GetValueOrDefault(k.Remarks, "?" + k.Remarks);
             }
         }
 
@@ -255,6 +259,23 @@ public sealed partial class MobileViewModelTests
             return null;
         }
 
+        void Snapshot() { snaps.Clear(); foreach (var f in forms) snaps.Add((f.SubmissionId, f.Remarks, IdentOfForm(f))); }
+        var navSeen = _nav.Calls.Count;
+        async Task FollowNavigation()
+        {
+            // A save confirmed on its own visit opens the confirmation page; the inspector then comes back to the form ("Record
+            // another"), which the app clears. The fake navigator only records the call, so the sim plays that step.
+            while (navSeen < _nav.Calls.Count)
+            {
+                var (route, args) = _nav.Calls[navSeen++];
+                if (route != "confirmation" || args?["entry"] is not EntryDto e) continue;
+                var vm = forms.FirstOrDefault(f => f.SubmissionId == e.SubmissionId && shown.Contains(f));
+                if (vm is null) continue;
+                vm.OnDisappearing(); shown.Remove(vm); await Quiet();
+                await Appear(vm); log.Add("confirmation, back to the form");
+            }
+        }
+
         async Task Appear(EntryFormViewModel vm) { asker = vm; shown.Add(vm); if (_session.User?.UserId is int u) seenBy[vm] = u; await vm.OnAppearingAsync(); }
 
         async Task Open(int user)
@@ -279,6 +300,7 @@ public sealed partial class MobileViewModelTests
         await Open(users[0]);
         for (var step = 0; step < steps; step++)
         {
+            Snapshot();
             var me = _session.User?.UserId ?? users[0];
             var pick = rnd.Next(100);
             // The inspector can only type into, save or leave the form on screen (a hidden form may still finish its own work).
@@ -345,7 +367,7 @@ public sealed partial class MobileViewModelTests
                 drafts = new EntryDraftStore(storage) { CurrentServer = () => server };
                 log.Add("restart"); await Open(me);
             }
-            await Quiet();
+            await Quiet(); await FollowNavigation();
             var bad = Check(); if (bad is not null) return bad + " | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24));
         }
 

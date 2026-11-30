@@ -650,9 +650,13 @@ Every reproduction now has a regression test in `MobileTenthRecheckTests.cs`. Ea
 
 It runs the real HTTP client, which takes the address and token **at send time**, as the app does.
 
-During this round it found three more defects, all fixed:
+During this round it found four more defects, all fixed:
 * **S9 (High):** putting a kept entry back on screen deleted it from the phone, so a second restart lost it. Kept entries now stay until they are recorded for sending, stored, or cleared.
 * **S10 (High):** one kept slot per machine let a later copy overwrite a Save-pressed one. Copies are now keyed by save id too, and an empty form is never kept.
 * **S11 (High):** typing over a restored copy replaced it under its id. A copy is never overwritten or removed by other details. The new details get a fresh id. A copy whose id the server stored with other details is restored under a fresh id instead of being discarded; stored details are now persisted with the answered id.
+
+* **S12 (High):** a save that succeeded after its visit changed cleared the form but kept the stored id while the save was still finishing. A genuinely new rejection with identical details was then sent under that id and counted as a replay. The stored id now always leaves the form, so that rejection is asked about through its receipt.
+
+The simulator also models the confirmation page: after a save confirmed on its own visit, the inspector returns to the form ("Record another"), which the app clears.
 
 **Not changed (RJWL to decide):** the possible-duplicates report is computed when read. A durable history of what supervisors reviewed and confirmed would need a stored review decision; that is a product decision for the observation period.

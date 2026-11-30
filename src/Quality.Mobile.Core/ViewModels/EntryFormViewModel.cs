@@ -848,6 +848,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 					if (_visible && !_foreignSave && signIn is not null && ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == startServer)
 					{
 						if (sent is not null && SubmissionId == sentId && SameDetails(sent)) Reset();   // the saved entry is still on the form
+						// The stored id never stays on the form (Reset keeps it while this save is still running): a rejection typed
+						// next, even with the same details, is a new save and is asked about through the receipt.
+						if (SubmissionId == sentId) { SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); }
 						Notice = text;
 					}
 					else if (userId is int owner) _drafts.AddNotice(owner, text, startServer);
