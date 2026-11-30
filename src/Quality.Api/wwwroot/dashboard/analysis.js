@@ -69,6 +69,13 @@
     // Fable check: the active tab is scrolled into the visible part of the tab strip (phones), without moving the page.
     const bar = el('tabs');
     if (active && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = Math.max(0, active.offsetLeft - (bar.clientWidth - active.offsetWidth) / 2);
+    tabEdges();
+  }
+  // Design check (r2): when tabs are off-screen, the strip fades at that edge so the hidden tabs are noticed.
+  function tabEdges() {
+    const bar = el('tabs'); if (!bar) return;
+    bar.classList.toggle('more-left', bar.scrollLeft > 2);
+    bar.classList.toggle('more-right', bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 2);
   }
   function route(focus = false) {
     if (!session) return;
@@ -743,6 +750,7 @@
     const s = QR.session(); if (!s || !s.token) return;
     session = s;
     el('tabs').hidden = false;
+    el('tabs').addEventListener('scroll', tabEdges, { passive: true }); window.addEventListener('resize', tabEdges);
     if (s.role === 'Administrator') wirePublish().catch(() => { /* the card shows its own errors on use */ });
     route(false);
   });

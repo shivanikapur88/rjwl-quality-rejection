@@ -546,3 +546,20 @@ thead th, .tile-label, .tab-group, .crumb, .prow.phead, .hbar-sub, .srcline, .co
 @media (pointer: coarse) { #analysis tbody th .rowbtn { display: flex; width: 100%; min-width: 44px; } }
 code { font-size: 0.8125rem; }
 @media (max-width: 600px) { #analysis .cols, #lossCard .cols { gap: 1px; } }
+
+/* ======================= Design check (r2): words never break inside table headers on wide screens; tab strip edge cue ======================= */
+@media (min-width: 901px) {
+  #analysis table.stack:not(.stack-wide) th, #analysis table.stack:not(.stack-wide) td, #lossCard table.stack th, #lossCard table.stack td, #dash table.stack th, #dash table.stack td { overflow-wrap: normal; }
+}
+@media (min-width: 1101px) {
+  #analysis table.stack-wide th, #analysis table.stack-wide td { overflow-wrap: normal; }
+  #analysis table.stack-wide tbody th:first-child, #analysis table.stack-wide tbody td:first-child, #analysis table.stack-wide tbody th:first-child .rowbtn,
+  #analysis table.stack-wide tbody td.num { white-space: nowrap !important; }
+}
+#tabs.more-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+#tabs.more-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+#tabs.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+/* the first and last day labels stay inside a narrow chart (a centred "27" or "…" is wider than a 9 px column) */
+#analysis .cols .col, #lossCard .cols .col { overflow: visible; }
+#analysis .cols .col:first-child :is(.col-label, .col-mark), #lossCard .cols .col:first-child :is(.col-label, .col-mark) { align-self: flex-start; }
+#analysis .cols .col:last-child :is(.col-label, .col-mark), #lossCard .cols .col:last-child :is(.col-label, .col-mark) { align-self: flex-end; }
