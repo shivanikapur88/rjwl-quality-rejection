@@ -693,3 +693,34 @@ Clean clone of `3b3eb24`, fresh databases, script `verify3.sh` (output in `docs/
 * power loss;
 * the iOS build;
 * RJWL servers.
+
+## 28. Astra's eleventh recheck (branch `claude/mobile-recovery-eleventh-recheck`)
+
+Clean clone of `7ba085a`, fresh databases, script `verify3.sh` (output in `docs/evidence/eleventh-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 287 / 287 passed (20 new: 18 in `MobileEleventhRecheckTests.cs`, a Z3 open-copy test and a possible-duplicates replacement test) |
+| Integration tests, RCSI ON / OFF | 71 / 71 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `df2e437c…1e7d` |
+
+**Eleventh-recheck tests:**
+* **Guard checks:** 17 / 17. Each new guard was disabled in turn in a copy of the code, and its test fails (`mutation_check.txt`).
+* The tests were not rebuilt against the app code of `bd09dd3`: most of them use store members added in this round (the *Pressed* flag, versioned receipts, `HasKept`, `IsInFlight`), so they do not compile there. The guard checks above are the evidence that each test detects its defect.
+
+**Simulator** (upgraded; 60 seeds in the normal suite):
+* **Seeds 1–2,400 pass** on the final app code (`simulator_2400_seeds.txt`).
+* During the round it found S13–S15 and the in-flight variant of S14 (app defects, all fixed), and four faults of its own (see FINDINGS_CLOSURE).
+
+**Browser checks:**
+* `docs/evidence/eleventh-recheck/astra12.js`: the first report fails, 25 Nov is typed without Show, and the dashboard reconnects. On `bd09dd3` 25 Nov is requested and shown (`astra12_bd09dd3.json`); now the last requested selection is used (`astra12_new.json`).
+* `astra10.js` and `astra11.js` still pass (`rerun_astra10.json`, `rerun_astra11.json`, `rerun_astra12.json`, run on the final code).
+
+**Not tested:**
+* a release-signed Android device (the release test pair in the design, §2);
+* a real PR #4-format file produced on a handset (the H6 test writes the PR #4 receipt format directly);
+* power loss;
+* the iOS build;
+* RJWL servers.

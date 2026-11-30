@@ -1,0 +1,35 @@
+H1 reused form releases previous binding first [tests *H1_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H1_a_form_reused_through_a_new_query_never_posts_the_previous_inspectors_rejection (114ms)
+H2 copies removed only by exact id [tests *H2_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H2_two_identical_genuine_rejections_kept_on_the_phone_never_collapse_into_one (93ms)
+H3 sign-out keeps Save-pressed entries [tests *H3_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H3_sign_out_keeps_a_Save_pressed_entry_and_it_blocks_an_inspectors_server_change (96ms)
+H3 pressed kept entries block a server change [tests *H3_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H3_sign_out_keeps_a_Save_pressed_entry_and_it_blocks_an_inspectors_server_change (115ms)
+H4 lookup settles only on an equal payload [tests *H4_a_lookup*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H4_a_lookup_finding_another_entry_under_the_id_never_settles_the_unsent_rejection (140ms)
+H5 receipt written with the settlement [tests *H5_settlement*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H5_settlement_and_its_receipt_are_never_written_apart (129ms)
+H6 PR #4 receipts still match [tests *H6_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H6_a_receipt_written_by_PR_4_still_protects_its_copy_after_the_upgrade (194ms)
+H7 receipts aged out only at start-up [tests *Z3_a_receipt_is_not_aged_out*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.Z3_a_receipt_is_not_aged_out_while_the_app_runs_so_an_open_copy_stays_protected (150ms)
+H8 failed confirmation page retires the stored id [tests *H8_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.H8_a_confirmation_page_that_fails_to_open_cannot_swallow_a_genuine_repeat (166ms)
+M1 Home shop loads are sequenced [tests *M1_an_older_shop_list*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.M1_an_older_shop_list_never_replaces_a_newer_one_on_Home (103ms)
+M1 signed-out alert re-checks the sign-in [tests *M1_a_signed_out_alert*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.M1_a_signed_out_alert_answered_after_someone_signed_in_navigates_nobody (73ms)
+M2 refusal notice counts kept entries [tests *M2_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.M2_a_refusal_notice_says_kept_when_the_entry_was_kept_on_hand_over (195ms)
+M3 equal empty addresses are the same binding [tests *M3_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.M3_test_connection_on_a_fresh_handset_shows_its_result (37ms)
+R10 known recovery gates the first load [tests *R10_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.R10_a_slow_phenomenon_list_keeps_the_form_read_only_when_an_earlier_save_is_known (141ms)
+S14 edit-away from a save never stored rotates the id [tests *S14_*]: failed 2 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.S14_an_edit_made_while_the_save_was_on_its_way_takes_a_fresh_id_when_it_is_refused (144ms)
+      failed Quality.Tests.Unit.MobileViewModelTests.S14_editing_away_from_a_save_never_stored_and_typing_it_again_asks_instead_of_merging (2ms)
+S14 an edit made while the save was on its way rotates when it is refused [tests *S14_an_edit_made*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.S14_an_edit_made_while_the_save_was_on_its_way_takes_a_fresh_id_when_it_is_refused (128ms)
+S15 kept entry never restored over typing [tests *S15_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.S15_a_kept_entry_is_never_restored_over_what_the_inspector_typed (123ms)
