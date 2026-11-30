@@ -172,12 +172,25 @@ public sealed class ReportService
                 mine.Count, uncertain.Any(x => inScope(x.ShopId, x.MachineId)), inRate, qty);   // count rows in the WHOLE range (today too)
         }
 
+        // Plant rule (30 Nov 2026): machine-setting wheels are casting rejections used in setting and are booked in CR ONLY. Their
+        // rejections (phenomenon "SETTING", recorded in a machining shop) leave that shop's row (MR) and count in the casting shop's row
+        // (CR), once. The grand total is unchanged; machine rows keep every rejection booked on the machine.
+        var phenAll = await _master.GetPhenomenaAsync(null, null, null);
+        var settingIds = phenAll.Where(p => IsSettingName(p.PhenomenonName)).Select(p => p.Id).ToHashSet();
+        bool IsSetting((Shop Shop, EntryAggregateRow Row) r) => settingIds.Contains(r.Row.PhenomenonId) && r.Shop.ShopCode != CastingShopCode;
+        var setting = rows.Where(IsSetting).ToList();
+        var castingInView = shops.Any(s => s.ShopCode == CastingShopCode && !unavailable.Contains(s.ShopCode));
         var shopTotals = shops.Where(s => !unavailable.Contains(s.ShopCode))
             .Select(s =>
             {
-                var mine = rows.Where(r => r.Shop.Id == s.Id).ToList();
-                return new ShopTotalDto(s.Id, s.ShopCode, s.ShopName, mine.Sum(r => r.Row.Quantity), mine.Sum(r => r.Row.Entries), Rate(mine, (shopId, _) => shopId == s.Id));
+                var own = rows.Where(r => r.Shop.Id == s.Id).ToList();
+                var movedOut = own.Where(IsSetting).ToList();
+                var mine = own.Where(r => !IsSetting(r)).Concat(s.ShopCode == CastingShopCode ? setting : []).ToList();
+                return new ShopTotalDto(s.Id, s.ShopCode, s.ShopName, mine.Sum(r => r.Row.Quantity), mine.Sum(r => r.Row.Entries), Rate(mine, (shopId, _) => shopId == s.Id),
+                    movedOut.Sum(r => r.Row.Quantity), s.ShopCode == CastingShopCode ? setting.Sum(r => r.Row.Quantity) : 0);
             }).ToList();
+        var settingTransfer = setting.Count == 0 ? null : new SettingTransferDto(setting.Sum(r => r.Row.Quantity), setting.Sum(r => r.Row.Entries),
+            setting.Select(r => r.Shop.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList(), CastingShopCode, castingInView);
         // Astra review: built from the union of rejection AND production keys, so clean shifts (production, no rejects) are
         // listed and the produced figures add up to the headline; an explicit 0 count stays 0, a missing count stays null.
         var byDay = rows.Select(r => (r.Row.ProductionDate, r.Row.ShiftCode)).Concat(counts.Select(c => (c.ProductionDate, c.ShiftCode))).Distinct()
@@ -188,7 +201,7 @@ public sealed class ReportService
             .OrderBy(d => d.ProductionDate).ThenBy(d => d.ShiftCode, StringComparer.Ordinal).ToList();
         // Names: the CURRENT master names (deterministic; entry snapshots may differ after a rename), else the snapshot.
         var machineNames = (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id);
-        var phenNames = (await _master.GetPhenomenaAsync(null, null, null)).ToDictionary(p => p.Id, p => p.PhenomenonName);
+        var phenNames = phenAll.ToDictionary(p => p.Id, p => p.PhenomenonName);
         var allPhen = rows.GroupBy(r => r.Row.PhenomenonId).ToList();
         var phen = allPhen
             .Select(g => new PhenomenonTotalDto(g.Key, phenNames.GetValueOrDefault(g.Key) ?? g.First().Row.PhenomenonName, g.First().Shop.ShopCode, g.Sum(r => r.Row.Quantity), g.Sum(r => r.Row.Entries),
@@ -201,8 +214,13 @@ public sealed class ReportService
             .OrderByDescending(m => m.Quantity).ThenBy(m => m.MachineCode, StringComparer.Ordinal).Take(top).ToList();
         var total = new ReportTotal(rows.Sum(r => r.Row.Quantity), rows.Sum(r => r.Row.Entries), prevQty, prevEntries, Rate(rows, (_, _) => true));
         return ServiceResult<ReportDto>.Ok(new ReportDto(from, to, shift, total, shopTotals, byDay, phen, machines, unavailable,
-            prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId));
+            prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId, settingTransfer));
     }
+
+    /// <summary>The shop whose rejections are CR (casting); machine-setting rejections count here (plant rule, 30 Nov 2026).</summary>
+    public const string CastingShopCode = "GDC";
+    /// <summary>A machine-setting phenomenon: its name is "SETTING" (case and spacing ignored; seeded as CNC_SHOP-006).</summary>
+    public static bool IsSettingName(string? name) => string.Equals(string.Join(' ', (name ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)), "SETTING", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Round 3 drill-down: the entries behind a report selection (same filters, reversed excluded), newest first.</summary>
     /// <param name="excludeShops">Astra recheck: shop codes the totals left out (unreadable in either period). They are left out

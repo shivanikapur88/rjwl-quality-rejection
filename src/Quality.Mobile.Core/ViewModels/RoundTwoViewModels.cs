@@ -367,7 +367,10 @@ public sealed class SummaryViewModel : BaseViewModel
         TotalText = d.Total.Quantity.ToString("N0", CultureInfo.CurrentCulture);
         EntriesText = $"{(d.Total.Quantity == 1 ? "rejected part" : "rejected parts")} in {Entries(d.Total.Entries)}";
         IncompleteNotice = d.UnavailableShops.Count == 0 ? "" : $"Incomplete: {string.Join(", ", d.UnavailableShops)} could not be read right now.";
-        Fill(Shops, d.Shops.Select(s => new SummaryLine(s.ShopName, Entries(s.Entries), s.Quantity.ToString("N0", CultureInfo.CurrentCulture))));
+        // Plant rule (30 Nov 2026): machine-setting rejections count in CR (the casting shop), not in machining; the line says so.
+        Fill(Shops, d.Shops.Select(s => new SummaryLine(s.ShopName,
+            Entries(s.Entries) + (s.SettingMovedIn > 0 ? $" · incl. {s.SettingMovedIn:N0} machine setting" : s.SettingMovedOut > 0 ? $" · {s.SettingMovedOut:N0} machine setting counted in CR" : ""),
+            s.Quantity.ToString("N0", CultureInfo.CurrentCulture))));
         Fill(TopPhenomena, d.TopPhenomena.Select(p => new SummaryLine(p.PhenomenonName, p.ShopCode, p.Quantity.ToString("N0", CultureInfo.CurrentCulture))));
         Fill(TopMachines, d.TopMachines.Select(m => new SummaryLine(m.MachineCode, $"{m.MachineName} · {m.ShopCode}", m.Quantity.ToString("N0", CultureInfo.CurrentCulture))));
         ListsChanged();

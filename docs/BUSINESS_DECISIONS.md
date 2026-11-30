@@ -50,6 +50,13 @@ Still open from the workbook review: the LM block and "Other" casting-rework cau
 | 3 | Leak test: retests and passes | Leak-test wheels are tested **once**: a leaking wheel cannot be corrected, so a first-test failure is final (no retests). The plant keeps a **model-wise and die-wise leakage tracker** and will share the full month. | KPI register: leak-test failure % = failures ÷ pieces tested, no retests; source the leakage tracker (to follow). The request list asks for the tracker. |
 | — | WIP: casting-stage or machining-stage? (question from the plant) | — | To answer: see the recommendation below. |
 
-**App implication (not built yet):** the app records machining-shop rejections with the phenomenon `SETTING` (`CNC_SHOP-006`, `db/04_seed_phenomena.sql`), and its reports count them in that shop. Under rule 1 they belong in CR (casting) and out of the machining rate, with machining production net of them. Changing the app's reports needs the owner's go-ahead; until then the app's shop-level figures for setting differ from the plant's definition.
+**Built in the app (owner's instruction, 30 Nov 2026):** the app records machining-shop rejections with the phenomenon `SETTING` (`CNC_SHOP-006`, `db/04_seed_phenomena.sql`).
+* Its reports now count them in **CR (the GDC shop)** and leave them out of the machining shop's quantity and rate.
+* The report states the quantity moved (web dashboard: a note under Shops; app summary: "incl. N machine setting" / "N machine setting counted in CR").
+* The grand total is unchanged, and machine rows still list everything booked on the machine.
+
+**Still to confirm with the plant:** whether the uploaded machining production count is the received quantity (setting wheels included) or net of setting. The app uses it as uploaded.
+
+**Leakage tracker (30 Nov, plant quality contact):** the die × casting-date air-leakage tracker for SPL FR LW and SPL RR LW, with leak tests to 23 Nov, is shown in the shared dashboard (Defects & detection). The update for the rest of November is promised. The plant will also send model-wise casting data for the selected dates, with a caveat: the daily inventory has errors.
 
 **WIP recommendation:** ask for **casting-stage WIP** first: castings made but not yet received by machining, by model, at the start and end of November, and on 10, 15 and 22 Nov. It explains machining on days with no casting and the model gaps (e.g. JC151013 cast but not machined, DH-85 machined but not cast). Machining-stage WIP (received but not yet through PT and final) is needed later, to tie CRAM found at PT and final to the month it was cast.

@@ -140,9 +140,11 @@ public sealed class HomeViewModel : BaseViewModel
 		if (_drafts is null || _dialogs is null || _session.User is not { } signIn || !_session.IsInspector) return;
 		var me = signIn.UserId; var server = _drafts.CurrentServer(); var visit = Bind(sameVisit: true);
 		bool Still() => visit() && _drafts.CurrentServer() == server;
+		Guid? asking = null;
 		async Task<bool?> Ask(string title, string message, string accept, string cancel)
 		{
 			if (!Still()) return null;
+			AskingAbout = asking;
 			var answer = await _dialogs.ConfirmAsync(title, message, accept, cancel);
 			return Still() ? answer : null;
 		}
@@ -150,7 +152,7 @@ public sealed class HomeViewModel : BaseViewModel
 			&& (p.Server == server || (p.Server == EntryDraftStore.UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false)))).ToList())
 		{
 			var what = $"{EntryDraftStore.PostedQuantity(p.QuantityText)} × defect {p.PhenomenonId}{(string.IsNullOrWhiteSpace(p.Remarks) ? "" : ", \"" + p.Remarks.Trim() + "\"")}, saved {p.SentAt.ToLocalTime():dd MMM HH:mm}";
-			var legacy = p.Server == EntryDraftStore.UnknownOrigin;
+			var legacy = p.Server == EntryDraftStore.UnknownOrigin; asking = p.SubmissionId;
 			var found = await _api.FindEntryBySubmissionAsync(p.ShopId, p.SubmissionId);
 			if (!Still()) return;
 			if (!_drafts.IsPending(p.SubmissionId) || _drafts.IsInFlight(p.SubmissionId)) continue;   // settled or resent meanwhile
@@ -175,26 +177,37 @@ public sealed class HomeViewModel : BaseViewModel
 			{
 				var drop = legacy
 					? await Ask("Not found on this server",
-						$"This save ({what}) was kept by an earlier version of the app, which did not record its server. This server has no entry from it. Discard it, or keep it for the server it was made on?",
-						"Discard", "Keep for its server")
+						$"This save ({what}) was kept by an earlier version of the app, which did not record its server. This server has no entry from it. Discard it, or keep it?",
+						"Discard", "Keep")
 					: await Ask("Not found yet",
 						$"The server has no entry from this save ({what}) right now. Its answer was lost, so it may still arrive. If its machine is still in use, open it to send the save (no duplicate is created). If you discard it, an entry with the same details is checked against it for 14 days before it is sent.",
 						"Discard", "Keep");
 				if (drop is null) return;
 				if (drop == true) _drafts.Abandon(p.SubmissionId);
-				else if (legacy) _drafts.DeclineOrigin(p.SubmissionId, server);   // kept for its own server; no longer counted here
+				else if (legacy)
+				{
+					// Astra sixteenth recheck: "keep" is either "it belongs to another server" (no longer counted or asked about here) or
+					// "not sure" (it stays counted here, undecided).
+					var elsewhere = await Ask("Which server?", $"Was this save ({what}) made on another server?", "Another server", "Not sure");
+					if (elsewhere is null) return;
+					if (elsewhere == true) _drafts.DeclineOrigin(p.SubmissionId, server);
+				}
 			}
 			else { await _dialogs.AlertAsync("Cannot check now", found.Error.Message); return; }
 			if (!Still()) return;
 		}
 		foreach (var d in _drafts.AllDrafts.Where((d) => d.UserId == me && d.Server == server).ToList())
 		{
+			asking = d.SubmissionId;
 			var drop = await Ask("Kept entry", $"An entry kept on this phone ({d.Machine.MachineCode}: {EntryDraftStore.PostedQuantity(d.QuantityText)}{(string.IsNullOrWhiteSpace(d.Remarks) ? "" : ", \"" + d.Remarks.Trim() + "\"")}) was never sent. Open its machine to send it, or discard it here.", "Discard", "Keep");
 			if (drop is null) return;
 			if (drop == true) _drafts.DiscardKept(d);
 		}
 		OnPropertyChanged(nameof(UnsettledNotice)); OnPropertyChanged(nameof(HasUnsettled));
 	}
+
+	/// <summary>The save or kept entry Home's current question is about (diagnostics and the simulator).</summary>
+	public Guid? AskingAbout { get; private set; }
 
 	/// <summary>Astra tenth recheck: late answers (stage list, shop list) act only for the Home visit and sign-in that asked.</summary>
 	private int _visit;

@@ -1,0 +1,50 @@
+{
+ "Z_selectionDuringReplace": {
+  "pickerDisabled": true,
+  "applyDisabled": true,
+  "readDuring": {
+   "phase": "uploading",
+   "file": "november.xlsm"
+  },
+  "phase": "done",
+  "namedA": true,
+  "dailyIsA": true,
+  "hasBsCessing": false
+ },
+ "Z2_thenB": {
+  "phase": "done",
+  "namedB": true,
+  "hasBsCessing": true
+ },
+ "AA_acceptedDifferencesAfterReopen": {
+  "read": "differs",
+  "previewDiffers": [
+   "CR = warm-up + casting defects + all machine setting (plant rule): the register left 342 setting rejects out of CR; 2 days match neither booking (1 Nov, 2 Nov)",
+   "Day by day: CR (setting included): 16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …"
+  ],
+  "phase": "done",
+  "description": "Published with 2 differing checks, reviewed by the editor: CR = warm-up + casting defects + all machine setting (plant rule) (the register left 342 setting rejects out of CR; 2 days match neither booking (1 Nov, 2 Nov)); Day by day: CR (setting included) (16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …).",
+  "reopenedDiffering": [
+   "CR = warm-up + casting defects + all machine setting (plant rule) 7,792 8,134 342 Differs the register left 342 setting rejects out of CR; 2 days match neither booking (1 Nov, 2 Nov)",
+   "Day by day: CR (setting included) 27 11 −16 Differs 16 days differ: 1 Nov, 2 Nov, 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, …"
+  ]
+ },
+ "AB_shiftedColumns": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: Machine shop CRAM!D3: expected the production (received quantity) column, found \"nothing\"; Machine shop CRAM!E20: a count in a column with no defect heading; Machine shop CRAM!E24: a count in a column with no defect heading; Machine shop CRAM!E25: a count in a column with no defect heading; Machine shop CRAM!E34: a count in a column with no defect heading; Machine shop CRAM!E35: a count in a column with no defect heading; and 44 more.",
+  "confirmationOffered": false,
+  "applyDisabled": true,
+  "stillPublished": 5
+ },
+ "AD_receivedAsDefect": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: Machine shop CRAM!E3: \"RECEIVED\" is not a defect.",
+  "confirmationOffered": false
+ },
+ "AC_publishedFileDiffers": {
+  "phase": "failed",
+  "error": "the published model_daily.csv is not this workbook's",
+  "stillPublished": 5
+ },
+ "pageErrors": []
+}

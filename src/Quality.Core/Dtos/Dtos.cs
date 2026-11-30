@@ -103,7 +103,11 @@ public sealed record RateDto(long Produced, int RejectedWithProduction, decimal?
     int CountRows = 0, bool RosterUncertain = false, int RejectedInRate = 0, int RejectedTotal = 0);
 
 public sealed record ReportTotal(int Quantity, int Entries, int? PreviousQuantity = null, int? PreviousEntries = null, RateDto? Rate = null);
-public sealed record ShopTotalDto(int ShopId, string ShopCode, string ShopName, int Quantity, int Entries, RateDto? Rate = null);
+/// <param name="SettingMovedOut">Plant rule (30 Nov 2026): machine-setting rejections booked in this (machining) shop that count in CR
+/// instead; they are NOT in this row's Quantity, Entries or Rate.</param>
+/// <param name="SettingMovedIn">The machine-setting rejections counted in this (casting) shop's CR; they ARE in this row.</param>
+public sealed record ShopTotalDto(int ShopId, string ShopCode, string ShopName, int Quantity, int Entries, RateDto? Rate = null,
+    int SettingMovedOut = 0, int SettingMovedIn = 0);
 public sealed record DayShiftTotalDto(DateOnly ProductionDate, string ShiftCode, int Quantity, int Entries, long? Produced = null);
 public sealed record PhenomenonTotalDto(int PhenomenonId, string PhenomenonName, string ShopCode, int Quantity, int Entries, int? PreviousQuantity = null);
 public sealed record MachineTotalDto(int MachineId, string MachineCode, string MachineName, string ShopCode, int Quantity, int Entries,
@@ -116,10 +120,18 @@ public sealed record MachineTotalDto(int MachineId, string MachineCode, string M
 public sealed record ReportDto(DateOnly FromDate, DateOnly ToDate, string? ShiftCode, ReportTotal Total,
     IReadOnlyList<ShopTotalDto> Shops, IReadOnlyList<DayShiftTotalDto> ByDayShift,
     IReadOnlyList<PhenomenonTotalDto> TopPhenomena, IReadOnlyList<MachineTotalDto> TopMachines, IReadOnlyList<string> UnavailableShops,
-    DateOnly? PreviousFromDate = null, DateOnly? PreviousToDate = null, int PhenomenaCount = 0, int? MachineId = null, int? PhenomenonId = null)
+    DateOnly? PreviousFromDate = null, DateOnly? PreviousToDate = null, int PhenomenaCount = 0, int? MachineId = null, int? PhenomenonId = null,
+    SettingTransferDto? SettingTransfer = null)
 {
     public bool IsComplete => UnavailableShops.Count == 0;
 }
+
+/// <summary>Plant rule (30 Nov 2026): machine-setting wheels are casting rejections used in setting and count in CR (the casting
+/// shop) only. Quantity/Entries: the setting rejections in the selection, booked in <paramref name="FromShops"/>; they are left out of
+/// those shops' rows and counted in <paramref name="ToShopCode"/>'s row when that shop is in the selection (<paramref name="ToShopInView"/>).
+/// The grand total is unchanged. Machine rows still list every rejection booked on the machine. The machining shop's production count is
+/// used as uploaded: whether it already excludes setting wheels is to be confirmed with the plant.</summary>
+public sealed record SettingTransferDto(int Quantity, int Entries, IReadOnlyList<string> FromShops, string ToShopCode, bool ToShopInView);
 
 /// <summary>Entries behind a drill-down (newest first, at most Limit). Reversed entries are excluded, as in the totals.</summary>
 public sealed record ReportEntriesDto(IReadOnlyList<EntryDto> Items, bool HasMore, IReadOnlyList<string> UnavailableShops);

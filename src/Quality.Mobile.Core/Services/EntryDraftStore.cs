@@ -234,18 +234,33 @@ public sealed class EntryDraftStore
     public bool SetPending(PendingSubmission pending, bool sending = true)
     {
         if (sending && !TryLoad()) return false;   // saved state unreadable: nothing may be sent
-        if (sending) { _answered.Remove(pending.SubmissionId); _abandoned.Remove(pending.SubmissionId); _watched.RemoveAll(w => w.Save.SubmissionId == pending.SubmissionId); }
-        else if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
+        var id = pending.SubmissionId;
+        DateTimeOffset? wasAnswered = null, wasAbandoned = null; List<WatchedSave> watches = new();
+        if (sending)
+        {
+            if (_answered.Remove(id, out var a)) wasAnswered = a;
+            if (_abandoned.Remove(id, out var b)) wasAbandoned = b;
+            watches = _watched.Where(w => w.Save.SubmissionId == id).ToList();
+            _watched.RemoveAll(w => w.Save.SubmissionId == id);
+        }
+        else if (WasAnswered(id) || _abandoned.ContainsKey(id)) return true;
         var server = string.IsNullOrEmpty(pending.Server) ? CurrentServer() : pending.Server;
-        var existing = _pending.GetValueOrDefault(pending.SubmissionId);
+        var existing = _pending.GetValueOrDefault(id);
         // MaybeDelivered is sticky: once any attempt of this id may have reached the server, nothing un-marks it.
-        _pending[pending.SubmissionId] = pending with { Server = server, SentAt = existing?.SentAt ?? Now(),
-            MaybeDelivered = pending.MaybeDelivered || (existing?.MaybeDelivered ?? false) };
+        // Astra sixteenth recheck: sending a WATCHED (discarded, possibly delivered) save again carries that uncertainty into the
+        // pending record in the same write, so a refusal of this attempt never lets the id go while the original may still commit.
+        _pending[id] = pending with { Server = server, SentAt = existing?.SentAt ?? watches.FirstOrDefault()?.Save.SentAt ?? Now(),
+            MaybeDelivered = pending.MaybeDelivered || (existing?.MaybeDelivered ?? false) || watches.Count > 0 };
         if (!Persist())
         {
             if (!sending) return false;   // Astra fourth recheck: an OUTCOME that could not be written stays in memory (stronger
                                           // protection) and is written with the next change; it is never rolled back
-            if (existing is null) _pending.Remove(pending.SubmissionId); else _pending[pending.SubmissionId] = existing;
+            // Astra sixteenth recheck: a failed write restores EVERYTHING this step removed (answered and abandoned marks, the watch),
+            // so a later unrelated write cannot make their loss durable.
+            if (existing is null) _pending.Remove(id); else _pending[id] = existing;
+            if (wasAnswered is { } wa) _answered[id] = wa;
+            if (wasAbandoned is { } wb) _abandoned[id] = wb;
+            _watched.AddRange(watches);
             return false;
         }
         if (sending) _inFlight[pending.SubmissionId] = _inFlight.GetValueOrDefault(pending.SubmissionId) + 1;
@@ -416,6 +431,9 @@ public sealed class EntryDraftStore
     // server-change rule; only consulted by BeginSend for an entry with the same details.
     private readonly List<WatchedSave> _watched = new();
 
+    /// <summary>The discarded uncertain save watched under <paramref name="submissionId"/>, if any.</summary>
+    public PendingSubmission? WatchedSave(Guid submissionId) => _watched.LastOrDefault(w => w.Save.SubmissionId == submissionId)?.Save;
+
     /// <summary>A discarded uncertain save under <paramref name="submissionId"/> is still watched.</summary>
     public bool IsWatched(Guid submissionId) => _watched.Any(w => w.Save.SubmissionId == submissionId);
 
@@ -502,7 +520,8 @@ public sealed class EntryDraftStore
         // Astra fifteenth recheck: a save its owner discarded after a "not found" lookup may still have been stored by a delayed
         // request. An entry with exactly its details is asked about first (same rejection: sent under the discarded id).
         if (_watched.LastOrDefault(w => w.Save.SubmissionId != sent.SubmissionId && w.Save.UserId == sent.UserId && w.Save.MachineId == sent.MachineId
-                && (w.Save.Server == server || w.Save.Server == UnknownOrigin) && Hash(w.Save with { Server = "" }) == hash && !Decided(w.Save.SubmissionId)) is { } watched)
+                && (w.Save.Server == server || (w.Save.Server == UnknownOrigin && !(w.Save.DeclinedServers?.Contains(server) ?? false)))   // Astra sixteenth recheck
+                && Hash(w.Save with { Server = "" }) == hash && !Decided(w.Save.SubmissionId)) is { } watched)
         {
             other = watched.Save;
             return BeginSendResult.OtherPending;

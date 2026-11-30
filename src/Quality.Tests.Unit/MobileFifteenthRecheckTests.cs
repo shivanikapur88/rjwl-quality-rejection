@@ -193,10 +193,10 @@ public sealed partial class MobileViewModelTests
         await SignInAs(42);
         _http.Respond = PhenomenaThen(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
         Assert.True(new HomeViewModel(_api, _nav, _session, drafts).HasUnsettled);
-        var dialogs = new QueueDialogs(false);                                            // keep it for its own server
+        var dialogs = new QueueDialogs(false, true);                                      // keep it; it was made on another server
         var home = new HomeViewModel(_api, _nav, _session, drafts, dialogs);
         await home.ResolveCommand.ExecuteAsync();
-        Assert.Equal(new[] { "Not found on this server" }, dialogs.Confirms);
+        Assert.Equal(new[] { "Not found on this server", "Which server?" }, dialogs.Confirms);
         Assert.False(home.HasUnsettled);                                                  // no longer counted on this server
         Assert.True(drafts.IsPending(id));                                                // but kept for its own
     }

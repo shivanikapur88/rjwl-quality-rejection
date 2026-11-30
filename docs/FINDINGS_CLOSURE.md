@@ -836,3 +836,32 @@ And three faults of its own:
 **Plant rule (30 Nov, second reply).** Machine-setting rejects are casting rejections booked in CR only. This is applied in the shared dashboard (page version 14); the app's reports are not changed yet (BUSINESS_DECISIONS, "Second reply").
 
 **Not covered:** Android foreground and frame timing, and the release-signed handset acceptance pair (redesign §2), still need a device.
+
+### Astra sixteenth recheck at `6dad19a` (PR #11)
+
+Astra confirmed that on a newly opened form the delayed-commit discard leaves one row for the same wheel and two ids for a genuine twin, across a restart. It also confirmed that S19–S22 hold for the named reproductions, and that the Home visit binding, receipt scoping and confirmation lifetime are closed. It reproduced three release blockers and four medium findings with 327 unit tests, seeds 1–2,550, 22 extra mobile cases and synthetic Chromium workbooks. Each app finding has a regression test in `MobileSixteenthRecheckTests.cs`, and each test fails when its guard is disabled (`docs/evidence/sixteenth-recheck/mutation_check.txt`).
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | A genuine twin typed on the **original** form after a Home discard was sent under the discarded id and replayed into one row. | A form edited away from a watched (discarded) save takes a fresh id; equal details typed again are asked about through the watch. An **unchanged** retry keeps the id and replays. | `X1_a_genuine_twin_typed_on_the_original_form_after_a_Home_discard_is_kept_apart`, `X1_an_unchanged_retry_on_the_original_form_after_a_Home_discard_replays_the_same_id` |
+| 2 | **High** | A refused retry under the discarded id released the protection while the original POST could still commit (two rows). A failed pre-send write also dropped the watch from memory, and a later write made that durable. | Sending a watched save moves the watch **and its delivery uncertainty** into the pending record in one write, so a refusal of that attempt never lets the id go. A failed write restores everything the step removed: the watch and the answered and abandoned marks. | `X2_a_refused_retry_under_the_discarded_id_keeps_its_earlier_delivery_uncertain`, `X2_a_failed_write_when_sending_a_watched_save_restores_the_watch` |
+| 3 | **High** | Two editors publishing at once could leave a mixed dashboard. | Publication takes a cooperative **lease** (`dash/publish`, renewed before every switch), so a second editor is refused and changes nothing. An editor that loses its lease stops without rolling back, and says plainly when its own delayed write still landed. Every published table carries its publication's revision id, and every reader sees a banner when the tables come from different publications. | dashboard acceptance AE, AF, AH |
+| 4 | Medium | The casting rule gave a definite answer on an ambiguous day (a tie added all setting). | Only **exact** matches are classified (register = base, or base + setting). Any other day stays as the register has it and is named as unresolved. November has none. | dashboard acceptance AG |
+| 5 | Medium | A populated MR defect column with a blank heading lost its rejects while all checks passed. | Such a cell refuses the workbook and is named. A new check compares the MR defect breakdown with the MR reject total. | dashboard acceptance AL |
+| 6 | Medium | A missing published file (404) was reported as success. | A file the store reports missing fails the publication and is rolled back. A file the page cannot read back at all is reported as unverified, not as verified. | dashboard acceptance AI, AJ |
+| 7 | Medium | A discarded save from an older version could be offered again on a server it had been declined for. | Watches keep the save's declined servers. Home's "Keep" now asks whether the save belongs to **another server** (no longer counted here) or the inspector is **not sure** (stays counted). | `X3_a_discarded_older_version_save_is_not_offered_on_a_server_it_was_declined_for`, `X3_an_older_version_save_kept_as_not_sure_stays_counted_here` |
+
+**Also from the recheck.**
+* The earlier-save question shows the date when the save is from another day (watches last 14 days).
+* A workbook for another month than the dashboard shows needs its own confirmation (dashboard acceptance AK).
+* **The 14-day watch window remains a product limit:** after it, a re-entered wheel is posted without a question. RJWL must accept that late-reconciliation limit, or ask for a longer window.
+
+**Simulator.**
+* Following Astra, a Home discard exempts **only the record asked about** (Home reports which one), never its twins.
+* Every simulated POST is bound to its rejection **when it is sent**, so a late commit is credited to the wheel it carried.
+* The id remap at a Save press skips ids that are watched or still have a request in flight.
+* Seeds 1–2,550 pass with these rules.
+
+**Plant rule in the app (owner's instruction, 30 Nov).** Machine-setting rejections (phenomenon `SETTING`) count in CR, the GDC shop, and leave the machining shop's figures. The report states the transferred quantity (`SettingTransfer`, `SettingMovedOut` / `SettingMovedIn`), and the grand total is unchanged. Machine rows still list everything booked on the machine. The machining production count is used as uploaded; whether it already excludes setting wheels is still to confirm. Integration test `SettingRuleTests`; with the transfer disabled, it fails.
+
+**Not covered:** Android foreground and frame timing, and the release-signed handset acceptance pair, still need a device.
