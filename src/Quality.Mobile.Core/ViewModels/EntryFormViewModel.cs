@@ -224,6 +224,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (_drafts.AllDrafts.LastOrDefault(d => d.Pressed && d.SubmissionId == SubmissionId) is { } rc
 				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && EntryDraftStore.PostedRemarks(Remarks) == EntryDraftStore.PostedRemarks(rc.Remarks)))
 			{
+				LeaveRestored();
 				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 				return;
 			}
@@ -234,6 +235,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				&& _shop is not null && _stage is not null && _machine is not null
 				&& stored != EntryDraftStore.Hash(new PendingSubmission(su, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? "")))
 			{
+				LeaveRestored();
 				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 			}
 			return;
@@ -248,6 +250,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 		SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 	}
 	private Guid? _divergedId;
+
+	/// <summary>Simulator seed 483 (S22): the form was edited away from the entry it restored and took a fresh id; it is no longer that
+	/// entry. Clearing it later (Clear, Start a new rejection) must not discard the restored entry because equal details were typed
+	/// again: that kept entry is another confirmed rejection and stays under its own id.</summary>
+	private void LeaveRestored() { if (_restored is { } r && r.SubmissionId == SubmissionId) { _restored = null; OnPropertyChanged(nameof(CanDiscardRestored)); } }
 
 	/// <summary>Astra thirteenth recheck: when the form is handed over (or rebound) while it no longer represents the save on its way
 	/// (the inspector edited away from it during the attempt, even if back to equal details), what it shows is kept as its OWN entry

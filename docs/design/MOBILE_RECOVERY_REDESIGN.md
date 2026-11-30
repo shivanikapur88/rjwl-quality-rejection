@@ -192,5 +192,5 @@ under a different submission id. Supervisors review the log. The rates of confir
   - Home's resolve flow is bound to the Home visit, the sign-in and the server. A save recorded with other details, and a save from an older version whose server is unknown, each have an ending on Home.
   - A receipt is kept only for copies on its own server.
   - The confirmation page listens for sign-in changes only while it is shown.
-  - Editing a form away from a Save-pressed entry kept under its id (restored or kept by the form itself), or away from the details stored under its id, gives the form a fresh id.
+  - Editing a form away from a Save-pressed entry kept under its id (restored or kept by the form itself), or away from the details stored under its id, gives the form a fresh id; the form then no longer treats a restored entry as its own, so clearing it never discards that entry.
 

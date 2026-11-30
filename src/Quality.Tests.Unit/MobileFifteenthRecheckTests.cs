@@ -272,6 +272,23 @@ public sealed partial class MobileViewModelTests
         Assert.Equal(2, server.Stored.Count);
     }
 
+    [Fact]
+    public async Task W9_clearing_a_form_moved_off_a_restored_pressed_entry_never_discards_that_entry()
+    {
+        // Simulator seed 483 (S22): a restored Save-pressed entry; the inspector edits away (fresh id), types equal details for another
+        // rejection and starts a new one. The restored entry is another confirmed rejection: it must stay kept under its own id.
+        var drafts = new EntryDraftStore(new MemoryStorage());
+        await SignInAs(42); ServeAndStore(new FakeServer());
+        var keptId = Guid.NewGuid();
+        drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "3", "wheel", keptId, Interrupted: true, Pressed: true));
+        var vm = await OpenAs(drafts, new QueueDialogs());
+        Assert.Equal(keptId, vm.SubmissionId);                                             // restored
+        vm.Remarks = "other"; vm.Remarks = "wheel";                                        // away (fresh id), then equal details again
+        Assert.NotEqual(keptId, vm.SubmissionId);
+        vm.Reset();                                                                        // Clear / Start a new rejection
+        Assert.Contains(drafts.AllDrafts, d => d.SubmissionId == keptId && d.Pressed);
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private async Task<WeakReference> ShowAndDismissConfirmation(EntryDraftStore drafts, IDictionary<string, object> args)
     {

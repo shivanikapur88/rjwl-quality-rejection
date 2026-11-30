@@ -236,7 +236,7 @@ public sealed partial class MobileViewModelTests
             };
         }
 
-        void Answer(SimDialog d, bool dismiss) { if (d.About is Guid wa && drafts.IsWatched(wa)) statWatchedAsk++; dialogs.Open.Remove(d); asker = d.Vm; d.Tcs.TrySetResult(!dismiss && Truth(d)); }
+        void Answer(SimDialog d, bool dismiss) { if (d.About is Guid wa && drafts.IsWatched(wa)) statWatchedAsk++; dialogs.Open.Remove(d); asker = d.Vm; var answer = !dismiss && Truth(d); if (verbose) log.Add($"answer {d.Title}={answer}{(heal ? " (heal)" : "")}"); d.Tcs.TrySetResult(answer); }
 
         void MapIds()
         {
@@ -306,7 +306,7 @@ public sealed partial class MobileViewModelTests
                     var st = $"{f.SubmissionId.ToString()[..4]} [{f.Remarks} q{f.QuantityText}] edit={f.CanEdit}";
                     if (formState.GetValueOrDefault(f) != st) { log.Add($"form#{f.GetHashCode() % 1000} {st}"); formState[f] = st; }
                 }
-            var kd = drafts.AllDrafts.Select(d => $"{d.Remarks}/{d.UserId}").ToHashSet();
+            var kd = drafts.AllDrafts.Select(d => $"{d.Remarks}/{d.UserId}" + (verbose ? $"/{d.SubmissionId.ToString()[..4]}{(d.Pressed ? "/P" : "")}" : "")).ToHashSet();
             foreach (var x in kd.Except(seenKept)) log.Add("+kept " + x); foreach (var x in seenKept.Except(kd)) log.Add("-kept " + x);
             seenKept = kd;
             foreach (var p in drafts.AllPending) if (idOf.TryGetValue(p.SubmissionId, out var i) && intended.ContainsKey(i)) confirmed.Add(i);
@@ -574,6 +574,7 @@ public sealed partial class MobileViewModelTests
             if (next is null && kept is null) break;
             var (owner, srv) = next is not null ? (next.UserId, next.Server) : (kept!.UserId, kept.Server);
             server = srv; _apiSettings.BaseUrl = server; await SignInAs(owner); seenBy.Clear();
+            if (verbose) log.Add($"heal: owner {owner} finishes {(next is not null ? "pending " + next.Remarks + " " + next.SubmissionId.ToString()[..4] : "kept " + kept!.Remarks + " " + kept.SubmissionId.ToString()[..4])}");
             forms.Clear(); shown.Clear(); await Open(owner);
             var vm = forms[^1];
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)
