@@ -120,9 +120,10 @@ public sealed class ReportService
             rateShops = mapped;
         }
         var counts = await _master.GetProductionCountsAsync(rateShops, from, to, shift, q.MachineId);
-        // Only machine/day/shift combinations that PRODUCED something put rejected parts into the rate: rejections logged on a
-        // shift with 0 produced (stock, rework) would otherwise raise the rate with nothing added below the line. They are
-        // left outside the rate and show up as lower coverage instead (second full review; rules still decision #13).
+        // Plant decision 30 Nov 2026 (decision #13): rejections booked on a machine-shift whose uploaded count is an explicit 0
+        // (no production that shift: Sunday or holiday working, stock found later) COUNT in the period rate, as the plant's own
+        // month totals do; that shift on its own has no rate ("No production"). Rejections on a machine-shift with NO count at
+        // all stay outside the rate (a missing upload must not change it) and show up as lower coverage.
         var produced = counts.GroupBy(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Select(g => (g.Key, Qty: g.Sum(c => (long)c.ProducedQuantity)))
             .Where(x => x.Qty > 0).ToDictionary(x => x.Key, x => x.Qty);
         // Astra review: completeness of the counts themselves. Expected = every active machine in scope × shift × completed
@@ -161,13 +162,14 @@ public sealed class ReportService
             var withProd = list.Where(r => produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
             var onZero = list.Where(r => !produced.ContainsKey((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))
                                          && countKeys.Contains((r.Row.MachineId, r.Row.ProductionDate, r.Row.ShiftCode))).Sum(r => r.Row.Quantity);
-            var qty = list.Sum(r => r.Row.Quantity);
+            var qty = list.Sum(r => r.Row.Quantity); var inRate = withProd + onZero;
             var expectedHere = expected.Where(x => inScope(x.ShopId, x.MachineId)).ToList();
             var countSlots = mine.Where(c => slotShifts.Contains(c.ShiftCode) && expected.Contains((c.ShopId, c.MachineId, c.ProductionDate)))
                 .Select(c => (c.MachineId, c.ProductionDate, c.ShiftCode)).Distinct().Count();
-            return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)withProd / prod, 6) : null, qty > 0 ? Math.Round((decimal)withProd / qty, 6) : null,
-                qty - withProd - onZero, onZero, countSlots, expectedHere.Count * slotShifts.Count,
-                mine.Count, uncertain.Any(x => inScope(x.ShopId, x.MachineId)));   // count rows in the WHOLE range (today too)
+            // Nothing produced in the whole selection: the rate is undefined (null), even with rejections booked on confirmed zeros.
+            return new RateDto(prod, withProd, prod > 0 ? Math.Round((decimal)inRate / prod, 6) : null, qty > 0 ? Math.Round((decimal)inRate / qty, 6) : null,
+                qty - inRate, onZero, countSlots, expectedHere.Count * slotShifts.Count,
+                mine.Count, uncertain.Any(x => inScope(x.ShopId, x.MachineId)), inRate, qty);   // count rows in the WHOLE range (today too)
         }
 
         var shopTotals = shops.Where(s => !unavailable.Contains(s.ShopCode))

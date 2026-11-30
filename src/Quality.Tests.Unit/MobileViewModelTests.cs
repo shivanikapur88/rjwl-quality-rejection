@@ -36,8 +36,14 @@ public sealed partial class MobileViewModelTests
     {
         public readonly List<(string Route, IDictionary<string, object>? Args)> Calls = new();
         public bool FailNext;   // the next navigation throws (the page could not open)
+        public TaskCompletionSource? HoldNext;   // the next navigation waits for this (set it, or fail it, to finish the page change)
+        public int HeldCall = -1;                // index in Calls of the navigation that waited
         public Task GoToAsync(string route, IDictionary<string, object>? args = null)
-        { Calls.Add((route, args)); if (FailNext) { FailNext = false; throw new InvalidOperationException("navigation failed"); } return Task.CompletedTask; }
+        {
+            Calls.Add((route, args)); if (FailNext) { FailNext = false; throw new InvalidOperationException("navigation failed"); }
+            if (HoldNext is { } h) { HoldNext = null; HeldCall = Calls.Count - 1; return h.Task; }
+            return Task.CompletedTask;
+        }
         public Task GoBackAsync() { Calls.Add(("..", null)); return Task.CompletedTask; }
     }
     private sealed class Dialogs : IDialogs

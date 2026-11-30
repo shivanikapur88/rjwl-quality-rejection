@@ -1,0 +1,8 @@
+{
+  "value": "5.00%",
+  "note": "⚠ Partial: based on only 55% of rejected parts. 5 rejected of 100 produced · incl. 3 on shifts with no production · 4 left out (no production count) · ⚠ Counts received for 2 of 3 machine-shifts (completed days).",
+  "noProductionRows": 1,
+  "noProductionTitle": "3 rejected parts booked on machine-shifts counted as 0 produced: no rate for this row; they count in the period total.",
+  "pass": true,
+  "consoleErrors": []
+}

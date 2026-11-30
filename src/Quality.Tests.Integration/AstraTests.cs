@@ -164,6 +164,35 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
     }
 
     [Fact]
+    public async Task Rejects_on_a_confirmed_zero_shift_count_in_the_rate_and_missing_counts_stay_out()
+    {
+        // Astra twelfth recheck, worked example for decision #13: 100 produced with 2 rejects, a confirmed-zero shift with 3 rejects,
+        // and a shift with no count with 4 rejects. Rate = 5 / 100 = 5%; 9 rejects in total, 3 booked against zero, 4 left out.
+        var shops = await F.ShopsAsync(); var gdc = shops["GDC"];
+        var admin = F.Client(await F.AdminTokenAsync());
+        var code = "ZRO-" + F.Prefix[^5..];
+        var m = (await (await admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(gdc.Id, code, "zero rule", true))).Content.ReadFromJsonAsync<AdminMachineDto>())!;
+        var day = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(-41);
+        await Backdate(m.Id, day.AddDays(-20));
+        Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[]
+            { new ProductionCountRow("GDC", code, day, "A", 100), new ProductionCountRow("GDC", code, day, "B", 0) }, DryRun: false)))
+            .Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
+        foreach (var (shift, qty) in new[] { ("A", 2), ("B", 3), ("C", 4) })
+            await SqlFixture.Scalar<int>(F.GdcCs, $"""
+                INSERT INTO qa.QualityRejectionEntries (SubmissionId, ShopId, ShopCode, InspectionStageId, StageCode, StageName, MachineId, MachineCode, MachineName,
+                  RejectionPhenomenonId, PhenomenonNameSnapshot, Quantity, InspectorId, InspectorEmployeeCode, ServerCreatedAt, ProductionDate, ShiftCode)
+                VALUES (NEWID(), {gdc.Id}, 'GDC', 1, 'GDC_SHOP', 'GDC Shop', {m.Id}, '{code}', 'zero rule', 1, 'Cold Shot', {qty}, 1, 'E', SYSUTCDATETIME(), '{day:yyyy-MM-dd}', '{shift}'); SELECT 1
+                """);
+        var r = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&machineId={m.Id}"))!;
+        var rate = r.Total.Rate!;
+        Assert.Equal((100L, 0.05m), (rate.Produced, rate.Rate));
+        Assert.Equal((9, 5, 3, 4, 2), (rate.RejectedTotal, rate.RejectedInRate, rate.RejectedOnZeroCount, rate.RejectedWithoutCount, rate.RejectedWithProduction));
+        Assert.Equal(Math.Round(5m / 9, 6), rate.Coverage);
+        Assert.Contains(r.ByDayShift, d => d.ShiftCode == "B" && d.Produced == 0 && d.Quantity == 3);   // "No production" shift
+        Assert.Contains(r.ByDayShift, d => d.ShiftCode == "C" && d.Produced is null && d.Quantity == 4);  // no count
+    }
+
+    [Fact]
     public async Task Clean_shifts_count_in_the_rate_and_breakdown_and_count_completeness_is_reported()
     {
         var shops = await F.ShopsAsync(); var gdc = shops["GDC"];
@@ -209,6 +238,11 @@ public sealed class AstraTests(SqlFixture f) : SqlTest(f)
         Assert.Equal((3, 3), (after.Total.Rate!.CountSlots, after.Total.Rate.ExpectedSlots));
         Assert.Equal(1, after.Total.Rate.RejectedOnZeroCount);
         Assert.Equal(0, after.Total.Rate.RejectedWithoutCount);
+        // Plant decision 30 Nov 2026: the reject on the confirmed-zero shift counts in the period rate (3 / 200).
+        Assert.Equal((3, 3, 0.015m, 1m), (after.Total.Rate.RejectedInRate, after.Total.Rate.RejectedTotal, after.Total.Rate.Rate, after.Total.Rate.Coverage));
+        var zeroOnly = await Report("C");   // only the zero shift: no production in the whole selection, so no rate
+        Assert.Null(zeroOnly.Total.Rate!.Rate);
+        Assert.Equal((0L, 1, 1), (zeroOnly.Total.Rate.Produced, zeroOnly.Total.Rate.RejectedOnZeroCount, zeroOnly.Total.Rate.RejectedInRate));
         Assert.Contains(after.ByDayShift, d => d.ShiftCode == "C" && d.Produced == 0);   // explicit zero stays 0, not "missing"
     }
 }

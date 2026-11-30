@@ -1,0 +1,21 @@
+1 receipt written with every successful settlement [Quality.Tests.Unit, tests *MobileViewModelTests.T1_a_process*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T1_a_process_death_before_the_confirmation_appears_cannot_let_a_re_entry_duplicate (145ms)
+1 an ordinary receipt is dropped once the confirmation is on screen [Quality.Tests.Unit, tests *MobileViewModelTests.T1_after*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T1_after_the_confirmation_is_on_screen_an_identical_new_wheel_is_not_questioned (136ms)
+2 kept entries from an older file count as pressed [Quality.Tests.Unit, tests *MobileViewModelTests.T2_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T2_a_kept_entry_from_before_the_Pressed_flag_survives_sign_out_and_counts_as_unresolved (79ms)
+3 an edit during the attempt is remembered [Quality.Tests.Unit, tests *MobileViewModelTests.T3_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T3_an_edit_away_and_back_while_the_save_is_on_its_way_never_merges_a_genuine_twin (171ms)
+4 a failed re-key rolls back the new id [Quality.Tests.Unit, tests *MobileViewModelTests.T4_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T4_a_failed_rekey_write_followed_by_an_unrelated_write_leaves_one_record_for_one_rejection (128ms)
+5 an outcome no visit can show goes to its owner [Quality.Tests.Unit, tests *MobileViewModelTests.T5_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T5_a_refusal_answered_while_nobody_is_signed_in_tells_its_owner (142ms)
+6 only the latest list answer is applied [Quality.Tests.Unit, tests *MobileViewModelTests.T6_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T6_a_late_phenomenon_list_never_replaces_the_current_stages_list (159ms)
+7 a late confirmation failure is not shown to another visit [Quality.Tests.Unit, tests *MobileViewModelTests.T7_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T7_a_confirmation_that_fails_after_a_hand_over_tells_the_owner_not_the_next_inspector (244ms)
+8 no count trimming of receipts while the app runs [Quality.Tests.Unit, tests *MobileViewModelTests.T8_*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Unit.MobileViewModelTests.T8_the_receipt_limit_never_drops_the_receipt_an_open_copy_relies_on (198ms)
+Decision 13: rejects on confirmed-zero shifts count in the rate [Quality.Tests.Integration, tests *confirmed_zero*]: failed 1 / succeeded 0  -> GUARD HOLDS
+      failed Quality.Tests.Integration.AstraTests.Rejects_on_a_confirmed_zero_shift_count_in_the_rate_and_missing_counts_stay_out (1s 809ms)
+(The Decision 13 guard first failed to build in the copy because db/ was not copied; it was rerun with db/ present, result above.)

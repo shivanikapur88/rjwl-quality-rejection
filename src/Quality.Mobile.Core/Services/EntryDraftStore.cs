@@ -165,7 +165,10 @@ public sealed class EntryDraftStore
                 foreach (var a in p.Answered ?? new()) { _answered.TryAdd(a.Id, a.At); if (a.Hash is { } h) _storedHash.TryAdd(a.Id, h); }
                 foreach (var a in p.Abandoned ?? new()) _abandoned.TryAdd(a.Id, a.At);
                 _receipts.AddRange(p.Receipts ?? new()); _decisions.AddRange(p.Decisions ?? new()); _notices.AddRange(p.Notices ?? new());
-                _drafts.AddRange(p.Drafts ?? new());
+                // Astra twelfth recheck: a file written before the Pressed flag existed (PR #5) cannot say which kept entries had Save
+                // pressed (an absent flag reads as false). All of them are treated as pressed until their owner resolves them: they
+                // survive sign-out and count for the server-change rule.
+                _drafts.AddRange((p.Drafts ?? new()).Select(d => p.DraftFormat >= DraftFormat ? d : d with { Pressed = true }));
                 TrimByAge();
             }
             return _loaded = true;
@@ -192,7 +195,10 @@ public sealed class EntryDraftStore
     // A format-3 file may carry a host assigned by an older migration (918600a -> c97df79 -> fc01691), so it is not trusted.
     private const int FormatVersion = 4;
     private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0,
-        List<ReceiptRecord>? Receipts = null, List<DifferentDecision>? Decisions = null, List<OwnerNotice>? Notices = null, List<EntryDraft>? Drafts = null);
+        List<ReceiptRecord>? Receipts = null, List<DifferentDecision>? Decisions = null, List<OwnerNotice>? Notices = null, List<EntryDraft>? Drafts = null,
+        int DraftFormat = 0);
+    /// <summary>2 = kept entries carry an explicit Pressed flag (Astra eleventh recheck). Older files: every kept entry is pressed.</summary>
+    private const int DraftFormat = 2;
 
     private static void Cap(Dictionary<Guid, DateTimeOffset> d)
     {
@@ -210,7 +216,7 @@ public sealed class EntryDraftStore
             Cap(_answered); Cap(_abandoned); Trim();
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
                 _answered.Select(kv => new RememberedId(kv.Key, kv.Value, _storedHash.GetValueOrDefault(kv.Key))).ToList(),
-                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion, _receipts, _decisions, _notices, _drafts)));
+                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion, _receipts, _decisions, _notices, _drafts, DraftFormat)));
             return true;
         }
         catch (Exception) { return false; }   // the state in memory is kept; the next change writes everything again
@@ -252,10 +258,19 @@ public sealed class EntryDraftStore
     /// <summary>One attempt of <paramref name="sent"/> ended. Answered by the entry endpoint: settled. Unknown: kept, marked
     /// "may have been delivered" (persisted). Certainly not delivered: let go only if no other attempt is open and no
     /// attempt may have been delivered.</summary>
-    public void EndAttempt(PendingSubmission sent, AttemptOutcome outcome)
+    /// <param name="notice">Astra twelfth recheck: when no visit can show the outcome (the form was left, the sign-in changed or
+    /// nobody is signed in), its owner's Home notice, built from whether the entry is still KEPT after this outcome; written in the
+    /// same write as the outcome itself.</param>
+    public void EndAttempt(PendingSubmission sent, AttemptOutcome outcome, Func<bool, OwnerNotice>? notice = null)
     {
         var id = sent.SubmissionId;
         if (_inFlight.TryGetValue(id, out var n)) { if (n <= 1) _inFlight.Remove(id); else _inFlight[id] = n - 1; }
+        if (notice is not null)
+        {
+            var releases = outcome == AttemptOutcome.Refused && !_inFlight.ContainsKey(id) && _pending.TryGetValue(id, out var r0) && !r0.MaybeDelivered;
+            var kept = (outcome != AttemptOutcome.Stored && _pending.ContainsKey(id) && !releases) || outcome == AttemptOutcome.Unknown || HasKept(id);
+            _notices.Add(notice(kept));   // in memory before the outcome's own write (a release persists it together)
+        }
         switch (outcome)
         {
             case AttemptOutcome.Stored:
@@ -276,6 +291,7 @@ public sealed class EntryDraftStore
                 // has it or its owner explicitly discards it.
                 break;
         }
+        if (notice is not null) Persist();
     }
 
     /// <summary>The server holds a DIFFERENT entry under <paramref name="sent"/>'s id (payload mismatch): the confirmed details are
@@ -283,9 +299,9 @@ public sealed class EntryDraftStore
     public bool Rekey(PendingSubmission sent, Guid newId) => SettleAndRekey(sent, newId);
 
     /// <summary>Astra tenth recheck: the server holds another entry under <paramref name="sent"/>'s id. In ONE write: that id is
-    /// settled, and the details the inspector confirmed are kept under <paramref name="newId"/>. If the write fails, BOTH stay in
-    /// memory (the old id unsettled, the details under the new id) and false is returned; the next successful write stores both.
-    /// Nothing is ever settled on the phone without the confirmed details being kept somewhere.</summary>
+    /// settled, and the details the inspector confirmed are kept under <paramref name="newId"/>. If the write fails, nothing changes
+    /// (the old id stays pending with the details; Astra twelfth recheck) and false is returned. Nothing is ever settled on the
+    /// phone without the confirmed details being kept somewhere.</summary>
     public bool SettleAndRekey(PendingSubmission sent, Guid newId)
     {
         var id = sent.SubmissionId;
@@ -302,7 +318,15 @@ public sealed class EntryDraftStore
         for (var i = 0; i < _drafts.Count; i++)
             if (_drafts[i].SubmissionId == id && DraftHash(_drafts[i]) == Hash(sent)) { moved.Add((i, _drafts[i])); _drafts[i] = _drafts[i] with { SubmissionId = newId }; }
         if (Persist()) return true;
-        if (old is not null) _pending[id] = old;   // recoverable: the old id is still protected, the details are kept under the new id
+        // Astra twelfth recheck: a failed write rolls back EVERYTHING in memory (a later unrelated write must never store the old id
+        // and the new id side by side: two pending records for one rejection). The old id stays pending with these details, so
+        // the next Save or the opening lookup meets the mismatch again and repeats this step. Only when there was no pending record
+        // to fall back to are the details kept under the new id.
+        if (old is not null)
+        {
+            _pending[id] = old; _pending.Remove(newId);
+            foreach (var (i, d) in moved) if (i < _drafts.Count && _drafts[i].SubmissionId == newId) _drafts[i] = d;
+        }
         _answered.Remove(id);
         if (hadHash) _storedHash[id] = oldHash!; else _storedHash.Remove(id);
         return false;
@@ -502,7 +526,8 @@ public sealed class EntryDraftStore
     {
         // Astra eleventh recheck: receipts are NOT aged out while the app runs (a form open since before the window may hold a copy
         // that only the receipt protects); age is applied when the app starts (TrimByAge), when no form can be open.
-        if (_receipts.Count > MaxRemembered) _receipts.RemoveRange(0, _receipts.Count - MaxRemembered);
+        // Astra twelfth recheck: nor by COUNT while the app runs (an open copy may rely on the oldest receipt); both limits are
+        // applied at start-up (TrimByAge), and a receipt that a kept entry or unsettled save still needs is never dropped.
         if (_decisions.Count > MaxRemembered) _decisions.RemoveRange(0, _decisions.Count - MaxRemembered);
         if (_notices.Count > 200) _notices.RemoveRange(0, _notices.Count - 200);
     }
@@ -515,6 +540,14 @@ public sealed class EntryDraftStore
         _receipts.RemoveAll(x => now - x.At > ReceiptWindow
             && !_pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin))
             && !_drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment));
+        if (_receipts.Count > MaxRemembered)
+        {
+            bool Needed(ReceiptRecord x) => _pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin))
+                || _drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment);
+            var excess = _receipts.Count - MaxRemembered;
+            var drop = _receipts.Where(x => !Needed(x)).Take(excess).ToHashSet();   // oldest first
+            _receipts.RemoveAll(drop.Contains);
+        }
     }
 
     /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was
@@ -527,6 +560,15 @@ public sealed class EntryDraftStore
         _receipts.RemoveAll(x => x.SubmissionId == saved.SubmissionId);
         _receipts.Add(new ReceiptRecord(dep, saved.UserId, saved.ShopId, saved.StageId, saved.MachineId, Hash(saved), saved.SubmissionId, entryId, phenomenonName, quantity, Now(), 2));
         Persist();   // in memory either way; the copy check works for this session even if the write fails
+    }
+
+    /// <summary>Astra twelfth recheck: every successful save records its receipt WITH its settlement, before the confirmation page
+    /// opens (a process death in between would otherwise let a re-entry duplicate it). Once that page is actually on screen for
+    /// the same visit, the inspector has seen "saved", and an ordinary receipt is dropped again (a later identical entry is a new
+    /// wheel and is not questioned). Receipts that protect an uncertain or contested save stay.</summary>
+    public void AcknowledgeReceipt(Guid submissionId)
+    {
+        if (_receipts.RemoveAll(x => x.SubmissionId == submissionId) > 0) Persist();
     }
 
     /// <summary>A receipt for <paramref name="saved"/>'s id holding the details the SERVER returned (Astra eleventh recheck).</summary>
