@@ -16,7 +16,7 @@ public sealed partial class MobileViewModelTests
     public async Task Recovery_that_becomes_readable_while_the_form_is_open_is_settled_before_anything_is_sent()
     {
         var id = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[id] = Saved(id);                              // committed, answer lost, then the app restarted
+        server.Stored[id] = Saved(id) with { Remarks = "from A" };                              // committed, answer lost, then the app restarted
         var storage = new FlakyStorage { FailLoads = true, Json = PendingJson(id, "", 4) };
         var drafts = new EntryDraftStore(storage);
         await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 42, "E42", "Inspector", "QualityInspector"));
@@ -54,7 +54,7 @@ public sealed partial class MobileViewModelTests
     public async Task A_receipt_is_handled_even_when_the_phone_cannot_store_anything()
     {
         var id = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[id] = Saved(id);
+        server.Stored[id] = Saved(id) with { Remarks = "from A" };
         var storage = new FlakyStorage { Json = PendingJson(id, "", 1) };
         var drafts = new EntryDraftStore(storage);
         storage.FailSaves = true;

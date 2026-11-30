@@ -35,14 +35,14 @@ public sealed partial class MobileViewModelTests
         public Guid Id; public string Server = ""; public int User; public string Tag = ""; public int Qty; public EntryFormViewModel? Vm;
     }
 
-    private sealed class SimDialog { public string Title = ""; public string Message = ""; public TaskCompletionSource<bool> Tcs = new(); public EntryFormViewModel? Vm; }
+    private sealed class SimDialog { public string Title = ""; public string Message = ""; public TaskCompletionSource<bool> Tcs = new(); public EntryFormViewModel? Vm; public Guid? About; }
 
     private sealed class SimDialogs(Func<EntryFormViewModel?> asker, Func<int?> user) : IDialogs
     {
         public readonly List<SimDialog> Open = new();
         public readonly List<(int? User, string Title, string Message)> Alerts = new();
         public Task AlertAsync(string t, string m) { Alerts.Add((user(), t, m)); return Task.CompletedTask; }
-        public Task<bool> ConfirmAsync(string t, string m, string a, string c) { var d = new SimDialog { Title = t, Message = m, Vm = asker() }; Open.Add(d); return d.Tcs.Task; }
+        public Task<bool> ConfirmAsync(string t, string m, string a, string c) { var vm = asker(); var d = new SimDialog { Title = t, Message = m, Vm = vm, About = vm?.AskingAbout }; Open.Add(d); return d.Tcs.Task; }
         public Task<string?> PromptAsync(string t, string m, string a, string c, string? p = null, int n = 500) => Task.FromResult<string?>(null);
     }
 
@@ -75,7 +75,7 @@ public sealed partial class MobileViewModelTests
         var users = new[] { 42, 4 };
         var rows = servers.ToDictionary(s => s, _ => new List<SimRow>());
         long nextEntry = 1;
-        var server = servers[0];
+        var server = servers[0]; _apiSettings.BaseUrl = server;
         var storage = new CountingStorage();
         EntryDraftStore drafts = new(storage) { CurrentServer = () => server };
         var requests = new List<SimRequest>();
@@ -89,10 +89,13 @@ public sealed partial class MobileViewModelTests
         var intended = new Dictionary<string, (int User, string Server)>();
         var formIdent = new Dictionary<EntryFormViewModel, string>();
         var pressIdent = new Dictionary<EntryFormViewModel, string>();
+        var formState = new Dictionary<EntryFormViewModel, string>();
         var originalOfTag = new Dictionary<string, string>();       // tag text -> identity of the rejection that first carried it
         var idOf = new Dictionary<Guid, string>();                  // submission id -> identity
         var confirmed = new HashSet<string>();                      // identities whose Save was pressed
         var exempt = new HashSet<string>();                         // the app said it could not store them (failed phone write)
+        var storeMsg = new HashSet<EntryFormViewModel>();
+        var pendingIds = new HashSet<Guid>();
         var snaps = new List<(Guid Id, string Remarks, string? Ident)>();
         var tagOfIdent = new Dictionary<string, string>();
         string TagText(string ident) => tagOfIdent.GetValueOrDefault(ident, "");
@@ -122,16 +125,19 @@ public sealed partial class MobileViewModelTests
                 var p = new SimRequest { Kind = "phen", Server = server, Vm = asker };   // a slow phenomenon list
                 requests.Add(p); return p.Tcs.Task;
             }
+            // Astra eleventh recheck: the server and inspector come from the request itself (its address and bearer token).
+            var reqServer = r.RequestUri.GetLeftPart(UriPartial.Authority);
+            var tok = r.Headers.Authorization?.Parameter ?? ""; var reqUser = tok.StartsWith("tok") && int.TryParse(tok[3..], out var tu) ? tu : 0;
             if (path.Contains("/by-submission/"))
             {
-                var q = new SimRequest { Kind = "lookup", Id = Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), Server = server, Vm = asker };
+                var q = new SimRequest { Kind = "lookup", Id = Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), Server = reqServer, Vm = asker };
                 requests.Add(q); return q.Tcs.Task;
             }
             if (r.Method == HttpMethod.Post && path == "/api/rejection-entries")
             {
-                // The real client sends to the address configured AT SEND TIME with the token of the current sign-in: so does this.
+                // The real client sends to the address configured AT SEND TIME with the token of the current sign-in.
                 var body = JsonDocument.Parse(r.Content!.ReadAsStringAsync().Result).RootElement;
-                var q = new SimRequest { Kind = "post", Id = body.GetProperty("submissionId").GetGuid(), Server = server, User = _session.User?.UserId ?? 0,
+                var q = new SimRequest { Kind = "post", Id = body.GetProperty("submissionId").GetGuid(), Server = reqServer, User = reqUser,
                     Tag = body.TryGetProperty("remarks", out var rm) && rm.ValueKind == JsonValueKind.String ? rm.GetString()! : "", Qty = body.GetProperty("quantity").GetInt32(), Vm = asker };
                 requests.Add(q); return q.Tcs.Task;
             }
@@ -189,11 +195,12 @@ public sealed partial class MobileViewModelTests
         bool Truth(SimDialog d)
         {
             // The inspector answers truthfully: is the rejection on the asking form the same one as the rejection asked about?
+            if (d.Title == "Sign out") return true;
             var mine = IdentOfForm(d.Vm);
-            string? theirs = null;
-            var h = d.Message.IndexOf("entry #", StringComparison.Ordinal);
+            string? theirs = d.About is Guid ab ? (idOf.TryGetValue(ab, out var ai) ? ai : rows.Values.SelectMany(x => x).FirstOrDefault(x => x.Id == ab)?.Ident) : null;
+            var h = theirs is null ? d.Message.IndexOf("entry #", StringComparison.Ordinal) : -1;
             if (h >= 0) { var digits = new string(d.Message[(h + 7)..].TakeWhile(char.IsDigit).ToArray()); if (long.TryParse(digits, out var id)) theirs = RowByEntry(id)?.Ident; }
-            if (theirs is null) { var q = d.Message.IndexOf('"'); if (q >= 0) { var e = d.Message.IndexOf('"', q + 1); if (e > q) theirs = IdentOfRecordWithTag(d.Message[(q + 1)..e]); } }
+            if (theirs is null && d.About is null) { var q = d.Message.IndexOf('"'); if (q >= 0) { var e = d.Message.IndexOf('"', q + 1); if (e > q) theirs = IdentOfRecordWithTag(d.Message[(q + 1)..e]); } }
             var same = mine is not null && mine == theirs;
             return d.Title switch
             {
@@ -209,6 +216,12 @@ public sealed partial class MobileViewModelTests
         {
             // Each new submission id on the phone belongs to the rejection on the form that holds it (pressed, or typed for a kept
             // copy); a re-keyed save inherits the identity of the record with the same details.
+            // An id first mapped as a kept copy that was never pressed, and now pressed on a form for another rejection with the
+            // same details (the inspector edited away from the restored copy and typed them again), belongs to the pressed one.
+            // Likewise an id that becomes pending AGAIN (its earlier save was refused and let go) for another pressed rejection.
+            foreach (var p in drafts.AllPending.Where(p => idOf.TryGetValue(p.SubmissionId, out var was) && (!confirmed.Contains(was) || !pendingIds.Contains(p.SubmissionId))))
+                if (forms.FirstOrDefault(f => f.SubmissionId == p.SubmissionId && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == p.Remarks && confirmed.Contains(pressIdent[f])) is { } pf)
+                    idOf[p.SubmissionId] = pressIdent[pf];
             foreach (var p in drafts.AllPending.Where(p => !idOf.ContainsKey(p.SubmissionId)))
             {
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == p.SubmissionId && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == p.Remarks);
@@ -229,10 +242,11 @@ public sealed partial class MobileViewModelTests
 
         string? Check()
         {
-            MapIds();
-            foreach (var vm in forms)
-                if (vm.ErrorMessage is { } em && (em.Contains("could not store this entry safely") || em.Contains("could not be stored on the phone")) && IdentOfForm(vm) is { } x)
-                    exempt.Add(x);
+            MapIds(); pendingIds = drafts.AllPending.Select(p => p.SubmissionId).ToHashSet();
+            // A failed phone write exempts a rejection only when the app NEWLY tells the inspector so (after its latest Save press).
+            // (Each time the message is SET, even to the same text as before: Save clears it first.)
+            foreach (var vm in storeMsg) if (IdentOfForm(vm) is { } x) exempt.Add(x);
+            storeMsg.Clear();
             foreach (var g in rows.Values.SelectMany(r => r).GroupBy(r => r.Ident)) if (g.Count() > 1) return $"I1 duplicate {g.Key} ({g.First().Tag}) x{g.Count()}";
             foreach (var (srv, list) in rows) foreach (var row in list)
                 if (intended.TryGetValue(row.Ident, out var want) && (want.Server != srv || want.User != row.User)) return $"I2 {row.Ident} ({row.Tag}) stored on {srv} by {row.User}";
@@ -255,6 +269,12 @@ public sealed partial class MobileViewModelTests
             var now = drafts.AllPending.Select(p => $"{p.Remarks}/{p.UserId}/{(p.Server.Length > 15 ? p.Server[8..15] : p.Server)}/{p.SubmissionId.ToString()[..4]}").ToHashSet();
             foreach (var x in now.Except(seenPending)) log.Add("+pend " + x); foreach (var x in seenPending.Except(now)) log.Add("-pend " + x);
             seenPending = now;
+            if (verbose)
+                foreach (var f in forms)
+                {
+                    var st = $"{f.SubmissionId.ToString()[..4]} [{f.Remarks} q{f.QuantityText}] edit={f.CanEdit}";
+                    if (formState.GetValueOrDefault(f) != st) { log.Add($"form#{f.GetHashCode() % 1000} {st}"); formState[f] = st; }
+                }
             var kd = drafts.AllDrafts.Select(d => $"{d.Remarks}/{d.UserId}").ToHashSet();
             foreach (var x in kd.Except(seenKept)) log.Add("+kept " + x); foreach (var x in seenKept.Except(kd)) log.Add("-kept " + x);
             seenKept = kd;
@@ -287,6 +307,11 @@ public sealed partial class MobileViewModelTests
             foreach (var f in forms.Where(shown.Contains).ToList()) { f.OnDisappearing(); shown.Remove(f); }
             if (forms.Count >= 2) { forms[0].OnDisappearing(); shown.Remove(forms[0]); forms.RemoveAt(0); }
             var vm = new EntryFormViewModel(_api, _nav, _session, drafts, dialogs); asker = vm; forms.Add(vm); shown.Add(vm);
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(EntryFormViewModel.ErrorMessage) && vm.ErrorMessage is { } m
+                    && (m.Contains("could not store this entry safely") || m.Contains("could not be stored on the phone"))) storeMsg.Add(vm);
+            };
             if (_session.User?.UserId is int u) seenBy[vm] = u;
             _ = vm.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
             await Quiet();
@@ -306,6 +331,9 @@ public sealed partial class MobileViewModelTests
             Snapshot();
             var me = _session.User?.UserId ?? users[0];
             var pick = rnd.Next(100);
+            // Once the phone's storage has frozen, the app is dead: the next thing that happens is the restart (no inspector action
+            // can happen in a dead app, so nothing it "did" after the freeze may be counted as pressed).
+            if (storage.Frozen) pick = 96;
             // The inspector can only type into, save or leave the form on screen (a hidden form may still finish its own work).
             var onScreen = forms.Where(shown.Contains).ToList();
             var form = onScreen.Count > 0 ? onScreen[rnd.Next(onScreen.Count)] : null;
@@ -325,20 +353,29 @@ public sealed partial class MobileViewModelTests
             }
             else if (pick < 20 && form is not null && form.CanEdit && form.Phenomena.Count > 0)
             {
-                // A TWIN: a genuinely different rejection with exactly the details of one already stored (nothing of it still pending).
-                var twins = rows[server].Where(r => r.User == me && TagOf(r.Tag) is not null && !drafts.AllPending.Any(p => p.Remarks == r.Tag) && !drafts.AllDrafts.Any(k => k.Remarks == r.Tag)).ToList();
+                // A TWIN: a genuinely different rejection with exactly the details of another of mine, stored, pending or kept
+                // (Astra eleventh recheck: also while the original is still unresolved on the phone).
+                var twins = rows[server].Where(r => r.User == me && TagOf(r.Tag) is not null).Select(r => (r.Tag, Qty: r.Qty.ToString()))
+                    .Concat(drafts.AllPending.Where(p => p.UserId == me && p.Server == server && TagOf(p.Remarks) is not null).Select(p => (Tag: p.Remarks, Qty: EntryDraftStore.PostedQuantity(p.QuantityText))))
+                    .Concat(drafts.AllDrafts.Where(k => k.UserId == me && k.Server == server && TagOf(k.Remarks) is not null).Select(k => (Tag: k.Remarks, Qty: EntryDraftStore.PostedQuantity(k.QuantityText))))
+                    .Distinct().ToList();
+                // A twin typed onto a form that already shows exactly those details would be indistinguishable from it: not generated.
+                twins = twins.Where(t => !(form.Remarks == t.Tag && EntryDraftStore.PostedQuantity(form.QuantityText) == t.Qty)).ToList();
+                // A form that still holds a save which MAY have reached the server takes a genuinely new wheel through "Start a new
+                // rejection" (the app's explicit control); typing a twin straight over it is treated as a retry by design.
+                if (drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId && (p.MaybeDelivered || drafts.IsInFlight(p.SubmissionId)))) twins.Clear();
                 if (twins.Count > 0)
                 {
                     var r0 = twins[rnd.Next(twins.Count)]; var ident = $"R{++counter}";
                     intended[ident] = (me, server); tagOfIdent[ident] = r0.Tag;
-                    Type(form, ident, r0.Tag, r0.Qty.ToString(), "twin");
+                    Type(form, ident, r0.Tag, r0.Qty, "twin");
                 }
             }
             else if (pick < 34 && form is not null)
             {
                 // A Save press is recorded on its own (it must not depend on the app having recorded it).
-                if (form.CanEdit && form.CanSubmit && IdentOfForm(form) is { } pi && intended[pi].User == me) { confirmed.Add(pi); pressIdent[form] = pi; }
-                asker = form; _ = form.SubmitAsync(); log.Add("save");
+                if (form.CanEdit && form.CanSubmit && IdentOfForm(form) is { } pi && intended[pi].User == me) { confirmed.Add(pi); pressIdent[form] = pi; exempt.Remove(pi); }
+                asker = form; _ = form.SubmitAsync(); log.Add(verbose ? $"save {form.SubmissionId.ToString()[..4]} {form.Remarks} press={pressIdent.GetValueOrDefault(form)}" : "save");
             }
             else if (pick < 58 && requests.Count > 0)
             {
@@ -357,25 +394,39 @@ public sealed partial class MobileViewModelTests
                 if (viaScreen && form is not null) _ = Appear(form);
                 log.Add($"sign in {u}{(viaScreen ? "" : " (form stayed)")}");
             }
-            else if (pick < 87) { server = servers[rnd.Next(servers.Length)]; log.Add($"server {server[8..15]}"); }
+            else if (pick < 87) { server = servers[rnd.Next(servers.Length)]; _apiSettings.BaseUrl = server; log.Add($"server {server[8..15]}"); }
             else if (pick < 91) { await Open(me); log.Add("open form"); }
-            else if (pick < 94) { storage.FailSaves = 1; log.Add("next phone write fails"); }
-            else if (pick < 97)
+            else if (pick < 92) { storage.FailSaves = 1; log.Add("next phone write fails"); }
+            else if (pick < 93) { storage.FreezeAfter = rnd.Next(1, 3); log.Add($"the app dies after {storage.FreezeAfter} more writes"); }
+            else if (pick < 94)
+            {
+                // Sign-out through Settings (its prompt is answered by a dialog step); a Save-pressed entry must survive it.
+                var st = new SettingsViewModel(_api, new Settings { BaseUrl = server }, _session, _nav, dialogs, drafts); asker = forms.FirstOrDefault(shown.Contains);
+                _ = st.LogoutAsync(); log.Add("sign out asked");
+            }
+            else if (pick < 95) { _nav.FailNext = true; log.Add("the next page fails to open"); }
+            else if (pick < 97 || storage.Frozen)
             {
                 // Process kill: forms and open requests die; a request in flight may or may not have reached the server.
                 foreach (var q in requests.ToList()) { if (q.Kind == "post" && rnd.Next(2) == 0) Store(q); requests.Remove(q); }
                 dialogs.Open.Clear(); forms.Clear(); shown.Clear(); seenBy.Clear();
                 if (rnd.Next(3) == 0) storage.FailLoads = 1;
-                storage.FailSaves = 0;
+                storage.FailSaves = 0; storage.FreezeAfter = -1;
                 drafts = new EntryDraftStore(storage) { CurrentServer = () => server };
                 log.Add("restart"); await Open(me);
             }
             await Quiet(); await FollowNavigation();
+            if (_session.User is null && !storage.Frozen)
+            {
+                foreach (var fm in forms) { fm.OnDisappearing(); shown.Remove(fm); }
+                var u = users[rnd.Next(users.Length)]; await SignInAs(u); seenBy.Clear(); log.Add($"signed out; sign in {u}");
+                if (forms.Count > 0) { _ = Appear(forms[^1]); await Quiet(); }
+            }
             var bad = Check(); if (bad is not null) return bad + " | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24));
         }
 
         // Healing: network up, every dialog answered truthfully, each saved record finished by its owner on its server.
-        heal = true; storage.FailSaves = 0;
+        heal = true; storage.FailSaves = 0; storage.FreezeAfter = -1; _nav.FailNext = false;
         for (var round = 0; round < 25; round++)
         {
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)
@@ -388,7 +439,7 @@ public sealed partial class MobileViewModelTests
             var kept = drafts.AllDrafts.FirstOrDefault();
             if (next is null && kept is null) break;
             var (owner, srv) = next is not null ? (next.UserId, next.Server) : (kept!.UserId, kept.Server);
-            server = srv; await SignInAs(owner); seenBy.Clear();
+            server = srv; _apiSettings.BaseUrl = server; await SignInAs(owner); seenBy.Clear();
             forms.Clear(); shown.Clear(); await Open(owner);
             var vm = forms[^1];
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)
@@ -411,9 +462,12 @@ public sealed partial class MobileViewModelTests
         {
             if (exempt.Contains(i)) continue;
             var stored = rows.Values.SelectMany(r => r).Any(r => r.Ident == i);
-            var kept = drafts.AllPending.Any(p => idOf.GetValueOrDefault(p.SubmissionId) == i) || drafts.AllDrafts.Any(d => idOf.GetValueOrDefault(d.SubmissionId) == i)
-                || drafts.AllDrafts.Any(d => d.Remarks == TagText(i));
-            if (!stored && !kept) return $"I4 lost {i} ({TagText(i)}) | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24));
+            var kept = drafts.AllPending.Any(p => idOf.GetValueOrDefault(p.SubmissionId) == i) || drafts.AllDrafts.Any(d => idOf.GetValueOrDefault(d.SubmissionId) == i);
+            if (!stored && !kept) return $"I4 lost {i} ({TagText(i)}) | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24)) + (verbose ? " || STATE "
+                + string.Join("; ", drafts.AllPending.Select(p => $"pend {p.SubmissionId.ToString()[..4]} {p.Remarks} q{p.QuantityText} ={idOf.GetValueOrDefault(p.SubmissionId)}"))
+                + "; " + string.Join("; ", drafts.AllDrafts.Select(d => $"kept {d.SubmissionId.ToString()[..4]} {d.Remarks} q{d.QuantityText} p{d.Pressed} ={idOf.GetValueOrDefault(d.SubmissionId)}"))
+                + "; " + string.Join("; ", rows.Values.SelectMany(r => r).Select(r => $"row {r.Id.ToString()[..4]} {r.Tag} ={r.Ident}"))
+                + "; ids " + string.Join(" ", idOf.Select(kv => kv.Key.ToString()[..4] + "=" + kv.Value)) : "");
         }
         return heal ? null : "did not heal";
     }

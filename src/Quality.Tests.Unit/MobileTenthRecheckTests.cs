@@ -32,7 +32,7 @@ public sealed partial class MobileViewModelTests
         var opening = OpenAs(drafts, new QueueDialogs());                 // its opening check waits for the lookup
         await Until(() => lookups.Count == 1);
         server = PlantB;                                                   // switched while A's lookup is out
-        lookups.Dequeue().SetResult(Json(HttpStatusCode.OK, Saved(id) with { Id = 77 }));
+        lookups.Dequeue().SetResult(Json(HttpStatusCode.OK, Saved(id) with { Id = 77, Remarks = "from A" }));   // the entry as saved
         await opening;
         Assert.Equal(PlantA, drafts.AllReceipts.Single().Deployment);
     }
@@ -79,16 +79,34 @@ public sealed partial class MobileViewModelTests
     [Fact]
     public void Z3_a_receipt_is_kept_past_its_window_while_a_copy_of_it_is_still_kept_on_the_phone()
     {
+        var then = DateTimeOffset.UtcNow - EntryDraftStore.ReceiptWindow - TimeSpan.FromDays(2); var a = Guid.NewGuid(); var storage = new MemoryStorage();
+        var drafts = new EntryDraftStore(storage) { Now = () => then };   // the receipt was recorded 16 days ago
+        drafts.RecordReceipt(PendA(a, ""), 77, "Cold Shot", 3);
+        drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "3", "from A", Guid.NewGuid(), Interrupted: true));
+        drafts.AddNotice(42, "write");                                     // Astra eleventh recheck: no aging while the app runs
+        Assert.Single(drafts.AllReceipts);
+        Assert.Single(new EntryDraftStore(storage).AllReceipts);           // aged at start, but a kept copy still needs it
+        drafts.Remove(drafts.AllDrafts.Single());
+        Assert.Empty(new EntryDraftStore(storage).AllReceipts);            // no copy left: gone at the next start
+    }
+
+    [Fact]
+    public async Task Z3_a_receipt_is_not_aged_out_while_the_app_runs_so_an_open_copy_stays_protected()
+    {
         var now = DateTimeOffset.UtcNow; var a = Guid.NewGuid();
         var drafts = new EntryDraftStore(new MemoryStorage()) { Now = () => now };
         drafts.RecordReceipt(PendA(a, ""), 77, "Cold Shot", 3);
-        drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "3", "from A", Guid.NewGuid(), Interrupted: true));
-        now += EntryDraftStore.ReceiptWindow + TimeSpan.FromDays(1);
-        drafts.AddNotice(42, "write");                                     // any write trims
-        Assert.Single(drafts.AllReceipts);
-        drafts.Remove(drafts.AllDrafts.Single());
-        drafts.AddNotice(42, "write");
-        Assert.Empty(drafts.AllReceipts);                                  // no copy left: the old receipt goes
+        await SignInAs(42);
+        _http.Respond = PhenomenaThen(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var dialogs = new QueueDialogs(false, true);
+        var vm = await OpenAs(drafts, dialogs);
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "from A";   // a copy typed, the form left open
+        now += TimeSpan.FromDays(15);
+        drafts.AddNotice(4, "an unrelated write");
+        _http.Calls.Clear();
+        await vm.SubmitAsync();
+        Assert.Contains("Already recorded", dialogs.Confirms);
+        Assert.DoesNotContain(_http.Calls, c => c.Method == HttpMethod.Post);
     }
 
     [Fact]
@@ -148,7 +166,7 @@ public sealed partial class MobileViewModelTests
         Assert.Equal(("1", ""), (vm.QuantityText, vm.Remarks));               // 42's details are not shown to 4
         Assert.Null(vm.SelectedPhenomenon);
         Assert.False(vm.CanEdit);
-        post.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(Guid.NewGuid()) with { Id = 88, Quantity = 3 }, false)));
+        post.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(Guid.NewGuid()) with { Id = 88, Quantity = 3, Remarks = "from A" }, false)));
         await saving;
         Assert.DoesNotContain(_nav.Calls, c => c.Route == "confirmation");
         Assert.True(vm.CanEdit);                                           // the form is now 4's
@@ -247,8 +265,9 @@ public sealed partial class MobileViewModelTests
         post.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(Guid.NewGuid()) with { Id = 91 }, false)));
         await saving;
         Assert.DoesNotContain(_nav.Calls, c => c.Route == "confirmation");
-        Assert.Contains("#91", vm.Notice);
-        Assert.Null(vm.SelectedPhenomenon);                                // the saved entry left the form
+        Assert.Null(vm.Notice);                                            // Astra eleventh recheck: the new visit is not changed ...
+        Assert.Equal(("3", "from A"), (vm.QuantityText, vm.Remarks));
+        Assert.Contains(drafts.TakeNotices(42), n => n.Text.Contains("#91"));   // ... the receipt waits on the owner's Home
     }
 
     [Fact]

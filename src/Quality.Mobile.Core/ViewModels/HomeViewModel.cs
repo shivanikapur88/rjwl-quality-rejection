@@ -126,6 +126,7 @@ public sealed class HomeViewModel : BaseViewModel
 	private int _visit;
 	private bool _shown = true;
 	private object? _noticeOwner;
+	private int _shopLoads;
 	public override void OnDisappearing() { _shown = false; _visit++; }
 	private Func<bool> Bind(bool sameVisit)
 	{
@@ -204,9 +205,11 @@ public sealed class HomeViewModel : BaseViewModel
 	{
 		return RunBusyAsync(async () =>
 		{
-			var still = Bind(sameVisit: false);
+			var still = Bind(sameVisit: false); var mine = ++_shopLoads;
 			ApiResult<List<ShopDto>> r = await _api.GetShopsAsync();
-			if (!still()) return;   // another inspector's shop list is never shown
+			// Astra eleventh recheck: only the newest list is applied (an older answer never replaces a newer one), and never another
+			// inspector's.
+			if (!still() || mine != _shopLoads) return;
 			if (!r.IsSuccess)
 			{
 				ErrorMessage = r.Error.Message;

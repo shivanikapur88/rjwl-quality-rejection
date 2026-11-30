@@ -216,6 +216,16 @@ Astra's tenth recheck at `aeec89f` reproduced a duplicate, a rejection lost afte
 
 The simulator was rebuilt along Astra's analysis (identities, twins, Save presses, full payloads, failed writes, what each inspector sees) and found three more defects, all fixed. **Live capture on shared handsets stays on hold** until the release test pair passes on a release-signed handset.
 
+Astra's eleventh recheck at `bd09dd3` reproduced a POST under the next inspector's token, two Save-pressed twins collapsing into one, a lookup settling an unsent rejection with another row, and receipt gaps (two writes, PR #4 receipts, 15-day copies, a failed confirmation page). All are fixed, each with a regression test (`MobileEleventhRecheckTests.cs`):
+* a reused form releases its previous binding before taking the new one;
+* kept copies are removed only by exact id;
+* Save-pressed entries survive sign-out and block an inspector's server change;
+* a lookup settles only on an equal full payload, and settlement with its receipt is one write;
+* receipts are versioned and aged out only at start-up;
+* the receipt is recorded before the confirmation page opens.
+
+The simulator now also generates twins of unsettled saves, attributes requests by host and token, kills the app between writes and drives sign-out; it found three more defects, all fixed. **The hold on live capture is unchanged:** the release test pair on a release-signed handset remains the gate.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
 
 Its pilot gate adds:

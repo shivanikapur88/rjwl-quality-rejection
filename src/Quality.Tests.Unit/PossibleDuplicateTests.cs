@@ -53,4 +53,11 @@ public sealed class PossibleDuplicateTests
         Assert.Empty(ReportService.FindPossibleDuplicates(new[] { E(0), E(2, reversed: true) }));
         Assert.Equal(2, ReportService.FindPossibleDuplicates(new[] { E(0), E(4), E(8) }).Count());
     }
+
+    [Fact]
+    public void A_correction_replacement_takes_no_part_in_a_pair()
+    {
+        var replacement = E(0); replacement.CorrectsEntryId = 9001;          // written by an approved correction, not by a Save
+        Assert.Empty(ReportService.FindPossibleDuplicates(new[] { replacement, E(2) }));
+    }
 }

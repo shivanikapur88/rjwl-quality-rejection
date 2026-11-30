@@ -7,8 +7,10 @@ namespace Quality.Mobile.Core.Services;
 
 /// <param name="Interrupted">Fable review: kept because a Save was interrupted (the form was left, or the sign-in or server
 /// changed while it was being checked), not because the session expired.</param>
+/// <param name="Pressed">Astra eleventh recheck: kept because Save entry WAS pressed (a confirmed rejection, part of the guarantee),
+/// not a convenience copy of typing. Sign-out keeps it, and it blocks a server change like an unanswered save.</param>
 public sealed record EntryDraft(int UserId, ShopDto Shop, StageDto Stage, MachineDto Machine, int? PhenomenonId,
-    string QuantityText, string Remarks, Guid SubmissionId, string Server = "", bool Interrupted = false);
+    string QuantityText, string Remarks, Guid SubmissionId, string Server = "", bool Interrupted = false, bool Pressed = false);
 
 public sealed class EntryDraftStore
 {
@@ -29,14 +31,30 @@ public sealed class EntryDraftStore
         if (d.PhenomenonId is null && string.IsNullOrWhiteSpace(d.Remarks) && PostedQuantity(d.QuantityText) == "1") return true;   // nothing typed
         // A kept copy under the same id with OTHER details is a different entry (typed over a restored copy): both are kept.
         if (_drafts.Any(x => SameSlot(x, d) && DraftHash(x) != DraftHash(d))) d = d with { SubmissionId = Guid.NewGuid() };
+        // The same entry kept again (e.g. a restored copy saved on hand-over) keeps its Save-pressed mark.
+        if (_drafts.FirstOrDefault(x => SameSlot(x, d)) is { } same) d = d with { Pressed = d.Pressed || same.Pressed, Interrupted = d.Interrupted || same.Interrupted };
         _drafts.RemoveAll(x => SameSlot(x, d));   // one per inspector and machine on a server: the newest
         _drafts.Add(d);
         return Persist();
     }
 
     /// <summary>Fable review: clears <paramref name="userId"/>'s drafts on the CURRENT server only (an inspector's sign-out never
-    /// discards another inspector's kept entry on a shared handset).</summary>
-    public void Clear(int userId) { var server = CurrentServer(); if (_drafts.RemoveAll(x => x.Server == server && x.UserId == userId) > 0) Persist(); }
+    /// discards another inspector's kept entry on a shared handset).
+    /// Astra eleventh recheck: a Save-pressed entry is NOT a convenience copy: sign-out keeps it for its owner.</summary>
+    public void Clear(int userId) { var server = CurrentServer(); if (_drafts.RemoveAll(x => x.Server == server && x.UserId == userId && !x.Pressed) > 0) Persist(); }
+
+    /// <summary>A kept copy exists under <paramref name="submissionId"/>.</summary>
+    public bool HasKept(Guid submissionId) => _drafts.Any(d => d.SubmissionId == submissionId);
+
+    /// <summary>Astra eleventh recheck: the Save-pressed copy of these details moves with the form to its new id (an explicit link,
+    /// never inferred from equal details: two identical rejections are two entries).</summary>
+    public void MoveKeptCopy(Guid from, Guid to, string payloadHash)
+    {
+        var moved = false;
+        for (var i = 0; i < _drafts.Count; i++)
+            if (_drafts[i].SubmissionId == from && DraftHash(_drafts[i]) == payloadHash) { _drafts[i] = _drafts[i] with { SubmissionId = to }; moved = true; }
+        if (moved) Persist();
+    }
 
     /// <summary>Fable review: a kept copy is obsolete once its id is sent again or settled.</summary>
     private void RemoveDraftsFor(Guid submissionId, string? hash = null) =>
@@ -47,7 +65,9 @@ public sealed class EntryDraftStore
     /// be sent under that id (the copy would be lost or refused); the form takes a fresh id.</summary>
     /// <summary>The server stored <paramref name="d"/>'s id with OTHER details (it was typed over a copy whose save was stored): it is
     /// a different entry and is restored under a fresh id instead of being discarded as obsolete.</summary>
-    public bool StoredWithOtherDetails(EntryDraft d) => StoredHash(d.SubmissionId) is { } h && h != DraftHash(d);
+    /// Astra eleventh recheck: an answered id whose stored details are NOT known (a payload-mismatch settlement, an older file) is
+    /// treated the same way: the copy is kept as its own entry, never discarded on a guess.
+    public bool StoredWithOtherDetails(EntryDraft d) => StoredHash(d.SubmissionId) is not { } h || (h.StartsWith('!') ? h[1..] != DraftHash(d) : h != DraftHash(d));
 
     public bool KeptWithOtherDetails(PendingSubmission p) => _drafts.Any(d => d.SubmissionId == p.SubmissionId && DraftHash(d) != Hash(p));
 
@@ -76,16 +96,10 @@ public sealed class EntryDraftStore
     /// <summary>Removes <paramref name="draft"/> if it is still the one kept (a newer draft is left alone).</summary>
     public void Remove(EntryDraft draft) { if (_drafts.Remove(draft)) Persist(); }
 
-    /// <summary>Astra tenth recheck: the kept copy of <paramref name="p"/> (same inspector, machine and server, and the same id or the
-    /// same details) is obsolete: it was recorded for sending under another id, or explicitly discarded.</summary>
-    public void DropKeptCopy(PendingSubmission p)
-    {
-        var server = string.IsNullOrEmpty(p.Server) ? CurrentServer() : p.Server; var h = Hash(p);
-        if (_drafts.RemoveAll(d => d.SubmissionId == p.SubmissionId || (d.UserId == p.UserId && d.Server == server && d.Shop.Id == p.ShopId
-            && d.Stage.Id == p.StageId && d.Machine.Id == p.MachineId
-            && Hash(new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)) == h)) > 0)
-            Persist();
-    }
+    /// <summary>The kept copy under <paramref name="submissionId"/> was explicitly discarded (Clear, "discard form", "use the earlier
+    /// save"). Astra eleventh recheck: by its EXACT id only; another entry with equal details is another rejection.</summary>
+    public void DropKeptCopy(Guid submissionId, string? payloadHash = null)
+    { if (_drafts.RemoveAll(d => d.SubmissionId == submissionId && (payloadHash is null || DraftHash(d) == payloadHash)) > 0) Persist(); }
 
     /// <summary>All kept drafts (all servers and inspectors), for diagnostics and tests.</summary>
     public IReadOnlyList<EntryDraft> AllDrafts => _drafts.ToList();
@@ -152,6 +166,7 @@ public sealed class EntryDraftStore
                 foreach (var a in p.Abandoned ?? new()) _abandoned.TryAdd(a.Id, a.At);
                 _receipts.AddRange(p.Receipts ?? new()); _decisions.AddRange(p.Decisions ?? new()); _notices.AddRange(p.Notices ?? new());
                 _drafts.AddRange(p.Drafts ?? new());
+                TrimByAge();
             }
             return _loaded = true;
         }
@@ -279,11 +294,39 @@ public sealed class EntryDraftStore
         _pending[newId] = sent with { SubmissionId = newId, MaybeDelivered = false, Server = old?.Server ?? sent.Server };
         _pending.Remove(id);
         _answered[id] = Now();
-        if (Persist()) { RemoveDraftsFor(id, Hash(sent)); return true; }
+        // Astra eleventh recheck: the server's details under the old id are NOT these ("!" marks "stored with other details than");
+        // the copy of these details moves to the new id in the same write, so nothing under the old id is restored as a duplicate.
+        var hadHash = _storedHash.TryGetValue(id, out var oldHash);
+        _storedHash[id] = "!" + Hash(sent);
+        var moved = new List<(int I, EntryDraft D)>();
+        for (var i = 0; i < _drafts.Count; i++)
+            if (_drafts[i].SubmissionId == id && DraftHash(_drafts[i]) == Hash(sent)) { moved.Add((i, _drafts[i])); _drafts[i] = _drafts[i] with { SubmissionId = newId }; }
+        if (Persist()) return true;
         if (old is not null) _pending[id] = old;   // recoverable: the old id is still protected, the details are kept under the new id
         _answered.Remove(id);
+        if (hadHash) _storedHash[id] = oldHash!; else _storedHash.Remove(id);
         return false;
     }
+
+    /// <summary>Astra eleventh recheck: <paramref name="sent"/>'s id is STORED on the server as <paramref name="stored"/> (a POST
+    /// receipt, or a lookup whose entry has the same details). In ONE write: no longer pending; answered with the stored details'
+    /// fingerprint; its own kept copy (same id and details) removed; the receipt (if wanted) and the owner's notice (if any) kept.
+    /// Repeating it for the same id (a second completion, a later lookup) changes nothing else.</summary>
+    public bool SettleStored(PendingSubmission sent, EntryDto stored, bool receipt, string? deployment = null, OwnerNotice? notice = null)
+    {
+        var id = sent.SubmissionId; var h = HashOf(stored);
+        if (_inFlight.TryGetValue(id, out var n)) { if (n <= 1) _inFlight.Remove(id); else _inFlight[id] = n - 1; }
+        _pending.Remove(id);
+        _answered[id] = Now(); _storedHash[id] = h;
+        RemoveDraftsFor(id, h);
+        if (receipt) AddReceipt(sent, stored, deployment);
+        if (notice is not null) _notices.Add(notice);
+        return Persist();
+    }
+
+    /// <summary>The fingerprint of an entry as the SERVER holds it (compared like a replay: integer quantity, trimmed remarks).</summary>
+    public static string HashOf(EntryDto e) => string.Join("|", e.InspectorId, e.ShopId, e.StageId, e.MachineId, e.PhenomenonId,
+        e.Quantity.ToString(System.Globalization.CultureInfo.InvariantCulture), PostedRemarks(e.Remarks));
 
     /// <summary>The server answered <paramref name="submissionId"/> (saved or refused): no longer pending; remembered as answered.</summary>
     public void SettlePending(Guid submissionId)
@@ -391,11 +434,10 @@ public sealed class EntryDraftStore
         if (other is not null) return BeginSendResult.OtherPending;
         receipt = FindReceipt(sent, hash);
         if (receipt is not null) return BeginSendResult.OtherReceipt;
-        // The kept copy of this entry (same id, or the copy kept when Save had to wait under an earlier id) is superseded by the
-        // recorded save: removed in the SAME write, and put back if that write fails.
-        var server = string.IsNullOrEmpty(sent.Server) ? CurrentServer() : sent.Server;
-        var copies = _drafts.Where(d => (d.SubmissionId == sent.SubmissionId || (d.UserId == sent.UserId && d.Server == server && d.Shop.Id == sent.ShopId
-            && d.Stage.Id == sent.StageId && d.Machine.Id == sent.MachineId)) && DraftHash(d) == hash).ToList();
+        // The kept copy of THIS entry (its exact id; a copy kept under an earlier id was moved with the form, MoveKeptCopy) is
+        // superseded by the recorded save: removed in the SAME write, and put back if that write fails. Astra eleventh recheck:
+        // never by equal details (two identical rejections are two entries).
+        var copies = _drafts.Where(d => d.SubmissionId == sent.SubmissionId && DraftHash(d) == hash).ToList();
         foreach (var c in copies) _drafts.Remove(c);
         if (!SetPending(sent)) { _drafts.AddRange(copies); return BeginSendResult.Blocked; }
         return BeginSendResult.Recorded;
@@ -431,7 +473,9 @@ public sealed class EntryDraftStore
         if (!TryLoad()) return null;
         var server = CurrentServer();
         // Astra tenth recheck: an origin-unknown save (older app version) that has not been declined for this server may belong to it.
-        return _pending.Values.Count(p => p.Server == server || (p.Server == UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false)));
+        // Astra eleventh recheck: a Save-pressed entry kept on the phone (not yet recorded for sending) counts too.
+        return _pending.Values.Count(p => p.Server == server || (p.Server == UnknownOrigin && !(p.DeclinedServers?.Contains(server) ?? false)))
+            + _drafts.Count(d => d.Pressed && d.Server == server && !_pending.ContainsKey(d.SubmissionId));
     }
 
     public Guid? PendingFor(int userId, int shopId, int stageId, int machineId) =>
@@ -456,15 +500,21 @@ public sealed class EntryDraftStore
 
     private void Trim()
     {
+        // Astra eleventh recheck: receipts are NOT aged out while the app runs (a form open since before the window may hold a copy
+        // that only the receipt protects); age is applied when the app starts (TrimByAge), when no form can be open.
+        if (_receipts.Count > MaxRemembered) _receipts.RemoveRange(0, _receipts.Count - MaxRemembered);
+        if (_decisions.Count > MaxRemembered) _decisions.RemoveRange(0, _decisions.Count - MaxRemembered);
+        if (_notices.Count > 200) _notices.RemoveRange(0, _notices.Count - 200);
+    }
+
+    private void TrimByAge()
+    {
         var now = Now();
         // Astra tenth recheck: a receipt is kept while a copy could still use it: for the window, and beyond it while its owner
         // still has an unsettled save or a kept entry on that machine and server.
         _receipts.RemoveAll(x => now - x.At > ReceiptWindow
             && !_pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin))
             && !_drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment));
-        if (_receipts.Count > MaxRemembered) _receipts.RemoveRange(0, _receipts.Count - MaxRemembered);
-        if (_decisions.Count > MaxRemembered) _decisions.RemoveRange(0, _decisions.Count - MaxRemembered);
-        if (_notices.Count > 200) _notices.RemoveRange(0, _notices.Count - 200);
     }
 
     /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was
@@ -475,15 +525,36 @@ public sealed class EntryDraftStore
     {
         var dep = string.IsNullOrEmpty(saved.Server) || saved.Server == UnknownOrigin ? (deployment ?? CurrentServer()) : saved.Server;
         _receipts.RemoveAll(x => x.SubmissionId == saved.SubmissionId);
-        _receipts.Add(new ReceiptRecord(dep, saved.UserId, saved.ShopId, saved.StageId, saved.MachineId, Hash(saved), saved.SubmissionId, entryId, phenomenonName, quantity, Now()));
+        _receipts.Add(new ReceiptRecord(dep, saved.UserId, saved.ShopId, saved.StageId, saved.MachineId, Hash(saved), saved.SubmissionId, entryId, phenomenonName, quantity, Now(), 2));
         Persist();   // in memory either way; the copy check works for this session even if the write fails
+    }
+
+    /// <summary>A receipt for <paramref name="saved"/>'s id holding the details the SERVER returned (Astra eleventh recheck).</summary>
+    public void RecordReceipt(PendingSubmission saved, EntryDto stored, string? deployment = null) { AddReceipt(saved, stored, deployment); Persist(); }
+
+    private void AddReceipt(PendingSubmission saved, EntryDto stored, string? deployment)
+    {
+        var dep = string.IsNullOrEmpty(saved.Server) || saved.Server == UnknownOrigin ? (deployment ?? CurrentServer()) : saved.Server;
+        _receipts.RemoveAll(x => x.SubmissionId == saved.SubmissionId);
+        _receipts.Add(new ReceiptRecord(dep, stored.InspectorId, stored.ShopId, stored.StageId, stored.MachineId, HashOf(stored), saved.SubmissionId,
+            stored.Id, stored.PhenomenonName, stored.Quantity, Now(), 2));
+    }
+
+    /// <summary>Astra eleventh recheck: a receipt written by PR #4 kept the quantity as typed and the remarks lower-cased; the
+    /// original case cannot be rebuilt, so it matches a probe with the same integer quantity and the same remarks IGNORING case
+    /// (it may ask once too often, never once too few).</summary>
+    private static bool LegacyMatch(string legacyHash, PendingSubmission probe)
+    {
+        var a = legacyHash.Split('|', 7); var b = Hash(probe).Split('|', 7);
+        return a.Length == 7 && b.Length == 7 && a[..5].SequenceEqual(b[..5]) && PostedQuantity(a[5]) == b[5]
+            && string.Equals(a[6], b[6], StringComparison.OrdinalIgnoreCase);
     }
 
     private ReceiptRecord? FindReceipt(PendingSubmission probe, string hash)
     {
         var dep = string.IsNullOrEmpty(probe.Server) ? CurrentServer() : probe.Server;
-        return _receipts.LastOrDefault(x => x.Deployment == dep && x.PayloadHash == hash && x.SubmissionId != probe.SubmissionId
-            && !IsDecided(probe.SubmissionId, hash, "r:" + x.EntryId));
+        return _receipts.LastOrDefault(x => x.Deployment == dep && (x.V >= 2 ? x.PayloadHash == hash : LegacyMatch(x.PayloadHash, probe))
+            && x.SubmissionId != probe.SubmissionId && !IsDecided(probe.SubmissionId, hash, "r:" + x.EntryId));
     }
 
     /// <summary>The inspector said the entry <paramref name="formId"/> with exactly these details is a different rejection.</summary>
@@ -506,6 +577,9 @@ public sealed class EntryDraftStore
     /// In memory only: after a restart a reopened form settles the save by lookup, which records the receipt anyway.</summary>
     public void Contest(Guid submissionId) => _contested.Add(submissionId);
     public bool WasContested(Guid submissionId) => _contested.Contains(submissionId);
+
+    /// <summary>A request with this id is on its way now.</summary>
+    public bool IsInFlight(Guid submissionId) => _inFlight.ContainsKey(submissionId);
 
     public bool WasUncertain(Guid submissionId) => _pending.TryGetValue(submissionId, out var p) && p.MaybeDelivered;
 
@@ -545,8 +619,10 @@ public enum BeginSendResult { Recorded, Blocked, OtherPending, OtherReceipt }
 
 /// <summary>Redesign: a rejection the server has, learnt by a lookup after a lost answer. Kept for a day so that any other copy
 /// of it on this phone (another form, a kept draft, a refused entry edited back) is asked about instead of sent.</summary>
+/// <param name="V">Astra eleventh recheck: how <paramref name="PayloadHash"/> was made. 0 = PR #4 (quantity as typed, remarks
+/// lower-cased); 2 = as the server compares (integer quantity, trimmed case-sensitive remarks).</param>
 public sealed record ReceiptRecord(string Deployment, int OwnerUserId, int ShopId, int StageId, int MachineId, string PayloadHash, Guid SubmissionId,
-    long EntryId, string PhenomenonName, int Quantity, DateTimeOffset At);
+    long EntryId, string PhenomenonName, int Quantity, DateTimeOffset At, int V = 0);
 
 /// <summary>Redesign: the inspector said the entry <paramref name="FormId"/> with these details is a DIFFERENT rejection from
 /// <paramref name="OtherKey"/> ("p:" pending id, "r:" receipt entry id). Durable; a change of details needs a new decision.</summary>

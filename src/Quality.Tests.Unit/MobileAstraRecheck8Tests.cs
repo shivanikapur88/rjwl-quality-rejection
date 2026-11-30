@@ -48,7 +48,7 @@ public sealed partial class MobileViewModelTests
     public async Task An_interrupted_question_about_a_receipt_cannot_lead_to_a_duplicate()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);                                // A stored, its answer lost
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };                                // A stored, its answer lost
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = server.Handle;
@@ -135,7 +135,7 @@ public sealed partial class MobileViewModelTests
     public async Task Editing_a_refused_entry_back_to_the_stored_one_asks_again()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = r => r.RequestUri!.AbsolutePath.Contains("/by-submission/") ? Task.FromResult(Unavailable())
