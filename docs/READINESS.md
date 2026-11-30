@@ -226,7 +226,7 @@ Astra's eleventh recheck at `bd09dd3` reproduced a POST under the next inspector
 
 The simulator now also generates twins of unsettled saves, attributes requests by host and token, kills the app between writes and drives sign-out; it found three more defects, all fixed. **The hold on live capture is unchanged:** the release test pair on a release-signed handset remains the gate.
 
-Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
+Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR. On 30 Nov the plant set the overall target at **5%** (warm-up included), asked for defect counts from the GDC Stage tab, and ruled that rejects on a day with no casting count in the month while that day shows 0 ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md#plant-answers-on-the-november-workbook-30-nov-2026)); whether that last rule also applies to the app's machine-shift rate is to confirm.
 
 Its pilot gate adds:
 * the four high mobile cases, each leaving exactly one entry on the intended server **on a release-signed Android device**;
