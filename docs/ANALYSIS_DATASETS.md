@@ -74,7 +74,9 @@ A **null** value means "not recorded", never 0. Validation refuses: dates outsid
 days earlier), negative or huge quantities, unknown stages, classes or bases, casting defects outside GDC Stage, CRAM outside
 machining, PT or final (or found at GDC), a confirmed no-casting day whose GDC production is not 0, duplicate keys (register date, volume date + model + basis,
 WIP date + model, die matrix model + die + period, cast-by-date model + date, die machine model + die + date), and more than
-50,000 rows in a table, a rework row with fewer than 1 operation, an unknown shop code, a die or model not in the tracker. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
+50,000 rows in a table, a rework row with fewer than 1 operation, an unknown shop code, machining defects outside MACHINING,
+warm-up outside GDC, and a test date recorded twice for the same scope. A screen asked for a die or model the tracker does not
+have answers 400. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
 
 **Live app records versus workbook fields.** Live entries record shop, inspection stage, machine, phenomenon, quantity,
 production date and shift. They do **not** record model, die, lot, casting date or tested quantity; warm-up is not a live

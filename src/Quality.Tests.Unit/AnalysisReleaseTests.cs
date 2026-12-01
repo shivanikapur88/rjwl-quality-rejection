@@ -388,7 +388,7 @@ public sealed class AnalysisReleaseTests
         Assert.Equal(100.0 * I(e, "cohortFailures") / I(e, "castByDateToLastTest"), r.CohortPer100!.Value, 10);
         Assert.Equal(D(23), r.RateCastTo); Assert.Contains("test evidence 1 Nov–23 Nov", r.MeasureLabel);
         Assert.Equal(e.GetProperty("untestedShareOfDieCast").GetDouble(), r.UntestedShareOfDieCast, 10);
-        Assert.Contains("provisional", r.Dies[0].CastNote);
+        Assert.Contains("without test evidence (understated)", r.Dies[0].CastNote);
         var narrow = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", D(1), D(19));
         Assert.NotNull(narrow.CohortPer100);                                                      // a narrower cohort still has a model rate
         Assert.All(narrow.Dies, d => Assert.Null(d.Per100));                                      // …but no die rate (matrix period differs)
@@ -779,6 +779,115 @@ public sealed class AnalysisReleaseTests
         Assert.Equal(0.04, r.Period.OverallRate!.Value, 10);
         Assert.Equal([D(1)], r.Period.UnconfirmedZeroDays!); Assert.Equal(2, r.Period.UnconfirmedZeroRejects);
         Assert.Equal(0.04, AnalysisCalculator.CastingLoss(Ds(b), D(1), D(30)).CrRate!.Value, 10);
+    }
+
+    // ---------------- Fable check r4 ----------------
+    [Fact]
+    public void A_model_whose_rejects_all_fall_on_dates_without_a_count_has_no_rate()
+    {
+        // M1: cast counts on 1–5 Nov, model M's 10 GDC rejects on 10 and 12 Nov; another model stretches the sheet over 1–12 Nov.
+        var b = Small() with { StageDefects = [Sd(1, "GDC", "CastingDefect", 1, "N"), Sd(10, "GDC", "CastingDefect", 4), Sd(12, "GDC", "CastingDefect", 6)],
+            Volumes = [.. Enumerable.Range(1, 5).Select(d => new VolumeRow { Date = D(d), Model = "M", Basis = "Cast", Quantity = 100, Sheet = "MW" })] };
+        var md = AnalysisCalculator.ModelDefect(Ds(b), D(1), D(30), null, "M", "rate");
+        var row = md.Rows.Single(); Assert.Null(row.Rate); Assert.Contains("dates without", row.RateUnavailable);
+        Assert.Null(md.Models.Single(m => m.Model == "M").GdcRate);
+    }
+
+    [Fact]
+    public void Each_sheet_is_one_stage_and_class_in_Model_and_Defect_too()
+    {
+        // M2: Machining Stage rows on 1 and 10 Nov, Machine shop CRAM rows on 20 and 25 Nov, 100 machining pieces a day.
+        var b = Small() with { StageDefects = [Sd(1, "MACHINING", "MachiningDefect", 2), Sd(10, "MACHINING", "MachiningDefect", 4), Sd(20, "MACHINING", "Cram", 1), Sd(25, "MACHINING", "Cram", 1)],
+            Volumes = [.. Enumerable.Range(1, 30).Select(d => new VolumeRow { Date = D(d), Model = "M", Basis = "MachiningProcessed", Quantity = 100, Sheet = "MW" })] };
+        var rows = AnalysisCalculator.ModelDefect(Ds(b), D(1), D(30), null, "M", "rate").Rows;
+        Assert.Equal(1000L, rows.Single(r => r.Defect == "MachiningDefect defect").Denominator);   // 1–10 Nov, not 1–25
+        Assert.Equal(600L, rows.Single(r => r.Defect == "Cram defect").Denominator);              // 20–25 Nov
+        // Under a stage filter the Models table uses that stage's sheets only, like the rows.
+        var m = AnalysisCalculator.ModelDefect(Ds(b), D(1), D(30), "MACHINING", null, "rate").Models.Single(x => x.Model == "M");
+        Assert.Null(m.LaterPerMachiningPiece);                                                     // the two sheets share no date: no rate, never a mixed one
+    }
+
+    [Fact]
+    public void Die_rates_are_withheld_when_most_of_the_cohort_has_no_test_evidence()
+    {
+        // M3: runs recorded on 1 and 10 Nov only, no failures, 100 cast a day on 1–10 Nov.
+        var t = new LeakTracker
+        {
+            Models = ["M"], CastByDate = [.. Enumerable.Range(1, 10).Select(d => new LeakCastByDateRow { Model = "M", CastingDate = D(d), Cast = 100 })],
+            CastByDie = [new LeakCastByDieRow { Model = "M", Die = "A", Cast = 1000, From = D(1), To = D(10) }],
+            TestDays = [new LeakTestDayRow { TestDate = D(1), Status = "Run" }, new LeakTestDayRow { TestDate = D(10), Status = "Run" }],
+        };
+        var r = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", D(1), D(10));
+        Assert.True(r.UntestedShareOfDieCast >= 0.5);
+        Assert.Null(r.Dies.Single().Per100); Assert.Contains("without test evidence", r.Dies.Single().CastNote); Assert.Null(r.AllDiesPer100);
+        // Failures on a casting date without a cast-by-date count are named beside the headline.
+        var ncr = new LeakTracker
+        {
+            Models = ["M"], CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(1), Cast = 400 }],
+            Daily = [new LeakDailyRow { TestDate = D(2), Model = "M", Die = "A", CastingDate = D(1), Failures = 1 }, new LeakDailyRow { TestDate = D(3), Model = "M", Die = "A", CastingDate = D(2), Failures = 6 }],
+        };
+        var r2 = AnalysisCalculator.AirLeakage(Ds(LeakSmall(ncr)), "M", null, null);
+        Assert.Equal((1, 6), (r2.CohortFailures, r2.FailuresNotInRate));
+    }
+
+    [Fact]
+    public void A_die_view_uses_the_model_s_lag_and_test_days()
+    {
+        // M4: die A fails the same day, die B six days later: the die A view keeps the model's window and test days.
+        var t = new LeakTracker
+        {
+            Models = ["M"], CastByDate = [.. Enumerable.Range(1, 12).Select(d => new LeakCastByDateRow { Model = "M", CastingDate = D(d), Cast = 100 })],
+            Daily = [new LeakDailyRow { TestDate = D(3), Model = "M", Die = "A", CastingDate = D(3), Failures = 1 }, new LeakDailyRow { TestDate = D(12), Model = "M", Die = "B", CastingDate = D(6), Failures = 9 }],
+        };
+        var model = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", D(1), D(12));
+        var dieA = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", D(1), D(12), "A");
+        Assert.Equal(model.ProvisionalDays, dieA.ProvisionalDays);
+        Assert.Equal(model.CastingDates.Select(x => x.Status), dieA.CastingDates.Select(x => x.Status));
+        Assert.Equal("RunNoFailures", dieA.TestDays.Single(x => x.Date == D(12)).Status);          // another die's failure shows the test ran
+    }
+
+    [Fact]
+    public void Rework_denominator_never_depends_on_the_cause_filter_or_on_machining_after_the_sheet_ends()
+    {
+        // M5: 10 operations on 1 Nov (welding); model-wise count only that day; register 100 a day on 1–10 Nov; rework sheet 1–10 Nov.
+        var b = Small() with
+        {
+            Register = [.. Enumerable.Range(1, 12).Select(d => new RegisterDay { Date = D(d), GdcProduction = 100, MachiningProduction = 100 })],
+            Volumes = [new VolumeRow { Date = D(1), Model = "M", Basis = "MachiningProcessed", Quantity = 100, Sheet = "MW" }],
+            Rework = [new ReworkRow { Date = D(1), Cause = "Welding", Operations = 10 }, new ReworkRow { Date = D(10), Cause = "Runout", Operations = 5 }],
+        };
+        var all = AnalysisCalculator.Rework(Ds(b), D(1), D(12), null);
+        Assert.Equal(1000L, all.MachiningPieces); Assert.Equal(1.5, all.OperationsPer100!.Value, 10);  // register 1–10 Nov (the sheet's dates), not 1–12
+        var welding = AnalysisCalculator.Rework(Ds(b), D(1), D(12), "Welding");
+        Assert.Equal(1000L, welding.MachiningPieces); Assert.Equal(1.0, welding.OperationsPer100!.Value, 10);
+    }
+
+    [Fact]
+    public void Test_log_scopes_dies_and_class_placement_are_consistent()
+    {
+        // L5: a model's own NotRun over an all-models Run is an override (no evidence), not a conflict.
+        var t = new LeakTracker
+        {
+            Models = ["M"], CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 100 }],
+            TestDays = [new LeakTestDayRow { TestDate = D(3), Status = "Run" }, new LeakTestDayRow { TestDate = D(3), Model = "M", Status = "NotRun" }],
+        };
+        var r = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", null, null);
+        Assert.NotEqual("Conflict", r.TestDays.Single(x => x.Date == D(3)).Status); Assert.DoesNotContain(r.Header.Missing, m => m.Contains("contradicts")); Assert.Null(r.CohortPer100);
+        // L6: "a " in the matrix and "A" in the daily sheet are one die.
+        var d = new LeakTracker
+        {
+            Models = ["M"], CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 100 }],
+            CastByDie = [new LeakCastByDieRow { Model = "M", Die = "a ", Cast = 100, From = D(1), To = D(30) }],
+            Daily = [new LeakDailyRow { TestDate = D(3), Model = "M", Die = "A", CastingDate = D(2), Failures = 2 }],
+        };
+        var rd = AnalysisCalculator.AirLeakage(Ds(LeakSmall(d)), "M", null, null);
+        Assert.Single(rd.AllDies); Assert.True(rd.AllDiesComplete);
+        // L4: machining defects outside MACHINING, warm-up outside GDC and a twice-recorded test date are refused.
+        var bad = Small() with { StageDefects = [Sd(2, "PT", "MachiningDefect", 1), Sd(2, "FINAL", "WarmUp", 1)],
+            Leak = new LeakTracker { TestDays = [new LeakTestDayRow { TestDate = D(3), Status = "Run" }, new LeakTestDayRow { TestDate = D(3), Status = "NotRun" }] } };
+        var problems = AnalysisValidator.Validate(bad);
+        Assert.Contains(problems, x => x.Message.Contains("Machining Stage sheet")); Assert.Contains(problems, x => x.Message.Contains("Warm-up is read"));
+        Assert.Contains(problems, x => x.Table == "leak.testDays" && x.Message.Contains("twice"));
     }
 
     // ---------------- helpers ----------------

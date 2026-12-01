@@ -97,4 +97,23 @@ public sealed partial class MobileViewModelTests
         await vm.OpenReconciliationCommand.ExecuteAsync();
         Assert.Contains("browser could not be opened", vm.ErrorMessage);
     }
+
+    [Fact]
+    public async Task Summary_clears_the_register_comparison_when_the_production_day_rolls_over()
+    {
+        // Fable check (r4): compare on 26 Nov; the calendar moves on to 27 Nov; a refresh shows 27 Nov without 26 Nov's comparison.
+        await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 3, "S1", "Sup", "Supervisor"));
+        var today = new DateOnly(2026, 11, 26);
+        _http.Respond = r => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/calendar")
+            ? Json(HttpStatusCode.OK, new CalendarDto(today, "A", "Asia/Kolkata", new[] { new ShiftDto("A", "Shift A", "06:00") }))
+            : r.RequestUri.AbsolutePath.EndsWith("/analysis/reconciliation") ? Json(HttpStatusCode.OK, Recon(today))
+            : Json(HttpStatusCode.OK, new ReportDto(today, today, "A", new ReportTotal(0, 0), Array.Empty<ShopTotalDto>(), Array.Empty<DayShiftTotalDto>(), Array.Empty<PhenomenonTotalDto>(), Array.Empty<MachineTotalDto>(), Array.Empty<string>())));
+        var vm = new SummaryViewModel(_api, new AnaSettings(), new Links());
+        await vm.OnAppearingAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
+        Assert.True(vm.HasRegister);
+        today = new DateOnly(2026, 11, 27);
+        await vm.RefreshAllAsync();
+        Assert.False(vm.HasRegister); Assert.Empty(vm.RegisterLines); Assert.Equal("", vm.RegisterStatus);
+        Assert.StartsWith("Compare with the plant register", vm.RegisterNote);
+    }
 }

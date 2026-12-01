@@ -155,10 +155,17 @@
       input.name = x.name; inputs[x.name] = input; lab.append(input); f.append(lab);
       if (x.type === 'select' && x.auto) input.addEventListener('change', () => f.requestSubmit());
     }
-    if (extra) f.append(extra);
+    const phone = isPhone();
+    if (extra && !phone) f.append(extra);
     const sub = make('button', 'primary', 'Show'); sub.type = 'submit'; f.append(sub);
     f.addEventListener('submit', ev => { ev.preventDefault(); const v = {}; for (const k in inputs) v[k] = inputs[k].value; onApply(v); });
-    return f;
+    if (!phone) return f;
+    // Minimal text on phones: the filters fold into one line that names the current choice (the first chart moves up a screen);
+    // day navigation stays outside, always visible.
+    const now = fields.map(x => { const i = inputs[x.name]; return x.type === 'select' ? (i.selectedOptions[0] ? i.selectedOptions[0].textContent : '') : x.type === 'date' && i.value ? dd(i.value) : i.value; }).filter(Boolean).join(' · ');
+    const box = make('details', 'filters-box'); box.append(make('summary', null, 'Filters: ' + (now || 'all')), f);
+    const outer = make('div', 'filters-phone'); outer.append(box); if (extra) outer.append(extra);
+    return outer;
   }
   function segmented(label, options, value, onPick) {
     const g = make('div', 'seg'); g.setAttribute('role', 'group'); g.setAttribute('aria-label', label);
@@ -217,9 +224,9 @@
     // Astra, PR #14: ONE active column. Tap, focus and the ‹ › arrows make a column active; the readout and Open always refer to it.
     // Hover only previews a value and the readout returns to the active column when the pointer leaves.
     const all = [];
-    let at = Math.max(0, cols.findIndex(c => c.selected)), engaged = cols.some(c => c.selected);
+    let at = Math.max(0, cols.findIndex(c => c.selected)), engaged = cols.some(c => c.selected), openBtn = null;
     const show = i => { out.textContent = cols[i].title; };
-    const activate = i => { at = i; engaged = true; all.forEach((x, j) => x.classList.toggle('stepped', j === at)); show(at); fit(); };
+    const activate = i => { at = i; engaged = true; if (openBtn) openBtn.disabled = false; all.forEach((x, j) => x.classList.toggle('stepped', j === at)); show(at); fit(); };
     cols.forEach((c, i) => {
       const col = make('button', 'col'); col.type = 'button';
       col.dataset.key = 'col:' + c.key;
@@ -237,6 +244,7 @@
     });
     scroller.append(host); const frame = make('div', 'cols-frame'); frame.append(gutter, scroller); wrap.append(frame);
     if (opts.refLabel) wrap.append(make('p', 'cols-ref-note small', '- - - ' + opts.refLabel));
+    const dotKey = make('p', 'dot-key small muted'); dotKey.hidden = true; wrap.append(dotKey);
     if (opts.legend) { const lg = make('div', 'legend'); for (const [tone, l] of opts.legend) { const sp = make('span'); sp.append(make('i', 'sw ' + tc(tone)), document.createTextNode(l)); lg.append(sp); } wrap.append(lg); }
     // Astra, PR #14: labels and marks are thinned by the MEASURED column width. Labels are spaced at least 26 px apart, counted back
     // from the last day; the selected or active day keeps its label and its neighbours inside that spacing give way. A mark wider
@@ -244,22 +252,31 @@
     function fit() {
       const w = host.clientWidth / all.length; if (!(w > 0)) return;
       const every = w >= 26 ? 1 : Math.ceil(26 / w);
-      const keep = new Set([at, ...all.map((x, i) => x.classList.contains('selected') ? i : -1).filter(i => i >= 0)]);
+      const keep = new Set([at, ...all.map((x, i) => x.classList.contains('selected') ? i : -1).filter(i => i >= 0)]); const dots = new Set();
       all.forEach((x, i) => {
         let on = (all.length - 1 - i) % every === 0;
         for (const k of keep) if (k !== i && Math.abs(k - i) < every) on = false;
         if (keep.has(i)) on = true;
         x.querySelector('.col-label').classList.toggle('thin', !on);
         const m = x.querySelector('.col-mark');
-        if (m) { m.classList.remove('dot'); const wide = textWidth(m.dataset.text, m) + 2 > w; m.classList.toggle('dot', wide); m.textContent = wide ? '' : m.dataset.text; }
+        if (m) {
+          m.classList.remove('dot', 'dot-ring', 'dot-sq', 'dot-dash'); const wide = textWidth(m.dataset.text, m) + 2 > w;
+          // Fable check (r4): a dot keeps the mark's meaning by its SHAPE (ring = …, square = ?, dash = a zero), not only by colour.
+          const shape = { '…': 'dot-ring', '?': 'dot-sq', '0': 'dot-dash', '0.00': 'dot-dash', '0%': 'dot-dash', 'NC': 'dot-dash', '–': 'dot-dash' }[m.dataset.text];
+          m.classList.toggle('dot', wide); if (wide && shape) m.classList.add(shape); m.textContent = wide ? '' : m.dataset.text;
+          if (wide) dots.add(m.dataset.text);
+        }
       });
+      const names = { '…': '○ …', '?': '□ ?', '0': '– 0', '0.00': '– 0.00', '0%': '– 0%', 'NC': '– NC', '–': '– not run', '!': '● !', '✓': '● ✓' };
+      dotKey.textContent = dots.size ? 'Narrow chart: ' + [...dots].map(t => names[t] || '● ' + t).join(' · ') : '';
+      dotKey.hidden = !dots.size;
     }
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => fit()).observe(host);
     requestAnimationFrame(fit);
     const bar = make('div', 'col-step');
     bar.append(btn('‹', 'stepbtn', () => activate(Math.max(0, at - 1))), btn('›', 'stepbtn', () => activate(Math.min(all.length - 1, at + 1))));
     bar.children[0].setAttribute('aria-label', 'Previous day'); bar.children[1].setAttribute('aria-label', 'Next day');
-    if (cols.some(c => c.onClick)) { const o = btn('Open', 'stepbtn open', () => { const c = cols[at]; if (c && c.onClick) c.onClick(); }); o.setAttribute('aria-label', 'Open the active day'); bar.append(o); }
+    if (cols.some(c => c.onClick)) { const o = btn('Open', 'stepbtn open', () => { const c = cols[at]; if (engaged && c && c.onClick) c.onClick(); }); o.setAttribute('aria-label', 'Open the active day'); o.disabled = !engaged; openBtn = o; bar.append(o); }
     bar.append(out); wrap.append(bar);
     return wrap;
   }
@@ -352,7 +369,7 @@
       // Fable check: in rate mode the scale comes from rows with enough volume, so one low-volume row cannot flatten the rest.
       max: mode === 'rate' ? Math.max(...top.filter(x => !x.lowVolume).map(x => x.rate || 0), 0) || undefined : undefined });
     body.append(card(r.model ? `Defect breakdown of ${r.model}` : (mode === 'rate' ? 'Highest rejection rate' : 'Most rejects') + ' · top ' + top.length,
-      make('p', 'muted small', mode === 'rate'
+      make('p', 'muted small note', mode === 'rate'
         ? `Rate = rejects ÷ the quantity recorded for the stage (shown beside it). Hatched bars are low volume (fewer than ${r.lowVolumeThreshold} pieces): read them with their numbers; the scale is set by the other rows, and a bar that runs off it ends in an arrow. Rows with no denominator have no rate and rank last, never as 0%.`
         : 'Share of rejects = this row ÷ all rejects in view (not a rejection rate). Select a row to see that model’s defects.'), chart));
 
@@ -406,7 +423,7 @@
     body.append(tiles([
       { label: 'Failures per 100 cast', value: r.cohortPer100 === null ? '–' : p100(r.cohortPer100), hero: true,
         note: r.cohortPer100 === null ? (r.lastTestDate ? 'No casting date with test evidence' : 'No test evidence yet')
-          : `${fmt(r.cohortFailures)} ÷ ${fmt(r.cohortCast)} cast` + (r.rateCastFrom ? `, ${dd(r.rateCastFrom)}–${dd(r.rateCastTo)}` : '') + (r.rateCastTo && r.rateCastTo < r.cohortTo ? ' · later casts not tested yet' : '') },
+          : `${fmt(r.cohortFailures)} ÷ ${fmt(r.cohortCast)} cast` + (r.rateCastFrom ? `, ${dd(r.rateCastFrom)}–${dd(r.rateCastTo)}` : '') + (r.rateCastTo && r.rateCastTo < r.cohortTo ? ' · later casts not tested yet' : '') + (r.failuresNotInRate ? ` · ${fmt(r.failuresNotInRate)} failures not in the rate (no cast count or no test evidence)` : '') },
       { label: 'Failures in test period', value: fmt(r.testPeriod.failures), note: `incl. ${fmt(r.testPeriod.castBeforePeriod)} cast before ${dd(h.periodFrom)}` },
       { label: 'Last test', value: r.lastTestDate ? dd(r.lastTestDate) : '–', note: r.provisionalDays === 0 ? 'Same-day lag: none provisional' : `Last ${plural(r.provisionalDays, 'day')} provisional` },
       { label: 'Failures with a machine', value: att.coverage === null ? '–' : pct(att.coverage, 0), note: `${fmt(att.unknownMachine)} unknown · ${fmt(att.suppressed)} withheld` },
@@ -427,12 +444,12 @@
         text: hasRate ? (d.per100 === null ? 'no rate' : `${p100(d.per100)} (${fmt(d.failuresCohort)} ÷ ${num(d.castCohort)})`) : `${fmt(d.failuresCohort)} failures`,
         title: `Die ${d.die}: ${fmt(d.failuresCohort)} known failures from wheels cast ${dd(r.cohortFrom)}–${dd(r.cohortTo)}, tests through ${r.lastTestDate ? dd(r.lastTestDate) : '—'}; ${d.castNote}`
           + (d.per100 === null ? '' : `; ${p100(d.per100)} per 100 wheels cast`) + `; ${fmt(d.failuresTestPeriod)} failures in the test period; machines: ${d.machines.join(', ') || 'none recorded'} (${d.attribution})` }))]),
-      make('p', 'muted small note', `Tests through ${r.lastTestDate ? dd(r.lastTestDate) : '—'} · die matrix, same casting period` + (r.untestedShareOfDieCast > 0 ? ` · ${pct(r.untestedShareOfDieCast, 0)} cast after the last test: provisional, understated.` : '.'))));
+      make('p', 'muted small note', `Tests through ${r.lastTestDate ? dd(r.lastTestDate) : '—'} · die matrix, same casting period` + (r.untestedShareOfDieCast > 0 ? ` · ${pct(r.untestedShareOfDieCast, 0)} cast on dates without test evidence: understated` + (r.untestedShareOfDieCast >= 0.5 ? ', no die rates.' : '.') : '.'))));
 
     const cd = r.castingDates;
     body.append(card(r.die ? `Casting dates · die ${r.die} · known failures (counts: wheels cast per die per day are not recorded)` : 'Casting dates · known failures per 100 wheels cast that day',
       columns(cd.map(d => ({ key: d.date, label: dnum(d.date), tone: LEAK_TONE[d.status], total: r.die ? d.failures : (d.per100 ?? 0),
-        segments: r.die ? (d.failures ? [{ value: d.failures, tone: LEAK_TONE[d.status] }] : []) : d.per100 === null ? [] : [{ value: d.per100, tone: LEAK_TONE[d.status] }], mark: d.status === 'AwaitingTests' ? '…' : d.status === 'NoCasting' ? '0' : d.status === 'NoTestEvidence' ? '?' : (d.per100 === 0 || (r.die && d.failures === 0 && (d.status === 'Covered' || d.status === 'Provisional'))) ? '0.00' : null,
+        segments: r.die ? (d.failures ? [{ value: d.failures, tone: LEAK_TONE[d.status] }] : []) : d.per100 === null ? [] : [{ value: d.per100, tone: LEAK_TONE[d.status] }], mark: d.status === 'AwaitingTests' ? '…' : d.status === 'NoCasting' ? '0' : d.status === 'NoTestEvidence' ? '?' : r.die ? (d.failures === 0 && (d.status === 'Covered' || d.status === 'Provisional') ? '0' : null) : d.per100 === 0 ? '0.00' : null,
         title: `${ddd(d.date)}: ${LEAK_LABEL[d.status]}` + (d.cast === null ? ', no wheels-cast count' : `, ${fmt(d.cast)} wheels cast${r.die ? ' (all dies of the model)' : ''}`) + `, ${fmt(d.failures)} known failures${r.die ? ' on die ' + r.die : ''}` + (d.per100 === null ? '' : ` (${p100(d.per100)} per 100)`) })),
         { label: 'Known failures per 100 wheels cast by casting date', axis: v => r.die ? fmt(Math.round(v)) : v.toFixed(1), legend: [['ok', 'Test evidence'], ['prov', 'Provisional (follow-up incomplete)'], ['missing', 'No test evidence (no rate)'], ['await', 'Awaiting tests (no rate)'], ['neutral', 'No casting']] }),
       make('h3', 'sub', 'Leak-test days'),
@@ -462,7 +479,7 @@
       table(['Model', 'Die', 'Casting date', 'Consolidate', 'Daily sheets', 'Difference (daily − consolidate)'],
         rec.mismatches.map(m => ({ cells: [m.model, m.die, dd(m.castingDate), fmt(m.consolidate), fmt(m.daily), signed(m.difference)] })), { num: [3, 4, 5], empty: 'Every key agrees.', stack: true }),
       ...rec.suppressed.map(s => make('p', 'warning small', `${s.model} die ${s.die} (${s.dates.map(dd).join(', ')}): ${s.reason}`))));
-    body.append(card('Casting dates (table)', table(['Casting date', 'Status', 'Wheels cast', 'Known failures', 'Per 100 cast'],
+    body.append(card('Casting dates (table)', table(['Casting date', 'Status', r.die ? 'Wheels cast (all dies)' : 'Wheels cast', r.die ? `Known failures (die ${r.die})` : 'Known failures', 'Per 100 cast'],
       cd.map(d => ({ cells: [dd(d.date), LEAK_LABEL[d.status], num(d.cast), fmt(d.failures), p100(d.per100)] })), { num: [2, 3, 4], stack: true })));
     if (focus) h1.focus();
   }
@@ -785,7 +802,13 @@
     el('tabs').hidden = false;
     el('tabs').addEventListener('scroll', tabEdges, { passive: true }); window.addEventListener('resize', tabEdges);
     // Minimal text on phones: a clamped note or tile sub-line opens on tap.
-    document.addEventListener('click', e => { const n = e.target.closest && e.target.closest('#analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta'); if (n && isPhone()) n.classList.toggle('open'); });
+    const NOTE = '#analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta';
+    const toggleNote = n => { n.classList.toggle('open'); n.setAttribute('aria-expanded', String(n.classList.contains('open'))); };
+    document.addEventListener('click', e => { const n = e.target.closest && e.target.closest(NOTE); if (n && isPhone()) toggleNote(n); });
+    document.addEventListener('keydown', e => { const n = e.target.closest && e.target.closest(NOTE); if (n && isPhone() && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleNote(n); } });
+    // Fable check (r4): on phones a clamped note is focusable and says it expands.
+    new MutationObserver(() => { if (!isPhone()) return; for (const n of document.querySelectorAll(NOTE)) if (!n.hasAttribute('tabindex')) { n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-expanded', 'false'); } })
+      .observe(document.body, { childList: true, subtree: true });
     if (s.role === 'Administrator') wirePublish().catch(() => { /* the card shows its own errors on use */ });
     route(false);
   });

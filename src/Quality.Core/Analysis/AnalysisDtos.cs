@@ -38,7 +38,7 @@ public sealed record AirLeakageDto(AnalysisHeaderDto Header, IReadOnlyList<strin
     LeakTestPeriodDto TestPeriod, IReadOnlyList<LeakDieDto> Dies, IReadOnlyList<LeakCastingDateDto> CastingDates, IReadOnlyList<LeakTestDayDto> TestDays,
     LeakLagDto Lag, IReadOnlyList<LeakMachineDto> Machines, LeakAttributionDto Attribution, IReadOnlyList<LeakCastComparisonDto> CastComparison,
     LeakReconciliationDto Reconciliation, double? AllDiesPer100 = null, int? AllDiesCast = null, int? AllDiesFailures = null, bool AllDiesComplete = true,
-    IReadOnlyList<string>? AllDiesMissing = null);
+    IReadOnlyList<string>? AllDiesMissing = null, int FailuresNotInRate = 0);
 
 // ---------------- Daily reconciliation ----------------
 public sealed record ReconContributorDto(string Sheet, DateOnly Date, string? Model, string Item, int Quantity);

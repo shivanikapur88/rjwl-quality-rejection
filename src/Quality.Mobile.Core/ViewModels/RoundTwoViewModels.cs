@@ -380,7 +380,11 @@ public sealed class SummaryViewModel : BaseViewModel
             if (!c.IsSuccess) { ErrorMessage = calendarError = c.Error!.Message; return; }
             var firstTime = _day == default;
             _today = c.Value!.ProductionDate;
-            if (firstTime || _day > _today || wasToday) _day = _today;   // "today" stays today when the production day moves on
+            if (firstTime || _day > _today || wasToday)
+            {
+                if (_day != _today) ResetRegister();   // Fable check (r4): a register comparison of the old day never stays under the new one
+                _day = _today;                          // "today" stays today when the production day moves on
+            }
             var previousCurrent = _currentShift;
             _currentShift = c.Value.CurrentShift;
             SetDay(_day);   // "today" may have moved on: "›" may be enabled again

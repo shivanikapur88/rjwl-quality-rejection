@@ -54,16 +54,15 @@ public static class AnalysisCalculator
         // Astra, PR #13: numerator and denominator cover the same dates. Rejects on a date with no recorded quantity for that model and
         // basis are left out of the rate and counted as excluded (shown beside it).
         // Astra, PR #14: ... and the stage sheet covers them (its span): a date the sheet says nothing about is never a clean day.
-        var spans = AnalysisStages.All.ToDictionary(st => st, st =>
-        {
-            var r = b.StageDefects.Where(x => x.Stage == st && x.DefectClass != DefectClasses.WarmUp && x.DefectClass != DefectClasses.MachineSetting).ToList();
-            return r.Count == 0 ? ((DateOnly, DateOnly)?)null : (r.Min(x => x.Date), r.Max(x => x.Date));
-        });
-        bool Covered(string st, DateOnly d) => spans[st] is var (lo, hi) && d >= lo && d <= hi;
+        // Fable check (r4): a sheet is one stage AND class (the Machining Stage sheet and the Machine shop CRAM sheet are two sheets),
+        // as in the day resolution; a date is comparable only inside the span of every sheet the rejects come from.
+        var defectRows = b.StageDefects.Where(x => x.DefectClass != DefectClasses.WarmUp && x.DefectClass != DefectClasses.MachineSetting).ToList();
+        var spans = defectRows.GroupBy(x => (x.Stage, x.DefectClass)).ToDictionary(g => g.Key, g => (Lo: g.Min(x => x.Date), Hi: g.Max(x => x.Date)));
+        bool CoveredBy(IEnumerable<(string Stage, string Class)> keys, DateOnly d) { var any = false; foreach (var k in keys) { any = true; if (!spans.TryGetValue(k, out var sp) || d < sp.Lo || d > sp.Hi) return false; } return any; }
         HashSet<DateOnly> Dates(string? m, string basis, Func<DateOnly, bool> covered) => m is null ? [] : vols.Where(v => v.Basis == basis && Same(v.Model, m) && covered(v.Date)).Select(v => v.Date).ToHashSet();
         long VolOn(string m, string basis, HashSet<DateOnly> dates) => vols.Where(v => v.Basis == basis && Same(v.Model, m) && dates.Contains(v.Date)).Sum(v => (long)v.Quantity);
-        var laterStages = new[] { AnalysisStages.Machining, AnalysisStages.Pt, AnalysisStages.Final }.Where(st => spans[st] is not null).ToList();
-        bool LaterCovered(DateOnly d) => laterStages.Count > 0 && laterStages.All(st => Covered(st, d));
+        var keysInView = spans.Keys.Where(k => stage is null || k.Stage == stage).ToList();
+        var gdcKeys = keysInView.Where(k => k.Stage == AnalysisStages.Gdc).ToList(); var laterKeys = keysInView.Where(k => k.Stage != AnalysisStages.Gdc).ToList();
         (long? Denominator, string Basis, string Label, string RateLabel, string? Unavailable) DenominatorFor(string? m, string st)
         {
             if (m is null) return (null, "", "—", "—", "Model not recorded on these rows: no denominator.");
@@ -100,11 +99,14 @@ public static class AnalysisCalculator
             {
                 var qty = g.Sum(r => r.Quantity);
                 var (total0, basis, label, rateLabel, unavailable) = DenominatorFor(g.Key.Model, g.Key.Stage);
-                var dates = total0 is null ? [] : Dates(g.Key.Model, basis, d => Covered(g.Key.Stage, d));
+                var keys = g.Select(r => (r.Stage, r.DefectClass)).Distinct().ToList();
+                var dates = total0 is null ? [] : Dates(g.Key.Model, basis, d => CoveredBy(keys, d));
                 long? den = total0 is null ? null : dates.Count == 0 ? null : VolOn(g.Key.Model!, basis, dates);
                 if (total0 is not null && dates.Count == 0) unavailable = $"No comparable dates: the {AnalysisStages.Label(g.Key.Stage)} sheet and the {label} counts share no dates.";
                 else if (den == 0) unavailable = $"No {label} on the comparable dates.";
                 var covered = den is null ? 0 : g.Where(r => dates.Contains(r.Date)).Sum(r => r.Quantity);
+                // Fable check (r4): every reject on a date without a count is no evidence of a clean 0% (never ranked as 0).
+                if (den is > 0 && covered == 0 && qty > 0) { den = null; unavailable = $"All {N(qty)} rejects are on dates without a {label} count."; }
                 double? rate = den is > 0 ? (double)covered / den.Value : null;
                 var causes = g.Select(r => r.ConfirmedCause).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct().ToList();
                 return new ModelDefectRowDto(g.Key.Model, g.Key.Stage, AnalysisStages.Label(g.Key.Stage), g.Key.Defect, qty, total > 0 ? (double)qty / total : 0,
@@ -118,7 +120,7 @@ public static class AnalysisCalculator
         var modelTotals = defects.GroupBy(r => r.Model?.Trim(), StringComparer.OrdinalIgnoreCase).Select(g =>
         {
             var byStage = g.GroupBy(r => r.Stage).ToDictionary(x => x.Key, x => x.Sum(r => r.Quantity));
-            var castDates = Dates(g.Key, VolumeBases.Cast, d => Covered(AnalysisStages.Gdc, d)); var machDates = Dates(g.Key, VolumeBases.MachiningProcessed, LaterCovered);
+            var castDates = Dates(g.Key, VolumeBases.Cast, d => CoveredBy(gdcKeys, d)); var machDates = Dates(g.Key, VolumeBases.MachiningProcessed, d => CoveredBy(laterKeys, d));
             long? cast = g.Key is null || Vol(g.Key, VolumeBases.Cast) is null || castDates.Count == 0 ? null : VolOn(g.Key, VolumeBases.Cast, castDates);
             long? mach = g.Key is null || Vol(g.Key, VolumeBases.MachiningProcessed) is null || machDates.Count == 0 ? null : VolOn(g.Key, VolumeBases.MachiningProcessed, machDates);
             var gdc = byStage.GetValueOrDefault(AnalysisStages.Gdc); var later = g.Where(r => r.Stage != AnalysisStages.Gdc).Sum(r => r.Quantity);
@@ -127,8 +129,11 @@ public static class AnalysisCalculator
             var all = defects.Sum(r => r.Quantity);
             // Fable check: with a stage filter, a column outside it has no rate (never a false 0%).
             var gdcIn = stage is null || stage == AnalysisStages.Gdc; var laterIn = stage != AnalysisStages.Gdc;
+            // Fable check (r4): no rate when every reject of the column falls on dates without a count.
+            var gdcRate = gdcIn && cast is > 0 && !(gdcCovered == 0 && gdc > 0) ? (double)gdcCovered / cast.Value : (double?)null;
+            var laterRate = laterIn && mach is > 0 && !(laterCovered == 0 && later > 0) ? (double)laterCovered / mach.Value : (double?)null;
             return new ModelTotalDto(g.Key, g.Sum(r => r.Quantity), all > 0 ? (double)g.Sum(r => r.Quantity) / all : 0, byStage, cast, mach,
-                gdc, gdcIn && cast is > 0 ? (double)gdcCovered / cast.Value : null, later, laterIn && mach is > 0 ? (double)laterCovered / mach.Value : null, gdcCovered, laterCovered,
+                gdc, gdcRate, later, laterRate, gdcCovered, laterCovered,
                 cast is > 0 and < LowVolumeThreshold, mach is > 0 and < LowVolumeThreshold);
         }).OrderByDescending(m => m.Rejected).ThenBy(m => m.Model, StringComparer.Ordinal).ToList();
 
@@ -177,7 +182,7 @@ public static class AnalysisCalculator
         var cf = cohortFrom ?? b.PeriodFrom; var ct = cohortTo ?? b.PeriodTo;
         var modelDaily = t.Daily.Where(r => Same(r.Model, model)).ToList();
         var allDies = t.CastByDie.Where(r => Same(r.Model, model)).Select(r => r.Die).Concat(modelDaily.Select(r => r.Die))
-            .Concat(t.Consolidate.Where(r => Same(r.Model, model)).Select(r => r.Die)).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
+            .Concat(t.Consolidate.Where(r => Same(r.Model, model)).Select(r => r.Die)).Select(x => x.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.Ordinal).ToList();
         die = allDies.FirstOrDefault(x => Same(x, die));   // Fable check: a die drill-down (casting dates and machines of that die)
         var daily = die is null ? modelDaily : modelDaily.Where(r => Same(r.Die, die)).ToList();
         // Astra, PR #14: test EVIDENCE on a date is a recorded failure of this model, or a recorded run that applies to it (a model's own
@@ -187,9 +192,11 @@ public static class AnalysisCalculator
         var failDates = modelDaily.Where(r => r.Failures > 0).Select(r => r.TestDate).ToHashSet();
         var logDates = t.TestDays.Where(x => x.Model is null || Same(x.Model, model)).Select(x => x.TestDate).Distinct().ToList();
         var runDates = logDates.Where(d => RunStatus(d) == "Run").ToHashSet();
+        // Fable check (r4): a conflict is a failure on a date the applicable record says "not run", or "run" and "not run" in the SAME
+        // scope (the model's own records, or the all-models records). A model's own record overriding an all-models one is no conflict.
+        bool Both(DateOnly d, Func<LeakTestDayRow, bool> scope) => t.TestDays.Any(x => x.TestDate == d && scope(x) && x.Status == "Run") && t.TestDays.Any(x => x.TestDate == d && scope(x) && x.Status == "NotRun");
         var conflicts = logDates.Where(d => failDates.Contains(d) && RunStatus(d) == "NotRun"
-            || t.TestDays.Any(x => x.TestDate == d && (x.Model is null || Same(x.Model, model)) && x.Status == "Run") && t.TestDays.Any(x => x.TestDate == d && (x.Model is null || Same(x.Model, model)) && x.Status == "NotRun"))
-            .OrderBy(d => d).ToList();
+            || Both(d, x => x.Model is not null && Same(x.Model, model)) || Both(d, x => x.Model is null)).OrderBy(d => d).ToList();
         var evidenceDays = failDates.Concat(runDates).ToHashSet();
         DateOnly? lastTest = evidenceDays.Count == 0 ? null : evidenceDays.Max();
 
@@ -201,7 +208,8 @@ public static class AnalysisCalculator
 
         // ---- lag from casting to test (cohort failures with both dates) ----
         var cohortRows = daily.Where(r => In(r.CastingDate, cf, ct)).ToList();
-        var lags = cohortRows.Select(r => (Lag: r.TestDate.DayNumber - r.CastingDate.DayNumber, r.Failures)).Where(x => x.Lag >= 0).OrderBy(x => x.Lag).ToList();
+        // Fable check (r4): the lag and the follow-up window are the MODEL's (a die drill-down uses the same dates as the model view).
+        var lags = modelDaily.Where(r => In(r.CastingDate, cf, ct)).Select(r => (Lag: r.TestDate.DayNumber - r.CastingDate.DayNumber, r.Failures)).Where(x => x.Lag >= 0).OrderBy(x => x.Lag).ToList();
         var known = lags.Sum(x => x.Failures);
         int? Pct(double p) { if (known == 0) return null; var acc = 0; foreach (var (lag, f) in lags) { acc += f; if (acc >= p * known) return lag; } return lags[^1].Lag; }
         var p90 = Pct(0.9); var median = Pct(0.5);
@@ -246,23 +254,28 @@ public static class AnalysisCalculator
         for (var d = b.PeriodFrom; d <= b.PeriodTo; d = d.AddDays(1))
         {
             var f = daily.Where(r => r.TestDate == d).Sum(r => r.Failures);
+            var fm = modelDaily.Where(r => r.TestDate == d).Sum(r => r.Failures);   // a test day is a model's (another die's failure shows the test ran)
             var run = RunStatus(d);
-            var status = conflicts.Contains(d) ? "Conflict" : lastTest is null || d > lastTest ? "AfterLastTest" : f > 0 ? "FailuresRecorded" : run == "Run" ? "RunNoFailures" : run == "NotRun" ? "NotRun" : "NoRecord";
+            var status = conflicts.Contains(d) ? "Conflict" : lastTest is null || d > lastTest ? "AfterLastTest" : fm > 0 ? (f > 0 || die is null ? "FailuresRecorded" : "RunNoFailures") : run == "Run" ? "RunNoFailures" : run == "NotRun" ? "NotRun" : "NoRecord";
             testDays.Add(new LeakTestDayDto(d, status, f));
         }
 
         // ---- dies ----
         var dieNames = die is null ? allDies : [die];
         var dieMachine = t.DieMachine.Where(r => Same(r.Model, model) && (die is null || Same(r.Die, die))).ToList();
-        var untestedCast = castByDate.Where(kv => In(kv.Key, cf, ct) && lastTest is not null && kv.Key > lastTest).Sum(kv => kv.Value);
-        var cohortCastAll = castByDate.Where(kv => In(kv.Key, cf, ct)).Sum(kv => kv.Value);
+        // Fable check (r4): the die matrix counts every wheel of the cohort, also those cast on dates WITHOUT test evidence (awaiting
+        // tests or no evidence). Their share is stated; with half or more of the cohort untested, die rates (and the dies reference)
+        // are withheld (a die would read cleaner than it is).
+        var untestedCast = dates.Where(x => x.Cast is > 0 && x.Status is "AwaitingTests" or "NoTestEvidence").Sum(x => x.Cast!.Value);
+        var cohortCastAll = dates.Where(x => x.Cast is > 0).Sum(x => x.Cast!.Value);
         var untestedShare = cohortCastAll > 0 ? (double)untestedCast / cohortCastAll : 0;
         var anyEvidence = dates.Any(x => x.Status is "Covered" or "Provisional");
+        var dieRates = anyEvidence && untestedShare < 0.5;
         var dies = dieNames.Select(die =>
         {
             var rows = t.CastByDie.Where(r => Same(r.Model, model) && Same(r.Die, die)).ToList();
             var match = rows.FirstOrDefault(r => r.From == cf && r.To == ct);
-            var note = match is not null ? $"Wheels cast {D(cf)}–{D(ct)} (die matrix)" + (untestedShare > 0 ? $"; {untestedShare:P0} of them cast after the last test (provisional, understated)" : "")
+            var note = match is not null ? $"Wheels cast {D(cf)}–{D(ct)} (die matrix)" + (untestedShare > 0 ? $"; {untestedShare:P0} cast on dates without test evidence (understated)" : "")
                 : rows.Count > 0 ? $"Die matrix covers {D(rows[0].From)}–{D(rows[0].To)}, not the selected cohort: counts only"
                 : "No wheels-cast count for this die: counts only";
             var fc = cohortFound.Where(r => Same(r.Die, die)).Sum(r => r.Failures);
@@ -271,7 +284,8 @@ public static class AnalysisCalculator
             var attribution = suppressed.Contains(die) ? "Suppressed: tracker conflict" : machines.Count == 0 ? "No machine recorded" : "Recorded";
             // Fable check (r3): without test evidence for any casting date of the cohort, a die has no rate (never a perfect 0).
             if (!anyEvidence && match is not null) note = "No test evidence for this cohort yet: no rate";
-            return new LeakDieDto(die, match?.Cast, note, ftp, fc, anyEvidence && match is { Cast: > 0 } ? 100.0 * fc / match.Cast : null,
+            else if (!dieRates && match is not null) note = $"{untestedShare:P0} of the cohort cast on dates without test evidence: no die rate";
+            return new LeakDieDto(die, match?.Cast, note, ftp, fc, dieRates && match is { Cast: > 0 } ? 100.0 * fc / match.Cast : null,
                 cohortFailures > 0 ? (double)fc / cohortFailures : 0, machines, attribution);
         }).OrderBy(x => x.Per100 is null).ThenByDescending(x => x.Per100 ?? 0).ThenByDescending(x => x.FailuresCohort).ThenBy(x => x.Die, StringComparer.Ordinal).ToList();
 
@@ -313,7 +327,7 @@ public static class AnalysisCalculator
         var rateDates = castByDate.Where(kv => evidenced.Contains(kv.Key)).ToList();
         int? cohortCast;
         if (die is null) cohortCast = rateDates.Count > 0 ? rateDates.Sum(kv => kv.Value) : null;
-        else { var m = t.CastByDie.FirstOrDefault(r => Same(r.Model, model) && Same(r.Die, die) && r.From == cf && r.To == ct); cohortCast = anyEvidence ? m?.Cast : null; }
+        else { var m = t.CastByDie.FirstOrDefault(r => Same(r.Model, model) && Same(r.Die, die) && r.From == cf && r.To == ct); cohortCast = dieRates ? m?.Cast : null; }
         var rateFailures = die is null ? cohortFound.Where(r => evidenced.Contains(r.CastingDate)).Sum(r => r.Failures) : cohortFailures;
         if (die is null && rateDates.Count > 0) rateTo = rateDates.Max(kv => kv.Key);
         measure = lastTest is null ? "Known failures per 100 wheels cast: no test evidence for this model yet"
@@ -334,11 +348,11 @@ public static class AnalysisCalculator
         // Astra, PR #14: the reference uses the same population on both sides: failures of dies WITH a matching die-matrix count ÷ their
         // wheels cast. It is "all dies" only when every die with cohort failures has that count; otherwise it is labelled partial.
         var matrix = t.CastByDie.Where(r => Same(r.Model, model) && r.From == cf && r.To == ct).ToList();
-        var matrixDies = matrix.Select(r => r.Die).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var failingDies = cohortFound.Where(r => r.Failures > 0).Select(r => r.Die).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var matrixDies = matrix.Select(r => r.Die.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var failingDies = cohortFound.Where(r => r.Failures > 0).Select(r => r.Die.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var allDiesComplete = failingDies.All(matrixDies.Contains);
-        int? allDiesCast = die is null && anyEvidence && matrix.Count > 0 ? matrix.Sum(r => r.Cast) : null;
-        int? allDiesFailures = allDiesCast is null ? null : cohortFound.Where(r => matrixDies.Contains(r.Die)).Sum(r => r.Failures);
+        int? allDiesCast = die is null && dieRates && matrix.Count > 0 ? matrix.Sum(r => r.Cast) : null;
+        int? allDiesFailures = allDiesCast is null ? null : cohortFound.Where(r => matrixDies.Contains(r.Die.Trim())).Sum(r => r.Failures);
         double? allDiesPer100 = allDiesCast is > 0 ? 100.0 * allDiesFailures!.Value / allDiesCast.Value : null;
         var allDiesMissing = failingDies.Where(x => !matrixDies.Contains(x)).OrderBy(x => x, StringComparer.Ordinal).ToList();
         var tpRows = daily.Where(r => In(r.TestDate, b.PeriodFrom, b.PeriodTo)).ToList();
@@ -365,7 +379,8 @@ public static class AnalysisCalculator
             cohortCast is > 0 ? 100.0 * rateFailures / cohortCast.Value : null, die is null && rateDates.Count > 0 ? rateDates.Min(kv => kv.Key) : null, die is null && rateDates.Count > 0 ? rateTo : null, untestedShare,
             testRate, testNote, testPeriod, dies, dates, testDays,
             new LeakLagDto(known, median, p90, buckets), machinesOut, new LeakAttributionDto(cohortFailures, assigned, unknown, supp, cohortFailures > 0 ? (double)assigned / cohortFailures : null),
-            comparison, rec, allDiesPer100, allDiesCast, allDiesFailures, allDiesComplete, allDiesMissing);
+            comparison, rec, allDiesPer100, allDiesCast, allDiesFailures, allDiesComplete, allDiesMissing,
+            die is null ? cohortFailures - rateFailures : 0);
     }
 
     /// <summary>
@@ -596,6 +611,7 @@ public static class AnalysisCalculator
             "AlreadyIncluded" => "Register CR already includes setting; kept.",
             "Unresolved" => $"Register CR {fig.CrRegister:N0} is neither warm-up + defects ({fig.WarmUp + fig.CastingDefects:N0}) nor that + setting ({fig.WarmUp + fig.CastingDefects + fig.Setting:N0}): unresolved, kept as recorded.",
             "RegisterTotal" => "CR parts not all recorded: register CR used as recorded.",
+            "NoRegister" => $"No register CR: {fig.Cr:N0} = warm-up {fig.WarmUp:N0} + defects {fig.CastingDefects:N0} + setting {fig.Setting:N0} is used.",
             _ => null,
         };
         if (fig is not null && crExplain is not null && fig.CrRegister is not null && crCalc is not null && crCalc != fig.CrRegister && fig.CrRule is "SettingAdded" or "AlreadyIncluded")
@@ -722,21 +738,26 @@ public static class AnalysisCalculator
         var byModel = rows.Where(r => r.Model is not null).GroupBy(r => r.Model!.Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => new ReworkModelDto(g.Key, g.Sum(r => r.Operations))).OrderByDescending(m => m.Operations).ThenBy(m => m.Model, StringComparer.Ordinal).ToList();
         var noModel = rows.Where(r => r.Model is null).Sum(r => r.Operations);
-        // Astra, PR #14: one denominator at one level for the whole range. The model-wise sheet is used only when it has a count on every
-        // date with rework; otherwise the register's daily machining production, if it has; otherwise whichever covers more operations,
-        // with the operations on dates it lacks left out of the rate and shown.
-        var machVols = b.Volumes.Where(v => In(v.Date, from, to) && v.Basis == VolumeBases.MachiningProcessed).GroupBy(v => v.Date).ToDictionary(g => g.Key, g => g.Sum(v => (long)v.Quantity));
-        var regMach = b.Register.Where(r => In(r.Date, from, to) && r.MachiningProduction is not null).ToDictionary(r => r.Date, r => (long)r.MachiningProduction!.Value);
-        var opsByDate = rows.GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.Sum(r => r.Operations));
-        int Uncovered(Dictionary<DateOnly, long> den) => opsByDate.Where(kv => !den.ContainsKey(kv.Key)).Sum(kv => kv.Value);
+        // Astra, PR #14 / Fable check (r4): ONE denominator at one level, chosen from ALL rework rows (a cause filter never switches it),
+        // over the rework sheet's own dates inside the range (machining after the sheet ends has no rework to compare). The model-wise
+        // sheet is used only when it has a count on every one of those dates the register has (and every date with rework); otherwise
+        // the register when it covers every date with rework; otherwise the one covering more operations, the rest shown as left out.
+        DateOnly? rwFrom = b.Rework.Count == 0 ? null : b.Rework.Min(r => r.Date), rwTo = b.Rework.Count == 0 ? null : b.Rework.Max(r => r.Date);
+        bool InSheet(DateOnly d) => rwFrom is not null && d >= rwFrom && d <= rwTo && In(d, from, to);
+        var machVols = b.Volumes.Where(v => InSheet(v.Date) && v.Basis == VolumeBases.MachiningProcessed).GroupBy(v => v.Date).ToDictionary(g => g.Key, g => g.Sum(v => (long)v.Quantity));
+        var regMach = b.Register.Where(r => InSheet(r.Date) && r.MachiningProduction is not null).ToDictionary(r => r.Date, r => (long)r.MachiningProduction!.Value);
+        var allOpsByDate = all.GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.Sum(r => r.Operations));
+        int Uncovered(Dictionary<DateOnly, long> den, Dictionary<DateOnly, int> ops) => ops.Where(kv => !den.ContainsKey(kv.Key)).Sum(kv => kv.Value);
         Dictionary<DateOnly, long>? chosen; string src;
-        if (machVols.Count > 0 && Uncovered(machVols) == 0) { chosen = machVols; src = "Model-wise production: machining pieces"; }
-        else if (regMach.Count > 0 && Uncovered(regMach) == 0) { chosen = regMach; src = "Register: machining production (as uploaded)"; }
+        if (machVols.Count > 0 && Uncovered(machVols, allOpsByDate) == 0 && regMach.Keys.All(machVols.ContainsKey)) { chosen = machVols; src = "Model-wise production: machining pieces"; }
+        else if (regMach.Count > 0 && Uncovered(regMach, allOpsByDate) == 0) { chosen = regMach; src = "Register: machining production (as uploaded)"; }
         else if (machVols.Count + regMach.Count == 0) { chosen = null; src = "Not in the source"; }
-        else if (Uncovered(machVols) <= Uncovered(regMach) && machVols.Count > 0) { chosen = machVols; src = "Model-wise production: machining pieces (part of the range)"; }
+        else if (machVols.Count > 0 && Uncovered(machVols, allOpsByDate) <= Uncovered(regMach, allOpsByDate)) { chosen = machVols; src = "Model-wise production: machining pieces (part of the range)"; }
         else { chosen = regMach; src = "Register: machining production (part of the range)"; }
+        if (chosen is not null && chosen.Count > 0) src += $", {D(chosen.Keys.Min())}–{D(chosen.Keys.Max())}";
         long? pieces = chosen is null || chosen.Count == 0 ? null : chosen.Values.Sum();
-        var excludedOps = chosen is null ? total : Uncovered(chosen);
+        var opsByDate = rows.GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.Sum(r => r.Operations));
+        var excludedOps = chosen is null ? total : Uncovered(chosen, opsByDate);
         var opsInRate = total - excludedOps;
         var measures = new List<ReworkMeasureDto>();
         var ids = rows.Where(r => r.WheelId is not null).ToList();
@@ -749,8 +770,8 @@ public static class AnalysisCalculator
                 $"Recovered ÷ operations with a result. Pending (no result recorded): {pending:N0} operations.")
             : new ReworkMeasureDto("Recovery yield", false, null, $"Needs the recovery result of each operation. Pending: {pending:N0} operations."));
         measures.Add(allIds || rows.Any(r => r.Attempt is not null)
-            ? new ReworkMeasureDto("Repeat attempts", true, allIds ? ids.GroupBy(r => (r.WheelId, Cause: r.Cause.Trim().ToUpperInvariant())).Where(g => g.Sum(r => r.Operations) > 1).Select(g => g.Key.WheelId).Distinct().Count() : rows.Where(r => r.Attempt > 1).Sum(r => r.Operations),
-                allIds ? "Wheels reworked more than once for the same cause (welding then runout is two causes, not a repeat)." : "Operations recorded as a repeat attempt (attempt > 1); wheels are not identified, so this is not a wheel count.")
+            ? new ReworkMeasureDto("Repeat attempts", true, allIds ? b.Rework.Where(r => r.WheelId is not null && ids.Any(x => x.WheelId == r.WheelId) && (cause is null || Same(r.Cause, cause))).GroupBy(r => (r.WheelId, Cause: r.Cause.Trim().ToUpperInvariant())).Where(g => g.Sum(r => r.Operations) > 1).Select(g => g.Key.WheelId).Distinct().Count() : rows.Where(r => r.Attempt > 1).Sum(r => r.Operations),
+                allIds ? "Wheels in view reworked more than once for the same cause, any date (welding then runout is two causes)." : "Operations recorded as a repeat attempt (attempt > 1); wheels are not identified, so this is not a wheel count.")
             : new ReworkMeasureDto("Repeat attempts", false, null, "Needs a wheel identifier or an attempt number."));
         // Astra, PR #13: every attempt on a wheel that was eventually recovered counts (15 failed minutes + 5 successful = 20), and the
         // measure is withheld when any of those attempts has no minutes recorded.
