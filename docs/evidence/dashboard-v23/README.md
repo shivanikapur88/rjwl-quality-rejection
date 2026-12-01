@@ -32,7 +32,7 @@ What the fence cannot stop is a write the page had already sent before another e
 | Leak L1–L12 (`v23leak.js`) | ok |
 | Labels, 4 fonts, strict (`v22labels.js`) | 140 renders, 0 fails |
 | Page load, 1366 / 390 px, synthetic and blank-cell variants | no errors, no sideways scroll |
-| Mutation check (`tools/mutation_check.py`) | see `results/mutation_result.json` |
+| Mutation check (`tools/mutation_check.py`) | **32 / 32 mutants detected**: 21 for the v21–v22 fixes and 11 for v23. The unmutated page passes all four suites. A first run caught 27: two mutants were already stopped by a second guard (now each test also checks which guard fired), one mutant was weaker than the v22 code it imitated, and two fixes lacked a dedicated case. Astra's exact CR case (W5b) and a damaged table list alone (R10e) were added. |
 | Local only, not in Git | the v23 reader on the November workbook: accepted (row-total rule holds on every row), 13 checks, 2 differ, no blank cell; the published November tables render without errors |
 
 ## Unchanged
