@@ -42,7 +42,8 @@ import openpyxl
 from openpyxl.utils import get_column_letter as L
 argv = sys.argv[1:]; opt = lambda k: argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else None
 layout_path, write_layout = opt('--layout'), opt('--write-layout'); from_columns = '--casting-from-columns' in argv; allow_older = '--allow-older' in argv
-args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout'))]
+approved_list = opt('--approved-list') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'approved_layouts.json')   # v29 (Fable): pinned in the repository
+args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout', '--approved-list'))]
 src, out = args[:2]; os.makedirs(os.path.join(out, 'runs'), exist_ok=True)
 import fcntl, time
 # v29 (Astra, review of v28): the lock is an operating-system lock held on one open file for the whole run, so there is no moment
@@ -107,14 +108,21 @@ if totals:
         try: fh = open(write_layout, 'x')
         except FileExistsError: print(f'REFUSED: {write_layout} exists; a candidate layout is written only to a new file'); sys.exit(1)
         json.dump({'layout': 'die-wise rejection summary', 'status': 'candidate', **sheet_layout}, fh, indent=1); fh.close()
-        print(f'candidate layout written to {write_layout} ({len(CAST)} casting, {len(CRAM)} CRAM columns); approve it with approve_layout.py; nothing imported'); sys.exit(1)
+        print(f'candidate layout written to {write_layout} ({len(CAST)} casting, {len(CRAM)} CRAM columns); approve it with approve_layout.py; nothing imported'); sys.exit(0)
     if not layout_path: problems.append('no --layout given: the heading lists must be checked against an approved layout')
     else:
         lay = json.load(open(layout_path)); layout_sha = hashlib.sha256(open(layout_path, 'rb').read()).hexdigest()
-        lists_sha = hashlib.sha256(json.dumps({'casting': lay.get('casting'), 'cram': lay.get('cram')}, ensure_ascii=False).encode()).hexdigest()
-        if lay.get('status') != 'approved': problems.append(f'{layout_path} is not an approved layout (status {lay.get("status")!r}); approve it with approve_layout.py')
-        elif lay.get('lists_sha256') != lists_sha: problems.append(f'{layout_path}: its heading lists were changed after approval')
+        # v29 (Fable): the approval covers the whole file (lists, version, who and when), and the file's SHA-256 must be listed in the
+        # repository's approved_layouts.json: a hand-written or re-hashed "approved" file is not enough
+        body = {k: v for k, v in lay.items() if k != 'sha256'}; doc_sha = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        try: pinned = {x['sha256'] for x in json.load(open(approved_list)).get('approved', [])}
+        except (OSError, ValueError, KeyError, TypeError): pinned = set()
+        if not isinstance(lay.get('casting'), list) or not isinstance(lay.get('cram'), list): problems.append(f'{layout_path} has no casting and CRAM heading lists')
+        elif lay.get('status') != 'approved': problems.append(f'{layout_path} is not an approved layout (status {lay.get("status")!r}); approve it with approve_layout.py')
+        elif lay.get('sha256') != doc_sha: problems.append(f'{layout_path}: it was changed after approval')
+        elif layout_sha not in pinned: problems.append(f'{layout_path} (SHA-256 {layout_sha[:12]}…) is not listed in {os.path.basename(approved_list)}; an approved layout is added there by review')
         for block in ('casting', 'cram'):
+            if not isinstance(lay.get(block), list): continue
             want, got = [norm(x) for x in lay[block]], [norm(x) for x in sheet_layout[block]]
             if want != got:
                 missing, added = [x for x in want if x not in got], [x for x in got if x not in want]
@@ -127,8 +135,9 @@ if totals:
         vals = {c: qty(ws.cell(r, c)) for c in range(3, ov + 1)}
         if not model and not die and all(v is None for v in vals.values()): continue
         if not model or not die: problems.append(f'{ws.title}!A{r}: a row without a model or die'); continue
-        if (model, die) in seen: problems.append(f'{ws.title}!A{r}: {model} {die} appears twice (first at row {seen[(model, die)]})')
-        seen.setdefault((model, die), r)
+        key = (norm(model), norm(die))   # v29 (Fable): "S1" and "s1 " are the same die
+        if key in seen: problems.append(f'{ws.title}!A{r}: {model} {die} appears twice (first at row {seen[key]})')
+        seen.setdefault(key, r)
         for c, v in vals.items():
             if v is not None: colsum[c] = colsum.get(c, 0) + v
         rep = {}
@@ -178,6 +187,7 @@ if totals:
                         'pass --casting-from-columns to take casting rejects from the columns and keep the sheet Total alongside')
 # v29 (Astra): an older month never silently replaces the current import
 cur_path = os.path.join(out, 'CURRENT')
+if month and month > datetime.date.today().strftime('%Y-%m'): problems.append(f'this sheet is for {month}, after the current month')   # v29 (Fable)
 if month and os.path.exists(cur_path) and not allow_older:
     try:
         prev = next(csv.DictReader(open(os.path.join(out, 'runs', open(cur_path).read().strip(), 'die_rejects.csv'), encoding='utf-8')))['month']

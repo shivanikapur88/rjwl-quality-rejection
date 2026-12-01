@@ -7,8 +7,9 @@
 //                         the inline style and scripts (the dashboard type loads a file the page names, and runs scripts in order);
 //   rj.<hash>.css          the stylesheet; rj-<n>.<hash>.js one file per inline script, in the source's order.
 // File names carry the first 8 hex digits of the file's SHA-256, so a published page always loads exactly the files it was built with.
-// Each script file registers itself (window.RJ_PARTS) and the stylesheet sets --rj-css-part on #rj-parts; a small script kept inline
-// (data-keep-inline) checks that every part arrived and otherwise shows which part is missing.
+// Each script file registers itself on its last line (window.RJ_PARTS, "rj-<n>:<hash of its code>") and each stylesheet sets
+// --rj-css-<n>: "<hash>" on #rj-parts in a top-level rule; #rj-parts lists what the page expects. A small script kept inline
+// (data-keep-inline) compares them, re-checks for a few seconds, and shows which part is missing, cut short or stale (v29, Fable).
 //
 // What is removed, and how each removal is proved harmless before anything is written (option 1):
 //  - scripts: comment-only lines, end-of-line // comments and lines holding only a /* */ comment (found by acorn), and the indentation
@@ -63,12 +64,13 @@ function buildScript(code, kind, where) {
 }
 // ---- CSS: a tokenizer that knows strings and url(), then css-tree's check
 function buildCss(css, where) {
+  if (/@charset/i.test(css)) fail(`${where}: @charset is not allowed (an external stylesheet would be decoded differently)`);   // v29 (Fable)
   let out = '', i = 0;
   while (i < css.length) {
     const c = css[i];
     if (c === '/' && css[i + 1] === '*') { const e = css.indexOf('*/', i + 2); if (e < 0) fail(`${where}: an unclosed CSS comment`); stats.cssCommentBytes += e + 2 - i; i = e + 2; continue; }
     if (c === '"' || c === "'") { let j = i + 1; while (j < css.length && css[j] !== c) { if (css[j] === '\\') j++; if (css[j] === '\n') fail(`${where}: a CSS string runs over a line`); j++; } out += css.slice(i, j + 1); i = j + 1; continue; }
-    if (/^url\(/i.test(css.slice(i, i + 4)) && !/^url\(\s*['"]/i.test(css.slice(i, i + 6))) { const e = css.indexOf(')', i); out += css.slice(i, e + 1); i = e + 1; continue; }
+    if (/^url\(/i.test(css.slice(i, i + 4)) && !/^url\(\s*['"]/i.test(css.slice(i, i + 6))) { const e = css.indexOf(')', i); if (e < 0) fail(`${where}: an unclosed url(`); out += css.slice(i, e + 1); i = e + 1; continue; }   // v29 (Fable): never loops
     out += c; i++;
   }
   out = out.split('\n').map((l) => { const t = l.replace(/^[ \t]+/, ''); stats.indentBytes += l.length - t.length; return t; }).filter((l, k, arr) => l.trim() !== '' || k === arr.length - 1).join('\n');
@@ -97,15 +99,30 @@ const edits = [], parts = []; let nScript = 0, nStyle = 0, keepInline = null;
   if (n.nodeName === 'script' && loc && loc.startTag) {
     if (!loc.endTag) fail('a <script> element has no end tag');
     const kind = n.attrs.some((a) => a.name === 'src') ? null : jsType(n.attrs);
-    if (kind) { const s0 = loc.startTag.endOffset, e0 = loc.endTag.startOffset, code = buildScript(text.slice(s0, e0), kind, `script ${++nScript}`);
-      if (n.attrs.some((a) => a.name === 'data-keep-inline')) { edits.push({ s: s0, e: e0, rep: code, script: nScript }); if (keepInline === null) keepInline = loc.startOffset; }
-      else { const body = `window.RJ_PARTS = (window.RJ_PARTS || []).concat(['rj-${nScript}']);\n` + code; parse(body, kind, `script ${nScript} (file)`);
-        const name = `rj-${nScript}.${sha8(body)}.js`; parts.push({ name, text: body, id: `rj-${nScript}` });
+    if (kind) {
+      for (let a = n.parentNode; a; a = a.parentNode) if (a.nodeName === 'template' || a.nodeName === '#document-fragment') fail('a <script> inside <template> would be counted as a part of the page');   // v29 (Fable)
+      const s0 = loc.startTag.endOffset, e0 = loc.endTag.startOffset, code = buildScript(text.slice(s0, e0), kind, `script ${++nScript}`);
+      if (n.attrs.some((a) => a.name === 'data-keep-inline')) {
+        if (!['body', 'div', 'section', 'main', 'article'].includes(n.parentNode.nodeName)) fail('the data-keep-inline script must sit directly in <body>, <div>, <section>, <main> or <article>');   // v29 (Fable): its marker stays where it is put
+        edits.push({ s: s0, e: e0, rep: code, script: nScript }); if (keepInline === null) keepInline = loc.startOffset; }
+      else {
+        const bad = n.attrs.filter((a) => ['defer', 'async', 'integrity', 'nomodule'].includes(a.name)).map((a) => a.name);
+        if (bad.length) fail(`script ${nScript} has ${bad.join(', ')}: harmless inline, but it would change how the split file loads`);   // v29 (Fable)
+        // v29 (Fable): the file registers itself on its LAST line, with the hash of its code, so a file cut short or a stale file with the
+        // right name is reported, and a "use strict" at its top keeps its meaning; the final file's syntax tree must be the code's plus that line
+        const h = sha8(code), reg = `window.RJ_PARTS = (window.RJ_PARTS || []).concat(['rj-${nScript}:${h}']);`, body = code.replace(/\n*$/, '\n') + reg + '\n';
+        const fin = parse(body, kind, `script ${nScript} (file)`), last = fin.body.pop();
+        if (strip(fin) !== strip(parse(code, kind, `script ${nScript} (code)`)) || !last || last.type !== 'ExpressionStatement') fail(`script ${nScript}: the file's syntax tree is not its code plus the registration line`);
+        const name = `rj-${nScript}.${sha8(body)}.js`; parts.push({ name, text: body, id: `rj-${nScript}:${h}` });
         edits.push({ s: loc.startOffset, e: loc.endOffset, rep: `<script src="${name}"${attrs(n, ['src'])}></script>`, script: nScript }); } }
     return; }
   if (n.nodeName === 'style' && loc && loc.endTag) {
-    const css = buildCss(text.slice(loc.startTag.endOffset, loc.endTag.startOffset), `style ${++nStyle}`) + '\n#rj-parts { --rj-css-part: 1; }\n';
-    const name = `rj${nStyle > 1 ? '-' + nStyle : ''}.${sha8(css)}.css`; parts.push({ name, text: css, id: `css-${nStyle}` });
+    // v29 (Fable): each stylesheet sets its own property, carrying its hash, in a rule that must be at the top level of the built file
+    const body0 = buildCss(text.slice(loc.startTag.endOffset, loc.endTag.startOffset), `style ${++nStyle}`), h = sha8(body0);
+    const css = body0 + `\n#rj-parts { --rj-css-${nStyle}: "${h}"; }\n`;
+    const top = csstree.parse(css).children.toArray(), lastRule = top[top.length - 1];
+    if (!lastRule || lastRule.type !== 'Rule' || csstree.generate(lastRule.prelude) !== '#rj-parts') fail(`style ${nStyle}: its load marker would not be a top-level rule (an unclosed block?)`);
+    const name = `rj${nStyle > 1 ? '-' + nStyle : ''}.${sha8(css)}.css`; parts.push({ name, text: css, id: `css-${nStyle}:${h}` });
     edits.push({ s: loc.startOffset, e: loc.endOffset, rep: `<link rel="stylesheet" href="${name}"${attrs(n, ['rel', 'href'])}>` }); return; }
   for (const c of n.childNodes || []) walk(c); if (n.content) walk(n.content);
 })(doc);
@@ -133,8 +150,9 @@ console.log(`source document ${docBytes(text).toLocaleString('en')} bytes; built
 for (const p of all) console.log(`  ${p.name.padEnd(24)} ${p.bytes.toLocaleString('en').padStart(9)} bytes; headroom ${(LIMIT - p.bytes).toLocaleString('en')}`);
 console.log(`  total ${all.reduce((s, p) => s + p.bytes, 0).toLocaleString('en')} bytes; limit ${LIMIT.toLocaleString('en')} per document`);
 const tight = all.filter((p) => LIMIT - p.bytes < margin); if (tight.length) fail(`less than ${margin.toLocaleString('en')} bytes of headroom in ${tight.map((p) => p.name).join(', ')}`);
-// write: a new folder, then swapped into place
+// write: a new folder, then swapped into place. v29 (Fable): an existing folder is replaced only if it is an earlier build (holds MANIFEST.json)
+if (fs.existsSync(outDir) && fs.readdirSync(outDir).length && !fs.existsSync(path.join(outDir, 'MANIFEST.json'))) fail(`${outDir} is not empty and is not an earlier build (no MANIFEST.json); choose an empty folder`);
 const tmp = path.resolve(outDir) + '.tmp-' + process.pid; fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
 for (const p of all) fs.writeFileSync(path.join(tmp, p.name), p.text);
-fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({ files: all.map((p) => ({ name: p.name, sha256: crypto.createHash('sha256').update(p.text).digest('hex'), bytes: p.bytes })) }, null, 1));
+fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({ files: all.map((p) => ({ name: p.name, sha256: crypto.createHash('sha256').update(p.text).digest('hex'), file_bytes: Buffer.byteLength(p.text), stored_bytes: p.bytes })) }, null, 1));
 const old = path.resolve(outDir) + '.old-' + process.pid; if (fs.existsSync(outDir)) fs.renameSync(outDir, old); fs.renameSync(tmp, outDir); fs.rmSync(old, { recursive: true, force: true });

@@ -19,12 +19,13 @@ CASES = [('good', True, 11), ('plantaa', False, 'pass --casting-from-columns'), 
   ('lostcol', False, 'headings differ from layout'), ('renamedcol', False, 'headings differ from layout'), ('pctbad', False, 'S2: Overall Rejection % = Overall Rejection'), ('pcttotal', False, 'Total row, Overall Rejection % = Overall Rejection'),
   ('emptyctrl', False, 'non-zero totals but no defect cells'),
   ('pcttext', False, "is '99%', not a number"), ('pctref', False, "is '#REF!', not a number"), ('pctblanktotal', False, "Total row's Overall Rejection % is None"),
-  ('older', False, 'earlier than the current import')]
+  ('older', False, 'earlier than the current import'),
+  ('future', False, 'after the current month'), ('dupcase', False, 'appears twice')]
 def gen_case(mode):
     d = os.path.join(work, 'wb', mode); shutil.rmtree(d, ignore_errors=True)
     subprocess.run(['python3', '-I', gen, d] + ([] if mode == 'good' else ['--tamper', mode]), check=True, capture_output=True); return os.path.join(d, 'DIE_synthetic.xlsx')
-LAYOUT = os.path.join(work, 'layout.json')
-run = lambda wbk, outd, extra=(), env=None: subprocess.run(['python3', '-I', imp, wbk, outd, '--layout', LAYOUT, *extra], capture_output=True, text=True, env={**os.environ, **(env or {})})
+LAYOUT, PINNED = os.path.join(work, 'layout.json'), os.path.join(work, 'approved_layouts.json')
+run = lambda wbk, outd, extra=(), env=None: subprocess.run(['python3', '-I', imp, wbk, outd, '--layout', LAYOUT, '--approved-list', PINNED, *extra], capture_output=True, text=True, env={**os.environ, **(env or {})})
 cur = lambda outd: open(os.path.join(outd, 'CURRENT')).read().strip() if os.path.exists(os.path.join(outd, 'CURRENT')) else None
 def pair_ok(outd):
     r = os.path.join(outd, 'runs', cur(outd)); rep = json.load(open(os.path.join(r, 'die_checks.json')))
@@ -34,6 +35,7 @@ CAND = os.path.join(work, 'layout.candidate.json')
 for f in (CAND, LAYOUT): os.path.exists(f) and os.remove(f)
 subprocess.run(['python3', '-I', imp, good, os.path.join(work, 'layout_out'), '--write-layout', CAND], capture_output=True)
 subprocess.run(['python3', '-I', os.path.join(tools, 'approve_layout.py'), CAND, LAYOUT, '--version', '1', '--by', 'synthetic reviewer'], check=True, capture_output=True)
+json.dump({'approved': [{'sha256': hashlib.sha256(open(LAYOUT, 'rb').read()).hexdigest(), 'version': 1, 'note': 'synthetic test layout'}]}, open(PINNED, 'w'))   # v29: the reviewed list
 def one_id(outd):
     r = os.path.join(outd, 'runs', cur(outd)); ids = {x['import_id'] for k in ('die_rejects', 'die_defects') for x in csv.DictReader(open(os.path.join(r, k + '.csv')))}
     return ids == {cur(outd)}
@@ -73,7 +75,7 @@ res['failsecond'] = ok; print(f'{"PASS" if ok else "FAIL"}  failsecond   a failu
 import time
 outd = os.path.join(work, 'out', 'lock'); shutil.rmtree(outd, ignore_errors=True); run(good, outd); before = cur(outd)
 flag = os.path.join(work, 'pause.flag'); open(flag, 'w').close()
-A = subprocess.Popen(['python3', '-I', imp, good, outd, '--layout', LAYOUT], env={**os.environ, 'IMPORT_PAUSE_AFTER_LOCK': flag}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+A = subprocess.Popen(['python3', '-I', imp, good, outd, '--layout', LAYOUT, '--approved-list', PINNED], env={**os.environ, 'IMPORT_PAUSE_AFTER_LOCK': flag}, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 t0 = time.time()
 while not os.path.exists(flag + '.ready') and time.time() - t0 < 30: time.sleep(0.05)
 os.makedirs(os.path.join(outd, 'runs', '.partial-A-staging'))
@@ -88,11 +90,18 @@ print(f'{"PASS" if res["lock"] else "FAIL"}  lock         while A holds the lock
 lay_before = open(LAYOUT).read()
 r1 = subprocess.run(['python3', '-I', imp, good, os.path.join(work, 'layout_out2'), '--write-layout', LAYOUT], capture_output=True, text=True)
 outd = os.path.join(work, 'out', 'layoutcand'); shutil.rmtree(outd, ignore_errors=True)
-r2 = subprocess.run(['python3', '-I', imp, good, outd, '--layout', CAND], capture_output=True, text=True)
+r2 = subprocess.run(['python3', '-I', imp, good, outd, '--layout', CAND, '--approved-list', PINNED], capture_output=True, text=True)
 tam = json.load(open(LAYOUT)); tam['casting'] = tam['casting'][:-1]; TAM = os.path.join(work, 'layout.tampered.json'); json.dump(tam, open(TAM, 'w'))
-r3 = subprocess.run(['python3', '-I', imp, good, outd, '--layout', TAM], capture_output=True, text=True)
+r3 = subprocess.run(['python3', '-I', imp, good, outd, '--layout', TAM, '--approved-list', PINNED], capture_output=True, text=True)
+# v29 (Fable): a layout edited AND re-hashed (a forged approval) is refused because its file is not in the reviewed list; one without lists too
+forged = {k: v for k, v in tam.items() if k != 'sha256'}; forged['sha256'] = hashlib.sha256(json.dumps(forged, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+FOR = os.path.join(work, 'layout.forged.json'); json.dump(forged, open(FOR, 'w'), indent=1)
+r5 = subprocess.run(['python3', '-I', imp, os.path.join(work, 'wb', 'lostcol', 'DIE_synthetic.xlsx'), outd, '--layout', FOR, '--approved-list', PINNED, '--casting-from-columns'], capture_output=True, text=True)
+NOL = os.path.join(work, 'layout.nolists.json'); json.dump({'status': 'approved'}, open(NOL, 'w'))
+r6 = subprocess.run(['python3', '-I', imp, good, outd, '--layout', NOL, '--approved-list', PINNED], capture_output=True, text=True)
 r4 = subprocess.run(['python3', '-I', os.path.join(tools, 'approve_layout.py'), CAND, LAYOUT, '--version', '2', '--by', 'x'], capture_output=True, text=True)
 res['layout'] = (r1.returncode == 1 and 'never' not in r1.stdout and 'exists' in r1.stdout and open(LAYOUT).read() == lay_before and r2.returncode == 1 and 'not an approved layout' in r2.stdout
-  and r3.returncode == 1 and 'changed after approval' in r3.stdout and r4.returncode == 1 and open(LAYOUT).read() == lay_before)
-print(f'{"PASS" if res["layout"] else "FAIL"}  layout       a candidate never overwrites the approved file; a candidate is not accepted; an approved file edited later is refused; approval never overwrites')
+  and r3.returncode == 1 and 'changed after approval' in r3.stdout and r4.returncode == 1 and open(LAYOUT).read() == lay_before
+  and r5.returncode == 1 and 'is not listed in' in r5.stdout and r6.returncode == 1 and 'no casting and CRAM heading lists' in r6.stdout and 'Traceback' not in r6.stderr)
+print(f'{"PASS" if res["layout"] else "FAIL"}  layout       a candidate never overwrites the approved file; a candidate is not accepted; an approved file edited later, or edited and re-hashed, is refused; a layout without lists is refused; approval never overwrites')
 print(json.dumps({'cases': res, 'all': all(res.values())}))

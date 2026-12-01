@@ -41,7 +41,7 @@ const wi = process.argv.indexOf('--widths'); const widths = wi > 0 ? process.arg
           let res = [[255, 255, 255, 1]]; const bodyBg = parse(getComputedStyle(document.body).backgroundColor); if (bodyBg[3] > 0) res = [over(bodyBg, [255, 255, 255, 1])];
           for (const L of layers.reverse()) { const next = []; for (const base of res) for (const c of L) next.push(over(c, base)); res = next; } return res; };
         const fails = [], marks = []; let measured = 0;
-        const vis = (el) => { const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return false; } return !el.closest('.rj-vh,[hidden],[aria-hidden="true"]:not(svg)'); };
+        const vis = (el) => { const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false; for (let n = el; n && n.nodeType === 1; n = n.parentElement) { const cs = getComputedStyle(n); if (cs.display === 'none' || cs.visibility === 'hidden' || +cs.opacity === 0) return false; } return !el.closest('.rj-vh,[hidden]'); };   // v29 (Fable): text hidden only from screen readers (aria-hidden) is still seen, so it is measured
         const opa = (el) => { let o = 1; for (let n = el; n && n.nodeType === 1; n = n.parentElement) o *= +getComputedStyle(n).opacity; return o; };
         for (const el of document.querySelectorAll('.rj *')) {
           const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()); if (!own || !vis(el)) continue;

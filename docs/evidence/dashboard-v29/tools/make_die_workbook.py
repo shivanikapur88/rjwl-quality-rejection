@@ -22,7 +22,9 @@ MODE (valid unless marked "refused"):
   emptyctrl  a listed die with no defect cells given an Overall Rejection of 5, carried into the Total row and its % (refused)
   v29 (Astra, review of v28):
   pcttext    a die's Overall Rejection % typed as text "99%" (refused)      pctref     a die's % an Excel #REF! error (refused)
-  pctblanktotal the Total row's % left blank (refused)                       older      the same sheet dated Aug '26 (refused while Sep is current)"""
+  pctblanktotal the Total row's % left blank (refused)                       older      the same sheet dated Aug '26 (refused while Sep is current)
+  v29 (Fable check):
+  future     the sheet dated a month that has not begun (refused)           dupcase    die "S2" listed again as "s2 " (refused)"""
 import os, random, sys
 from openpyxl import Workbook
 out = sys.argv[1]; tamper = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--tamper' else None; os.makedirs(out, exist_ok=True); R = random.Random(27)
@@ -31,13 +33,16 @@ CRAM = ['C.I. RING UNCLEAN', 'B.H ON RIM', 'PIN DEEP', 'NON FILLING', 'BORE SHIF
 if tamper == 'nowarmup': CAST[0] = 'Warmup shots'
 if tamper == 'duphead': CAST[3] = 'Bore B/H'
 wb = Workbook(); ws = wb.active; ws.title = 'Sheet1'
-ws['A1'] = 'Month'; ws['B1'] = None if tamper == 'nomonth' else ("Aug '26" if tamper == 'older' else "Sep '26"); ws['D1'] = 'Die Wise Defect Wise Rejection'
+import datetime as _dt
+_fut = _dt.date.today().replace(day=1) + _dt.timedelta(days=62)
+ws['A1'] = 'Month'; ws['B1'] = None if tamper == 'nomonth' else ("Aug '26" if tamper == 'older' else (_fut.strftime("%b '%y") if tamper == 'future' else "Sep '26")); ws['D1'] = 'Die Wise Defect Wise Rejection'
 T1 = 4 + len(CAST); T2 = T1 + 1 + len(CRAM); OV = T2 + 1
 for c, h in ((1, 'Model Name'), (2, 'Cavity No.'), (3, 'Production'), (T1, 'Total'), (T2, 'Total' if tamper != 'nototal' else None), (OV, 'Overall Rejection'), (OV + 1, 'Overall Rejection %')): ws.cell(2, c, h)
 for i, h in enumerate(CAST): ws.cell(3, 4 + i, h)
 for i, h in enumerate(CRAM): ws.cell(3, T1 + 1 + i, h)
 DIES = [('ALPHA FR', f'S{i}') for i in range(1, 7)] + [('BETA 17', 'S7'), ('BETA 17', 'S8'), ('BETA 17', 'S9'), ('HF FRONT', 'S24'), ('HF FRONT', 'S25'), ('ABVA RR', 'S1')]
 if tamper == 'dupdie': DIES.insert(3, ('ALPHA FR', 'S2'))
+if tamper == 'dupcase': DIES.insert(3, ('ALPHA FR', 's2 '))
 row, tot = 4, {}
 for n, (m, d) in enumerate(DIES):
     ws.cell(row, 1, m); ws.cell(row, 2, d)

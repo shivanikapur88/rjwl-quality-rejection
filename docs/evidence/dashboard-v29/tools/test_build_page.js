@@ -19,6 +19,11 @@
 //    stays inline; MANIFEST.json lists every document with its full hash.
 // B12 (v29) CSS strings and url() holding "/*" or "//" are kept; the generated stylesheet equals the source's.
 // B14 (v29, Astra) a script the browser would move is refused (see below).
+// B15 (v29, Fable) refused, each quickly and without writing: defer / async / integrity on a script to be split, a script inside <template>,
+//    a data-keep-inline script inside <p>, @charset, an unclosed url(, an unclosed @media block (its load marker would not be top level),
+//    and a non-empty output folder that is not an earlier build (left untouched).
+// B16 (v29, Fable; whitespace before a directive is allowed) each file registers on its LAST line with the hash of its code, so "use strict" stays the first statement; two
+//    stylesheets get their own markers; MANIFEST gives file and stored sizes.
 // B13 (v29) indentation inside a template literal that a builder strips anyway is refused by the syntax-tree check (a copy of the builder
 //    that strips every line is refused).
 const fs = require('fs'); const path = require('path'); const crypto = require('crypto'); const { spawnSync } = require('child_process');
@@ -90,8 +95,8 @@ const h8 = (f) => crypto.createHash('sha256').update(fs.readFileSync(path.join(o
 const order = [...idx.matchAll(/(?:href|src)="(rj[^"]+)"/g)].map((m) => m[1]);
 res.B11 = { exit: r.status, files: fl, order,
   checks: [order.length === 3 && /^rj\.[0-9a-f]{8}\.css$/.test(order[0]) && /^rj-1\./.test(order[1]) && /^rj-2\./.test(order[2]), order.every((f) => fl.includes(f) && f.includes('.' + h8(f).slice(0, 8) + '.')),
-    order.filter((f) => f.endsWith('.js')).every((f, i) => fs.readFileSync(path.join(out, f), 'utf8').startsWith(`window.RJ_PARTS = (window.RJ_PARTS || []).concat(['rj-${i + 1}']);`)),
-    fs.readFileSync(path.join(out, order[0] || 'none'), { encoding: 'utf8', flag: 'a+' }).includes('#rj-parts { --rj-css-part: 1; }'), idx.includes('data-parts="css-1 rj-1 rj-2"'),
+    order.filter((f) => f.endsWith('.js')).every((f, i) => /\nwindow\.RJ_PARTS = \(window\.RJ_PARTS \|\| \[\]\)\.concat\(\['rj-\d:[0-9a-f]{8}'\]\);\n$/.test(fs.readFileSync(path.join(out, f), 'utf8'))),
+    /#rj-parts \{ --rj-css-1: "[0-9a-f]{8}"; \}\n$/.test(fs.readFileSync(path.join(out, order[0] || 'none'), { encoding: 'utf8', flag: 'a+' })), /data-parts="css-1:[0-9a-f]{8} rj-1:[0-9a-f]{8} rj-2:[0-9a-f]{8}"/.test(idx),
     /<script data-keep-inline>\nwindow\.C = 3;\n<\/script>/.test(idx), man.files.length === 4 && man.files.every((x) => fl.includes(x.name) && x.sha256 === h8(x.name))] };
 res.B11.ok = r.status === 0 && res.B11.checks.every(Boolean);
 // B12
@@ -106,4 +111,20 @@ r = run(mut2, tail, path.join(work, 'b13')); fs.rmSync(mut2); res.B13 = { exit: 
 // B14 (v29, Astra): markup the browser repairs by moving a script (a <div> misplaced inside a table) is refused, never built to run twice.
 const MOVE = W('b14.src.html', '<table><tr><td><script>\nwindow.n = (window.n || 0) + 1;\n</script></td></tr><div><script>\nwindow.m = (window.m || 0) + 1;\n</script></div></table>\n');
 r = run(builder, MOVE, path.join(work, 'b14')); res.B14 = { exit: r.status, message: r.stdout.trim().split('\n').pop() }; res.B14.ok = r.status === 1 && /comes before script/.test(res.B14.message);
+// B15
+const REF = { defer: '<script defer>\nwindow.a = 1;\n</script>\n', async: '<script async>\nwindow.a = 1;\n</script>\n', integrity: '<script integrity="sha256-x">\nwindow.a = 1;\n</script>\n',
+  template: '<template><script>\nwindow.a = 1;\n</script></template>\n', keepinp: '<p>text <script data-keep-inline>\nwindow.a = 1;\n</script></p>\n',
+  charset: '<style>\n@charset "utf-8";\n.a { color: red; }\n</style>\n', url: '<style>\n.a { background: url(x.png; }\n</style>\n', media: '<style>\n@media print {\n.a { color: red; }\n</style>\n' };
+res.B15 = {}; for (const [k, v] of Object.entries(REF)) { const t0 = Date.now(); const rr = spawnSync('node', [builder, W('b15' + k + '.src.html', v), path.join(work, 'b15' + k)], { encoding: 'utf8', env: process.env, timeout: 20000 });
+  res.B15[k] = rr.status === 1 && /REFUSED/.test(rr.stdout) && Date.now() - t0 < 15000 && !fs.existsSync(path.join(work, 'b15' + k)); }
+const foreign = path.join(work, 'b15foreign'); fs.rmSync(foreign, { recursive: true, force: true }); fs.mkdirSync(foreign); fs.writeFileSync(path.join(foreign, 'data.csv'), 'keep');
+r = run(builder, small, foreign); res.B15.foreign = r.status === 1 && /not an earlier build/.test(r.stdout) && fs.readFileSync(path.join(foreign, 'data.csv'), 'utf8') === 'keep';
+res.B15.ok = Object.values(res.B15).every(Boolean);
+// B16
+out = path.join(work, 'b16'); r = run(builder, W('b16.src.html', '<style>\n.a { color: red; }\n</style>\n<style>\n.b { color: blue; }\n</style>\n<script>\n"use strict";\nwindow.s = 1;\n</script>\n'), out);
+const f16 = fs.existsSync(out) ? fs.readdirSync(out) : [], js16 = f16.find((f) => f.endsWith('.js')), m16 = f16.includes('MANIFEST.json') ? JSON.parse(fs.readFileSync(path.join(out, 'MANIFEST.json'), 'utf8')) : { files: [] };
+const css16 = f16.filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(path.join(out, f), 'utf8')).join('\n');
+res.B16 = { exit: r.status, strictFirst: js16 ? fs.readFileSync(path.join(out, js16), 'utf8').trimStart().startsWith('"use strict";') : false, markers: /--rj-css-1:/.test(css16) && /--rj-css-2:/.test(css16),
+  manifest: m16.files.every((x) => x.file_bytes > 0 && x.stored_bytes >= x.file_bytes) };
+res.B16.ok = r.status === 0 && res.B16.strictFirst && res.B16.markers && res.B16.manifest;
 res.all = Object.keys(res).every((k) => res[k].ok); console.log(JSON.stringify(res, null, 1));

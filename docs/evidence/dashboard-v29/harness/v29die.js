@@ -5,6 +5,9 @@
 // G13 (Astra M3) "All dies": a column with no recorded value reads "Not reported", one with some blanks "N counted · M dies blank".
 // G14 (Astra M3) the foot line gives, for each rate, the recorded rejects it leaves out (without production; with a stage not reported).
 // G15 (Astra M6) the reference line is drawn in the muted text colour and labelled "Model average x.x%".
+// G16 (Fable M-5) at 1366 px the die table fits its card for every model, a partly blank "All dies" row included.
+// G17 (Fable M-3) a publication with NO defect table: "Top defects" reads "Withheld" and the flag says the list is missing.
+// G18 (Fable M-4) dies without production that report only one stage: Total's left-out rejects count every recorded stage.
 // Earlier header: Dashboard v28: the die-wise card after Astra's review of v27, on SYNTHETIC tables (tools/make_die_workbook.py → tools/parse_die.py).
 // Usage: node v28die.js <tables dir (die_rejects.csv, die_defects.csv, index.html, ...)> <work dir> <harness dir> <blob dir>
 // G1 every die row of every model equals an independent computation: production, warm-up, casting defects, sheet casting Total (◆ where it
@@ -55,8 +58,10 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
       r.plant_casting_total === '' ? '—' : int(+r.plant_casting_total) + (diff(r) ? ' ◆' : ''), REP.cram(r) ? int(+r.cram) : 'Not reported', rateTxt(r, 'cr'), rateTxt(r, 'cram'), rateTxt(r, 'total')];
       res.push(JSON.stringify(c.slice(0, 9)) === JSON.stringify(want) || { die: r.die, got: c.slice(0, 9), want }); });
     if (mine.length > 1) { const t = v.rows[mine.length];
-      const agg = (k, has) => { const rs = mine.filter(has), blank = mine.length - rs.length; if (!rs.length) return 'Not reported'; const v2 = int(rs.reduce((a, r) => a + (+r[k] || 0), 0)); return blank ? `${v2} counted · ${blank} die${blank > 1 ? 's' : ''} blank` : v2; };
-      const want = ['All dies', agg('production', (r) => r.production !== ''), agg('warm_up', REP.cr), agg('casting_defects', REP.cr), agg('plant_casting_total', (r) => r.plant_casting_total !== ''), agg('cram', REP.cram), wrate(mine, 'cr'), wrate(mine, 'cram'), wrate(mine, 'total')];
+      // v29: a partly blank column reads "N counted" with "M dies blank" on a second line (textContent joins them); a sheet Total with no value reads "—"
+      const agg = (k, has) => { const rs = mine.filter(has), blank = mine.length - rs.length; if (!rs.length) return 'Not reported'; const v2 = int(rs.reduce((a, r) => a + (+r[k] || 0), 0)); return blank ? `${v2} counted${blank} die${blank > 1 ? 's' : ''} blank` : v2; };
+      const pt = agg('plant_casting_total', (r) => r.plant_casting_total !== '');
+      const want = ['All dies', agg('production', (r) => r.production !== ''), agg('warm_up', REP.cr), agg('casting_defects', REP.cr), pt === 'Not reported' ? '—' : pt, agg('cram', REP.cram), wrate(mine, 'cr'), wrate(mine, 'cram'), wrate(mine, 'total')];
       res.push(JSON.stringify(t.slice(0, 9)) === JSON.stringify(want) || { die: 'All dies', got: t.slice(0, 9), want }); }
     return res; };
   const sortDies = (rows) => rows.slice().sort((a, b) => +a.die.replace(/\D/g, '') - +b.die.replace(/\D/g, ''));
@@ -116,7 +121,19 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
     { ...base, model: 'KAPPA PART', die: 'S1', production: '500', warm_up: '1', casting_defects: '1', cram: '2' }, { ...base, model: 'KAPPA PART', die: 'S2', production: '', warm_up: '1', casting_defects: '1', cram: '2' }];
   p = await open(build('blanks', blanks, defs0)); const io = await pick(p, 'IOTA BLANK'), ka = await pick(p, 'KAPPA PART'); await p.close();
   out.G13 = { iota: io.rows[2], kappa: ka.rows[2] };
-  const g13 = io.rows[2][1] === 'Not reported' && io.rows[2][5] === 'Not reported' && io.rows[2][2] === '3' && ka.rows[2][1] === '500 counted · 1 die blank' && ka.rows[2][5] === '4';
+  const g13 = io.rows[2][1] === 'Not reported' && io.rows[2][5] === 'Not reported' && io.rows[2][2] === '3' && ka.rows[2][1] === '500 counted1 die blank' && ka.rows[2][5] === '4';
+  // ---- G16: the table fits at 1366 for every model (with the partly blank KAPPA PART) ----
+  p = await open(build('blanks', blanks, defs0)); const fit = [];
+  for (const m of [...new Set(blanks.map((r) => r.model))]) { await pick(p, m); fit.push(await p.evaluate((m) => { const w = document.querySelector('#diewise .rj-tablewrap'), t = w.querySelector('table'); return { m, table: t.scrollWidth, wrap: w.clientWidth }; }, m)); }
+  await p.close(); out.G16 = fit.filter((x) => x.table > x.wrap); const g16 = fit.length > 3 && !out.G16.length;
+  // ---- G17: no defect table at all ----
+  p = await open(build('nodefsfile', rej0, null)); const nf = await read(p); await p.close();
+  out.G17 = { cells: nf.rows.map((r) => r[9]), flag: nf.flag }; const g17 = nf.rows.slice(0, -1).every((r) => r[9] === 'Withheld') && /missing from this publication/.test(nf.flag);
+  // ---- G18: one-stage dies without production in Total's left-out count ----
+  const edge = [...rej0, { ...base, model: 'EDGE ONE', die: 'S1', production: '', warm_up: '2', casting_defects: '4', cram: '', cram_reported: '0' }, { ...base, model: 'EDGE ONE', die: 'S2', production: '', warm_up: '', casting_defects: '', casting_reported: '0', cram: '5' },
+    { ...base, model: 'EDGE ONE', die: 'S3', production: '', warm_up: '1', casting_defects: '2', cram: '3' }, { ...base, model: 'EDGE ONE', die: 'S4', production: '400', warm_up: '1', casting_defects: '1', cram: '1' }];
+  p = await open(build('edge', edge, defs0)); const ed = await pick(p, 'EDGE ONE'); await p.close(); out.G18 = ed.foot;
+  const g18 = /Total leaves out 17 on 3 dies without production/.test(ed.foot) && /CR leaves out 9 on 2 dies without production/.test(ed.foot) && /CRAM leaves out 8 on 2 dies without production/.test(ed.foot);
   // ---- G15 (M6): the labelled, darker reference line ----
   p = await open(build('good', rej0, defs0)); const g15o = await p.evaluate(() => { const svg = document.querySelector('#diewise [data-draw="dieRate"] svg'); const l = svg && svg.querySelector('line.rj-refline'), tx = svg && svg.querySelector('text.rj-ref');
     return { stroke: l && getComputedStyle(l).stroke, muted: getComputedStyle(document.querySelector('.rj')).getPropertyValue('--color-fg-muted').trim(), label: tx && tx.textContent }; }); await p.close();
@@ -126,7 +143,7 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
   for (const w of [360, 390, 768]) { p = await open(build('good', rej0, defs0), w); await p.selectOption('#rj-diemodel', np.model); await p.waitForTimeout(150);
     out.G9[w] = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, vis: [...document.querySelectorAll('#die-table td')].filter((td) => /^(Not reported|No production recorded|Not recorded)$/.test(td.textContent)).map((td) => td.offsetHeight > 0) })); await p.close(); }
   const g9 = Object.entries(out.G9).every(([w, g]) => g.sw <= +w && g.vis.length > 0 && g.vis.every(Boolean));
-  out.ok = { G1: !out.G1.length, G2: g2, G3: g3, G4: g4, G5: g5, G6: g6.every(Boolean), G7: g7.every(Boolean), G8: g8, G9: g9, G10: g10, G11: g11, G12: g12, G13: g13, G14: g14, G15: g15 };
+  out.ok = { G1: !out.G1.length, G2: g2, G3: g3, G4: g4, G5: g5, G6: g6.every(Boolean), G7: g7.every(Boolean), G8: g8, G9: g9, G10: g10, G11: g11, G12: g12, G13: g13, G14: g14, G15: g15, G16: g16, G17: g17, G18: g18 };
   for (const k of Object.keys(out.ok)) out.ok[k] = !!out.ok[k];
   out.all = Object.values(out.ok).every(Boolean) && !errs.length; out.pageErrors = errs; console.log(JSON.stringify(out, null, 1)); await b.close();
 })();

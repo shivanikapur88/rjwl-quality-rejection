@@ -1,0 +1,156 @@
+{
+ "B1": {
+  "exit": 0,
+  "kept": [
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "dropped": [
+   true,
+   true,
+   true
+  ],
+  "ok": true
+ },
+ "B2": {
+  "exit": 1,
+  "message": "REFUSED: less than 300,000 bytes of headroom in index.html, rj.07004a79.css, rj-1.4d408ca1.js (nothing written)",
+  "kept": true,
+  "ok": true
+ },
+ "B3": {
+  "exit": 1,
+  "message": "REFUSED: script 1: the built syntax tree differs from the source (nothing written)",
+  "ok": true
+ },
+ "B4": {
+  "exit": 1,
+  "message": "REFUSED: script 1 does not parse: Unexpected token (2:10) (nothing written)",
+  "ok": true
+ },
+ "B5": {
+  "css": true,
+  "html": true,
+  "pre": true,
+  "textarea": true,
+  "attr": true,
+  "ok": true
+ },
+ "B6": {
+  "upper": true,
+  "datasrc": true,
+  "json": true,
+  "ok": true
+ },
+ "B7": {
+  "--margin": true,
+  "--margin abc": true,
+  "--margin -100000": true,
+  "--margin=262100": true,
+  "--margin=0": true,
+  "ok": true
+ },
+ "B8": {
+  "exit": 1,
+  "ok": true
+ },
+ "B9": {
+  "exit": 0,
+  "removed": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "kept": [
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "ok": true
+ },
+ "B10": {
+  "exit": 0,
+  "kept": [
+   true,
+   true
+  ],
+  "commentGone": true,
+  "dropped": true,
+  "real": true,
+  "ok": true
+ },
+ "B11": {
+  "exit": 0,
+  "files": [
+   "MANIFEST.json",
+   "index.html",
+   "rj-1.bcdafdd5.js",
+   "rj-2.1698a69c.js",
+   "rj.07004a79.css"
+  ],
+  "order": [
+   "rj.07004a79.css",
+   "rj-1.bcdafdd5.js",
+   "rj-2.1698a69c.js"
+  ],
+  "checks": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "ok": true
+ },
+ "B12": {
+  "exit": 0,
+  "kept": [
+   true,
+   true,
+   true
+  ],
+  "dropped": true,
+  "ok": true
+ },
+ "B13": {
+  "exit": 1,
+  "message": "REFUSED: script 1: the built syntax tree differs from the source (nothing written)",
+  "ok": true
+ },
+ "B14": {
+  "exit": 1,
+  "message": "REFUSED: script 2 comes before script 1 in the source but after it in the page (the browser moves it); fix the markup (nothing written)",
+  "ok": true
+ },
+ "B15": {
+  "defer": true,
+  "async": true,
+  "integrity": true,
+  "template": true,
+  "keepinp": true,
+  "charset": true,
+  "url": true,
+  "media": true,
+  "foreign": true,
+  "ok": true
+ },
+ "B16": {
+  "exit": 0,
+  "strictFirst": true,
+  "markers": true,
+  "manifest": true,
+  "ok": true
+ },
+ "all": true
+}
