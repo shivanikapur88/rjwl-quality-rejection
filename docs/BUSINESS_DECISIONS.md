@@ -77,4 +77,5 @@ The analysis screens ([ANALYSIS_DATASETS.md](ANALYSIS_DATASETS.md)) read a workb
 | A8 | **Lot, heat or wheel identifier** on PT/final rejects and rework | Links a late reject to its casting batch; unique wheels, repeats, recovery yield | Not linked; those rework measures disabled |
 | A9 | Which supervisors see plant-level analysis | The dataset covers several shops | A supervisor needs every shop the dataset covers |
 | A11 | **Stage sheets list only non-zero defects?** | The app reads a date inside a sheet's span with no rows as a recorded zero | Applied; confirm with the plant |
+| A12 | **Die rates with untested wheels** | With half or more of a cohort's wheels cast on dates without test evidence, die rates and the dies reference are withheld | Applied; confirm the threshold with the plant |
 | A10 | **Owner approval** of the formulas in ANALYSIS_DATASETS.md for an isolated November trial | Analysis readiness is separate from live-capture readiness | Pilot only; synthetic data in Git |
