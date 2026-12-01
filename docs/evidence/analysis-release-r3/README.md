@@ -14,3 +14,4 @@ row-level plant data here.
 | `design_check/` | Overflow check at five widths, phone note marking, the warning clamp fix after the clean-clone run |
 | `screenshots/` | Desktop (1366 px), tablet (768 px) and phone (390 px) screenshots of every screen and the end-to-end steps |
 | `dashboard-v18/` | Shared claude.ai analysis dashboard page v18 (store version 20): source, v17 → v18 diff, checks (plant figures removed) |
+| `dashboard-v19/` | Shared dashboard page v19 (store version 21): title "Rejection Analysis" and the RICO logo; the complete November month published from the plant workbook (publication `mx4fucq0b736rz`, 1–30 Nov) with its check results; the leak tracker re-parsed and found identical to the live leak tables; scripts used (no plant figures in this repository) |
