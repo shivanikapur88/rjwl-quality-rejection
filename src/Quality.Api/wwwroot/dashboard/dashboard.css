@@ -599,3 +599,16 @@ code { font-size: 0.8125rem; }
   #analysis p.warning { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
   #analysis p.warning.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
 }
+/* a clamped warning shows exactly two lines: its vertical padding becomes a transparent border band (overflow clips inside the
+   border, so no sliver of a third line shows); the visible outline is drawn by a shadow */
+@media (max-width: 600px) {
+  #analysis p.warning:not(.open) { padding: 0 14px; border: 10px solid transparent; border-left-width: 1px; border-right-width: 1px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+}
+/* RICO logo (white reverse on the navy bar) with the app title "Rejection Analysis" */
+.brand.has-logo::before { content: none; }
+.brand.has-logo { gap: 12px; }
+.brand-logo { display: block; height: 18px; width: auto; flex: none; }
+.brand-title { font-weight: 700; opacity: 1 !important; display: inline !important; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .35); line-height: 1.2; }
+@media (max-width: 420px) { .brand-logo { height: 15px; } .brand-title { padding-left: 10px; font-size: 1rem; } }
+.brand .brand-title { font-weight: 600; }

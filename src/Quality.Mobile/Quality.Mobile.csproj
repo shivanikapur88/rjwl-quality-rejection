@@ -14,7 +14,7 @@
     <SingleProject>true</SingleProject>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ApplicationTitle>Quality Rejection</ApplicationTitle>
+    <ApplicationTitle>Rejection Analysis</ApplicationTitle>
     <!-- CONFIRM: replace with your organisation's package id before publishing. It cannot be changed after release. -->
     <ApplicationId>com.yourcompany.qualityrejection</ApplicationId>
     <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
@@ -55,6 +55,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <MauiImage Include="Resources\Images\rico_logo.png" BaseSize="160,30" />
     <MauiIcon Include="Resources\AppIcon\appicon.svg" ForegroundFile="Resources\AppIcon\appiconfg.svg" Color="#1F3A5F" />
     <!-- iOS needs a launch screen (otherwise the app runs letter-boxed); Android keeps its existing start-up unchanged. -->
     <MauiSplashScreen Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'ios'" Include="Resources\Splash\splash.svg" Color="#1F3A5F" BaseSize="128,128" />

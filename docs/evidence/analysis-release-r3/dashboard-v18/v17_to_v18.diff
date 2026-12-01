@@ -1,0 +1,33 @@
+217a218,222
+>   /* v18, minimal text on phones: notes, subtitles and KPI sub-lines show two lines; a tap shows the rest. */
+>   @media (max-width: 520px) {
+>     .rj-card .rj-sub, .rj-kpi-foot, .rj-foot, .rj-section-head p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+>     .rj-card .rj-sub.rj-open, .rj-kpi-foot.rj-open, .rj-foot.rj-open, .rj-section-head p.rj-open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+>   }
+1377c1382
+<   // dates whose wheels have had time to be tested (78% of failures are found within 3 days); later dates are named as awaiting tests.
+---
+>   // dates whose wheels have had time to be tested (within the model's measured 90% lag, leakP90); later dates are named as awaiting tests.
+1380c1385,1390
+<   const leakCover = () => { const last = leakLast(); if (!last) return null; const d = new Date(last + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - 3); return d.toISOString().slice(0, 10); };
+---
+>   // v18 (Fable check r4): the cutoff is the selected model's measured 90% lag from casting to test (3 days only without any lag).
+>   const leakP90 = () => { const t = leakSel('leak_tests'); if (!t || !t.length) return null;
+>     const lags = t.map((r) => ({ lag: Math.round((new Date(r.test_date) - new Date(r.mfg_date)) / 864e5), q: +r.qty })).filter((x) => x.lag >= 0 && x.q > 0).sort((a, b) => a.lag - b.lag);
+>     const tot = d3.sum(lags, (x) => x.q); if (!tot) return null; let acc = 0; for (const x of lags) { acc += x.q; if (acc >= 0.9 * tot) return x.lag; } return lags[lags.length - 1].lag; };
+>   const leakCover = () => { const last = leakLast(); if (!last) return null; const p = leakP90(); const d = new Date(last + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - (p ?? 3)); return d.toISOString().slice(0, 10); };
+>   const leakEarlyCast = () => { const t = leakSel('leak_tests'); const e = t && t.length ? d3.min(t, (r) => r.mfg_date) : null; return e && e < '2026-11-01' ? e : null; };
+1383c1393,1394
+<     el.textContent = `${RJ.state.leak}: ${RJ.int(nov)} leak failures among wheels cast in November (${RJ.int(all)} in the tracker, including wheels cast 27–31 Oct), leak tests to ${last ? RJ.day(last) : '—'} · each wheel is tested once · plant tracker, not reconciled to the CRAM register`; });
+---
+>     const early = leakEarlyCast();
+>     el.textContent = `${RJ.state.leak}: ${RJ.int(nov)} leak failures among wheels cast in November (${RJ.int(all)} in the tracker` + (early ? `, incl. wheels cast ${RJ.day(early)}–31 Oct` : '') + `), tests to ${last ? RJ.day(last) : '—'} · tested once · plant tracker`; });
+1396c1407
+<     el.textContent = later.length ? `Awaiting test coverage (not plotted): wheels cast ${RJ.day(later[0].mfg_date)}–${RJ.day(later[later.length - 1].mfg_date)}, ${RJ.int(d3.sum(later, (r) => +r.cast))} wheels.` : ''; });
+---
+>     el.textContent = later.length ? `Awaiting test coverage (within the ${leakP90() ?? 3}-day 90% lag of the last test; not plotted): wheels cast ${RJ.day(later[0].mfg_date)}–${RJ.day(later[later.length - 1].mfg_date)}, ${RJ.int(d3.sum(later, (r) => +r.cast))} wheels.` : ''; });
+1439a1451,1454
+> 
+>   // v18: on phones a clamped note opens on tap.
+>   document.addEventListener('click', (e) => { const n = e.target.closest && e.target.closest('.rj-card .rj-sub, .rj-kpi-foot, .rj-foot, .rj-section-head p');
+>     if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });

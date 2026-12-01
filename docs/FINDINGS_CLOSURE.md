@@ -943,3 +943,9 @@ register notes are shorter; the shared dashboard v18 clamps its notes on phones 
 figures recomputed with 0 mismatches. Six medium findings (a 0% from rejects on dates without a count; two machining sheets read as
 one span; die rates over untested dates; the die view's own lag; a rework denominator that changed with the cause filter; the app's
 register comparison surviving a day rollover) and ten low ones fixed with tests; the re-check's six low items fixed or documented.
+
+**Owner request (1 Dec 2026): the app is titled "Rejection Analysis" with the RICO logo.** Web dashboard and QR-label page: the
+RICO logo (white reverse on the navy bar) and "Rejection Analysis" replace the placeholder mark and "Quality Rejection Dashboard";
+page titles, the installable app's name ("Rejection Analysis", short "Rejections") and the offline cache follow. Android app: app
+name "Rejection Analysis" (launcher label), shell title, and the sign-in screen shows the RICO logo (brand blue) above the title.
+The logo file is the one the owner supplied (transparent PNG, trimmed). Screenshots: `docs/evidence/analysis-release-r3/screenshots/branding/`.

@@ -83,13 +83,13 @@
     const key = location.hash;
     markTabs(view);
     if (!view) {
-      if (shownView !== null) { shownView = null; el('analysis').hidden = true; el('dash').hidden = false; document.title = 'Quality Rejection Dashboard'; }
+      if (shownView !== null) { shownView = null; el('analysis').hidden = true; el('dash').hidden = false; document.title = 'Rejection Analysis'; }
       lastRouted = key; return;
     }
     if (key === lastRouted && shownView === view) return;
     lastRouted = key; shownView = view;
     el('dash').hidden = true; el('analysis').hidden = false; el('tip').hidden = true;
-    document.title = VIEWS[view] + ' · Quality Rejection';
+    document.title = VIEWS[view] + ' · Rejection Analysis';
     const run = { model: showModel, leak: showLeak, rework: showRework, wip: showWip, recon: showRecon }[view];
     const mine = ++seq; loading = true;
     Promise.resolve(run(p, mine, focus && !places.has(key))).then(() => { if (mine !== seq) return; if (!focus) restorePlace(key); loading = false; }, () => { if (mine === seq) loading = false; });

@@ -315,4 +315,11 @@ test evidence, GDC entries include setting, rates on matching dates, rework and 
 arithmetic mismatches; its findings are fixed. Recommendation unchanged: a **synthetic walkthrough** with the plant team now; the
 **isolated November trial** after the owner signs off the formulas (A10) and answers A1 and A11; live capture stays on hold.
 
+**After Astra's review of PR #14 (round r3):** the partial-workbook risks are closed with tests: one resolution per day (each CRAM
+stage, each CR part, an unconfirmed 0), test evidence that never comes from a "not run" record, a dies reference on the same
+population, rates only on dates both sources cover, one rework denominator. A complete Fable check and its re-check found 0
+arithmetic mismatches; their findings are fixed. Recommendation: synthetic walkthrough now; the isolated November trial as a
+**supervised side-by-side reconciliation** (not official figures) once the owner signs off A10 and the plant answers A1, A11
+and A12; live capture stays on hold.
+
 **Live shared-handset capture readiness:** unchanged — **on hold** (see above). The analysis screens do not depend on it.
