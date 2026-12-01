@@ -1,5 +1,5 @@
---- /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.v22.html	2026-12-01 10:27:03.150136121 +0000
-+++ /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.html	2026-12-01 11:38:47.436615503 +0000
+--- index.v22.html	2026-12-01 10:27:03.150136121 +0000
++++ index.html	2026-12-01 11:38:47.436615503 +0000
 @@ -246,6 +246,7 @@
    .rj-calbar-t i.above { background: var(--rj-rej); } .rj-calbar-t i.within { background: var(--rj-ok); }
    .rj-calbar-t i.tick { width: 2px; left: 0; top: -3px; bottom: -3px; border-radius: 1px; background: var(--color-fg); }
