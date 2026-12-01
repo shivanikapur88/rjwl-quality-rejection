@@ -563,3 +563,11 @@ code { font-size: 0.8125rem; }
 #analysis .cols .col, #lossCard .cols .col { overflow: visible; }
 #analysis .cols .col:first-child :is(.col-label, .col-mark), #lossCard .cols .col:first-child :is(.col-label, .col-mark) { align-self: flex-start; }
 #analysis .cols .col:last-child :is(.col-label, .col-mark), #lossCard .cols .col:last-child :is(.col-label, .col-mark) { align-self: flex-end; }
+/* Astra, PR #14: a mark wider than its column becomes a dot of the same tone (its value is in the readout) */
+.col-mark.dot { font-size: 0 !important; width: 6px; height: 6px; padding: 0; margin: 0 auto 3px; border-radius: 50%; background: var(--tone, var(--text-secondary)); align-self: center !important; line-height: 0; }
+/* Minimal text on phones: explanatory notes and tile sub-lines show two lines; a tap shows the rest (the full text stays in the page). */
+@media (max-width: 600px) {
+  #analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+  #analysis p.note.open, #lossCard p.note.open, #analysis .tile-delta.open, #lossCard .tile-delta.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+}

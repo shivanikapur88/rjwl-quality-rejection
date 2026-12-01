@@ -127,3 +127,25 @@ phenomenon. Those come only from the workbooks, and the screens say so where a f
   causes, and are withheld when any attempt lacks minutes; repeats are per wheel and cause.
 * **WIP:** a null adjustment is an assumption (0 assumed, flagged), never a verified match.
 * **Entries behind a GDC view** include the machine-setting entries counted in CR (each with its booking shop).
+
+## Changes in the Astra review round of PR #14
+
+* **One resolution per day.** Each part (warm-up, casting defects, setting, CR, MR, CRAM at machining, PT and final) is resolved
+  once, with whether it is known, and Casting loss, Daily Reconciliation and the period rate all read it. A part is known from the
+  register, or from **its own** stage sheet when that sheet covers the date. Casting defects: GDC Stage first, its covered zero
+  included; the register figure stays as the comparison.
+* **CRAM** is known only when machining, PT and final are each known ("Rejection data missing (CRAM machining, final)").
+* **CR**: all three parts known → the exact-match rule; only a register CR total → that total ("CR total only"), warm-up share
+  unknown; neither → missing. The calculated CR in the reconciliation needs all three sheet figures (an unknown part is never 0).
+* **0 cast, not confirmed** as a no-casting day: its own status, no daily rate (never "÷ 0"), left out of both sides of the period
+  and casting-loss rates, and named.
+* **Leak test evidence**: a recorded failure of the model, or a recorded run that applies to it (the model's own record overrides an
+  all-models record). "Not run" is never evidence; a date with "not run" and a run or failure is flagged as a log conflict. The
+  follow-up window is the measured 90% lag itself (0 = same day); only without a measured lag is 3 days assumed, and stated.
+* **Dies reference**: failures of dies with a die-matrix count ÷ their wheels cast; "All dies" only when every die with failures has
+  a count, otherwise "Counted dies" naming the dies left out. The bar prints its own numerator.
+* **Comparable dates**: a model rate uses dates with both the denominator's quantity and the stage sheet's coverage; none →
+  "No comparable dates" and no rank.
+* **Rework per 100**: one denominator for the range (model-wise if it covers every date with rework, else the register, else the
+  one covering more operations, with the operations it lacks left out and shown). Repeats count operations per wheel and cause;
+  minutes per recovered wheel include every recorded attempt on that wheel, on any date.

@@ -38,15 +38,15 @@ public sealed partial class MobileViewModelTests
         Assert.Equal("Production day", vm.RegisterStatus);
         var mr = vm.RegisterLines.Single(l => l.Name.StartsWith("MR"));
         Assert.Equal(("Differs (+2)", "26 / 28"), (mr.Detail, mr.Value));
-        Assert.Contains("1 matched, 1 differ, 0 could not be compared", vm.RegisterNote); Assert.Contains("shift B applies only", vm.RegisterNote);
+        Assert.Contains("1 match · 1 differ · 0 not compared", vm.RegisterNote); Assert.Contains("daily (no shift detail)", vm.RegisterNote);
         await vm.OpenReconciliationCommand.ExecuteAsync();
         Assert.Equal("https://qr.plant.example/dashboard/#view=recon&date=2026-11-27&shift=B", Assert.Single(links.Opened).ToString());
         await vm.PreviousDayCommand.ExecuteAsync();                                       // another day: the old comparison is not kept under it
         Assert.False(vm.HasRegister); Assert.Empty(vm.RegisterLines);
-        Assert.StartsWith("Compare this day", vm.RegisterNote);                           // nor its note
+        Assert.StartsWith("Compare with the plant register", vm.RegisterNote);                           // nor its note
         await vm.NextDayCommand.ExecuteAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
         vm.SelectedShift = vm.ShiftOptions[1];                                            // another shift: reset too
-        Assert.False(vm.HasRegister); Assert.StartsWith("Compare this day", vm.RegisterNote);
+        Assert.False(vm.HasRegister); Assert.StartsWith("Compare with the plant register", vm.RegisterNote);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed partial class MobileViewModelTests
         var vm = new SummaryViewModel(_api);
         await vm.OnAppearingAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
         Assert.DoesNotContain("All measures match", vm.RegisterNote);
-        Assert.Contains("0 matched, 0 differ, 2 could not be compared", vm.RegisterNote);
+        Assert.Contains("0 match · 0 differ · 2 not compared", vm.RegisterNote);
     }
 
     [Fact]

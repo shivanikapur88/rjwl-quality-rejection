@@ -111,7 +111,7 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   const lf = expected.leakFR;
   check('3a the tracker check names the disagreement although die S3 totals balance', /disagree on 2/.test(leak.warn || '') && /S3/.test(leak.mism || '') && /Nov 6/.test(leak.mism || '') && /Nov 13/.test(leak.mism || ''), { warn: leak.warn, mism: leak.mism });
   check('3b die S3 machine attribution is withheld; no machine bar includes S3', /machine withheld/.test(leak.s3 || '') && leak.machines.filter(m => !/^Attribution suppressed/.test(m)).every(m => !/S3/.test(m)) && leak.machines.some(m => /^Attribution suppressed/.test(m)), leak.machines);
-  check('4a cohort measure: November-cast failures only; test-period failures include October-cast wheels', leak.tiles[0].includes(`${lf.cohortFailures} known failures`) && leak.tiles[1].includes(String(lf.testPeriodFailures)) && leak.tiles[1].includes(`incl. ${lf.octoberCast}`), leak.tiles.slice(0, 2));
+  check('4a cohort measure: November-cast failures only; test-period failures include October-cast wheels', leak.tiles[0].includes(`${lf.cohortFailures} ÷ `) && leak.tiles[1].includes(String(lf.testPeriodFailures)) && leak.tiles[1].includes(`incl. ${lf.octoberCast}`), leak.tiles.slice(0, 2));
   check('4b a casting date after the last test awaits tests (no rate)', /Awaiting tests/.test(leak.nov24 || '') && /–\s*$/.test(leak.nov24 || ''), leak.nov24);
   check('4c a test run with no failures, and a day with no record, are distinct', !!leak.t11 && !!leak.t16, [leak.t11, leak.t16]);
   await p.screenshot({ path: path.join(OUT, 'e2e-3-air-leakage.png'), fullPage: true });
@@ -149,6 +149,63 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
     const published = sent.filter(x => !x.dry);
     check('H3 a stale check never enables Publish; the button names the checked file and publishes it', afterStale.disabled && label === 'Publish B.json' && published.length === 1 && published[0].source === 'SYNTHETIC file B', { afterStale, label, published });
     await a.close();
+  }
+
+  // ---------------- Astra, PR #14 M8: a late Publish answer for A keeps B's successful check ----------------
+  {
+    const a = await b.newPage({ viewport: { width: 1366, height: 900 } });
+    await a.goto(BASE + '/dashboard/'); await a.fill('#user', 'admin'); await a.fill('#pass', 'Synthetic-Admin-2026!'); await a.click('#loginForm button[type=submit]');
+    await a.waitForSelector('#anaCard:not([hidden])'); await a.waitForTimeout(800);
+    let release; const held = new Promise(r => { release = r; }); const sent = [];
+    await a.route('**/api/admin/analysis-datasets', async route => {
+      const body = JSON.parse(route.request().postData()); sent.push({ dry: body.dryRun, source: body.bundle.source });
+      if (!body.dryRun) { if (body.bundle.source === 'SYNTHETIC file A') await held;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ published: true, revision: '11111111-0000-0000-0000-000000000000', tableRows: {}, problems: [] }) }); }
+      return route.continue();
+    });
+    await a.setInputFiles('#anaFile', path.join(OUT, 'A.json')); await a.click('#anaCheck');
+    await a.waitForFunction(() => !document.querySelector('#anaApply').disabled, null, { timeout: 30000 });
+    await a.click('#anaApply'); await a.waitForTimeout(300);                                   // A's publish is held
+    await a.setInputFiles('#anaFile', path.join(OUT, 'B.json')); await a.click('#anaCheck');
+    await a.waitForFunction(() => document.querySelector('#anaApply').textContent === 'Publish B.json' && !document.querySelector('#anaApply').disabled, null, { timeout: 30000 });
+    release(); await a.waitForTimeout(1200);                                                     // A's answer arrives late
+    const after = await a.evaluate(() => ({ label: document.querySelector('#anaApply').textContent, disabled: document.querySelector('#anaApply').disabled, out: document.querySelector('#anaResult').innerText }));
+    await a.click('#anaApply'); await a.waitForTimeout(800);
+    const pubs = sent.filter(x => !x.dry).map(x => x.source);
+    check('M8 a late Publish answer for A keeps B checked; Publish then sends B', !after.disabled && after.label === 'Publish B.json' && /Published A\.json/.test(after.out) && pubs.join() === 'SYNTHETIC file A,SYNTHETIC file B', { after, pubs });
+    await a.close();
+  }
+
+  // ---------------- Astra, PR #14 M9 + L10: one active column; labels and marks never collide; empty range ----------------
+  {
+    const q = await page({ width: 390, height: 844 });
+    await view(q, '#view=recon&date=2026-11-14');
+    await q.focus('#anaView .cols .col[data-key="col:2026-11-05"]');
+    const ro = await q.evaluate(() => document.querySelector('#anaView .col-readout')?.textContent);
+    await q.evaluate(() => { const o = document.querySelector('#anaView .col-step .open'); o.focus(); o.click(); }); await q.waitForTimeout(900);
+    const hash = await q.evaluate(() => location.hash);
+    check('M9 focusing 5 Nov then Open opens 5 Nov (readout and Open refer to one active day)', /Nov 5, 2026/.test(ro || '') && /date=2026-11-05/.test(hash), { ro, hash });
+    const collisions = async () => q.evaluate(() => {
+      const hit = [];
+      for (const host of document.querySelectorAll('#anaView .cols')) {
+        for (const sel of ['.col-label:not(.thin)', '.col-mark:not(.dot)']) {
+          const boxes = [...host.querySelectorAll(sel)].filter(e => e.textContent.trim()).map(e => { const r = e.getBoundingClientRect(); return { t: e.textContent, l: r.left, r: r.right, y: r.top, b: r.bottom }; })
+            .filter(x => x.r > x.l).sort((x, y) => x.l - y.l);
+          for (let i = 1; i < boxes.length; i++) { const A = boxes[i - 1], B = boxes[i]; if (B.l < A.r - 0.5 && B.y < A.b && A.y < B.b) hit.push(`${A.t}|${B.t}`); }
+        }
+      }
+      return hit;
+    });
+    await q.setViewportSize({ width: 360, height: 800 });
+    await view(q, '#view=recon&date=2026-11-27'); await q.waitForTimeout(300);
+    const c1 = await collisions();
+    await view(q, '#view=leak&model=SPL+FR+LW'); await q.waitForTimeout(300);
+    const c2 = await collisions();
+    check('L10 no overlapping day labels or marks at 360 px (reconciliation 27 Nov, air leakage)', c1.length === 0 && c2.length === 0, { recon: c1, leak: c2 });
+    await view(q, '#view=rework&from=2026-11-28&to=2026-11-30');
+    const empty = await q.evaluate(() => ({ steppers: [...document.querySelectorAll('#anaView .cols-wrap')].filter(w => !w.querySelector('.col') && w.querySelector('.col-step')).length, text: document.querySelector('#anaView').innerText }));
+    check('M9b a range with no days has no stepper and no error', empty.steppers === 0 && q.errs.length === 0, { steppers: empty.steppers, errs: q.errs });
+    await q.close();
   }
 
   // ---------------- 6. A partial dataset remains honest ----------------
