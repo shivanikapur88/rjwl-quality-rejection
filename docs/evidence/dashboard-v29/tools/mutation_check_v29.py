@@ -1,0 +1,130 @@
+"""Dashboard v29 mutation check: each mutant undoes one rule; the matching suite must then FAIL.
+Usage: mutation_check_v29.py <built folder> <tables dir> <harness dir> <work dir> <blob dir> <tools dir>
+  page mutants      (applied to whichever built file holds the anchor) -> harness/v29die.js (G1-G15) or harness/v29load.js (L1-L6)
+  audit mutants     (applied to harness/v29contrast.js)                 -> harness/v29contrast_selftest.js (X0-X3)
+  builder mutants   -> tools/test_build_page.js (B1-B14)
+  importer mutants  -> tools/run_die_cases.py (29 cases) or tools/run_importer_cases.py (WIP, with the lock race)
+The unmutated suites must pass first; otherwise the check stops (exit 2) and reports no mutant. Run with NODE_PATH holding the Playwright
+install and the acorn / parse5 / css-tree install."""
+import json, os, shutil, subprocess, sys
+built, tables, harness, work, blobs, tools = sys.argv[1:7]
+FILES = {f: open(os.path.join(built, f)).read() for f in os.listdir(built) if f.endswith(('.html', '.js', '.css'))}
+read = lambda p: open(p).read()
+parser, wip, builder, approve = (read(os.path.join(tools, f)) for f in ('parse_die.py', 'parse_wip.py', 'build_page.js', 'approve_layout.py'))
+audit = read(os.path.join(harness, 'v29contrast.js'))
+CARD = [
+  ('G-a the ◆ mark for a differing sheet Total removed', [("const dieDiff = (r) => r.casting_reported === '1' &&", "const dieDiff = (r) => false &&")]),
+  ('G-b "All dies" counts leave out dies without production', [("const rs = mine.filter(has), blank", "const rs = mine.filter((r) => has(r) && +r.production > 0), blank")]),
+  ('G-c the chart takes any die with production', [("const ok = mine.filter((r) => dieElig(r, 'total'));", "const ok = mine.filter((r) => +r.production > 0);")]),
+  ('G-d the empty chart keeps the previous accessible label', [("el.setAttribute('aria-label', `${base}: ${msg}`); };", "};")]),
+  ('G-e the defect table\'s import id not checked', [("const bad = s.data.find((x) => x.import_id !== d.id || x.month !== d.month);", "const bad = null;")]),
+  ('G-f a totals table holding two imports shown', [("mixed: ids.size !== 1 || months.size !== 1 || !s.data[0].import_id };", "mixed: false };")]),
+  ('G-g a rate shown without production', [("const dieElig = (r, k) => +r.production > 0 && dieRep[k](r);", "const dieElig = (r, k) => dieRep[k](r);")]),
+  ('G-h a stage not reported shown as 0', [("const cnt = (r, k, v) => (dieRep[k](r) ? RJ.int(v) : { t: 'Not reported', c: 'rj-nocount' });", "const cnt = (r, k, v) => RJ.int(v || 0);")]),
+  ('G-i warm-up left out of CR', [("const dieCR = (r) => (+r.warm_up || 0) + (+r.casting_defects || 0);", "const dieCR = (r) => (+r.casting_defects || 0);")]),
+  ('G-n counts no longer shown beside each %', [("const dieTxt = (x) => `${RJ.pct(x.v, 2)} · ${RJ.int(x.n)}/${RJ.int(x.P)}`;", "const dieTxt = (x) => `${RJ.pct(x.v, 2)}`;")]),
+  ('G-p (v29 H1) the defect table\'s row count not checked', [("if (want === undefined || want === '' || +want !== s.data.length) return", "if (false) return")]),
+  ('G-q (v29 H1) dies whose detail does not add up not withheld', [("const off = new Set(d.rows.filter(", "const off = new Set([].filter(")]),
+  ('G-r (v29 M3) a column with no recorded value shown as 0', [("if (!rs.length) return { t: 'Not reported', c: 'rj-nocount' };", "")]),
+  ('G-s (v29 M3) a partly blank column not qualified', [("return blank ? { t: `${v} counted · ${blank} die${blank > 1 ? 's' : ''} blank` } : v; };", "return v; };")]),
+  ('G-t (v29 M3) the rejects left out of the rates not named', [("if (bits.length) out.push(", "if (false) out.push(")]),
+  ('G-u (v29 M6) the reference line back to the light colour', [(".style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5)", ".style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1)")]),
+  ('G-v (v29 M6) the reference line\'s label removed', [("if (opts.ref != null && opts.refLabel) svg.append('text')", "if (false) svg.append('text')")]),
+]
+LOAD = [
+  ('L-a (v29) the load warning never shown', [("host.prepend(note);", "")]),
+  ('L-b (v29) a missing stylesheet not noticed', [("(p.startsWith('css') ? getComputedStyle(box).getPropertyValue('--rj-css-part').trim() !== '1' : !got.includes(p))", "(p.startsWith('css') ? false : !got.includes(p))")]),
+  ('L-c (v29) a script part that does not register itself', [("window.RJ_PARTS = (window.RJ_PARTS || []).concat(['rj-3']);", "")]),
+]
+AUD = [
+  ('A-a (v29) chart marks not counted toward the result', [("out.all = out.ok.text && out.ok.marks && !out.errors.length;", "out.all = out.ok.text && !out.errors.length;")]),
+  ('A-b (v29) gradients measured at their stops only', [("const stops = (img) => { const s = stops0(img), o = [];", "const stops = (img) => { const s = stops0(img), o = []; return s;")]),
+  ('A-c (v29) vertical lines skipped (no width)', [("const visLine = (el) => { const r = el.getBoundingClientRect(); if (!r.width && !r.height) return false;", "const visLine = (el) => { const r = el.getBoundingClientRect(); if (!r.width || !r.height) return false;")]),
+]
+BLD = [
+  ('P1 the output written before the size check', [("const tight = all.filter((p) => LIMIT - p.bytes < margin); if (tight.length) fail(", "fs.mkdirSync(outDir, { recursive: true }); fs.writeFileSync(path.join(outDir, 'index.html'), page); const tight = all.filter((p) => LIMIT - p.bytes < margin); if (tight.length) fail(")]),
+  ('P2 the syntax-tree comparison removed', [("  if (strip(ast0) !== strip(parse(out, kind, where + ' (built)'))) fail(", "  if (false) fail(")]),
+  ('P3 every line starting with // dropped (the v25 rule)', [("built = built.slice(0, a) + built.slice(b);", "built = built.slice(0, a) + built.slice(b); built = built.split('\\n').filter((l) => !l.trim().startsWith('//')).join('\\n');")]),
+  ('P5 --margin not validated', [("if (v === undefined || !/^\\d+$/.test(v)) fail(", "if (false) fail(")]),
+  ('P6 the source decoded leniently', [("new TextDecoder('utf-8', { fatal: true })", "new TextDecoder('utf-8')")]),
+  ('P9 text shown in a <textarea> treated as a script', [("  if (n.nodeName === 'script' && loc && loc.startTag) {", "  if ((n.nodeName === 'script' || n.nodeName === 'textarea') && loc && loc.startTag) {")]),
+  ('P10 (v29) CSS strings not skipped and the stylesheet check removed', [("    if (c === '\"' || c === \"'\") {", "    if (false) {"), ("  if (gen(css) !== gen(out)) fail(", "  if (false) fail(")]),
+  ('P11 (v29) a comment inside <pre> removed', [("    for (let a = n.parentNode; a; a = a.parentNode) if (a.tagName === 'pre' || a.tagName === 'listing') return;", "")]),
+  ('P12 (v29, Astra) a script the browser moves is built anyway', [("for (let k = 1; k < sc.length; k++) if (sc[k].s < sc[k - 1].s) fail(", "for (let k = 1; k < sc.length; k++) if (false) fail(")]),
+  ('P13 (v29) indentation stripped inside template literals', [("if (inTpl(i)) out += line; else {", "if (false) out += line; else {")]),
+  ('P14 (v29) file names not content-hashed', [("const name = `rj-${nScript}.${sha8(body)}.js`;", "const name = `rj-${nScript}.js`;")]),
+  ('P15 (v29) a script\'s other attributes dropped when split', [("<script src=\"${name}\"${attrs(n, ['src'])}></script>", "<script src=\"${name}\"></script>")]),
+]
+IMP = [
+  ('J1 the casting Total accepted when it differs (no flag needed)', [("    if casting_diffs and not from_columns:", "    if False:")]),
+  ('J18 heading lists not checked against the layout', [("            if want != got:", "            if False:")]),
+  ('J19 a die\'s Overall Rejection % not checked', [("            if isnum(pctv): check(f'{model} {die}: Overall Rejection % = Overall Rejection ÷ Production',", "            if False: check(f'{model} {die}: Overall Rejection % = Overall Rejection ÷ Production',")]),
+  ('J21 totals without defect detail accepted as "no entries"', [("        if not rep['casting'] and not rep['CRAM'] and any(vals[x] for x in (T1, T2, ov)):", "        if False:")]),
+  ('J23 the two tables given different import ids', [("for row in rows_r + rows_d: row['import_id'] = run", "for row in rows_r: row['import_id'] = run\nfor row in rows_d: row['import_id'] = run + '-d'")]),
+  ('J24 (v29, Astra) no OS lock', [("try: fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "try: pass")]),
+  ('J25 (v29, Astra) a candidate written over an existing layout', [("        try: fh = open(write_layout, 'x')", "        try: fh = open(write_layout, 'w')")]),
+  ('J26 (v29, Astra) a candidate layout accepted for import', [("        if lay.get('status') != 'approved': problems.append(", "        if False: problems.append(")]),
+  ('J27 (v29, Astra) an approved layout edited later accepted', [("        elif lay.get('lists_sha256') != lists_sha: problems.append(", "        elif False: problems.append(")]),
+  ('J28 (v29, Astra) a non-numeric % accepted with production', [("            else: problems.append(f'{ws.title}!{L(ov + 1)}{r}: {model} {die} has production but", "            else: (f'{ws.title}!{L(ov + 1)}{r}: {model} {die} has production but")]),
+  ('J29 (v29, Astra) a blank Total-row % accepted', [("        if colsum.get(3) and not isnum(tp): problems.append(", "        if False: problems.append(")]),
+  ('J30 (v29, Astra) an older month accepted', [("        if month < prev: problems.append(", "        if False: problems.append(")]),
+  ('J31 (v29, Astra) the defect table\'s row count not published', [("for row in rows_r: row['defect_rows'] = len(rows_d)", "for row in rows_r: row['defect_rows'] = 0")]),
+]
+APP = [('V1 (v29, Astra) approval written over an existing layout', [("try: fh = open(out_path, 'x')", "try: fh = open(out_path, 'w')")])]
+WIPM = [('W1 (v29, Astra) WIP imports without the OS lock', [("try: fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "try: pass")])]
+def mutate(text, pairs, name):
+    for a, b in pairs: assert text.count(a) == 1, (name, text.count(a), a[:80]); text = text.replace(a, b)
+    return text
+def mutate_files(pairs, name):
+    files = dict(FILES)
+    for a, b in pairs:
+        hits = [f for f, t in files.items() if a in t]; assert len(hits) == 1 and files[hits[0]].count(a) == 1, (name, hits, a[:80])
+        files[hits[0]] = files[hits[0]].replace(a, b)
+    return files
+log = lambda name, text: open(os.path.join(work, 'log_' + ''.join(ch if ch.isalnum() else '_' for ch in name)[:40] + '.txt'), 'w').write(text)
+def tables_with(files):
+    d = os.path.join(work, 'tables'); shutil.rmtree(d, ignore_errors=True); os.makedirs(d)
+    for f in os.listdir(tables):
+        if f.endswith('.csv'): shutil.copy(os.path.join(tables, f), d)
+    for f, t in files.items(): open(os.path.join(d, f), 'w').write(t)
+    if os.path.exists(os.path.join(built, 'MANIFEST.json')): shutil.copy(os.path.join(built, 'MANIFEST.json'), d)
+    return d
+def node_ok(script, args, name):
+    r = subprocess.run(['node', os.path.join(harness, script), *args], capture_output=True, text=True); log(name, r.stdout[-5000:] + r.stderr[-2000:])
+    try: return json.loads(r.stdout if script != 'v29contrast_selftest.js' else r.stdout.strip().splitlines()[-1])['all']
+    except Exception: return False
+card_ok = lambda files, name='card_none': node_ok('v29die.js', [tables_with(files), os.path.join(work, 'w'), harness, blobs], name)
+load_ok = lambda files, name='load_none': node_ok('v29load.js', [tables_with(files), os.path.join(work, 'wl'), harness, blobs], name)
+def audit_ok(text, name='audit_none'):
+    h = os.path.join(work, 'aud'); shutil.rmtree(h, ignore_errors=True); os.makedirs(h); open(os.path.join(h, 'v29contrast.js'), 'w').write(text)
+    shutil.copy(os.path.join(harness, 'v29contrast_selftest.js'), h); os.symlink(os.path.join(harness, 'node_modules'), os.path.join(h, 'node_modules'))
+    r = subprocess.run(['node', os.path.join(h, 'v29contrast_selftest.js'), h, os.path.join(work, 'st')], capture_output=True, text=True); log(name, r.stdout + r.stderr[-2000:])
+    try: return json.loads(r.stdout.strip().splitlines()[-1])['all']
+    except Exception: return False
+def tooldir(files):
+    d = os.path.join(work, 'tools'); shutil.rmtree(d, ignore_errors=True); shutil.copytree(tools, d)
+    for f, t in files.items(): open(os.path.join(d, f), 'w').write(t)
+    return d
+def py_ok(runner, files, name):
+    d = tooldir(files); w = os.path.join(work, 'run'); shutil.rmtree(w, ignore_errors=True); os.makedirs(w)
+    r = subprocess.run(['python3', '-I', os.path.join(d, runner), d, w], capture_output=True, text=True); log(name, r.stdout[-4000:] + r.stderr[-2000:])
+    try: return json.loads(r.stdout.strip().splitlines()[-1])['all']
+    except Exception: return False
+def bld_ok(text, name='bld_none'):
+    d = tooldir({'build_page.js': text}); w = os.path.join(work, 'bld'); shutil.rmtree(w, ignore_errors=True)
+    r = subprocess.run(['node', os.path.join(d, 'test_build_page.js'), d, w], capture_output=True, text=True); log(name, r.stdout[-4000:] + r.stderr[-2000:])
+    try: return json.loads(r.stdout)['all']
+    except Exception: return False
+base = {'mutant': 'none', 'card': card_ok(FILES), 'load': load_ok(FILES), 'audit_selftest': audit_ok(audit), 'builder': bld_ok(builder),
+        'die_importer': py_ok('run_die_cases.py', {}, 'die_none'), 'wip_importer': py_ok('run_importer_cases.py', {}, 'wip_none')}
+res = [base]; print(json.dumps(base), flush=True)
+if not all(v for k, v in base.items() if k != 'mutant'): print('BASELINE FAILED: no mutant results are reported'); sys.exit(2)
+def add(n, ok): res.append({'mutant': n, 'suite_passes': ok, 'detected': not ok}); print(json.dumps(res[-1]), flush=True)
+for n, pairs in CARD: add(n, card_ok(mutate_files(pairs, n), n))
+for n, pairs in LOAD: add(n, load_ok(mutate_files(pairs, n), n))
+for n, pairs in AUD: add(n, audit_ok(mutate(audit, pairs, n), n))
+for n, pairs in BLD: add(n, bld_ok(mutate(builder, pairs, n), n))
+for n, pairs in IMP: add(n, py_ok('run_die_cases.py', {'parse_die.py': mutate(parser, pairs, n)}, n))
+for n, pairs in APP: add(n, py_ok('run_die_cases.py', {'approve_layout.py': mutate(approve, pairs, n)}, n))
+for n, pairs in WIPM: add(n, py_ok('run_importer_cases.py', {'parse_wip.py': mutate(wip, pairs, n)}, n))
+print(json.dumps({'results': res, 'summary': {'baseline_passes': True, 'mutants': len(res) - 1, 'detected': sum(1 for r in res[1:] if r['detected'])}}, indent=1))
