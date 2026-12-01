@@ -1,0 +1,9 @@
+Clean clone of claude/dashboard-v28 at aeaa74b (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- tools/build_page.js (acorn 8.14.0, parse5 7.1.2) rebuilds analysis-dashboard-page-v28.html byte for byte from the source; it equals
+  the stored page (version 30); stored document 245,623 bytes, headroom 16,521
+- tools/run_die_cases.py: 22 cases; tools/run_importer_cases.py: 36 cases; tools/test_build_page.js: B1-B10 - all pass
+- synthetic page and WIP tables regenerated: identical to the ones used for the results; die tables identical apart from their import
+  id (a timestamp and the workbook's hash, new on every import)
+- harness/v28die.js G1-G10, v26wip.js K1-K13, v26design.js D1-D4 and v28contrast.js (light and dark, 390 and 1366 px: 0 of 5,868
+  below the minimum) on the built page: all pass (logo mapped from src/Quality.Api/wwwroot/dashboard/icons/rico-logo-white.png)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px
