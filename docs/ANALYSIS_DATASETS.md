@@ -151,3 +151,18 @@ phenomenon. Those come only from the workbooks, and the screens say so where a f
 * **Rework per 100**: one denominator for the range (model-wise if it covers every date with rework, else the register, else the
   one covering more operations, with the operations it lacks left out and shown). Repeats count operations per wheel and cause;
   minutes per recovered wheel include every recorded attempt on that wheel, on any date.
+
+## Changes after the complete Fable check of round r3
+
+* **Model & Defect**: a sheet is one stage **and** class (the Machining Stage sheet and the Machine shop CRAM sheet are two sheets);
+  a rate uses dates inside the span of every sheet its rejects come from. Under a stage filter the Models table uses that stage's
+  sheets only. A row or column whose rejects all fall on dates without a count has no rate ("all on dates without a count"); each
+  Models cell says why it has no rate and how many rejects its rate leaves out.
+* **Air Leakage**: the die matrix counts every wheel of the cohort, including wheels cast on dates without test evidence; that
+  share is stated, and with half or more of the cohort untested die rates and the dies reference are withheld. Failures outside
+  the headline (no cast count or no evidence for their casting date) are named on the headline tile. A die drill-down uses the
+  model's lag, follow-up window and test days.
+* **Rework per 100**: the denominator is chosen from all causes (a cause filter never switches it) over the rework sheet's own
+  dates inside the range; the dates are printed with the rate. A rework sheet with a single dated row has a one-day span.
+* **Test log**: a model's own record overrides an all-models record without being a conflict; "run" and "not run" in the same
+  scope, or a failure on a "not run" date, is a conflict.

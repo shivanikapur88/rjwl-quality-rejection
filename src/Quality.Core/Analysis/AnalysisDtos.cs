@@ -11,7 +11,8 @@ public sealed record ModelDefectRowDto(string? Model, string Stage, string Stage
     long? Denominator, string DenominatorBasis, string DenominatorLabel, double? Rate, string RateLabel, string? RateUnavailable, bool LowVolume,
     string? ConfirmedCause, int RateNumerator, int ExcludedFromRate);
 public sealed record ModelTotalDto(string? Model, int Rejected, double ShareOfRejects, IReadOnlyDictionary<string, int> ByStage, long? Cast, long? MachiningPieces,
-    int GdcRejected, double? GdcRate, int LaterRejected, double? LaterPerMachiningPiece, int GdcInRate = 0, int LaterInRate = 0, bool GdcLowVolume = false, bool LaterLowVolume = false);
+    int GdcRejected, double? GdcRate, int LaterRejected, double? LaterPerMachiningPiece, int GdcInRate = 0, int LaterInRate = 0, bool GdcLowVolume = false, bool LaterLowVolume = false,
+    string? GdcRateNote = null, string? LaterRateNote = null);
 public sealed record SummaryCheckDto(string Sheet, string Heading, int SummaryQuantity, int GdcStageQuantity, int WarmUpTotal, bool EqualsWarmUp, string Explanation);
 public sealed record ModelDefectDto(AnalysisHeaderDto Header, string Mode, string? Stage, string? Model, int TotalRejects, int ExcludedWarmUp, int ExcludedSetting,
     IReadOnlyList<ModelDefectRowDto> Rows, IReadOnlyList<ModelTotalDto> Models, IReadOnlyList<SummaryCheckDto> SummaryChecks, IReadOnlyList<string> AvailableModels,

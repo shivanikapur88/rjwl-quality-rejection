@@ -804,7 +804,7 @@ public sealed class AnalysisReleaseTests
         Assert.Equal(600L, rows.Single(r => r.Defect == "Cram defect").Denominator);              // 20–25 Nov
         // Under a stage filter the Models table uses that stage's sheets only, like the rows.
         var m = AnalysisCalculator.ModelDefect(Ds(b), D(1), D(30), "MACHINING", null, "rate").Models.Single(x => x.Model == "M");
-        Assert.Null(m.LaterPerMachiningPiece);                                                     // the two sheets share no date: no rate, never a mixed one
+        Assert.Null(m.LaterPerMachiningPiece); Assert.Equal("no comparable dates", m.LaterRateNote); Assert.Equal("not in this filter", m.GdcRateNote);                                                     // the two sheets share no date: no rate, never a mixed one
     }
 
     [Fact]
@@ -860,6 +860,8 @@ public sealed class AnalysisReleaseTests
         Assert.Equal(1000L, all.MachiningPieces); Assert.Equal(1.5, all.OperationsPer100!.Value, 10);  // register 1–10 Nov (the sheet's dates), not 1–12
         var welding = AnalysisCalculator.Rework(Ds(b), D(1), D(12), "Welding");
         Assert.Equal(1000L, welding.MachiningPieces); Assert.Equal(1.0, welding.OperationsPer100!.Value, 10);
+        var none = AnalysisCalculator.Rework(Ds(b), D(11), D(12), null);                         // dates after the rework sheet: say so
+        Assert.Null(none.OperationsPer100); Assert.Equal("No rework records in these dates", none.MachiningPiecesSource);
     }
 
     [Fact]

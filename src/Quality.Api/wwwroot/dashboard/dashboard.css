@@ -591,3 +591,11 @@ code { font-size: 0.8125rem; }
   #analysis p.note:not(.open)::after, #lossCard p.note:not(.open)::after { content: none; }
   #analysis p.note[aria-expanded="false"], #lossCard p.note[aria-expanded="false"] { text-decoration: underline dotted; text-underline-offset: 3px; }
 }
+/* phones: tile sub-lines take one line (tap to read the rest), so the first chart sits higher */
+@media (max-width: 600px) { #analysis .tile-delta:not(.open), #lossCard .tile-delta:not(.open) { -webkit-line-clamp: 1; line-clamp: 1; } }
+/* phones: the source folds into one line; warnings show two lines and open on tap */
+.source-phone > summary { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; cursor: pointer; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #analysis p.warning { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+  #analysis p.warning.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+}

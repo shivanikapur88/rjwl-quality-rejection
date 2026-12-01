@@ -132,9 +132,14 @@ public static class AnalysisCalculator
             // Fable check (r4): no rate when every reject of the column falls on dates without a count.
             var gdcRate = gdcIn && cast is > 0 && !(gdcCovered == 0 && gdc > 0) ? (double)gdcCovered / cast.Value : (double?)null;
             var laterRate = laterIn && mach is > 0 && !(laterCovered == 0 && later > 0) ? (double)laterCovered / mach.Value : (double?)null;
+            // Fable re-check (r4): each column says why it has no rate, and how many rejects its rate leaves out.
+            string? Why(bool inView, long? den, long? total, int covered, int rejected, int dateCount) => !inView ? "not in this filter"
+                : total is null ? "no count" : dateCount == 0 ? "no comparable dates" : covered == 0 && rejected > 0 ? "all on dates without a count" : den is null or 0 ? "no count" : null;
             return new ModelTotalDto(g.Key, g.Sum(r => r.Quantity), all > 0 ? (double)g.Sum(r => r.Quantity) / all : 0, byStage, cast, mach,
                 gdc, gdcRate, later, laterRate, gdcCovered, laterCovered,
-                cast is > 0 and < LowVolumeThreshold, mach is > 0 and < LowVolumeThreshold);
+                cast is > 0 and < LowVolumeThreshold, mach is > 0 and < LowVolumeThreshold,
+                gdcRate is null ? Why(gdcIn, cast, g.Key is null ? null : Vol(g.Key, VolumeBases.Cast), gdcCovered, gdc, castDates.Count) : null,
+                laterRate is null ? Why(laterIn, mach, g.Key is null ? null : Vol(g.Key, VolumeBases.MachiningProcessed), laterCovered, later, machDates.Count) : null);
         }).OrderByDescending(m => m.Rejected).ThenBy(m => m.Model, StringComparer.Ordinal).ToList();
 
         // The old Defect Summary sheet is checked against GDC Stage and the warm-up total, never counted.
@@ -755,6 +760,7 @@ public static class AnalysisCalculator
         else if (machVols.Count > 0 && Uncovered(machVols, allOpsByDate) <= Uncovered(regMach, allOpsByDate)) { chosen = machVols; src = "Model-wise production: machining pieces (part of the range)"; }
         else { chosen = regMach; src = "Register: machining production (part of the range)"; }
         if (chosen is not null && chosen.Count > 0) src += $", {D(chosen.Keys.Min())}–{D(chosen.Keys.Max())}";
+        if (rows.Count == 0 && b.Rework.Count > 0) { chosen = null; src = "No rework records in these dates"; }   // Fable re-check (r4): the reason, not "no count"
         long? pieces = chosen is null || chosen.Count == 0 ? null : chosen.Values.Sum();
         var opsByDate = rows.GroupBy(r => r.Date).ToDictionary(g => g.Key, g => g.Sum(r => r.Operations));
         var excludedOps = chosen is null ? total : Uncovered(chosen, opsByDate);

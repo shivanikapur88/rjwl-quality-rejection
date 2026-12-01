@@ -114,6 +114,14 @@
   }
   function sourceBlock(h) {
     const box = node('div', 'source');
+    // Minimal text on phones: one line (source and data-through date); the period, revision and notes open from it.
+    if (isPhone()) {
+      const d = make('details', 'source-phone'); d.append(node('summary', 'small', node('b', null, 'Source: '), `${h.source} · to ${dd(h.dataThrough)}`));
+      d.append(make('p', 'small muted', `${dd(h.periodFrom)} – ${dd(h.periodTo)} · showing ${h.from === h.to ? dd(h.from) : dd(h.from) + ' – ' + dd(h.to)} · revision ${h.revision.slice(0, 8)}` + (h.inventoryStatus ? ` · inventory ${h.inventoryStatus}` : '')));
+      if (h.missing && h.missing.length) { d.append(make('p', 'small', `Not in the source (${h.missing.length}):`)); const ul = make('ul', 'small'); for (const m of h.missing) ul.append(make('li', null, m)); d.append(ul); }
+      if (h.notes && h.notes.length) { const ul = make('ul', 'notes small'); for (const m of h.notes) ul.append(make('li', null, m)); d.append(ul); }
+      box.append(d); return box;
+    }
     box.append(node('p', 'small', node('b', null, 'Source: '), h.source));
     box.append(node('p', 'small muted', `Reporting period ${ddd(h.periodFrom)} – ${ddd(h.periodTo)} · data through ${ddd(h.dataThrough)}`
       + ` · showing ${h.from === h.to ? ddd(h.from) : dd(h.from) + ' – ' + dd(h.to)} · revision ${h.revision.slice(0, 8)}, published ${new Date(h.publishedAtUtc).toLocaleString()}`
@@ -381,8 +389,8 @@
     if (!r.model) body.append(card('Models', make('p', 'muted small note', 'Select a model for its defects.'),
       table(['Model', 'Rejected', 'Share', 'GDC rejects ÷ wheels cast', 'Later rejects per machining piece'], r.models.map(m => ({
         cells: [m.model || 'Model not recorded', fmt(m.rejected), pct(m.shareOfRejects),
-          m.gdcRate === null ? (m.cast === null ? 'no cast count' : '–') : `${pct(m.gdcRate, 2)} (${fmt(m.gdcInRate)} ÷ ${fmt(m.cast)})` + (m.gdcLowVolume ? ' · low volume' : ''),
-          m.laterPerMachiningPiece === null ? (m.machiningPieces === null ? 'no machining count' : '–') : `${pct(m.laterPerMachiningPiece, 2)} (${fmt(m.laterInRate)} ÷ ${fmt(m.machiningPieces)})` + (m.laterLowVolume ? ' · low volume' : '')],
+          m.gdcRate === null ? (m.gdcRateNote || '–') : `${pct(m.gdcRate, 2)} (${fmt(m.gdcInRate)} ÷ ${fmt(m.cast)})` + (m.gdcRejected > m.gdcInRate ? ` · ${fmt(m.gdcRejected - m.gdcInRate)} excl.` : '') + (m.gdcLowVolume ? ' · low volume' : ''),
+          m.laterPerMachiningPiece === null ? (m.laterRateNote || '–') : `${pct(m.laterPerMachiningPiece, 2)} (${fmt(m.laterInRate)} ÷ ${fmt(m.machiningPieces)})` + (m.laterRejected > m.laterInRate ? ` · ${fmt(m.laterRejected - m.laterInRate)} excl.` : '') + (m.laterLowVolume ? ' · low volume' : '')],
         onClick: m.model ? () => set({ model: m.model }) : null, label: m.model ? 'Show defects of ' + m.model : null,
       })), { num: [1, 2, 3, 4], stack: true })));
     body.append(card(r.model ? `All defects of ${r.model}` : 'All rows', make('p', 'muted small note', `${fmt(r.totalRejects)} rejects. Found at = where found, not the cause.`),
@@ -597,7 +605,8 @@
       { label: 'Top cause', value: r.causes[0] ? r.causes[0].cause : '–', note: r.causes[0] ? `${fmt(r.causes[0].operations)} operations · ${pct(r.causes[0].share)} of all` : '' },
       { label: 'Without a model', value: fmt(r.operationsWithoutModel), note: 'operations whose sheet row names no model' },
       { label: 'Per 100 machining pieces', value: r.operationsPer100 === null ? '–' : r.operationsPer100.toFixed(2),
-        note: r.machiningPieces === null ? 'no machining count' : `${fmt(r.operationsInRate)} ÷ ${fmt(r.machiningPieces)} × 100` + (r.operationsExcluded ? ` · ${fmt(r.operationsExcluded)} left out (no count)` : ''),
+        note: r.totalOperations === 0 && r.machiningPiecesSource.startsWith('No rework') ? 'no rework records in these dates' : r.machiningPieces === null ? 'no machining count'
+          : `${fmt(r.operationsInRate)} ÷ ${fmt(r.machiningPieces)} × 100` + ((m => m ? `, ${m[1]}` : '')(/, ([^,]+–[^,]+)$/.exec(r.machiningPiecesSource))) + (r.operationsExcluded ? ` · ${fmt(r.operationsExcluded)} left out (no count)` : ''),
         title: r.machiningPiecesSource },
     ]));
     const tones = ['s1', 's2', 's3', 's4', 's5'];
@@ -802,13 +811,22 @@
     el('tabs').hidden = false;
     el('tabs').addEventListener('scroll', tabEdges, { passive: true }); window.addEventListener('resize', tabEdges);
     // Minimal text on phones: a clamped note or tile sub-line opens on tap.
-    const NOTE = '#analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta';
+    const NOTE = '#analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta, #analysis p.warning';
     const toggleNote = n => { n.classList.toggle('open'); n.setAttribute('aria-expanded', String(n.classList.contains('open'))); };
     document.addEventListener('click', e => { const n = e.target.closest && e.target.closest(NOTE); if (n && isPhone()) toggleNote(n); });
     document.addEventListener('keydown', e => { const n = e.target.closest && e.target.closest(NOTE); if (n && isPhone() && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggleNote(n); } });
     // Fable check (r4): on phones a clamped note is focusable and says it expands.
-    new MutationObserver(() => { if (!isPhone()) return; for (const n of document.querySelectorAll(NOTE)) if (!n.hasAttribute('tabindex')) { n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-expanded', 'false'); } })
-      .observe(document.body, { childList: true, subtree: true });
+    // Fable re-check (r4): only a note that is really cut off is marked (and focusable); a one-line note stays plain text.
+    const markNotes = () => { for (const n of document.querySelectorAll(NOTE)) {
+      const clamped = isPhone() && (n.classList.contains('open') || n.scrollHeight > n.clientHeight + 1);
+      if (clamped && !n.hasAttribute('tabindex')) { n.tabIndex = 0; n.setAttribute('role', 'button'); n.setAttribute('aria-expanded', String(n.classList.contains('open'))); }
+      else if (!clamped && n.hasAttribute('tabindex')) { n.removeAttribute('tabindex'); n.removeAttribute('role'); n.removeAttribute('aria-expanded'); }
+    } };
+    let markPending = false;
+    new MutationObserver(() => { if (markPending) return; markPending = true; requestAnimationFrame(() => { markPending = false; markNotes(); }); }).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener('resize', markNotes);
+    // Fable re-check (r4): crossing the phone width (rotation, resize) redraws the screen with the matching layout.
+    window.matchMedia('(max-width: 600px)').addEventListener('change', () => { if (shownView !== null) { lastRouted = null; route(false); } });
     if (s.role === 'Administrator') wirePublish().catch(() => { /* the card shows its own errors on use */ });
     route(false);
   });
