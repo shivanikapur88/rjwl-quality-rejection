@@ -1049,3 +1049,16 @@ Each of Astra's reproductions is a test.
 | Mutation check | 21 / 21 detected |
 
 **Not done:** publishing the November tables through Replace (editor), and the plant's leak-test reply.
+
+## 39. Shared dashboard v23: Astra's review of v22 (branch `claude/dashboard-v23`)
+
+Base: `claude/dashboard-v22` (`1229c9a`). Page only; published as store version 25 and read back identical. Synthetic data only.
+
+| Check | Result |
+|---|---|
+| Replace R0–R12b | a delayed undo write lands alone and is reported (R11); paused before it, nothing of the late page lands (R11b); a delayed verifier and a paused record write end "superseded" with the other publication's tables and record intact (R12, R12b); damaged table lists flagged (R10d, R10e) |
+| Reader W1–W6 | missing-day scan reads real quantity columns and rows without a model; total-only rows refused; blank warm-up never gives an "exact" CR; month rates withheld with matched-days rates when inputs are blank |
+| Leak L1–L12 | the cohort is the dashboard's month whatever another month's volume; a disputed run is "failures unresolved", never clean or 0% |
+| Labels | 35 renders × 4 fonts, strict: 0 fails |
+
+**Store limit:** no conditional writes; a write already sent cannot be recalled (detected and reported, R11). **Not done:** the editor's Replace for November; the plant's leak-test reply.
