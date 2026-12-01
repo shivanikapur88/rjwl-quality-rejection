@@ -1,0 +1,71 @@
+{
+ "B1": {
+  "exit": 0,
+  "kept": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "dropped": [
+   true
+  ],
+  "markup_kept": [
+   true,
+   true
+  ],
+  "ok": true,
+  "previous_builder": {
+   "template_line_kept": false,
+   "marker_kept": false
+  }
+ },
+ "B2": {
+  "exit": 1,
+  "message": "REFUSED: less than 300,000 bytes of headroom (nothing written)",
+  "previous_kept": true,
+  "ok": true
+ },
+ "B3": {
+  "exit": 1,
+  "message": "REFUSED: script 1: the built syntax tree differs from the source (nothing written)",
+  "previous_kept": true,
+  "ok": true
+ },
+ "B4": {
+  "exit": 1,
+  "message": "REFUSED: script 1 does not parse: Unexpected token (2:10) (nothing written)",
+  "previous_kept": true,
+  "ok": true
+ },
+ "B5": {
+  "css_banner": true,
+  "html_nested": true,
+  "pre": true,
+  "textarea": true,
+  "attr": true,
+  "ok": true
+ },
+ "B6": {
+  "upper": true,
+  "datasrc": true,
+  "json": true,
+  "module": true,
+  "ok": true
+ },
+ "B7": {
+  "--margin": true,
+  "--margin abc": true,
+  "--margin -100000": true,
+  "--margin=262140": true,
+  "--margin=0": true,
+  "ok": true
+ },
+ "B8": {
+  "exit": 1,
+  "message": "REFUSED: work/latin1.src.html is not valid UTF-8 (The encoded data was not valid for encoding utf-8) (nothing written)",
+  "previous_kept": true,
+  "ok": true
+ },
+ "all": true
+}

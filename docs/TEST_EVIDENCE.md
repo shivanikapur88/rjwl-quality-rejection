@@ -1070,3 +1070,18 @@ The plant's two WIP workbooks (estimates) are parsed into `wip_snapshots`, with 
 ## 41. Shared dashboard v25: Astra's review of the WIP card (branch `claude/dashboard-v25`)
 
 Partial stage totals are labelled. Two counts on one date are never added: the importer refuses them, and the card keeps them apart. Stage headings, every subtotal and the grand total are required by the importer. Quantities must be whole wheels, and a refused import keeps the last accepted file. "Not counted" and "Cell blank" are visible on phones, and a load error is named. Card K1–K9 pass; 12 importer cases (9 refused); 14/14 mutants detected; the v23 suites pass on the built page. A build step publishes the comment-stripped page with a check on the stored size: 235,862 of 262,144 bytes. Published as store version 27 and read back identical.
+
+## 42. Shared dashboard v26: Astra's review of v25 and a complete Fable check (branch `claude/dashboard-v26`)
+
+Base: `claude/dashboard-v25` (`d70aa15`). Page and tools only; published as store version 28 and read back identical. Synthetic data only.
+
+| Check | Result |
+|---|---|
+| Importer, 35 workbook cases | Astra's 7 reproductions and Fable's 13 new ones refused with the earlier import kept current; Excel date cells, a new customer block and an empty sheet accepted; an older import refused unless `--allow-older`; a failure after the table leaves the earlier pair current |
+| Builder B1–B8 | only parser-reported script comments removed; markup copied as is; size checked before writing; invalid UTF-8 and bad `--margin` refused |
+| Card K1–K13, design D1–D4 | "Side not counted", "Model not listed", "Counted twice"; no sideways scroll at 360/390/768/1024/1366 on any tab; no text under 12 px; touch targets ≥ 44 px |
+| Mutation | 54 / 54 detected |
+| v23 suites | pass; Replace output identical to v25 |
+
+**Fable check:** confirmed Astra's seven fixes and ~1,300 recomputed figures (no mismatch); its new findings (2 High, 9 Medium, Lows) are fixed or listed with reasons in the evidence README. **Not done:** the plant's WIP answers; the November Replace; the leak-test reply.
+

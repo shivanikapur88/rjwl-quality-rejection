@@ -1,0 +1,287 @@
+{
+ "note": "One full run (card, importer, builder mutants); the design mutants were rerun after D3 was extended to clickable grid cells (td[data-k]), which the first run showed it missed (mutant D-d undetected). Both runs: unmutated suites pass first.",
+ "results": [
+  {
+   "mutant": "none",
+   "card_suite_passes": true,
+   "importer_cases_pass": true,
+   "build_tests_pass": true,
+   "design_suite_passes": true
+  },
+  {
+   "mutant": "C1 partial total shown without its blank models",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C2 two counts on one date added together",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C3 blank and zero models dropped from the detail",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C4 \"side not counted\" left as an empty cell",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C5 the separate-counts line not shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C6 a load error read as \"none published\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C7 (v26) a model missing from a count shown as \"Side not counted\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C8 (v26) the stage picker not constrained on phones",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C9 (Fable) the table scroller not positioned (tablet overflow)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C10 (Fable) two counts at the same time added",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C11 (Fable) count columns sorted as text",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "C12 (Fable) the stage picker shown without a table",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I1 HT stage headings not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I2 machining headings not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I3 a second count of a side and date accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I4 customer TOTAL rows not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I5 SUB TOTAL rows not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I6 a missing grand total accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I7 half wheels accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I8 (v26) CURRENT switched before the check report is written",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I9 (v26) an impossible date (31.09) accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I10 (v26) Excel date cells not read",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I11 (v26) a second machining sheet ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I12 (v26) HT headings matched by prefix",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I13 (v26) a missing SUB TOTAL accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I14 (v26) a blank total cell read as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I15 (v26) a row total below its known parts accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I16 (v26) populated columns outside a dated block ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I17 (v26) the check report does not record the table it checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I18 (Fable) wheels in no stage accepted (a blank part, a larger total)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I19 (Fable) total rows not checked as before + OK",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I20 (Fable) a model listed twice accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I21 (Fable) quantities in an unnamed HT row ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I22 (Fable) filled cells right of TOTAL ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I23 (Fable) figures below G.total ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I24 (Fable) figures below the machining totals ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I25 (Fable) date digits not bounded (\"111.09.2026\")",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I26 (Fable) any year accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I27 (Fable) an older import replaces the current one",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I28 (Fable) empty sheets refused",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I29 (Fable) sheets compared by their whole layout (a new customer block refused)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "I30 (Fable) the run folder visible before its report is written",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P1 (v26) the output written before the size check",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P2 (v26) the syntax-tree comparison removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P3 (v26) every line starting with // dropped (the v25 rule)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P4 (Fable) line-based HTML and CSS comment removal outside scripts restored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P5 (Fable) --margin not validated",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P6 (Fable) the source decoded leniently",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P7 (Fable) scripts of every type parsed as JavaScript",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P8 (Fable) <SCRIPT> and data-src scripts not recognised",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "D-a (Fable) touch-size rule for selects, chips, calendar and links removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "D-b (Fable) calendar text back to 11 px",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "D-c (Fable) KPI tile footers clamped again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "D-d (Fable) leak grid cells back to 24 px on touch",
+   "suite_passes": false,
+   "detected": true
+  }
+ ],
+ "summary": {
+  "baseline_passes": true,
+  "mutants": 54,
+  "detected": 54
+ }
+}

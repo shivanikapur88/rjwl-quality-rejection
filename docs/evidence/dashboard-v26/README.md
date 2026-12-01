@@ -45,17 +45,19 @@ Contrast was measured with the preview's stand-in tokens; the live runtime's tok
 
 | Suite | Result |
 |---|---|
-| Card K1–K13 (`harness/v26wip.js`, built page; K8 at 360, 390, 768, 1024 px) | all pass |
+| Card K1–K13 (`harness/v26wip.js`, built page; K8 at 360, 390, 768, 1024 px) | all pass; the v25 page fails K1, K8 (371 px at 360) and K10 |
 | Design D1–D4 (`harness/v26design.js`: five widths × light/dark × every tab; text size; touch size; KPI footers) | all pass (the pre-Fable build fails all four) |
-| Importer, 35 cases (`tools/run_importer_cases.py`) | all pass: 5 valid accepted, 29 refused with the earlier import kept current, `failsecond`; the v25 importer mishandles 22 of them |
+| Importer, 35 cases (`tools/run_importer_cases.py`) | all pass: 5 valid workbooks accepted, 29 refused with the earlier import kept current, and `failsecond`. On the same workbooks the v25 importer accepts 17 of the defect workbooks, reads 124 of 144 rows from `xldate` and refuses the valid `emptysheet` (`older` is not comparable: it needs a current import) |
 | Builder B1–B8 (`tools/test_build_page.js`) | all pass; the v25 builder loses both of Astra's lines |
-| Mutation check (`tools/mutation_check_v26.py`) | MUTATION_SUMMARY |
+| Mutation check (`tools/mutation_check_v26.py`) | **54 / 54 mutants detected** (12 card, 4 design, 30 importer, 8 builder); unmutated suites pass first, and the checker stops if they do not. The first run showed the touch check missed clickable grid cells (mutant D-d); D3 now measures them, and the design mutants were rerun (`results/mutation_result.json`). The `ht`, `subtotal` and `subsum` workbooks keep the tampered row's own before + OK = total, so only the check against the detail can catch them. |
 | v23 suites on the built page (quick, labels × 4 fonts, leak, reader, Replace R0–R12b) | all pass; Replace output identical to v25's |
-| Live page | LIVE_LINE |
+| Live page | store version 28, read back equal to `analysis-dashboard-page-v26.html` (SHA-256 `1a3b1f3b…0a3c`); the version 27 read first was the v25 build |
 | Local only | The plant's files pass the v26 importer (264 checks agree; 8 unread cells below G.total listed) and give the same table as v24 and v25. The card renders it without errors or sideways scroll at 360 and 1366 px. |
 
-Build: `npm install acorn@8.14.0`, then `NODE_PATH=<node_modules> node tools/build_page.js analysis-dashboard-page-v26.source.html analysis-dashboard-page-v26.html`. Published size: BUILD_LINE.
+Build: `npm install acorn@8.14.0`, then `NODE_PATH=<node_modules> node tools/build_page.js analysis-dashboard-page-v26.source.html analysis-dashboard-page-v26.html`. Published size: 239,175 of 262,144 bytes (22,969 headroom), rebuilt byte for byte (`results/build_size.txt`).
 
 ## Still open
 
 The plant's answers to the two WIP questions. The November register publication through Replace. The leak-test reply.
+
+Screenshots (`screenshots/`, synthetic): the card at 360, 390, 768 and 1366 px, light and dark, for the good, partial and "model not listed" tables; the Data & KPIs tab at 768 px; the KPI tiles at 390 px.

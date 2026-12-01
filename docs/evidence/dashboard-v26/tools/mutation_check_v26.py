@@ -4,7 +4,8 @@ Usage: mutation_check_v26.py <built page> <tables dir> <harness dir> <work dir> 
   design mutants    -> harness/v26design.js (D1-D4) on the mutated built page
   importer mutants  -> tools/run_importer_cases.py (35 cases) with the mutated parse_wip.py
   builder mutants   -> tools/test_build_page.js (B1-B8) with the mutated build_page.js
-The unmutated run of each suite must pass first."""
+The unmutated run of each suite must pass first; otherwise the check stops (exit 2) and reports no mutant.
+Run with NODE_PATH holding both the Playwright install and the acorn install (build_page.js needs acorn)."""
 import json, os, shutil, subprocess, sys
 page_path, tables, harness, work, wipdir, blobs, tools = sys.argv[1:8]; only = sys.argv[8] if len(sys.argv) > 8 else None   # 'card', 'importer' or 'builder'
 log = lambda name, text: open(os.path.join(work, 'log_' + ''.join(ch if ch.isalnum() else '_' for ch in name)[:40] + '.txt'), 'w').write(text)
@@ -112,6 +113,8 @@ if only == 'card': IMP, BLD = [], []
 if only == 'importer': CARD, BLD = [], []
 if only == 'builder': CARD, IMP = [], []
 print(json.dumps(res[0]), flush=True)
+if not all(v for k, v in res[0].items() if k != 'mutant'):   # a suite that fails unmutated (or cannot run) would "detect" every mutant
+    print('BASELINE FAILED: no mutant results are reported; see the log_*none*.txt and log_design.txt files'); sys.exit(2)
 for n, pairs in CARD: ok = card_ok(mutate(page, pairs, n), n); res.append({'mutant': n, 'suite_passes': ok, 'detected': not ok}); print(json.dumps(res[-1]), flush=True)
 for n, pairs in IMP: ok = imp_ok(mutate(parser, pairs, n), n); res.append({'mutant': n, 'suite_passes': ok, 'detected': not ok}); print(json.dumps(res[-1]), flush=True)
 for n, pairs in DES: ok = design_ok(mutate(page, pairs, n)); res.append({'mutant': n, 'suite_passes': ok, 'detected': not ok}); print(json.dumps(res[-1]), flush=True)

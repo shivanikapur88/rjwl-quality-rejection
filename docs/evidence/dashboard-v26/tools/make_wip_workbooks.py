@@ -8,7 +8,8 @@ Each MODE writes one defect the importer must REFUSE, except the valid workbooks
   dupe     a second HT count of 15 Sep at a later time (a copied sheet)
   swap     HT stage columns C and D swapped, headings and totals included
   rename   a machining heading R/O renamed "Runout"
-  subtotal a wrong customer TOTAL: row      subsum   a wrong SUB TOTAL: row
+  subtotal a wrong customer TOTAL: row      subsum   a wrong SUB TOTAL: row   (ht, subtotal, subsum: the tampered row still reads
+           before + OK = total, so only the check against the detail can catch it)
   nogrand  the HT grand total row removed   footer   a named footer with quantities after the machining totals
   half     two machining quantities of half a wheel
   partial  (valid) one HT model blank on all four dates, and one stage counted as 0 for every model on one date
@@ -70,15 +71,15 @@ for n, (day, when) in enumerate(counts):
             if tamper == 'blankname' and m == 'ALPHA FR' and day == 15:
                 ws.cell(row, 3, 10); ws.cell(row, 4, 5); ws.cell(row, 5, 15); t = [t[0] + 10, t[1] + 5, t[2] + 15]; row += 1
             if tamper == 'extracol' and m == 'ALPHA FR' and day == 15: ws.cell(row - 1, 6, 25)
-        ws.cell(row, 2, 'TOTAL:'); [ws.cell(row, 3 + k, t[k] + (9 if tamper == 'subtotal' and grp == 'BAJAJ' and day == 23 and k == 0 else 0)) for k in range(3)]
+        ws.cell(row, 2, 'TOTAL:'); [ws.cell(row, 3 + k, t[k] + (9 if tamper == 'subtotal' and grp == 'BAJAJ' and day == 23 and k in (0, 2) else 0)) for k in range(3)]   # the row stays before + OK = total
         if tamper == 'totalrow' and grp == 'HONDA' and day == 23: ws.cell(row, 5, t[2] + 6); t = [t[0], t[1], t[2] + 6]   # total cell ≠ before + OK; the grand total follows it
         g = [g[k] + t[k] for k in range(3)]; sub = [sub[k] + t[k] for k in range(3)]
         if grp == 'HERO': ws.merge_cells(start_row=top, start_column=1, end_row=row, end_column=1)
         row += 1
         if grp == 'BAJAJ' and not (tamper == 'nosub' and day == 23):   # SUB TOTAL over HERO and BAJAJ, as the plant's sheet adds its first blocks
-            ws.cell(row, 2, 'SUB TOTAL:'); [ws.cell(row, 3 + k, sub[k] + (4 if tamper == 'subsum' and day == 11 and k == 2 else 0)) for k in range(3)]; sub = [0, 0, 0]; row += 1
+            ws.cell(row, 2, 'SUB TOTAL:'); [ws.cell(row, 3 + k, sub[k] + (4 if tamper == 'subsum' and day == 11 and k in (1, 2) else 0)) for k in range(3)]; sub = [0, 0, 0]; row += 1
     if tamper != 'nogrand' or day != 27:
-        ws.cell(row, 2, 'G.total'); [ws.cell(row, 3 + k, g[k] + (7 if tamper == 'ht' and day == 15 and k == 1 else 0)) for k in range(3)]
+        ws.cell(row, 2, 'G.total'); [ws.cell(row, 3 + k, g[k] + (7 if tamper == 'ht' and day == 15 and k in (1, 2) else 0)) for k in range(3)]
         ws.cell(row + 1, 2, 7); ws.cell(row + 1, 4, 120)   # one row of figures directly below G.total, as on the plant's sheets (not read)
         ws.cell(row + 2, 2, 'MODEL'); ws.cell(row + 3, 2, 'Note: counted by the HT store')   # headings and notes below, as on the plant's sheet
         if tamper == 'afterG' and day == 23: ws.cell(row + 3, 4, 60)

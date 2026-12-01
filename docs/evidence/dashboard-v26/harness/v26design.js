@@ -1,8 +1,9 @@
 // Dashboard v26 design checks from the Fable check, on a page built from SYNTHETIC tables. Usage: node v26design.js <page.html>
 // D1 no sideways page scroll on any tab at 360, 390, 768, 1024 and 1366 px, light and dark (prefers-color-scheme emulated).
 // D2 no visible text under 12 px on any tab (HTML and SVG text), at 390 and 1366 px.
-// D3 on a touch phone (390 px, coarse pointer), every visible button, select, link and chip on every tab is at least 44 px high
-//    (chart marks drawn in SVG are not counted; they have a keyboard and table route).
+// D3 on a touch phone (390 px, coarse pointer), every visible button, select, link and chip on every tab is at least 44 px high, and
+//    every clickable grid cell (td[data-k]) at least 44 × 44 px (chart marks drawn in SVG are not counted; they have a keyboard and
+//    table route).
 // D4 KPI tile footers are not clamped on phones, and the status pill keeps a gap to the text after it.
 const { chromium, devices } = require('playwright');
 const url = 'file://' + process.argv[2];
@@ -27,7 +28,8 @@ const url = 'file://' + process.argv[2];
   await p.goto(url); await p.waitForTimeout(500); out.coarse = await p.evaluate(() => matchMedia('(pointer: coarse)').matches);
   for (const tab of await tabsOf(p)) { await go(p, tab);
     const bad = await p.evaluate(() => [...document.querySelectorAll('.rj button, .rj select, .rj a[href], .rj [role="button"], .rj input')].filter((el) => el.offsetParent && !el.closest('svg') && !el.closest('.rj-vh'))
-      .map((el) => ({ tag: el.tagName, id: el.id, cls: String(el.className).slice(0, 40), text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) })).filter((x) => x.h < 44));
+      .map((el) => ({ tag: el.tagName, id: el.id, cls: String(el.className).slice(0, 40), text: (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) })).filter((x) => x.h < 44)
+      .concat([...document.querySelectorAll('.rj td[data-k]')].filter((el) => el.offsetParent).map((el) => ({ tag: 'TD', cls: 'cell ' + el.dataset.k, h: Math.round(el.getBoundingClientRect().height), w: Math.round(el.getBoundingClientRect().width) })).filter((x) => x.h < 43.5 || x.w < 43.5)));
     for (const x of bad) out.D3.push({ tab, ...x }); }
   await go(p, (await tabsOf(p))[0]);
   out.D4 = await p.evaluate(() => { const f = [...document.querySelectorAll('.rj-kpis .rj-kpi-foot')].filter((e) => e.offsetParent); const pill = document.querySelector('.rj-kpis .rj-kpi-foot .rj-pill');
