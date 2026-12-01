@@ -1,0 +1,7 @@
+Clean clone of claude/dashboard-v24 at 20772a0 (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- synthetic page tables and WIP workbooks regenerated; the WIP table and every other table identical to the ones used for the results
+- parse_wip.py: synthetic workbooks 144 rows, 32 totals agree; tampered HT grand total -> exit 1; tampered machining TOTAL -> exit 1
+- page syntax check: 5 scripts, 0 errors; analysis-dashboard-page-v24.html equals the stored page (version 26)
+- v24wip.js (card K1-K5): ok, no page errors
+- v21quick.js: no sideways scroll; its 2 console errors are the logo, which loads from the store and is not mapped in a plain
+  clone (build.py's optional 3rd argument maps it to src/Quality.Api/wwwroot/dashboard/icons/rico-logo-white.png renamed to its id)
