@@ -60,6 +60,8 @@ The live test (below) ran the page in the real dashboard type. Its check reporte
 
 After both fixes, the live check reports no faults in the page. Its only failures are the calcs whose tables the test deliberately leaves out.
 
+On the real dashboard, after publishing, the dashboard type's own check of the page reads **passed**, with nothing in `runs`. This means no code stopped, every dataset loaded, and no mark disagreed with its data. The v28 page's check had read *failed* because of the three headings.
+
 ## Publishing order
 
 The parts are separate documents, so the order matters (Fable):

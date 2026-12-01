@@ -1114,3 +1114,21 @@ Base: `claude/dashboard-v27` (`1cf5b9a`). Page, tools and the two die datasets r
 
 **Open:** the plant's recheck of the casting Total; a minimum volume for any die ranking; the WIP answers; the November Replace; the leak-test reply.
 
+
+## 45. Shared dashboard v29: the page split into store documents, Astra's review of v28 and a complete Fable check (branch `claude/dashboard-v29`)
+
+Base: `claude/dashboard-v28` (`535249b`). The page is trimmed and stored as seven documents named by SHA-256. It was published as store version 31 in this order: tables, then parts (each read back), then `index.html` (pinned and read back). A Fable check ran before publishing, and a private test dashboard with synthetic data proved the split loading on the live dashboard type first. Synthetic data only in Git.
+
+| Check | Result |
+|---|---|
+| Builder B1–B16 | trimming proved by syntax trees, the generated stylesheet and the HTML tree; registration on each script's last line with its hash; refusals (`defer`/`async`/`integrity`/`nomodule`, a script in `<template>`, keep-inline placement, `@charset`, an unclosed `url(`, a foreign output folder); the build is byte-for-byte reproducible |
+| Load check L1–L9 | a missing, cut-short or stale part is named; a late part clears the warning; the warning is visible, role="alert", ≥ 4.5:1, and fits at 360 px |
+| Die card G1–G18 | `defect_rows` reconciliation (empty, short, missing or unloaded defect table withheld); "All dies" "Not reported" / "N counted" + "M dies blank"; Total's left-out rejects include one-stage dies; the table fits at 1366 for every model; labelled reference line |
+| Contrast audit | every tab, light and dark, 360/390/768/1024/1366 px, gradients sampled, strokes, phone labels and aria-hidden text measured: 0 of 16,184 below the minimums; self-test X0–X3 passes |
+| One-writer check (`harness/v29stray.js`) | no DOM write outside a drawing (the live type had flagged the tab rail's `data-` attribute; fixed) |
+| Die importer, 29 cases; WIP importer, 36 cases | OS lock; candidate/approved layouts pinned by file hash (forged, re-hashed, unlisted refused); % controls; older and future months; case-insensitive duplicate dies |
+| Mutation | MUTATION_PENDING |
+| Design D1–D4, WIP K1–K13, v23 suites | pass; Replace output identical to v25 |
+| Live | test dashboard (synthetic): no fault after the two fixes; real dashboard: tables version 3, parts and page read back equal to `build/`; the dashboard type's own check of the published page: **passed**, nothing in `runs` (v28's had failed on three headings) |
+
+**Open:** the plant's recheck of the casting Total (the layout approval is interim); a minimum volume for die rankings (Astra: 2,000 wheels, for RJWL); Sam's AA recheck; the WIP answers; the November Replace; the leak-test reply.

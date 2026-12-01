@@ -67,5 +67,11 @@
   ],
   "after_fixes": "the type's check reports no fault in the page; only the calcs whose tables the test leaves out fail, by design"
  },
- "plant_data": "none in this folder"
+ "plant_data": "none in this folder",
+ "live_check_after": {
+  "at": "2026-12-01T20:15:13Z",
+  "status": "passed",
+  "runs": "none (the type keeps runs only while something is wrong)",
+  "before": "the v28 page's check had failed: three drawn headings stored with words (not_empty)"
+ }
 }
