@@ -1,0 +1,10 @@
+Clean clone of claude/dashboard-v22 at ccfce2b (fresh git clone, depth 1), 1 Dec 2026:
+- synthetic tables regenerated with tools/make_page_fixture.py: identical to the ones used for the results
+- synthetic workbooks regenerated (base, --drop-register-day 2, --blank gdc_production:5,cram:8)
+- page syntax check: 5 scripts, 0 errors; analysis-dashboard-page-v22.html equals the stored page (files/index.html, version 24)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px
+- v22labels.js (page default, DejaVu Sans, Liberation Serif, monospace): ok
+- v22leak.js L1-L10: ok; v22reader.js W1-W3: ok
+- v22replace.js: R0 all six tables equal; R1 verified; R2 failed and rolled back; R4/R5 not verified; R6 refused;
+  R8 retry superseded, B's tables and record kept; R9 not verified; R10a/R10b banner; R10c no banner
+- page errors: none
