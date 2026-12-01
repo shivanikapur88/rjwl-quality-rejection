@@ -1,0 +1,2 @@
+source document 269,155 bytes; published document 242,366 bytes (dropped 208 script comment lines and 56 end-of-line comments; 5 scripts' syntax trees unchanged; 0 non-JavaScript scripts copied as they are); limit 262,144; headroom 19,778
+rebuilt byte for byte

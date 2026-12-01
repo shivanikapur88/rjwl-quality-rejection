@@ -52,19 +52,19 @@ Tables:
 
 ## Builder
 
-To make room (the stored page is 242,244 bytes), `tools/build_page.js` now also removes `//` comments at the end of a code line and lines holding only a `/* */` comment. Both are found by the JavaScript parser, never by text search, and the syntax-tree check still compares every script. HTML and CSS are untouched. Test B9 (strings, regular expressions and template text holding `//` are kept).
+To make room (the stored page is 242,366 bytes, 19,778 bytes of headroom; rebuilt byte for byte, `results/build_size.txt`), `tools/build_page.js` now also removes `//` comments at the end of a code line and lines holding only a `/* */` comment. Both are found by the JavaScript parser, never by text search, and the syntax-tree check still compares every script. HTML and CSS are untouched. Test B9 (strings, regular expressions and template text holding `//` are kept).
 
 ## Checks (synthetic)
 
 | Suite | Result |
 |---|---|
-| Die-wise importer, 16 cases (`tools/run_die_cases.py`) | IMP_LINE |
-| Card G1–G10 (`harness/v27die.js`) | CARD_LINE |
+| Die-wise importer, 16 cases (`tools/run_die_cases.py`) | all pass: the good workbook accepted (11 dies; the die without production, the die without CRAM and the listed die without entries handled as above); 13 defects refused with the earlier import kept current; `plantaa` refused without the flag and accepted with it (2 differing sheet Totals kept); `failsecond` |
+| Card G1–G10 (`harness/v27die.js`) | all pass |
 | Builder B1–B9 (`tools/test_build_page.js`) | all pass |
-| Mutation check (`tools/mutation_check_v27.py`) | MUT_LINE |
+| Mutation check (`tools/mutation_check_v27.py`) | **36 / 36 mutants detected** (11 card, 17 importer, 8 builder); unmutated suites pass first. Run before a one-line CSS change (`#diewise .rj-chart` height); the card suite passes on the final build |
 | v26 suites on the v27 page: WIP card K1–K13, design D1–D4 (every tab, five widths, light and dark) | all pass |
 | v23 suites (quick, labels × 4 fonts, leak, reader, Replace R0–R12b) | all pass; Replace output identical to v25's |
-| Live | LIVE_LINE |
+| Live | page: store version 29, read back equal to `analysis-dashboard-page-v27.html` (version 28 read first: the v26 build); datasets `die_rejects` and `die_defects` published from the plant's sheet (local import, `--casting-from-columns`) |
 | Local only | The plant's sheet is refused without the flag. With it, 64 dies with entries (16 listed dies without entries, 187 checks agree); the card renders all 13 models without errors or sideways scroll at 360 and 1366 px. |
 
 ## Still open
@@ -73,3 +73,5 @@ To make room (the stored page is 242,244 bytes), `tools/build_page.js` now also 
 - The plant's answers to the two WIP questions.
 - The November register publication through Replace.
 - The leak-test reply.
+
+Screenshots (`screenshots/`, synthetic): the card at 360, 390, 768 and 1366 px, light and dark; at 390 and 1366 px also the model with a die without production and the model whose CRAM was not reported.

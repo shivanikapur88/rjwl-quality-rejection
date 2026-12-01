@@ -1,6 +1,14 @@
 --- analysis-dashboard-page-v26.source.html
 +++ analysis-dashboard-page-v27.source.html
-@@ -513,6 +513,13 @@
+@@ -96,6 +96,7 @@
+   .rj-seg button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
+ 
+   .rj-chart { position: relative; min-height: 120px; min-width: 0; }
++  #diewise .rj-chart { min-height: 0; margin-bottom: 12px; }   /* v27: a model with one or two dies has a short chart */
+   .rj-chart svg { display: block; width: 100%; overflow: visible; }
+   .rj-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+   .rj-chart .rj-label { fill: var(--color-fg); }
+@@ -513,6 +514,13 @@
    <section class="rj-section" id="machines" role="tabpanel" aria-labelledby="tab-machines" tabindex="0" hidden>
      <div class="rj-section-head"><h2>Machine, shift and die comparison</h2>
        <p>Same model and defect, compared by die, machine and shift</p></div>
@@ -14,7 +22,7 @@
      <div class="rj-banner"><b>SAMPLE DATA</b><span>Failure totals are November's real counts; the split by die, machine and shift is illustrative.</span></div>
      <div class="rj-controls"><span class="rj-control">Study
        <span class="rj-seg" id="studySeg" role="group" aria-label="Study">
-@@ -1883,6 +1890,49 @@
+@@ -1883,6 +1891,49 @@
      wipTable(host, ['Model', ...cols.map((c) => ({ t: RJ.day(c.d), s: c.t }))],
        models.map((m) => [{ t: (m.customer_group ? m.customer_group + ' · ' : '') + m.model, c: 'l' }, ...cols.map((c) => wipCell(mine.filter((x) => x.date === c.d && x.count_time === c.t && x.model === m.model && x.customer_group === m.customer_group), WIP_NOMODEL))])); });   // each column is a count that exists
  

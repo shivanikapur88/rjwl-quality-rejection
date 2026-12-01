@@ -1,0 +1,196 @@
+{
+ "results": [
+  {
+   "mutant": "none",
+   "card_suite_passes": true,
+   "importer_cases_pass": true,
+   "build_tests_pass": true
+  },
+  {
+   "mutant": "G-a the \u25c6 mark for a differing sheet Total removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-b a rate shown for a die without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-c CRAM not reported shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-d warm-up left out of CR",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-e \"All dies\" includes dies without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-f the chart includes dies without CRAM reported",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-g top defects not sorted by quantity",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-h the picker shown without the table",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-i a load error read as \"none published\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-j a failed defect table read as \"no defects\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-k models listed by name, not production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J1 the casting Total accepted when it differs (no flag needed)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J2 CRAM Total not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J3 Overall Rejection not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J4 the Total row not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J5 a die listed twice accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J6 half wheels accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J7 a partly blank block accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J8 Warm-Up first not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J9 repeated defect headings accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J10 the heading structure not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J11 a second populated sheet accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J12 a missing month accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J13 figures below the Total row ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J14 cells right of Overall Rejection % ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J15 CURRENT switched before the report is written",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J16 every model treated as Bajaj",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J17 CRAM not reported stored as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P1 the output written before the size check",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P2 the syntax-tree comparison removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P3 every line starting with // dropped (the v25 rule)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P4 (v27) end-of-line comments found by text, not by the parser",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P5 --margin not validated",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P6 the source decoded leniently",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P7 scripts of every type parsed as JavaScript",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P8 (v27) end-of-line comments kept",
+   "suite_passes": false,
+   "detected": true
+  }
+ ],
+ "summary": {
+  "baseline_passes": true,
+  "mutants": 36,
+  "detected": 36
+ },
+ "note": "Run on the v27 build before a one-line CSS change (#diewise .rj-chart min-height); the card suite G1-G10 passes on the final build."
+}
