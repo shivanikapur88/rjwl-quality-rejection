@@ -1,0 +1,168 @@
+{
+ "R0_reader": {
+  "phase": "differs",
+  "error": null,
+  "tablesEqual": {
+   "daily": true,
+   "model_stage": false,
+   "model_defect": true,
+   "model_daily": true,
+   "rework_daily": true,
+   "defect_daily": true
+  },
+  "checks": [
+   "CR = warm-up + casting defects + all machine setting (plant rule) — the register left 87 setting rejects out of CR; 1 day matches neither booking (17 Sep)",
+   "MR rejects — null",
+   "Day by day: CR (setting included) — 15 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 Sep, 19 Sep, 21 Sep, 22 Sep, …",
+   "Day by day: MR rejects — 1 day differs: 22 Sep"
+  ]
+ },
+ "R1_publish": {
+  "phase": "done",
+  "error": null,
+  "verified": true,
+  "check": {
+   "files": true,
+   "records": true,
+   "title": true,
+   "unread": 0,
+   "recorded": true
+  },
+  "message": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Every file, record and the title were read back and match; the check is recorded for readers.",
+  "switched": [
+   "daily",
+   "model_stage",
+   "model_defect",
+   "model_daily",
+   "rework_daily",
+   "defect_daily"
+  ],
+  "defectDailyTitle": "Defects by day, model and stage",
+  "oneRevision": true,
+  "record": {
+   "complete": true,
+   "files": 6,
+   "of": 6,
+   "title": true,
+   "differing": [
+    "CR = warm-up + casting defects + all machine setting (plant rule)",
+    "MR rejects",
+    "Day by day: CR (setting included)",
+    "Day by day: MR rejects"
+   ]
+  }
+ },
+ "R2_dropRevision": {
+  "phase": "failed",
+  "error": "the store did not confirm daily, model_stage, model_defect, model_daily, rework_daily, defect_daily with this publication's file, revision and description",
+  "switchedAfter": [],
+  "defectDailyLeft": false,
+  "record": false
+ },
+ "R3_cutDifferenceText": {
+  "phase": "failed",
+  "error": "the store did not confirm daily, model_stage, model_defect, model_daily, rework_daily, defect_daily with this publication's file, revision and description",
+  "switchedAfter": [],
+  "defectDailyLeft": false,
+  "record": false
+ },
+ "R3b_dropBoth": {
+  "phase": "failed",
+  "error": "the store did not confirm daily, model_stage, model_defect, model_daily, rework_daily, defect_daily with this publication's file, revision and description",
+  "switchedAfter": [],
+  "defectDailyLeft": false,
+  "record": false
+ },
+ "R4_titleLost": {
+  "phase": "done",
+  "verified": false,
+  "check": {
+   "files": true,
+   "records": true,
+   "title": false,
+   "unread": 0,
+   "recorded": true
+  },
+  "message": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Not fully verified: the title could not be confirmed. Readers see this under Data & KPIs.",
+  "record": {
+   "complete": false,
+   "files": 6,
+   "title": false
+  }
+ },
+ "R5_filesUnreadable": {
+  "phase": "done",
+  "verified": false,
+  "check": {
+   "files": false,
+   "records": true,
+   "title": true,
+   "unread": 6,
+   "recorded": true
+  },
+  "message": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Not fully verified: 6 files could not be read back. Readers see this under Data & KPIs.",
+  "record": {
+   "complete": false,
+   "files": 0,
+   "title": true
+  }
+ },
+ "R6_noLease": {
+  "phase": "failed",
+  "error": "this dashboard cannot lock publication here, so two editors could publish at once; nothing was changed",
+  "switched": []
+ },
+ "R8_retryAfterOtherPublication": {
+  "aFirst": {
+   "phase": "partial",
+   "error": "the store did not confirm daily, model_stage, model_defect, model_daily, rework_daily, defect_daily with this publication's file, revision and description"
+  },
+  "b": {
+   "phase": "done",
+   "verified": true
+  },
+  "aRetry": {
+   "phase": "superseded",
+   "error": "another publication was made after this Replace began (daily, model_stage, model_defect, model_daily, rework_daily, defect_daily changed). This attempt changed nothing; choose the workbook again to publish it",
+   "message": "Stopped: another publication was made after this Replace began (daily, model_stage, model_defect, model_daily, rework_daily, defect_daily changed). This attempt changed nothing; choose the workbook again to publish it."
+  },
+  "bTablesKept": true,
+  "bRecordKept": true,
+  "applyDisabledAfter": true
+ },
+ "R9_auditMangled": {
+  "phase": "done",
+  "verified": false,
+  "recorded": false,
+  "message": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Not fully verified: the check could not be recorded. Readers see this under Data & KPIs."
+ },
+ "R7a_recordIncomplete": {
+  "banner": "This publication was not fully read back after it was saved (Data & KPIs says what). Treat its figures as unverified.",
+  "dataTab": "Publication revX · 1–30 September 2026 · 1 Oct, 06:00. When published: not fully verified (4 of 6 files not read back; marked incomplete). Now: all 6 tables available."
+ },
+ "R7b_noRecord": {
+  "banner": "",
+  "dataTab": "Publication revX: no read-back on record (published before this check existed, or outside Upload sheets). Publish the workbook with Upload sheets → Replace to record one."
+ },
+ "R7c_recordComplete": {
+  "banner": "",
+  "dataTab": "Publication revX · 1–30 September 2026 · 1 Oct, 06:00. When published: all 6 files, their records and the title read back and matched. Now: all 6 tables available. Published with 1 differing check."
+ },
+ "R7d_recordForAnotherPublication": {
+  "banner": "",
+  "dataTab": "Publication revX: no read-back on record (published before this check existed, or outside Upload sheets). Publish the workbook with Upload sheets → Replace to record one."
+ },
+ "R10a_declaredTableUnavailable": {
+  "banner": "Part of this publication is not available now (defect_daily): views that use it are empty. An editor should publish the workbook again.",
+  "dataTab": "Publication revX · 1–30 September 2026 · 1 Oct, 06:00. When published: all 6 files, their records and the title read back and matched. Now: defect_daily not available."
+ },
+ "R10b_completeButInconsistent": {
+  "banner": "This publication was not fully read back after it was saved (Data & KPIs says what). Treat its figures as unverified.",
+  "dataTab": "Publication revX · 1–30 September 2026 · 1 Oct, 06:00. When published: not fully verified (6 of 6 files not read back; title not confirmed). Now: all 6 tables available."
+ },
+ "R10c_legacyFiveTablesNoRecord": {
+  "banner": "",
+  "dataTab": "Publication revX: no read-back on record (published before this check existed, or outside Upload sheets). Publish the workbook with Upload sheets → Replace to record one."
+ },
+ "pageErrors": []
+}

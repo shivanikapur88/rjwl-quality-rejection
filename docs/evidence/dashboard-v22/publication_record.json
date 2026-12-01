@@ -1,0 +1,15 @@
+{
+ "what": "Shared claude.ai dashboard page v22: Astra's review of v21 (PR #16 head 74111bc) fixed",
+ "page": {
+  "store_version_before": 23,
+  "store_version_after": 24,
+  "written": "files/index.html, pinned to version 23",
+  "sha256": "189628df14b3f715f3cde97905357657991843a91d3852ab011913a9c3e6b9c1",
+  "read_back": "the stored page was read back and equals analysis-dashboard-page-v22.html byte for byte"
+ },
+ "data": {
+  "changed": "none. No table was written. The November tables stay as published on 1 Dec (no read-back on record); defect_daily and the setting rows wait for an editor's Upload sheets → Replace.",
+  "november_workbook_local": "the v22 reader on the November workbook (run locally, not in Git): accepted (no stage-sheet day without a register row), 13 checks with 2 differing (CR month, CR by day), no blank counted register cell, all six tables built"
+ },
+ "plant_data": "none in this folder: synthetic September 2026 tables (tools/make_page_fixture.py) and synthetic workbooks in the plant layout (tools/make_synthetic_workbook.py, with the --drop-register-day and --blank variants)"
+}

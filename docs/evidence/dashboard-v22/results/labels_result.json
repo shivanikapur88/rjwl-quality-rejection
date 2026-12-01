@@ -1,0 +1,327 @@
+{
+ "ok": true,
+ "runs": [
+  {
+   "font": "(page default)",
+   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+   "fontFamily": "Inter, \"Segoe UI\", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif",
+   "metrics600": {
+    "asc": 12,
+    "desc": 3,
+    "lh": 16
+   },
+   "metrics400": {
+    "asc": 12,
+    "desc": 3,
+    "lh": 16
+   },
+   "cases": 35,
+   "fails": [],
+   "pageErrors": [],
+   "sample": [
+    {
+     "name": "lastNoCasting",
+     "labels": [
+      "% rejected",
+      "No casting",
+      "30 Sep",
+      "Highest 4.98% · 15 Sep"
+     ],
+     "aria": "lastNoCasting: 30 days, last 30 Sep no casting (0), highest 4.98% on 15 Sep, lowest 1.00% on 12 Sep, 20 days above target; no casting on 30 Sep (shown as 0, rejects counted in the month)"
+    },
+    {
+     "name": "peakLastDay",
+     "labels": [
+      "12.00%",
+      "30 Sep",
+      "Highest",
+      "Target 5.0%"
+     ],
+     "aria": "peakLastDay: 30 days, last 30 Sep 12.00%, highest 12.00% on 30 Sep, lowest 3.00% on 23 Sep, 1 day above target"
+    },
+    {
+     "name": "singleDay",
+     "labels": [
+      "3.10%",
+      "3 Sep",
+      "Highest",
+      "Target 2.0%"
+     ],
+     "aria": "singleDay: 1 day, last 3 Sep 3.10%, highest 3.10% on 3 Sep, lowest 3.10% on 3 Sep, 1 day above target"
+    },
+    {
+     "name": "peakNearTargetLeft",
+     "labels": [
+      "1.07%",
+      "30 Sep",
+      "Highest 2.12% · 2 Sep",
+      "Target 2.0%"
+     ],
+     "aria": "peakNearTargetLeft: 30 days, last 30 Sep 1.07%, highest 2.12% on 2 Sep, lowest 1.00% on 12 Sep, 1 day above target"
+    },
+    {
+     "name": "flatAtTarget",
+     "labels": [
+      "5.00%",
+      "30 Sep",
+      "Highest 5.00% · 1 Sep",
+      "Target 5.0%"
+     ],
+     "aria": "flatAtTarget: 30 days, last 30 Sep 5.00%, highest 5.00% on 1 Sep, lowest 5.00% on 1 Sep, 0 days above target"
+    },
+    {
+     "name": "gaps",
+     "labels": [],
+     "aria": "gaps: 14 days, last 20 Sep 1.06%, highest 1.40% on 15 Sep, lowest 0.60% on 12 Sep; no value on 6 days. No test record: 4 Sep–9 Sep"
+    },
+    {
+     "name": "twoSeries",
+     "labels": [],
+     "aria": "twoSeries: PT runout: 30 days, last 30 Sep 0.80%, highest 1.30% on 15 Sep, lowest 0.70% on 12 Sep. Casting rework: 30 days, last 30 Sep 0.25%, highest 0.60% on 1 Sep, lowest 0.20% on 23 Sep"
+    }
+   ]
+  },
+  {
+   "font": "'DejaVu Sans'",
+   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+   "fontFamily": "\"DejaVu Sans\"",
+   "metrics600": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "metrics400": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "cases": 35,
+   "fails": [],
+   "pageErrors": [],
+   "sample": [
+    {
+     "name": "lastNoCasting",
+     "labels": [
+      "% rejected",
+      "0 cast",
+      "30 Sep",
+      "Highest 4.98% · 15 Sep"
+     ],
+     "aria": "lastNoCasting: 30 days, last 30 Sep no casting (0), highest 4.98% on 15 Sep, lowest 1.00% on 12 Sep, 20 days above target; no casting on 30 Sep (shown as 0, rejects counted in the month)"
+    },
+    {
+     "name": "peakLastDay",
+     "labels": [
+      "12.00%",
+      "30 Sep",
+      "Highest",
+      "Target 5.0%"
+     ],
+     "aria": "peakLastDay: 30 days, last 30 Sep 12.00%, highest 12.00% on 30 Sep, lowest 3.00% on 23 Sep, 1 day above target"
+    },
+    {
+     "name": "singleDay",
+     "labels": [
+      "3.10%",
+      "3 Sep",
+      "Highest",
+      "Target 2.0%"
+     ],
+     "aria": "singleDay: 1 day, last 3 Sep 3.10%, highest 3.10% on 3 Sep, lowest 3.10% on 3 Sep, 1 day above target"
+    },
+    {
+     "name": "peakNearTargetLeft",
+     "labels": [
+      "1.07%",
+      "30 Sep",
+      "Highest 2.12% · 2 Sep",
+      "Target 2.0%"
+     ],
+     "aria": "peakNearTargetLeft: 30 days, last 30 Sep 1.07%, highest 2.12% on 2 Sep, lowest 1.00% on 12 Sep, 1 day above target"
+    },
+    {
+     "name": "flatAtTarget",
+     "labels": [
+      "5.00%",
+      "30 Sep",
+      "Highest 5.00% · 1 Sep",
+      "Target 5.0%"
+     ],
+     "aria": "flatAtTarget: 30 days, last 30 Sep 5.00%, highest 5.00% on 1 Sep, lowest 5.00% on 1 Sep, 0 days above target"
+    },
+    {
+     "name": "gaps",
+     "labels": [],
+     "aria": "gaps: 14 days, last 20 Sep 1.06%, highest 1.40% on 15 Sep, lowest 0.60% on 12 Sep; no value on 6 days. No test record: 4 Sep–9 Sep"
+    },
+    {
+     "name": "twoSeries",
+     "labels": [],
+     "aria": "twoSeries: PT runout: 30 days, last 30 Sep 0.80%, highest 1.30% on 15 Sep, lowest 0.70% on 12 Sep. Casting rework: 30 days, last 30 Sep 0.25%, highest 0.60% on 1 Sep, lowest 0.20% on 23 Sep"
+    }
+   ]
+  },
+  {
+   "font": "'Liberation Serif'",
+   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+   "fontFamily": "\"Liberation Serif\"",
+   "metrics600": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "metrics400": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "cases": 35,
+   "fails": [],
+   "pageErrors": [],
+   "sample": [
+    {
+     "name": "lastNoCasting",
+     "labels": [
+      "% rejected",
+      "No casting",
+      "30 Sep",
+      "Highest 4.98% · 15 Sep"
+     ],
+     "aria": "lastNoCasting: 30 days, last 30 Sep no casting (0), highest 4.98% on 15 Sep, lowest 1.00% on 12 Sep, 20 days above target; no casting on 30 Sep (shown as 0, rejects counted in the month)"
+    },
+    {
+     "name": "peakLastDay",
+     "labels": [
+      "12.00%",
+      "30 Sep",
+      "Highest",
+      "Target 5.0%"
+     ],
+     "aria": "peakLastDay: 30 days, last 30 Sep 12.00%, highest 12.00% on 30 Sep, lowest 3.00% on 23 Sep, 1 day above target"
+    },
+    {
+     "name": "singleDay",
+     "labels": [
+      "3.10%",
+      "3 Sep",
+      "Highest",
+      "Target 2.0%"
+     ],
+     "aria": "singleDay: 1 day, last 3 Sep 3.10%, highest 3.10% on 3 Sep, lowest 3.10% on 3 Sep, 1 day above target"
+    },
+    {
+     "name": "peakNearTargetLeft",
+     "labels": [
+      "1.07%",
+      "30 Sep",
+      "Highest 2.12% · 2 Sep",
+      "Target 2.0%"
+     ],
+     "aria": "peakNearTargetLeft: 30 days, last 30 Sep 1.07%, highest 2.12% on 2 Sep, lowest 1.00% on 12 Sep, 1 day above target"
+    },
+    {
+     "name": "flatAtTarget",
+     "labels": [
+      "5.00%",
+      "30 Sep",
+      "Highest 5.00% · 1 Sep",
+      "Target 5.0%"
+     ],
+     "aria": "flatAtTarget: 30 days, last 30 Sep 5.00%, highest 5.00% on 1 Sep, lowest 5.00% on 1 Sep, 0 days above target"
+    },
+    {
+     "name": "gaps",
+     "labels": [
+      "No test record"
+     ],
+     "aria": "gaps: 14 days, last 20 Sep 1.06%, highest 1.40% on 15 Sep, lowest 0.60% on 12 Sep; no value on 6 days. No test record: 4 Sep–9 Sep"
+    },
+    {
+     "name": "twoSeries",
+     "labels": [],
+     "aria": "twoSeries: PT runout: 30 days, last 30 Sep 0.80%, highest 1.30% on 15 Sep, lowest 0.70% on 12 Sep. Casting rework: 30 days, last 30 Sep 0.25%, highest 0.60% on 1 Sep, lowest 0.20% on 23 Sep"
+    }
+   ]
+  },
+  {
+   "font": "monospace",
+   "userAgent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+   "fontFamily": "monospace",
+   "metrics600": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "metrics400": {
+    "asc": 11,
+    "desc": 3,
+    "lh": 15
+   },
+   "cases": 35,
+   "fails": [],
+   "pageErrors": [],
+   "sample": [
+    {
+     "name": "lastNoCasting",
+     "labels": [
+      "% rejected",
+      "0 cast",
+      "30 Sep",
+      "Highest 4.98% · 15 Sep"
+     ],
+     "aria": "lastNoCasting: 30 days, last 30 Sep no casting (0), highest 4.98% on 15 Sep, lowest 1.00% on 12 Sep, 20 days above target; no casting on 30 Sep (shown as 0, rejects counted in the month)"
+    },
+    {
+     "name": "peakLastDay",
+     "labels": [
+      "12.00%",
+      "30 Sep",
+      "Highest",
+      "Target 5.0%"
+     ],
+     "aria": "peakLastDay: 30 days, last 30 Sep 12.00%, highest 12.00% on 30 Sep, lowest 3.00% on 23 Sep, 1 day above target"
+    },
+    {
+     "name": "singleDay",
+     "labels": [
+      "3.10%",
+      "3 Sep",
+      "Highest",
+      "Target 2.0%"
+     ],
+     "aria": "singleDay: 1 day, last 3 Sep 3.10%, highest 3.10% on 3 Sep, lowest 3.10% on 3 Sep, 1 day above target"
+    },
+    {
+     "name": "peakNearTargetLeft",
+     "labels": [
+      "1.07%",
+      "30 Sep",
+      "Highest 2.12% · 2 Sep",
+      "Target 2.0%"
+     ],
+     "aria": "peakNearTargetLeft: 30 days, last 30 Sep 1.07%, highest 2.12% on 2 Sep, lowest 1.00% on 12 Sep, 1 day above target"
+    },
+    {
+     "name": "flatAtTarget",
+     "labels": [
+      "5.00%",
+      "30 Sep",
+      "Highest 5.00% · 1 Sep",
+      "Target 5.0%"
+     ],
+     "aria": "flatAtTarget: 30 days, last 30 Sep 5.00%, highest 5.00% on 1 Sep, lowest 5.00% on 1 Sep, 0 days above target"
+    },
+    {
+     "name": "gaps",
+     "labels": [],
+     "aria": "gaps: 14 days, last 20 Sep 1.06%, highest 1.40% on 15 Sep, lowest 0.60% on 12 Sep; no value on 6 days. No test record: 4 Sep–9 Sep"
+    },
+    {
+     "name": "twoSeries",
+     "labels": [],
+     "aria": "twoSeries: PT runout: 30 days, last 30 Sep 0.80%, highest 1.30% on 15 Sep, lowest 0.70% on 12 Sep. Casting rework: 30 days, last 30 Sep 0.25%, highest 0.60% on 1 Sep, lowest 0.20% on 23 Sep"
+    }
+   ]
+  }
+ ]
+}

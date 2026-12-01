@@ -1,0 +1,137 @@
+[
+ {
+  "mutant": "none (v22 as published)",
+  "suites_pass": {
+   "leak": true,
+   "labels": true,
+   "replace": true,
+   "reader": true
+  }
+ },
+ {
+  "mutant": "M1 footnote and grid not redrawn with the model",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M2 unknown test days ignored (gap shows as a rate)",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M3 \"not known\" read as not run",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M4 verification ignores the revision",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M5 verification ignores the accepted-difference text",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M6 title not read back",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M7 created table not removed on rollback",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M8 labels may cross the data line",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M9 right margin not measured",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M10 one aria summary for all series",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M11 retry does not check for another publication",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M12 audit read-back compares only id and verdict",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M13 readers ignore declared tables that are unavailable",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M14 readers trust \"complete\" without its counts",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M15 stage activity without a register day not scanned",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M16 blank register cell read as 0",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M17 calendar: blank denominator treated as no casting",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M18 leak cohort taken from the last test month",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M19 days before the first record not checked",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M20 confirmed clean runs ignored without failure rows",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M21 fixed 14 px label spacing",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ }
+]
