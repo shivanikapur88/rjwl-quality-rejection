@@ -1,0 +1,23 @@
+{
+ "what": "Shared claude.ai dashboard page v21: Astra's v20 findings fixed; daily quality calendar, defect by day and leak failures by die and casting date added",
+ "page": {
+  "store_version_before": 22,
+  "store_version_after": 23,
+  "written": "files/index.html, pinned to version 22",
+  "sha256": "308e0fb7a3ac65768d3a871614bfe5cafbcfaa9eebcbfc8e15abfff1a456d407",
+  "read_back": "the stored page was read back and equals analysis-dashboard-page-v21.html byte for byte (same SHA-256)"
+ },
+ "data": {
+  "changed": "none. No table was written in this round. The defect-by-day table (defect_daily) and the per-day machine-setting rows for the model trend are published by the next Upload sheets → Replace (an editor, under the page's lease).",
+  "november_checks": "13 checks: 11 agree, 2 differ (the month CR check and the day-by-day CR check). The v21 reader on the November workbook (run locally) gives the same 13 checks with the same 2 differences, and builds all six tables.",
+  "current_publication_read_back": "not recorded on the dashboard (published 1 Dec through the store directly, before dash/publication existed). Data & KPIs says so until the workbook is published again with Replace."
+ },
+ "checks_run": {
+  "page_load": "results/quick_result.json",
+  "chart_labels": "results/labels_result.json",
+  "leak_coverage": "results/leak_result.json",
+  "replace": "results/replace_result.json",
+  "mutation": "results/mutation_result.json"
+ },
+ "plant_data": "none in this folder: tests, results and screenshots use the synthetic September 2026 tables from tools/make_page_fixture.py and the synthetic workbook from tools/make_synthetic_workbook.py"
+}

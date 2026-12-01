@@ -1,0 +1,70 @@
+[
+ {
+  "mutant": "none (v21 as published)",
+  "tests_pass": {
+   "leak": true,
+   "labels": true,
+   "replace": true
+  }
+ },
+ {
+  "mutant": "M1 footnote and grid not redrawn with the model",
+  "test": "leak",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M2 unknown test days ignored (gap shows as a rate)",
+  "test": "leak",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M3 \"not known\" read as not run (the draft rule)",
+  "test": "leak",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M4 verification ignores the revision",
+  "test": "replace",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M5 verification ignores the accepted-difference text",
+  "test": "replace",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M6 title not read back",
+  "test": "replace",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M7 created table not removed on rollback",
+  "test": "replace",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M8 labels may cross the data line",
+  "test": "labels",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M9 right margin not measured",
+  "test": "labels",
+  "tests_pass": false,
+  "detected": true
+ },
+ {
+  "mutant": "M10 one aria summary for all series",
+  "test": "labels",
+  "tests_pass": false,
+  "detected": true
+ }
+]

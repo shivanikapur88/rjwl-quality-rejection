@@ -1016,3 +1016,21 @@ notes marked only when cut off (`design_check/`).
 **Not tested:** a release-signed Android device (sign-in logo, Plant register, day rollover); iOS; RJWL servers; the real
 November dataset in the app.
 
+
+## 37. Shared dashboard v21: Astra's v19/v20 findings, daily quality calendar, defect by day, leak by die and casting date (branch `claude/dashboard-v21`)
+
+Base: `claude/analysis-release-r3` (`5b8891c`). This round changes only the shared claude.ai dashboard page; it was published as store
+version 23 and read back identical (SHA-256 in `docs/evidence/dashboard-v21/publication_record.json`). No app code changed, so the
+round r3 clean-clone results (section 36) stand. Synthetic data only (September 2026 tables and a synthetic workbook in the plant layout).
+
+| Check | Result |
+|---|---|
+| Page load, four tabs, 1366 / 390 px | no page errors, no sideways scroll |
+| Replace against a mock store (R0–R7) | verified only when files, records (revision, full description) and title read back; incomplete metadata fails and is rolled back (created table removed); read-back recorded and shown to readers |
+| Chart labels, 7 edge cases × 5 widths | 0 clipped, 0 overlapping, 0 crossing a data line; per-series screen-reader summaries |
+| Leak coverage (L1–L7) | unknown test days leave a gap, never 0; plant confirmation closes it; "not known" stays unknown; footnote redrawn on model switch |
+| Mutation check | 10 / 10 mutants detected |
+
+November figures: **13 checks, 11 agree, 2 differ** (an earlier review prompt said "12 of 14"; corrected in
+`analysis-release-r3/dashboard-v19/publication_record.json`). **Not done:** publishing the new `defect_daily` table (needs an editor's
+Upload sheets → Replace under the page's lease); the plant's reply on leak testing for 7–9 and 24–30 Nov.
