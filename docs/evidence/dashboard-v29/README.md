@@ -9,14 +9,14 @@ Every reproduction is a test on synthetic data. No plant data is in this folder:
 
 ## Space: why and how
 
-v28 was stored as one document of 245,623 of 262,144 bytes, with almost no room for anything new. The v29 source with comments is 279,654 bytes, too big for one document.
+v28 was stored as one document of 245,623 of 262,144 bytes, with almost no room for anything new. The v29 source with comments is 283,480 bytes, too big for one document.
 
 | Option | What it does | How it is proved harmless |
 |---|---|---|
 | **1. Trim** (`tools/build_page.js`) | Removes script comments and indentation (kept inside template literals), CSS comments and indentation, and HTML comments (kept inside `<pre>` and `<listing>`). | Each script's syntax tree (acorn 8.14.0) must equal the source's. The stylesheet css-tree 2.3.1 generates must equal the source's. The HTML element tree (parse5 7.1.2) must equal the source's. The build refuses otherwise. |
 | **3. Split** | `index.html` plus one stylesheet and one file per script, each named by its SHA-256 (`rj.<hash8>.css`, `rj-<n>.<hash8>.js`). The dashboard type loads a `<script src>` or stylesheet `<link>` that names a stored file, and runs scripts in order. | Each script registers on its **last** line with the hash of its code. Each stylesheet sets its own `--rj-css-<n>` with its hash, in a rule that must be top level. A small inline check compares them with the list in `#rj-parts`. It re-checks every 1.5 s, up to 7 times, and otherwise names the missing, cut-short or stale part in a warning at the top. The warning is removed once every part has arrived. |
 
-Result: the largest document is now 85,623 bytes, and the total is 241,935 bytes (`results/build_size.txt`, `MANIFEST.json`). Each document has more than 170 KB of headroom.
+Result (as finally published): the largest document is now 86,105 bytes, and the total is 244,313 bytes (`results/build_size.txt`, `MANIFEST.json`). Each document has more than 170 KB of headroom.
 
 ## Astra's findings on v28
 
@@ -61,6 +61,30 @@ The live test (below) ran the page in the real dashboard type. Its check reporte
 After both fixes, the live check reports no faults in the page. Its only failures are the calcs whose tables the test deliberately leaves out.
 
 On the real dashboard, after publishing, the dashboard type's own check of the page reads **passed**, with nothing in `runs`. This means no code stopped, every dataset loaded, and no mark disagreed with its data. The v28 page's check had read *failed* because of the three headings.
+
+## Second Fable check (on the published page, before the files were sent)
+
+The owner asked for another complete Fable check before the files and the review prompt went out. It ran on v29 as published (`fable_check_2.md`; the first check is `fable_check_1.md`). Nothing was High. The first check's fixes held, except the die table's width and future dates in the WIP importer. Four Medium findings remained; none showed a wrong figure. All four, and the Lows, are fixed:
+
+| Fable (2nd) | Fix | Test |
+|---|---|---|
+| M-1 The die table still overflowed: at 1366 in partly blank states, and at 768/1024 with no sign that it scrolls | The table fits at 1366 in the harshest state: "No production" replaces "No production recorded", and the cells are narrower on screens wider than a phone. Where it cannot fit (768, 1024), the box is focusable and labelled ("scroll sideways when it does not fit"), and a shadow at its edge shows more columns. | G30 (1366 harsh state with a long model name; 768/1024 box) |
+| M-2 The layout pin could be bypassed with `--approved-list` | The option is gone, and any unknown option is refused. Only the repository's `tools/approved_layouts.json` counts. The test suite alone points elsewhere, through an environment variable that prints "TEST LIST IN USE". Every import records the list's path and SHA-256 in `die_checks.json`. | die case `list` |
+| M-3 The WIP importer accepted future dates | A count dated after today is refused, as for die months | WIP case `future` |
+| M-4 The suites missed 12 kinds of wrong die-card figure | New tests check each against this suite's own computation: <ul><li>G21: the weighted model average, its label, and the bar colours;</li><li>G22: the note's counts;</li><li>G23: the month heading;</li><li>G24: a defect table from another month;</li><li>G25: totals holding two months;</li><li>G26: a defect table that failed to load;</li><li>G27: the ◆ tooltip;</li><li>G28: the foot line at 360;</li><li>L10: a stale stylesheet.</li></ul> `v29stray.js` now gives a verdict and clicks through the page: every tab, every select option and every button, at 1366 and 390. | G21–G30, L10–L13; mutants G-w … G-aj |
+| Low · load check | The warning is now the drawing `rjLoad`, stored empty, so it no longer writes outside a drawing. If that drawing cannot run because a part is missing, a fallback takes the element itself. It re-checks every 10 s for as long as a part is missing, so a late part clears it. It reports parts that ran in the wrong order. It names the first missing part as the cause and the parts that stopped with it separately ("did not load or did not run completely"). | L9, L11–L13 |
+| Low · builder | Refused: <ul><li>a `<style>` inside `<template>` or `<svg>`;</li><li>`<style media="print">`;</li><li>a `<script>` inside `<svg>`;</li><li>a split page without its load check (test fixtures use `--no-load-check`, which MANIFEST.json records as `load_check: false`).</li></ul> Removing an HTML comment no longer removes its line. Rebuilding into a folder replaces or removes only the files the earlier MANIFEST names, and never overwrites a file no earlier build made. The tree check joins adjacent text before collapsing whitespace. | B17 |
+| Low · data | Defect rows under a stage marked not reported withhold that die. A model spelled two ways ("beta 17" / "BETA 17") is refused. The note counts Bajaj models as Bajaj and any other customer as "other". A defect list from another month names both months. | G29, die case `modelcase`, G22, G24 |
+| Low · contrast | The "within target" calendar swatch has a 1 px outline (its fill alone is 1.3:1 against the card) | contrast audit |
+
+Decisions:
+- **Calendar weekday buttons.** These are 34–38 × 44 px on phones. Seven columns cannot each be 44 px wide in the 302 px table at 360 px without scrolling sideways. They meet the WCAG 2.2 AA target size (24 px), with 2 px between them.
+- **Clamped notes on phones.** These still open on tap only. There is no keyboard route, because on a phone there is rarely a keyboard.
+- **Removing `.import.lock` by hand during a run.** This still lets a second import in. That is a deliberate act; the importers never remove the file.
+
+`tools/check_publish_plan.py` now does what was done by hand. Given a read of the store and the build's MANIFEST, it lists the parts to write. It refuses if a stored file has the same name but other content, or if the build has no load check (`load_check: false`). After publishing, it verifies every file by SHA-256. Clean-up policy, following Fable: keep the parts of the current and the previous build for at least 30 days, since a page left open keeps the parts it loaded.
+
+The fixed page was published as store version 32. The plan wrote only the two parts that changed (the stylesheet and rj-5), then `index.html`, pinned to version 31. `verify` then found all seven files with their SHA-256.
 
 ## Publishing order
 

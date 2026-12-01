@@ -31,6 +31,7 @@ Each MODE writes one defect the importer must REFUSE, except the valid workbooks
   longdate    a machining date "111.09.2026"                year2062    a machining date in 2062
   totalrow    a TOTAL row whose total cell is not before + OK (its two stage cells agree with the block)
   older       (valid alone) every date moved to August: refused only when a September import is current
+  future      every date moved to the next year (September 2027): refused while that is after today (v29, second Fable check)
   newgroup    (valid) a new customer block on 27 Sep        emptysheet  (valid) an extra, empty HT sheet
 Layout as on the plant's sheets: HT title in A1, row 2 blank, headings in row 3; customer label merged down column A; TOTAL: per block,
 SUB TOTAL: over the TOTAL rows since the previous SUB TOTAL, G.total. Machining: dates in row 1, M/C R/W R/O R/CUT in row 2, models,
@@ -41,9 +42,9 @@ out = sys.argv[1]; tamper = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == 
 GROUPS = [('HERO', ['SPL FR LW', 'SPL RR LW', 'HF FRONT']), ('BAJAJ', ['ALPHA FR', 'ALPHA RR']), ('HONDA', ['BETA 17']), ('', ['SAMPLE X1', 'Mix casting'])]   # '' = no customer label
 wb = Workbook(); wb.remove(wb.active)
 counts = [(11, '13:30 TO 15:00'), (15, '13:00 TO 15:30'), (23, '9:30'), (27, '7:30')] + ([(15, '17:00')] if tamper == 'dupe' else [])
-MON = 8 if tamper == 'older' else 9
+MON = 8 if tamper == 'older' else 9; YR = '2027' if tamper == 'future' else '2026'
 for n, (day, when) in enumerate(counts):
-    ws = wb.create_sheet(f'{day}.{MON:02d}.26' + (' (2)' if n == 4 else '')); ws['A1'] = f'WIP STOCK STATUS AS ON {day}.{MON:02d}.2026  ({when})'
+    ws = wb.create_sheet(f'{day}.{MON:02d}.{YR[2:]}' + (' (2)' if n == 4 else '')); ws['A1'] = f'WIP STOCK STATUS AS ON {day}.{MON:02d}.{YR}  ({when})'
     groups = GROUPS + ([('TVS', ['GAMMA 15'])] if tamper == 'newgroup' and day == 27 else [])
     heads = ['', 'MODEL', ' BEFORE Shot Blasting', 'SHOT BLASTING OK', ' TOTAL']
     if tamper == 'swap' and day == 15: heads[2], heads[3] = heads[3], heads[2]
@@ -87,7 +88,7 @@ if tamper == 'emptysheet': wb.create_sheet('Sheet9')
 wb.save(os.path.join(out, 'HT_WIP_synthetic.xlsx'))
 wb = Workbook(); ws = wb.active; ws.title = 'Sheet1'; ws['A1'] = 'MODELS'; MODELS = ['SPL FR LW', 'SPL RR LW', 'ALPHA FR', 'BETA 17', 'MIX REWORK'] + (['SPL FR LW'] if tamper == 'mcdupmodel' else [])
 for i, day in enumerate([10, 15, 23, 27]):
-    c = 2 + 4 * i; ws.cell(1, c, f'{day:02d}.{MON:02d}.2026  M/C WIP'); cats = ['M/C', 'R/W', 'R/O', 'R/CUT']
+    c = 2 + 4 * i; ws.cell(1, c, f'{day:02d}.{MON:02d}.{YR}  M/C WIP'); cats = ['M/C', 'R/W', 'R/O', 'R/CUT']
     if tamper == 'longdate' and day == 23: ws.cell(1, c).value = '1' + ws.cell(1, c).value
     if tamper == 'year2062' and day == 23: ws.cell(1, c).value = '23.09.2062  M/C WIP'
     if tamper == 'xldate' and day == 15: ws.cell(1, c).value = datetime.datetime(2026, 9, 15); ws.cell(1, c).number_format = 'dd.mm.yyyy'

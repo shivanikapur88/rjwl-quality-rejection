@@ -28,9 +28,9 @@
     "6",
     "—",
     "5",
-    "No production recorded",
-    "No production recorded",
-    "No production recorded",
+    "No production",
+    "No production",
+    "No production",
     "Withheld"
    ],
    [
@@ -239,6 +239,54 @@
   "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld.",
   "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld."
  ],
+ "G21": [],
+ "G22": {
+  "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 2 Bajaj). Every % is per wheel cast on that die: CR includes warm-up; CRAM here is per wheel cast, not the register's CRAM per machined wheel; Total % has no MR part and is not comparable with the plant's overall target. For investigation, not a ranking: each % shows its rejects and wheels cast. Air leakage by casting date. Not reconciled to the daily register.",
+  "month": "September 2026"
+ },
+ "G24": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds rows for October 2026, but these totals are for September 2026, so \"Top defects\" is withheld.",
+ "G25": "The die-wise table holds more than one import or month, so it is not shown.",
+ "G26": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list did not load, so \"Top defects\" is not shown.",
+ "G27": "sheet Total 41; warm-up + defect columns 54",
+ "G28": {
+  "clamp": "none",
+  "display": "block",
+  "fits": true,
+  "len": 180
+ },
+ "G29": {
+  "cell": "Withheld",
+  "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. On 1 die the defect detail does not add up to the casting defects or CRAM, so those dies' top defects are withheld."
+ },
+ "G30": {
+  "r1366": {
+   "table": 1204,
+   "wrap": 1204,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  },
+  "r1024": {
+   "table": 1140,
+   "wrap": 927,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  },
+  "r768": {
+   "table": 1140,
+   "wrap": 686,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  }
+ },
  "G15": {
   "stroke": "rgb(91, 97, 112)",
   "muted": "#5b6170",
@@ -293,7 +341,17 @@
   "G17": true,
   "G18": true,
   "G19": true,
-  "G20": true
+  "G20": true,
+  "G21": true,
+  "G22": true,
+  "G23": true,
+  "G24": true,
+  "G25": true,
+  "G26": true,
+  "G27": true,
+  "G28": true,
+  "G29": true,
+  "G30": true
  },
  "all": true,
  "pageErrors": []

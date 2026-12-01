@@ -1,5 +1,7 @@
 // Build the published dashboard from its commented source (v29: the owner's options 1 and 3).
-// Usage: node build_page.js <source.html> <out dir> [--margin BYTES | --margin=BYTES]
+// Usage: node build_page.js <source.html> <out dir> [--margin BYTES | --margin=BYTES] [--no-load-check]
+//   --no-load-check (test fixtures only): build a split page that has no <script data-keep-inline>; MANIFEST.json then records
+//   "load_check": false, and a build to be published must show "load_check": true (v29, second Fable check).
 // Needs: npm install acorn@8.14.0 parse5@7.1.2 css-tree@2.3.1
 //
 // Output (option 3): the page is split into documents of the dashboard store (files/<name>, each its own 256 KB document):
@@ -23,9 +25,10 @@
 const fs = require('fs'); const path = require('path'); const crypto = require('crypto');
 const acorn = require('acorn'); const parse5 = require('parse5'); const csstree = require('css-tree');
 const fail = (msg) => { console.log('REFUSED: ' + msg + ' (nothing written)'); process.exit(1); };
-const argv = process.argv.slice(2), files = [], LIMIT = 262144; let margin = 16384;
+const argv = process.argv.slice(2), files = [], LIMIT = 262144; let margin = 16384, noLoadCheck = false;
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  if (a === '--no-load-check') { noLoadCheck = true; continue; }
   if (a === '--margin' || a.startsWith('--margin=')) { const v = a === '--margin' ? argv[++i] : a.slice(9);
     if (v === undefined || !/^\d+$/.test(v)) fail(`--margin needs a whole number of bytes >= 0 (got ${v === undefined ? 'nothing' : JSON.stringify(v)})`); margin = +v; }
   else if (a.startsWith('--')) fail(`unknown option ${a}`); else files.push(a);
@@ -79,9 +82,13 @@ function buildCss(css, where) {
   return out;
 }
 // ---- the HTML tree, for the before/after check (comments dropped, blank text collapsed, split scripts/styles compared by name only)
-const tree = (doc) => { const o = []; (function w(n, d) {
+// v29 (second Fable check): adjacent text nodes are joined BEFORE their whitespace is collapsed, as the browser joins them once the comment
+// between them is gone ("a " + " b" is "a b", never "a  b")
+const tree = (doc) => { const o = [], raw = []; (function w(n, d) {
   if (n.nodeName === '#comment' || n.nodeName === '#documentType') return;
-  if (n.nodeName === '#text') { const v = n.value.replace(/\s+/g, ' '); if (v === ' ') return; if (o.length && o[o.length - 1].startsWith(d + 'T:')) o[o.length - 1] += v; else o.push(d + 'T:' + v); return; }   // adjacent text joins once a comment between is gone
+  if (n.nodeName === '#text') { const k = o.length - 1;
+    if (k >= 0 && raw[k] !== undefined && o[k].startsWith(d + 'T:')) { raw[k] += n.value; o[k] = d + 'T:' + raw[k].replace(/\s+/g, ' '); return; }
+    if (n.value.replace(/\s+/g, ' ') === ' ' || n.value === '') return; o.push(d + 'T:' + n.value.replace(/\s+/g, ' ')); raw[o.length - 1] = n.value; return; }
   if (n.tagName) { const at = (n.attrs || []).filter((a) => !(['script', 'link'].includes(n.tagName) && ['src', 'href', 'rel'].includes(a.name))).map((a) => a.name + '=' + a.value).sort().join(' ');
     o.push(d + '<' + (n.tagName === 'style' || (n.tagName === 'link' && (n.attrs || []).some((a) => a.name === 'rel' && a.value === 'stylesheet')) ? 'STYLE' : n.tagName) + ' ' + at);
     if (n.tagName === 'script' || n.tagName === 'style') return; }
@@ -101,6 +108,7 @@ const edits = [], parts = []; let nScript = 0, nStyle = 0, keepInline = null;
     const kind = n.attrs.some((a) => a.name === 'src') ? null : jsType(n.attrs);
     if (kind) {
       for (let a = n.parentNode; a; a = a.parentNode) if (a.nodeName === 'template' || a.nodeName === '#document-fragment') fail('a <script> inside <template> would be counted as a part of the page');   // v29 (Fable)
+      for (let a = n.parentNode; a; a = a.parentNode) if (a.nodeName === 'svg') fail('a <script> inside <svg>: SVG ignores a script\'s src, so it cannot be split out');   // v29 (second Fable check)
       const s0 = loc.startTag.endOffset, e0 = loc.endTag.startOffset, code = buildScript(text.slice(s0, e0), kind, `script ${++nScript}`);
       if (n.attrs.some((a) => a.name === 'data-keep-inline')) {
         if (!['body', 'div', 'section', 'main', 'article'].includes(n.parentNode.nodeName)) fail('the data-keep-inline script must sit directly in <body>, <div>, <section>, <main> or <article>');   // v29 (Fable): its marker stays where it is put
@@ -117,6 +125,9 @@ const edits = [], parts = []; let nScript = 0, nStyle = 0, keepInline = null;
         edits.push({ s: loc.startOffset, e: loc.endOffset, rep: `<script src="${name}"${attrs(n, ['src'])}></script>`, script: nScript }); } }
     return; }
   if (n.nodeName === 'style' && loc && loc.endTag) {
+    // v29 (second Fable check): a stylesheet that may never apply would raise a permanent false "css" alarm
+    for (let a = n.parentNode; a; a = a.parentNode) if (a.nodeName === 'template' || a.nodeName === '#document-fragment' || a.nodeName === 'svg') fail('a <style> inside <template> or <svg> cannot be split out with a load marker');
+    const media = n.attrs.find((a) => a.name === 'media'); if (media && !/^\s*(all|screen)?\s*$/i.test(media.value)) fail(`a <style media="${media.value}">: its load marker would not apply on screen; move the rules into an @media block`);
     // v29 (Fable): each stylesheet sets its own property, carrying its hash, in a rule that must be at the top level of the built file
     const body0 = buildCss(text.slice(loc.startTag.endOffset, loc.endTag.startOffset), `style ${++nStyle}`), h = sha8(body0);
     const css = body0 + `\n#rj-parts { --rj-css-${nStyle}: "${h}"; }\n`;
@@ -133,11 +144,14 @@ for (let k = 1; k < sc.length; k++) if (sc[k].s < sc[k - 1].s) fail(`script ${sc
 const rg = edits.filter((x) => x.e > x.s).sort((a, b) => a.s - b.s);
 for (let k = 1; k < rg.length; k++) if (rg[k].s < rg[k - 1].e) fail('two parts of the page overlap in the source; fix the markup');
 const marker = `<div hidden id="rj-parts" data-parts="${parts.map((p) => p.id).join(' ')}"></div>\n`;
+// v29 (second Fable check): a page split into parts without its inline load check would fail silently, so the build refuses it
+if (keepInline === null && parts.length && !noLoadCheck) fail('no <script data-keep-inline> load check: a page split into parts must carry one');
 if (keepInline !== null) edits.push({ s: keepInline, e: keepInline, rep: marker }); else edits.push({ s: text.length, e: text.length, rep: '\n' + marker });
 let page = text;
 for (const ed of edits.sort((a, b) => b.s - a.s || b.e - a.e)) {
   let { s, e } = ed;
-  if (ed.comment) { const ls = page.lastIndexOf('\n', s - 1) + 1, nl = page.indexOf('\n', e); if (page.slice(ls, s).trim() === '' && page.slice(e, nl < 0 ? page.length : nl).trim() === '') { s = ls; e = nl < 0 ? page.length : nl + 1; } }
+  // v29 (second Fable check): only the comment itself is removed, never the line break around it, so text in a white-space: pre element
+  // (which the HTML tree check cannot see) keeps every line
   page = page.slice(0, s) + ed.rep + page.slice(e);
 }
 // the HTML check: the built page's tree (with the marker div left out) equals the source's
@@ -152,7 +166,16 @@ console.log(`  total ${all.reduce((s, p) => s + p.bytes, 0).toLocaleString('en')
 const tight = all.filter((p) => LIMIT - p.bytes < margin); if (tight.length) fail(`less than ${margin.toLocaleString('en')} bytes of headroom in ${tight.map((p) => p.name).join(', ')}`);
 // write: a new folder, then swapped into place. v29 (Fable): an existing folder is replaced only if it is an earlier build (holds MANIFEST.json)
 if (fs.existsSync(outDir) && fs.readdirSync(outDir).length && !fs.existsSync(path.join(outDir, 'MANIFEST.json'))) fail(`${outDir} is not empty and is not an earlier build (no MANIFEST.json); choose an empty folder`);
+// v29 (second Fable check): only the files the earlier build's MANIFEST names are replaced or removed; any other file in the folder (a
+// table, a note) is left alone, and a new file is never written over a file the earlier build did not make
 const tmp = path.resolve(outDir) + '.tmp-' + process.pid; fs.rmSync(tmp, { recursive: true, force: true }); fs.mkdirSync(tmp, { recursive: true });
 for (const p of all) fs.writeFileSync(path.join(tmp, p.name), p.text);
-fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({ files: all.map((p) => ({ name: p.name, sha256: crypto.createHash('sha256').update(p.text).digest('hex'), file_bytes: Buffer.byteLength(p.text), stored_bytes: p.bytes })) }, null, 1));
-const old = path.resolve(outDir) + '.old-' + process.pid; if (fs.existsSync(outDir)) fs.renameSync(outDir, old); fs.renameSync(tmp, outDir); fs.rmSync(old, { recursive: true, force: true });
+fs.writeFileSync(path.join(tmp, 'MANIFEST.json'), JSON.stringify({ load_check: keepInline !== null, files: all.map((p) => ({ name: p.name, sha256: crypto.createHash('sha256').update(p.text).digest('hex'), file_bytes: Buffer.byteLength(p.text), stored_bytes: p.bytes })) }, null, 1));
+fs.mkdirSync(outDir, { recursive: true });
+let oldNames = []; try { oldNames = JSON.parse(fs.readFileSync(path.join(outDir, 'MANIFEST.json'), 'utf8')).files.map((f) => f.name); } catch (e) { if (fs.existsSync(path.join(outDir, 'MANIFEST.json'))) { fs.rmSync(tmp, { recursive: true, force: true }); fail(`${outDir}/MANIFEST.json cannot be read`); } }
+const foreign = all.map((p) => p.name).filter((n) => fs.existsSync(path.join(outDir, n)) && !oldNames.includes(n));
+if (foreign.length) { fs.rmSync(tmp, { recursive: true, force: true }); fail(`${outDir} holds ${foreign.join(', ')}, which no earlier build made; not overwritten`); }
+fs.rmSync(path.join(outDir, 'MANIFEST.json'), { force: true });   // removed first: a build stopped half-way leaves no MANIFEST that would vouch for mixed files
+for (const n of oldNames) if (!all.some((p) => p.name === n) && /^[\w.-]+$/.test(n)) fs.rmSync(path.join(outDir, n), { force: true });
+for (const p of all) fs.renameSync(path.join(tmp, p.name), path.join(outDir, p.name));
+fs.renameSync(path.join(tmp, 'MANIFEST.json'), path.join(outDir, 'MANIFEST.json')); fs.rmSync(tmp, { recursive: true, force: true });

@@ -42,8 +42,15 @@ import openpyxl
 from openpyxl.utils import get_column_letter as L
 argv = sys.argv[1:]; opt = lambda k: argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else None
 layout_path, write_layout = opt('--layout'), opt('--write-layout'); from_columns = '--casting-from-columns' in argv; allow_older = '--allow-older' in argv
-approved_list = opt('--approved-list') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'approved_layouts.json')   # v29 (Fable): pinned in the repository
-args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout', '--approved-list'))]
+# v29 (second Fable check): only the repository's list counts; there is no option to name another. The test suite alone points at its
+# own list through PARSE_DIE_TEST_APPROVED_LIST, and every import records which list (path and SHA-256) approved its layout.
+KNOWN = {'--layout', '--write-layout', '--casting-from-columns', '--allow-older'}
+for a in argv:
+    if a.startswith('--') and a not in KNOWN: print(f'REFUSED: unknown option {a}'); sys.exit(1)
+repo_list = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'approved_layouts.json')
+approved_list = os.environ.get('PARSE_DIE_TEST_APPROVED_LIST') or repo_list
+if approved_list != repo_list: print(f'TEST LIST IN USE: layouts approved by {approved_list}, not the repository list; recorded in die_checks.json')   # v29 (Fable): pinned in the repository
+args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout'))]
 src, out = args[:2]; os.makedirs(os.path.join(out, 'runs'), exist_ok=True)
 import fcntl, time
 # v29 (Astra, review of v28): the lock is an operating-system lock held on one open file for the whole run, so there is no moment
@@ -127,7 +134,7 @@ if totals:
             if want != got:
                 missing, added = [x for x in want if x not in got], [x for x in got if x not in want]
                 problems.append(f'{block} headings differ from layout v{lay.get("version")}: missing {missing}, added {added}' + ('' if missing or added else ', order changed') + '; a changed layout needs its own review')
-    rows_r, rows_d, seen, colsum = [], [], {}, {}
+    rows_r, rows_d, seen, colsum, spell = [], [], {}, {}, {}
     last = next((r for r in range(4, ws.max_row + 1) if norm(ws.cell(r, 1).value) == 'TOTAL'), None)
     if last is None: problems.append(f'{ws.title}: no final "Total" row')
     for r in range(4, (last or ws.max_row + 1)):
@@ -137,7 +144,7 @@ if totals:
         if not model or not die: problems.append(f'{ws.title}!A{r}: a row without a model or die'); continue
         key = (norm(model), norm(die))   # v29 (Fable): "S1" and "s1 " are the same die
         if key in seen: problems.append(f'{ws.title}!A{r}: {model} {die} appears twice (first at row {seen[key]})')
-        seen.setdefault(key, r)
+        seen.setdefault(key, r); spell.setdefault(norm(model), {}).setdefault(model, r)
         for c, v in vals.items():
             if v is not None: colsum[c] = colsum.get(c, 0) + v
         rep = {}
@@ -168,6 +175,9 @@ if totals:
         for stage, cols in (('Casting', CAST[1:]), ('CRAM', CRAM)):
             for c in cols:
                 if vals[c]: rows_d.append({'month': month, 'import_id': None, 'model': model, 'die': die, 'stage': stage, 'defect': h3[c], 'qty': vals[c]})
+    # v29 (second Fable check): "alpha fr" and "ALPHA FR" are one model; spelled two ways the sheet would show it as two
+    for k, sp in spell.items():
+        if len(sp) > 1: problems.append(f'{ws.title}: model {k!r} is spelled {len(sp)} ways ({", ".join(f"{m!r} at row {r}" for m, r in sp.items())}); one model must have one name')
     if last is not None:
         for c in range(3, ov + 1):
             shown = qty(ws.cell(last, c))
@@ -211,7 +221,8 @@ hr, hd = hashlib.sha256(R).hexdigest(), hashlib.sha256(D).hexdigest()
 part = os.path.join(out, 'runs', '.partial-' + run); os.makedirs(part)
 open(os.path.join(part, 'die_rejects.csv'), 'wb').write(R); open(os.path.join(part, 'die_defects.csv'), 'wb').write(D)
 if os.environ.get('DIE_FAIL_AFTER_CSV') == '1': raise SystemExit('simulated failure after writing the tables (test only)')
-json.dump({'run': run, 'month': month, 'die_rejects_sha256': hr, 'die_defects_sha256': hd, 'dies': len(rows_r), 'casting_from_columns': from_columns, 'layout': {'file': os.path.basename(layout_path), 'sha256': layout_sha, 'version': lay.get('version'), 'approved_by': lay.get('approved_by')},
+json.dump({'run': run, 'month': month, 'die_rejects_sha256': hr, 'die_defects_sha256': hd, 'dies': len(rows_r), 'casting_from_columns': from_columns, 'layout': {'file': os.path.basename(layout_path), 'sha256': layout_sha, 'version': lay.get('version'), 'approved_by': lay.get('approved_by'),
+           'approved_list': {'path': approved_list, 'sha256': hashlib.sha256(open(approved_list, 'rb').read()).hexdigest() if os.path.exists(approved_list) else None, 'repository_list': approved_list == repo_list}},
            'casting_total_differs': casting_diffs, 'listed_dies_without_entries': empty, 'checks': checks}, open(os.path.join(part, 'die_checks.json'), 'w'), indent=1)
 os.rename(part, os.path.join(out, 'runs', run)); write_atomic(os.path.join(out, 'CURRENT'), (run + '\n').encode())
 attempt.update(status='accepted', ended=now(), run=run); write_atomic(os.path.join(out, 'LAST_ATTEMPT.json'), json.dumps(attempt, indent=1).encode())

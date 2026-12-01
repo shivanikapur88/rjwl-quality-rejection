@@ -1,26 +1,7 @@
 {
+ "load": [],
+ "use": [],
+ "clicks": 121,
  "errs": [],
- "stray": [
-  {
-   "n": 1,
-   "type": "childList",
-   "attr": null,
-   "target": "div#dash-root < body < html",
-   "added": "META,#text,META,#text,STYLE,#text,DIV,#text,#text,#text,#text,#text,#text,DIV,#text,#text"
-  },
-  {
-   "n": 6,
-   "type": "childList",
-   "attr": null,
-   "target": "body < html",
-   "added": "SCRIPT"
-  },
-  {
-   "n": 16,
-   "type": "childList",
-   "attr": null,
-   "target": "text",
-   "added": "#text"
-  }
- ]
+ "ok": true
 }

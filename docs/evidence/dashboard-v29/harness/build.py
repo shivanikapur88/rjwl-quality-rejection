@@ -3,6 +3,8 @@ import json, sys, os
 src = sys.argv[1]; out = sys.argv[2]
 files = {f[:-4]: open(os.path.join(src, f)).read() for f in os.listdir(src) if f.endswith('.csv')}
 ids = {'sample_rework': 'sample_rework_recovery'}
+# v29 (second Fable check): a file <id>.error beside the tables makes that dataset load with status "error", as a failed load would
+errs = [f[:-6] for f in os.listdir(src) if f.endswith('.error')]
 page = open(os.path.join(src, 'index.html')).read()
 # v29: the page's own files (files/<name> in the dashboard store: rj.<hash>.css, rj-<n>.<hash>.js) sit beside index.html. The live type
 # loads a <script src> or stylesheet <link> that names one of them; here they are inlined in the same order. A file missing from the
@@ -28,12 +30,12 @@ html,body { margin:0; background:var(--color-bg); color:var(--color-fg); font-fa
 <script src="node_modules/d3/dist/d3.min.js"></script>
 <script>
 const FILES = ''' + json.dumps(files) + ''';
-const IDS = ''' + json.dumps(ids) + ''';
+const IDS = ''' + json.dumps(ids) + ''', ERRS = ''' + json.dumps(errs) + ''';
 const PARTS = ''' + json.dumps(parts).replace('</', '<\\/') + ''';
 const calcs = {}, cache = {}, draws = {}, ondata = [];
 window.dash = {
   colors: ['#1f4e8c', '#1f8a7d', '#b86e0b', '#6b4fa0'],
-  data(id) { const f = FILES[IDS[id] || id]; if (f !== undefined) { const d = d3.csvParse(f); return { status: 'ok', data: d, columns: d.columns }; }
+  data(id) { if (ERRS.includes(id)) return { status: 'error', data: [], message: 'simulated load failure' }; const f = FILES[IDS[id] || id]; if (f !== undefined) { const d = d3.csvParse(f); return { status: 'ok', data: d, columns: d.columns }; }
     if (calcs[id]) { if (!(id in cache)) cache[id] = calcs[id].fn(...calcs[id].inputs.map((i) => dash.data(i).data)); return { status: 'ok', data: cache[id] }; }
     return { status: 'missing', data: [] }; },
   calc(id, def) { calcs[id] = def; }, loader() {},

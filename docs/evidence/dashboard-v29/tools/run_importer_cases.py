@@ -23,6 +23,8 @@ CASES = [  # (mode, accepted?, text the refusal must contain / rows expected whe
   ('htdupmodel', False, 'appears twice'), ('mcdupmodel', False, 'appears twice'), ('blankname', False, 'no model name'), ('extracol', False, 'right of the TOTAL column'),
   ('afterG', False, 'more than one row below G.total'), ('secondtable', False, 'below the machining totals'), ('longdate', False, 'not a real calendar date'),
   ('year2062', False, 'not a real calendar date'), ('totalrow', False, 'total = before + OK'), ('older', False, 'earlier than the current import'),
+  # v29, the second Fable check
+  ('future', False, 'cannot be dated in the future'),
 ]
 def gen_case(mode):
     d = os.path.join(work, 'wb', mode); shutil.rmtree(d, ignore_errors=True)

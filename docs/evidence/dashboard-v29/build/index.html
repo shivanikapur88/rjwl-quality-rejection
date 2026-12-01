@@ -1,8 +1,10 @@
 <meta name="dash-one-writer">
 <meta name="dash-form" content="dashboard">
-<link rel="stylesheet" href="rj.004d3c69.css">
+<link rel="stylesheet" href="rj.7046b085.css">
 
 <div class="rj">
+  
+  <div id="rj-loadfail" data-draw="rjLoad" role="alert" style="display:none;border:2px solid #b42318;background:#fef3f2;color:#7a271a;padding:12px 16px;border-radius:8px;margin:0 0 16px;font:14px/1.5 system-ui,sans-serif"></div>
   <div class="rj-hero" id="top">
     <header class="rj-head">
       <div class="rj-brandrow"><img class="rj-logo" src="/_blob/ebde4e9448bdd1780cba70fe37058b9d" alt="RICO" width="108" height="20"><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span></div>
@@ -56,6 +58,7 @@
     <button class="rj-tab" role="tab" id="tab-actions" aria-controls="actions" data-tab="actions" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Actions<span class="rj-vh">, sample data</span></button>
   </div></nav>
 
+  
   <section class="rj-section" id="overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
     <h2 class="rj-vh">Overview</h2>
     <div class="rj-card" id="drivers">
@@ -96,6 +99,7 @@
     </div>
   </section>
 
+  
   <section class="rj-section" id="models" role="tabpanel" aria-labelledby="tab-models" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Rejection by model</h2>
       <p>Click a model for its detail · CR on GDC production · MR and CRAM on net machining</p></div>
@@ -136,6 +140,7 @@
     </div>
   </section>
 
+  
   <section class="rj-section" id="defects" role="tabpanel" aria-labelledby="tab-defects" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Defects and where they are found</h2>
       <p>Warm-up shots are excluded from the GDC ranking</p></div>
@@ -194,15 +199,17 @@
       <div class="rj-tablewrap"><table class="rj-table rj-heat" data-source="model_defect"><thead data-draw="heatHead"></thead><tbody data-draw="heatRows"></tbody></table></div></div>
   </section>
 
+  
   <section class="rj-section" id="machines" role="tabpanel" aria-labelledby="tab-machines" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Machine, shift and die comparison</h2>
       <p>Same model and defect, compared by die, machine and shift</p></div>
+    
     <div class="rj-card" id="diewise"><h3>Die-wise rejection · <span data-draw="dieMonth" data-source="die_rejects">—</span></h3>
       <p class="rj-sub" data-draw="dieNote" data-source="die_rejects">—</p>
       <p class="rj-wipflag" data-draw="dieFlag" data-source="die_rejects"></p>
       <div class="rj-controls"><span class="rj-control"><label for="rj-diemodel">Model</label><select class="dash-select" id="rj-diemodel" data-draw="diePick" data-source="die_rejects" aria-label="Model"></select></span></div>
       <div class="rj-chart" data-draw="dieRate" data-source="die_rejects" role="img" aria-label="Total rejection by die"></div>
-      <div class="rj-tablewrap"><table class="rj-table" id="die-table"><thead><tr><th class="l">Die</th><th>Production</th><th>Warm-up</th><th>Casting defects</th><th>Sheet casting Total</th><th>CRAM</th><th>CR % · rejects/cast</th><th>CRAM per wheel cast %</th><th>Total % · rejects/cast</th><th class="l">Top defects</th></tr></thead><tbody data-draw="dieRows" data-source="die_rejects"></tbody></table></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="Die-wise table; scroll sideways when it does not fit"><table class="rj-table" id="die-table"><thead><tr><th class="l">Die</th><th>Production</th><th>Warm-up</th><th>Casting defects</th><th>Sheet casting Total</th><th>CRAM</th><th>CR % · rejects/cast</th><th>CRAM per wheel cast %</th><th>Total % · rejects/cast</th><th class="l">Top defects</th></tr></thead><tbody data-draw="dieRows" data-source="die_rejects"></tbody></table></div>
       <p class="rj-foot rj-noclamp" data-draw="dieFoot" data-source="die_rejects"></p></div>
     <div class="rj-banner"><b>SAMPLE DATA</b><span>Failure totals are November's real counts; the split by die, machine and shift is illustrative.</span></div>
     <div class="rj-controls"><span class="rj-control">Study
@@ -228,6 +235,7 @@
       <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Die / tool</th><th class="l">Machine</th><th class="l">Shift</th><th>Tested</th><th>Failed</th><th>Failure %</th><th>vs average</th></tr></thead><tbody data-draw="cellRows" data-source="sample_cells"></tbody></table></div></div>
   </section>
 
+  
   <section class="rj-section" id="rework" role="tabpanel" aria-labelledby="tab-rework" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Rework and recovery</h2>
       <p>Rework counts operations, not unique wheels: a wheel can go to welding and runout and is counted in each (plant rule, 30 Nov)</p></div>
@@ -248,6 +256,7 @@
       <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
   </section>
 
+  
   <section class="rj-section" id="cost" role="tabpanel" aria-labelledby="tab-cost" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Cost of poor quality</h2>
       <p>Real reject counts × cost at the stage each part reached</p></div>
@@ -263,6 +272,7 @@
       <div class="rj-chart" data-draw="copqChart" data-source="copq" role="img" aria-label="Estimated cost of rejects by model (sample costs)"></div></div>
   </section>
 
+  
   <section class="rj-section" id="actions" role="tabpanel" aria-labelledby="tab-actions" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Corrective actions</h2></div>
     <div class="rj-banner"><b>SAMPLE ACTIONS</b><span>Illustrative entries · owners shown by role.</span></div>
@@ -270,6 +280,7 @@
     <div class="rj-tablewrap" id="actions-table"><table class="rj-table"><thead><tr><th class="l">Action</th><th class="l wrap">Issue</th><th class="l">Model</th><th class="l">Owner</th><th class="l">Due</th><th class="l">Status</th><th>Before</th><th>After</th><th class="l wrap">Verification</th></tr></thead><tbody data-draw="actionRows" data-source="sample_actions"></tbody></table></div>
   </section>
 
+  
   <section class="rj-section" id="data" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
     <div class="rj-section-head"><h2>Data coverage and KPI definitions</h2>
       <p>Workbook totals rebuilt from the stage sheets · KPI definitions to agree</p></div>
@@ -321,20 +332,26 @@
 
 <script src="rj-4.6d3885f3.js"></script>
 
-<script src="rj-5.b559bc4d.js"></script>
-<div hidden id="rj-parts" data-parts="css-1:cc92d135 rj-1:ebc2084d rj-2:fe8f3559 rj-3:5a9f1006 rj-4:4220a22a rj-5:6d30992b"></div>
+<script src="rj-5.5356bbc3.js"></script>
+
+<div hidden id="rj-parts" data-parts="css-1:d2de114e rj-1:ebc2084d rj-2:fe8f3559 rj-3:5a9f1006 rj-4:4220a22a rj-5:ead1391f"></div>
 <script data-keep-inline>
 (() => {
 const box = document.getElementById('rj-parts'); if (!box) return;
-const want = (box.dataset.parts || '').split(' ').filter(Boolean);
+const want = (box.dataset.parts || '').split(' ').filter(Boolean), order = want.filter((p) => !p.startsWith('css')).map((p) => p.split(':')[0]);
 const missing = () => { const got = window.RJ_PARTS || [];
-return want.filter((p) => { const [id, h] = p.split(':'); return id.startsWith('css') ? getComputedStyle(box).getPropertyValue('--rj-' + id).trim().replace(/["']/g, '') !== h : !got.includes(p); }); };
-let note = null, tries = 0;
-const show = (m) => { if (!note) { note = document.createElement('div'); note.id = 'rj-loadfail'; note.setAttribute('role', 'alert');
-note.style.cssText = 'border:2px solid #b42318;background:#fef3f2;color:#7a271a;padding:12px 16px;border-radius:8px;margin:0 0 16px;font:14px/1.5 system-ui,sans-serif';
-(document.querySelector('.rj') || document.getElementById('dash-root') || document.body).prepend(note); }
-note.textContent = `Part of this dashboard did not load completely (${m.map((p) => p.split(':')[0]).join(', ')}), so figures below may be missing or incomplete. Reload the page. If this stays, tell the dashboard's editor: the published files are incomplete.`; };
-const check = () => { const m = missing(); if (!m.length) { if (note) { note.remove(); note = null; } return; } show(m); if (++tries < 7) setTimeout(check, 1500); };
-if (missing().length) setTimeout(check, 1500);
+return want.filter((p) => { const [id, h] = p.split(':'); return id.startsWith('css') ? getComputedStyle(box).getPropertyValue('--rj-' + id).trim().replace(/["']/g, '') !== h : !got.includes(p); }).map((p) => p.split(':')[0]); };
+const ran = () => (window.RJ_PARTS || []).map((p) => p.split(':')[0]).filter((id) => order.includes(id));
+const say = (el) => { const m = missing(), r = ran(), swapped = !m.length && r.some((id, i) => id !== order[i]);
+if (!m.length && !swapped) { el.textContent = ''; el.style.display = 'none'; return true; }
+const css = m.filter((id) => id.startsWith('css')), js = m.filter((id) => !id.startsWith('css'));
+const what = [css.length ? `the stylesheet (${css.join(', ')})` : '', js.length ? `part ${js[0]}` + (js.length > 1 ? `, and the parts after it that need it (${js.slice(1).join(', ')})` : '') : ''].filter(Boolean).join(' and ');
+el.textContent = swapped ? `Parts of this dashboard ran in the wrong order (${r.join(', ')}), so figures below may be wrong. Reload the page. If this stays, tell the dashboard's editor.`
+: `Part of this dashboard did not load or did not run completely: ${what}. Figures below may be missing or incomplete. Reload the page. If this stays, tell the dashboard's editor.`;
+el.style.display = 'block'; return false; };
+const t0 = Date.now(); let timer = null, target = null;
+const tick = () => { timer = null; if (!target || say(target)) return; timer = setTimeout(tick, Date.now() - t0 < 12000 ? 1500 : 10000); };
+dash.draw('rjLoad', (el) => { target = el; if (!timer) timer = setTimeout(tick, Math.max(0, 1500 - (Date.now() - t0))); });
+setTimeout(() => { if (!target) { target = document.getElementById('rj-loadfail'); if (target && !timer) tick(); } }, 1500);
 })();
 </script>

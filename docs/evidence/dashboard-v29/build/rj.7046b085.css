@@ -95,6 +95,12 @@ font-size: var(--cds-font-size-caption); line-height: 1.5; }
 border-radius: var(--cds-radius); padding: 8px 12px; font-size: var(--cds-font-size-caption); white-space: normal; max-width: min(320px, 100%); z-index: 3; color: var(--color-fg); }
 .rj-tablewrap { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); position: relative; }   
 .rj-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); }
+.rj-tablewrap.rj-scrollx { background: linear-gradient(to right, var(--color-panel) 40%, transparent) left center / 28px 100% no-repeat local,
+linear-gradient(to left, var(--color-panel) 40%, transparent) right center / 28px 100% no-repeat local,
+radial-gradient(farthest-side at 0 50%, color-mix(in srgb, var(--color-fg) 28%, transparent), transparent) left center / 12px 100% no-repeat scroll,
+radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-fg) 28%, transparent), transparent) right center / 12px 100% no-repeat scroll; }
+.rj-tablewrap.rj-scrollx:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+@media (min-width: 521px) { #die-table th, #die-table td { padding-left: 8px; padding-right: 8px; } }   
 .rj-table th, .rj-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
 .rj-table thead th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); background: var(--color-panel); }
 #models-table th:first-child, #models-table td:first-child { position: sticky; left: 0; background: var(--color-bg); z-index: 1; box-shadow: 1px 0 0 var(--color-border-line); }
@@ -242,7 +248,7 @@ background: var(--color-bg, #fff); border-top: 1px solid var(--color-border-line
 .rj-calkey { margin-bottom: 8px; }
 .rj-calkey i.rj-cs { width: 12px; height: 12px; }
 .rj-cs.above { background: color-mix(in srgb, var(--color-bad) 70%, #000); color: #fff; }   
-.rj-cs.within { background: color-mix(in srgb, var(--color-ok) 22%, var(--color-bg)); }
+.rj-cs.within { background: color-mix(in srgb, var(--color-ok) 22%, var(--color-bg)); box-shadow: inset 0 0 0 1px var(--color-ok); }   
 .rj-cs.nocast { background: var(--color-bg); box-shadow: inset 0 0 0 1.5px var(--rj-neutral); }
 .rj-cs.missing { background: repeating-linear-gradient(135deg, var(--color-panel) 0 3px, color-mix(in srgb, var(--color-fg) 22%, var(--color-panel)) 3px 4px); }
 .rj-cs.rest { background: transparent; box-shadow: inset 0 0 0 1px var(--color-border-line); }
@@ -291,4 +297,4 @@ background: var(--color-bg, #fff); border-top: 1px solid var(--color-border-line
 .rj-cover li.ok::before { content: "✓"; color: var(--color-ok); }
 .rj-cover li.gap::before { content: "?"; color: var(--color-bad); font-weight: 600; }
 
-#rj-parts { --rj-css-1: "cc92d135"; }
+#rj-parts { --rj-css-1: "d2de114e"; }

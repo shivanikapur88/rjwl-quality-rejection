@@ -7,7 +7,13 @@
 // L5 at 360 px the warning is visible and the page does not scroll sideways.
 // L7 (Fable) a script file cut short (half its lines): its last-line registration never runs, so it is named.
 // L8 (Fable) a stale file served under the right name (another build's rj-3 code): its registration carries another hash, so it is named.
-// L9 (Fable) a part that registers late: the warning, shown after the first re-check, is removed once every part has arrived.
+// L9 (Fable) a part that registers late (the last one, so the order holds): the warning, shown after the first re-check, is removed once
+//    every part has arrived.
+// Second Fable check (the warning is now the drawing "rjLoad", stored empty; it is "shown" when visible with text):
+// L10 a stale stylesheet (its marker carries another build's hash): named as "css-1".
+// L11 two script parts swapped in index.html: a warning (the part that could not run, or "ran in the wrong order").
+// L12 a part that arrives after the quick re-checks (14 s): the slow re-check (every 10 s) removes the warning.
+// L13 rj-1 missing: rj-1 is named as the part that did not load, the later parts that stopped with it are named apart.
 // L6 every part the page names is in the folder and its name carries its own SHA-256 (first 8 hex digits), so a page always loads the
 //    files it was built with; MANIFEST.json lists them with their full hashes.
 const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path'); const crypto = require('crypto'); const { execFileSync } = require('child_process');
@@ -20,7 +26,7 @@ const build = (tag, drop = [], rename = null, edit = null) => { const dir = path
 (async () => {
   const b = await chromium.launch(); const out = {}; const errs = {};
   const read = async (url, w = 1366) => { const p = await b.newPage({ viewport: { width: w, height: 900 } }); const e = []; p.on('pageerror', (x) => e.push(x.message)); await p.goto(url); await p.waitForTimeout(2200);   // v29: the check warns after its first re-check (1.5 s)
-    const r = await p.evaluate(() => { const n = document.getElementById('rj-loadfail'); const cs = n && getComputedStyle(n);
+    const r = await p.evaluate(() => { const n0 = document.getElementById('rj-loadfail'), n = n0 && n0.offsetHeight > 0 && n0.textContent.trim() ? n0 : null; const cs = n && getComputedStyle(n);
       const rgb = (c) => c.match(/\d+(\.\d+)?/g).slice(0, 3).map(Number), lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
       const ratio = n ? (() => { const a = lum(rgb(cs.color)), c = lum(rgb(cs.backgroundColor)); return (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05); })() : null;
       return { warn: n ? n.textContent : null, role: n && n.getAttribute('role'), visible: !!n && n.offsetHeight > 0, ratio, sw: document.documentElement.scrollWidth, parts: window.RJ_PARTS || [] }; });
@@ -34,11 +40,15 @@ const build = (tag, drop = [], rename = null, edit = null) => { const dir = path
   out.L5 = await read(build('noscript', ['rj-3.']), 360);
   out.L7 = await read(build('trunc', [], null, ['rj-5.', (s) => { const l = s.split('\n'); return l.slice(0, Math.floor(l.length / 2)).join('\n') + '\n'; }]));
   out.L8 = await read(build('stale', [], null, ['rj-3.', (s) => s.replace(/concat\(\['rj-3:[0-9a-f]{8}'\]\)/, "concat(['rj-3:00000000'])")]));
-  // L9: rj-2 missing at first; after the warning appears, its registration arrives
-  { const p = await b.newPage({ viewport: { width: 1366, height: 900 } }); const want = idx.match(/rj-2:[0-9a-f]{8}/)[0];
-    await p.goto(build('late', ['rj-2.'])); await p.waitForTimeout(2200); const before = await p.evaluate(() => !!document.getElementById('rj-loadfail'));
-    await p.evaluate((w) => { window.RJ_PARTS = (window.RJ_PARTS || []).concat([w]); }, want); await p.waitForTimeout(2000);
-    out.L9 = { before, after: await p.evaluate(() => !!document.getElementById('rj-loadfail')) }; await p.close(); }
+  out.L10 = await read(build('stalecss', [], null, ['rj.', (s) => s.replace(/--rj-css-1: "[0-9a-f]{8}"/, '--rj-css-1: "00000000"')]));
+  out.L11 = await read(build('swap', [], null, ['index.html', (s) => { const a = s.match(/rj-1\.[0-9a-f]{8}\.js/)[0], c = s.match(/rj-2\.[0-9a-f]{8}\.js/)[0]; return s.replace(a, '__A__').replace(c, a).replace('__A__', c); }]));
+  out.L13 = await read(build('norj1', ['rj-1.']));
+  // L9: rj-5 missing at first; after the warning appears, its registration arrives. L12: the same, arriving at 14 s
+  const shown = (p) => p.evaluate(() => { const n = document.getElementById('rj-loadfail'); return !!n && n.offsetHeight > 0 && !!n.textContent.trim(); });
+  for (const [k, at, wait] of [['L9', 2200, 2000], ['L12', 14000, 11000]]) { const p = await b.newPage({ viewport: { width: 1366, height: 900 } }); const want = idx.match(/rj-5:[0-9a-f]{8}/)[0];
+    await p.goto(build('late', ['rj-5.'])); await p.waitForTimeout(at); const before = await shown(p);
+    await p.evaluate((w) => { window.RJ_PARTS = (window.RJ_PARTS || []).concat([w]); }, want); await p.waitForTimeout(wait);
+    out[k] = { before, after: await shown(p) }; await p.close(); }
   const man = JSON.parse(fs.readFileSync(path.join(tables, 'MANIFEST.json'), 'utf8'));
   out.L6 = names.map((f) => { const t = fs.readFileSync(path.join(tables, f), 'utf8'), h = crypto.createHash('sha256').update(t).digest('hex'); const m = man.files.find((x) => x.name === f);
     return { f, named: idx.includes(f), hashOk: f.includes('.' + h.slice(0, 8) + '.'), manifest: !!m && m.sha256 === h }; });
@@ -46,6 +56,8 @@ const build = (tag, drop = [], rename = null, edit = null) => { const dir = path
     L2: /rj-3/.test(out.L2.warn || '') && !/rj-1|rj-2|css-1/.test(out.L2.warn) && out.L2.visible && out.L2.role === 'alert' && out.L2.ratio >= 4.5,
     L3: /css-1/.test(out.L3.warn || '') && out.L3.visible, L4: /rj-1/.test(out.L4.warn || ''), L5: out.L5.visible && out.L5.sw <= 360,
     L6: out.L6.length === 6 && out.L6.every((x) => x.named && x.hashOk && x.manifest) && man.files.some((x) => x.name === 'index.html'),
-    L7: /rj-5/.test(out.L7.warn || ''), L8: /rj-3/.test(out.L8.warn || ''), L9: out.L9.before === true && out.L9.after === false };
+    L7: /rj-5/.test(out.L7.warn || ''), L8: /rj-3/.test(out.L8.warn || ''), L9: out.L9.before === true && out.L9.after === false,
+    L10: /css-1/.test(out.L10.warn || '') && out.L10.visible, L11: !!out.L11.warn && /rj-1|rj-2|wrong order/.test(out.L11.warn), L12: out.L12.before === true && out.L12.after === false,
+    L13: /part rj-1, and the parts after it that need it \(/.test(out.L13.warn || '') };
   out.all = Object.values(out.ok).every(Boolean); console.log(JSON.stringify(out, null, 1)); await b.close();
 })();

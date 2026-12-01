@@ -24,7 +24,8 @@ MODE (valid unless marked "refused"):
   pcttext    a die's Overall Rejection % typed as text "99%" (refused)      pctref     a die's % an Excel #REF! error (refused)
   pctblanktotal the Total row's % left blank (refused)                       older      the same sheet dated Aug '26 (refused while Sep is current)
   v29 (Fable check):
-  future     the sheet dated a month that has not begun (refused)           dupcase    die "S2" listed again as "s2 " (refused)"""
+  future     the sheet dated a month that has not begun (refused)           dupcase    die "S2" listed again as "s2 " (refused)
+  modelcase  one row's model spelled "beta 17" beside "BETA 17" (refused)"""
 import os, random, sys
 from openpyxl import Workbook
 out = sys.argv[1]; tamper = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--tamper' else None; os.makedirs(out, exist_ok=True); R = random.Random(27)
@@ -43,6 +44,7 @@ for i, h in enumerate(CRAM): ws.cell(3, T1 + 1 + i, h)
 DIES = [('ALPHA FR', f'S{i}') for i in range(1, 7)] + [('BETA 17', 'S7'), ('BETA 17', 'S8'), ('BETA 17', 'S9'), ('HF FRONT', 'S24'), ('HF FRONT', 'S25'), ('ABVA RR', 'S1')]
 if tamper == 'dupdie': DIES.insert(3, ('ALPHA FR', 'S2'))
 if tamper == 'dupcase': DIES.insert(3, ('ALPHA FR', 's2 '))
+if tamper == 'modelcase': DIES[7] = ('beta 17', 'S8')   # v29 (second Fable check): one model spelled two ways
 row, tot = 4, {}
 for n, (m, d) in enumerate(DIES):
     ws.cell(row, 1, m); ws.cell(row, 2, d)

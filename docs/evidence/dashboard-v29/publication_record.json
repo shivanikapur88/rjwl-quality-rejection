@@ -73,5 +73,55 @@
   "status": "passed",
   "runs": "none (the type keeps runs only while something is wrong)",
   "before": "the v28 page's check had failed: three drawn headings stored with words (not_empty)"
+ },
+ "second_publication": {
+  "what": "the fixes from the second Fable check",
+  "store_version_before": 31,
+  "store_version_after": 32,
+  "written": [
+   "files/rj.7046b085.css",
+   "files/rj-5.5356bbc3.js",
+   "then files/index.html pinned to version 31"
+  ],
+  "planned_and_verified_with": "tools/check_publish_plan.py (plan: only the two changed parts to write; verify: all 7 files of build/ in the store with their SHA-256)",
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "e38e0808103f156cc896116b05fb8081b994c0a9237b668c9ecdd9ab56e5bc00",
+    "stored_bytes": 42054
+   },
+   {
+    "name": "rj.7046b085.css",
+    "sha256": "7046b08572980dbb4e1ceed7fb281bcfd4ccf4b09c101b53bbe937f609b2e065",
+    "stored_bytes": 29562
+   },
+   {
+    "name": "rj-1.e9b0b412.js",
+    "sha256": "e9b0b4126c05235e7de964dcd399a6d3008add814fc647b5e79a1a3511e53ea4",
+    "stored_bytes": 22039
+   },
+   {
+    "name": "rj-2.912cc979.js",
+    "sha256": "912cc9790fd975f251d48529955a0f62c8c5825002f941e7997362a2bd41ce48",
+    "stored_bytes": 17546
+   },
+   {
+    "name": "rj-3.7183ef62.js",
+    "sha256": "7183ef629621ec29cdf1ca3c1368e34bf68adecfcf8e16bbbd74dc88406550de",
+    "stored_bytes": 43908
+   },
+   {
+    "name": "rj-4.6d3885f3.js",
+    "sha256": "6d3885f3e7fba18083488b2f668e0617a13d7e7b3228e992c5dd41721e4093c6",
+    "stored_bytes": 3099
+   },
+   {
+    "name": "rj-5.5356bbc3.js",
+    "sha256": "5356bbc38f3aeee16f4d8856984ea96521d0f41effc4382676a720642e2d75c5",
+    "stored_bytes": 86105
+   }
+  ],
+  "kept": "the first v29 build's parts (rj.004d3c69.css, rj-5.b559bc4d.js) stay for at least 30 days; the v28 single-file page remains the rollback",
+  "data": "unchanged: the plant sheet re-imported with the updated importer gives the same tables (249 checks), so datasets stay at version 3"
  }
 }

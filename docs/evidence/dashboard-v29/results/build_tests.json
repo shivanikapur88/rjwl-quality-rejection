@@ -152,5 +152,17 @@
   "manifest": true,
   "ok": true
  },
+ "B17": {
+  "nocheck": true,
+  "tplstyle": true,
+  "print": true,
+  "svgscript": true,
+  "preline": true,
+  "loadCheckTrue": true,
+  "keepsOthers": true,
+  "noClobber": true,
+  "loadCheckFalse": true,
+  "ok": true
+ },
  "all": true
 }

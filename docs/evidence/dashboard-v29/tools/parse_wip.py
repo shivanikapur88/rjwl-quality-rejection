@@ -216,6 +216,11 @@ if rows and os.path.exists(cur_path) and not allow_older:
         if latest_new < latest_prev: problems.append(f'the latest count in this import ({latest_new}) is earlier than the current import\'s ({latest_prev}); pass --allow-older to replace it')
     except (OSError, ValueError, KeyError): pass
 
+# ---------------- a count dated after today (v29, second Fable check) ----------------
+if rows:
+    today = __import__('datetime').date.today().isoformat(); latest_new = max(r['date'] for r in rows)
+    if latest_new > today: problems.append(f'the latest count in this import ({latest_new}) is after today ({today}); a count cannot be dated in the future')
+
 # ---------------- output: one run folder, then one pointer ----------------
 bad = [c for c in checks if not c['ok']]
 print(f'{len(rows)} rows, {len(checks)} total checks, {len(bad)} disagree, {len(problems)} problems' + (f'; {len(unread)} unread cells below G.total' if unread else '') + (f'; empty sheets skipped: {", ".join(empty)}' if empty else ''))

@@ -1,8 +1,8 @@
 """Dashboard v29 mutation check: each mutant undoes one rule; the matching suite must then FAIL.
 Usage: mutation_check_v29.py <built folder> <tables dir> <harness dir> <work dir> <blob dir> <tools dir>
-  page mutants      (applied to whichever built file holds the anchor) -> harness/v29die.js (G1-G20) or harness/v29load.js (L1-L9)
+  page mutants      (applied to whichever built file holds the anchor) -> harness/v29die.js (G1-G30) or harness/v29load.js (L1-L13)
   audit mutants     (applied to harness/v29contrast.js)                 -> harness/v29contrast_selftest.js (X0-X3)
-  builder mutants   -> tools/test_build_page.js (B1-B16)
+  builder mutants   -> tools/test_build_page.js (B1-B17)
   importer mutants  -> tools/run_die_cases.py (29 cases) or tools/run_importer_cases.py (WIP, with the lock race)
 The unmutated suites must pass first; otherwise the check stops (exit 2) and reports no mutant. Run with NODE_PATH holding the Playwright
 install and the acorn / parse5 / css-tree install."""
@@ -38,14 +38,33 @@ CARD = [
   ('G-t3 (v29 Fable) Total\'s left-out rejects counted from unreported stages too', [("d3.sum(noP, k === 'total' ? known : dieN[k])", "d3.sum(noP, dieN[k])")]),
   ('G-u (v29 M6) the reference line back to the light colour', [(".style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5)", ".style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1)")]),
   ('G-v (v29 M6) the reference line\'s label removed', [("if (opts.ref != null && opts.refLabel) svg.append('text')", "if (false) svg.append('text')")]),
+  # second Fable check: wrong figures that passed every suite before G21-G30
+  ('G-w (Fable 2) the model average unweighted', [("const avg = dieRate(ok, 'total').v;", "const avg = d3.mean(ok, (r) => dieN.total(r) / +r.production);")]),
+  ('G-x (Fable 2) the average label 1.5 times the average', [("refLabel: `Model average ${RJ.pct(avg, 1)}`", "refLabel: `Model average ${RJ.pct(avg * 1.5, 1)}`")]),
+  ('G-y (Fable 2) bar colours inverted', [("color: x.v > avg ? RJ.P.rej3 : RJ.P.neutral", "color: x.v > avg ? RJ.P.neutral : RJ.P.rej3")]),
+  ('G-z (Fable 2) the note\'s die count off by one', [("${rows.length} dies with entries", "${rows.length + 1} dies with entries")]),
+  ('G-aa (Fable 2) Hero and Bajaj counts swapped', [("(${hero} Hero, ${bajaj} Bajaj", "(${bajaj} Hero, ${hero} Bajaj")]),
+  ('G-ab (Fable 2) the heading one year late', [("el.textContent = rows ? `${RJ.monthName(rows[0].month)} ${rows[0].month.slice(0, 4)}` : '—';", "el.textContent = rows ? `${RJ.monthName(rows[0].month)} ${+rows[0].month.slice(0, 4) + 1}` : '—';")]),
+  ('G-ac (Fable 2) the defect table\'s month not checked', [("x.import_id !== d.id || x.month !== d.month", "x.import_id !== d.id")]),
+  ('G-ad (Fable 2) totals holding two months shown', [("mixed: ids.size !== 1 || months.size !== 1 || !s.data[0].import_id", "mixed: ids.size !== 1 || !s.data[0].import_id")]),
+  ('G-ae (Fable 2) no flag sentence for a defect table that failed to load', [("msg: 'The defect list did not load, so \"Top defects\" is not shown.'", "msg: ''")]),
+  ('G-af (Fable 2) the ◆ tooltip figures swapped', [("`sheet Total ${RJ.int(+r.plant_casting_total)}; warm-up + defect columns ${RJ.int(dieCR(r))}`", "`sheet Total ${RJ.int(dieCR(r))}; warm-up + defect columns ${RJ.int(+r.plant_casting_total)}`")]),
+  ('G-ag (Fable 2) the foot line clamped on phones again', [(".rj-card .rj-sub, .rj-foot:not(.rj-noclamp), .rj-section-head p { display: -webkit-box;", ".rj-card .rj-sub, .rj-foot, .rj-section-head p { display: -webkit-box;")]),
+  ('G-ah (Fable 2) defect rows under a stage not reported shown', [(": q(r, 'Casting') > 0)", ": false)"), (": q(r, 'CRAM') > 0)", ": false)")]),
+  ('G-ai (Fable 2) the die table\'s narrower cells removed (overflow at 1366)', [("@media (min-width: 521px) { #die-table th, #die-table td { padding-left: 8px; padding-right: 8px; } }", "")]),
+  ('G-aj (Fable 2) the scrolling table box not focusable or labelled', [('class="rj-tablewrap rj-scrollx" tabindex="0" role="region"', 'class="rj-tablewrap rj-scrollx"')]),
 ]
 LOAD = [
-  ('L-a (v29) the load warning never shown', [("|| document.body).prepend(note);", "|| document.body);")]),
+  ('L-a (v29) the load warning never shown', [("el.style.display = 'block'; return false; };", "el.style.display = 'none'; return false; };")]),
   ('L-b (v29) a missing stylesheet not noticed', [("getComputedStyle(box).getPropertyValue('--rj-' + id).trim().replace(/[\"']/g, '') !== h", "false")]),
   ('L-c (v29) a script part that does not register itself', [("window.RJ_PARTS = (window.RJ_PARTS || []).concat(['rj-3:", "void (['rj-3:")]),
   ('L-d (v29 Fable) a part registered with another build\'s hash accepted', [("!got.includes(p);", "!got.some((g) => g.split(':')[0] === id);")]),
-  ('L-e (v29 Fable) the warning kept after every part has arrived', [("if (note) { note.remove(); note = null; }", "")]),
-  ('L-f (v29 Fable) no re-check after the first', [("if (++tries < 7) setTimeout(check, 1500);", "")]),
+  ('L-e (v29 Fable) the warning kept after every part has arrived', [("if (!m.length && !swapped) { el.textContent = ''; el.style.display = 'none'; return true; }", "if (!m.length && !swapped) { return true; }")]),
+  ('L-f (v29 Fable) no re-check after the first', [("if (!target || say(target)) return; timer = setTimeout(tick, Date.now() - t0 < 12000 ? 1500 : 10000);", "if (!target || say(target)) return;")]),
+  ('L-g (Fable 2) no slow re-check after 12 s', [("Date.now() - t0 < 12000 ? 1500 : 10000", "Date.now() - t0 < 12000 ? 1500 : 1e9")]),
+  ('L-h (Fable 2) parts run out of order not noticed', [("swapped = !m.length && r.some((id, i) => id !== order[i])", "swapped = false")]),
+  ('L-i (Fable 2) no fallback when the drawing never runs', [("setTimeout(() => { if (!target) {", "setTimeout(() => { if (false) {")]),
+  ('L-j (Fable 2) the missing part not named as the cause', [("js.length ? `part ${js[0]}` + (js.length > 1 ? `, and the parts after it that need it (${js.slice(1).join(', ')})` : '') : ''", "js.length ? `parts ${js.join(', ')}` : ''")]),
 ]
 AUD = [
   ('A-a (v29) chart marks not counted toward the result', [("out.all = out.ok.text && out.ok.marks && !out.errors.length;", "out.all = out.ok.text && !out.errors.length;")]),
@@ -73,6 +92,14 @@ BLD = [
   ('P21 (v29 Fable) the registration without the code\'s hash', [("concat(['rj-${nScript}:${h}']);`", "concat(['rj-${nScript}']);`")]),
   ('P22 (v29 Fable) the stylesheet marker\'s place not checked', [("if (!lastRule || lastRule.type !== 'Rule' || csstree.generate(lastRule.prelude) !== '#rj-parts') fail(", "if (false) fail(")]),
   ('P23 (v29 Fable) a foreign non-empty folder written into', [("!fs.existsSync(path.join(outDir, 'MANIFEST.json'))) fail(", "false) fail(")]),
+  ('P24 (Fable 2) a script inside <svg> split out', [("for (let a = n.parentNode; a; a = a.parentNode) if (a.nodeName === 'svg') fail(", "for (let a = n.parentNode; a; a = a.parentNode) if (false) fail(")]),
+  ('P25 (Fable 2) a <style> inside <template> split out', [("if (a.nodeName === 'template' || a.nodeName === '#document-fragment' || a.nodeName === 'svg') fail('a <style>", "if (false) fail('a <style>")]),
+  ('P26 (Fable 2) a <style media="print"> split out', [("if (media && !/^\\s*(all|screen)?\\s*$/i.test(media.value)) fail(", "if (false) fail(")]),
+  ('P27 (Fable 2) a split page without its load check built', [("if (keepInline === null && parts.length && !noLoadCheck) fail(", "if (false) fail(")]),
+  ('P28 (Fable 2) the line around a removed HTML comment removed again', [("  page = page.slice(0, s) + ed.rep + page.slice(e);", "  if (ed.comment) { const ls = page.lastIndexOf('\\n', s - 1) + 1, nl = page.indexOf('\\n', e); if (page.slice(ls, s).trim() === '' && page.slice(e, nl < 0 ? page.length : nl).trim() === '') { s = ls; e = nl < 0 ? page.length : nl + 1; } }\n  page = page.slice(0, s) + ed.rep + page.slice(e);")]),
+  ('P29 (Fable 2) every other file in the output folder removed', [("for (const n of oldNames) if (!all.some((p) => p.name === n) && /^[\\w.-]+$/.test(n)) fs.rmSync(path.join(outDir, n), { force: true });", "for (const n of fs.readdirSync(outDir)) if (!all.some((p) => p.name === n)) fs.rmSync(path.join(outDir, n), { force: true, recursive: true });")]),
+  ('P30 (Fable 2) a file no earlier build made overwritten', [("if (foreign.length) {", "if (false) {")]),
+  ('P31 (Fable 2) adjacent text collapsed before it is joined (the tree check)', [("raw[k] += n.value; o[k] = d + 'T:' + raw[k].replace(/\\s+/g, ' ');", "raw[k] += n.value; o[k] += n.value.replace(/\\s+/g, ' ');")]),
   ('P15 (v29) a script\'s other attributes dropped when split', [("<script src=\"${name}\"${attrs(n, ['src'])}></script>", "<script src=\"${name}\"></script>")]),
 ]
 IMP = [
@@ -89,6 +116,9 @@ IMP = [
   ('J27c (v29 Fable) a layout not listed in approved_layouts.json accepted', [("        elif layout_sha not in pinned: problems.append(", "        elif False: problems.append(")]),
   ('J32 (v29 Fable) a sheet for a future month accepted', [("if month and month > datetime.date.today().strftime('%Y-%m'): problems.append(", "if False: problems.append(")]),
   ('J33 (v29 Fable) "S1" and "s1 " treated as two dies', [("key = (norm(model), norm(die))", "key = (model, die)")]),
+  ('J34 (Fable 2) the option naming another layout list accepted', [("    if a.startswith('--') and a not in KNOWN: print(f'REFUSED: unknown option {a}'); sys.exit(1)", "    pass")]),
+  ('J35 (Fable 2) the list that approved the layout not recorded', [("'repository_list': approved_list == repo_list}", "'repository_list': True}")]),
+  ('J36 (Fable 2) one model spelled two ways accepted', [("        if len(sp) > 1: problems.append(", "        if False: problems.append(")]),
   ('J28 (v29, Astra) a non-numeric % accepted with production', [("            else: problems.append(f'{ws.title}!{L(ov + 1)}{r}: {model} {die} has production but", "            else: (f'{ws.title}!{L(ov + 1)}{r}: {model} {die} has production but")]),
   ('J29 (v29, Astra) a blank Total-row % accepted', [("        if colsum.get(3) and not isnum(tp): problems.append(", "        if False: problems.append(")]),
   ('J30 (v29, Astra) an older month accepted', [("        if month < prev: problems.append(", "        if False: problems.append(")]),
@@ -96,7 +126,8 @@ IMP = [
 ]
 APP = [('V1 (v29, Astra) approval written over an existing layout', [("try: fh = open(out_path, 'x')", "try: fh = open(out_path, 'w')")]),
        ('V2 (v29 Fable) the approval hash over the heading lists only', [("doc['sha256'] = hashlib.sha256(json.dumps(doc, ensure_ascii=False", "doc['sha256'] = hashlib.sha256(json.dumps(lists, ensure_ascii=False")])]
-WIPM = [('W1 (v29, Astra) WIP imports without the OS lock', [("try: fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "try: pass")])]
+WIPM = [('W1 (v29, Astra) WIP imports without the OS lock', [("try: fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)", "try: pass")]),
+        ('W2 (Fable 2) a WIP count dated after today accepted', [("    if latest_new > today: problems.append(", "    if False: problems.append(")])]
 def mutate(text, pairs, name):
     for a, b in pairs: assert text.count(a) == 1, (name, text.count(a), a[:80]); text = text.replace(a, b)
     return text

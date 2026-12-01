@@ -29,7 +29,9 @@
 const fs = require('fs'); const path = require('path'); const crypto = require('crypto'); const { spawnSync } = require('child_process');
 const [tools, work] = process.argv.slice(2); fs.mkdirSync(work, { recursive: true });
 const builder = path.join(tools, 'build_page.js');
-const run = (script, src, out, extra = []) => spawnSync('node', [script, src, out, ...extra], { encoding: 'utf8', env: process.env });
+// v29 (second Fable check): the builder refuses a split page without its inline load check; these small fixtures have none, so they are
+// built with --no-load-check (recorded in MANIFEST.json); B17 checks the refusal and the record without it
+const run = (script, src, out, extra = []) => spawnSync('node', [script, src, out, '--no-load-check', ...extra], { encoding: 'utf8', env: process.env });
 const all = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f !== 'MANIFEST.json').sort().map((f) => fs.readFileSync(path.join(dir, f), 'utf8')).join('\n=====\n') : '');
 const W = (name, txt) => { const p = path.join(work, name); fs.writeFileSync(p, txt); return p; };
 const res = {};
@@ -115,7 +117,7 @@ r = run(builder, MOVE, path.join(work, 'b14')); res.B14 = { exit: r.status, mess
 const REF = { defer: '<script defer>\nwindow.a = 1;\n</script>\n', async: '<script async>\nwindow.a = 1;\n</script>\n', integrity: '<script integrity="sha256-x">\nwindow.a = 1;\n</script>\n',
   template: '<template><script>\nwindow.a = 1;\n</script></template>\n', keepinp: '<p>text <script data-keep-inline>\nwindow.a = 1;\n</script></p>\n',
   charset: '<style>\n@charset "utf-8";\n.a { color: red; }\n</style>\n', url: '<style>\n.a { background: url(x.png; }\n</style>\n', media: '<style>\n@media print {\n.a { color: red; }\n</style>\n' };
-res.B15 = {}; for (const [k, v] of Object.entries(REF)) { const t0 = Date.now(); const rr = spawnSync('node', [builder, W('b15' + k + '.src.html', v), path.join(work, 'b15' + k)], { encoding: 'utf8', env: process.env, timeout: 20000 });
+res.B15 = {}; for (const [k, v] of Object.entries(REF)) { const t0 = Date.now(); const rr = spawnSync('node', [builder, W('b15' + k + '.src.html', v), path.join(work, 'b15' + k), '--no-load-check'], { encoding: 'utf8', env: process.env, timeout: 20000 });
   res.B15[k] = rr.status === 1 && /REFUSED/.test(rr.stdout) && Date.now() - t0 < 15000 && !fs.existsSync(path.join(work, 'b15' + k)); }
 const foreign = path.join(work, 'b15foreign'); fs.rmSync(foreign, { recursive: true, force: true }); fs.mkdirSync(foreign); fs.writeFileSync(path.join(foreign, 'data.csv'), 'keep');
 r = run(builder, small, foreign); res.B15.foreign = r.status === 1 && /not an earlier build/.test(r.stdout) && fs.readFileSync(path.join(foreign, 'data.csv'), 'utf8') === 'keep';
@@ -127,4 +129,29 @@ const css16 = f16.filter((f) => f.endsWith('.css')).map((f) => fs.readFileSync(p
 res.B16 = { exit: r.status, strictFirst: js16 ? fs.readFileSync(path.join(out, js16), 'utf8').trimStart().startsWith('"use strict";') : false, markers: /--rj-css-1:/.test(css16) && /--rj-css-2:/.test(css16),
   manifest: m16.files.every((x) => x.file_bytes > 0 && x.stored_bytes >= x.file_bytes) };
 res.B16.ok = r.status === 0 && res.B16.strictFirst && res.B16.markers && res.B16.manifest;
+// B17 (v29, second Fable check)
+//  - refused without --no-load-check: a split page with no inline load check; and, with it: a <style> inside <template>, a <style media="print">,
+//    a <script> inside <svg> (each would give a permanent false alarm or a script that never runs);
+//  - an HTML comment on its own line inside a white-space: pre element leaves its line (only the comment goes);
+//  - rebuilding into a folder that holds an earlier build AND other files: only the files the earlier MANIFEST names are replaced or
+//    removed; the others stay; a new file is never written over a file no earlier build made;
+//  - MANIFEST.json records load_check: true when the page carries its check, false when built with --no-load-check.
+const KEEP = '<div><script data-keep-inline>\nwindow.k = 1;\n</script></div>\n';
+const strict = (src, out) => spawnSync('node', [builder, src, out], { encoding: 'utf8', env: process.env, timeout: 20000 });
+const REF17 = { nocheck: ['<script>\nwindow.a = 1;\n</script>\n', true], tplstyle: ['<template><style>\n.a { color: red; }\n</style></template>\n' + KEEP, false],
+  print: ['<style media="print">\n.a { color: red; }\n</style>\n' + KEEP, false], svgscript: ['<svg><script>\nwindow.a = 1;\n</script></svg>\n' + KEEP, false] };
+res.B17 = {}; for (const [k, [v, isStrict]] of Object.entries(REF17)) { const o = path.join(work, 'b17' + k); fs.rmSync(o, { recursive: true, force: true });
+  const rr = isStrict ? strict(W('b17' + k + '.src.html', v), o) : run(builder, W('b17' + k + '.src.html', v), o); res.B17[k] = rr.status === 1 && /REFUSED/.test(rr.stdout) && !fs.existsSync(o); }
+{ const o = path.join(work, 'b17pre'); fs.rmSync(o, { recursive: true, force: true }); const rr = strict(W('b17pre.src.html', '<div style="white-space: pre">a\n  <!-- a note -->\nb</div>\n<script>\nwindow.a = 1;\n</script>\n' + KEEP), o);
+  const idx = rr.status === 0 ? fs.readFileSync(path.join(o, 'index.html'), 'utf8') : ''; res.B17.preline = rr.status === 0 && idx.includes('a\n  \nb') && !idx.includes('a note');
+  res.B17.loadCheckTrue = rr.status === 0 && JSON.parse(fs.readFileSync(path.join(o, 'MANIFEST.json'), 'utf8')).load_check === true; }
+{ const o = path.join(work, 'b17folder'); fs.rmSync(o, { recursive: true, force: true }); const s1 = W('b17f1.src.html', '<script>\nwindow.a = 1;\n</script>\n' + KEEP), s2 = W('b17f2.src.html', '<script>\nwindow.a = 2;\n</script>\n' + KEEP);
+  const r1 = strict(s1, o); const first = fs.readdirSync(o).filter((f) => f.endsWith('.js')); fs.writeFileSync(path.join(o, 'daily.csv'), 'keep'); const r2 = strict(s2, o); const after = fs.readdirSync(o);
+  res.B17.keepsOthers = r1.status === 0 && r2.status === 0 && fs.readFileSync(path.join(o, 'daily.csv'), 'utf8') === 'keep' && first.every((f) => !after.includes(f)) && after.some((f) => /^rj-1\.[0-9a-f]{8}\.js$/.test(f));
+  const want = JSON.parse(fs.readFileSync(path.join(o, 'MANIFEST.json'), 'utf8')).files.map((f) => f.name).find((n) => n.endsWith('.js')); const o2 = path.join(work, 'b17clash'); fs.rmSync(o2, { recursive: true, force: true }); fs.mkdirSync(o2);
+  fs.writeFileSync(path.join(o2, 'MANIFEST.json'), JSON.stringify({ files: [] })); fs.writeFileSync(path.join(o2, want), 'not ours'); const r3 = strict(s2, o2);
+  res.B17.noClobber = r3.status === 1 && /which no earlier build made/.test(r3.stdout) && fs.readFileSync(path.join(o2, want), 'utf8') === 'not ours'; }
+{ const o = path.join(work, 'b17flag'); fs.rmSync(o, { recursive: true, force: true }); const rr = run(builder, W('b17flag.src.html', '<script>\nwindow.a = 1;\n</script>\n'), o);
+  res.B17.loadCheckFalse = rr.status === 0 && JSON.parse(fs.readFileSync(path.join(o, 'MANIFEST.json'), 'utf8')).load_check === false; }
+res.B17.ok = Object.values(res.B17).every(Boolean);
 res.all = Object.keys(res).every((k) => res[k].ok); console.log(JSON.stringify(res, null, 1));
