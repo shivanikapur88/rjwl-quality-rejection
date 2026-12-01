@@ -170,10 +170,13 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
       g21.push(ok); if (!ok) out.G21.push({ m, want: pct(avg, 1), got }); }
     await p.close(); }
   // ---- G22, G23: the note's counts and the month heading ----
-  p = await open(build('good22', rej0, defs0)); const nt = await p.evaluate(() => ({ note: document.querySelector('[data-draw="dieNote"]').textContent, month: document.querySelector('[data-draw="dieMonth"]').textContent })); await p.close();
-  const cust = {}; for (const r of rej0) cust[r.model] = r.customer; const cs = Object.values(cust), hero = cs.filter((c) => c === 'Hero').length, baj = cs.filter((c) => c === 'Bajaj').length, oth = cs.length - hero - baj;
+  // uneven customers (the synthetic tables have 2 Hero and 2 Bajaj models, so swapped counts would read the same): the first Bajaj model
+  // is given a third customer, giving 2 Hero, 1 Bajaj and 1 other
+  const mB = rej0.find((r) => r.customer === 'Bajaj').model, rej22 = rej0.map((r) => (r.model === mB ? { ...r, customer: 'TVS' } : r));
+  p = await open(build('good22', rej22, defs0)); const nt = await p.evaluate(() => ({ note: document.querySelector('[data-draw="dieNote"]').textContent, month: document.querySelector('[data-draw="dieMonth"]').textContent })); await p.close();
+  const cust = {}; for (const r of rej22) cust[r.model] = r.customer; const cs = Object.values(cust), hero = cs.filter((c) => c === 'Hero').length, baj = cs.filter((c) => c === 'Bajaj').length, oth = cs.length - hero - baj;
   const MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  out.G22 = nt; const g22 = nt.note.startsWith(`Plant summary: ${rej0.length} dies with entries, ${cs.length} models (${hero} Hero, ${baj} Bajaj${oth ? `, ${oth} other` : ''}).`);
+  out.G22 = nt; const g22 = hero !== baj && oth > 0 && nt.note.startsWith(`Plant summary: ${rej0.length} dies with entries, ${cs.length} models (${hero} Hero, ${baj} Bajaj${oth ? `, ${oth} other` : ''}).`);
   const g23 = nt.month === `${MN[+rej0[0].month.slice(5, 7) - 1]} ${rej0[0].month.slice(0, 4)}`;
   // ---- G24: a defect table for another month; G25: totals holding two months ----
   const om = rej0[0].month.slice(0, 5) + String(((+rej0[0].month.slice(5, 7)) % 12) + 1).padStart(2, '0');

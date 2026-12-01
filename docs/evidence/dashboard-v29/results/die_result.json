@@ -241,7 +241,7 @@
  ],
  "G21": [],
  "G22": {
-  "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 2 Bajaj). Every % is per wheel cast on that die: CR includes warm-up; CRAM here is per wheel cast, not the register's CRAM per machined wheel; Total % has no MR part and is not comparable with the plant's overall target. For investigation, not a ranking: each % shows its rejects and wheels cast. Air leakage by casting date. Not reconciled to the daily register.",
+  "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 1 Bajaj, 1 other). Every % is per wheel cast on that die: CR includes warm-up; CRAM here is per wheel cast, not the register's CRAM per machined wheel; Total % has no MR part and is not comparable with the plant's overall target. For investigation, not a ranking: each % shows its rejects and wheels cast. Air leakage by casting date. Not reconciled to the daily register.",
   "month": "September 2026"
  },
  "G24": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds rows for October 2026, but these totals are for September 2026, so \"Top defects\" is withheld.",

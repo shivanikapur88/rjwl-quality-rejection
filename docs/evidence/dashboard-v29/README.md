@@ -99,6 +99,8 @@ The previous build's parts are kept for at least one cycle. Only files named by 
 
 **Mutation check** (`tools/mutation_check_v29.py`, 75 mutants, run in three parallel shards): 69 detected on the first run. The six survivors were gaps in the tests, not the page. G-p4, G-p5 and G-t3 in the die card are now covered by G19, G20 and a G18 fixture die that keeps a value in an unreported stage. A-a, A-b and A-d in the contrast audit are now covered by self-test X2 (a grey that passes at both ends of a gradient and fails only mid-way), X4 (a page whose only fault is a chart mark) and X5 (visible aria-hidden text). All six are detected after the change, so **75 / 75** are detected. Every unmutated baseline passes first.
 
+After the second Fable check the mutation check grew to **105 mutants**: the 75 above, with anchors updated, plus 30 for its fixes. 104 were detected on the first run. The one survivor, G-aa (Hero and Bajaj counts swapped), passed only because the synthetic tables hold two of each; G22 now uses an uneven mix (2 Hero, 1 Bajaj, 1 other) and detects it. **105 / 105.**
+
 See `results/` and `../../TEST_EVIDENCE.md` §45. Build: `npm install acorn@8.14.0 parse5@7.1.2 css-tree@2.3.1`, then `node tools/build_page.js analysis-dashboard-page-v29.source.html <empty folder>`.
 
 ## Still open
