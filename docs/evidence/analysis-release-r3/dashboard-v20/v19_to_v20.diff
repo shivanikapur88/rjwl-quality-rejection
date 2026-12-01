@@ -1,0 +1,59 @@
+224a225,230
+>   /* v19: chart labels (titles with their denominator, values written on the chart) */
+>   .rj-ptitle { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+>   .rj-ptitle b { color: var(--color-fg); font-weight: 600; }
+>   .rj-ptitle span { color: var(--color-fg-muted); font-weight: 400; }
+>   .rj-anno { font-size: 12px; fill: var(--color-fg); font-weight: 600; paint-order: stroke; stroke: var(--color-bg); stroke-width: 3px; stroke-linejoin: round; }
+>   .rj-anno-ref { fill: var(--color-fg-muted); font-weight: 400; }
+302c308
+<       <h3>Daily rejection rate against target</h3>
+---
+>       <h3>Daily rejection rate against target · November</h3>
+305,308c311,314
+<         <div><h4 class="rj-sub">Overall</h4><div class="rj-chart" data-draw="trend" data-dept="Overall" data-label="Daily overall rejection rate" data-source="days" role="img" aria-label="Daily overall rejection rate with target"></div></div>
+<         <div><h4 class="rj-sub">CR</h4><div class="rj-chart" data-draw="trend" data-dept="CR" data-label="Daily casting rejection rate" data-source="days" role="img" aria-label="Daily casting rejection rate with target"></div></div>
+<         <div><h4 class="rj-sub">MR</h4><div class="rj-chart" data-draw="trend" data-dept="MR" data-label="Daily machining rejection rate" data-source="days" role="img" aria-label="Daily machining rejection rate with target"></div></div>
+<         <div><h4 class="rj-sub">CRAM</h4><div class="rj-chart" data-draw="trend" data-dept="CRAM" data-label="Daily CRAM rejection rate" data-source="days" role="img" aria-label="Daily CRAM rejection rate with target"></div></div>
+---
+>         <div><h4 class="rj-sub rj-ptitle"><b>Overall rejection</b> <span>(CR + MR + CRAM) ÷ GDC production</span></h4><div class="rj-chart" data-draw="trend" data-dept="Overall" data-label="Daily overall rejection rate" data-source="days" role="img" aria-label="Daily overall rejection rate with target"></div></div>
+>         <div><h4 class="rj-sub rj-ptitle"><b>CR · casting rejection</b> <span>casting rejects ÷ GDC production</span></h4><div class="rj-chart" data-draw="trend" data-dept="CR" data-label="Daily casting rejection rate" data-source="days" role="img" aria-label="Daily casting rejection rate with target"></div></div>
+>         <div><h4 class="rj-sub rj-ptitle"><b>MR · machining rejection</b> <span>machining rejects ÷ net machining production</span></h4><div class="rj-chart" data-draw="trend" data-dept="MR" data-label="Daily machining rejection rate" data-source="days" role="img" aria-label="Daily machining rejection rate with target"></div></div>
+>         <div><h4 class="rj-sub rj-ptitle"><b>CRAM · casting defects found after casting</b> <span>CRAM rejects ÷ net machining production</span></h4><div class="rj-chart" data-draw="trend" data-dept="CRAM" data-label="Daily CRAM rejection rate" data-source="days" role="img" aria-label="Daily CRAM rejection rate with target"></div></div>
+587c593
+<     const W = Math.max(260, el.clientWidth), H = opts.h || 180, m = { t: 12, r: 14, b: 22, l: 44 };
+---
+>     const W = Math.max(260, el.clientWidth), H = (opts.h || 180) + (opts.annotate ? 14 : 0), m = { t: opts.annotate ? 26 : 12, r: opts.annotate ? 58 : 14, b: 22, l: 44 };
+594c600
+<     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat('%-d')).tickSize(0).tickPadding(6))
+---
+>     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat(W >= 520 ? '%-d %b' : '%-d')).tickSize(0).tickPadding(6))
+599a606,608
+>     // v19 (owner: label the graphs better): the target is named on its own line, at the left, just under it.
+>     for (const v of refs) svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l + 4).attr('y', Math.min(H - m.b - 4, y(v) + 13)).text('Target ' + RJ.pct(v, 1));
+>     if (opts.yLabel) svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', 0).attr('y', 10).text(opts.yLabel);
+606a616,631
+>     // v19: the month's peak and the latest day are written next to their points (day and value), so the chart reads without hovering.
+>     if (opts.annotate && series.length === 1) {
+>       const pts = series[0].points.map((p) => ({ ...p, px: x(new Date(p.date + 'T00:00:00Z')), py: y(p.v) })), real = pts.filter((p) => !p.nocast);
+>       if (real.length) {
+>         const peak = d3.greatest(real, (p) => p.v), last = pts[pts.length - 1];
+>         const label = (p, txt, below) => svg.append('text').attr('class', 'rj-anno').attr('x', p.px)
+>           .attr('y', below ? Math.min(H - m.b - 4, p.py + 16) : Math.max(11, p.py - 8))
+>           .attr('text-anchor', p.px > W - m.r - 60 ? 'end' : p.px < m.l + 60 ? 'start' : 'middle').text(txt);
+>         const val = (p) => (p.nocast ? '0% (no casting)' : RJ.pct(p.v));
+>         // The latest day: its value and date in the right margin, beside the last point (never across the line).
+>         const ly = Math.max(m.t + 4, Math.min(H - m.b - 16, last.py));
+>         svg.append('text').attr('class', 'rj-anno').attr('x', last.px + 7).attr('y', ly + 4).text(val(last));
+>         svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', last.px + 7).attr('y', ly + 18).text(RJ.day(last.date));
+>         if (peak !== last) label(peak, `Highest ${val(peak)} · ${RJ.day(peak.date)}`);
+>       }
+>     }
+628c653
+<     key.textContent = 'Day of ' + first.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }) + (refs.length ? ' · - - Target ' + refs.map((v) => RJ.pct(v, 1)).join(' / ') + (refs.length > 1 ? ' (to confirm)' : '') : '');
+---
+>     key.textContent = 'Production day, ' + first.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }) + (refs.length ? ' · dashed line: target ' + refs.map((v) => RJ.pct(v, 1)).join(' / ') + (refs.length > 1 ? ' (to confirm)' : '') : '');
+1229c1254,1255
+<     const d = el.dataset.dept; RJ.lines(el, [{ name: d, color: RJ.P.neutral, points: pts }], d === 'Overall' ? { refs: RJ.OVERALL, h: 170 } : { ref: RJ.TARGETS[d], h: 170 }); });
+---
+>     const d = el.dataset.dept; const lab = { annotate: true, yLabel: '% rejected' };
+>     RJ.lines(el, [{ name: d, color: RJ.P.neutral, points: pts }], d === 'Overall' ? { refs: RJ.OVERALL, h: 170, ...lab } : { ref: RJ.TARGETS[d], h: 170, ...lab }); });
