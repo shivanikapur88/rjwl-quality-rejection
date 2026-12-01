@@ -1,0 +1,66 @@
+--- analysis-dashboard-page-v26.source.html
++++ analysis-dashboard-page-v27.source.html
+@@ -513,6 +513,13 @@
+   <section class="rj-section" id="machines" role="tabpanel" aria-labelledby="tab-machines" tabindex="0" hidden>
+     <div class="rj-section-head"><h2>Machine, shift and die comparison</h2>
+       <p>Same model and defect, compared by die, machine and shift</p></div>
++    <!-- v27: the plant's die-wise rejection summary (real data), above the sample studies -->
++    <div class="rj-card" id="diewise"><h3>Die-wise rejection · <span data-draw="dieMonth" data-source="die_rejects">—</span></h3>
++      <p class="rj-sub" data-draw="dieNote" data-source="die_rejects">—</p>
++      <p class="rj-wipflag" data-draw="dieFlag" data-source="die_rejects"></p>
++      <div class="rj-controls"><span class="rj-control"><label for="rj-diemodel">Model</label><select class="dash-select" id="rj-diemodel" data-draw="diePick" data-source="die_rejects" aria-label="Model"></select></span></div>
++      <div class="rj-chart" data-draw="dieRate" data-source="die_rejects" role="img" aria-label="Total rejection by die"></div>
++      <div class="rj-tablewrap"><table class="rj-table" id="die-table"><thead><tr><th class="l">Die</th><th>Production</th><th>Warm-up</th><th>Casting defects</th><th>CRAM</th><th>CR %</th><th>CRAM %</th><th>Total %</th><th class="l">Top defects</th></tr></thead><tbody data-draw="dieRows" data-source="die_rejects"></tbody></table></div></div>
+     <div class="rj-banner"><b>SAMPLE DATA</b><span>Failure totals are November's real counts; the split by die, machine and shift is illustrative.</span></div>
+     <div class="rj-controls"><span class="rj-control">Study
+       <span class="rj-seg" id="studySeg" role="group" aria-label="Study">
+@@ -1883,6 +1890,49 @@
+     wipTable(host, ['Model', ...cols.map((c) => ({ t: RJ.day(c.d), s: c.t }))],
+       models.map((m) => [{ t: (m.customer_group ? m.customer_group + ' · ' : '') + m.model, c: 'l' }, ...cols.map((c) => wipCell(mine.filter((x) => x.date === c.d && x.count_time === c.t && x.model === m.model && x.customer_group === m.customer_group), WIP_NOMODEL))])); });   // each column is a count that exists
+ 
++  // ---------- die-wise rejection (v27): the plant's monthly die-wise summary ----------
++  // Casting rejects are the sum of the sheet's defect columns (warm-up shown apart); the sheet's own casting Total does not match its
++  // columns on most dies (asked of the plant), so it is shown only as a marked difference. CRAM = every defect found after casting (plant,
++  // 1 Dec). Rates are ÷ the die's GDC production; a die with rejects but no production recorded shows its counts and no rate; a die whose
++  // CRAM was not reported shows "Not reported", never 0. Air leakage is counted by casting date (plant).
++  const dieData = () => { const s = dash.data('die_rejects'); return s.status === 'ok' && s.data.length ? s.data : null; };
++  const dieNum = (d) => { const m = /(\d+)/.exec(d); return m ? +m[1] : 0; };
++  const dieCR = (r) => (+r.warm_up || 0) + (+r.casting_defects || 0);
++  const dieDiff = (r) => r.casting_reported === '1' && r.plant_casting_total !== '' && +r.plant_casting_total !== dieCR(r);
++  const dieModels = (rows) => [...d3.rollup(rows, (v) => ({ model: v[0].model, customer: v[0].customer, prod: d3.sum(v, (r) => +r.production || 0) }), (r) => r.model).values()].sort((a, b) => b.prod - a.prod || a.model.localeCompare(b.model));
++  dash.draw('dieMonth', (el) => { const rows = dieData(); el.textContent = rows ? `${RJ.monthName(rows[0].month)} ${rows[0].month.slice(0, 4)}` : '—'; });
++  dash.draw('dieNote', (el) => { const s = dash.data('die_rejects'), rows = dieData();
++    if (!rows) { el.textContent = s.status === 'loading' ? '—' : s.status === 'error' ? 'The die-wise summary could not be loaded.' : 'No die-wise summary published.'; return; }
++    const ms = dieModels(rows), hero = ms.filter((m) => m.customer === 'Hero').length;
++    el.textContent = `Plant summary: ${rows.length} dies with entries, ${ms.length} models (${hero} Hero, ${ms.length - hero} Bajaj). Rates ÷ the die's GDC production; CR includes warm-up; CRAM = all defects found after casting; air leakage by casting date. A monthly plant summary, not reconciled to the daily register.`; });
++  dash.draw('dieFlag', (el) => { const rows = dieData(); const n = rows ? rows.filter(dieDiff).length : 0;
++    el.textContent = n ? `The sheet's own casting Total differs from its defect columns on ${n} of ${rows.filter((r) => r.casting_reported === '1').length} dies (marked ◆). This card uses the defect columns; the plant has been asked which is right.` : ''; });
++  dash.draw('diePick', (sel) => { const rows = dieData(); sel.disabled = !rows; const box = sel.closest('.rj-controls'); if (box) box.style.display = rows ? '' : 'none';
++    if (!rows) { sel.replaceChildren(new Option('—', '')); return; } const ms = dieModels(rows);
++    if (!ms.some((m) => m.model === RJ.state.dieModel)) RJ.state.dieModel = ms[0].model;
++    sel.replaceChildren(...ms.map((m) => new Option(`${m.model} · ${m.customer}`, m.model))); sel.value = RJ.state.dieModel;
++    sel.onchange = () => { RJ.state.dieModel = sel.value; dash.draw('dieRate'); dash.draw('dieRows'); }; });
++  const dieMine = () => { const rows = dieData(); return rows ? rows.filter((r) => r.model === RJ.state.dieModel).sort((a, b) => dieNum(a.die) - dieNum(b.die) || a.die.localeCompare(b.die)) : null; };
++  dash.draw('dieRate', (el) => { const mine = dieMine(); if (!mine) return RJ.empty(el, dash.data('die_rejects'));
++    const ok = mine.filter((r) => +r.production > 0 && r.cram_reported === '1'); if (!ok.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No die of this model has production and CRAM recorded.' })); return; }
++    const pr = d3.sum(ok, (r) => +r.production), avg = d3.sum(ok, (r) => dieCR(r) + +r.cram) / pr;
++    RJ.hbar(el, ok.map((r) => { const v = (dieCR(r) + +r.cram) / +r.production; return { label: r.die, value: v, text: RJ.pct(v, 1), color: v > avg ? RJ.P.rej3 : RJ.P.neutral,
++      title: `${r.die}: ${RJ.int(dieCR(r) + +r.cram)} rejected of ${RJ.int(+r.production)} cast (CR ${RJ.pct(dieCR(r) / +r.production, 1)}, CRAM ${RJ.pct(+r.cram / +r.production, 1)})` }; })
++      .sort((a, b) => b.value - a.value), { ref: avg, fmt: (v) => RJ.pct(v, 1), bh: 22 }); });
++  dash.draw('dieRows', (tb) => { tb.replaceChildren(); const mine = dieMine(); if (!mine) return RJ.failRow(tb, dash.data('die_rejects'), 9);
++    const ds = dash.data('die_defects'), defs = ds.status === 'ok' ? ds.data : [];
++    const top = (die) => defs.filter((x) => x.model === RJ.state.dieModel && x.die === die).sort((a, b) => b.qty - a.qty).slice(0, 3).map((x) => `${x.defect} ${RJ.int(+x.qty)}`).join(' · ') || (ds.status === 'error' ? 'Not loaded' : '—');
++    const rate = (n, r, rep = true) => (!rep ? { t: 'Not reported', c: 'rj-nocount' } : +r.production > 0 ? { t: RJ.pct(n / +r.production, 2) } : { t: 'No production recorded', c: 'rj-nocount', title: 'rejects recorded for this die, production blank' });
++    const line = (r, label, cls) => { const cr = dieCR(r), diff = dieDiff(r);
++      RJ.row(tb, [{ t: label, c: 'l' }, r.production === '' ? { t: 'Not recorded', c: 'rj-nocount' } : RJ.int(+r.production), r.casting_reported === '1' ? RJ.int(+r.warm_up) : { t: 'Not reported', c: 'rj-nocount' },
++        r.casting_reported === '1' ? { t: RJ.int(+r.casting_defects) + (diff ? ' ◆' : ''), title: diff ? `the sheet's casting Total is ${RJ.int(+r.plant_casting_total)}; warm-up + defect columns = ${RJ.int(cr)}` : '' } : { t: 'Not reported', c: 'rj-nocount' },
++        r.cram_reported === '1' ? RJ.int(+r.cram) : { t: 'Not reported', c: 'rj-nocount' }, rate(cr, r, r.casting_reported === '1'), rate(+r.cram, r, r.cram_reported === '1'),
++        rate(cr + (+r.cram || 0), r, r.casting_reported === '1' && r.cram_reported === '1'), { t: label === 'All dies' ? '' : top(r.die), c: 'l wrap' }], cls); };
++    for (const r of mine) line(r, r.die);
++    const all = mine.filter((r) => +r.production > 0), sum = (k) => d3.sum(all, (r) => +r[k] || 0);
++    if (mine.length > 1) line({ production: sum('production'), warm_up: sum('warm_up'), casting_defects: sum('casting_defects'), cram: sum('cram'), casting_reported: all.every((r) => r.casting_reported === '1') ? '1' : '0',
++      cram_reported: all.every((r) => r.cram_reported === '1') ? '1' : '0', plant_casting_total: '' }, 'All dies', 'rj-total'); });
++
+   // ---------- Data & KPIs ----------
+   dash.draw('pubVerify', (el) => { const rev = RJ.revOf('daily'); el.textContent = rev ? `Publication ${rev}: checking…` : 'These tables carry no publication id.';
+     const tok = (RJ.verTok = (RJ.verTok || 0) + 1);
