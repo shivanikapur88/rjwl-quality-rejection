@@ -1,0 +1,194 @@
+[
+ {
+  "check": "2026-09-11 grand total, before shot blasting",
+  "sheet_total": 5899,
+  "detail_sum": 5899,
+  "ok": true
+ },
+ {
+  "check": "2026-09-11 grand total, shot blasting OK",
+  "sheet_total": 8688,
+  "detail_sum": 8688,
+  "ok": true
+ },
+ {
+  "check": "2026-09-11 grand total, total",
+  "sheet_total": 14587,
+  "detail_sum": 14587,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 grand total, before shot blasting",
+  "sheet_total": 7680,
+  "detail_sum": 7680,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 grand total, shot blasting OK",
+  "sheet_total": 7519,
+  "detail_sum": 7519,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 grand total, total",
+  "sheet_total": 15199,
+  "detail_sum": 15199,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 grand total, before shot blasting",
+  "sheet_total": 7701,
+  "detail_sum": 7701,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 grand total, shot blasting OK",
+  "sheet_total": 5671,
+  "detail_sum": 5671,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 grand total, total",
+  "sheet_total": 13372,
+  "detail_sum": 13372,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 grand total, before shot blasting",
+  "sheet_total": 11650,
+  "detail_sum": 11650,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 grand total, shot blasting OK",
+  "sheet_total": 4970,
+  "detail_sum": 4970,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 grand total, total",
+  "sheet_total": 16620,
+  "detail_sum": 16620,
+  "ok": true
+ },
+ {
+  "check": "2026-09-10 machining TOTAL, M/C",
+  "sheet_total": 1790,
+  "detail_sum": 1790,
+  "ok": true
+ },
+ {
+  "check": "2026-09-10 machining TOTAL, R/W",
+  "sheet_total": 833,
+  "detail_sum": 833,
+  "ok": true
+ },
+ {
+  "check": "2026-09-10 machining TOTAL, R/O",
+  "sheet_total": 281,
+  "detail_sum": 281,
+  "ok": true
+ },
+ {
+  "check": "2026-09-10 machining TOTAL, R/CUT",
+  "sheet_total": 272,
+  "detail_sum": 272,
+  "ok": true
+ },
+ {
+  "check": "2026-09-10 machining total of the four columns",
+  "sheet_total": 3176,
+  "detail_sum": 3176,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 machining TOTAL, M/C",
+  "sheet_total": 740,
+  "detail_sum": 740,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 machining TOTAL, R/W",
+  "sheet_total": 370,
+  "detail_sum": 370,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 machining TOTAL, R/O",
+  "sheet_total": 709,
+  "detail_sum": 709,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 machining TOTAL, R/CUT",
+  "sheet_total": 277,
+  "detail_sum": 277,
+  "ok": true
+ },
+ {
+  "check": "2026-09-15 machining total of the four columns",
+  "sheet_total": 2096,
+  "detail_sum": 2096,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 machining TOTAL, M/C",
+  "sheet_total": 1159,
+  "detail_sum": 1159,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 machining TOTAL, R/W",
+  "sheet_total": 463,
+  "detail_sum": 463,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 machining TOTAL, R/O",
+  "sheet_total": 118,
+  "detail_sum": 118,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 machining TOTAL, R/CUT",
+  "sheet_total": 240,
+  "detail_sum": 240,
+  "ok": true
+ },
+ {
+  "check": "2026-09-23 machining total of the four columns",
+  "sheet_total": 1980,
+  "detail_sum": 1980,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 machining TOTAL, M/C",
+  "sheet_total": 1149,
+  "detail_sum": 1149,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 machining TOTAL, R/W",
+  "sheet_total": 810,
+  "detail_sum": 810,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 machining TOTAL, R/O",
+  "sheet_total": 638,
+  "detail_sum": 638,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 machining TOTAL, R/CUT",
+  "sheet_total": 222,
+  "detail_sum": 222,
+  "ok": true
+ },
+ {
+  "check": "2026-09-27 machining total of the four columns",
+  "sheet_total": 2819,
+  "detail_sum": 2819,
+  "ok": true
+ }
+]

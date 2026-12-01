@@ -1,0 +1,235 @@
+{
+ "K1_summary": {
+  "head": [
+   "Stage",
+   "10 Sep · M/C opening",
+   "11 Sep · HT 13:30–15:00",
+   "15 Sep · HT 13:00–15:30 · M/C opening",
+   "23 Sep · HT 9:30 · M/C opening",
+   "27 Sep · HT 7:30 · M/C opening"
+  ],
+  "body": [
+   [
+    {
+     "t": "Before machining · Before shot blasting",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "5,899",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "7,680",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "7,701",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "11,650",
+     "blank": false,
+     "title": ""
+    }
+   ],
+   [
+    {
+     "t": "Before machining · Shot blasting OK",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "8,688",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "7,519",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "5,671",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "4,970",
+     "blank": false,
+     "title": ""
+    }
+   ],
+   [
+    {
+     "t": "After machining · M/C",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "1,790",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "740",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "1,159",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "1,149",
+     "blank": false,
+     "title": ""
+    }
+   ],
+   [
+    {
+     "t": "After machining · R/W",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "833",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "370",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "463",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "810",
+     "blank": false,
+     "title": ""
+    }
+   ],
+   [
+    {
+     "t": "After machining · R/O",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "281",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "709",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "118",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "638",
+     "blank": false,
+     "title": ""
+    }
+   ],
+   [
+    {
+     "t": "After machining · R/CUT",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "272",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "",
+     "blank": true,
+     "title": "not counted on this date"
+    },
+    {
+     "t": "277",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "240",
+     "blank": false,
+     "title": ""
+    },
+    {
+     "t": "222",
+     "blank": false,
+     "title": ""
+    }
+   ]
+  ]
+ },
+ "K1_ok": true,
+ "K2_mixRework": [
+  "MIX REWORK"
+ ],
+ "K4_models": [
+  "Mix casting",
+  "SAMPLE X1",
+  "BAJAJ · ALPHA FR",
+  "BAJAJ · ALPHA RR",
+  "HERO · HF FRONT",
+  "HERO · SPL FR LW",
+  "HERO · SPL RR LW",
+  "HONDA · BETA 17"
+ ],
+ "K4_blankRow": [
+  "HERO · HF FRONT",
+  "397",
+  "cell left blank in the plant sheet",
+  "1,353",
+  "405"
+ ],
+ "K3_noRate": true,
+ "note": "Counts of stock on hand (plant estimates): before machining 11, 15, 23, 27 Sep, after machining 10, 15, 23, 27 Sep. Not used in any rate; a wheel can be in more than one count. R/W, R/O and R/CUT: meanings asked of the plant.",
+ "phone": {
+  "sw": 390
+ },
+ "K5_missing": "No stock counts published.",
+ "ok": true,
+ "pageErrors": []
+}
