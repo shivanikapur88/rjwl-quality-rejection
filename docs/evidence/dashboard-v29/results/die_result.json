@@ -234,6 +234,11 @@
   "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list is missing from this publication, so \"Top defects\" is withheld."
  },
  "G18": "\"All dies\" counts every recorded value (\"counted · dies blank\" where some dies have none). Its rates are rejects ÷ wheels cast over the dies with production and the stage reported. Rejects left out of the rates: CR leaves out 9 on 2 dies without production; CRAM leaves out 8 on 2 dies without production; Total leaves out 17 on 3 dies without production.",
+ "G19": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The totals disagree on how many defect rows the import wrote, so \"Top defects\" is withheld.",
+ "G20": [
+  "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld.",
+  "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld."
+ ],
  "G15": {
   "stroke": "rgb(91, 97, 112)",
   "muted": "#5b6170",
@@ -286,7 +291,9 @@
   "G15": true,
   "G16": true,
   "G17": true,
-  "G18": true
+  "G18": true,
+  "G19": true,
+  "G20": true
  },
  "all": true,
  "pageErrors": []

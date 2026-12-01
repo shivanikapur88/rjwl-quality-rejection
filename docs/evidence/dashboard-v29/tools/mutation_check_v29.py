@@ -1,6 +1,6 @@
 """Dashboard v29 mutation check: each mutant undoes one rule; the matching suite must then FAIL.
 Usage: mutation_check_v29.py <built folder> <tables dir> <harness dir> <work dir> <blob dir> <tools dir>
-  page mutants      (applied to whichever built file holds the anchor) -> harness/v29die.js (G1-G18) or harness/v29load.js (L1-L9)
+  page mutants      (applied to whichever built file holds the anchor) -> harness/v29die.js (G1-G20) or harness/v29load.js (L1-L9)
   audit mutants     (applied to harness/v29contrast.js)                 -> harness/v29contrast_selftest.js (X0-X3)
   builder mutants   -> tools/test_build_page.js (B1-B16)
   importer mutants  -> tools/run_die_cases.py (29 cases) or tools/run_importer_cases.py (WIP, with the lock race)
@@ -145,11 +145,15 @@ base = {'mutant': 'none', 'card': card_ok(FILES), 'load': load_ok(FILES), 'audit
 res = [base]; print(json.dumps(base), flush=True)
 if not all(v for k, v in base.items() if k != 'mutant'): print('BASELINE FAILED: no mutant results are reported'); sys.exit(2)
 def add(n, ok): res.append({'mutant': n, 'suite_passes': ok, 'detected': not ok}); print(json.dumps(res[-1]), flush=True)
-for n, pairs in CARD: add(n, card_ok(mutate_files(pairs, n), n))
-for n, pairs in LOAD: add(n, load_ok(mutate_files(pairs, n), n))
-for n, pairs in AUD: add(n, audit_ok(mutate(audit, pairs, n), n))
-for n, pairs in BLD: add(n, bld_ok(mutate(builder, pairs, n), n))
-for n, pairs in IMP: add(n, py_ok('run_die_cases.py', {'parse_die.py': mutate(parser, pairs, n)}, n))
-for n, pairs in APP: add(n, py_ok('run_die_cases.py', {'approve_layout.py': mutate(approve, pairs, n)}, n))
-for n, pairs in WIPM: add(n, py_ok('run_importer_cases.py', {'parse_wip.py': mutate(wip, pairs, n)}, n))
+# MUT_SHARD="i/k" runs every k-th mutant from the i-th (0-based), so k copies with separate harness and work folders can run at once;
+# each copy runs the unmutated baseline first. Without it, every mutant runs.
+JOBS = ([(n, lambda n=n, p=p: card_ok(mutate_files(p, n), n)) for n, p in CARD] + [(n, lambda n=n, p=p: load_ok(mutate_files(p, n), n)) for n, p in LOAD]
+        + [(n, lambda n=n, p=p: audit_ok(mutate(audit, p, n), n)) for n, p in AUD] + [(n, lambda n=n, p=p: bld_ok(mutate(builder, p, n), n)) for n, p in BLD]
+        + [(n, lambda n=n, p=p: py_ok('run_die_cases.py', {'parse_die.py': mutate(parser, p, n)}, n)) for n, p in IMP]
+        + [(n, lambda n=n, p=p: py_ok('run_die_cases.py', {'approve_layout.py': mutate(approve, p, n)}, n)) for n, p in APP]
+        + [(n, lambda n=n, p=p: py_ok('run_importer_cases.py', {'parse_wip.py': mutate(wip, p, n)}, n)) for n, p in WIPM])
+# MUT_ONLY="G-p4,G-p5" runs only the mutants whose names start with one of those prefixes (to re-run survivors after a suite grows)
+i, k = (int(x) for x in os.environ.get('MUT_SHARD', '0/1').split('/')); only = [x for x in os.environ.get('MUT_ONLY', '').split(',') if x]
+for j, (n, run) in enumerate(JOBS):
+    if j % k == i and (not only or any(n.startswith(x + ' ') for x in only)): add(n, run())
 print(json.dumps({'results': res, 'summary': {'baseline_passes': True, 'mutants': len(res) - 1, 'detected': sum(1 for r in res[1:] if r['detected'])}}, indent=1))

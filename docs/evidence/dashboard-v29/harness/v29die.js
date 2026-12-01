@@ -1,4 +1,4 @@
-// Dashboard v29: the die-wise card after Astra's reviews of v27 and v28 (G11-G15 added; G1 and G3 follow the v29 "All dies" row).
+// Dashboard v29: the die-wise card after Astra's reviews of v27 and v28 (G11-G20 added; G1 and G3 follow the v29 "All dies" row).
 // G11 (Astra H1) an EMPTY defect table, and one cut to a single row, are never read as "no defects": "Top defects" reads "Withheld" and the
 //     flag names the rows loaded and the rows the import wrote (defect_rows).
 // G12 (Astra H1) a die whose defect rows do not add up to its casting defects or CRAM: that die's top defects withheld, the others shown.
@@ -7,7 +7,10 @@
 // G15 (Astra M6) the reference line is drawn in the muted text colour and labelled "Model average x.x%".
 // G16 (Fable M-5) at 1366 px the die table fits its card for every model, a partly blank "All dies" row included.
 // G17 (Fable M-3) a publication with NO defect table: "Top defects" reads "Withheld" and the flag says the list is missing.
-// G18 (Fable M-4) dies without production that report only one stage: Total's left-out rejects count every recorded stage.
+// G18 (Fable M-4) dies without production that report only one stage: Total's left-out rejects count every recorded stage (and never
+//     a value left in a stage marked not reported: S1 carries CRAM 7 with cram_reported 0, which no rate or count may use).
+// G19 (Fable) the totals disagree on defect_rows (one row says one more): "Top defects" withheld and the flag says the totals disagree.
+// G20 (Fable) a defect quantity that is not a whole number (2.5, and -1 in a second table): withheld, the flag says so.
 // Earlier header: Dashboard v28: the die-wise card after Astra's review of v27, on SYNTHETIC tables (tools/make_die_workbook.py → tools/parse_die.py).
 // Usage: node v28die.js <tables dir (die_rejects.csv, die_defects.csv, index.html, ...)> <work dir> <harness dir> <blob dir>
 // G1 every die row of every model equals an independent computation: production, warm-up, casting defects, sheet casting Total (◆ where it
@@ -130,10 +133,16 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
   p = await open(build('nodefsfile', rej0, null)); const nf = await read(p); await p.close();
   out.G17 = { cells: nf.rows.map((r) => r[9]), flag: nf.flag }; const g17 = nf.rows.slice(0, -1).every((r) => r[9] === 'Withheld') && /missing from this publication/.test(nf.flag);
   // ---- G18: one-stage dies without production in Total's left-out count ----
-  const edge = [...rej0, { ...base, model: 'EDGE ONE', die: 'S1', production: '', warm_up: '2', casting_defects: '4', cram: '', cram_reported: '0' }, { ...base, model: 'EDGE ONE', die: 'S2', production: '', warm_up: '', casting_defects: '', casting_reported: '0', cram: '5' },
+  const edge = [...rej0, { ...base, model: 'EDGE ONE', die: 'S1', production: '', warm_up: '2', casting_defects: '4', cram: '7', cram_reported: '0' }, { ...base, model: 'EDGE ONE', die: 'S2', production: '', warm_up: '', casting_defects: '', casting_reported: '0', cram: '5' },
     { ...base, model: 'EDGE ONE', die: 'S3', production: '', warm_up: '1', casting_defects: '2', cram: '3' }, { ...base, model: 'EDGE ONE', die: 'S4', production: '400', warm_up: '1', casting_defects: '1', cram: '1' }];
   p = await open(build('edge', edge, defs0)); const ed = await pick(p, 'EDGE ONE'); await p.close(); out.G18 = ed.foot;
   const g18 = /Total leaves out 17 on 3 dies without production/.test(ed.foot) && /CR leaves out 9 on 2 dies without production/.test(ed.foot) && /CRAM leaves out 8 on 2 dies without production/.test(ed.foot);
+  // ---- G19: totals that disagree on defect_rows; G20: a quantity that is not a whole number ----
+  p = await open(build('rowsdisagree', rej0.map((r, i) => (i === 1 ? { ...r, defect_rows: String(+r.defect_rows + 1) } : r)), defs0)); const rd = await read(p); await p.close();
+  const g19 = rd.rows.slice(0, -1).every((r) => r[9] === 'Withheld') && /The totals disagree on how many defect rows/.test(rd.flag);
+  const qf = []; for (const [tag, q] of [['halfqty', '2.5'], ['negqty', '-1']]) { p = await open(build(tag, rej0, defs0.map((x, i) => (i === 0 ? { ...x, qty: q } : x)))); qf.push(await read(p)); await p.close(); }
+  const g20 = qf.every((x) => x.rows.slice(0, -1).every((r) => r[9] === 'Withheld') && /not a whole number of wheels/.test(x.flag));
+  out.G19 = rd.flag; out.G20 = qf.map((x) => x.flag);
   // ---- G15 (M6): the labelled, darker reference line ----
   p = await open(build('good', rej0, defs0)); const g15o = await p.evaluate(() => { const svg = document.querySelector('#diewise [data-draw="dieRate"] svg'); const l = svg && svg.querySelector('line.rj-refline'), tx = svg && svg.querySelector('text.rj-ref');
     return { stroke: l && getComputedStyle(l).stroke, muted: getComputedStyle(document.querySelector('.rj')).getPropertyValue('--color-fg-muted').trim(), label: tx && tx.textContent }; }); await p.close();
@@ -143,7 +152,7 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
   for (const w of [360, 390, 768]) { p = await open(build('good', rej0, defs0), w); await p.selectOption('#rj-diemodel', np.model); await p.waitForTimeout(150);
     out.G9[w] = await p.evaluate(() => ({ sw: document.documentElement.scrollWidth, vis: [...document.querySelectorAll('#die-table td')].filter((td) => /^(Not reported|No production recorded|Not recorded)$/.test(td.textContent)).map((td) => td.offsetHeight > 0) })); await p.close(); }
   const g9 = Object.entries(out.G9).every(([w, g]) => g.sw <= +w && g.vis.length > 0 && g.vis.every(Boolean));
-  out.ok = { G1: !out.G1.length, G2: g2, G3: g3, G4: g4, G5: g5, G6: g6.every(Boolean), G7: g7.every(Boolean), G8: g8, G9: g9, G10: g10, G11: g11, G12: g12, G13: g13, G14: g14, G15: g15, G16: g16, G17: g17, G18: g18 };
+  out.ok = { G1: !out.G1.length, G2: g2, G3: g3, G4: g4, G5: g5, G6: g6.every(Boolean), G7: g7.every(Boolean), G8: g8, G9: g9, G10: g10, G11: g11, G12: g12, G13: g13, G14: g14, G15: g15, G16: g16, G17: g17, G18: g18, G19: g19, G20: g20 };
   for (const k of Object.keys(out.ok)) out.ok[k] = !!out.ok[k];
   out.all = Object.values(out.ok).every(Boolean) && !errs.length; out.pageErrors = errs; console.log(JSON.stringify(out, null, 1)); await b.close();
 })();
