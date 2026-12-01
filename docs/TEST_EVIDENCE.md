@@ -1127,7 +1127,7 @@ Base: `claude/dashboard-v28` (`535249b`). The page is trimmed and stored as seve
 | Contrast audit | every tab, light and dark, 360/390/768/1024/1366 px, gradients sampled, strokes, phone labels and aria-hidden text measured: 0 of 16,184 below the minimums; self-test X0–X3 passes |
 | One-writer check (`harness/v29stray.js`) | no DOM write outside a drawing (the live type had flagged the tab rail's `data-` attribute; fixed) |
 | Die importer, 29 cases; WIP importer, 36 cases | OS lock; candidate/approved layouts pinned by file hash (forged, re-hashed, unlisted refused); % controls; older and future months; case-insensitive duplicate dies |
-| Mutation | MUTATION_PENDING |
+| Mutation | **75 / 75 detected**: 69 on the first run; the six survivors (G-p4, G-p5, G-t3 in the die card; A-a, A-b, A-d in the contrast audit) exposed gaps in the tests, not the page, and are detected after G18's fixture, G19, G20 and self-test X2/X4/X5 were added; every unmutated baseline passes first (`results/mutation_result.json`) |
 | Design D1–D4, WIP K1–K13, v23 suites | pass; Replace output identical to v25 |
 | Live | test dashboard (synthetic): no fault after the two fixes; real dashboard: tables version 3, parts and page read back equal to `build/`; the dashboard type's own check of the published page: **passed**, nothing in `runs` (v28's had failed on three headings) |
 
