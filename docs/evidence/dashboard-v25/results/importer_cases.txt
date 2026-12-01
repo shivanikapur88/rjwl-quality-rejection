@@ -1,0 +1,45 @@
+== good
+144 rows, 92 total checks, 0 disagree, 0 problems
+== ht
+144 rows, 92 total checks, 1 disagree, 0 problems
+  DISAGREES: {'check': '2026-09-15 grand total, shot blasting OK', 'sheet_total': 7526, 'detail_sum': 7519, 'ok': False}
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== mc
+144 rows, 92 total checks, 1 disagree, 0 problems
+  DISAGREES: {'check': '2026-09-23 machining TOTAL, M/C', 'sheet_total': 1164, 'detail_sum': 1159, 'ok': False}
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== dupe
+160 rows, 110 total checks, 0 disagree, 1 problems
+  REFUSED: 15.09.26 (2): a second count of "Before machining" for 2026-09-15 (first in 15.09.26); one count per side and date
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== swap
+128 rows, 74 total checks, 0 disagree, 1 problems
+  REFUSED: unfamiliar or missing stage heading: 15.09.26!C3 ("SHOT BLASTING OK"), 15.09.26!D3 (" BEFORE Shot Blasting")
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== rename
+124 rows, 87 total checks, 0 disagree, 1 problems
+  REFUSED: Sheet1!F2: stage headings for 2026-09-15 are ['M/C', 'R/W', 'RUNOUT', 'R/CUT'], expected ['M/C', 'R/W', 'R/O', 'R/CUT']
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== subtotal
+144 rows, 92 total checks, 1 disagree, 0 problems
+  DISAGREES: {'check': '2026-09-23 23.09.26 row 10 TOTAL, before shot blasting', 'sheet_total': 1440, 'detail_sum': 1431, 'ok': False}
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== subsum
+144 rows, 92 total checks, 1 disagree, 0 problems
+  DISAGREES: {'check': '2026-09-11 11.09.26 row 11 SUB TOTAL, total', 'sheet_total': 8927, 'detail_sum': 8923, 'ok': False}
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== nogrand
+144 rows, 89 total checks, 0 disagree, 1 problems
+  REFUSED: 27.09.26: no grand total (G.total) row
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== footer
+144 rows, 92 total checks, 0 disagree, 0 problems
+== half
+144 rows, 92 total checks, 2 disagree, 2 problems
+  DISAGREES: {'check': '2026-09-23 machining TOTAL, M/C', 'sheet_total': 1160, 'detail_sum': 524, 'ok': False}
+  DISAGREES: {'check': '2026-09-23 machining total of the four columns', 'sheet_total': 1981, 'detail_sum': 1345, 'ok': False}
+  REFUSED: Sheet1!J3: not a whole, non-negative number of wheels (235.5)
+  REFUSED: Sheet1!J4: not a whole, non-negative number of wheels (400.5)
+Nothing written; the last accepted wip_snapshots.csv is kept.
+== partial
+144 rows, 92 total checks, 0 disagree, 0 problems

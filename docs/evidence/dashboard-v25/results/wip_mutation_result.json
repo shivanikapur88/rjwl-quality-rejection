@@ -1,0 +1,86 @@
+[
+ {
+  "mutant": "none",
+  "card": true,
+  "importer": {
+   "swap": true,
+   "rename": true,
+   "dupe": true,
+   "subtotal": true,
+   "subsum": true,
+   "nogrand": true,
+   "half_silent": true,
+   "ht": true
+  }
+ },
+ {
+  "mutant": "C1 partial total shown without its blank models",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "C2 two counts on one date added together",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "C3 blank and zero models dropped from the detail",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "C4 \"not counted\" left as an empty cell",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "C5 the separate-counts line not shown",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "C6 a load error read as \"none published\"",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I1 stage headings not checked",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I2 machining headings not checked",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I3 a second count of a side and date accepted",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I4 customer TOTAL rows not checked",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I5 SUB TOTAL rows not checked",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I6 a missing grand total accepted",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I7 half wheels accepted",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "I8 output written before the checks",
+  "suite_passes": false,
+  "detected": true
+ }
+]
