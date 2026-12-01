@@ -1,0 +1,267 @@
+{
+ "results": [
+  {
+   "mutant": "none",
+   "card_suite_passes": true,
+   "contrast_audit_passes": true,
+   "importer_cases_pass": true,
+   "wip_cases_pass": true,
+   "build_tests_pass": true
+  },
+  {
+   "mutant": "G-a the \u25c6 mark for a differing sheet Total removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-b (H1) \"All dies\" counts leave out dies without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-c (H2) the chart takes any die with production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-d (H2) the empty chart keeps the previous accessible label",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-e (H4) the defect table's import id not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-f (H4) a totals table holding two imports shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-g a rate shown without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-h a stage not reported shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-i warm-up left out of CR",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-j top defects not sorted by quantity",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-k the picker shown without a table",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-l a load error read as \"none published\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-m models listed by name",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-n (Astra) counts no longer shown beside each %",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-o (H1) the rejects left out of the rates not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "K-a (H5) the hero badge rule removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "K-b (H5) the hero warning pink back to #fecdd3",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J1 the casting Total accepted when it differs (no flag needed)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J2 CRAM Total not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J3 Overall Rejection not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J4 the Total row not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J5 a die listed twice accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J6 half wheels accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J7 a partly blank block accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J8 Warm-Up first not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J9 repeated defect headings accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J10 the heading structure not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J11 a second populated sheet accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J12 a missing month accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J13 figures below the Total row ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J14 cells right of Overall Rejection % ignored",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J15 CURRENT switched before the report is written",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J16 every model treated as Bajaj",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J17 CRAM not reported stored as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J18 (H3) heading lists not checked against the layout",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J19 (M6) a die's Overall Rejection % not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J20 (M6) the Total row's % not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J21 (M6) totals without defect detail accepted as \"no entries\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J22 (M7) imports not serialized",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J23 (H4) the two tables given different import ids",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "W1 (M7) WIP imports not serialized",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P1 the output written before the size check",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P2 the syntax-tree comparison removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P3 every line starting with // dropped (the v25 rule)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P4 end-of-line comments found by text, not by the parser",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P5 --margin not validated",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P6 the source decoded leniently",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P7 scripts of every type parsed as JavaScript",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P8 end-of-line comments kept",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P9 (L8) text shown in a <textarea> treated as a script",
+   "suite_passes": false,
+   "detected": true
+  }
+ ],
+ "summary": {
+  "baseline_passes": true,
+  "mutants": 50,
+  "detected": 50
+ }
+}

@@ -50,13 +50,17 @@ Required: 4.5:1 for normal text, 3:1 for large text; chart marks 3:1.
 | Die card G1–G10 (`harness/v28die.js`) | all pass |
 | Contrast audit (`harness/v28contrast.js`) | no failures |
 | Builder B1–B10 | all pass |
-| Mutation check (`tools/mutation_check_v28.py`) | MUT_LINE |
+| Mutation check (`tools/mutation_check_v28.py`) | **50 / 50 mutants detected** (15 card, 2 contrast, 23 die importer, 1 WIP importer, 9 builder); unmutated suites pass first (`results/mutation_result.json`) |
 | WIP card K1–K13, design D1–D4, v23 suites | all pass; Replace output identical to v25's |
-| Live | LIVE_LINE |
-| Local only | LOCAL_LINE |
+| Live | page: store version 30, read back equal to `analysis-dashboard-page-v28.html` (version 29 read first: the v27 build); `die_rejects` and `die_defects` republished (version 2) from a v28 import carrying one import_id |
+| Local only | The plant's sheet against its reviewed layout: refused without the override; with it, 64 dies, 249 checks agree (62 of them percentages). The card renders the plant tables at 360 and 1366 px without errors or sideways scroll, and the contrast audit on them finds no failures (9,376 measured). The WIP files still give the same table (264 checks). |
 
 ## Still open
 
 - The plant's recheck of the casting Total.
 - A minimum volume for any die ranking, if RJWL wants one.
 - The WIP answers; the November Replace; the leak-test reply.
+
+Build: `npm install acorn@8.14.0 parse5@7.1.2`, then `node tools/build_page.js analysis-dashboard-page-v28.source.html analysis-dashboard-page-v28.html`. Stored page 245,623 of 262,144 bytes (16,521 headroom, above the 16,384 margin; `results/build_size.txt`). Further additions will need room made first.
+
+Screenshots (`screenshots/`, synthetic): the KPI tiles (badges) and the die card at 390 and 1366 px, light and dark, including the model with a die without production.

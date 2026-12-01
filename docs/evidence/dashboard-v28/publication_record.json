@@ -1,0 +1,22 @@
+{
+ "what": "Shared dashboard page v28: Astra's review of v27 and a page-wide colour-contrast audit",
+ "page": {
+  "store_version_before": 29,
+  "store_version_after": 30,
+  "written": "files/index.html, pinned to version 29 (read first: equal to the v27 build)",
+  "published_sha256": "627e4ddfa6554c2f2a7b670af89ef25a0b359dffbd0d9343646a967565fc9f12",
+  "source_sha256": "01f2c774bacf86f76ed83ec25ca12cc5882d27a16434f2bf7dfd1fae62182065",
+  "stored_bytes_conservative": 245623,
+  "limit": 262144,
+  "read_back": "equal to analysis-dashboard-page-v28.html; tools/build_page.js rebuilds it byte for byte from the source"
+ },
+ "data": {
+  "changed": [
+   "datasets/die_rejects (version 1 -> 2)",
+   "datasets/die_defects (version 1 -> 2)"
+  ],
+  "from": "the plant's die-wise sheet for November 2026, imported locally with tools/parse_die.py v28 --layout <reviewed layout> --casting-from-columns: 64 dies, 249 checks agree, one import_id in both tables",
+  "unchanged": "every other dataset"
+ },
+ "plant_data": "none in this folder"
+}
