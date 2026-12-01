@@ -1,0 +1,13 @@
+Clean clone of claude/dashboard-v29 at eea65f4 (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- tools/build_page.js (acorn 8.14.0, parse5 7.1.2, css-tree 2.3.1) rebuilds build/ byte for byte from the source: 8 files, MANIFEST included
+- live store (version 32) against build/: verified: all 7 files of the build are in the store with their SHA-256
+- tools/run_die_cases.py: 31 cases, all pass: True
+- tools/run_importer_cases.py: 37 cases, all pass: True
+- tools/test_build_page.js B1-B17, all pass: True
+- harness/v29die.js G1-G30 on build/ with the synthetic tables, all pass: True ; page errors: 0
+- harness/v29load.js L1-L13, all pass: True
+- harness/v29stray.js: no write outside a drawing while loading or in 121 clicks and selections: True
+- harness/v29contrast_selftest.js X0-X5, all pass: True
+- harness/v29contrast.js (light and dark, 390 and 1366 px): 0 of 6786 below the minimum
+- harness/v29design.js D1-D4, all pass: True
+(The synthetic tables are the ones the results were made with; the Playwright, acorn, parse5 and css-tree installs are the session's.)
