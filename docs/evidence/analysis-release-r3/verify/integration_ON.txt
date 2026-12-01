@@ -1,10 +1,18 @@
 Running tests from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
-/tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) passed (29s 687ms)
-
-Test run summary: Passed!
+failed Quality.Tests.Integration.SecurityTests.Server_enforces_roles_and_shop_assignment (1s 040ms)
+  from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+  Xunit.MicrosoftTestingPlatform.XunitException: System.Net.Http.HttpRequestException : Response status code does not indicate success: 401 (Unauthorized).
+    at System.Net.Http.HttpResponseMessage.EnsureSuccessStatusCode()
+    at Quality.Tests.Integration.SqlFixture.LoginAsync(String login, String password) in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/SqlFixture.cs:161
+    at Quality.Tests.Integration.SecurityTests.Server_enforces_roles_and_shop_assignment() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/SecurityTests.cs:117
+    --- End of stack trace from previous location ---
+/tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) failed with 1 error(s) (28s 221ms)
+Exit code: 2
+[… EF Core and host log lines removed …]
+Test run summary: Failed!
   total: 74
-  failed: 0
-  succeeded: 74
+  failed: 1
+  succeeded: 73
   skipped: 0
-  duration: 29s 954ms
-exit 0
+  duration: 28s 542ms
+exit 2

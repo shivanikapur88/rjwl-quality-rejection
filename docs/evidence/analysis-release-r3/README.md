@@ -6,8 +6,9 @@ row-level plant data here.
 
 | Folder / file | What |
 |---|---|
-| `verify/` | Clean clone of `213abc8` (`verify8.sh`): build incl. Android, unit 402/402, integration RCSI ON and OFF 74/74, fresh install, upgrade path, import check, APK hash, end to end 57/57; `integration_OFF_repeat.txt`: five RCSI OFF runs after the retry change |
-| `verify-first-run/` | Clean clone of `5973525`: all passed except one RCSI OFF integration test (a report read lost the deadlock retries); led to six read attempts with back-off (`213abc8`) |
+| `verify/` | Clean clone of `c3cbf08` (final: adds the "Rejection Analysis" title, RICO logo and a CSS fix): build incl. Android, unit 402/402, integration RCSI OFF 74/74 and ON 73/74 (one unexplained 401 at a fresh supervisor's sign-in; five repeat runs 74/74 in `integration_ON_repeat.txt`), fresh install, upgrade path, import check, end to end 57/57, APK hash |
+| `verify-213abc8/` | Clean clone of `213abc8`: everything passed (unit 402/402, integration ON and OFF 74/74, end to end 57/57); `integration_OFF_repeat.txt`: five RCSI OFF runs after the retry change |
+| `verify-first-run/` | Clean clone of `5973525`: all passed except one RCSI OFF test (a report read lost the deadlock retries); led to six read attempts with back-off (`213abc8`) |
 | `fable_check.md` | The complete Fable check (930 figures, 0 mismatches), its re-check (1,032 figures, 0 mismatches) and the fixes |
 | `mutation_check.txt`, `mutation_check.py` | Guard checks: 40 rules removed one at a time in a copy; a test must fail every time |
 | `design_check/` | Overflow check at five widths, phone note marking, the warning clamp fix after the clean-clone run |
