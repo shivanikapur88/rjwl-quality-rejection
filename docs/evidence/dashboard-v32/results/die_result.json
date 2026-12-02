@@ -571,6 +571,7 @@
  },
  "G48": {
   "node": true,
+  "sameLen": true,
   "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 2 Bajaj). Every % is per ",
   "flag": "",
   "rows": 7,

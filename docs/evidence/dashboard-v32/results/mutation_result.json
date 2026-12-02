@@ -1,0 +1,1019 @@
+{
+ "note": "Mutation check on the v32 build (tools/mutation_check_v29.py, 3 shards; MUT_WORKBOOK = a synthetic workbook made by dashboard-v23/tools/make_synthetic_workbook.py; DIE_UNICODE_TABLES = the importer's tables for make_die_workbook.py --tamper unicode). Every baseline passes first. Two mutants survived the full run, neither a page defect: G-bn because the synthetic unicode names had different byte lengths, so their length prefixes decided their order before any character did (the names are now both 10 bytes, and G48 checks that); O-r because it removed a redundant guard (equivalent), and is now aimed at the count of complete dates the drawings read. Both were then detected.",
+ "full_run": [
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-a the ◆ mark for a differing sheet Total removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-d the empty chart keeps the previous accessible label",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-g a rate shown without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-n counts no longer shown beside each %",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p3 (v29 Fable) a defect table that failed to load read as \"no defects\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-q (v29 H1) dies whose detail does not add up not withheld",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s2 (v29 Fable) the \"dies blank\" note back on the same line (the table no longer fits)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t2 (v29 Fable) Total leaves out only dies reporting both stages",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-v (v29 M6) the reference line's label removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-z (Fable 2) the note's die count off by one",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ac (Fable 2) the defect table's month not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-af (Fable 2) the ◆ tooltip figures swapped",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ai (Fable 2) the die table's narrower cells removed (overflow at 1366)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-al (v30) a duplicated totals row not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ao (v30) a broken totals table still drawn",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ar (v30) defect quantities not checked against the import's total",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-au (v30) a sample study without its \"Sample breakdown\" label",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ay (owner) rejected wheels counted from stages not reported",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bb (owner) red back on dies above the average (no approved target)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-be (owner) the visible line on the rate basis removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bk (v31 M3) a fully withheld model reads \"No defects recorded\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bn (v32) rows sorted by JavaScript string order, not by their bytes",
+   "suite_passes": true,
+   "detected": false
+  },
+  {
+   "mutant": "L-a (v29) the load warning never shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-d (v29 Fable) a part registered with another build's hash accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-k (v30) a part's code not hashed (changed code under a kept registration accepted)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-g (Fable 2) no slow re-check after 12 s",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-j (Fable 2) the missing part not named as the cause",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-c (owner) every day red, not only days above the target",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-f (owner) a no-casting day shown as 0% in its tooltip",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-j (v31 H1) the breakdown on each day it can count, not on the Overall dates",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-m (v31 H1) the rejects left out of the total not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-p (v32 M1) CR split by the month, not reconciled date by date",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-s (v32 M2) the hero line reads 0 with no complete date",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-b (v31 H4) an earlier mount's late permission answer shows this mount's button",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-e (v32 H1) an editor change during the read not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "A-a (v29) chart marks not counted toward the result",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "A-c (v29) vertical lines skipped (no width)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P3 every line starting with // dropped (the v25 rule)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P9 text shown in a <textarea> treated as a script",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P12 (v29, Astra) a script the browser moves is built anyway",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P16 (v29 Fable) @charset accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P19 (v29 Fable) defer / async kept on a split script",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P32 (v30) any inline load check accepted (an emptied or edited one)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P35 (v30) the parts' code hashes left out of #rj-parts",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P22 (v29 Fable) the stylesheet marker's place not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P25 (Fable 2) a <style> inside <template> split out",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P28 (Fable 2) the line around a removed HTML comment removed again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P31 (Fable 2) adjacent text collapsed before it is joined (the tree check)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-bz1 (owner) blank cells read as 0 on any partly blank row, named or not",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-bz4 (owner) a malformed --blank-as-zero value accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J19 a die's Overall Rejection % not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J24 (v29, Astra) no OS lock",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J27 (v29, Astra) an approved layout edited later accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J32 (v29 Fable) a sheet for a future month accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J35 (Fable 2) the list that approved the layout not recorded",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-zo (v31 Astra L2) a blank Overall accepted when the reported stages are all 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-dg (v31 Astra H2) the importer digest leaves out a column (production)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J38 (v30) #REF! accepted in the Total row's % without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J41 (v30) the totals table written without its controls",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J30 (v29, Astra) an older month accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "V2 (v29 Fable) the approval hash over the heading lists only",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "W3 (v30) an unreadable current WIP import replaced silently",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "X3 (v30) a build without a load check published",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-b \"All dies\" counts leave out dies without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-e the defect table's import id not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-h a stage not reported shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p (v29 H1) the defect table's row count not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p4 (v29 Fable) totals that disagree on the defect row count accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-r (v29 M3) a column with no recorded value shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s3 (v29 Fable) a sheet Total with no value shown as \"Not reported\" in the narrow column",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t3 (v29 Fable) Total's left-out rejects counted from unreported stages too",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-w (Fable 2) the model average unweighted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aa (Fable 2) Hero and Bajaj counts swapped",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ad (Fable 2) totals holding two months shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ag (Fable 2) the foot line clamped on phones again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aj (Fable 2) the scrolling table box not focusable or labelled",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-am (v30) altered totals figures not checked against the controls",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ap (v30) a defect listed twice for one die and stage accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-as (v30) \"Casting total under review\" shown even when no Total differs",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aw (v30) the die note clamped on phones again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-az (owner) the low-volume threshold changed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bc (owner) the Pareto opens on the die with the fewest rejects",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bh (v31 H2) the totals table's content digest not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bl (v31 M3) the mix heading does not say how many dies it covers",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bo (v32) the digest trusted from the array it was computed on",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-b (v29) a missing stylesheet not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-n (v30, live test) the parts of earlier mounts counted (registrations kept across mounts)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-e (v29 Fable) the warning kept after every part has arrived",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-h (Fable 2) parts run out of order not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-a (owner; v32 per date) the CR kept whole hidden",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-d (owner) no marker for a no-casting day",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-g (owner) the hero line's wheels cast showing the rejected count",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-k (v32; was v31 H1) the dates whose CR stays whole not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-n (v31 M2) the line joined across a date without a register row",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-q (v32 H2) a blank warm-up or setting read as 0 in the split",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-i (owner) shares not of all rejects",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-c (v31 H4) Replace not refused after the editor changed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-f (v32 H1) a workbook read without an editor id",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "A-b (v29) gradients measured at their stops only",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P1 the output written before the size check",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P5 --margin not validated",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P10 (v29) CSS strings not skipped and the stylesheet check removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P13 (v29) indentation stripped inside template literals",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P17 (v29 Fable) a script inside <template> split out",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P20 (v29 Fable) the registration before the code runs (a part that fails still registers)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P33 (v30) the source's own checker kept instead of tools/load_check.js",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P36 (v30) the code hash taken over the code, not the function text that runs",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P23 (v29 Fable) a foreign non-empty folder written into",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P26 (Fable 2) a <style media=\"print\"> split out",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P29 (Fable 2) every other file in the output folder removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P38 (v30, live test) parts registered on window, not on the mount's #rj-parts",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-bz2 (owner) a --blank-as-zero name that matches no partly blank row accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J1 the casting Total accepted when it differs (no flag needed)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J21 totals without defect detail accepted as \"no entries\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J25 (v29, Astra) a candidate written over an existing layout",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J27b (v29 Fable) the approval hash over the heading lists only (a forged, re-hashed file passes)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J33 (v29 Fable) \"S1\" and \"s1 \" treated as two dies",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J36 (Fable 2) one model spelled two ways accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-bz5 (v31 Astra H3) a 0-filled block not held to its own Total under --casting-from-columns",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-lp (v32) the importer digest without its byte form (rows joined by a newline)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J39 (v30) an unreadable current import replaced silently (older-period guard fails open)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J28 (v29, Astra) a non-numeric % accepted with production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J31 (v29, Astra) the defect table's row count not published",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "W1 (v29, Astra) WIP imports without the OS lock",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "X1 (v30) a file left out of the MANIFEST (or an extra one) certified",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "X4 (v30) a stored part with another file's content overwritten",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-c the chart takes any die with production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-f a totals table holding two imports shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-i warm-up left out of CR",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p2 (v29 Fable) a publication with no defect table read as \"no defects\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p5 (v29 Fable) a quantity that is not a whole number accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s (v29 M3) a partly blank column not qualified",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t (v29 M3) the rejects left out of the rates not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-u (v29 M6) the reference line back to the light colour",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-x (Fable 2) the average label 1.5 times the average",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ab (Fable 2) the heading one year late",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ae (Fable 2) no flag sentence for a defect table that failed to load",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ah (Fable 2) defect rows under a stage not reported shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ak (v30) a lost totals row not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-an (v30) a totals table without controls accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aq (v30) a defect row for a die not in the totals accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-at (v30) the die card's \"Plant workbook\" label removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ax (owner) the die chart opens on the rate view",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ba (owner) the ▲ above-average mark removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bd (owner) a die whose detail does not add up drawn in the Pareto",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bi (v31 H2) the defect list's content digest not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bm (v31 L1) the chosen die carried from one model to another",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-bf (owner) the yellow dot back on the tab",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-c (v29) a script part that does not register itself",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-o (v30, live test) a page-level listener added again on every mount",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-f (v29 Fable) no re-check after the first",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "L-i (Fable 2) no fallback when the drawing never runs",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-b (owner) machine setting counted twice",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-e (owner) a production bar on days without casting",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-h (owner) the two Overview charts not side by side",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-l (v31 H1) a no-casting day with a blank input said to be in the month",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-o (v31 M2) a date without a register row not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-r (v32 M2) no complete date shown as a 0 month",
+   "suite_passes": true,
+   "detected": false
+  },
+  {
+   "mutant": "U-a (v31 H4) the upload state carried into the next mount",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-d (v32 H1) the refused Replace leaves the earlier workbook on screen",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "U-g (v32 H1) reopening the dialog after an editor change keeps the preview",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "A-d (v29 Fable) text hidden from screen readers (aria-hidden) not measured",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P2 the syntax-tree comparison removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P6 the source decoded leniently",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P11 (v29) a comment inside <pre> removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P14 (v29) file names not content-hashed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P18 (v29 Fable) a data-keep-inline script anywhere",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P21 (v29 Fable) the registration without the code's hash",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P34 (v30) two inline load checks accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P37 (v30) a part's code run with this = RJ_PART_FN, not window",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P24 (Fable 2) a script inside <svg> split out",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P27 (Fable 2) a split page without its load check built",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P30 (Fable 2) a file no earlier build made overwritten",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "P15 (v29) a script's other attributes dropped when split",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-bz3 (owner) the use of --blank-as-zero not recorded in die_checks.json",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J18 heading lists not checked against the layout",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J23 the two tables given different import ids",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J26 (v29, Astra) a candidate layout accepted for import",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J27c (v29 Fable) a layout not listed in approved_layouts.json accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J34 (Fable 2) the option naming another layout list accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J37 (v30) a blank Overall Rejection read as 0 on a die with rejects",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-ao (v31 Astra M1) the test-list check on the second non-option argument again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J-dd (v31 Astra H2) no defect digest written",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J40 (v30) the test layout list honoured for a routine output folder",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "J29 (v29, Astra) a blank Total-row % accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "V1 (v29, Astra) approval written over an existing layout",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "W2 (Fable 2) a WIP count dated after today accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "X2 (v30) an emptied or edited inline checker certified",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "X5 (v30) a part missing from the store verified",
+   "suite_passes": false,
+   "detected": true
+  }
+ ],
+ "reruns": [
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-bn (v32) rows sorted by JavaScript string order, not by their bytes",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "O-r (v32 M2) no complete date counted as a month with dates",
+   "suite_passes": false,
+   "detected": true
+  }
+ ],
+ "summary": {
+  "mutants": 190,
+  "detected_final": 189,
+  "detected_full_run": 187,
+  "survived_full_run_then_detected": [
+   "G-bn (v32) rows sorted by JavaScript string order, not by their bytes",
+   "O-r (v32 M2) no complete date shown as a 0 month"
+  ]
+ }
+}

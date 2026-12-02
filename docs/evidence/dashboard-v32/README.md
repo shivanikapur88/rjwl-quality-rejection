@@ -40,6 +40,18 @@ Screenshots: `screenshots/` (synthetic data) at 390 and 1366 px, light and dark.
 
 The older harnesses' stand-ins for the user capability had no `id()`, so the reader and Replace suites stopped at the new identity rule. The live capability provides `id()`, so the stand-ins now do too.
 
+## Publication
+
+Published as store version 36 on the owner's go-ahead. The page checks the new byte-form digests, so the die tables (datasets version 7, same figures), the five new parts and `index.html` went in **one atomic batch**, read back and verified (`publication_record.json`). The owner then opened the page: no failures, the Overview rendered with the November figures, and on every November date CR equals its parts.
+
 ## Checks
+
+| Suite | Result |
+|---|---|
+| Upload U1–U6, Overview O1–O12, die card G1–G49, load L1–L17 | pass |
+| Die importer (41), WIP importer (38), builder B1–B18, verifier (9) | pass |
+| Contrast | 0 of 17,152 below the minimums |
+| Mutation | **189 / 189** (187 on the full run; two test weaknesses fixed, see `results/mutation_result.json`) |
+
 
 See `results/` and `../../TEST_EVIDENCE.md` §48.

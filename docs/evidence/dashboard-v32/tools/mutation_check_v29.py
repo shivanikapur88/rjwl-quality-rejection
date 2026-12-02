@@ -204,7 +204,7 @@ OVW = [('O-a (owner; v32 per date) the CR kept whole hidden', [("if (open > 0 ||
        ('O-o (v31 M2) a date without a register row not named', [("(miss.length ? ` No register row:", "(false ? ` No register row:")]),
        ('O-p (v32 M1) CR split by the month, not reconciled date by date', [("if (Math.round(c + w + st) !== Math.round(cr)) {", "if (false) {")]),
        ('O-q (v32 H2) a blank warm-up or setting read as 0 in the split', [("if (miss.length) { open += cr;", "if (false) { open += cr;")]),
-       ('O-r (v32 M2) no complete date shown as a 0 month', [("if (!E.length) return [{ category: 'none'", "if (false) return [{ category: 'none'")]),
+       ('O-r (v32 M2) no complete date counted as a month with dates', [("omitted_dates: ov.incomplete_days, eligible: E.length };", "omitted_dates: ov.incomplete_days, eligible: E.length || 1 };")]),
        ('O-s (v32 M2) the hero line reads 0 with no complete date', [("r && r.days > 0 && r[el.dataset.field] != null", "r && r[el.dataset.field] != null")]),
        ('O-i (owner) shares not of all rejects', [("share: total > 0 ? r.wheels / total : null", "share: r.wheels / (total + 1)")])]
 UPL = [('U-a (v31 H4) the upload state carried into the next mount', [("window.RJUP = { phase: 'idle' };", "window.RJUP = window.RJUP || { phase: 'idle' };")]),

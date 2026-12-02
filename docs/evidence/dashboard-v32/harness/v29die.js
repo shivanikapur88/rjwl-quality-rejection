@@ -379,10 +379,10 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
   // --tamper unicode, imported by tools/parse_die.py): written unchanged, the page verifies both digests and shows the card and defects
   { const ud = process.env.DIE_UNICODE_TABLES; let g = { missing: !ud };
     if (ud) { const ur = parseCsv(fs.readFileSync(path.join(ud, 'die_rejects.csv'), 'utf8')), uf = parseCsv(fs.readFileSync(path.join(ud, 'die_defects.csv'), 'utf8'));
-      const node = digest(ur, REJ_COLS) === ur[0].table_digest && digest(uf, DEF_COLS) === ur[0].defect_digest, wide = ur.find((r) => /^\uFF21/.test(r.model)).model, astral = ur.find((r) => /^\uD842\uDFB7/.test(r.model)).model;
+      const node = digest(ur, REJ_COLS) === ur[0].table_digest && digest(uf, DEF_COLS) === ur[0].defect_digest, wide = ur.find((r) => /^\uFF21/.test(r.model)).model, astral = ur.find((r) => /^\uD842\uDFB7/.test(r.model)).model; const sameLen = Buffer.byteLength(wide) === Buffer.byteLength(astral);
       p = await open(build('uni48', ur, uf, true)); const a = await pick(p, wide); const pa = await dieParts(p); const bb = await pick(p, astral); await p.close();
-      g = { node, note: a.note.slice(0, 80), flag: a.flag, rows: a.rows.length, pareto: pa.pareto.slice(0, 40), rowsB: bb.rows.length }; }
-    out.G48 = g; var g48 = !!g.node && g.rows > 0 && g.rowsB > 0 && !/does not match/.test(g.note + g.flag) && !/withheld/i.test(g.pareto) && g.pareto.length > 0; }
+      g = { node, sameLen, note: a.note.slice(0, 80), flag: a.flag, rows: a.rows.length, pareto: pa.pareto.slice(0, 40), rowsB: bb.rows.length }; }
+    out.G48 = g; var g48 = !!g.node && !!g.sameLen && g.rows > 0 && g.rowsB > 0 && !/does not match/.test(g.note + g.flag) && !/withheld/i.test(g.pareto) && g.pareto.length > 0; }
   // G49 the digest is recomputed from the rows' bytes on every check, never trusted from the array it was computed on: one defect quantity
   // changed IN PLACE in the loaded table (same array), then a redraw: "Top defects" is withheld
   { p = await open(build('cache49', rej0, defs0)); const r = await p.evaluate(() => { const before = document.querySelector('[data-draw="dieFlag"]').textContent;

@@ -38,8 +38,9 @@ MODE (valid unless marked "refused"):
              even with --blank-as-zero and --casting-from-columns together (a figure is missing)
   zeroverall ALPHA FR S3 with production, both stages reported with every figure 0, its % 0 and its Overall Rejection blank (refused)
   v32 (Astra, review of v31):
-  unicode    the models ALPHA FR and BETA 17 named "\uff21LPHA FR" (a full-width A) and "\U00020bb7BETA 17" (a character outside the Basic
-             Multilingual Plane): valid; Python and JavaScript order such strings differently, the byte-defined digest must not"""
+  unicode    the models ALPHA FR and BETA 17 named "\uff21LPHA FR" (a full-width A) and "\U00020bb7ETA 17" (a character outside the Basic
+             Multilingual Plane), both 10 bytes in UTF-8 so their order is decided by those characters: valid; Python and JavaScript order
+             such strings differently (UTF-16 puts the second first, the bytes the first), the byte-defined digest must not"""
 import os, random, sys
 from openpyxl import Workbook
 out = sys.argv[1]; tamper = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--tamper' else None; os.makedirs(out, exist_ok=True); R = random.Random(27)
@@ -61,7 +62,7 @@ if tamper == 'dupcase': DIES.insert(3, ('ALPHA FR', 's2 '))
 if tamper == 'modelcase': DIES[7] = ('beta 17', 'S8')   # v29 (second Fable check): one model spelled two ways
 row, tot = 4, {}
 for n, (m, d) in enumerate(DIES):
-    ws.cell(row, 1, {'ALPHA FR': '\uff21LPHA FR', 'BETA 17': '\U00020bb7BETA 17'}.get(m, m) if tamper == 'unicode' else m); ws.cell(row, 2, d)   # v32: names as written only
+    ws.cell(row, 1, {'ALPHA FR': '\uff21LPHA FR', 'BETA 17': '\U00020bb7ETA 17'}.get(m, m) if tamper == 'unicode' else m); ws.cell(row, 2, d)   # v32: names as written only
     if (m, d) == ('BETA 17', 'S9'): ws.cell(row, T1, 0); ws.cell(row, T2, 0); ws.cell(row, OV, 0); row += 1; continue   # listed, no entries (formula totals 0)
     prod = None if (m, d) == ('HF FRONT', 'S24') else R.randint(800, 6000)
     cast = [R.randint(10, 80)] + [R.choice([0, 0, R.randint(1, 30)]) for _ in CAST[1:]]
