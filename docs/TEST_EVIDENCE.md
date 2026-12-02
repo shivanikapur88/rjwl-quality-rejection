@@ -1201,7 +1201,7 @@ Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a f
 
 ## 48. Shared dashboard v32: Astra's review of v31, and the Overview redesigned (branch `claude/dashboard-v32`)
 
-Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the morning quality meeting and supervised November die reviews, and hold routine unattended imports. v32 fixes her two High and three Medium findings, plus the digest-cache limit, each with a test on synthetic data. It also ships the owner's redesign of the two Overview cards. PUBLINE
+Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the morning quality meeting and supervised November die reviews, and hold routine unattended imports. v32 fixes her two High and three Medium findings, plus the digest-cache limit, each with a test on synthetic data. It also ships the owner's redesign of the two Overview cards. Published as store version 36 on the owner's go-ahead: the die tables with byte-form digests (datasets version 7), the parts and `index.html` in one atomic batch.
 
 | Check | Result |
 |---|---|
@@ -1212,7 +1212,7 @@ Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the
 | Load L1–L17, builder B1–B18, verifier (9) | pass |
 | Contrast, one-writer, design, labels, leak, reader, Replace | 0 of 17,152 below the minimums (the loss band counted as a background band; its line and dots measured); 246 mouse + 254 keyboard actions; the rest pass; Replace identical to v25 |
 | Mutation | MUTATION |
-| Live | LIVE |
+| Live | store version 36 and datasets version 7 read back equal to `build/` and the import (`tools/check_publish_plan.py verify`); the dashboard's own check of the page runs when it is next viewed |
 
 **Open:**
 - the plant's confirmation of layout v2;
