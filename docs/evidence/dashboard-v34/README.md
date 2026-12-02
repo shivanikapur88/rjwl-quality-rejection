@@ -47,7 +47,7 @@ Four mutants were re-aimed at the new code (O-c, O-e, O-l, O-v), and seven were 
 
 ## Publication
 
-Page only, as store version 39 (`publication_record.json`). The die datasets are unchanged at version 7.
+Page only, as store version 39, then version 40 for the heading fix (`publication_record.json`). The die datasets are unchanged at version 7.
 
 ## Checks
 
