@@ -1,0 +1,116 @@
+--- v34/analysis-dashboard-page.source.html
++++ v35/analysis-dashboard-page.source.html
+@@ -271,17 +271,18 @@
+   .rj-up-msg.bad { background: color-mix(in srgb, var(--color-bad) 10%, var(--color-bg, #fff)); color: var(--color-bad); }
+   .rj-up-msg.ok { background: color-mix(in srgb, var(--color-ok) 12%, var(--color-bg, #fff)); }
+   .rj-up-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+-  @media (max-width: 520px) { .rj-up-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rj-dialog-body { padding: 18px; } .rj-dialog-actions { margin: 0 -18px -18px; padding: 12px 18px 16px; bottom: -18px; } .rj-dialog-actions button { flex: 1; } }
++  @media (max-width: 520px) { .rj-up-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rj-dialog-body { padding: 18px; } .rj-dialog-actions { margin: 0 -18px -18px; padding: 12px 18px 16px; bottom: 0; } .rj-dialog-actions button { flex: 1; } }
+   .rj-up-grid div { padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); display: grid; gap: 2px; }
+   .rj-up-grid span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+   .rj-up-grid b { font-size: var(--cds-font-size-heading); }
+   .rj-up-checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--cds-font-size-caption); }
+   .rj-up-checks li { display: flex; justify-content: space-between; gap: 12px; }
+   .rj-up-checks .pass { color: var(--color-ok); font-weight: 600; } .rj-up-checks .fail { color: var(--color-bad); font-weight: 600; }
+-  .rj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -22px; margin: 0 -22px -22px; padding: 12px 22px 18px;
++  .rj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; position: sticky; bottom: 0;   /* v35 (Astra's mobile point; audit M8): was -22px, which left the buttons half below the dialog's edge */ margin: 0 -22px -22px; padding: 12px 22px 18px;
+     background: var(--color-bg, #fff); border-top: 1px solid var(--color-border-line); }
+   .rj-up-accept { display: flex; gap: var(--cds-gap-sm); align-items: flex-start; margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-body); cursor: pointer; }
+   .rj-up-accept input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
++  @media (pointer: coarse) { .rj-up-accept { min-height: 44px; align-items: center; padding: 6px 0; } .rj-up-accept input { margin-top: 0; width: 22px; height: 22px; } }   /* v35 (audit M8): a 44 px row to tick by touch */
+   .rj-btn, .rj-btn-ghost { appearance: none; font: inherit; font-weight: 600; border-radius: 999px; padding: 10px 18px; min-height: 40px; cursor: pointer; }
+   .rj-btn { background: #133a66; color: #ffffff; border: 1px solid #133a66; }
+   .rj-btn:disabled { opacity: .45; cursor: not-allowed; }
+@@ -1005,7 +1006,8 @@
+       // MR or CRAM is NOT (its rejects are recorded but left out of the month, and no 0% is claimed for it)
+       const inMonth = [g, cr, mr, cram].every((x) => x != null);
+       // v33 (Astra): no casting AND no machining, yet rejects booked (e.g. CRAM found on a stopped day): its own mark, never "no production"
+-      const idle = g === 0 && (m || 0) === 0 && ((cr || 0) + (mr || 0) + (cram || 0)) > 0;
++      // v35 (Astra, review of v33): both production counts must be an explicit 0; a blank machining count is unknown, not a stopped day
++      const idle = g === 0 && m === 0 && ((cr || 0) + (mr || 0) + (cram || 0)) > 0;
+       const active = (g || 0) > 0 || (m || 0) > 0 || [cr, mr, cram].some((x) => (x || 0) > 0), blank = (active && [g, m, cr, mr, cram].some((x) => x == null)) || [g, m, cr, mr, cram].every((x) => x == null);   // v23: an all-blank row is unknown too
+       return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? (cr == null ? null : 0) : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
+         overall_pct: noGdc ? (inMonth ? 0 : null) : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, idle_rejects: idle, in_month: inMonth, blank, warm_up: nb(r.warm_up), warm_pct: rate(nb(r.warm_up), g) }; }) });
+@@ -1492,12 +1494,15 @@
+     const job = UP.job; job.acceptDiff = !!UP.acceptDiff; job.acceptMonth = !!UP.acceptMonth;
+     job.rev = job.rev || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));   // this publication's revision id (in every table)
+     const same = () => { if (UP.sel !== job.sel || UP.job !== job) throw new Error('another workbook was chosen during Replace'); };
+-    UP.applying = true; UP.set({ phase: 'uploading', step: 0, error: null });
++    // v35 (Astra, review of v33): authorization runs with the workbook masked ("Checking editor and permission…"); a permission check that
++    // fails or cannot answer discards the workbook like a refusal. Only failures AFTER authorization keep the preview for a retry.
++    UP.applying = true; UP.set({ phase: 'authorizing', step: 0, error: null });
+     try {
+-      const [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]);
+-      if (!assets || !db || !user || !(await user.canEdit())) throw Object.assign(new Error('Only editors of this dashboard can upload sheets, so the workbook was discarded and nothing was published.'), { discard: true });   // v33: never the ordinary failure path, which keeps the preview
++      let assets, db, user, may = null; try { [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]); may = !!(assets && db && user && (await user.canEdit())); } catch { may = null; }
++      if (may === null) throw Object.assign(new Error('Your edit permission could not be confirmed (the permission check did not answer), so the workbook was discarded and nothing was published. Choose it again to retry.'), { discard: true });
++      if (!may) throw Object.assign(new Error('Only editors of this dashboard can upload sheets, so the workbook was discarded and nothing was published.'), { discard: true });   // v33: never the ordinary failure path, which keeps the preview
+       { const now = await UP.whoami(); if (!now || now !== job.x.readBy) throw Object.assign(new Error(now ? 'The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm.' : 'Your editor identity could not be confirmed, so the workbook was discarded and nothing was published.'), { discard: true }); }
+-      same();
++      same(); UP.set({ phase: 'uploading', step: 0 });   // v35: authorized; from here a failure keeps the preview for a retry
+       if (job.accepted.length && !job.acceptDiff) throw new Error('The checks differ; tick the confirmation to publish this workbook with them.');
+       if (job.x.otherMonth && !job.acceptMonth) throw new Error('This workbook is for another month than the dashboard shows; tick the confirmation to publish it.');
+       // Astra sixteenth recheck: ONE editor publishes at a time. A cooperative lease on dash/publish (every editor's page takes it) is
+@@ -1649,7 +1654,8 @@
+     const box = document.createElement('div'); box.className = 'rj-up';
+     if (UP.phase === 'reading') box.append(msg('', `Reading ${UP.fileName}… a large workbook takes a few seconds.`));
+     else if (UP.phase === 'error') box.append(msg('bad', 'Not read: ' + UP.error + ' Nothing was changed.'));
+-    else if (UP.phase === 'verifying') box.append(msg('', 'Checking editor…'));   // v33 (Astra): nothing of the workbook until the editor is confirmed
++    else if (UP.phase === 'verifying') box.append(msg('', 'Checking editor…'));   // v33
++    else if (UP.phase === 'authorizing') box.append(msg('', 'Checking editor and permission…'));   // v35 (Astra): nothing of the workbook while Replace is authorized   // v33 (Astra): nothing of the workbook until the editor is confirmed
+     else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
+       const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
+       const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+@@ -1700,11 +1706,14 @@
+     // v32 (Astra): a workbook checked by another editor (or an editor that can no longer be identified) is discarded when the dialog opens
+     // v33 (Astra, review of v32): while the editor is being confirmed the dialog shows only "Checking editor…"; the workbook comes back
+     // only for the same non-empty id with edit permission, and is discarded otherwise
+-    if (UP.result && !UP.applying && UP.phase !== 'verifying') { const x = UP.result, back = UP.phase; UP.set({ phase: 'verifying' });
+-      Promise.all([UP.whoami(), UP.mayEdit()]).then(([now, ok]) => { if (UP.result !== x || UP.phase !== 'verifying') return;
++    // v35 (Astra, review of v33): EVERY opening runs its own identity and permission check: an answer counts only for the visit that asked
++    // (closing the dialog ends the visit), so a second opening can never be restored by the first one's late answer
++    if (UP.result && !UP.applying) { const x = UP.result, back = UP.phase === 'verifying' ? (UP.verifyBack || 'checked') : UP.phase, visit = UP.visit = (UP.visit || 0) + 1; UP.verifyBack = back; UP.set({ phase: 'verifying' });
++      Promise.all([UP.whoami(), UP.mayEdit()]).then(([now, ok]) => { if (UP.result !== x || UP.phase !== 'verifying' || UP.visit !== visit) return;
+         if (!now || now !== x.readBy || !ok) UP.discard(!ok && now === x.readBy ? 'Your edit permission could not be confirmed, so the workbook was discarded. Nothing was published.' : 'The editor changed since this workbook was checked, so it was discarded. Choose it again.');
+         else UP.set({ phase: back }); }); }
+     document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
++  document.querySelectorAll('#upload-dialog').forEach((d) => d.addEventListener('close', () => { UP.visit = (UP.visit || 0) + 1; }));   // v35: closing ends the visit
+   // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
+   document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
+   document.querySelectorAll('#upload-apply').forEach((b) => b.addEventListener('click', () => UP.apply()));
+@@ -1857,15 +1866,20 @@
+   dash.draw('ovDailyHead', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
+     const cast = s.data.filter((r) => r.gdc_production > 0), real = cast.filter((r) => r.overall_pct != null), part = cast.filter((r) => r.overall_pct == null), T = RJ.OVERALL[0];
+     const over = real.filter((r) => r.overall_pct > T), hi = real.length ? d3.greatest(real, (r) => r.overall_pct) : null;
+-    if (!cast.length) { el.textContent = 'No casting day yet.'; return; }
+-    const lb = (r) => ((r.cr || 0) + (r.mr || 0) + (r.cram || 0)) / r.gdc_production, already = part.filter((r) => lb(r) > T);
++    // v35 (Astra, review of v33): a day with rejects recorded but its casting production blank is neither a casting day nor a day without
++    // casting: it is named, with its rejects, and no all-clear is given while it is open
++    const unk = s.data.filter((r) => r.gdc_production == null && ((r.cr || 0) + (r.mr || 0) + (r.cram || 0)) > 0), unkTxt = unk.length ? `Casting production is missing for ${RJ.range(unk.map((r) => r.date))}; ${RJ.int(d3.sum(unk, (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0)))} rejects were recorded.` : '';
++    if (!cast.length) { el.textContent = unkTxt || 'No casting day yet.'; return; }
++    const known = (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0), lb = (r) => known(r) / r.gdc_production, already = part.filter((r) => lb(r) > T);
+     const worst = hi && hi.overall_pct > T ? `; the worst, ${RJ.day(hi.date)}, at ${RJ.pct(hi.overall_pct, 1)}` : '';
++    if (!part.length && unk.length) { el.textContent = `${real.length} confirmed casting day${real.length === 1 ? '' : 's'} (${over.length} above the 5% target, ${real.length - over.length} within). ` + unkTxt; return; }
+     if (!part.length) { el.textContent = over.length === real.length ? `Every casting day was above the 5% target (${real.length} of ${real.length})${worst}.`
+       : !over.length ? `Every casting day was within the 5% target (${real.length} of ${real.length}).` : `${over.length} of ${real.length} casting days above the 5% target${worst}.`; return; }
+     el.textContent = `${real.length} of ${cast.length} casting day${cast.length === 1 ? '' : 's'} ${real.length === 1 ? 'has' : 'have'} a complete rate` + (real.length ? ` (${over.length} of them above the 5% target)` : '') + '. '
+-      + (already.length === 1 && part.length === 1 ? `The incomplete day, ${RJ.day(already[0].date)}, already has at least ${RJ.pct(lb(already[0]), 1)} rejected.`
++      // v35 (Astra): a lower bound is given in counts and compared unrounded, so it never overstates the minimum or hides a proven miss
++      + (already.length === 1 && part.length === 1 ? `The incomplete day, ${RJ.day(already[0].date)}, is already above the 5% target: at least ${RJ.int(known(already[0]))} of ${RJ.int(already[0].gdc_production)} cast rejected.`
+         : already.length ? `${already.length} of the ${part.length} incomplete days are already above the target from their recorded rejects alone (${RJ.range(already.map((r) => r.date))}).`
+-        : `${part.length === 1 ? 'One day has' : part.length + ' days have'} no complete rate yet (${RJ.range(part.map((r) => r.date))}).`); });
++        : `${part.length === 1 ? 'One day has' : part.length + ' days have'} no complete rate yet (${RJ.range(part.map((r) => r.date))}).`) + (unkTxt ? ' ' + unkTxt : ''); });
+   dash.draw('ovBookedHead', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
+     const r0 = s.data[0]; if (r0.eligible === 0) { el.textContent = 'Overall unavailable · no complete register dates.'; return; }
+     const by = ['CR', 'MR', 'CRAM'].map((d) => [d, d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels)]).sort((a, b) => b[1] - a[1]), sh = by.map(([d, v]) => `${d} ${RJ.pct(v / r0.total, 0)}`).join(' · ');
+@@ -1880,7 +1894,9 @@
+     el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded red where above the 5% target; the dotted line is the month\'s Overall (in the key). Below: each day\'s rejected wheels by department.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
+       + (ncOut.length ? ` ◇ No casting, and a register input blank, so its rejects are not in the month's total (${RJ.range(ncOut.map((r) => r.date))}).` : '')
+       + (bl.some((r) => !r.no_gdc) ? ` A gap is a day with a blank register input (${RJ.range(bl.filter((r) => !r.no_gdc).map((r) => r.date))}).` : '')
+-      + (s.data.some((r) => r.idle_rejects) ? ` □ Rejects booked with no production (${RJ.range(s.data.filter((r) => r.idle_rejects).map((r) => r.date))}); included in the month.` : '')
++      // v35 (Astra): the note follows the same monthly-inclusion flag as the tooltip and the text alternative
++      + (s.data.some((r) => r.idle_rejects && r.in_month) ? ` □ Rejects booked with no production (${RJ.range(s.data.filter((r) => r.idle_rejects && r.in_month).map((r) => r.date))}); included in the month.` : '')
++      + (s.data.some((r) => r.idle_rejects && !r.in_month) ? ` □ Rejects booked with no production and a register input blank, so not in the month's total (${RJ.range(s.data.filter((r) => r.idle_rejects && !r.in_month).map((r) => r.date))}).` : '')
+       + (miss.length ? ` No register row: ${RJ.range(miss)} (the line breaks there).` : ''); });
+   // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
+   dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
