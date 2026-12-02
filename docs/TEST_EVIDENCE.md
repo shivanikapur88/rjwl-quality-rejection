@@ -1235,7 +1235,7 @@ Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a f
 | Contrast, one-writer, design, labels, leak, reader, Replace | 0 of 17,152 below the minimums, now with the marks inside the loss band measured against the band as painted, and hollow circles by their ring; 246 mouse + 254 keyboard actions; the rest pass; Replace identical to v25 |
 | Phone and tablet (`harness/v33mobile.js`) | 10 device profiles (320 px to iPad landscape), every tab: no sideways scroll, nothing cut off, no clipped text, no overlapping chart labels, 44 px touch targets, Upload dialog fits. Fixed: date labels over "0%" on three trend charts at 768–932 px; "Upload sheets" and the dialog's buttons below 44 px on touch screens. |
 | App (r3, `c3cbf08`, unchanged) | build incl. Android 0 errors; unit 402/402; end to end 57/57; APK SHA-256 equal to the r3 build; phone audit: one finding (tap-to-open notes 20/39 px tall on phones), left for an app release |
-| Mutation | 198 mutants: running on the final build (store version 38); the result is added in a follow-up commit (`results/mutation_result.json`) |
+| Mutation | **198 / 198 detected** on the final build (store version 38), every baseline first (`results/mutation_result.json`) |
 | Live | store versions 37 and 38 read back equal to their builds (`tools/check_publish_plan.py verify`); the owner opened version 37: the dashboard's own check passed |
 
 **Open:**

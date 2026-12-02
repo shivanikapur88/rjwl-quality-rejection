@@ -72,7 +72,7 @@ Both were read back and verified by SHA-256.
 | Contrast | 0 of 17,152 below the minimums, with the marks inside the loss band measured against the band |
 | Phone and tablet, 10 device profiles (`harness/v33mobile.js`) | pass |
 | One-writer, design, labels, leak, reader, Replace | pass |
-| Mutation | 198 mutants: running on the final build (store version 38); the result is added in a follow-up commit (`results/mutation_result.json`) |
+| Mutation | **198 / 198 detected** on the final build (store version 38), every baseline first (`results/mutation_result.json`) |
 | Clean clone | `results/clean_clone.txt` |
 
 Screenshots: `screenshots/` (synthetic data, a September test month) at 390 and 1366 px, light and dark. `overview_incomplete_idle_*` shows the synthetic month with one casting day made incomplete (5 Sep) and one made a stopped day with rejects booked (10 Sep): the coverage headline, the hollow squares and a named mismatch.
