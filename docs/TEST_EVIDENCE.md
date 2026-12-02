@@ -1221,3 +1221,25 @@ Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
+
+## 49. Shared dashboard v33: Astra's review of v32 (branch `claude/dashboard-v33`)
+
+Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a facilitated morning quality meeting and supervised November die reviews, and hold routine use of the shared Upload sheets workflow. v33 fixes her two High and two Medium findings and takes both suggestions, each with a test on synthetic data. Published as store version 37, page only: the die tables, their digests and datasets version 7 are unchanged.
+
+| Check | Result |
+|---|---|
+| Upload U1–U9 (`harness/v31upload.js`) | Reopening the dialog while the editor's id is answered (held 1.5 s) shows only "Checking editor…": no file name, figures, checks or ticked confirmation; the same editor confirmed brings the workbook back (U7). Edit permission withdrawn before Replace (U8) or before reopening (U9) discards the workbook; nothing is uploaded. U1–U6 unchanged. |
+| Overview O1–O15 | Coverage-first headlines when a casting day is incomplete, with that day's lower bound (O13); the worst-day and target labels never overlap at 360/390/768/1024/1366 px (O14); a day with no casting or machining but 10 rejects booked is marked, explained and counted (O15). Mismatch reasons name each operand and source (O8, O10, O11). |
+| Die card G1–G49, load L1–L17 | pass (no change to the die tables) |
+| Die importer, 41 cases; WIP importer, 38; builder B1–B18; verifier (9) | pass; the build reproduces byte for byte |
+| Contrast, one-writer, design, labels, leak, reader, Replace | 0 of 17,152 below the minimums, now with the marks inside the loss band measured against the band as painted, and hollow circles by their ring; 246 mouse + 254 keyboard actions; the rest pass; Replace identical to v25 |
+| Mutation | 198 mutants: running at this commit; the result is added in a follow-up commit (`results/mutation_result.json`) |
+| Live | store version 37 read back equal to `build/` (`tools/check_publish_plan.py verify`) |
+
+**Open:**
+- the plant's confirmation of layout v2;
+- RJWL's approval of the 2,000-wheel threshold;
+- Sam's AA recheck;
+- the WIP answers;
+- the November Replace;
+- the leak-test reply.

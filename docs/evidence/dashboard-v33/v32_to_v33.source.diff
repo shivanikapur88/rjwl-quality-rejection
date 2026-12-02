@@ -1,0 +1,145 @@
+--- v32/analysis-dashboard-page.source.html
++++ v33/analysis-dashboard-page.source.html
+@@ -939,9 +939,11 @@
+       // v31 (Astra): a day is in the month's Overall only when all four of its register inputs are present; a no-casting day with a blank
+       // MR or CRAM is NOT (its rejects are recorded but left out of the month, and no 0% is claimed for it)
+       const inMonth = [g, cr, mr, cram].every((x) => x != null);
++      // v33 (Astra): no casting AND no machining, yet rejects booked (e.g. CRAM found on a stopped day): its own mark, never "no production"
++      const idle = g === 0 && (m || 0) === 0 && ((cr || 0) + (mr || 0) + (cram || 0)) > 0;
+       const active = (g || 0) > 0 || (m || 0) > 0 || [cr, mr, cram].some((x) => (x || 0) > 0), blank = (active && [g, m, cr, mr, cram].some((x) => x == null)) || [g, m, cr, mr, cram].every((x) => x == null);   // v23: an all-blank row is unknown too
+       return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? (cr == null ? null : 0) : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
+-        overall_pct: noGdc ? (inMonth ? 0 : null) : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, in_month: inMonth, blank, warm_up: nb(r.warm_up), warm_pct: rate(nb(r.warm_up), g) }; }) });
++        overall_pct: noGdc ? (inMonth ? 0 : null) : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, idle_rejects: idle, in_month: inMonth, blank, warm_up: nb(r.warm_up), warm_pct: rate(nb(r.warm_up), g) }; }) });
+ 
+   dash.calc('warmup', { inputs: ['days'], title: 'Warm-up shots', description: 'Warm-up shots on the last casting day against the 60-shot daily target, as a share of that day\'s GDC production (not the month\'s), and the casting days over 60 this month.',
+     fn: (days) => { const cast = days.filter((r) => r.gdc_production > 0); if (!cast.length) return []; const last = cast[cast.length - 1];
+@@ -1018,13 +1020,14 @@
+       for (const r of E) { const c = castBy[r.date] || 0, w = nb(r.warm_up), st = nb(r.machine_setting), cr = nb(r.cr);
+         const miss = [w == null ? 'warm-up' : null, st == null ? 'machine setting' : null].filter(Boolean);
+         if (miss.length) { open += cr; detail.push(`${r.date}|${miss.join(' and ')} blank`); continue; }
+-        if (Math.round(c + w + st) !== Math.round(cr)) { open += cr; detail.push(`${r.date}|CR ${Math.round(cr)}, its parts ${Math.round(c + w + st)}`); continue; }
++        // v33 (Astra): the operands with their sources, so the supervisor knows which sheet to check
++        if (Math.round(c + w + st) !== Math.round(cr)) { open += cr; detail.push(`${r.date}|register CR ${Math.round(cr)} vs GDC stage defects ${Math.round(c)} + register warm-up ${Math.round(w)} + register setting ${Math.round(st)} = ${Math.round(c + w + st)}`); continue; }
+         cast += c; warm += w; set += st; }
+       const cr = d3.sum(E, (r) => nb(r.cr)), mr = d3.sum(E, (r) => nb(r.mr)), cram = d3.sum(E, (r) => nb(r.cram)), total = cr + mr + cram;
+       const rows = [['Casting defects', cast], ['Warm-up', warm], ['Machine setting', set]].map(([category, wheels]) => ({ category, dept: 'CR', wheels }));
+       if (open > 0 || detail.length) rows.push({ category: 'CR not reconciled by date', dept: 'CR', wheels: open });
+       rows.push({ category: 'MR', dept: 'MR', wheels: mr }, { category: 'CRAM', dept: 'CRAM', wheels: cram });
+-      return rows.map((r) => ({ ...r, share: total > 0 ? r.wheels / total : null, total, open, open_detail: detail.join(';'), ...base })); } });
++      return rows.map((r) => ({ ...r, share: total > 0 ? r.wheels / total : null, total, open, open_detail: detail.join('\u001e'), ...base })); } });
+ 
+   dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
+     description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
+@@ -1372,6 +1375,8 @@
+   // v32 (Astra, review of v31): a selection belongs to ONE editor, identified by a non-empty id taken BEFORE the workbook is read. On any
+   // change of editor, or an id that cannot be read, the workbook, its preview, the Replace job and the confirmations are all discarded:
+   // only a message remains on screen, so no figure of one editor's unpublished workbook is ever shown to another.
++  // v33 (Astra, review of v32): edit permission is checked with the identity; both must hold before any workbook detail is shown
++  UP.mayEdit = async () => { try { const u = window.claude?.use ? await claude.use('user') : null; return !!(u && (await u.canEdit())); } catch { return false; } };
+   UP.discard = (why) => { UP.sel = (UP.sel || 0) + 1; UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
+     UP.set({ phase: 'error', error: why, result: null, checkResults: null, fileName: null, state: null }); };
+   UP.read = async (file) => {
+@@ -1425,7 +1430,7 @@
+     UP.applying = true; UP.set({ phase: 'uploading', step: 0, error: null });
+     try {
+       const [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]);
+-      if (!assets || !db || !user || !(await user.canEdit())) throw new Error('Only editors of this dashboard can upload sheets.');
++      if (!assets || !db || !user || !(await user.canEdit())) throw Object.assign(new Error('Only editors of this dashboard can upload sheets, so the workbook was discarded and nothing was published.'), { discard: true });   // v33: never the ordinary failure path, which keeps the preview
+       { const now = await UP.whoami(); if (!now || now !== job.x.readBy) throw Object.assign(new Error(now ? 'The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm.' : 'Your editor identity could not be confirmed, so the workbook was discarded and nothing was published.'), { discard: true }); }
+       same();
+       if (job.accepted.length && !job.acceptDiff) throw new Error('The checks differ; tick the confirmation to publish this workbook with them.');
+@@ -1579,6 +1584,7 @@
+     const box = document.createElement('div'); box.className = 'rj-up';
+     if (UP.phase === 'reading') box.append(msg('', `Reading ${UP.fileName}… a large workbook takes a few seconds.`));
+     else if (UP.phase === 'error') box.append(msg('bad', 'Not read: ' + UP.error + ' Nothing was changed.'));
++    else if (UP.phase === 'verifying') box.append(msg('', 'Checking editor…'));   // v33 (Astra): nothing of the workbook until the editor is confirmed
+     else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
+       const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
+       const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+@@ -1627,7 +1633,12 @@
+   })();
+   document.querySelectorAll('#upload-sheets').forEach((b) => b.addEventListener('click', () => {
+     // v32 (Astra): a workbook checked by another editor (or an editor that can no longer be identified) is discarded when the dialog opens
+-    if (UP.result && !UP.applying) { const x = UP.result; UP.whoami().then((now) => { if (UP.result === x && !UP.applying && (!now || now !== x.readBy)) UP.discard('The editor changed since this workbook was checked, so it was discarded. Choose it again.'); }); }
++    // v33 (Astra, review of v32): while the editor is being confirmed the dialog shows only "Checking editor…"; the workbook comes back
++    // only for the same non-empty id with edit permission, and is discarded otherwise
++    if (UP.result && !UP.applying && UP.phase !== 'verifying') { const x = UP.result, back = UP.phase; UP.set({ phase: 'verifying' });
++      Promise.all([UP.whoami(), UP.mayEdit()]).then(([now, ok]) => { if (UP.result !== x || UP.phase !== 'verifying') return;
++        if (!now || now !== x.readBy || !ok) UP.discard(!ok && now === x.readBy ? 'Your edit permission could not be confirmed, so the workbook was discarded. Nothing was published.' : 'The editor changed since this workbook was checked, so it was discarded. Choose it again.');
++        else UP.set({ phase: back }); }); }
+     document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
+   // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
+   document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
+@@ -1732,6 +1743,7 @@
+     if (hi) svg.append('text').attr('class', 'rj-anno rj-hilabel').attr('x', cx(hi.d)).attr('y', y(hi.v) - 7).attr('text-anchor', cx(hi.d) > W - 80 ? 'end' : cx(hi.d) < m.l + 60 ? 'start' : 'middle').text(`${RJ.pct(hi.v, 1)} · ${RJ.day(hi.d)}`);
+     svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l).attr('y', m.t + H1 + gap - 3).text('Wheels cast');
+     for (const q of pts) if (q.r && q.r.gdc_production > 0) svg.append('rect').attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y2(q.r.gdc_production)).attr('height', y2(0) - y2(q.r.gdc_production)).attr('rx', 1).style('fill', 'var(--color-fg-muted)');
++    for (const q of pts) if (q.r && q.r.idle_rejects) svg.append('rect').attr('class', 'rj-idlemark').attr('x', cx(q.d) - 4).attr('y', y2(0) - 10).attr('width', 8).attr('height', 8).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+     for (const q of pts) if (q.r && q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y2(0) - 6})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(2).tickFormat((v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v)).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').remove());
+     const step = W < 420 ? 7 : 4, ticks = dates.filter((d, i) => i % step === 0);
+@@ -1739,23 +1751,39 @@
+     el.replaceChildren(svg.node()); const tip = RJ.tip(el);
+     const say = (q) => { const r = q.r, day = RJ.day(q.d); if (!r) return `${day}: no register row`;
+       if (r.no_gdc) return r.in_month ? `${day}: No casting · ${RJ.int(rej(r))} rejects included in the month` : `${day}: No casting · ${RJ.int(rej(r))} rejects recorded, not in the month's total (a register input is blank)`;
++      if (r.idle_rejects) return `${day}: ${RJ.int(rej(r))} rejects booked · no production · ${r.in_month ? 'included in the month' : "not in the month's total (a register input is blank)"}`;
+       if (r.overall_pct == null) return r.blank ? `${day}: no rate (a register input is blank)` : `${day}: no production`;
+       return `${day}: ${RJ.pct(r.overall_pct)} overall (${RJ.int(rej(r))} rejected of ${RJ.int(r.gdc_production)} cast)${r.overall_pct > target ? ' · above the 5% target' : ''}`; };
+     for (const q of pts) d3.select(svg.node()).append('rect').attr('x', x(q.d) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+       .on('pointerenter pointermove', (ev) => tip.show(ev, say(q))).on('pointerleave', () => tip.hide());
+     el.setAttribute('aria-label', `Daily overall rejection, ${RJ.day(dates[0])} to ${RJ.day(dates[dates.length - 1])}: ${over.length} of ${real.length} days with a rate above the 5% target` + (hi ? `; highest ${RJ.pct(hi.v)} on ${RJ.day(hi.d)}` : '')
+-      + `; ${pts.filter((q) => q.r && q.r.no_gdc).length} no-casting days; ${pts.filter((q) => q.r && q.r.overall_pct == null && q.r.blank).length} days with a blank input; ${pts.filter((q) => !q.r).length} dates without a register row.`); };
++      + `; ${pts.filter((q) => q.r && q.r.no_gdc).length} no-casting days; ${pts.filter((q) => q.r && q.r.idle_rejects).length} days with rejects booked and no production; ${pts.filter((q) => q.r && q.r.overall_pct == null && q.r.blank).length} days with a blank input; ${pts.filter((q) => !q.r).length} dates without a register row.`);
++    // v33 (Astra): the worst-day label and "Target 5%" never overlap: measured once drawn, the target label moves to the other end of its
++    // line, and if they still meet the worst-day label moves below its point
++    const tl = el.querySelector('svg .rj-ref'), hl = el.querySelector('svg .rj-hilabel'), meet = (a, b) => { const p = a.getBBox(), q = b.getBBox(); return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height; };
++    if (tl && hl && tl.getBBox && meet(tl, hl)) { tl.setAttribute('x', W - m.r - 4); tl.setAttribute('text-anchor', 'end');
++      if (meet(tl, hl)) hl.setAttribute('y', +hl.getAttribute('y') + 22); } };
+   // v32 (design, owner): each card's subtitle states its finding, from the data
++  // v33 (Astra, review of v32): a headline never reads "every casting day" unless every casting day has a complete rate; an incomplete day
++  // that is already above the target from its recorded rejects alone is named, with that lower bound
+   dash.draw('ovDailyHead', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
+-    const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), hi = real.length ? d3.greatest(real, (r) => r.overall_pct) : null;
+-    if (!real.length) { el.textContent = 'No day with a complete rate yet.'; return; }
+-    const worst = hi && hi.overall_pct > RJ.OVERALL[0] ? `; the worst, ${RJ.day(hi.date)}, at ${RJ.pct(hi.overall_pct, 1)}` : '';
+-    el.textContent = over.length === real.length ? `Every casting day was above the 5% target (${real.length} of ${real.length})${worst}.`
+-      : !over.length ? `Every casting day was within the 5% target (${real.length} days).` : `${over.length} of ${real.length} casting days above the 5% target${worst}.`; });
++    const cast = s.data.filter((r) => r.gdc_production > 0), real = cast.filter((r) => r.overall_pct != null), part = cast.filter((r) => r.overall_pct == null), T = RJ.OVERALL[0];
++    const over = real.filter((r) => r.overall_pct > T), hi = real.length ? d3.greatest(real, (r) => r.overall_pct) : null;
++    if (!cast.length) { el.textContent = 'No casting day yet.'; return; }
++    const lb = (r) => ((r.cr || 0) + (r.mr || 0) + (r.cram || 0)) / r.gdc_production, already = part.filter((r) => lb(r) > T);
++    const worst = hi && hi.overall_pct > T ? `; the worst, ${RJ.day(hi.date)}, at ${RJ.pct(hi.overall_pct, 1)}` : '';
++    if (!part.length) { el.textContent = over.length === real.length ? `Every casting day was above the 5% target (${real.length} of ${real.length})${worst}.`
++      : !over.length ? `Every casting day was within the 5% target (${real.length} of ${real.length}).` : `${over.length} of ${real.length} casting days above the 5% target${worst}.`; return; }
++    el.textContent = `${real.length} of ${cast.length} casting day${cast.length === 1 ? '' : 's'} ${real.length === 1 ? 'has' : 'have'} a complete rate` + (real.length ? ` (${over.length} of them above the 5% target)` : '') + '. '
++      + (already.length === 1 && part.length === 1 ? `The incomplete day, ${RJ.day(already[0].date)}, already has at least ${RJ.pct(lb(already[0]), 1)} rejected.`
++        : already.length ? `${already.length} of the ${part.length} incomplete days are already above the target from their recorded rejects alone (${RJ.range(already.map((r) => r.date))}).`
++        : `${part.length === 1 ? 'One day has' : part.length + ' days have'} no complete rate yet (${RJ.range(part.map((r) => r.date))}).`); });
+   dash.draw('ovBookedHead', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
+     const r0 = s.data[0]; if (r0.eligible === 0) { el.textContent = 'Overall unavailable · no complete register dates.'; return; }
+-    const by = ['CR', 'MR', 'CRAM'].map((d) => [d, d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels)]).sort((a, b) => b[1] - a[1]);
+-    el.textContent = `${RJ.int(r0.total)} rejected wheels in the month: ` + by.map(([d, v]) => `${d} ${RJ.pct(v / r0.total, 0)}`).join(' · ') + '.'; });
++    const by = ['CR', 'MR', 'CRAM'].map((d) => [d, d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels)]).sort((a, b) => b[1] - a[1]), sh = by.map(([d, v]) => `${d} ${RJ.pct(v / r0.total, 0)}`).join(' · ');
++    const nd = r0.incomplete ? r0.omitted_dates.split(' ').filter(Boolean).length : 0;
++    el.textContent = r0.incomplete ? `${RJ.int(r0.total)} rejects on complete dates (${sh}) · ${RJ.int(r0.omitted)} more recorded on ${nd === 1 ? 'an incomplete date' : nd + ' incomplete dates'}.`
++      : `${RJ.int(r0.total)} rejected wheels in the month: ${sh}.`; });
+   dash.draw('ovDaily', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s); RJ.dailyLoss(el, s.data, RJ.OVERALL[0]); });
+   dash.draw('ovDailyNote', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
+     const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), nc = s.data.filter((r) => r.no_gdc && r.in_month), ncOut = s.data.filter((r) => r.no_gdc && !r.in_month), bl = s.data.filter((r) => r.overall_pct == null && r.blank);
+@@ -1764,6 +1792,7 @@
+     el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
+       + (ncOut.length ? ` ◇ No casting, and a register input blank, so its rejects are not in the month's total (${RJ.range(ncOut.map((r) => r.date))}).` : '')
+       + (bl.some((r) => !r.no_gdc) ? ` A gap is a day with a blank register input (${RJ.range(bl.filter((r) => !r.no_gdc).map((r) => r.date))}).` : '')
++      + (s.data.some((r) => r.idle_rejects) ? ` □ Rejects booked with no production (${RJ.range(s.data.filter((r) => r.idle_rejects).map((r) => r.date))}); included in the month.` : '')
+       + (miss.length ? ` No register row: ${RJ.range(miss)} (the line breaks there).` : ''); });
+   // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
+   dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
+@@ -1780,7 +1809,7 @@
+     const left = r0.incomplete ? ` Not in this total: ${RJ.int(r0.omitted)} rejects recorded on ${RJ.range(r0.omitted_dates.split(' '))}, where a register input is blank.` : '';
+     // v32 (Astra): no complete date: the figure is unavailable, and the recorded rejects are said apart, never a "0 rejected wheels" month
+     if (r0.eligible === 0) { el.textContent = `Overall unavailable · no complete register dates.${r0.incomplete ? ` Recorded rejects on dates with a blank register input: ${RJ.int(r0.omitted)} (${RJ.range(r0.omitted_dates.split(' '))}).` : ''}`; return; }
+-    const open = (r0.open_detail || '').split(';').filter(Boolean).map((x) => { const [d, why] = x.split('|'); return `${RJ.day(d)} (${why})`; });
++    const open = (r0.open_detail || '').split('\u001e').filter(Boolean).map((x) => { const [d, why] = x.split('|'); return `${RJ.day(d)} (${why})`; });
+     el.textContent = `The total is the month's Overall figure (CR ${RJ.int(g('CR'))}, MR ${RJ.int(g('MR'))}, CRAM ${RJ.int(g('CRAM'))}); machine setting is counted once, under CR.`
+       + (open.length ? ` CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on ${open.length === 1 ? 'one date' : open.length + ' dates'} its ${RJ.int(r0.open)} stay whole: ${open.join('; ')}.` : ' On every date CR equals its casting defects, warm-up and machine setting.')
+       + left + ' Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.'; });
