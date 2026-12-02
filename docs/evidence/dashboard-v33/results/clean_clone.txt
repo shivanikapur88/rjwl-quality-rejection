@@ -1,0 +1,16 @@
+Clean clone of claude/dashboard-v33 (fresh git clone, tools and harness from the clone only; synthetic tables)
+head 273429b
+rebuild identical to build/ (8 files)
+{"cases": {"plan_empty": true, "verify_ok": true, "omitted": true, "extra": true, "checker": true, "noloadcheck": true, "clobber": true, "missing": true, "stale_index": true}, "all": true}
+die cases 41 True
+wip cases 38 True
+builder 18 True
+die card 49 True
+load 17 True
+overview 15 True
+one-writer True 246 254
+contrast selftest True
+contrast True 17152 0 0
+upload 9 True
+design True
+CLEAN_DONE
