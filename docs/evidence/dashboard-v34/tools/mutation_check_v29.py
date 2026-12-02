@@ -218,6 +218,7 @@ OVW = [('O-a (owner; v32 per date) the CR kept whole hidden', [("if (open > 0 ||
        ("O-z3 (v34 design) the month's Overall missing from the daily chart's key", [("if (month != null) { const s = document.createElement('span')", "if (false) { const s = document.createElement('span')")]),
        ('O-z4 (v34 header) a header bar drawn at the target, not the rate', [("f.style.width = `${(r.pct / mx) * 100}%`;", "f.style.width = `${(t / mx) * 100}%`;")]),
        ('O-z5 (v34 header) the large Overall figure removed from the header', [('<div class="rj-bignum"><b data-draw="kpi" data-dept="Overall"', '<div class="rj-bignum"><b data-draw="kpiX" data-dept="Overall"')]),
+       ('O-z6 (v34, live check) a drawn heading that starts with text', [('data-draw="modelStagesHead" data-source="models">—</h4>', 'data-draw="modelStagesHead" data-source="models">Where its CRAM was found</h4>')]),
        ('O-i (owner) shares not of all rejects', [("share: total > 0 ? r.wheels / total : null", "share: r.wheels / (total + 1)")])]
 UPL = [('U-a (v31 H4) the upload state carried into the next mount', [("window.RJUP = { phase: 'idle' };", "window.RJUP = window.RJUP || { phase: 'idle' };")]),
        ('U-b (v31 H4) an earlier mount\'s late permission answer shows this mount\'s button', [("if (window.claude?.use && (await show()) && window.RJUP === state) mine.forEach((b) => { if (b.isConnected) b.hidden = false; });", "if (window.claude?.use && (await show())) document.querySelectorAll('#upload-sheets').forEach((b) => { b.hidden = false; });")]),

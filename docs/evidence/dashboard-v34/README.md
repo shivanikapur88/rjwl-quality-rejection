@@ -41,7 +41,9 @@ The redesign changed what three tests read; each still checks the same rule:
 
 New test **O16** checks each header bar against its rate and target.
 
-Four mutants were re-aimed at the new code (O-c, O-e, O-l, O-v), and six were added: O-z1…O-z5 and G-bp. That makes 204 mutants.
+Four mutants were re-aimed at the new code (O-c, O-e, O-l, O-v), and seven were added: O-z1…O-z6 and G-bp. That makes 205 mutants.
+
+**Found by the dashboard's own check of the live page.** After version 39 was opened, the dashboard flagged the new Models heading "Where its CRAM was found". It was a drawn element that started with text, and the dashboard requires drawn elements to start empty or with "—". It was fixed in version 40 ( only). New test **O17** checks every drawn element of the page, and fails on version 39's build; mutant O-z6 restores the text.
 
 ## Publication
 
@@ -51,12 +53,12 @@ Page only, as store version 39 (`publication_record.json`). The die datasets are
 
 | Suite | Result |
 |---|---|
-| Overview O1–O16, upload U1–U9, die card G1–G49, load L1–L17 | pass |
+| Overview O1–O17, upload U1–U9, die card G1–G49, load L1–L17 | pass |
 | Die importer (41), WIP importer (38), builder B1–B18, verifier (9) | pass; the build reproduces byte for byte |
 | Contrast | 0 of 17,372 below the minimums, light and dark, 5 widths |
 | Phone and tablet, 10 device profiles | pass |
 | One-writer, design, labels, leak, reader, Replace | pass |
-| Mutation | 204 mutants: running on the published build; the result follows in a commit (`results/mutation_result.json`) |
+| Mutation | 205 mutants: running on the published build (version 40); the result follows in a commit (`results/mutation_result.json`) |
 | Clean clone | `results/clean_clone.txt` |
 
 Screenshots: `screenshots/` (synthetic September test data).

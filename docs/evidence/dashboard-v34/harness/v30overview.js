@@ -209,6 +209,11 @@ const daily = csv('daily.csv'), stage = csv('model_stage.csv'), num = (v) => (v 
       return { ...x, want: [r.pct / mx * 100, T[x.d] / mx * 100, r.pct <= T[x.d] ? 'ok' : ''], ok2: Math.abs(x.w - r.pct / mx * 100) < 0.01 && Math.abs(x.t - T[x.d] / mx * 100) < 0.01 && x.ok === (r.pct <= T[x.d] ? 'ok' : '') }; });
     out.O16 = { bars: chk, big: hb.big, overall: ov0.pct };
     var o16 = chk.length === 4 && chk.every((x) => x.ok2) && JSON.stringify(chk.map((x) => x.d)) === '["Overall","CR","MR","CRAM"]' && hb.big === (ov0.pct * 100).toFixed(2) + '%'; }
+  // O17 (v34, found by the dashboard's own check of the live page): every drawn element of the page starts empty, with "—", or with child
+  // markup; the dashboard flags a drawing whose element already holds text ("not_empty")
+  { const bad = await p.evaluate(() => { const t = document.getElementById('page'); const root = t ? t.content : document; return [...root.querySelectorAll('[data-draw]')]
+      .filter((e) => !e.children.length && !['', '—'].includes(e.textContent.trim())).map((e) => `${e.dataset.draw}: ${e.textContent.trim().slice(0, 30)}`); });
+    out.O17 = bad; var o17 = Array.isArray(bad) && !bad.length; }
   for (const f of fs.readdirSync(H)) if (/^ov31_.*\.html$/.test(f)) fs.rmSync(path.join(H, f));
-  out.ok = { O1: o1, O2: o2, O3: o3, O4: o4, O5: o5, O6: o6, O7: o7, O8: o8, O9: o9, O10: o10, O11: o11, O12: o12, O13: o13, O14: o14, O15: o15, O16: o16 }; out.all = Object.values(out.ok).every(Boolean) && !out.errs.length;
+  out.ok = { O1: o1, O2: o2, O3: o3, O4: o4, O5: o5, O6: o6, O7: o7, O8: o8, O9: o9, O10: o10, O11: o11, O12: o12, O13: o13, O14: o14, O15: o15, O16: o16, O17: o17 }; out.all = Object.values(out.ok).every(Boolean) && !out.errs.length;
   console.log(JSON.stringify(out, null, 1)); await b.close(); })();
