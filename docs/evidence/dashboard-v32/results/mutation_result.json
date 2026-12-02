@@ -1008,12 +1008,15 @@
   }
  ],
  "summary": {
-  "mutants": 190,
+  "mutants": 189,
   "detected_final": 189,
   "detected_full_run": 187,
+  "full_run_mutants": 189,
   "survived_full_run_then_detected": [
-   "G-bn (v32) rows sorted by JavaScript string order, not by their bytes",
-   "O-r (v32 M2) no complete date shown as a 0 month"
-  ]
+   "G-bn (v32) rows sorted by JavaScript string order, not by their bytes"
+  ],
+  "equivalent_replaced": {
+   "O-r (v32 M2) no complete date shown as a 0 month": "O-r (v32 M2) no complete date counted as a month with dates"
+  }
  }
 }
