@@ -32,6 +32,10 @@ v29 (Astra, review of v28): the lock is an OS lock (flock) held for the whole ru
   a die's Overall Rejection % must be a number (and agree), without production only blank or #DIV/0!; the Total row's % must be a
   number; an earlier month than the current import refuses unless --allow-older; die_rejects carries defect_rows (the defect table's
   row count) so the page can tell an empty or cut-short defect table.
+v30 (owner, 2 Dec, the corrected November sheet): --blank-as-zero "MODEL|DIE" (repeatable) names a row whose partly blank stage block
+  the owner has confirmed as zeros (the plant left the zero cells empty). Only those rows, and only a block whose own Total cell is
+  filled: its blank defect cells are read as 0, and the Total must still equal them. A name that matches no partly blank row refuses
+  (so a stale option never passes silently); every other partly blank row still refuses; each use is recorded in die_checks.json.
 Output: out/runs/.partial-<id>/ (die_rejects.csv, die_defects.csv, then die_checks.json with both tables' SHA-256), renamed to
 out/runs/<id>/, then out/CURRENT is replaced in one step; out/LAST_ATTEMPT.json records every attempt.
   die_rejects.csv: month, import_id, customer, model, die, production, warm_up, casting_defects, cram, casting_reported, cram_reported,
@@ -44,7 +48,13 @@ argv = sys.argv[1:]; opt = lambda k: argv[argv.index(k) + 1] if k in argv and ar
 layout_path, write_layout = opt('--layout'), opt('--write-layout'); from_columns = '--casting-from-columns' in argv; allow_older = '--allow-older' in argv
 # v29 (second Fable check): only the repository's list counts; there is no option to name another. The test suite alone points at its
 # own list through PARSE_DIE_TEST_APPROVED_LIST, and every import records which list (path and SHA-256) approved its layout.
-KNOWN = {'--layout', '--write-layout', '--casting-from-columns', '--allow-older'}
+KNOWN = {'--layout', '--write-layout', '--casting-from-columns', '--allow-older', '--blank-as-zero'}
+# v30 (owner): rows whose blank cells in a partly blank block are confirmed zeros, each given as "MODEL|DIE"
+blank_zero_args = [argv[i + 1] if i + 1 < len(argv) else None for i, a in enumerate(argv) if a == '--blank-as-zero']
+for x in blank_zero_args:
+    if x is None or x.startswith('--') or x.count('|') != 1 or not all(p.strip() for p in x.split('|')):
+        print(f'REFUSED: --blank-as-zero needs one "MODEL|DIE" value each time (got {x!r})'); sys.exit(1)
+blank_zero_used = []
 for a in argv:
     if a.startswith('--') and a not in KNOWN: print(f'REFUSED: unknown option {a}'); sys.exit(1)
 repo_list = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'approved_layouts.json')
@@ -56,7 +66,7 @@ if approved_list != repo_list:
     if not root or not outp or not os.path.realpath(outp[0]).startswith(os.path.realpath(root) + os.sep):
         print(f'REFUSED: PARSE_DIE_TEST_APPROVED_LIST is set, but the output folder is not a test folder (inside PARSE_DIE_TEST_OUTPUT_ROOT); unset it for a routine import'); sys.exit(1)
     print(f'TEST LIST IN USE: layouts approved by {approved_list}, not the repository list; recorded in die_checks.json')   # v29 (Fable): pinned in the repository
-args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout'))]
+args = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--layout', '--write-layout', '--blank-as-zero'))]
 src, out = args[:2]; os.makedirs(os.path.join(out, 'runs'), exist_ok=True)
 import fcntl, time
 # v29 (Astra, review of v28): the lock is an operating-system lock held on one open file for the whole run, so there is no moment
@@ -71,7 +81,7 @@ if os.environ.get('IMPORT_PAUSE_AFTER_LOCK'):   # test only: hold the lock until
 def write_atomic(path, data, mode=0o644):
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.' + os.path.basename(path) + '.'); os.write(fd, data); os.close(fd); os.chmod(tmp, mode); os.replace(tmp, path)
 now = lambda: datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-attempt = {'started': now(), 'status': 'started', 'input': os.path.basename(src), 'casting_from_columns': from_columns}
+attempt = {'started': now(), 'status': 'started', 'input': os.path.basename(src), 'casting_from_columns': from_columns, 'blank_as_zero': blank_zero_args}
 write_atomic(os.path.join(out, 'LAST_ATTEMPT.json'), json.dumps(attempt, indent=1).encode())
 for stale in os.listdir(os.path.join(out, 'runs')):
     if stale.startswith('.partial-'): shutil.rmtree(os.path.join(out, 'runs', stale), ignore_errors=True)
@@ -141,6 +151,7 @@ if totals:
                 missing, added = [x for x in want if x not in got], [x for x in got if x not in want]
                 problems.append(f'{block} headings differ from layout v{lay.get("version")}: missing {missing}, added {added}' + ('' if missing or added else ', order changed') + '; a changed layout needs its own review')
     rows_r, rows_d, seen, colsum, spell = [], [], {}, {}, {}
+    blank_zero = {(norm(x.split('|')[0]), norm(x.split('|')[1])): x for x in blank_zero_args}; blank_zero_used = []
     last = next((r for r in range(4, ws.max_row + 1) if norm(ws.cell(r, 1).value) == 'TOTAL'), None)
     if last is None: problems.append(f'{ws.title}: no final "Total" row')
     for r in range(4, (last or ws.max_row + 1)):
@@ -157,7 +168,13 @@ if totals:
         for block, cols, tot in (('casting', CAST, T1), ('CRAM', CRAM, T2)):
             cells = [vals[c] for c in cols] + [vals[tot]]
             if all(v is None for v in [vals[c] for c in cols]) and not vals[tot]: rep[block] = False; continue   # defect cells blank, Total blank or 0: not reported
-            if any(v is None for v in cells): problems.append(f'{ws.title}!{L(cols[0])}{r}: the {block} cells of {model} {die} are partly blank'); rep[block] = True; continue
+            if any(v is None for v in cells):
+                if key in blank_zero and vals[tot] is not None:   # v30 (owner): confirmed zeros, for this named row only; its Total is still checked
+                    blanks = [L(c) for c in cols if vals[c] is None]
+                    for c in cols:
+                        if vals[c] is None: vals[c] = 0
+                    blank_zero_used.append({'row': r, 'model': model, 'die': die, 'stage': block, 'blank_cells_read_as_0': len(blanks)}); rep[block] = True; continue
+                problems.append(f'{ws.title}!{L(cols[0])}{r}: the {block} cells of {model} {die} are partly blank'); rep[block] = True; continue
             rep[block] = True
         prod = vals[3]; pctv = ws.cell(r, ov + 1).value
         # v30 (Astra): a die whose stages report rejects must carry its Overall Rejection; a blank one is never read as 0 (checked before its %)
@@ -203,6 +220,9 @@ if totals:
     for r in range(1, ws.max_row + 1):
         for c in range(ov + 2, width + 1):
             if filled(ws.cell(r, c).value): problems.append(f'{ws.title}!{L(c)}{r}: a filled cell right of Overall Rejection %; it would not be read')
+    for k, x in blank_zero.items():   # v30 (owner): a named row must be a partly blank row of this sheet
+        if not any((norm(u['model']), norm(u['die'])) == k for u in blank_zero_used):
+            problems.append(f'--blank-as-zero names {x!r}, which is not a row of this sheet with a partly blank block and its Total filled')
     if casting_diffs and not from_columns:
         problems.append(f'the casting Total differs from its defect columns on {len(casting_diffs)} of {len(rows_r)} dies (first: {casting_diffs[0]}); '
                         'pass --casting-from-columns to take casting rejects from the columns and keep the sheet Total alongside')
@@ -240,7 +260,7 @@ open(os.path.join(part, 'die_rejects.csv'), 'wb').write(R); open(os.path.join(pa
 if os.environ.get('DIE_FAIL_AFTER_CSV') == '1': raise SystemExit('simulated failure after writing the tables (test only)')
 json.dump({'run': run, 'month': month, 'die_rejects_sha256': hr, 'die_defects_sha256': hd, 'dies': len(rows_r), 'casting_from_columns': from_columns, 'layout': {'file': os.path.basename(layout_path), 'sha256': layout_sha, 'version': lay.get('version'), 'approved_by': lay.get('approved_by'),
            'approved_list': {'path': approved_list, 'sha256': hashlib.sha256(open(approved_list, 'rb').read()).hexdigest() if os.path.exists(approved_list) else None, 'repository_list': approved_list == repo_list}},
-           'casting_total_differs': casting_diffs, 'listed_dies_without_entries': empty, 'checks': checks}, open(os.path.join(part, 'die_checks.json'), 'w'), indent=1)
+           'casting_total_differs': casting_diffs, 'listed_dies_without_entries': empty, 'blank_as_zero': blank_zero_used, 'checks': checks}, open(os.path.join(part, 'die_checks.json'), 'w'), indent=1)
 os.rename(part, os.path.join(out, 'runs', run)); write_atomic(os.path.join(out, 'CURRENT'), (run + '\n').encode())
 attempt.update(status='accepted', ended=now(), run=run); write_atomic(os.path.join(out, 'LAST_ATTEMPT.json'), json.dumps(attempt, indent=1).encode())
 print(f'current import: {run} ({len(rows_r)} dies, {len(rows_d)} defect rows)')

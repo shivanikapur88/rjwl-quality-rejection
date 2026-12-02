@@ -123,6 +123,10 @@ res.B15 = {}; for (const [k, v] of Object.entries(REF)) { const t0 = Date.now();
   res.B15[k] = rr.status === 1 && /REFUSED/.test(rr.stdout) && Date.now() - t0 < 15000 && !fs.existsSync(path.join(work, 'b15' + k)); }
 const foreign = path.join(work, 'b15foreign'); fs.rmSync(foreign, { recursive: true, force: true }); fs.mkdirSync(foreign); fs.writeFileSync(path.join(foreign, 'data.csv'), 'keep');
 r = run(builder, small, foreign); res.B15.foreign = r.status === 1 && /not an earlier build/.test(r.stdout) && fs.readFileSync(path.join(foreign, 'data.csv'), 'utf8') === 'keep';
+// v30 (mutation P18): the placement rule itself. An EMPTY checker inside <p>, built normally (so no other rule refuses it first): the
+// message must be the placement one.
+{ const pp = path.join(work, 'b15keepplace'); const rr = spawnSync('node', [builder, W('b15keepplace.src.html', '<p>text <script data-keep-inline></script></p>\n<script>\nwindow.a = 1;\n</script>\n'), pp], { encoding: 'utf8', env: process.env, timeout: 20000 });
+  res.B15.keepplace = rr.status === 1 && /must sit directly in <body>, <div>, <section>, <main> or <article>/.test(rr.stdout) && !fs.existsSync(pp); }
 res.B15.ok = Object.values(res.B15).every(Boolean);
 // B16
 out = path.join(work, 'b16'); r = run(builder, W('b16.src.html', '<style>\n.a { color: red; }\n</style>\n<style>\n.b { color: blue; }\n</style>\n<script>\n"use strict";\nwindow.s = 1;\n</script>\n'), out);

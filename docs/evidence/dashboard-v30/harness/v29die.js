@@ -38,6 +38,7 @@
 //     "Casting total under review", then the visible line on the rate basis; each sample study labelled "Sample breakdown".
 // G40 the die chart opens on "Rejected wheels" (pressed): one bar per die with a stage reported, its recorded rejects (each reported stage),
 //     largest first, "N rejected · P cast" (or "no production recorded"), every bar the neutral colour, no average line.
+//     Also on G18's table, where a stage not reported still carries a value (it is never counted).
 // G41 "Low volume" on exactly the dies under 2,000 wheels cast (or without production), in both views.
 // G42 the die defect Pareto: the default die is the one with the most rejected wheels; its bars are its defects (both stages) by quantity
 //     with their share of the die's defect rejects; beside it the model's mix (shares, dies whose detail adds up); choosing another die
@@ -287,16 +288,23 @@ const wrate = (rows, k) => { const e = rows.filter((r) => elig(r, k)); if (!e.le
   const barsOf = (q) => q.evaluate(() => { const el = document.querySelector('[data-draw="dieRate"]'), probe = document.createElement('span'); probe.style.color = RJ.P.neutral; el.append(probe); const neutral = getComputedStyle(probe).color; probe.remove();
     return { neutral, ref: !!el.querySelector('.rj-refline'), pressed: [...document.querySelectorAll('#dieMode button')].map((b) => [b.dataset.mode, b.getAttribute('aria-pressed')]),
       bars: [...el.querySelectorAll('svg g g')].map((g) => { const r = g.querySelector('rect'); return r && [g.querySelector('.rj-label').textContent, [...g.querySelectorAll('text')].slice(1).map((x) => x.textContent).join(' '), getComputedStyle(r).fill]; }).filter(Boolean) }; });
+  const wantBars = (rows, m) => rows.filter((r) => r.model === m && (REP.cr(r) || REP.cram(r))).sort((a, b) => rec(b) - rec(a) || +a.die.replace(/\D/g, '') - +b.die.replace(/\D/g, ''))
+    .map((r) => [r.die, `${int(rec(r))} rejected · ${+r.production > 0 ? int(+r.production) + ' cast' : r.production === '' ? 'no production recorded' : '0 cast'}${lowv(r) ? ' · Low volume' : ''}`]);
   { rateView = false; const g40 = [], g41 = []; out.G40 = []; p = await open(build('count40', rej0, defs0));
     for (const m of [...new Set(rej0.map((r) => r.model))]) { await pick(p, m); const v = await barsOf(p);
-      const want = rej0.filter((r) => r.model === m && (REP.cr(r) || REP.cram(r))).sort((a, b) => rec(b) - rec(a) || +a.die.replace(/\D/g, '') - +b.die.replace(/\D/g, ''))
-        .map((r) => [r.die, `${int(rec(r))} rejected · ${+r.production > 0 ? int(+r.production) + ' cast' : r.production === '' ? 'no production recorded' : '0 cast'}${lowv(r) ? ' · Low volume' : ''}`]);
+      const want = wantBars(rej0, m);
       const ok = JSON.stringify(v.bars.map((x) => [x[0], x[1]])) === JSON.stringify(want) && v.bars.every((x) => x[2] === v.neutral) && !v.ref && JSON.stringify(v.pressed) === '[["count","true"],["rate","false"]]';
       g40.push(ok); if (!ok) out.G40.push({ m, got: v, want });
       await p.click('#dieMode button[data-mode="rate"]'); await p.waitForTimeout(120); const vr = await barsOf(p);
       g41.push(vr.bars.every(([d, s]) => /Low volume/.test(s) === lowv(rej0.find((r) => r.model === m && r.die === d))) && v.bars.length > 0);
       await p.click('#dieMode button[data-mode="count"]'); await p.waitForTimeout(120); }
-    await p.close(); rateView = true;
+    await p.close();
+    // v30 (mutation G-ay): G18's table, where a stage NOT reported still carries a value (EDGE ONE S1: CRAM 7 with cram_reported 0) and
+    // S2 reports no casting: the count uses reported stages only, so S1 reads "6 rejected" (warm-up 2 + defects 4), never 13
+    { const pe = await open(build('count40e', edge, defs0)); await pick(pe, 'EDGE ONE'); const ve = await barsOf(pe); await pe.close();
+      const want = wantBars(edge, 'EDGE ONE'); const ok = JSON.stringify(ve.bars.map((x) => [x[0], x[1]])) === JSON.stringify(want) && want.some(([d, s]) => d === 'S1' && /^6 rejected/.test(s));
+      g40.push(ok); if (!ok) out.G40.push({ m: 'EDGE ONE', got: ve, want }); }
+    rateView = true;
     var g40ok = g40.length > 2 && g40.every(Boolean), g41ok = g41.every(Boolean) && rej0.some(lowv) && rej0.some((r) => !lowv(r)); }
   // ---- G42: the die defect Pareto and the model's mix ----
   { rateView = false; p = await open(build('pareto42', rej0, defs0)); const m = rej0[0].model, dies = rej0.filter((r) => r.model === m && (REP.cr(r) || REP.cram(r)));

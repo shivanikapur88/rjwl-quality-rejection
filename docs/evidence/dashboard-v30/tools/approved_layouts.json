@@ -7,6 +7,13 @@
    "version": 1,
    "month_first_used": "2026-11",
    "status": "interim: heading lists identical to the November layout reviewed in v28; pending plant confirmation"
+  },
+  {
+   "sha256": "78fb18dd59c6075af61fe4e4545e1f0a4f5aaab2835e6d88913e7e423d80fa7f",
+   "layout": "die-wise rejection summary",
+   "version": 2,
+   "month_first_used": "2026-11",
+   "status": "interim: v1's heading lists with one casting heading re-typed by the plant in the corrected November sheet of 2 Dec (a line break added); whitespace only, checked column by column; pending plant confirmation"
   }
  ]
 }

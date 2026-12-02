@@ -71,5 +71,21 @@
   "redesign_build": "the final redesign build was written to the test dashboard and re-mounted three times, but no viewer had it open, so the type did not run it there. Its inline load check and the wrapper of every part are byte for byte those of the build proved live; the page-level listener replacement on re-mount (RJ.on) came after the live proof and is proved locally only (L17)"
  },
  "plant_data": "none in this folder",
- "live_check_after": "pending: the type checks the published page only while someone views it"
+ "live_check_after": "pending: the type checks the published page only while someone views it",
+ "data_update_2_dec": {
+  "what": "the plant's corrected die-wise sheet for November 2026",
+  "import": "tools/parse_die.py --layout <approved layout v2> --blank-as-zero <two rows confirmed by the owner>, strict (no --casting-from-columns): 66 dies, 253 checks agree, the casting Total differs on 0 dies, 1,689 defect rows",
+  "layout_v2": "v1's heading lists with one casting heading re-typed with a line break (whitespace only, checked column by column); file SHA-256 78fb18dd59c6075af61fe4e4545e1f0a4f5aaab2835e6d88913e7e423d80fa7f added to tools/approved_layouts.json",
+  "tables": {
+   "die_rejects.csv": "sha256 b329c550eedff859dd316db1c273cdf05c5b1198967239b39f74e469dfe4df0a",
+   "die_defects.csv": "sha256 4c0d1ceeb5169cd432067d73a49501ca040bb50a03fd1ec53045fe1568c6ab6d"
+  },
+  "written": [
+   "both tables uploaded as new assets",
+   "datasets/die_rejects and datasets/die_defects updated in one batch, each pinned to version 4 (now 5), read back"
+  ],
+  "page": "unchanged (store version 33)",
+  "checked_first": "locally, the published build with the new tables: the card shows (controls agree), no differing Total, no review label, no page error",
+  "rollback": "the version-4 sources stay stored as assets (/_blob/d5a91a48..., /_blob/b8911d4d...)"
+ }
 }

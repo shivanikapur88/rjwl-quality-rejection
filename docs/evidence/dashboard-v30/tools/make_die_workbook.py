@@ -29,7 +29,10 @@ MODE (valid unless marked "refused"):
   v30 (Astra, review of v29):
   noverall   a die with rejects has its Overall Rejection blank and its % 0, the Total row summing the rest (refused)
   zeroref    every die's production 0 and the Total row's % an Excel #REF! error (refused)
-  zerodiv    every die's production 0 and the Total row's % #DIV/0!, Excel's own result (valid)"""
+  zerodiv    every die's production 0 and the Total row's % #DIV/0!, Excel's own result (valid)
+  v30 (owner, the corrected November sheet of 2 Dec):
+  sparse     HF FRONT S25's zero CRAM cells left blank, as the plant typed two rows (refused unless --blank-as-zero names that row)
+  sparsebad  as sparse, and one of S25's NON-zero CRAM cells blank too, its Total unchanged (refused even with --blank-as-zero)"""
 import os, random, sys
 from openpyxl import Workbook
 out = sys.argv[1]; tamper = sys.argv[3] if len(sys.argv) > 3 and sys.argv[2] == '--tamper' else None; os.makedirs(out, exist_ok=True); R = random.Random(27)
@@ -64,6 +67,10 @@ for n, (m, d) in enumerate(DIES):
     if cram is not None:
         for i, q in enumerate(cram): ws.cell(row, T1 + 1 + i, q)
         if tamper == 'partial' and n == 2: ws.cell(row, T1 + 3).value = None
+        if tamper in ('sparse', 'sparsebad') and (m, d) == ('HF FRONT', 'S25'):   # v30 (owner): zeros typed as blanks
+            for i, q in enumerate(cram):
+                if q == 0: ws.cell(row, T1 + 1 + i).value = None
+            if tamper == 'sparsebad': ws.cell(row, T1 + 1 + next(i for i, q in enumerate(cram) if q)).value = None   # a real figure missing
         ws.cell(row, T2, sum(cram) + (5 if tamper == 'crambad' and n == 1 else 0))
     ws.cell(row, OV, ct + (sum(cram) if cram else 0) + (4 if tamper == 'overall' and n == 3 else 0))
     if prod: ws.cell(row, OV + 1, ws.cell(row, OV).value / prod)

@@ -137,6 +137,11 @@ BLD = [
   ('P15 (v29) a script\'s other attributes dropped when split', [("<script src=\"${name}\"${attrs(n, ['src'])}></script>", "<script src=\"${name}\"></script>")]),
 ]
 IMP = [
+  # v30 (owner, the corrected November sheet): --blank-as-zero
+  ('J-bz1 (owner) blank cells read as 0 on any partly blank row, named or not', [("                if key in blank_zero and vals[tot] is not None:", "                if vals[tot] is not None:")]),
+  ('J-bz2 (owner) a --blank-as-zero name that matches no partly blank row accepted', [("        if not any((norm(u['model']), norm(u['die'])) == k for u in blank_zero_used):", "        if False:")]),
+  ('J-bz3 (owner) the use of --blank-as-zero not recorded in die_checks.json', [("'blank_as_zero': blank_zero_used, 'checks': checks}", "'blank_as_zero': [], 'checks': checks}")]),
+  ('J-bz4 (owner) a malformed --blank-as-zero value accepted', [("    if x is None or x.startswith('--') or x.count('|') != 1 or not all(p.strip() for p in x.split('|')):", "    if x is None:")]),
   ('J1 the casting Total accepted when it differs (no flag needed)', [("    if casting_diffs and not from_columns:", "    if False:")]),
   ('J18 heading lists not checked against the layout', [("            if want != got:", "            if False:")]),
   ('J19 a die\'s Overall Rejection % not checked', [("            if isnum(pctv): check(f'{model} {die}: Overall Rejection % = Overall Rejection ÷ Production',", "            if False: check(f'{model} {die}: Overall Rejection % = Overall Rejection ÷ Production',")]),
@@ -206,7 +211,8 @@ def node_ok(script, args, name):
 card_ok = lambda files, name='card_none': node_ok('v29die.js', [tables_with(files), os.path.join(work, 'w'), harness, blobs], name)
 load_ok = lambda files, name='load_none': node_ok('v29load.js', [tables_with(files), os.path.join(work, 'wl'), harness, blobs], name)
 def ov_ok(files, name='ov_none'):
-    d = tables_with(files); html = os.path.join(harness, 'ov_mut.html')   # beside the harness: the page loads d3 by a relative path; subprocess.run(['python3', '-I', os.path.join(harness, 'build.py'), d, html, blobs], check=True)
+    # the page is written beside the harness: it loads d3 by a relative path
+    d = tables_with(files); html = os.path.join(harness, 'ov_mut.html'); subprocess.run(['python3', '-I', os.path.join(harness, 'build.py'), d, html, blobs], check=True)
     return node_ok('v30overview.js', [html, d], name)
 def audit_ok(text, name='audit_none'):
     h = os.path.join(work, 'aud'); shutil.rmtree(h, ignore_errors=True); os.makedirs(h); open(os.path.join(h, 'v29contrast.js'), 'w').write(text)

@@ -79,6 +79,26 @@ for mode, accept, expect in CASES:
             ok = ok and r2.returncode == 0 and rep['casting_from_columns'] and len(rep['casting_total_differs']) == 2 and len(diff) == 2 and pair_ok(outd)
             note += f' | with --casting-from-columns: {"accepted" if r2.returncode == 0 else "refused"}, {len(diff)} dies keep a differing sheet Total'
     res[mode] = ok; print(f'{"PASS" if ok else "FAIL"}  {mode:<12} {note}', flush=True)
+# v30 (owner, the corrected November sheet): --blank-as-zero "MODEL|DIE" reads the blank cells of that named row's partly blank block as 0
+outd = os.path.join(work, 'out', 'blankzero'); shutil.rmtree(outd, ignore_errors=True); run(good, outd); before = cur(outd)
+g25 = next(x for x in csv.DictReader(open(os.path.join(outd, 'runs', before, 'die_rejects.csv'))) if x['die'] == 'S25')
+ws_, wbad = gen_case('sparse'), gen_case('sparsebad')
+r1 = run(ws_, outd)                                                    # no option: refused as partly blank
+r2 = run(ws_, outd, ['--blank-as-zero', 'HF FRONT|S24'])               # another row named: S25 still refused, and the stale name refused
+r3 = run(wbad, outd, ['--blank-as-zero', 'HF FRONT|S25'])              # a real figure missing: the Total no longer equals the 0-filled cells
+r5 = run(ws_, outd, ['--blank-as-zero', 'S25'])                        # not "MODEL|DIE"
+r6 = run(ws_, outd, ['--blank-as-zero'])                               # no value
+refused_ok = (r1.returncode == 1 and 'S25 are partly blank' in r1.stdout and r2.returncode == 1 and 'S25 are partly blank' in r2.stdout and "names 'HF FRONT|S24'" in r2.stdout
+  and r3.returncode == 1 and 'S25: CRAM Total = its defect columns' in r3.stdout and r5.returncode == 1 and 'MODEL|DIE' in r5.stdout and r6.returncode == 1 and 'MODEL|DIE' in r6.stdout and cur(outd) == before)
+r4 = run(ws_, outd, ['--blank-as-zero', 'hf front|s25 '])              # the row named (case and spaces as the importer compares names)
+acc_ok = r4.returncode == 0 and cur(outd) != before and pair_ok(outd) and one_id(outd)
+if acc_ok:
+    rep_ = json.load(open(os.path.join(outd, 'runs', cur(outd), 'die_checks.json'))); used = rep_['blank_as_zero']
+    s25 = next(x for x in csv.DictReader(open(os.path.join(outd, 'runs', cur(outd), 'die_rejects.csv'))) if x['die'] == 'S25')
+    acc_ok = (len(used) == 1 and used[0]['die'] == 'S25' and used[0]['stage'] == 'CRAM' and used[0]['blank_cells_read_as_0'] > 0 and s25['cram'] == g25['cram']
+              and json.load(open(os.path.join(outd, 'LAST_ATTEMPT.json')))['blank_as_zero'] == ['hf front|s25 '])
+res['blankzero'] = refused_ok and acc_ok
+print(f'{"PASS" if res["blankzero"] else "FAIL"}  blankzero    S25 with zeros typed as blanks: refused without the option, with another row named, with a real figure missing, or with a malformed value; accepted when S25 is named, its CRAM equal to the full sheet\'s, the use recorded')
 outd = os.path.join(work, 'out', 'failsecond'); shutil.rmtree(outd, ignore_errors=True); run(good, outd); before = cur(outd)
 r = run(gen_case('plantaa'), outd, ['--casting-from-columns'], {'DIE_FAIL_AFTER_CSV': '1'}); runs = os.listdir(os.path.join(outd, 'runs'))
 ok = r.returncode != 0 and cur(outd) == before and pair_ok(outd) and [x for x in runs if not x.startswith('.')] == [before] and json.load(open(os.path.join(outd, 'LAST_ATTEMPT.json')))['status'] == 'started'

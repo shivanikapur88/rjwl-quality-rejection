@@ -1155,19 +1155,21 @@ All tests use synthetic tables; the plant import's figures are unchanged (249 ch
 | Overview O1–O6 | The booked breakdown is recomputed from the CSVs: casting defects, warm-up and machine setting (in CR), CR not split by the stage sheets, then MR and CRAM. It adds up to the Overall rejected wheels, with each share of the total. Red dots appear exactly on the days above 5%. Hollow diamonds mark the days without casting, with their tooltip; there are production bars only on days with casting. The hero line reads "N rejected of M cast". Layout at 1366/390/360 px. |
 | Load check L1–L17 | L14: a part's code changed while its registration was kept is named, because the in-page SHA-256 covers the function text. L15–L17 come from the live test: two re-mounts give no warning; a re-mount missing rj-3 names rj-3; after re-mounts, one tap still opens a clamped note. |
 | Builder B1–B18; verifier, 9 cases | The builder inserts the canonical checker and refuses an altered, emptied or second one. The verifier derives the required files from `index.html` and refuses an omitted or extra file, an emptied checker, a build without the load check, a clobber, a missing part or a stale index. The build is reproduced byte for byte from the source. |
-| Die importer, 36 cases; WIP importer, 38 cases | The importer writes table controls on every accepted import. Refused: an unreadable `CURRENT` (fail closed, both importers), a blank Overall Rejection, `#REF!` in a zero-production Total, an inherited test layout list outside the test output root, and a future month (WIP). |
+| Die importer, 37 cases; WIP importer, 38 cases | The importer writes table controls on every accepted import. `blankzero`: zeros typed as blanks are refused unless the row is named with `--blank-as-zero`, which never covers a real figure that is missing. Refused: an unreadable `CURRENT` (fail closed, both importers), a blank Overall Rejection, `#REF!` in a zero-production Total, an inherited test layout list outside the test output root, and a future month (WIP). |
 | Contrast audit | Every tab, light and dark, at 360/390/768/1024/1366 px: 0 of 17,132 below the minimums. The audit caught the no-casting diamond's knockout fill, which is now truly hollow. Self-test passes. |
 | One-writer check (`harness/v29stray.js`) | No DOM write outside a drawing in 246 mouse and 254 keyboard actions, at 1366 and 390 px, with data immediate and late (no cap on selections). The self-test (a forbidden write) fails as it must. |
-| Mutation | MUTATION_RESULT |
+| Mutation | **159 / 159 detected.** The full run on the final build found 153 of 155. G-ay (rejected wheels counted from a stage not reported) and P18 (a checker placed anywhere) survived; G40 now also runs on a table holding a value under a stage not reported, and B15 tests the placement rule with an empty checker. Both were then detected, as were four new mutants for `--blank-as-zero`. Every unmutated baseline passes first (`results/mutation_result.json`). |
 | Design, WIP, labels, leak, reader, Replace | pass; Replace output identical to v25 |
 | Live | Test dashboard (synthetic): the dashboard re-mounts the page in the same window when its files change, which exposed a false load warning risk on the published v29 page. After the fix: three re-mounts, no warning and no page error; a deliberately wrong hash still warns. Real dashboard: datasets at version 4; parts and `index.html` (store version 33) read back equal to `build/`, verified by `tools/check_publish_plan.py`. The type's own check of the published page runs when it is next viewed. |
+
+**Corrected plant sheet (2 Dec).** The casting Total now agrees on every die. The sheet was imported strictly, with layout v2 (one heading's whitespace) and `--blank-as-zero` for two rows the owner confirmed: 66 dies and 253 checks, all agreeing. The die datasets were published at version 5.
 
 **Not in this release:**
 - the redesign's investigation drill-downs and action loop;
 - the colour rule on the older charts.
 
 **Open:**
-- the plant's recheck of the casting Total;
+- the plant's confirmation of layout v2;
 - RJWL's approval of the 2,000-wheel low-volume threshold;
 - Sam's AA recheck;
 - the WIP answers;

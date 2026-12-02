@@ -47,8 +47,30 @@ The owner asked for a page that answers the morning meeting's questions. This re
 
 ## What did not change
 
-- **The figures.** The plant's November sheet, imported with the v30 importer, gives the same tables (249 checks agree), plus the four control columns.
+- **The figures, at first publication.** The plant's first November sheet, imported with the v30 importer, gave the same tables as v29 (249 checks agree), plus the four control columns. The corrected sheet of 2 Dec then replaced them (see above).
 - **The parts.** The page is still `index.html`, one stylesheet and five scripts. Each script is now wrapped in its own function. The build is 268,853 bytes in seven documents, the largest (rj-5) 101,635 bytes against the 262,144-byte limit per document.
+
+## The plant's corrected die-wise sheet (2 Dec)
+
+The plant sent a corrected November sheet. Production is unchanged, and the casting Total now equals warm-up plus the defect columns on every die (before, it differed on 58 of 64). The plant also revised:
+- warm-up on 24 dies;
+- three casting defect columns;
+- many CRAM figures.
+
+Overall moves from 12,825 to 16,146 rejected wheels, of 236,381 cast.
+
+The v30 importer refused the sheet as sent, for two reasons:
+- **A casting heading re-typed with a line break.** Only the whitespace changed, checked column by column. It is approved as layout v2, and its file hash is added to `tools/approved_layouts.json` (interim, pending plant confirmation).
+- **Two partly blank CRAM rows.** Two dies of one Hero model cast nothing in November but carry CRAM rejects (4 and 11). The plant typed only the non-zero cell and left the other CRAM cells blank. The sheet's own Totals read those blanks as 0.
+
+  On the owner's instruction, the importer gains `--blank-as-zero "MODEL|DIE"`. It reads those blanks as 0 for the named rows only, and only where the block's Total cell is filled; that Total must still equal the 0-filled cells. A name that matches no partly blank row is refused, every other partly blank row is still refused, and each use is recorded in `die_checks.json`. Test: die case `blankzero` (generator modes `sparse` and `sparsebad`), plus mutants J-bz1 to J-bz4.
+
+The sheet was then imported strictly, without the casting override:
+- 66 dies;
+- 253 checks, all agreeing;
+- the casting Total differs on 0 dies.
+
+The new tables were published (datasets at version 5). With no differing Total, the page no longer shows "Casting total under review" or the ◆ marks. The page itself did not change.
 
 ## Publication
 

@@ -143,6 +143,7 @@
   "url": true,
   "media": true,
   "foreign": true,
+  "keepplace": true,
   "ok": true
  },
  "B16": {
