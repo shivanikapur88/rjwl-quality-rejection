@@ -24,10 +24,32 @@ On the complete synthetic month, the figures reconciled to the wheel, and the di
 
 **One more fix, found by the new tests.** When the only blank day was a no-casting day, the daily note left a dangling "A gap is a day with a blank register input." with no dates. Fixed (O7 checks the note).
 
+**Found in the live check.** The dashboard's own check of the published v30 page flagged the defect-by-day note. It named the source `defect_daily`, a table the page creates on its first Replace, which has not happened yet for November. The note, which also reads `model_defect`, now names that source. Only `index.html` changed (store version 35).
+
+**Found in the test runner.** The die-case runner's `lock` case failed on re-runs in a reused work folder. A ready marker left by an earlier run let the second import start before the first held the lock. The runner now clears it; three re-runs in the same folder pass.
+
 ## The plant's November tables
 
 The corrected die-wise sheet was re-imported with the v31 importer: layout v2, `--blank-as-zero` for the two rows the owner confirmed, strict. The figures are identical to the published version 5 (66 dies, 253 checks); the tables now carry both digests.
 
+## Publication
+
+Store version 34:
+1. The die tables with digests were published (datasets version 6). The v30 page ignores the extra columns, so it kept working in between.
+2. The three changed parts were written and read back.
+3. `index.html` was written last, pinned.
+
+Store version 35 then replaced `index.html` only (the note above). `tools/check_publish_plan.py` verified all seven files each time (`publication_record.json`).
+
 ## Checks
+
+| Suite | Result |
+|---|---|
+| Overview O1–O9, die card G1–G47, upload U1–U3, load L1–L17 | pass |
+| Die importer (40 cases), WIP importer (38), builder B1–B18, verifier (9) | pass |
+| Contrast | 0 of 17,132 below the minimums |
+| One-writer check | 246 mouse + 254 keyboard actions |
+| Design, labels, leak, reader, Replace | pass; Replace identical to v25 |
+| Mutation | **178 / 178** on the first run |
 
 See `results/` and `../../TEST_EVIDENCE.md` §47.

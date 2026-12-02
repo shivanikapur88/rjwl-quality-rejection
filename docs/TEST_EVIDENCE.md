@@ -1178,18 +1178,18 @@ All tests use synthetic tables; the plant import's figures are unchanged (249 ch
 
 ## 47. Shared dashboard v31: Astra's review of v30 (branch `claude/dashboard-v31`)
 
-Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a facilitated morning meeting and a supervised November die review, and hold routine imports. v31 fixes her four High, three Medium and two Low findings, each with a test on synthetic data. Published as store version PUBVER: the die tables with digests first (version DSVER), then the parts, then `index.html`.
+Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a facilitated morning meeting and a supervised November die review, and hold routine imports. v31 fixes her four High, three Medium and two Low findings, each with a test on synthetic data. Published as store version 35: the die tables with digests first (version 6), then the parts, then `index.html`.
 
 | Check | Result |
 |---|---|
 | Overview O1–O9 | The breakdown is recomputed from the CSVs on the Overall dates and equals the Overall total (O1). MR blanked on a no-casting day gives one total in the hero line, Overall and the breakdown, names the 84 rejects left out, and the tooltip and note say they are not in the month (O7). Stage casting +100 withholds CR's split with both figures, and the bars and shares still add up (O8). A missing register date breaks the line and is named (O9). |
 | Die card G1–G47 | Production swapped between dies with every sum intact: not shown (G44). A renamed defect: "Top defects" withheld by the content digest (G45). A model with no reconciled die: "Model mix withheld · 0 of 2" (G46). The Pareto die is remembered per model (G47). |
 | Upload U1–U3 (`harness/v31upload.js`) | A late editor answer after a re-mount for a viewer leaves "Upload sheets" hidden; a re-mount carries no workbook, preview or confirmation; Replace is refused after the editor changes. All three fail on the v30 page. |
-| Die importer, DIECASES cases; WIP importer, WIPCASES | Each accepted import's digests are recomputed independently. New cases: `castmiss` (the H3 combination refused), `zeroverall` (L2), `argorder` (M1). |
+| Die importer, 40 cases; WIP importer, 38 | Each accepted import's digests are recomputed independently. New cases: `castmiss` (the H3 combination refused), `zeroverall` (L2), `argorder` (M1). |
 | Load L1–L17, builder B1–B18, verifier (9) | pass |
-| Contrast, one-writer, design, labels, leak, reader, Replace | CONTRAST; one-writer STRAY; the rest pass; Replace output identical to v25 |
-| Mutation | MUTATION |
-| Live | LIVE |
+| Contrast, one-writer, design, labels, leak, reader, Replace | every tab, light and dark, 5 widths: 0 of 17,132 below the minimums; one-writer 246 mouse + 254 keyboard actions, data immediate and late, with no write outside a drawing; the rest pass; Replace output identical to v25 |
+| Mutation | **178 / 178 detected** on the first run (the earlier 159 plus 19 for v31: Overview O-j to O-o, die G-bh to G-bm, upload U-a to U-c, importer J-zo, J-bz5, J-ao, J-dg, J-dd), every baseline passing first. The build tested differs from the published one only in one attribute of `index.html` (below). |
+| Live | the die tables were re-imported with digests (same figures as version 5) and published as datasets version 6; parts and `index.html` (store version 35) read back equal to `build/`. The dashboard's own check of the v30 page flagged the defect-by-day note, which named `defect_daily`, a table that exists only after the first Replace; that note now names `model_defect` (index.html only, store version 35). The die-case runner's `lock` case failed on re-runs in a reused work folder (a stale ready marker); the runner now clears it, and three re-runs in that folder pass. |
 
 **Open:**
 - the plant's confirmation of layout v2;

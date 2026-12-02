@@ -9,11 +9,11 @@
  "planned_and_verified_with": "tools/check_publish_plan.py (plan: three parts to write, three already there, index.html last; verify: all 7 files of build/ in the store with their SHA-256)",
  "page": {
   "store_version_before": 33,
-  "store_version_after": 34,
+  "store_version_after": 35,
   "documents": [
    {
     "name": "index.html",
-    "sha256": "52ce9506b4480cdfe0defe2902f7e6f5ba6a7e47d35b57a6f8724fb76f8f7838",
+    "sha256": "d2c102e53d37a790d0dd0b10091cfce5244f6aef1b5b0ce25cfdf8d237065e8e",
     "stored_bytes": 44739
    },
    {
@@ -67,5 +67,12 @@
  "rollback": "the v30 page: files/index.html written back with ../dashboard-v30/build/index.html (every v30 part is still in the store); the version-5 die tables stay stored as assets",
  "clean_up_policy": "keep the parts of the current and the previous build; delete only files named by neither MANIFEST. Nothing was deleted in this publication.",
  "plant_data": "none in this folder",
- "live_check_after": "pending: the type checks the published page only while someone views it"
+ "live_check_after": "pending: the type checks the published page only while someone views it",
+ "second_publication": {
+  "what": "index.html only: the defect-by-day note named the source defect_daily, a table the page creates on its first Replace; the dashboard's own check of the live page flagged it (no such dataset). The note (which also reads model_defect) now names model_defect. Every script and the stylesheet are unchanged.",
+  "store_version_before": 34,
+  "store_version_after": 35,
+  "index_sha256": "d2c102e53d37a790d0dd0b10091cfce5244f6aef1b5b0ce25cfdf8d237065e8e",
+  "verified_with": "tools/check_publish_plan.py verify: all 7 files of build/ in the store with their SHA-256"
+ }
 }
