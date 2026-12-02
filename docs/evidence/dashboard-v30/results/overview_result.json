@@ -1,0 +1,166 @@
+{
+ "errs": [],
+ "O1": {
+  "want": [
+   [
+    "Casting defects",
+    929
+   ],
+   [
+    "Warm-up",
+    506
+   ],
+   [
+    "Machine setting",
+    191
+   ],
+   [
+    "CR not split by the stage sheets",
+    2
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "got": [
+   [
+    "Casting defects",
+    929
+   ],
+   [
+    "Warm-up",
+    506
+   ],
+   [
+    "Machine setting",
+    191
+   ],
+   [
+    "CR not split by the stage sheets",
+    2
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ]
+ },
+ "O2": {
+  "got": [
+   [
+    "CR · casting defects",
+    "929 · 24%"
+   ],
+   [
+    "CR · warm-up",
+    "506 · 13%"
+   ],
+   [
+    "CR · machine setting",
+    "191 · 5%"
+   ],
+   [
+    "CR · not split by the stage sheets",
+    "2 · <1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ],
+  "want": [
+   [
+    "CR · casting defects",
+    "929 · 24%"
+   ],
+   [
+    "CR · warm-up",
+    "506 · 13%"
+   ],
+   [
+    "CR · machine setting",
+    "191 · 5%"
+   ],
+   [
+    "CR · not split by the stage sheets",
+    "2 · <1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ]
+ },
+ "O3": {
+  "redDots": 23,
+  "above": 23,
+  "greyDots": 3,
+  "within": 3,
+  "diamonds": 2,
+  "noCast": 2,
+  "prodBars": 26,
+  "cast": 26,
+  "target": "Target 5%"
+ },
+ "O4": {
+  "tNc": "13 Sep: No casting · 91 rejects included in the month",
+  "tHi": "1 Sep: 6.96% overall (134 rejected of 1,926 cast) · above the 5% target"
+ },
+ "O5": {
+  "hero": [
+   "3,839",
+   "52,707"
+  ],
+  "ov": [
+   3839,
+   52707
+  ],
+  "total": 3839
+ },
+ "O6": {
+  "l1366": {
+   "aTop": 444.875,
+   "cTop": 444.875,
+   "aBottom": 860.65625,
+   "sw": 1366
+  },
+  "l390": {
+   "aTop": 817.609375,
+   "cTop": 1272.78125,
+   "aBottom": 1260.78125,
+   "sw": 390
+  },
+  "l360": {
+   "aTop": 832.609375,
+   "cTop": 1287.78125,
+   "aBottom": 1275.78125,
+   "sw": 360
+  }
+ },
+ "ok": {
+  "O1": true,
+  "O2": true,
+  "O3": true,
+  "O4": true,
+  "O5": true,
+  "O6": true
+ },
+ "all": true
+}
