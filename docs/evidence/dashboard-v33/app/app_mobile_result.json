@@ -1,0 +1,556 @@
+{
+ "profiles": {
+  "320 portrait": {
+   "vp": {
+    "width": 320,
+    "height": 640
+   },
+   "views": {
+    "overview": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "p.muted \"CR = warm-up + casting d\" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"SPL FR LW · Bore B/H (5.\" 110×20",
+      "div.tile-delta \"every row has a denomina\" 110×20",
+      "div.tile-delta \"fewer than 100 pieces: r\" 266×20",
+      "p.muted \"Share of rejects = this \" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"107 ÷ 18,440 cast, Nov 1\" 266×20",
+      "div.tile-delta \"incl. 3 cast before Nov \" 110×20",
+      "div.tile-delta \"Last 4 days provisional\" 110×20",
+      "p.muted \"Leak-test failure rate u\" 296×39",
+      "p.muted \"Tests through Nov 23 · d\" 270×39",
+      "p.muted \"Tested-clean needs a rec\" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"incl. 1 cast before Nov \" 110×20",
+      "div.tile-delta \"Last 4 days provisional\" 110×20",
+      "p.muted \"Leak-test failure rate f\" 296×39",
+      "p.muted \"Tests through Nov 23 · d\" 270×39",
+      "p.muted \"Tested-clean needs a rec\" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"a wheel at welding and r\" 266×20",
+      "div.tile-delta \"204 operations · 50.0% o\" 110×20",
+      "div.tile-delta \"operations whose sheet r\" 110×20"
+     ],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "p.muted \"Rejects by the date and \" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"(CR 2,992 + MR 726 + CRA\" 266×20",
+      "div.tile-delta \"rejects on 3 days, in th\" 110×20",
+      "div.tile-delta \"no GDC count: Nov 5\" 110×20",
+      "p.muted \"App entries and uploaded\" 270×39"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 320,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"(CR 2,992 + MR 726 + CRA\" 266×20",
+      "div.tile-delta \"rejects on 3 days, in th\" 110×20",
+      "div.tile-delta \"no GDC count: Nov 5\" 110×20",
+      "p.muted \"App entries and uploaded\" 270×39"
+     ],
+     "tiny": []
+    }
+   }
+  },
+  "Galaxy S8": {
+   "vp": {
+    "width": 360,
+    "height": 740
+   },
+   "views": {
+    "overview": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "p.muted \"CR = warm-up + casting d\" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"SPL FR LW · Bore B/H (5.\" 130×20",
+      "div.tile-delta \"every row has a denomina\" 130×20",
+      "p.muted \"Share of rejects = this \" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"107 ÷ 18,440 cast, Nov 1\" 306×20",
+      "div.tile-delta \"incl. 3 cast before Nov \" 130×20",
+      "div.tile-delta \"Last 4 days provisional\" 130×20",
+      "p.muted \"Tests through Nov 23 · d\" 310×39",
+      "p.muted \"Tested-clean needs a rec\" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"incl. 1 cast before Nov \" 130×20",
+      "div.tile-delta \"Last 4 days provisional\" 130×20",
+      "p.muted \"Leak-test failure rate f\" 336×39",
+      "p.muted \"Tests through Nov 23 · d\" 310×39",
+      "p.muted \"Tested-clean needs a rec\" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"a wheel at welding and r\" 306×20",
+      "div.tile-delta \"204 operations · 50.0% o\" 130×20",
+      "div.tile-delta \"operations whose sheet r\" 130×20"
+     ],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "p.muted \"Rejects by the date and \" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"(CR 2,992 + MR 726 + CRA\" 306×20",
+      "div.tile-delta \"rejects on 3 days, in th\" 130×20",
+      "div.tile-delta \"no GDC count: Nov 5\" 130×20",
+      "p.muted \"App entries and uploaded\" 310×39"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 360,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"(CR 2,992 + MR 726 + CRA\" 306×20",
+      "div.tile-delta \"rejects on 3 days, in th\" 130×20",
+      "div.tile-delta \"no GDC count: Nov 5\" 130×20",
+      "p.muted \"App entries and uploaded\" 310×39"
+     ],
+     "tiny": []
+    }
+   }
+  },
+  "iPhone 13": {
+   "vp": {
+    "width": 390,
+    "height": 664
+   },
+   "views": {
+    "overview": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "p.muted \"CR = warm-up + casting d\" 340×39"
+     ],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"SPL FR LW · Bore B/H (5.\" 145×20",
+      "div.tile-delta \"every row has a denomina\" 145×20",
+      "p.muted \"Share of rejects = this \" 340×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"107 ÷ 18,440 cast, Nov 1\" 336×20",
+      "div.tile-delta \"incl. 3 cast before Nov \" 145×20",
+      "p.muted \"Tests through Nov 23 · d\" 340×39",
+      "p.muted \"Tested-clean needs a rec\" 340×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"incl. 1 cast before Nov \" 145×20",
+      "p.muted \"Leak-test failure rate f\" 366×39",
+      "p.muted \"Tests through Nov 23 · d\" 340×39",
+      "p.muted \"Tested-clean needs a rec\" 340×39"
+     ],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"a wheel at welding and r\" 336×20",
+      "div.tile-delta \"204 operations · 50.0% o\" 145×20",
+      "div.tile-delta \"operations whose sheet r\" 145×20"
+     ],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 390,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"rejects on 3 days, in th\" 145×20",
+      "p.muted \"App entries and uploaded\" 340×39"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 390,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"rejects on 3 days, in th\" 145×20",
+      "p.muted \"App entries and uploaded\" 340×39"
+     ],
+     "tiny": []
+    }
+   }
+  },
+  "Pixel 7": {
+   "vp": {
+    "width": 412,
+    "height": 839
+   },
+   "views": {
+    "overview": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "p.muted \"CR = warm-up + casting d\" 362×39"
+     ],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"SPL FR LW · Bore B/H (5.\" 156×20",
+      "div.tile-delta \"every row has a denomina\" 156×20"
+     ],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"107 ÷ 18,440 cast, Nov 1\" 358×20",
+      "p.muted \"Tested-clean needs a rec\" 362×39"
+     ],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "p.muted \"Leak-test failure rate f\" 388×39",
+      "p.muted \"Tested-clean needs a rec\" 362×39"
+     ],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"204 operations · 50.0% o\" 156×20",
+      "div.tile-delta \"operations whose sheet r\" 156×20"
+     ],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 412,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"rejects on 3 days, in th\" 156×20"
+     ],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 412,
+     "cut": [],
+     "small": [
+      "div.tile-delta \"rejects on 3 days, in th\" 156×20"
+     ],
+     "tiny": []
+    }
+   }
+  },
+  "iPhone 13 landscape": {
+   "vp": {
+    "width": 750,
+    "height": 342
+   },
+   "views": {
+    "overview": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 750,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    }
+   }
+  },
+  "iPad Mini": {
+   "vp": {
+    "width": 768,
+    "height": 1024
+   },
+   "views": {
+    "overview": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 768,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    }
+   }
+  },
+  "iPad Mini landscape": {
+   "vp": {
+    "width": 1024,
+    "height": 768
+   },
+   "views": {
+    "overview": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=model": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=leak&die=S3": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=rework": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=wip": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-27&open=mr": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    },
+    "#view=recon&date=2026-11-10": {
+     "sw": 1024,
+     "cut": [],
+     "small": [],
+     "tiny": []
+    }
+   }
+  }
+ },
+ "errs": [],
+ "ok": {
+  "320 portrait": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": false
+  },
+  "Galaxy S8": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": false
+  },
+  "iPhone 13": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": false
+  },
+  "Pixel 7": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": false
+  },
+  "iPhone 13 landscape": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": true
+  },
+  "iPad Mini": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": true
+  },
+  "iPad Mini landscape": {
+   "A1": true,
+   "A2": true,
+   "A3": true,
+   "A4": true
+  }
+ },
+ "all": false
+}

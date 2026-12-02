@@ -168,7 +168,7 @@
     .rj-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
   }
   #rj-model { min-height: 36px; }
-  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
+  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model, .rj .rj-upbtn, .rj .rj-btn, .rj .rj-btn-ghost { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
     /* v26 (Fable): every other control reaches 44 px on touch screens */
     .rj .dash-select, .rj .rj-chip, .rj .rj-calnav button, .rj .rj-cal thead th button, .rj .rj-cal td button { min-height: 44px; }
     .rj .rj-calnav button { min-width: 44px; }   /* v29 (Fable) */
@@ -817,7 +817,11 @@
       svg.append('rect').attr('class', 'rj-gapband').attr('x', x0).attr('y', m.t).attr('width', Math.max(4, x1 - x0)).attr('height', H - m.t - m.b);
       if (x1 - x0 > RJ.textW(g.label || '', 400, 11) + 6) svg.append('text').attr('class', 'rj-anno rj-anno-ref rj-gaptext').attr('x', (x0 + x1) / 2).attr('y', m.t + 12).attr('text-anchor', 'middle').text(g.label || ''); }
     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat(W >= 520 ? '%-d %b' : '%-d')).tickSize(0).tickPadding(6))
-      .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+      .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
+      // v33 (phone and tablet audit): a date label centred on the first or last tick ran into the y-axis labels ("1 Sep" over "0%")
+      // or past the chart's edge; such a label is aligned to start at, or end at, its tick instead
+      .call((g) => g.selectAll('.tick').each(function () { const tx = +((this.getAttribute('transform') || '').match(/translate\(([-\d.e]+)/) || [0, 0])[1], t = this.querySelector('text'); if (!t) return;
+        const hw = RJ.textW(t.textContent, 400) / 2; if (tx - hw < m.l) t.setAttribute('text-anchor', 'start'); else if (tx + hw > W) t.setAttribute('text-anchor', 'end'); }));
     const dec = y.domain()[1] < 0.05 ? 1 : 0;   // one decimal below 5%: half-percent ticks never repeat a label
     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(dec) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
       .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });

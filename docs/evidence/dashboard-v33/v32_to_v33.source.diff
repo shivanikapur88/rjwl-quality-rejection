@@ -1,6 +1,28 @@
 --- v32/analysis-dashboard-page.source.html
 +++ v33/analysis-dashboard-page.source.html
-@@ -939,9 +939,11 @@
+@@ -168,7 +168,7 @@
+     .rj-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+   }
+   #rj-model { min-height: 36px; }
+-  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
++  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model, .rj .rj-upbtn, .rj .rj-btn, .rj .rj-btn-ghost { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
+     /* v26 (Fable): every other control reaches 44 px on touch screens */
+     .rj .dash-select, .rj .rj-chip, .rj .rj-calnav button, .rj .rj-cal thead th button, .rj .rj-cal td button { min-height: 44px; }
+     .rj .rj-calnav button { min-width: 44px; }   /* v29 (Fable) */
+@@ -817,7 +817,11 @@
+       svg.append('rect').attr('class', 'rj-gapband').attr('x', x0).attr('y', m.t).attr('width', Math.max(4, x1 - x0)).attr('height', H - m.t - m.b);
+       if (x1 - x0 > RJ.textW(g.label || '', 400, 11) + 6) svg.append('text').attr('class', 'rj-anno rj-anno-ref rj-gaptext').attr('x', (x0 + x1) / 2).attr('y', m.t + 12).attr('text-anchor', 'middle').text(g.label || ''); }
+     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat(W >= 520 ? '%-d %b' : '%-d')).tickSize(0).tickPadding(6))
+-      .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
++      .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
++      // v33 (phone and tablet audit): a date label centred on the first or last tick ran into the y-axis labels ("1 Sep" over "0%")
++      // or past the chart's edge; such a label is aligned to start at, or end at, its tick instead
++      .call((g) => g.selectAll('.tick').each(function () { const tx = +((this.getAttribute('transform') || '').match(/translate\(([-\d.e]+)/) || [0, 0])[1], t = this.querySelector('text'); if (!t) return;
++        const hw = RJ.textW(t.textContent, 400) / 2; if (tx - hw < m.l) t.setAttribute('text-anchor', 'start'); else if (tx + hw > W) t.setAttribute('text-anchor', 'end'); }));
+     const dec = y.domain()[1] < 0.05 ? 1 : 0;   // one decimal below 5%: half-percent ticks never repeat a label
+     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(dec) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
+       .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+@@ -939,9 +943,11 @@
        // v31 (Astra): a day is in the month's Overall only when all four of its register inputs are present; a no-casting day with a blank
        // MR or CRAM is NOT (its rejects are recorded but left out of the month, and no 0% is claimed for it)
        const inMonth = [g, cr, mr, cram].every((x) => x != null);
@@ -13,7 +35,7 @@
  
    dash.calc('warmup', { inputs: ['days'], title: 'Warm-up shots', description: 'Warm-up shots on the last casting day against the 60-shot daily target, as a share of that day\'s GDC production (not the month\'s), and the casting days over 60 this month.',
      fn: (days) => { const cast = days.filter((r) => r.gdc_production > 0); if (!cast.length) return []; const last = cast[cast.length - 1];
-@@ -1018,13 +1020,14 @@
+@@ -1018,13 +1024,14 @@
        for (const r of E) { const c = castBy[r.date] || 0, w = nb(r.warm_up), st = nb(r.machine_setting), cr = nb(r.cr);
          const miss = [w == null ? 'warm-up' : null, st == null ? 'machine setting' : null].filter(Boolean);
          if (miss.length) { open += cr; detail.push(`${r.date}|${miss.join(' and ')} blank`); continue; }
@@ -30,7 +52,7 @@
  
    dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
      description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
-@@ -1372,6 +1375,8 @@
+@@ -1372,6 +1379,8 @@
    // v32 (Astra, review of v31): a selection belongs to ONE editor, identified by a non-empty id taken BEFORE the workbook is read. On any
    // change of editor, or an id that cannot be read, the workbook, its preview, the Replace job and the confirmations are all discarded:
    // only a message remains on screen, so no figure of one editor's unpublished workbook is ever shown to another.
@@ -39,7 +61,7 @@
    UP.discard = (why) => { UP.sel = (UP.sel || 0) + 1; UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
      UP.set({ phase: 'error', error: why, result: null, checkResults: null, fileName: null, state: null }); };
    UP.read = async (file) => {
-@@ -1425,7 +1430,7 @@
+@@ -1425,7 +1434,7 @@
      UP.applying = true; UP.set({ phase: 'uploading', step: 0, error: null });
      try {
        const [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]);
@@ -48,7 +70,7 @@
        { const now = await UP.whoami(); if (!now || now !== job.x.readBy) throw Object.assign(new Error(now ? 'The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm.' : 'Your editor identity could not be confirmed, so the workbook was discarded and nothing was published.'), { discard: true }); }
        same();
        if (job.accepted.length && !job.acceptDiff) throw new Error('The checks differ; tick the confirmation to publish this workbook with them.');
-@@ -1579,6 +1584,7 @@
+@@ -1579,6 +1588,7 @@
      const box = document.createElement('div'); box.className = 'rj-up';
      if (UP.phase === 'reading') box.append(msg('', `Reading ${UP.fileName}… a large workbook takes a few seconds.`));
      else if (UP.phase === 'error') box.append(msg('bad', 'Not read: ' + UP.error + ' Nothing was changed.'));
@@ -56,7 +78,7 @@
      else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
        const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
        const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-@@ -1627,7 +1633,12 @@
+@@ -1627,7 +1637,12 @@
    })();
    document.querySelectorAll('#upload-sheets').forEach((b) => b.addEventListener('click', () => {
      // v32 (Astra): a workbook checked by another editor (or an editor that can no longer be identified) is discarded when the dialog opens
@@ -70,7 +92,7 @@
      document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
    // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
    document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
-@@ -1732,6 +1743,7 @@
+@@ -1732,6 +1747,7 @@
      if (hi) svg.append('text').attr('class', 'rj-anno rj-hilabel').attr('x', cx(hi.d)).attr('y', y(hi.v) - 7).attr('text-anchor', cx(hi.d) > W - 80 ? 'end' : cx(hi.d) < m.l + 60 ? 'start' : 'middle').text(`${RJ.pct(hi.v, 1)} · ${RJ.day(hi.d)}`);
      svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l).attr('y', m.t + H1 + gap - 3).text('Wheels cast');
      for (const q of pts) if (q.r && q.r.gdc_production > 0) svg.append('rect').attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y2(q.r.gdc_production)).attr('height', y2(0) - y2(q.r.gdc_production)).attr('rx', 1).style('fill', 'var(--color-fg-muted)');
@@ -78,7 +100,7 @@
      for (const q of pts) if (q.r && q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y2(0) - 6})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
      svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(2).tickFormat((v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v)).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').remove());
      const step = W < 420 ? 7 : 4, ticks = dates.filter((d, i) => i % step === 0);
-@@ -1739,23 +1751,39 @@
+@@ -1739,23 +1755,39 @@
      el.replaceChildren(svg.node()); const tip = RJ.tip(el);
      const say = (q) => { const r = q.r, day = RJ.day(q.d); if (!r) return `${day}: no register row`;
        if (r.no_gdc) return r.in_month ? `${day}: No casting · ${RJ.int(rej(r))} rejects included in the month` : `${day}: No casting · ${RJ.int(rej(r))} rejects recorded, not in the month's total (a register input is blank)`;
@@ -126,7 +148,7 @@
    dash.draw('ovDaily', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s); RJ.dailyLoss(el, s.data, RJ.OVERALL[0]); });
    dash.draw('ovDailyNote', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
      const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), nc = s.data.filter((r) => r.no_gdc && r.in_month), ncOut = s.data.filter((r) => r.no_gdc && !r.in_month), bl = s.data.filter((r) => r.overall_pct == null && r.blank);
-@@ -1764,6 +1792,7 @@
+@@ -1764,6 +1796,7 @@
      el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
        + (ncOut.length ? ` ◇ No casting, and a register input blank, so its rejects are not in the month's total (${RJ.range(ncOut.map((r) => r.date))}).` : '')
        + (bl.some((r) => !r.no_gdc) ? ` A gap is a day with a blank register input (${RJ.range(bl.filter((r) => !r.no_gdc).map((r) => r.date))}).` : '')
@@ -134,7 +156,7 @@
        + (miss.length ? ` No register row: ${RJ.range(miss)} (the line breaks there).` : ''); });
    // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
    dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
-@@ -1780,7 +1809,7 @@
+@@ -1780,7 +1813,7 @@
      const left = r0.incomplete ? ` Not in this total: ${RJ.int(r0.omitted)} rejects recorded on ${RJ.range(r0.omitted_dates.split(' '))}, where a register input is blank.` : '';
      // v32 (Astra): no complete date: the figure is unavailable, and the recorded rejects are said apart, never a "0 rejected wheels" month
      if (r0.eligible === 0) { el.textContent = `Overall unavailable · no complete register dates.${r0.incomplete ? ` Recorded rejects on dates with a blank register input: ${RJ.int(r0.omitted)} (${RJ.range(r0.omitted_dates.split(' '))}).` : ''}`; return; }

@@ -1224,7 +1224,7 @@ Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the
 
 ## 49. Shared dashboard v33: Astra's review of v32 (branch `claude/dashboard-v33`)
 
-Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a facilitated morning quality meeting and supervised November die reviews, and hold routine use of the shared Upload sheets workflow. v33 fixes her two High and two Medium findings and takes both suggestions, each with a test on synthetic data. Published as store version 37, page only: the die tables, their digests and datasets version 7 are unchanged.
+Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a facilitated morning quality meeting and supervised November die reviews, and hold routine use of the shared Upload sheets workflow. v33 fixes her two High and two Medium findings and takes both suggestions, each with a test on synthetic data. Published as store version 37, then 38 with three fixes from the owner's phone and tablet audit; page only: the die tables, their digests and datasets version 7 are unchanged.
 
 | Check | Result |
 |---|---|
@@ -1233,8 +1233,10 @@ Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a f
 | Die card G1–G49, load L1–L17 | pass (no change to the die tables) |
 | Die importer, 41 cases; WIP importer, 38; builder B1–B18; verifier (9) | pass; the build reproduces byte for byte |
 | Contrast, one-writer, design, labels, leak, reader, Replace | 0 of 17,152 below the minimums, now with the marks inside the loss band measured against the band as painted, and hollow circles by their ring; 246 mouse + 254 keyboard actions; the rest pass; Replace identical to v25 |
-| Mutation | 198 mutants: running at this commit; the result is added in a follow-up commit (`results/mutation_result.json`) |
-| Live | store version 37 read back equal to `build/` (`tools/check_publish_plan.py verify`) |
+| Phone and tablet (`harness/v33mobile.js`) | 10 device profiles (320 px to iPad landscape), every tab: no sideways scroll, nothing cut off, no clipped text, no overlapping chart labels, 44 px touch targets, Upload dialog fits. Fixed: date labels over "0%" on three trend charts at 768–932 px; "Upload sheets" and the dialog's buttons below 44 px on touch screens. |
+| App (r3, `c3cbf08`, unchanged) | build incl. Android 0 errors; unit 402/402; end to end 57/57; APK SHA-256 equal to the r3 build; phone audit: one finding (tap-to-open notes 20/39 px tall on phones), left for an app release |
+| Mutation | 198 mutants: running on the final build (store version 38); the result is added in a follow-up commit (`results/mutation_result.json`) |
+| Live | store versions 37 and 38 read back equal to their builds (`tools/check_publish_plan.py verify`); the owner opened version 37: the dashboard's own check passed |
 
 **Open:**
 - the plant's confirmation of layout v2;

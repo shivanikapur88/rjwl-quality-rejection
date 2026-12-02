@@ -115,7 +115,9 @@ for (const g of opts.gaps || []) { const x0 = Math.max(m.l, x(new Date(g.from + 
 svg.append('rect').attr('class', 'rj-gapband').attr('x', x0).attr('y', m.t).attr('width', Math.max(4, x1 - x0)).attr('height', H - m.t - m.b);
 if (x1 - x0 > RJ.textW(g.label || '', 400, 11) + 6) svg.append('text').attr('class', 'rj-anno rj-anno-ref rj-gaptext').attr('x', (x0 + x1) / 2).attr('y', m.t + 12).attr('text-anchor', 'middle').text(g.label || ''); }
 svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat(W >= 520 ? '%-d %b' : '%-d')).tickSize(0).tickPadding(6))
-.call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+.call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'))
+.call((g) => g.selectAll('.tick').each(function () { const tx = +((this.getAttribute('transform') || '').match(/translate\(([-\d.e]+)/) || [0, 0])[1], t = this.querySelector('text'); if (!t) return;
+const hw = RJ.textW(t.textContent, 400) / 2; if (tx - hw < m.l) t.setAttribute('text-anchor', 'start'); else if (tx + hw > W) t.setAttribute('text-anchor', 'end'); }));
 const dec = y.domain()[1] < 0.05 ? 1 : 0;
 svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(dec) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
 .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
@@ -206,5 +208,5 @@ for (const c of cells) { const td = tr.insertCell(); if (c && typeof c === 'obje
 return tr; };
 };
 m.rjFn['rj-1'].call(window);
-(m.rjParts = m.rjParts || []).push('rj-1:8c61c1cb');
+(m.rjParts = m.rjParts || []).push('rj-1:e2683e3b');
 }

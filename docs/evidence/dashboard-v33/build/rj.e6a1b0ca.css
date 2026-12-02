@@ -148,7 +148,7 @@ radial-gradient(farthest-side at 100% 50%, color-mix(in srgb, var(--color-fg) 28
 .rj-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
 }
 #rj-model { min-height: 36px; }
-@media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
+@media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model, .rj .rj-upbtn, .rj .rj-btn, .rj .rj-btn-ghost { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
 .rj .dash-select, .rj .rj-chip, .rj .rj-calnav button, .rj .rj-cal thead th button, .rj .rj-cal td button { min-height: 44px; }
 .rj .rj-calnav button { min-width: 44px; }   
 .rj .rj-link { display: inline-block; padding: 14px 0; margin: -14px 0; }
@@ -309,4 +309,4 @@ background: var(--color-bg, #fff); border-top: 1px solid var(--color-border-line
 .rj-cover li.ok::before { content: "✓"; color: var(--color-ok); }
 .rj-cover li.gap::before { content: "?"; color: var(--color-bad); font-weight: 600; }
 
-#rj-parts { --rj-css-1: "d65a1b7a"; }
+#rj-parts { --rj-css-1: "2224a5d9"; }
