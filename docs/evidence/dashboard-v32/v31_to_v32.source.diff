@@ -1,0 +1,316 @@
+--- /home/user/rjwl-analysis/docs/evidence/dashboard-v31/analysis-dashboard-page-v31.source.html	2026-12-02 14:32:13.139814433 +0000
++++ /home/user/rjwl-analysis/docs/evidence/dashboard-v32/analysis-dashboard-page-v32.source.html	2026-12-02 16:01:04.045358941 +0000
+@@ -113,6 +113,9 @@
+   .rj-chart svg { display: block; width: 100%; overflow: visible; }
+   .rj-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+   .rj-chart .rj-label { fill: var(--color-fg); }
++  .rj-chart .rj-hb-group .rj-label, .rj-chart .rj-hb-group .rj-val { font-weight: 600; }
++  .rj-chart .rj-hb-sub .rj-label { fill: var(--color-fg-muted); }
++  .rj-chart .rj-lossband { fill: var(--color-bad); fill-opacity: 0.14; }
+   .rj-chart text.rj-val, .rj-chart text.rj-ref { paint-order: stroke; stroke: var(--color-panel); stroke-width: 4px; stroke-linejoin: round; }
+   .rj-chart-sm { min-height: 60px; }
+   .rj-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+@@ -400,11 +403,11 @@
+     <!-- v30 (owner): the morning meeting's first question, where the wheels were lost: one loss trend and one loss breakdown -->
+     <div class="rj-grid-2" id="ov-loss">
+       <div class="rj-card" id="ov-daily"><h3>Daily overall rejection · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+-        <p class="rj-sub rj-noclamp">(CR + MR + CRAM) ÷ wheels cast (GDC) each day, against the 5% plant target, with the wheels cast below on the same dates</p>
++        <p class="rj-sub rj-noclamp" data-draw="ovDailyHead" data-source="days">—</p>
+         <div class="rj-chart" data-draw="ovDaily" data-source="days" role="img" aria-label="Daily overall rejection rate and wheels cast"></div>
+         <p class="rj-foot rj-noclamp" data-draw="ovDailyNote" data-source="days"></p></div>
+       <div class="rj-card" id="ov-booked"><h3>Where the month's rejected wheels were booked</h3>
+-        <p class="rj-sub rj-noclamp">Rejected wheels on one scale, with each one's share of all rejects. Machine setting is counted once, under CR. CR %, MR % and CRAM % use different production bases and cannot be added; these counts can.</p>
++        <p class="rj-sub rj-noclamp" data-draw="ovBookedHead" data-source="booked">—</p>
+         <div class="rj-chart" data-draw="ovBooked" data-source="booked" role="img" aria-label="Rejected wheels by where they were booked"></div>
+         <p class="rj-foot rj-noclamp" data-draw="ovBookedNote" data-source="booked"></p></div>
+     </div>
+@@ -707,7 +710,7 @@
+   RJ.colors = () => [dash.colors[0], dash.colors[1] || dash.colors[0], dash.colors[2] || dash.colors[0], dash.colors[3] || dash.colors[1] || dash.colors[0]];
+   RJ.P = { dark: 'var(--rj-rej-dark)', rej: 'var(--rj-rej)', rej2: 'var(--rj-rej-2)', rej3: 'var(--rj-rej-3)', rej4: 'var(--rj-rej-4)', rw: 'var(--rj-rw)', rw2: 'var(--rj-rw-2)', ok: 'var(--rj-ok)', neutral: 'var(--rj-neutral)' };
+   RJ.ok = (id) => dash.data(id).status === 'ok';
+-  RJ.empty = (el, s) => { const err = s && s.status === 'error'; el.replaceChildren(Object.assign(document.createElement('p'), { className: err ? 'rj-fail' : 'rj-foot', textContent: err ? 'This data did not load.' : '—' })); };
++  RJ.empty = (el, s, msg) => { const err = s && s.status === 'error'; el.replaceChildren(Object.assign(document.createElement('p'), { className: err ? 'rj-fail' : 'rj-foot', textContent: err ? 'This data did not load.' : msg || '—' })); };
+   RJ.tip = (host) => { const t = document.createElement('div'); t.className = 'rj-tip'; t.hidden = true; host.append(t);
+     return { show(ev, text) { t.textContent = text; t.hidden = false; const b = host.getBoundingClientRect();
+       clearTimeout(t._h); if (ev.pointerType && ev.pointerType !== 'mouse') t._h = setTimeout(() => { t.hidden = true; }, 3500);
+@@ -733,10 +736,11 @@
+     // v29 (Astra): the reference line in the muted text colour (≥ 3:1 against the card), with its label when given
+     if (opts.ref != null) svg.append('line').attr('class', 'rj-refline').attr('x1', x(opts.ref)).attr('x2', x(opts.ref)).attr('y1', opts.refLabel ? 14 : 0).attr('y2', H).style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5).attr('stroke-dasharray', '4 3');
+     if (opts.ref != null && opts.refLabel) svg.append('text').attr('class', 'rj-ref').attr('x', x(opts.ref)).attr('y', 10).attr('text-anchor', x(opts.ref) > W / 2 ? 'end' : 'start').attr('dx', x(opts.ref) > W / 2 ? -4 : 4).text(opts.refLabel);
+-    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${m.t + i * bh})`);
++    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${m.t + i * bh})`).attr('class', (r) => (r.group ? 'rj-hb-group' : r.sub ? 'rj-hb-sub' : null));
+     if (compact) g.append('text').attr('class', 'rj-label').attr('x', 0).attr('y', 11).text((r) => r.label);
+     else g.append('text').attr('class', 'rj-label').attr('x', lw - 8).attr('y', bh / 2).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.label);
+-    g.append('rect').attr('x', lw).attr('y', y0 + 5).attr('height', bh - y0 - 10).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.value) - lw)).style('fill', (r) => r.color || RJ.P.rej)
++    // v32 (design): a part row (r.sub) has a thinner bar in the same colour under its department row (r.group, bold label)
++    g.append('rect').attr('x', lw).attr('y', (r) => y0 + (r.sub ? 8 : 5)).attr('height', (r) => bh - y0 - (r.sub ? 16 : 10)).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.value) - lw)).style('fill', (r) => r.color || RJ.P.rej)
+       .style('fill-opacity', (r) => (r.fade ? 0.65 : 1));   // context bars: the series colour, lighter, still 3:1 against the card
+     g.append('text').attr('class', 'rj-val').attr('x', (r) => (opts.ref != null ? W - m.r : x(r.value) + 6)).attr('text-anchor', opts.ref != null ? 'end' : 'start')   // with an average line: values in their own column
+       .attr('y', y0 + (bh - y0) / 2).attr('dy', '0.35em').text((r) => r.text || '');
+@@ -960,7 +964,7 @@
+     return Object.keys(need).map((dept) => { const nums = need[dept].filter((k) => k !== den[dept]);
+       const ok = ruled.filter((r) => need[dept].every((k) => nb(r[k]) != null)), bad = ruled.filter((r) => !need[dept].every((k) => nb(r[k]) != null));
+       const rejected = d3.sum(ok, (r) => d3.sum(nums, (k) => nb(r[k]))), produced = d3.sum(ok, (r) => nb(r[den[dept]])), partial = produced > 0 ? rejected / produced : null;
+-      return { dept, rejected, produced, pct: bad.length ? null : partial, partial_pct: partial, incomplete_days: bad.map((r) => r.date).join(' '),
++      return { dept, rejected, produced, days: ok.length, pct: bad.length ? null : partial, partial_pct: partial, incomplete_days: bad.map((r) => r.date).join(' '),
+         omitted_rejects: d3.sum(bad, (r) => d3.sum(nums, (k) => nb(r[k]) || 0)), omitted_produced: d3.sum(bad, (r) => nb(r[den[dept]]) || 0) }; }); };
+ 
+   dash.calc('lastday', { inputs: ['days'], title: 'Last production day', description: 'The latest day with both GDC and machining production.',
+@@ -997,23 +1001,30 @@
+ 
+   // v30 (owner): where the month's rejected wheels were booked, on one count scale: the parts of CR (casting defects, warm-up and machine
+   // setting, the setting counted once, under CR), MR and CRAM, each with its share of all rejects.
+-  // v31 (Astra, review of v30): on EXACTLY the dates the month's Overall uses (every register input of the day present), so the bars add up
+-  // to the Overall rejected wheels; the rejects recorded on other dates are named apart, never mixed in. The parts are summed day by day on
+-  // those dates: casting defects from the GDC stage sheet, warm-up and machine setting from the register. A part of the register's CR they
+-  // do not explain is its own row; if they add up to MORE than the register's CR, CR's split is withheld (CR shown whole, the difference named).
++  // v31 (Astra): on EXACTLY the dates the month's Overall uses (every register input of the day present), so the bars add up to the
++  // Overall figure; the rejects recorded on other dates are named apart.
++  // v32 (Astra, review of v31): CR's split is RECONCILED DATE BY DATE. On a date whose warm-up and setting are present and whose stage-sheet
++  // casting defects + warm-up + setting equal that date's CR (plant rule), the parts are counted; on any other date the CR stays whole in
++  // its own row, with the date and the reason (a blank component, or the two figures), so neither a missing input nor two opposite daily
++  // differences can make the month's split look explained. With no complete date at all there is no Overall figure (eligible 0).
+   dash.calc('booked', { inputs: ['daily', 'model_daily'], title: 'Where the rejected wheels were booked',
+-    description: 'The month\'s rejected wheels by where they were booked, on the dates the month\'s Overall counts (every register input present): casting defects (GDC stage sheet), warm-up and machine setting (register; the parts of CR as the plant rule has it, setting counted once, under CR), MR and CRAM (register), each with its share of all rejects. A part of CR the stage sheet does not explain is its own row; if the parts exceed the register\'s CR, CR\'s split is withheld. Rejects on dates with a blank register input are reported apart.',
++    description: 'The month\'s rejected wheels by where they were booked, on the dates the month\'s Overall counts (every register input present): CR split into casting defects (GDC stage sheet), warm-up and machine setting (register) on the dates where those parts equal that date\'s CR, CR kept whole on the other dates (named, with the reason), then MR and CRAM (register), each with its share of all rejects. Rejects on dates with a blank register input are reported apart; with no complete date the month\'s figure is unavailable.',
+     fn: (daily0, md) => { const ruled = window.RJCRRULE(daily0, md), nb = window.RJNB, ov = window.RJMTD(daily0, md).find((r) => r.dept === 'Overall'); if (!ov || !ruled.length) return [];
+-      const full = (r) => ['gdc_production', 'cr', 'mr', 'cram'].every((k) => nb(r[k]) != null), E = ruled.filter(full), inE = new Set(E.map((r) => r.date));
++      const full = (r) => ['gdc_production', 'cr', 'mr', 'cram'].every((k) => nb(r[k]) != null), E = ruled.filter(full), castBy = {};
++      for (const r of md) if (r.stage === 'GDC (CR)') castBy[r.date] = (castBy[r.date] || 0) + (+r.rejected || 0);
++      const base = { incomplete: ov.incomplete_days ? 1 : 0, omitted: ov.omitted_rejects, omitted_dates: ov.incomplete_days, eligible: E.length };
++      if (!E.length) return [{ category: 'none', dept: '', wheels: 0, share: null, total: 0, open: 0, open_detail: '', ...base }];
++      let cast = 0, warm = 0, set = 0, open = 0; const detail = [];
++      for (const r of E) { const c = castBy[r.date] || 0, w = nb(r.warm_up), st = nb(r.machine_setting), cr = nb(r.cr);
++        const miss = [w == null ? 'warm-up' : null, st == null ? 'machine setting' : null].filter(Boolean);
++        if (miss.length) { open += cr; detail.push(`${r.date}|${miss.join(' and ')} blank`); continue; }
++        if (Math.round(c + w + st) !== Math.round(cr)) { open += cr; detail.push(`${r.date}|CR ${Math.round(cr)}, its parts ${Math.round(c + w + st)}`); continue; }
++        cast += c; warm += w; set += st; }
+       const cr = d3.sum(E, (r) => nb(r.cr)), mr = d3.sum(E, (r) => nb(r.mr)), cram = d3.sum(E, (r) => nb(r.cram)), total = cr + mr + cram;
+-      const parts = [['Casting defects', d3.sum(md.filter((r) => r.stage === 'GDC (CR)' && inE.has(r.date)), (r) => +r.rejected || 0)],
+-        ['Warm-up', d3.sum(E, (r) => +r.warm_up || 0)], ['Machine setting', d3.sum(E, (r) => +r.machine_setting || 0)]];
+-      const splitSum = d3.sum(parts, (q) => q[1]), resid = cr - splitSum, withheld = resid < 0;
+-      const rows = withheld ? [{ category: 'CR', dept: 'CR', wheels: cr }]
+-        : [...parts.map(([category, wheels]) => ({ category, dept: 'CR', wheels })), ...(resid > 0 ? [{ category: 'CR not split by the stage sheets', dept: 'CR', wheels: resid }] : [])];
++      const rows = [['Casting defects', cast], ['Warm-up', warm], ['Machine setting', set]].map(([category, wheels]) => ({ category, dept: 'CR', wheels }));
++      if (open > 0 || detail.length) rows.push({ category: 'CR not reconciled by date', dept: 'CR', wheels: open });
+       rows.push({ category: 'MR', dept: 'MR', wheels: mr }, { category: 'CRAM', dept: 'CRAM', wheels: cram });
+-      return rows.map((r) => ({ ...r, share: total > 0 ? r.wheels / total : null, total, overall: ov.rejected, cr_total: cr, split_sum: splitSum, split_withheld: withheld ? 1 : 0,
+-        incomplete: ov.incomplete_days ? 1 : 0, omitted: ov.omitted_rejects, omitted_dates: ov.incomplete_days })); } });
++      return rows.map((r) => ({ ...r, share: total > 0 ? r.wheels / total : null, total, open, open_detail: detail.join(';'), ...base })); } });
+ 
+   dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
+     description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
+@@ -1358,6 +1369,11 @@
+ 
+   // v31 (Astra): who checked a workbook is recorded with it; Replace refuses when the editor is no longer the same (fresh confirmation needed)
+   UP.whoami = async () => { try { const u = window.claude?.use ? await claude.use('user') : null; return u && typeof u.id === 'function' ? await u.id() : null; } catch { return null; } };
++  // v32 (Astra, review of v31): a selection belongs to ONE editor, identified by a non-empty id taken BEFORE the workbook is read. On any
++  // change of editor, or an id that cannot be read, the workbook, its preview, the Replace job and the confirmations are all discarded:
++  // only a message remains on screen, so no figure of one editor's unpublished workbook is ever shown to another.
++  UP.discard = (why) => { UP.sel = (UP.sel || 0) + 1; UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
++    UP.set({ phase: 'error', error: why, result: null, checkResults: null, fileName: null, state: null }); };
+   UP.read = async (file) => {
+     // Astra fifteenth recheck: no workbook can be chosen while Replace runs (the picker is disabled too); the running job keeps its own.
+     if (UP.applying) return;
+@@ -1366,12 +1382,16 @@
+     const sel = UP.sel = (UP.sel || 0) + 1;
+     UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
+     UP.set({ phase: 'reading', fileName: file.name, error: null, result: null, checkResults: null });
++    const who = await UP.whoami();
++    if (sel !== UP.sel) return;
++    if (!who) { UP.discard('Your editor identity could not be confirmed, so the workbook was not read.'); return; }
+     try {
+       if (!/\.xls[xm]$/i.test(file.name)) throw new Error('Choose the .xlsm or .xlsx workbook (an older .xls file cannot be read here).');
+       if (file.size > UP.LIMITS.file) throw new Error(`The workbook is larger than ${UP.LIMITS.file / 1048576} MB.`);
+       const x = UP.validate(await UP.extract(await UP.readWorkbook(await file.arrayBuffer())));
+-      x.readBy = await UP.whoami();
++      x.readBy = who; const now = await UP.whoami();
+       if (sel !== UP.sel) return;   // another workbook was chosen meanwhile
++      if (now !== who) { UP.discard('The editor changed while the workbook was read, so it was discarded. Choose it again.'); return; }
+       x.fileName = file.name; x.sel = sel;
+       // Astra sixteenth recheck: a workbook for ANOTHER month than the one on the dashboard needs its own confirmation.
+       // Astra seventeenth recheck: an unreadable month needs a confirmation too ('unknown').
+@@ -1406,7 +1426,7 @@
+     try {
+       const [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]);
+       if (!assets || !db || !user || !(await user.canEdit())) throw new Error('Only editors of this dashboard can upload sheets.');
+-      if ((await UP.whoami()) !== job.x.readBy) { UP.acceptDiff = false; UP.acceptMonth = false; throw new Error('The editor changed since this workbook was checked; choose it again and confirm.'); }
++      { const now = await UP.whoami(); if (!now || now !== job.x.readBy) throw Object.assign(new Error(now ? 'The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm.' : 'Your editor identity could not be confirmed, so the workbook was discarded and nothing was published.'), { discard: true }); }
+       same();
+       if (job.accepted.length && !job.acceptDiff) throw new Error('The checks differ; tick the confirmation to publish this workbook with them.');
+       if (job.x.otherMonth && !job.acceptMonth) throw new Error('This workbook is for another month than the dashboard shows; tick the confirmation to publish it.');
+@@ -1548,6 +1568,7 @@
+       UP.applying = false; UP.set({ phase: 'done', period, checkResults: job.checks, verified: complete && recorded, check: { ...check, recorded }, tables: ids.length });
+     } catch (e) {
+       const some = job.written.length; UP.applying = false;
++      if (e && e.discard && !some) { UP.discard(e.message); return; }   // v32: nothing written; no preview of the workbook stays on screen
+       UP.set({ phase: e && e.superseded ? 'superseded' : some ? 'partial' : 'failed', error: (e && (e.message || e.code)) || String(e), state: job.state || null });   // 'failed': every source read back as before
+     } finally { if (UP.applying) { UP.applying = false; UP.set({}); } }
+   };
+@@ -1605,6 +1626,8 @@
+     if (window.claude?.use && (await show()) && window.RJUP === state) mine.forEach((b) => { if (b.isConnected) b.hidden = false; });
+   })();
+   document.querySelectorAll('#upload-sheets').forEach((b) => b.addEventListener('click', () => {
++    // v32 (Astra): a workbook checked by another editor (or an editor that can no longer be identified) is discarded when the dialog opens
++    if (UP.result && !UP.applying) { const x = UP.result; UP.whoami().then((now) => { if (UP.result === x && !UP.applying && (!now || now !== x.readBy)) UP.discard('The editor changed since this workbook was checked, so it was discarded. Choose it again.'); }); }
+     document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
+   // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
+   document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
+@@ -1657,7 +1680,8 @@
+   const mtdRow = (dept) => { const s = dash.data('mtd'); return s.status === 'ok' ? s.data.find((r) => r.dept === dept) : null; };
+   dash.draw('kpi', (el) => { const r = mtdRow(el.dataset.dept); el.textContent = r ? RJ.pct(r.pct) : '—'; });
+   dash.draw('targetText', (el) => { el.textContent = RJ.pct(RJ.OVERALL[0], 0); });
+-  dash.draw('mtdQty', (el) => { const r = mtdRow(el.dataset.dept); el.textContent = r && r[el.dataset.field] != null ? RJ.int(r[el.dataset.field]) : '—'; });   // v30 (owner): the month's rejected wheels and wheels cast
++  // v32 (Astra): with no complete register date the month's figure is unavailable ("—"), never a measured 0
++  dash.draw('mtdQty', (el) => { const r = mtdRow(el.dataset.dept); el.textContent = r && r.days > 0 && r[el.dataset.field] != null ? RJ.int(r[el.dataset.field]) : '—'; });   // v30 (owner): the month's rejected wheels and wheels cast
+   RJ.incompleteText = (r) => { const days = r.incomplete_days ? r.incomplete_days.split(' ') : [];
+     return `Incomplete: ${RJ.range(days)} blank · matched days ${RJ.pct(r.partial_pct)}`; };
+   RJ.incompleteTitle = (r) => `No official month rate: a register input is blank on ${RJ.range((r.incomplete_days || '').split(' ').filter(Boolean))}. Matched days only: ${RJ.pct(r.partial_pct)}`
+@@ -1677,29 +1701,38 @@
+   dash.draw('drv', (el) => { const s = dash.data('drivers'); if (s.status !== 'ok') { el.textContent = '—'; return; } const v = s.data[0][el.dataset.field];
+     el.textContent = /share|pct/.test(el.dataset.field) ? RJ.pct(v, 1) : RJ.int(v); });
+   // v30 (owner): the daily overall rejection on the Overview: the rate line against the 5% target, above the wheels cast that day, on one
+-  // date axis (each day a band). Red marks a day above the approved target, always with the words in the note and tooltip; a confirmed
+-  // no-casting day is a hollow diamond ("No casting · rejects included in month", never a good day); a day with a blank input is a gap.
++  // date axis (each day a band). A confirmed no-casting day is a hollow diamond ("No casting · rejects included in month", never a good
++  // day); a day with a blank input is a gap.
+   RJ.dailyLoss = (el, days, target) => {
+-    const W = Math.max(260, el.clientWidth), m = { l: 44, r: 12, t: 22, b: 24 }, H1 = 150, gap = 18, H2 = 56, H = m.t + H1 + gap + H2 + m.b;
++    // v32 (design, owner): the loss above target is ONE shaded band between the line and the target, instead of colour on every point;
++    // the worst day is labelled; the axis fits the data; a no-casting day is a hollow diamond where its wheels-cast bar would be, in the
++    // strip below. Red still marks only days above the approved target (their dots and the band).
++    const W = Math.max(260, el.clientWidth), m = { l: 44, r: 12, t: 22, b: 24 }, H1 = 150, gap = 14, H2 = 56, H = m.t + H1 + gap + H2 + m.b;
+     const dates = []; for (let d = days[0].date.slice(0, 8) + '01'; d <= days[days.length - 1].date; d = RJ.addDays(d, 1)) dates.push(d);
+     const by = Object.fromEntries(days.map((r) => [r.date, r])), x = d3.scaleBand().domain(dates).range([m.l, W - m.r]).paddingInner(0.25), cx = (d) => x(d) + x.bandwidth() / 2;
+     const rateOf = (r) => (r && !r.no_gdc && r.overall_pct != null ? r.overall_pct : null), rej = (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0);
+-    const y = d3.scaleLinear().domain([0, Math.max(target, d3.max(days, (r) => rateOf(r) || 0)) * 1.12]).nice(4).range([m.t + H1, m.t]);
++    const top = Math.max(target, d3.max(days, (r) => rateOf(r) || 0)) * 1.12, y = d3.scaleLinear().domain([0, top]).range([m.t + H1, m.t]);
+     const y2 = d3.scaleLinear().domain([0, d3.max(days, (r) => r.gdc_production || 0) || 1]).range([m.t + H1 + gap + H2, m.t + H1 + gap]);
+     const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('aria-hidden', 'true');
+-    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(y.domain()[1] < 0.05 ? 1 : 0) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
++    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(top < 0.05 ? 1 : 0) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
+       .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+-    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(target)).attr('y2', y(target)).style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5).attr('stroke-dasharray', '5 4');
+-    svg.append('text').attr('class', 'rj-ref').attr('x', W - m.r).attr('y', y(target) - 4).attr('text-anchor', 'end').text(`Target ${RJ.pct(target, 0)}`);
+     const pts = dates.map((d) => ({ d, r: by[d], v: rateOf(by[d]) }));
++    // the loss above target: the area between the line and the target where the day is above it (the line and dots carry the values)
++    // (the area between the line and the target, clipped to the part above the target, so it follows the line to each crossing)
++    const clip = `rj-above-${Math.random().toString(36).slice(2, 8)}`;
++    svg.append('clipPath').attr('id', clip).append('rect').attr('x', 0).attr('y', 0).attr('width', W).attr('height', y(target));
++    svg.append('path').datum(pts).attr('class', 'rj-lossband').attr('clip-path', `url(#${clip})`).attr('d', d3.area().defined((q) => q.v != null).x((q) => cx(q.d)).y0(y(target)).y1((q) => y(q.v)));
++    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(target)).attr('y2', y(target)).style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5).attr('stroke-dasharray', '5 4');
++    svg.append('text').attr('class', 'rj-ref').attr('x', m.l + 4).attr('y', y(target) + 13).text(`Target ${RJ.pct(target, 0)}`);
+     // v31 (Astra): every calendar date is passed to the line, so a date without a register row breaks it (never a straight line across)
+     svg.append('path').datum(pts).attr('fill', 'none').style('stroke', 'var(--color-fg-muted)').attr('stroke-width', 2)
+       .attr('d', d3.line().defined((q) => q.v != null).x((q) => cx(q.d)).y((q) => y(q.v)));
+-    for (const q of pts) { if (!q.r) continue;
+-      if (q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y(0) - 5})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+-      else if (q.v != null) svg.append('circle').attr('cx', cx(q.d)).attr('cy', y(q.v)).attr('r', q.v > target ? 3.5 : 2.5).style('fill', q.v > target ? 'var(--color-bad)' : 'var(--color-fg-muted)'); }
+-    svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l).attr('y', m.t + H1 + gap - 4).text('Wheels cast');
+-    for (const q of pts) if (q.r && q.r.gdc_production > 0) svg.append('rect').attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y2(q.r.gdc_production)).attr('height', y2(0) - y2(q.r.gdc_production)).style('fill', 'var(--color-fg-muted)');
++    for (const q of pts) if (q.v != null) svg.append('circle').attr('cx', cx(q.d)).attr('cy', y(q.v)).attr('r', 2.5).style('fill', q.v > target ? 'var(--color-bad)' : 'var(--color-fg-muted)');
++    const real = pts.filter((q) => q.v != null), over = real.filter((q) => q.v > target), hi = real.length ? d3.greatest(real, (q) => q.v) : null;
++    if (hi) svg.append('text').attr('class', 'rj-anno rj-hilabel').attr('x', cx(hi.d)).attr('y', y(hi.v) - 7).attr('text-anchor', cx(hi.d) > W - 80 ? 'end' : cx(hi.d) < m.l + 60 ? 'start' : 'middle').text(`${RJ.pct(hi.v, 1)} · ${RJ.day(hi.d)}`);
++    svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l).attr('y', m.t + H1 + gap - 3).text('Wheels cast');
++    for (const q of pts) if (q.r && q.r.gdc_production > 0) svg.append('rect').attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y2(q.r.gdc_production)).attr('height', y2(0) - y2(q.r.gdc_production)).attr('rx', 1).style('fill', 'var(--color-fg-muted)');
++    for (const q of pts) if (q.r && q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y2(0) - 6})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(2).tickFormat((v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v)).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').remove());
+     const step = W < 420 ? 7 : 4, ticks = dates.filter((d, i) => i % step === 0);
+     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((d) => String(+d.slice(8))).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+@@ -1710,31 +1743,47 @@
+       return `${day}: ${RJ.pct(r.overall_pct)} overall (${RJ.int(rej(r))} rejected of ${RJ.int(r.gdc_production)} cast)${r.overall_pct > target ? ' · above the 5% target' : ''}`; };
+     for (const q of pts) d3.select(svg.node()).append('rect').attr('x', x(q.d) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+       .on('pointerenter pointermove', (ev) => tip.show(ev, say(q))).on('pointerleave', () => tip.hide());
+-    const real = pts.filter((q) => q.v != null), over = real.filter((q) => q.v > target), hi = real.length ? d3.greatest(real, (q) => q.v) : null;
+     el.setAttribute('aria-label', `Daily overall rejection, ${RJ.day(dates[0])} to ${RJ.day(dates[dates.length - 1])}: ${over.length} of ${real.length} days with a rate above the 5% target` + (hi ? `; highest ${RJ.pct(hi.v)} on ${RJ.day(hi.d)}` : '')
+       + `; ${pts.filter((q) => q.r && q.r.no_gdc).length} no-casting days; ${pts.filter((q) => q.r && q.r.overall_pct == null && q.r.blank).length} days with a blank input; ${pts.filter((q) => !q.r).length} dates without a register row.`); };
++  // v32 (design, owner): each card's subtitle states its finding, from the data
++  dash.draw('ovDailyHead', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
++    const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), hi = real.length ? d3.greatest(real, (r) => r.overall_pct) : null;
++    if (!real.length) { el.textContent = 'No day with a complete rate yet.'; return; }
++    const worst = hi && hi.overall_pct > RJ.OVERALL[0] ? `; the worst, ${RJ.day(hi.date)}, at ${RJ.pct(hi.overall_pct, 1)}` : '';
++    el.textContent = over.length === real.length ? `Every casting day was above the 5% target (${real.length} of ${real.length})${worst}.`
++      : !over.length ? `Every casting day was within the 5% target (${real.length} days).` : `${over.length} of ${real.length} casting days above the 5% target${worst}.`; });
++  dash.draw('ovBookedHead', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
++    const r0 = s.data[0]; if (r0.eligible === 0) { el.textContent = 'Overall unavailable · no complete register dates.'; return; }
++    const by = ['CR', 'MR', 'CRAM'].map((d) => [d, d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels)]).sort((a, b) => b[1] - a[1]);
++    el.textContent = `${RJ.int(r0.total)} rejected wheels in the month: ` + by.map(([d, v]) => `${d} ${RJ.pct(v / r0.total, 0)}`).join(' · ') + '.'; });
+   dash.draw('ovDaily', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s); RJ.dailyLoss(el, s.data, RJ.OVERALL[0]); });
+   dash.draw('ovDailyNote', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
+     const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), nc = s.data.filter((r) => r.no_gdc && r.in_month), ncOut = s.data.filter((r) => r.no_gdc && !r.in_month), bl = s.data.filter((r) => r.overall_pct == null && r.blank);
+     // v31 (Astra): dates without a register row are named too (the line breaks there)
+     const have = new Set(s.data.map((r) => r.date)), miss = []; for (let d = s.data[0].date.slice(0, 8) + '01'; d <= s.data[s.data.length - 1].date; d = RJ.addDays(d, 1)) if (!have.has(d)) miss.push(d);
+-    el.textContent = `Red dot: a day above the 5% target (${over.length} of ${real.length} days with a rate).` + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
++    el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
+       + (ncOut.length ? ` ◇ No casting, and a register input blank, so its rejects are not in the month's total (${RJ.range(ncOut.map((r) => r.date))}).` : '')
+       + (bl.some((r) => !r.no_gdc) ? ` A gap is a day with a blank register input (${RJ.range(bl.filter((r) => !r.no_gdc).map((r) => r.date))}).` : '')
+       + (miss.length ? ` No register row: ${RJ.range(miss)} (the line breaks there).` : ''); });
+   // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
+   dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
+-    const name = { 'Casting defects': 'CR · casting defects', 'Warm-up': 'CR · warm-up', 'Machine setting': 'CR · machine setting', 'CR not split by the stage sheets': 'CR · not split by the stage sheets', CR: 'CR · split withheld', MR: 'MR · machining', CRAM: 'CRAM · found after casting' };
+-    RJ.hbar(el, s.data.filter((r) => r.wheels > 0).map((r) => ({ label: name[r.category] || r.category, value: r.wheels, text: `${RJ.int(r.wheels)} · ${r.share > 0 && r.share < 0.005 ? '<1%' : RJ.pct(r.share, 0)}`, color: RJ.P.neutral,
+-      title: `${name[r.category] || r.category}: ${RJ.int(r.wheels)} of ${RJ.int(r.total)} rejected wheels` })), { bh: 22 }); });
++    if (s.data[0].eligible === 0) return RJ.empty(el, { status: 'ok', data: [] }, 'Overall unavailable · no complete register dates');   // v32 (Astra): never a measured 0
++    // v32 (design, owner): grouped by department, CR's total first with its parts beneath it (thinner bars, muted labels), then MR and CRAM
++    const sub = { 'Casting defects': 'casting defects', 'Warm-up': 'warm-up', 'Machine setting': 'machine setting', 'CR not reconciled by date': 'split not reconciled' }, r0 = s.data[0], tot = r0.total;
++    const share = (v) => (v > 0 && v / tot < 0.005 ? '<1%' : RJ.pct(v / tot, 0)), cr = d3.sum(s.data.filter((r) => r.dept === 'CR'), (r) => r.wheels);
++    const row = (label, v, o) => ({ label, value: v, text: `${RJ.int(v)} · ${share(v)}`, color: RJ.P.neutral, title: `${label}: ${RJ.int(v)} of ${RJ.int(tot)} rejected wheels`, ...o });
++    const rows = [row('CR · casting rejection', cr, { group: true }), ...s.data.filter((r) => r.dept === 'CR' && r.wheels > 0).map((r) => row(sub[r.category] || r.category, r.wheels, { sub: true })),
++      ...s.data.filter((r) => r.dept !== 'CR' && r.wheels > 0).map((r) => row(r.dept === 'MR' ? 'MR · machining' : 'CRAM · found after casting', r.wheels, { group: true }))];
++    RJ.hbar(el, rows, { bh: 22 }); });
+   dash.draw('ovBookedNote', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
+-    const g = (d) => d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels), resid = s.data.find((r) => r.category === 'CR not split by the stage sheets'), r0 = s.data[0], tot = r0.total;
+-    // v31 (Astra): the total is the month's Overall rejected wheels (the same dates); what it leaves out, and a split that does not reconcile, are said
+-    el.textContent = `${RJ.int(tot)} rejected wheels, the month's Overall figure: CR ${RJ.int(g('CR'))} (casting defects, warm-up and machine setting), MR ${RJ.int(g('MR'))}, CRAM ${RJ.int(g('CRAM'))}.`
+-      + (resid ? ` ${RJ.int(resid.wheels)} of the register's CR are not explained by the stage sheet and are shown as their own row.` : '')
+-      + (r0.split_withheld ? ` CR's split is withheld: the stage sheet's casting defects with the register's warm-up and machine setting add up to ${RJ.int(r0.split_sum)}, ${RJ.int(r0.split_sum - r0.cr_total)} more than the register's CR (${RJ.int(r0.cr_total)}); it is shown again once they agree.` : '')
+-      + (r0.incomplete ? ` Not in this total: ${RJ.int(r0.omitted)} rejects recorded on ${RJ.range(r0.omitted_dates.split(' '))}, where a register input is blank.` : '')
+-      + ' Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.'; });
++    const g = (d) => d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels), r0 = s.data[0], tot = r0.total;
++    const left = r0.incomplete ? ` Not in this total: ${RJ.int(r0.omitted)} rejects recorded on ${RJ.range(r0.omitted_dates.split(' '))}, where a register input is blank.` : '';
++    // v32 (Astra): no complete date: the figure is unavailable, and the recorded rejects are said apart, never a "0 rejected wheels" month
++    if (r0.eligible === 0) { el.textContent = `Overall unavailable · no complete register dates.${r0.incomplete ? ` Recorded rejects on dates with a blank register input: ${RJ.int(r0.omitted)} (${RJ.range(r0.omitted_dates.split(' '))}).` : ''}`; return; }
++    const open = (r0.open_detail || '').split(';').filter(Boolean).map((x) => { const [d, why] = x.split('|'); return `${RJ.day(d)} (${why})`; });
++    el.textContent = `The total is the month's Overall figure (CR ${RJ.int(g('CR'))}, MR ${RJ.int(g('MR'))}, CRAM ${RJ.int(g('CRAM'))}); machine setting is counted once, under CR.`
++      + (open.length ? ` CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on ${open.length === 1 ? 'one date' : open.length + ' dates'} its ${RJ.int(r0.open)} stay whole: ${open.join('; ')}.` : ' On every date CR equals its casting defects, warm-up and machine setting.')
++      + left + ' Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.'; });
+ 
+   dash.draw('trend', (el) => { const s = dash.data('days'); if (s.status !== 'ok') return RJ.empty(el, s);
+     // v22: a day with activity but a blank input is a GAP in the line (no value), not a dropped or zero point.
+@@ -2049,12 +2098,12 @@
+   // stage reported; Total % needs both stages); counts always include every recorded reject, rates say which rejects they use; both tables
+   // must carry one import id and month, or the defect list is withheld; a die with rejects and no production keeps its counts.
+   // v31 (Astra, review of v30): sums cannot see figures swapped between dies or a renamed defect, so each table's CONTENT is checked
+-  // against the digest the import wrote on every totals row (SHA-256 over the values as written: one line per row, fields joined by
+-  // U+001F, lines sorted, joined by a newline; tools/parse_die.py computes the same). Memoised per loaded table.
++  // against the digest the import wrote on every totals row (SHA-256 over the values as written, in the byte form defined below;
++  // tools/parse_die.py computes the same).
+   RJ.sha256 = (str) => {
+     const K = [], H = [], prime = (n) => { for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
+     for (let n = 2, i = 0; i < 64; n++) if (prime(n)) { if (i < 8) H[i] = (Math.sqrt(n) % 1) * 2 ** 32 >>> 0; K[i++] = (Math.cbrt(n) % 1) * 2 ** 32 >>> 0; }
+-    const b = new TextEncoder().encode(str), len = ((b.length + 9 + 63) >> 6) << 6, m = new Uint8Array(len); m.set(b); m[b.length] = 0x80;
++    const b = typeof str === 'string' ? new TextEncoder().encode(str) : str, len = ((b.length + 9 + 63) >> 6) << 6, m = new Uint8Array(len); m.set(b); m[b.length] = 0x80;
+     const dv = new DataView(m.buffer); dv.setUint32(len - 4, (b.length * 8) >>> 0); dv.setUint32(len - 8, Math.floor(b.length / 0x20000000));
+     const w = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+     for (let o = 0; o < len; o += 64) {
+@@ -2070,8 +2119,18 @@
+     return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+   };
+   const DIE_REJ_COLS = ['month', 'import_id', 'customer', 'model', 'die', 'production', 'warm_up', 'casting_defects', 'cram', 'casting_reported', 'cram_reported', 'plant_casting_total', 'plant_overall', 'defect_rows', 'table_rows', 'table_production', 'table_rejects', 'defect_qty'];
+-  const DIE_DEF_COLS = ['month', 'import_id', 'model', 'die', 'stage', 'defect', 'qty'], dieDigests = new WeakMap();
+-  RJ.tableDigest = (rows, cols) => { if (!dieDigests.has(rows)) dieDigests.set(rows, RJ.sha256(rows.map((r) => cols.map((k) => (r[k] == null ? '' : String(r[k]))).join('\u001f')).sort().join('\n'))); return dieDigests.get(rows); };
++  const DIE_DEF_COLS = ['month', 'import_id', 'model', 'die', 'stage', 'defect', 'qty'], dieDigests = new WeakMap(), dieEnc = new TextEncoder();
++  // v32 (Astra, review of v31): the canonical form is defined in BYTES, identically in tools/parse_die.py: each field is its UTF-8 bytes
++  // prefixed by their length in decimal and a colon; a row is its fields in order; the rows are sorted by their bytes, and each is
++  // prefixed by its byte length and a colon. No separator can be mistaken for content, and the order never depends on a language's
++  // string comparison. The digest is recomputed whenever the rows' bytes differ from the last ones hashed (never assumed from the array).
++  const dieLp = (b) => { const h = dieEnc.encode(b.length + ':'), o = new Uint8Array(h.length + b.length); o.set(h); o.set(b, h.length); return o; };
++  const dieCat = (parts) => { const o = new Uint8Array(parts.reduce((s, q) => s + q.length, 0)); let i = 0; for (const q of parts) { o.set(q, i); i += q.length; } return o; };
++  const dieCmp = (a, b) => { const n = Math.min(a.length, b.length); for (let i = 0; i < n; i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; };
++  RJ.tableBytes = (rows, cols) => dieCat(rows.map((r) => dieCat(cols.map((k) => dieLp(dieEnc.encode(r[k] == null ? '' : String(r[k])))))).sort(dieCmp).map(dieLp));
++  RJ.tableDigest = (rows, cols) => { const bytes = RJ.tableBytes(rows, cols), c = dieDigests.get(rows);
++    if (c && c.bytes.length === bytes.length && dieCmp(c.bytes, bytes) === 0) return c.digest;
++    const digest = RJ.sha256(bytes); dieDigests.set(rows, { bytes, digest }); return digest; };
+   const dieSets = () => { const s = dash.data('die_rejects'); if (s.status !== 'ok' || !s.data.length) return null;
+     const ids = new Set(s.data.map((r) => r.import_id || '')), months = new Set(s.data.map((r) => r.month));
+     const mixed = ids.size !== 1 || months.size !== 1 || !s.data[0].import_id;

@@ -1,0 +1,107 @@
+{
+ "errs": [],
+ "U1": {
+  "before": [
+   false
+  ],
+  "after": [
+   false
+  ],
+  "ok": true
+ },
+ "U2": {
+  "shown": [
+   true
+  ],
+  "chosen": {
+   "phase": "differs",
+   "accept": true,
+   "file": "synthetic_month.xlsx"
+  },
+  "shown2": [
+   true
+  ],
+  "after": {
+   "phase": "idle",
+   "result": false,
+   "accept": false,
+   "ticked": false,
+   "applyDisabled": true,
+   "mentions": false
+  },
+  "ok": true
+ },
+ "U3": {
+  "chosen": {
+   "phase": "differs",
+   "accept": true,
+   "file": "synthetic_month.xlsx"
+  },
+  "r": {
+   "phase": "error",
+   "error": "The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm.",
+   "uploads": 0,
+   "accept": false
+  },
+  "v": {
+   "name": false,
+   "grid": false,
+   "checks": false,
+   "ticked": false,
+   "phase": "error",
+   "result": false,
+   "job": false,
+   "msg": "Not read: The editor changed since this workbook was checked, so it was discarded and nothing was published. Choose it again and confirm. Nothing was changed."
+  },
+  "ok": true
+ },
+ "U4": {
+  "name": false,
+  "grid": false,
+  "checks": false,
+  "ticked": false,
+  "phase": "error",
+  "result": false,
+  "job": false,
+  "msg": "Not read: The editor changed while the workbook was read, so it was discarded. Choose it again. Nothing was changed.",
+  "ok": true
+ },
+ "U5": {
+  "name": false,
+  "grid": false,
+  "checks": false,
+  "ticked": false,
+  "phase": "error",
+  "result": false,
+  "job": false,
+  "msg": "Not read: Your editor identity could not be confirmed, so the workbook was not read. Nothing was changed.",
+  "ok": true
+ },
+ "U6": {
+  "chosen": {
+   "phase": "differs",
+   "accept": true,
+   "file": "synthetic_month.xlsx"
+  },
+  "v": {
+   "name": false,
+   "grid": false,
+   "checks": false,
+   "ticked": false,
+   "phase": "error",
+   "result": false,
+   "job": false,
+   "msg": "Not read: The editor changed since this workbook was checked, so it was discarded. Choose it again. Nothing was changed."
+  },
+  "ok": true
+ },
+ "ok": {
+  "U1": true,
+  "U2": true,
+  "U3": true,
+  "U4": true,
+  "U5": true,
+  "U6": true
+ },
+ "all": true
+}
