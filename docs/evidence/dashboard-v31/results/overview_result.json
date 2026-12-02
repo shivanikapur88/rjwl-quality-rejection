@@ -1,0 +1,225 @@
+{
+ "errs": [],
+ "O1": {
+  "want": [
+   [
+    "Casting defects",
+    929
+   ],
+   [
+    "Warm-up",
+    506
+   ],
+   [
+    "Machine setting",
+    191
+   ],
+   [
+    "CR not split by the stage sheets",
+    2
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "got": [
+   [
+    "Casting defects",
+    929
+   ],
+   [
+    "Warm-up",
+    506
+   ],
+   [
+    "Machine setting",
+    191
+   ],
+   [
+    "CR not split by the stage sheets",
+    2
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ]
+ },
+ "O2": {
+  "got": [
+   [
+    "CR · casting defects",
+    "929 · 24%"
+   ],
+   [
+    "CR · warm-up",
+    "506 · 13%"
+   ],
+   [
+    "CR · machine setting",
+    "191 · 5%"
+   ],
+   [
+    "CR · not split by the stage sheets",
+    "2 · <1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ],
+  "want": [
+   [
+    "CR · casting defects",
+    "929 · 24%"
+   ],
+   [
+    "CR · warm-up",
+    "506 · 13%"
+   ],
+   [
+    "CR · machine setting",
+    "191 · 5%"
+   ],
+   [
+    "CR · not split by the stage sheets",
+    "2 · <1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ]
+ },
+ "O3": {
+  "redDots": 23,
+  "above": 23,
+  "greyDots": 3,
+  "within": 3,
+  "diamonds": 2,
+  "noCast": 2,
+  "prodBars": 26,
+  "cast": 26,
+  "target": "Target 5%"
+ },
+ "O4": {
+  "tNc": "13 Sep: No casting · 91 rejects included in the month",
+  "tHi": "1 Sep: 6.96% overall (134 rejected of 1,926 cast) · above the 5% target"
+ },
+ "O5": {
+  "hero": [
+   "3,839",
+   "52,707"
+  ],
+  "ov": [
+   3839,
+   52707
+  ],
+  "total": 3839
+ },
+ "O6": {
+  "l1366": {
+   "aTop": 444.875,
+   "cTop": 444.875,
+   "aBottom": 860.65625,
+   "sw": 1366
+  },
+  "l390": {
+   "aTop": 817.609375,
+   "cTop": 1272.78125,
+   "aBottom": 1260.78125,
+   "sw": 390
+  },
+  "l360": {
+   "aTop": 832.609375,
+   "cTop": 1287.78125,
+   "aBottom": 1275.78125,
+   "sw": 360
+  }
+ },
+ "O7": {
+  "date": "2026-09-13",
+  "tot": 3748,
+  "overall": 3748,
+  "want": 3748,
+  "hero": [
+   "3,748",
+   "52,707"
+  ],
+  "tip": "13 Sep: No casting · 84 rejects recorded, not in the month's total (a register input is blank)",
+  "caption": "3,748 rejected wheels, the month's Overall figure: CR 1,620 (casting defects, warm-up and machine setting), MR 166, CRAM 1,962. 2 of the register's CR are not explained by the stage sheet and are shown as their own row. Not in this total: 84 rejects recorded on 13 Sep, where a register input is blank. Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.",
+  "note": "Red dot: a day above the 5% target (23 of 26 days with a rate). ◇ No casting · rejects included in month (30 Sep). ◇ No casting, and a register input blank, so its rejects are not in the month's total (13 Sep).",
+  "checks": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ]
+ },
+ "O8": {
+  "bars": [
+   "CR · split withheld",
+   "MR · machining",
+   "CRAM · found after casting"
+  ],
+  "resid": -98,
+  "caption": "3,839 rejected wheels, the month's Overall figure: CR 1,628 (casting defects, warm-up and machine setting), MR 173, CRAM 2,038. CR's split is withheld: the stage sheet's casting defects with the register's warm-up and machine setting add up to 1,726, 98 more than the register's CR (1,628); it is shown again once they agree. Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.",
+  "sum": 3839,
+  "tot": 3839,
+  "shares": 1
+ },
+ "O9": {
+  "gone": "2026-09-02",
+  "span": 17.614000000000033,
+  "step": 17.613449096679688,
+  "note": "Red dot: a day above the 5% target (22 of 25 days with a rate). ◇ No casting · rejects included in month (13, 30 Sep). No register row: 2 Sep (the line breaks there).",
+  "aria": "Daily overall rejection, 1 Sep to 30 Sep: 22 of 25 days with a rate above the 5% target; highest 11.71% on 29 Sep; 2 no-casting days; 0 days with a blank input; 1 dates without a register row.",
+  "checks": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "xs": [
+   1,
+   10,
+   6,
+   6,
+   2
+  ]
+ },
+ "ok": {
+  "O1": true,
+  "O2": true,
+  "O3": true,
+  "O4": true,
+  "O5": true,
+  "O6": true,
+  "O7": true,
+  "O8": true,
+  "O9": true
+ },
+ "all": true
+}

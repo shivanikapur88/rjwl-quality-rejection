@@ -1,0 +1,54 @@
+{
+ "errs": [],
+ "U1": {
+  "before": [
+   false
+  ],
+  "after": [
+   false
+  ],
+  "ok": true
+ },
+ "U2": {
+  "shown": [
+   true
+  ],
+  "chosen": {
+   "phase": "differs",
+   "accept": true,
+   "file": "synthetic_month.xlsx"
+  },
+  "shown2": [
+   true
+  ],
+  "after": {
+   "phase": "idle",
+   "result": false,
+   "accept": false,
+   "ticked": false,
+   "applyDisabled": true,
+   "mentions": false
+  },
+  "ok": true
+ },
+ "U3": {
+  "chosen": {
+   "phase": "differs",
+   "accept": true,
+   "file": "synthetic_month.xlsx"
+  },
+  "r": {
+   "phase": "failed",
+   "error": "The editor changed since this workbook was checked; choose it again and confirm.",
+   "uploads": 0,
+   "accept": false
+  },
+  "ok": true
+ },
+ "ok": {
+  "U1": true,
+  "U2": true,
+  "U3": true
+ },
+ "all": true
+}

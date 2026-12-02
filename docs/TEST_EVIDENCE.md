@@ -1175,3 +1175,26 @@ All tests use synthetic tables; the plant import's figures are unchanged (249 ch
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
+
+## 47. Shared dashboard v31: Astra's review of v30 (branch `claude/dashboard-v31`)
+
+Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a facilitated morning meeting and a supervised November die review, and hold routine imports. v31 fixes her four High, three Medium and two Low findings, each with a test on synthetic data. Published as store version PUBVER: the die tables with digests first (version DSVER), then the parts, then `index.html`.
+
+| Check | Result |
+|---|---|
+| Overview O1–O9 | The breakdown is recomputed from the CSVs on the Overall dates and equals the Overall total (O1). MR blanked on a no-casting day gives one total in the hero line, Overall and the breakdown, names the 84 rejects left out, and the tooltip and note say they are not in the month (O7). Stage casting +100 withholds CR's split with both figures, and the bars and shares still add up (O8). A missing register date breaks the line and is named (O9). |
+| Die card G1–G47 | Production swapped between dies with every sum intact: not shown (G44). A renamed defect: "Top defects" withheld by the content digest (G45). A model with no reconciled die: "Model mix withheld · 0 of 2" (G46). The Pareto die is remembered per model (G47). |
+| Upload U1–U3 (`harness/v31upload.js`) | A late editor answer after a re-mount for a viewer leaves "Upload sheets" hidden; a re-mount carries no workbook, preview or confirmation; Replace is refused after the editor changes. All three fail on the v30 page. |
+| Die importer, DIECASES cases; WIP importer, WIPCASES | Each accepted import's digests are recomputed independently. New cases: `castmiss` (the H3 combination refused), `zeroverall` (L2), `argorder` (M1). |
+| Load L1–L17, builder B1–B18, verifier (9) | pass |
+| Contrast, one-writer, design, labels, leak, reader, Replace | CONTRAST; one-writer STRAY; the rest pass; Replace output identical to v25 |
+| Mutation | MUTATION |
+| Live | LIVE |
+
+**Open:**
+- the plant's confirmation of layout v2;
+- RJWL's approval of the 2,000-wheel threshold;
+- Sam's AA recheck;
+- the WIP answers;
+- the November Replace;
+- the leak-test reply.

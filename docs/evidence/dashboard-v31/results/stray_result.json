@@ -1,0 +1,30 @@
+{
+ "load": [],
+ "use": [],
+ "clicks": 246,
+ "keys": 254,
+ "errs": [],
+ "runs": [
+  {
+   "page": 0,
+   "w": 1366,
+   "delayed": false
+  },
+  {
+   "page": 0,
+   "w": 390,
+   "delayed": false
+  },
+  {
+   "page": 1,
+   "w": 1366,
+   "delayed": true
+  },
+  {
+   "page": 1,
+   "w": 390,
+   "delayed": true
+  }
+ ],
+ "ok": true
+}
