@@ -1,0 +1,14 @@
+Clean clone of claude/dashboard-v30 at 8d2a59f (fresh git clone, depth 1), 2 Dec 2026. The head after this file differs only by this file.
+- tools/build_page.js rebuilds build/ byte for byte from analysis-dashboard-page-v30.source.html: 8 files, MANIFEST included
+- tools/test_publish_plan.py: 9 cases, all pass: True
+- tools/run_die_cases.py: 37 cases (blankzero included), all pass: True
+- tools/run_importer_cases.py: 38 cases, all pass: True
+- tools/test_build_page.js B1-B18, all pass: True
+- harness/v29die.js G1-G43 on build/ with the synthetic tables, all pass: True
+- harness/v29load.js L1-L17, all pass: True
+- harness/v30overview.js O1-O6, all pass: True
+- harness/v29stray.js: no write outside a drawing in 246 mouse and 254 keyboard actions, data immediate and late: True
+- harness/v29contrast_selftest.js, all pass: True
+- harness/v29contrast.js (light and dark, 360/390/768/1024/1366 px): 0 of 17132 below the minimum
+- harness/v29design.js D1-D4, all pass: True
+(The synthetic tables are the ones the results were made with; the Playwright, acorn, parse5 and css-tree installs are the session's.)
