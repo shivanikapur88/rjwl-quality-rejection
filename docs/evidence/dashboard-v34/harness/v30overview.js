@@ -1,0 +1,214 @@
+// Dashboard v30 Overview (the owner's morning-meeting redesign), on a page built from SYNTHETIC tables.
+// Usage: node v30overview.js <page.html> <tables dir>
+// O1 "Where the month's rejected wheels were booked": casting defects = the stage sheets' GDC rejects, warm-up = their warm-up, machine
+//    setting = the register's setting, MR and CRAM = the register's (complete days), each computed here from the CSVs; a row for any CR the
+//    stage sheets do not split equals the plant-rule CR minus those three; the rows add up to the total; each share = wheels / total.
+// O2 the bars: CR's total, then one per non-zero CR part, then MR and CRAM (v32: grouped), "N · x%" ("<1%" under half a percent), all one
+//    neutral colour.
+// O3 the daily chart against the page's daily values: a red dot exactly on the days above the 5% target, a neutral dot on the others with a
+//    rate, a hollow diamond on each no-casting day, a wheels-cast bar on each day with casting; the target line is labelled "Target 5%".
+// O4 tooltips: a no-casting day says "No casting · N rejects included in the month"; a day above target says "above the 5% target".
+// O5 the hero line gives the month's rejected wheels and wheels cast, equal to the Overall month figures and to the booked total.
+// O6 layout: side by side at 1366, stacked at 390 (the breakdown below the daily chart), no sideways scroll at 360.
+// v31 (Astra, review of v30): O1 is computed on the dates the month's Overall counts (all four register inputs present), from the CSVs
+// (casting defects from model_daily's GDC rows, warm-up and setting from the register; CR per day as the page's calendar applies the plant
+// rule), and the total must equal the Overall figure. On variant tables:
+// O7 MR blanked on a no-casting day: the breakdown, the hero line and Overall give ONE total; the caption names the rejects left out and
+//    the date; that day's tooltip and the note say its rejects are not in the month's total.
+// v32 (Astra, review of v31): CR's split is reconciled date by date (O1 and O8 follow that rule).
+// O10 warm-up blanked on one date: Overall unchanged, that date's CR whole and named "warm-up blank".
+// O11 two opposite daily differences that cancel in the month: both dates whole and named.
+// O12 MR blank on every date: "Overall unavailable · no complete register dates", the hero "—", the recorded rejects said apart.
+// v34 (owner's design): O16 the header's target bars. v33 (Astra, review of v32): O13 coverage-first headlines; O14 the worst-day and target labels never overlap; O15 rejects booked with no
+// production have their own mark, tooltip, summary count and note.
+// O8 (v31; per date since v32) the GDC stage sheet's casting raised by 100 on one day (its parts now exceed the register's CR): CR's split is withheld, CR shown
+//    whole; the bars still add up to the total and the shares to 100%; the caption gives both figures and the difference.
+// O9 a register row removed (rates on both neighbouring days): the line breaks there (no segment spans more than one day), the note
+//    names the date, the chart's accessible summary counts it.
+const { chromium } = require('playwright'); const fs = require('fs'); const path = require('path');
+const [,, page, tables] = process.argv;
+const csv = (f) => { const [h, ...ls] = fs.readFileSync(path.join(tables, f), 'utf8').trim().split('\n'); const k = h.split(','); return ls.map((l) => { const v = l.split(','); return Object.fromEntries(k.map((x, i) => [x, v[i] ?? ''])); }); };
+const daily = csv('daily.csv'), stage = csv('model_stage.csv'), num = (v) => (v === '' || v == null ? null : +v), int = (v) => Math.round(v).toLocaleString('en-US');
+(async () => { const b = await chromium.launch(); const out = { errs: [] }; const p = await b.newPage({ viewport: { width: 1366, height: 900 } }); p.on('pageerror', (e) => out.errs.push(e.message));
+  await p.goto('file://' + page); await p.waitForTimeout(1500);
+  const pg = await p.evaluate(() => ({ booked: dash.data('booked').data, mtd: dash.data('mtd').data, days: dash.data('days').data, cal: dash.data('calendar').data,
+    // v34 (design): one row per department, largest first; CR's parts beneath its bar, in order
+    bars: [...document.querySelectorAll('[data-draw="ovBooked"] .rj-bk-row')].map((r) => ({ dept: r.dataset.dept, name: r.querySelector('.rj-bk-name').textContent, val: r.querySelector('.rj-bk-head .rj-bk-val').textContent,
+      w: parseFloat(r.querySelector('.rj-bk-bar').style.width), segs: [...r.querySelectorAll('.rj-bk-seg')].map((x) => +x.style.flexGrow), parts: [...r.querySelectorAll('.rj-bk-parts li')].map((li) => [li.dataset.label, li.querySelector('.rj-bk-val').textContent]) })),
+    deptBars: Object.fromEntries(['cr', 'mr', 'cram'].map((k) => [k, [...document.querySelectorAll(`[data-draw="ovDaily"] svg .rj-rejbar[data-dept="${k}"]`)].map((r) => +r.getAttribute('x'))])),
+    hidot: document.querySelectorAll('[data-draw="ovDaily"] svg .rj-hidot').length,
+    neutral: (() => { const s = document.createElement('span'); s.style.color = RJ.P.neutral; document.querySelector('.rj').append(s); const c = getComputedStyle(s).color; s.remove(); return c; })(),
+    bad: (() => { const s = document.createElement('span'); s.style.color = 'var(--color-bad)'; document.querySelector('.rj').append(s); const c = getComputedStyle(s).color; s.remove(); return c; })(),
+    dots: [...document.querySelectorAll('[data-draw="ovDaily"] svg circle')].map((c) => [+c.getAttribute('cx'), getComputedStyle(c).fill]),
+    fg: (() => { const s = document.createElement('span'); s.style.color = 'var(--color-fg)'; document.querySelector('.rj').append(s); const c = getComputedStyle(s).color; s.remove(); return c; })(),
+    monthKey: (document.querySelector('[data-draw="ovDaily"] .rj-monthkey') || {}).textContent || '',
+    diamonds: document.querySelectorAll('[data-draw="ovDaily"] svg .rj-nocastmark').length,
+    prodBars: [...document.querySelectorAll('[data-draw="ovDaily"] svg rect')].filter((r) => r.style.fill && r.style.fill !== 'transparent' && !r.classList.contains('rj-idlemark')).length,
+    target: (document.querySelector('[data-draw="ovDaily"] .rj-ref') || {}).textContent,
+    hero: [...document.querySelectorAll('[data-draw="mtdQty"]')].map((e) => e.textContent) }));
+  // O1
+  // v32 (Astra, review of v31): CR's split reconciled DATE BY DATE: on a complete date whose warm-up and setting are present and whose
+  // stage casting defects + warm-up + setting equal the date's CR (the calendar's plant-rule CR), the parts count; any other date's CR
+  // stays whole (open), named with the reason
+  const want1 = (dly, mdl, cal) => { const E = dly.filter((r) => ['gdc_production', 'cr', 'mr', 'cram'].every((k) => num(r[k]) != null)), crOf = Object.fromEntries(cal.map((r) => [r.date, r.cr])), castBy = {};
+    for (const r of mdl) if (r.stage === 'GDC (CR)') castBy[r.date] = (castBy[r.date] || 0) + +r.rejected;
+    let casting = 0, warm = 0, setting = 0, open = 0; const openWhy = {};
+    for (const r of E) { const c = castBy[r.date] || 0, w = num(r.warm_up), s = num(r.machine_setting), cr = crOf[r.date];
+      if (w == null || s == null) { open += cr; openWhy[r.date] = [w == null ? 'warm-up' : null, s == null ? 'machine setting' : null].filter(Boolean).join(' and ') + ' blank'; continue; }
+      if (Math.round(c + w + s) !== Math.round(cr)) { open += cr; openWhy[r.date] = `register CR ${Math.round(cr)} vs GDC stage defects ${Math.round(c)} + register warm-up ${Math.round(w)} + register setting ${Math.round(s)} = ${Math.round(c + w + s)}`; continue; }
+      casting += c; warm += w; setting += s; }
+    const cr = E.reduce((s, r) => s + crOf[r.date], 0), mr = E.reduce((s, r) => s + +r.mr, 0), cram = E.reduce((s, r) => s + +r.cram, 0);
+    return { casting, warm, setting, open, openWhy, cr, mr, cram, total: cr + mr + cram, E }; };
+  const rowsOf = (w) => [['Casting defects', w.casting], ['Warm-up', w.warm], ['Machine setting', w.setting], ...(Object.keys(w.openWhy).length ? [['CR not reconciled by date', w.open]] : []), ['MR', w.mr], ['CRAM', w.cram]];
+  const md = csv('model_daily.csv'), w1 = want1(daily, md, pg.cal);
+  const { total } = w1, want = rowsOf(w1);
+  out.O1 = { want, got: pg.booked.map((r) => [r.category, r.wheels]) };
+  const o1 = JSON.stringify(out.O1.got) === JSON.stringify(want) && pg.booked.every((r) => r.total === total && Math.abs(r.share - r.wheels / total) < 1e-12) && want.reduce((s, x) => s + x[1], 0) === total
+    && total === pg.mtd.find((r) => r.dept === 'Overall').rejected;
+  // O2
+  // v32 (design): grouped by department: CR's total first, its non-zero parts beneath it, then MR and CRAM
+  const name = { 'Casting defects': 'casting defects', 'Warm-up': 'warm-up', 'Machine setting': 'machine setting', 'CR not reconciled by date': 'split not reconciled', MR: 'MR · machining', CRAM: 'CRAM · found after casting' };
+  const shareTxt = (v) => (v > 0 && v / total < 0.005 ? '<1%' : Math.round(v / total * 100) + '%'), crTotal = want.filter((x) => !['MR', 'CRAM'].includes(x[0])).reduce((s, x) => s + x[1], 0);
+  // v34 (design, owner): one bar per department, largest first (the headline's order); CR's bar divided into its non-zero parts, which are
+  // named beneath it in order with "N · x%"; the bars' lengths are proportional to the departments' wheels
+  const deptV = { CR: crTotal, MR: want.find((x) => x[0] === 'MR')[1], CRAM: want.find((x) => x[0] === 'CRAM')[1] }, NAME = { CR: 'CR · casting rejection', MR: name.MR, CRAM: name.CRAM };
+  const order = Object.keys(deptV).filter((d) => deptV[d] > 0).sort((a, b) => deptV[b] - deptV[a]), mx = Math.max(...Object.values(deptV));
+  const wantBars = order.map((d) => [NAME[d], `${int(deptV[d])} · ${shareTxt(deptV[d])}`]), crParts = want.filter((x) => !['MR', 'CRAM'].includes(x[0]) && x[1] > 0).map(([c, v]) => [name[c], `${int(v)} · ${shareTxt(v)}`]);
+  const crRow = pg.bars.find((b) => b.dept === 'CR') || { parts: [], segs: [] };
+  out.O2 = { got: pg.bars.map((x) => [x.name, x.val]), want: wantBars, parts: crRow.parts, wantParts: crParts, segs: crRow.segs, widths: pg.bars.map((x) => x.w) };
+  const o2 = JSON.stringify(out.O2.got) === JSON.stringify(wantBars) && JSON.stringify(crRow.parts) === JSON.stringify(crParts) && JSON.stringify(crRow.segs) === JSON.stringify(want.filter((x) => !['MR', 'CRAM'].includes(x[0]) && x[1] > 0).map((x) => x[1]))
+    && pg.bars.every((b) => Math.abs(b.w - deptV[b.dept] / mx * 100) < 0.01);
+  // O3
+  const withRate = pg.days.filter((r) => !r.no_gdc && r.overall_pct != null), above = withRate.filter((r) => r.overall_pct > 0.05), ov0 = pg.mtd.find((r) => r.dept === 'Overall');
+  // v34 (design, owner): every rate has a neutral dot and none is red (the band marks the loss above target); the worst day's dot alone is
+  // emphasised; the lower panel has one CR, MR and CRAM part for each day with that department's rejects; the month's Overall is in the key
+  const redDots = pg.dots.filter((d) => d[1] === pg.bad).length, greyDots = pg.dots.filter((d) => d[1] === pg.neutral).length, fgDots = pg.dots.filter((d) => d[1] === pg.fg).length;
+  const deptDays = Object.fromEntries(['cr', 'mr', 'cram'].map((k) => [k, pg.days.filter((r) => (r[k] || 0) > 0).length])), got3 = Object.fromEntries(Object.entries(pg.deptBars).map(([k, v]) => [k, v.length]));
+  out.O3 = { redDots, greyDots, fgDots, rates: withRate.length, hidot: pg.hidot, diamonds: pg.diamonds, noCast: pg.days.filter((r) => r.no_gdc).length, deptDays, got3, target: pg.target, monthKey: pg.monthKey, month: ov0.pct };
+  const o3 = redDots === 0 && greyDots + fgDots === withRate.length && fgDots === 1 && pg.hidot === 1 && pg.diamonds === out.O3.noCast && out.O3.noCast > 0 && JSON.stringify(got3) === JSON.stringify(deptDays)
+    && pg.target === 'Target 5%' && above.length > 0 && pg.monthKey === `Month ${(ov0.pct * 100).toFixed(1)}%`;
+  // O4 tooltips (hover the day's band)
+  // the tooltip is read in the same task as the pointer event: the preview re-runs every drawing when a "hidden" attribute changes (as the
+  // tooltip's does), so the chart is redrawn right after
+  const hover = (date) => p.evaluate((date) => { const el = document.querySelector('[data-draw="ovDaily"]'), rects = [...el.querySelectorAll('svg rect')].filter((r) => r.style.fill === 'transparent');
+      const dates = []; const d0 = dash.data('days').data; for (let d = d0[0].date.slice(0, 8) + '01'; d <= d0[d0.length - 1].date; d = RJ.addDays(d, 1)) dates.push(d);
+      const r = rects[dates.indexOf(date)], bb = r.getBoundingClientRect();
+      r.dispatchEvent(new PointerEvent('pointerenter', { clientX: bb.left + 2, clientY: bb.top + 20, pointerType: 'mouse' })); return (el.querySelector('.rj-tip') || {}).textContent; }, date);
+  const nc = pg.days.find((r) => r.no_gdc), hi = above[0];
+  const tNc = await hover(nc.date), tHi = await hover(hi.date); out.O4 = { tNc, tHi };
+  const o4 = /No casting · [\d,]+ rejects included in the month \(CR [\d,]+ · MR [\d,]+ · CRAM [\d,]+\)$/.test(tNc) && new RegExp(`${int((nc.cr || 0) + (nc.mr || 0) + (nc.cram || 0))} rejects`).test(tNc)
+    && tNc.endsWith(`(CR ${int(nc.cr || 0)} · MR ${int(nc.mr || 0)} · CRAM ${int(nc.cram || 0)})`) && /above the 5% target$/.test(tHi);
+  // O5
+  const ov = pg.mtd.find((r) => r.dept === 'Overall'); out.O5 = { hero: pg.hero, ov: [ov.rejected, ov.produced], total };
+  const o5 = pg.hero[0] === int(ov.rejected) && pg.hero[1] === int(ov.produced) && ov.rejected === total;
+  // O6 layout
+  const lay = async (w) => { const q = await b.newPage({ viewport: { width: w, height: 900 } }); await q.goto('file://' + page); await q.waitForTimeout(1200);
+    const r = await q.evaluate(() => { const a = document.getElementById('ov-daily').getBoundingClientRect(), c = document.getElementById('ov-booked').getBoundingClientRect(); return { aTop: a.top, cTop: c.top, aBottom: a.bottom, sw: document.documentElement.scrollWidth }; }); await q.close(); return r; };
+  const l1366 = await lay(1366), l390 = await lay(390), l360 = await lay(360); out.O6 = { l1366, l390, l360 };
+  const o6 = Math.abs(l1366.aTop - l1366.cTop) < 2 && l390.cTop >= l390.aBottom - 1 && l360.sw <= 360;
+  // ---- O7-O9 (v31): variant tables, each built beside the harness (the page loads d3 by a relative path) ----
+  const H = path.dirname(__filename), os = require('os'), { execFileSync } = require('child_process');
+  const toCsv = (rows) => { const k = Object.keys(rows[0]); return [k.join(','), ...rows.map((r) => k.map((x) => r[x] ?? '').join(','))].join('\n') + '\n'; };
+  const variant = (tag, edit) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'ov31-')); for (const f of fs.readdirSync(tables)) fs.copyFileSync(path.join(tables, f), path.join(d, f));
+    const t = { daily: csv('daily.csv'), model_daily: csv('model_daily.csv') }; edit(t); fs.writeFileSync(path.join(d, 'daily.csv'), toCsv(t.daily)); fs.writeFileSync(path.join(d, 'model_daily.csv'), toCsv(t.model_daily));
+    const html = path.join(H, `ov31_${tag}.html`); execFileSync('python3', ['-I', path.join(H, 'build.py'), d, html]); return { html, t }; };
+  const look = async (html, hoverDate) => { const q = await b.newPage({ viewport: { width: 1366, height: 900 } }); q.on('pageerror', (e) => out.errs.push(e.message)); await q.goto('file://' + html); await q.waitForTimeout(1500);
+    const r = await q.evaluate((hd) => { const el = document.querySelector('[data-draw="ovDaily"]'), rects = [...el.querySelectorAll('svg rect')].filter((x) => x.style.fill === 'transparent');
+      const d0 = dash.data('days').data, dates = []; for (let d = d0[0].date.slice(0, 8) + '01'; d <= d0[d0.length - 1].date; d = RJ.addDays(d, 1)) dates.push(d);
+      let tip = null; if (hd) { const x = rects[dates.indexOf(hd)], bb = x.getBoundingClientRect(); x.dispatchEvent(new PointerEvent('pointerenter', { clientX: bb.left + 2, clientY: bb.top + 20, pointerType: 'mouse' })); tip = (el.querySelector('.rj-tip') || {}).textContent; }
+      const line = [...el.querySelectorAll('svg path')].find((x) => x.getAttribute('fill') === 'none' && x.getAttribute('stroke-width') === '2');
+      return { tip, step: rects[0] ? rects[0].getBoundingClientRect().width : 0, scale: el.querySelector('svg').getBoundingClientRect().width / +el.querySelector('svg').getAttribute('viewBox').split(' ')[2], d: line ? line.getAttribute('d') : '',
+        note: document.querySelector('[data-draw="ovDailyNote"]').textContent, aria: el.getAttribute('aria-label'), booked: dash.data('booked').data, mtd: dash.data('mtd').data, cal: dash.data('calendar').data,
+        bookedNote: document.querySelector('[data-draw="ovBookedNote"]').textContent, hero: [...document.querySelectorAll('[data-draw="mtdQty"]')].map((e) => e.textContent),
+        bars: [...document.querySelectorAll('[data-draw="ovBooked"] svg g g')].map((g) => g.querySelector('rect') && [g.querySelector('.rj-label').textContent, +g.querySelector('rect').getAttribute('width')]).filter(Boolean) }; }, hoverDate);
+    await q.close(); return r; };
+  const day = (d) => `${+d.slice(8)} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+d.slice(5, 7) - 1]}`;   // the page's own month names (ICU's en-GB gives "Sept")
+  // O7
+  { const nc = daily.find((r) => num(r.gdc_production) === 0 && num(r.mshop_production) > 0 && num(r.mr) != null && num(r.cram) != null);
+    const v = variant('o7', (t) => { t.daily.find((r) => r.date === nc.date).mr = ''; }), g = await look(v.html, nc.date), w = want1(v.t.daily, v.t.model_daily, g.cal);
+    const ov = g.mtd.find((r) => r.dept === 'Overall'), left = (+nc.cr || 0) + (+nc.cram || 0), tot = g.booked[0].total;
+    out.O7 = { date: nc.date, tot, overall: ov.rejected, want: w.total, hero: g.hero, tip: g.tip, caption: g.bookedNote, note: g.note };
+    out.O7.checks = [tot === ov.rejected, tot === w.total, g.hero[0] === int(tot), g.booked.reduce((s, r) => s + r.wheels, 0) === tot, !w.E.some((r) => r.date === nc.date),
+      g.bookedNote.includes(`Not in this total: ${int(left)} rejects recorded on ${day(nc.date)}`), /not in the month's total \(a register input is blank\) \(CR [\d,]+ · MR blank · CRAM [\d,]+\)$/.test(g.tip || ''), g.note.includes(`so its rejects are not in the month's total (${day(nc.date)})`), !/blank register input\.( |$)/.test(g.note)];
+    var o7 = !/blank register input\.( |$)/.test(g.note) && tot === ov.rejected && tot === w.total && g.hero[0] === int(tot) && g.booked.reduce((s, r) => s + r.wheels, 0) === tot && !w.E.some((r) => r.date === nc.date)
+      && g.bookedNote.includes(`Not in this total: ${int(left)} rejects recorded on ${day(nc.date)}`) && /not in the month's total \(a register input is blank\) \(CR [\d,]+ · MR blank · CRAM [\d,]+\)$/.test(g.tip || '')
+      && g.note.includes(`so its rejects are not in the month's total (${day(nc.date)})`); }
+  // O8 (v32: per date) the stage sheet's casting raised by 100 on one complete date: that date's CR stays whole, named with both figures
+  { const wE = want1(daily, md, pg.cal), d8 = wE.E.find((r) => num(r.gdc_production) > 0 && !wE.openWhy[r.date]).date;
+    const v = variant('o8', (t) => { const r = t.model_daily.find((x) => x.date === d8 && x.stage === 'GDC (CR)'); r.rejected = String(+r.rejected + 100); }), g = await look(v.html), w = want1(v.t.daily, v.t.model_daily, g.cal);
+    const tot = g.booked[0].total, sum = g.booked.reduce((s, r) => s + r.wheels, 0), shares = g.booked.reduce((s, r) => s + r.share, 0);
+    out.O8 = { date: d8, got: g.booked.map((r) => [r.category, r.wheels]), want: rowsOf(w), why: w.openWhy[d8], caption: g.bookedNote };
+    out.O8.clean = !/NaN|undefined/.test(g.bookedNote);
+    var o8 = !/NaN|undefined/.test(g.bookedNote) && JSON.stringify(out.O8.got) === JSON.stringify(rowsOf(w)) && /^register CR \d+ vs GDC stage defects \d+ \+ register warm-up \d+ \+ register setting \d+ = \d+$/.test(w.openWhy[d8] || '') && sum === tot && Math.abs(shares - 1) < 1e-12
+      && tot === g.mtd.find((r) => r.dept === 'Overall').rejected && g.bookedNote.includes(`${day(d8)} (${w.openWhy[d8]})`); }
+  // O10 (v32, Astra) warm-up blanked on one complete casting date: Overall unchanged; that date's CR stays whole, the caption says
+  // "warm-up blank" for that date, and the warm-up bar counts only the dates whose split reconciles
+  { const wE = want1(daily, md, pg.cal), d10 = wE.E.find((r) => num(r.gdc_production) > 0 && !wE.openWhy[r.date] && +r.warm_up > 0).date;
+    const v = variant('o10', (t) => { t.daily.find((x) => x.date === d10).warm_up = ''; }), g = await look(v.html), w = want1(v.t.daily, v.t.model_daily, g.cal);
+    out.O10 = { date: d10, got: g.booked.map((r) => [r.category, r.wheels]), want: rowsOf(w), overall: g.mtd.find((r) => r.dept === 'Overall').rejected, caption: g.bookedNote };
+    var o10 = out.O10.overall === total && JSON.stringify(out.O10.got) === JSON.stringify(rowsOf(w)) && w.openWhy[d10] === 'warm-up blank' && g.bookedNote.includes(`${day(d10)} (warm-up blank)`)
+      && !g.bookedNote.includes('every date'); }
+  // O11 (v32, Astra) two opposite daily differences that cancel in the month (stage casting +5 on one date, -5 on another): both dates
+  // stay whole and are named; the month never looks reconciled
+  { const wE = want1(daily, md, pg.cal), ok = wE.E.filter((r) => !wE.openWhy[r.date]), castOf = (d) => md.filter((x) => x.date === d && x.stage === 'GDC (CR)');
+    const dA = ok.find((r) => castOf(r.date).length).date, dB = ok.find((r) => r.date !== dA && castOf(r.date).some((x) => +x.rejected >= 5)).date;
+    const v = variant('o11', (t) => { const a = t.model_daily.find((x) => x.date === dA && x.stage === 'GDC (CR)'), b = t.model_daily.find((x) => x.date === dB && x.stage === 'GDC (CR)' && +x.rejected >= 5);
+      a.rejected = String(+a.rejected + 5); b.rejected = String(+b.rejected - 5); }), g = await look(v.html), w = want1(v.t.daily, v.t.model_daily, g.cal);
+    out.O11 = { dates: [dA, dB], got: g.booked.map((r) => [r.category, r.wheels]), want: rowsOf(w), caption: g.bookedNote };
+    var o11 = JSON.stringify(out.O11.got) === JSON.stringify(rowsOf(w)) && !!w.openWhy[dA] && !!w.openWhy[dB] && g.bookedNote.includes(`${day(dA)} (${w.openWhy[dA]})`) && g.bookedNote.includes(`${day(dB)} (${w.openWhy[dB]})`); }
+  // O12 (v32, Astra) MR blank on every date: no complete date, so no Overall figure: the hero line reads "—", the breakdown says
+  // "Overall unavailable · no complete register dates" and gives the recorded rejects apart, never "0 rejected wheels"
+  { const v = variant('o12', (t) => { for (const r of t.daily) r.mr = ''; }), g = await look(v.html), rec = g.cal.reduce((s, r) => s + (r.cr || 0) + (r.cram || 0), 0);   // plant-rule CR (the calendar) + CRAM; MR is blank
+    const chart = await (async () => { const q = await b.newPage({ viewport: { width: 1366, height: 900 } }); await q.goto('file://' + v.html); await q.waitForTimeout(1200); const x = await q.evaluate(() => document.querySelector('[data-draw="ovBooked"]').textContent); await q.close(); return x; })();
+    out.O12 = { hero: g.hero, chart, caption: g.bookedNote, rec };
+    var o12 = g.hero[0] === '—' && g.hero[1] === '—' && chart.trim() === 'Overall unavailable · no complete register dates' && g.bookedNote.startsWith('Overall unavailable · no complete register dates.')
+      && g.bookedNote.includes(`Recorded rejects on dates with a blank register input: ${int(rec)}`) && !/\b0 rejected wheels/.test(g.bookedNote); }
+  // O9
+  { const ds = pg.days, mid = ds.findIndex((r, i) => i > 0 && i < ds.length - 1 && [ds[i - 1], r, ds[i + 1]].every((x) => !x.no_gdc && x.overall_pct != null));
+    const gone = ds[mid].date, v = variant('o9', (t) => { t.daily = t.daily.filter((r) => r.date !== gone); t.model_daily = t.model_daily.filter((r) => r.date !== gone); }), g = await look(v.html);
+    const xs = g.d.split('M').filter(Boolean).map((seg) => seg.split('L').map((pt) => +pt.split(',')[0])), stepV = g.step / g.scale;
+    const span = Math.max(...xs.flatMap((s) => s.slice(1).map((x, i) => x - s[i])));
+    out.O9 = { gone, span, step: stepV, note: g.note, aria: g.aria };
+    out.O9.checks = [xs.length > 1, span < stepV * 1.5, g.note.includes(`No register row: ${day(gone)}`), /; 1 dates without a register row\. Below: rejected wheels per day by department\.$/.test(g.aria)]; out.O9.xs = xs.map((s) => s.length);
+    var o9 = xs.length > 1 && span < stepV * 1.5 && g.note.includes(`No register row: ${day(gone)}`) && /; 1 dates without a register row\. Below: rejected wheels per day by department\.$/.test(g.aria); }
+  // ---- v33 (Astra, review of v32) ----
+  // O13 one casting day made incomplete (MR blank) whose recorded rejects alone exceed the target: the daily headline gives the coverage
+  // ("n of m casting days have a complete rate") and names that day with its lower bound; the breakdown headline says "rejects on complete
+  // dates" and the rejects recorded on the incomplete date; neither says "every casting day" or "in the month"
+  { const castDays = daily.filter((r) => num(r.gdc_production) > 0 && num(r.mr) != null), dI = castDays[2].date;
+    const v = variant('o13', (t) => { const r = t.daily.find((x) => x.date === dI); r.mr = ''; r.cr = String(Math.round(+r.gdc_production * 0.19)); }), q = await b.newPage({ viewport: { width: 1366, height: 900 } });
+    await q.goto('file://' + v.html); await q.waitForTimeout(1200);
+    const h = await q.evaluate(() => ({ daily: document.querySelector('[data-draw="ovDailyHead"]').textContent, booked: document.querySelector('[data-draw="ovBookedHead"]').textContent, b0: dash.data('booked').data[0] })); await q.close();
+    const r = v.t.daily.find((x) => x.date === dI), lbv = ((+r.cr || 0) + (+r.cram || 0)) / +r.gdc_production, nCast = v.t.daily.filter((x) => num(x.gdc_production) > 0).length;
+    out.O13 = { date: dI, h: { daily: h.daily, booked: h.booked } };
+    var o13 = h.daily.startsWith(`${nCast - 1} of ${nCast} casting days have a complete rate`) && h.daily.includes(`The incomplete day, ${day(dI)}, already has at least ${(lbv * 100).toFixed(1)}% rejected.`) && !/Every casting day/.test(h.daily)
+      && h.booked.startsWith(`${int(h.b0.total)} rejects on complete dates`) && h.booked.endsWith(`${int(h.b0.omitted)} more recorded on an incomplete date.`) && !/in the month/.test(h.booked); }
+  // O14 the worst day below the target, on the first date (4.3% there, 4.0% elsewhere): at 360/390/768/1024/1366 px the worst-day label
+  // and "Target 5%" never overlap
+  { const v = variant('o14', (t) => { t.daily.forEach((r, i) => Object.assign(r, { gdc_production: '1000', mshop_production: '1000', cr: i === 0 ? '43' : '40', mr: '0', cram: '0', warm_up: '0', machine_setting: '0' })); }), res = {};
+    for (const w of [360, 390, 768, 1024, 1366]) { const q = await b.newPage({ viewport: { width: w, height: 900 } }); await q.goto('file://' + v.html); await q.waitForTimeout(1000);
+      res[w] = await q.evaluate(() => { const a = document.querySelector('[data-draw="ovDaily"] .rj-ref'), c = document.querySelector('[data-draw="ovDaily"] .rj-hilabel'); if (!a || !c) return { missing: true };
+        const p = a.getBoundingClientRect(), r = c.getBoundingClientRect(); return { hi: c.textContent, overlap: p.left < r.right && r.left < p.right && p.top < r.bottom && r.top < p.bottom }; }); await q.close(); }
+    out.O14 = res; var o14 = Object.values(res).every((x) => !x.missing && !x.overlap && /^4\.3% · /.test(x.hi)); }
+  // O15 a day with no casting and no machining but rejects booked (10 CRAM): its own square mark in the wheels-cast strip, a tooltip
+  // "10 rejects booked · no production · included in the month", counted in the chart's summary and named in the note; the month includes them
+  { const ds = pg.days, k = ds.findIndex((r, i) => i > 0 && !r.no_gdc && r.gdc_production > 0), dS = ds[k].date;
+    const v = variant('o15', (t) => { Object.assign(t.daily.find((x) => x.date === dS), { gdc_production: '0', mshop_production: '0', cr: '0', mr: '0', cram: '10', warm_up: '0', machine_setting: '0' }); t.model_daily = t.model_daily.filter((x) => x.date !== dS); });
+    const g = await look(v.html, dS), q = await b.newPage({ viewport: { width: 1366, height: 900 } }); await q.goto('file://' + v.html); await q.waitForTimeout(1000);
+    const marks = await q.evaluate(() => document.querySelectorAll('[data-draw="ovDaily"] .rj-idlemark').length); await q.close();
+    out.O15 = { date: dS, tip: g.tip, marks, aria: g.aria, note: g.note };
+    var o15 = g.tip === `${day(dS)}: 10 rejects booked · no production · included in the month (CR 0 · MR 0 · CRAM 10)` && marks >= 1 && /\b[1-9]\d* days with rejects booked and no production/.test(g.aria)
+      && ((/□ Rejects booked with no production \(([^)]*)\)/.exec(g.note) || [])[1] || '').split(/[,–\s]+/).includes(String(+dS.slice(8))) && !/NaN|undefined/.test(g.note); }
+  // O16 (v34, owner's header design): each header bar shows its department's month-to-date rate against its own target: the fill is the
+  // rate and the tick the target, on a scale ending 35% beyond the larger; green within the target, pink above; the large Overall figure
+  // equals the month's Overall
+  { const T = { Overall: 0.05, CR: 0.02, MR: 0.003, CRAM: 0.027 };
+    const hb = await p.evaluate(() => ({ bars: [...document.querySelectorAll('[data-draw="kpiBullet"]')].map((e) => { const i = e.querySelector('i'), k = e.querySelector('s');
+      return { d: e.dataset.dept, w: i ? parseFloat(i.style.width) : null, t: k ? parseFloat(k.style.left) : null, ok: i ? i.className : null }; }), big: (document.querySelector('.rj-bignum [data-draw="kpi"]') || {}).textContent }));
+    const chk = hb.bars.map((x) => { const r = pg.mtd.find((m) => m.dept === x.d), mx = Math.max(r.pct, T[x.d]) * 1.35;
+      return { ...x, want: [r.pct / mx * 100, T[x.d] / mx * 100, r.pct <= T[x.d] ? 'ok' : ''], ok2: Math.abs(x.w - r.pct / mx * 100) < 0.01 && Math.abs(x.t - T[x.d] / mx * 100) < 0.01 && x.ok === (r.pct <= T[x.d] ? 'ok' : '') }; });
+    out.O16 = { bars: chk, big: hb.big, overall: ov0.pct };
+    var o16 = chk.length === 4 && chk.every((x) => x.ok2) && JSON.stringify(chk.map((x) => x.d)) === '["Overall","CR","MR","CRAM"]' && hb.big === (ov0.pct * 100).toFixed(2) + '%'; }
+  for (const f of fs.readdirSync(H)) if (/^ov31_.*\.html$/.test(f)) fs.rmSync(path.join(H, f));
+  out.ok = { O1: o1, O2: o2, O3: o3, O4: o4, O5: o5, O6: o6, O7: o7, O8: o8, O9: o9, O10: o10, O11: o11, O12: o12, O13: o13, O14: o14, O15: o15, O16: o16 }; out.all = Object.values(out.ok).every(Boolean) && !out.errs.length;
+  console.log(JSON.stringify(out, null, 1)); await b.close(); })();
