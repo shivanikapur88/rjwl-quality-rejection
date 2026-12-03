@@ -1,0 +1,212 @@
+using Microsoft.EntityFrameworkCore;
+using Quality.Core.Register;
+
+namespace Quality.Data;
+
+// db/19 rows
+public sealed class RegisterStationRow { public string StationCode { get; set; } = ""; public int ShopId { get; set; } public string StationName { get; set; } = ""; public string Kinds { get; set; } = ""; public string Stage { get; set; } = ""; public bool IsActive { get; set; } }
+public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; } }
+public sealed class UserStationRow { public int UserId { get; set; } public string StationCode { get; set; } = ""; }
+public sealed class RegisterSubmissionRow
+{
+    public Guid SubmissionId { get; set; } public string Kind { get; set; } = ""; public string StationCode { get; set; } = ""; public int ShopId { get; set; }
+    public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int CreatedBy { get; set; } public DateTime CreatedAt { get; set; }
+    public string Status { get; set; } = ""; public int CurrentVersion { get; set; } public int? ApprovedVersion { get; set; } public int? ApprovedBy { get; set; } public DateTime? ApprovedAt { get; set; }
+    public string? Signature { get; set; } public Guid? AmendsSubmissionId { get; set; } public bool IsReversal { get; set; } public string? Reason { get; set; }
+}
+public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; } }
+public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } }
+public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string Status { get; set; } = ""; public int? ClosedBy { get; set; } public DateTime? ClosedAt { get; set; } public int? ReopenedBy { get; set; } public DateTime? ReopenedAt { get; set; } public string? ReopenReason { get; set; } public int Version { get; set; } }
+public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; } }
+public sealed class ShiftCoverRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int UserId { get; set; } public int AssignedBy { get; set; } public DateTime AssignedAt { get; set; } }
+
+public static class RegisterModelConfig
+{
+    public static void Configure(ModelBuilder b)
+    {
+        b.Entity<RegisterStationRow>(e => { e.ToTable("RegisterStations"); e.HasKey(x => x.StationCode); });
+        b.Entity<RegisterDefectRow>(e => { e.ToTable("RegisterDefects"); e.HasKey(x => x.Id); });
+        b.Entity<UserStationRow>(e => { e.ToTable("UserStations"); e.HasKey(x => new { x.UserId, x.StationCode }); });
+        b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)"); });
+        b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
+        b.Entity<RegisterDecisionRow>(e => { e.ToTable("RegisterDecisions", t => t.HasTrigger("TR_RegisterDecisions_AppendOnly")); e.HasKey(x => x.Id); e.Property(x => x.Signature).HasColumnType("char(64)"); });
+        b.Entity<ShiftCloseRow>(e => { e.ToTable("ShiftCloses"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
+        b.Entity<ShiftAttendanceRow>(e => { e.ToTable("ShiftAttendance"); e.HasKey(x => x.Id); e.Property(x => x.ProductionDate).HasColumnType("date"); });
+        b.Entity<ShiftCoverRow>(e => { e.ToTable("ShiftCovers"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.UserId }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
+    }
+}
+
+/// <summary>SQL store of the register. Each state change is one transaction: a guarded UPDATE of the submission (expected status
+/// and version), then the appended version or decision row. Zero rows updated means someone else decided first.</summary>
+public sealed class EfRegisterStore : IRegisterStore
+{
+    private readonly MasterDbContext _db;
+    public EfRegisterStore(MasterDbContext db) => _db = db;
+    private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
+
+    public async Task<IReadOnlyList<Station>> GetStationsAsync() =>
+        (await _db.Set<RegisterStationRow>().AsNoTracking().OrderBy(x => x.StationCode).ToListAsync())
+        .Select(x => new Station(x.StationCode, x.ShopId, x.StationName, x.Kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), x.IsActive, x.Stage)).ToList();
+
+    public async Task<IReadOnlyList<DefectOption>> GetDefectsAsync() =>
+        (await _db.Set<RegisterDefectRow>().AsNoTracking().OrderBy(x => x.SortOrder).ToListAsync())
+        .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive)).ToList();
+
+    public async Task<IReadOnlyList<string>> GetUserStationsAsync(int userId) =>
+        await _db.Set<UserStationRow>().AsNoTracking().Where(x => x.UserId == userId).Select(x => x.StationCode).ToListAsync();
+
+    public async Task SetUserStationsAsync(int userId, IReadOnlyCollection<string> codes)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Set<UserStationRow>().Where(x => x.UserId == userId).ExecuteDeleteAsync();
+        _db.Set<UserStationRow>().AddRange(codes.Distinct().Select(c => new UserStationRow { UserId = userId, StationCode = c }));
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+    }
+
+    private async Task<IReadOnlyList<Submission>> Load(IQueryable<RegisterSubmissionRow> q)
+    {
+        var rows = await q.AsNoTracking().ToListAsync();
+        if (rows.Count == 0) return [];
+        var ids = rows.Select(r => r.SubmissionId).ToList();
+        var versions = (await _db.Set<RegisterVersionRow>().AsNoTracking().Where(v => ids.Contains(v.SubmissionId)).ToListAsync()).ToLookup(v => v.SubmissionId);
+        var decisions = (await _db.Set<RegisterDecisionRow>().AsNoTracking().Where(v => ids.Contains(v.SubmissionId)).OrderBy(d => d.Id).ToListAsync()).ToLookup(v => v.SubmissionId);
+        return rows.Select(r => new Submission
+        {
+            SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = r.StationCode, ShopId = r.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
+            CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
+            ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
+            Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note)).ToList(),
+            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf)).ToList(),
+        }).ToList();
+    }
+
+    public async Task<Submission?> GetAsync(Guid id) => (await Load(_db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id))).FirstOrDefault();
+
+    public async Task<bool> TryInsertAsync(Submission s)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        try
+        {
+            _db.Set<RegisterSubmissionRow>().Add(new RegisterSubmissionRow
+            {
+                SubmissionId = s.SubmissionId, Kind = s.Kind, StationCode = s.StationCode, ShopId = s.ShopId, ProductionDate = s.ProductionDate, ShiftCode = s.ShiftCode,
+                CreatedBy = s.CreatedBy, CreatedAt = s.CreatedAt, Status = s.Status, CurrentVersion = s.CurrentVersion, AmendsSubmissionId = s.AmendsSubmissionId, IsReversal = s.IsReversal, Reason = s.Reason,
+            });
+            foreach (var v in s.Versions)
+                _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = s.SubmissionId, VersionNo = v.VersionNo, Payload = v.Payload.ToJson(), SubmittedBy = v.SubmittedBy, SubmittedAt = v.SubmittedAt, Note = v.Note });
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return true;
+        }
+        catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601)   // the same id was inserted first by a concurrent retry
+        {
+            await tx.RollbackAsync();
+            return false;
+        }
+        finally { _db.ChangeTracker.Clear(); }
+    }
+
+    public async Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var n = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.CurrentVersion, next.VersionNo).SetProperty(x => x.Status, SubmissionStatus.Submitted));
+        if (n != 1) { await tx.RollbackAsync(); return false; }
+        _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = id, VersionNo = next.VersionNo, Payload = next.Payload.ToJson(), SubmittedBy = next.SubmittedBy, SubmittedAt = next.SubmittedAt, Note = next.Note });
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+        return true;
+    }
+
+    public async Task<bool> TryDecideAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionDecision d, string newStatus)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var q = _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion);
+        var n = newStatus == SubmissionStatus.Approved
+            ? await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus).SetProperty(x => x.ApprovedVersion, d.VersionNo).SetProperty(x => x.ApprovedBy, d.DecidedBy)
+                .SetProperty(x => x.ApprovedAt, d.DecidedAt).SetProperty(x => x.Signature, d.Signature))
+            : await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus));
+        if (n != 1) { await tx.RollbackAsync(); return false; }
+        _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note, Signature = d.Signature, DuplicateOf = d.DuplicateOf });
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+        return true;
+    }
+
+    public async Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q)
+    {
+        var s = _db.Set<RegisterSubmissionRow>().AsQueryable();
+        if (q.ShopIds is not null) { var ids = q.ShopIds.ToList(); s = s.Where(x => ids.Contains(x.ShopId)); }
+        if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
+        if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
+        if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
+        if (q.Status is not null) s = s.Where(x => x.Status == q.Status);
+        if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
+        return await Load(s.OrderByDescending(x => x.CreatedAt).Take(Math.Clamp(q.Limit, 1, 100000)));
+    }
+
+    public async Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift)
+    {
+        var r = await _db.Set<ShiftCloseRow>().AsNoTracking().FirstOrDefaultAsync(x => x.ShopId == shopId && x.ProductionDate == date && x.ShiftCode == shift);
+        return r is null ? null : new ShiftClose(r.ShopId, r.ProductionDate, r.ShiftCode, r.Status, r.ClosedBy, r.ClosedAt is DateTime a ? Utc(a) : null, r.ReopenedBy, r.ReopenedAt is DateTime b ? Utc(b) : null, r.ReopenReason, r.Version);
+    }
+
+    public async Task<bool> TrySaveShiftCloseAsync(ShiftClose next, int expectedVersion)
+    {
+        try
+        {
+            if (expectedVersion == 0)
+            {
+                _db.Set<ShiftCloseRow>().Add(new ShiftCloseRow { ShopId = next.ShopId, ProductionDate = next.ProductionDate, ShiftCode = next.ShiftCode, Status = next.Status, ClosedBy = next.ClosedBy, ClosedAt = next.ClosedAt, ReopenedBy = next.ReopenedBy, ReopenedAt = next.ReopenedAt, ReopenReason = next.ReopenReason, Version = next.Version });
+                await _db.SaveChangesAsync();
+                return true;
+            }
+            return await _db.Set<ShiftCloseRow>().Where(x => x.ShopId == next.ShopId && x.ProductionDate == next.ProductionDate && x.ShiftCode == next.ShiftCode && x.Version == expectedVersion)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, next.Status).SetProperty(x => x.ClosedBy, next.ClosedBy).SetProperty(x => x.ClosedAt, next.ClosedAt)
+                    .SetProperty(x => x.ReopenedBy, next.ReopenedBy).SetProperty(x => x.ReopenedAt, next.ReopenedAt).SetProperty(x => x.ReopenReason, next.ReopenReason).SetProperty(x => x.Version, next.Version)) == 1;
+        }
+        catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601) { return false; }
+        finally { _db.ChangeTracker.Clear(); }
+    }
+
+    public async Task<IReadOnlyList<ShiftCover>> GetCoversAsync(int shopId, DateOnly date, string shift) =>
+        (await _db.Set<ShiftCoverRow>().AsNoTracking().Where(x => x.ShopId == shopId && x.ProductionDate == date && x.ShiftCode == shift).ToListAsync())
+        .Select(x => new ShiftCover(x.ShopId, x.ProductionDate, x.ShiftCode, x.UserId, x.AssignedBy, Utc(x.AssignedAt))).ToList();
+
+    public async Task AddCoverAsync(ShiftCover c)
+    {
+        if (await _db.Set<ShiftCoverRow>().AnyAsync(x => x.ShopId == c.ShopId && x.ProductionDate == c.ProductionDate && x.ShiftCode == c.ShiftCode && x.UserId == c.UserId)) return;
+        _db.Set<ShiftCoverRow>().Add(new ShiftCoverRow { ShopId = c.ShopId, ProductionDate = c.ProductionDate, ShiftCode = c.ShiftCode, UserId = c.UserId, AssignedBy = c.AssignedBy, AssignedAt = c.AssignedAt });
+        try { await _db.SaveChangesAsync(); } catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601) { } finally { _db.ChangeTracker.Clear(); }
+    }
+
+    public async Task StartAttendanceAsync(ShiftAttendance a)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        await _db.Set<ShiftAttendanceRow>().Where(x => x.UserId == a.UserId && x.EndedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.EndedAt, a.StartedAt));
+        _db.Set<ShiftAttendanceRow>().Add(new ShiftAttendanceRow { Id = a.Id, UserId = a.UserId, ShopId = a.ShopId, StationCode = a.StationCode, ProductionDate = a.ProductionDate, ShiftCode = a.ShiftCode,
+            MachineIds = string.Join(',', a.MachineIds), StartedAt = a.StartedAt });
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+    }
+
+    public Task<int> EndAttendanceAsync(int userId, DateTime at) =>
+        _db.Set<ShiftAttendanceRow>().Where(x => x.UserId == userId && x.EndedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.EndedAt, at));
+
+    public async Task<IReadOnlyList<ShiftAttendance>> ListAttendanceAsync(int? userId, int? shopId, DateOnly date, string? shift)
+    {
+        var q = _db.Set<ShiftAttendanceRow>().AsNoTracking().Where(x => x.ProductionDate == date);
+        if (userId is int u) q = q.Where(x => x.UserId == u);
+        if (shopId is int s) q = q.Where(x => x.ShopId == s);
+        if (shift is not null) q = q.Where(x => x.ShiftCode == shift);
+        return (await q.OrderBy(x => x.StartedAt).ToListAsync()).Select(x => new ShiftAttendance(x.Id, x.UserId, x.ShopId, x.StationCode, x.ProductionDate, x.ShiftCode,
+            x.MachineIds.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToList(), Utc(x.StartedAt), x.EndedAt is DateTime e ? Utc(e) : null)).ToList();
+    }
+
+    public async Task<DateTime?> LastReceiptAsync(int shopId, DateOnly date, string shift)
+    {
+        var at = await _db.Set<RegisterVersionRow>().Join(_db.Set<RegisterSubmissionRow>().Where(x => x.ShopId == shopId && x.ProductionDate == date && x.ShiftCode == shift), v => v.SubmissionId, s => s.SubmissionId, (v, s) => (DateTime?)v.SubmittedAt).MaxAsync();
+        return at is DateTime a ? Utc(a) : null;
+    }
+}

@@ -1,0 +1,459 @@
+using Quality.Core.Abstractions;
+using Quality.Core.Common;
+using Quality.Core.Entities;
+using Quality.Core.Services;
+
+namespace Quality.Core.Register;
+
+public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200);
+
+/// <summary>Storage of the register. Every state change is a compare-and-set on (status, current version): the first valid
+/// decision wins; a later one sees a conflict and the state that won.</summary>
+public interface IRegisterStore
+{
+    Task<IReadOnlyList<Station>> GetStationsAsync();
+    Task<IReadOnlyList<string>> GetUserStationsAsync(int userId);
+    /// <summary>The defect options of every stage (db/19 qa.RegisterDefects), in sheet order.</summary>
+    Task<IReadOnlyList<DefectOption>> GetDefectsAsync();
+    Task<Submission?> GetAsync(Guid id);
+    Task<bool> TryInsertAsync(Submission s);
+    Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
+    Task<bool> TryDecideAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionDecision decision, string newStatus);
+    Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
+    Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift);
+    Task<bool> TrySaveShiftCloseAsync(ShiftClose next, int expectedVersion);
+    Task<IReadOnlyList<ShiftCover>> GetCoversAsync(int shopId, DateOnly date, string shift);
+    Task AddCoverAsync(ShiftCover c);
+    Task<DateTime?> LastReceiptAsync(int shopId, DateOnly date, string shift);
+    /// <summary>Ends the user's open attendance records (at <paramref name="at"/>) and adds the new one, in one transaction.</summary>
+    Task StartAttendanceAsync(ShiftAttendance a);
+    Task<int> EndAttendanceAsync(int userId, DateTime at);
+    Task<IReadOnlyList<ShiftAttendance>> ListAttendanceAsync(int? userId, int? shopId, DateOnly date, string? shift);
+}
+
+public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic);
+
+public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null);
+public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
+public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
+public sealed record DecideRequest(int Version, string Decision, string? Note, Guid? DuplicateOf);
+public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText);
+public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Pending, int Returned, int MissingCounts, int UnconfirmedZero,
+    int Unsynced, DateTime? LastSync, IReadOnlyList<MachineShiftRow> Machines, IReadOnlyList<string> Exceptions, IReadOnlyList<int> Supervisors, IReadOnlyList<ShiftAttendance> Attendance);
+public sealed record DefectCount(string Defect, int Qty);
+public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded);
+public sealed record MorningReport(DateOnly Date, string Source, bool Provisional, string ProvisionalNote, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> OpenShifts,
+    IReadOnlyList<DefectCount> TopDefects, int AwaitingApproval, int Returned, IReadOnlyList<LeakageRules.ByCastingDate> Leakage, IReadOnlyDictionary<string, int> ReworkOperations);
+
+public sealed class RegisterService
+{
+    private readonly IRegisterStore _store;
+    private readonly IMasterData _master;
+    private readonly TimeProvider _time;
+    private readonly RegisterOptions _options;
+    public RegisterService(IRegisterStore store, IMasterData master, TimeProvider time, RegisterOptions options) { _store = store; _master = master; _time = time; _options = options; }
+
+    private DateTime Now => _time.GetUtcNow().UtcDateTime;
+    private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg) => ServiceResult<T>.Fail(k, code, msg);
+    public static string RoleOf(CurrentUser u) => RegisterRoleMap.For(u.Role);
+
+    /// <summary>The shops whose submissions this user may READ. Operators: none by shop (only their own submissions).</summary>
+    private async Task<IReadOnlyCollection<int>?> ReadableShopsAsync(CurrentUser u) => RoleOf(u) switch
+    {
+        RegisterRoles.PlantQualityManager or RegisterRoles.Management => null,   // all
+        RegisterRoles.QualityManager => await _master.GetUserShopIdsAsync(u.Id),
+        _ => Array.Empty<int>(),
+    };
+
+    /// <summary>May this user ratify in this shop-shift? Plant QM: always; a supervisor: their shops, or a shift they cover.</summary>
+    private async Task<bool> MayReviewAsync(CurrentUser u, int shopId, DateOnly date, string shift)
+    {
+        var role = RoleOf(u);
+        if (role == RegisterRoles.PlantQualityManager) return true;
+        if (role != RegisterRoles.QualityManager) return false;
+        if ((await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)) return true;
+        return (await _store.GetCoversAsync(shopId, date, shift)).Any(c => c.UserId == u.Id);
+    }
+
+    private async Task<bool> MayReadAsync(CurrentUser u, Submission s)
+    {
+        if (s.CreatedBy == u.Id && RoleOf(u) == RegisterRoles.Operator) return true;
+        var shops = await ReadableShopsAsync(u);
+        if (shops is null) return RoleOf(u) != RegisterRoles.Management || s.Status == SubmissionStatus.Approved;   // management: posted facts only
+        return shops.Contains(s.ShopId) || await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode);
+    }
+
+    /// <summary>Historical roster: the shop's machines active on that production day (retired machines drop out from their retirement).</summary>
+    public async Task<IReadOnlyList<int>> RosterAsync(int shopId, DateOnly date)
+    {
+        var machines = await _master.GetMachinesAsync(shopId, null, null);
+        var history = MachineHistory.Build(await _master.GetMachineStatusEventsAsync());
+        var at = date.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
+        return machines.Where(m => history.TryGetValue(m.Id, out var h) ? h.ActiveAt(at) : m.IsActive).Select(m => m.Id).ToList();
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<Station>>> MyStationsAsync(CurrentUser u)
+    {
+        var all = (await _store.GetStationsAsync()).Where(s => s.IsActive).ToList();
+        if (RoleOf(u) != RegisterRoles.Operator) return Fail<IReadOnlyList<Station>>(ErrorKind.Forbidden, "not_operator", "Only operators punch at a station.");
+        var mine = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
+        return ServiceResult<IReadOnlyList<Station>>.Ok(all.Where(s => mine.Contains(s.Code) && shops.Contains(s.ShopId)).ToList());
+    }
+
+    /// <summary>The punch lists: for an operator, each assigned station's own options (its DPR sheet's defect columns); for
+    /// reviewers and management, every stage's (to read entries). The administrator has no register role.</summary>
+    public async Task<ServiceResult<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>> CatalogueAsync(CurrentUser u)
+    {
+        var role = RoleOf(u);
+        if (role == RegisterRoles.None) return Fail<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+        var all = await _store.GetDefectsAsync();
+        var stations = role == RegisterRoles.Operator ? (await MyStationsAsync(u)).Value! : (await _store.GetStationsAsync()).Where(s => s.IsActive).ToList();
+        return ServiceResult<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>.Ok(stations.ToDictionary(s => s.Code, s => RegisterCatalogue.ForStation(all, s)));
+    }
+
+    public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
+    {
+        if (r.SubmissionId == Guid.Empty) return Fail<SubmitResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
+        var existing = await _store.GetAsync(r.SubmissionId);
+        if (existing is not null)
+        {
+            // A retry of the same punch (same id, same person, same content) gets the same answer; anything else is refused.
+            var first = existing.Versions.OrderBy(v => v.VersionNo).First();
+            return existing.CreatedBy == u.Id && existing.Kind == r.Kind && existing.StationCode == r.StationCode && existing.ProductionDate == r.ProductionDate && existing.ShiftCode == r.ShiftCode
+                   && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload)
+                ? ServiceResult<SubmitResult>.Ok(new SubmitResult(existing, true))
+                : Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
+        }
+        var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
+        if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
+        var role = RoleOf(u);
+        var amendment = r.AmendsSubmissionId is not null;
+        if (amendment)
+        {
+            if (role is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<SubmitResult>(ErrorKind.Forbidden, "amend_not_allowed", "Only a Quality Manager records an amendment.");
+            var target = await _store.GetAsync(r.AmendsSubmissionId!.Value);
+            if (target is null || target.Status != SubmissionStatus.Approved) return Fail<SubmitResult>(ErrorKind.Conflict, "amend_target_not_posted", "Only a posted (approved) entry can be amended or reversed.");
+            if (!await MayReviewAsync(u, target.ShopId, target.ProductionDate, target.ShiftCode)) return Fail<SubmitResult>(ErrorKind.Forbidden, "shop_not_assigned", "This entry is outside your shops.");
+            if (string.IsNullOrWhiteSpace(r.Reason)) return Fail<SubmitResult>(ErrorKind.Validation, "reason_required", "Give the reason for the amendment.");
+            if (target.Kind != r.Kind || target.StationCode != r.StationCode || target.ProductionDate != r.ProductionDate || target.ShiftCode != r.ShiftCode)
+                return Fail<SubmitResult>(ErrorKind.Validation, "amend_mismatch", "An amendment keeps the entry's action, station, day and shift.");
+        }
+        else
+        {
+            if (role != RegisterRoles.Operator) return Fail<SubmitResult>(ErrorKind.Forbidden, "not_operator", "Only operators punch entries.");
+            var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
+            if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
+            if (!station.Kinds.Contains(r.Kind)) return Fail<SubmitResult>(ErrorKind.Validation, "action_not_at_station", "This action is not done at this station.");
+            if (!(await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode)).Any(a => a.StationCode == station.Code))
+                return Fail<SubmitResult>(ErrorKind.Conflict, "shift_not_started", "Start your shift at this station first (sign in, choose the station and your machines).");
+            var close = await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode);
+            if (close?.Status == ShiftCloseStatus.Closed) return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
+        }
+        if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
+        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && s.IsActive)) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        if (!r.IsReversal)
+        {
+            var errors = RegisterValidation.Validate(r.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload);
+            if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+            if (r.Payload.MachineId is int mid)
+            {
+                var m = await _master.GetMachineAsync(mid);
+                if (m is null || m.ShopId != station.ShopId) return Fail<SubmitResult>(ErrorKind.Validation, "machine_not_in_shop", "This machine is not in the station's shop.");
+                if (!(await RosterAsync(station.ShopId, r.ProductionDate)).Contains(mid)) return Fail<SubmitResult>(ErrorKind.Validation, "machine_retired", "This machine was not in service on that day.");
+            }
+        }
+        if (!amendment && r.Kind == RegisterKinds.Production && r.Payload.MachineId is int pm
+            && (await _store.ListAsync(new RegisterQuery([station.ShopId], r.ProductionDate, r.ProductionDate, r.ShiftCode, null, null, 5000)))
+               .Any(x => x.Kind == RegisterKinds.Production && x.AmendsSubmissionId is null && x.Status != SubmissionStatus.Voided && x.Current.MachineId == pm))
+            return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", "This machine's production for this shift is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.");
+        var now = Now;
+        var s = new Submission
+        {
+            SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
+            CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason?.Trim(),
+            Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, null)],
+        };
+        if (!await _store.TryInsertAsync(s))   // a concurrent retry with the same id won the insert: answer as a retry
+            return await SubmitAsync(u, r);
+        return ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false));
+    }
+
+    public async Task<ServiceResult<SubmissionView>> GetAsync(CurrentUser u, Guid id)
+    {
+        var s = await _store.GetAsync(id);
+        if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        return ServiceResult<SubmissionView>.Ok(View(s));
+    }
+
+    public static SubmissionView View(Submission s)
+    {
+        var prev = s.Versions.FirstOrDefault(v => v.VersionNo == s.CurrentVersion - 1);
+        var changes = prev is null ? (IReadOnlyList<FieldChange>)[] : RegisterPayload.Diff(prev.Payload, s.Current);
+        var text = s.Status switch
+        {
+            SubmissionStatus.Submitted => "Submitted for approval",
+            SubmissionStatus.Returned => "Returned for correction",
+            SubmissionStatus.Approved => s.AmendsSubmissionId is null ? "Approved and posted" : s.IsReversal ? "Reversal approved" : "Amendment approved",
+            SubmissionStatus.Voided => "Voided as a duplicate",
+            _ => s.Status,
+        };
+        return new SubmissionView(s, changes, text);
+    }
+
+    public async Task<ServiceResult<SubmissionView>> CorrectAsync(CurrentUser u, Guid id, CorrectRequest r)
+    {
+        var s = await _store.GetAsync(id);
+        if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        if (s.CreatedBy != u.Id) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_owner", "Only the person who punched this entry corrects it.");
+        if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Returned)) return Fail<SubmissionView>(ErrorKind.Conflict, "not_correctable", "This entry is already decided; a change now needs an amendment.");
+        if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
+        if (!s.IsReversal)
+        {
+            var errors = RegisterValidation.Validate(s.Kind, r.Payload);
+            var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
+            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
+            if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+            if (r.Payload.MachineId is int mid && r.Payload.MachineId != s.Current.MachineId)
+            {
+                var m = await _master.GetMachineAsync(mid);
+                if (m is null || m.ShopId != s.ShopId) return Fail<SubmissionView>(ErrorKind.Validation, "machine_not_in_shop", "This machine is not in the station's shop.");
+                if (!(await RosterAsync(s.ShopId, s.ProductionDate)).Contains(mid)) return Fail<SubmissionView>(ErrorKind.Validation, "machine_retired", "This machine was not in service on that day.");
+            }
+        }
+        if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
+        var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, Now, r.Note?.Trim());
+        if (!await _store.TryAddVersionAsync(id, s.Status, s.CurrentVersion, next)) return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", "A decision was recorded on this entry meanwhile. Refresh to see it.");
+        return ServiceResult<SubmissionView>.Ok(View((await _store.GetAsync(id))!));
+    }
+
+    public async Task<ServiceResult<SubmissionView>> DecideAsync(CurrentUser u, Guid id, DecideRequest r)
+    {
+        var s = await _store.GetAsync(id);
+        if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift.");
+        if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager.");
+        if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot decide on an entry you made or changed.");
+        if (s.Status != SubmissionStatus.Submitted) return Fail<SubmissionView>(ErrorKind.Conflict, "already_decided", $"This entry is already {View(s).StatusText.ToLowerInvariant()}.");
+        if (r.Version != s.CurrentVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.");
+        var at = Now; string newStatus; string? signature = null;
+        switch (r.Decision)
+        {
+            case Decisions.Approve: newStatus = SubmissionStatus.Approved; signature = ApprovalSignature.Compute(id, s.CurrentVersion, s.Current, u.Id, at); break;
+            case Decisions.Return:
+                if (string.IsNullOrWhiteSpace(r.Note)) return Fail<SubmissionView>(ErrorKind.Validation, "note_required", "Say what needs correcting.");
+                newStatus = SubmissionStatus.Returned; break;
+            case Decisions.Void:
+                if (string.IsNullOrWhiteSpace(r.Note) || r.DuplicateOf is null) return Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_required", "Give the reason and the entry this one duplicates.");
+                var dup = await _store.GetAsync(r.DuplicateOf.Value);
+                if (dup is null || dup.SubmissionId == id || dup.ShopId != s.ShopId || dup.Kind != s.Kind || dup.Status == SubmissionStatus.Voided)
+                    return Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_invalid", "The linked entry must be another entry of the same action in the same shop that is not voided.");
+                newStatus = SubmissionStatus.Voided; break;
+            default: return Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "Unknown decision.");
+        }
+        var d = new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, at, r.Note?.Trim(), signature, r.DuplicateOf);
+        if (!await _store.TryDecideAsync(id, SubmissionStatus.Submitted, s.CurrentVersion, d, newStatus))
+        {
+            var now = (await _store.GetAsync(id))!;
+            return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", $"Another decision was recorded first: {View(now).StatusText.ToLowerInvariant()} (version {now.CurrentVersion}).");
+        }
+        return ServiceResult<SubmissionView>.Ok(View((await _store.GetAsync(id))!));
+    }
+
+    public async Task<ServiceResult<IReadOnlyList<SubmissionView>>> ListAsync(CurrentUser u, RegisterQuery q)
+    {
+        var role = RoleOf(u);
+        if (role == RegisterRoles.None) return Fail<IReadOnlyList<SubmissionView>>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+        RegisterQuery scoped;
+        if (role == RegisterRoles.Operator) scoped = q with { CreatedBy = u.Id };
+        else
+        {
+            var shops = await ReadableShopsAsync(u);
+            scoped = shops is null ? q : q with { ShopIds = q.ShopIds is null ? shops : q.ShopIds.Intersect(shops).ToList() };
+            if (role == RegisterRoles.Management) scoped = scoped with { Status = SubmissionStatus.Approved };
+        }
+        var list = (await _store.ListAsync(scoped)).ToList();
+        if (role == RegisterRoles.QualityManager && q.ShopIds is not null)   // shifts this supervisor covers in other shops
+            foreach (var shop in q.ShopIds.Except(scoped.ShopIds ?? []))
+                foreach (var s in await _store.ListAsync(q with { ShopIds = [shop] }))
+                    if (await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) list.Add(s);
+        return ServiceResult<IReadOnlyList<SubmissionView>>.Ok(list.Select(View).ToList());
+    }
+
+    /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
+    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds)
+    {
+        var role = RoleOf(u);
+        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive)) return Fail<ShiftAttendance>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        if (date > DateOnly.FromDateTime(Now).AddDays(1) || date < DateOnly.FromDateTime(Now).AddDays(-1)) return Fail<ShiftAttendance>(ErrorKind.Validation, "date_out_of_range", "A shift is started on its own production day.");
+        int shop; string? code = null; var machines = (machineIds ?? []).Distinct().ToList();
+        if (role == RegisterRoles.Operator)
+        {
+            var station = (await MyStationsAsync(u)).Value?.FirstOrDefault(s => s.Code == stationCode);
+            if (station is null) return Fail<ShiftAttendance>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
+            shop = station.ShopId; code = station.Code;
+            var roster = await RosterAsync(shop, date);
+            if (machines.Any(m => !roster.Contains(m))) return Fail<ShiftAttendance>(ErrorKind.Validation, "machine_not_in_service", "A chosen machine is not in this shop's roster for that day.");
+        }
+        else if (role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
+        {
+            if (shopId is not int sid || !await MayReviewAsync(u, sid, date, shift)) return Fail<ShiftAttendance>(ErrorKind.Forbidden, "shop_not_assigned", "You do not review this shop.");
+            shop = sid; machines = [];
+        }
+        else return Fail<ShiftAttendance>(ErrorKind.Forbidden, "no_shift_role", "Your account does not start floor shifts.");
+        var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, Now, null);
+        await _store.StartAttendanceAsync(a);
+        return ServiceResult<ShiftAttendance>.Ok(a);
+    }
+
+    public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
+
+    public async Task<ServiceResult<ShiftCover>> AssignCoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int coverUserId)
+    {
+        if (!await MayReviewAsync(u, shopId, date, shift) || (RoleOf(u) == RegisterRoles.QualityManager && !(await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)))
+            return Fail<ShiftCover>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop.");
+        var cover = await _master.GetUserAsync(coverUserId);
+        if (cover is null || !cover.IsActive || RegisterRoleMap.For(cover.Role?.RoleName ?? "") is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager))
+            return Fail<ShiftCover>(ErrorKind.Validation, "cover_not_supervisor", "The alternate must be an active supervisor or Quality Manager.");
+        var c = new ShiftCover(shopId, date, shift, coverUserId, u.Id, Now);
+        await _store.AddCoverAsync(c);
+        return ServiceResult<ShiftCover>.Ok(c);
+    }
+
+    /// <summary>The handover and close view of one shop-shift: what is pending, returned, missing or unsynced, machine by machine.</summary>
+    public async Task<ServiceResult<HandoverView>> HandoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0)
+    {
+        var role = RoleOf(u);
+        var mayRead = role == RegisterRoles.Operator ? (await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId) : role != RegisterRoles.None && (await ReadableShopsAsync(u) is null || await MayReviewAsync(u, shopId, date, shift));
+        if (!mayRead) return Fail<HandoverView>(ErrorKind.Forbidden, "shop_not_assigned", "This shop is outside your scope.");
+        return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, Math.Max(0, unsyncedOnDevice)));
+    }
+
+    private async Task<HandoverView> BuildHandoverAsync(int shopId, DateOnly date, string shift, int unsynced)
+    {
+        var all = await _store.ListAsync(new RegisterQuery([shopId], date, date, shift, null, null, 5000));
+        var facts = PostedView.Resolve(all);
+        var roster = await RosterAsync(shopId, date);
+        var machines = MachineShiftRules.Classify(roster, facts);
+        int pending = all.Count(s => s.Status == SubmissionStatus.Submitted), returned = all.Count(s => s.Status == SubmissionStatus.Returned);
+        int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
+        var ex = new List<string>();
+        if (pending > 0) ex.Add($"{pending} awaiting approval");
+        if (returned > 0) ex.Add($"{returned} returned for correction");
+        if (missing > 0) ex.Add($"{missing} machine{(missing > 1 ? "s" : "")} without a production count");
+        if (unconfirmed > 0) ex.Add($"{unconfirmed} machine{(unconfirmed > 1 ? "s" : "")} ran with no rejects punched and none confirmed");
+        if (unsynced > 0) ex.Add($"{unsynced} saved on the phone and not yet confirmed by the server");
+        var close = await _store.GetShiftCloseAsync(shopId, date, shift);
+        var status = close?.Status ?? ShiftCloseStatus.Open;
+        var sups = (await _master.GetAllUserShopsAsync()).Where(x => x.ShopId == shopId).Select(x => x.UserId).ToHashSet();
+        var supervisors = new List<int>();
+        foreach (var id in sups) { var user = await _master.GetUserAsync(id); if (user is { IsActive: true } && RegisterRoleMap.For(user.Role?.RoleName ?? "") == RegisterRoles.QualityManager) supervisors.Add(id); }
+        supervisors.AddRange((await _store.GetCoversAsync(shopId, date, shift)).Select(c => c.UserId));
+        return new HandoverView(shopId, date, shift, status, pending, returned, missing, unconfirmed, unsynced, await _store.LastReceiptAsync(shopId, date, shift), machines, ex, supervisors.Distinct().OrderBy(x => x).ToList(),
+            await _store.ListAttendanceAsync(null, shopId, date, shift));
+    }
+
+    /// <summary>
+    /// Close the shift. With anything open the shift is "Shift ended — exceptions open" (the exceptions are listed); with none it
+    /// is "Closed" and the close time freezes the shift-close view. Operators record that their shift ended; a Quality Manager
+    /// (or the cover) closes it.
+    /// </summary>
+    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0)
+    {
+        var role = RoleOf(u);
+        var reviewer = await MayReviewAsync(u, shopId, date, shift);
+        if (!reviewer && !(role == RegisterRoles.Operator && (await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)))
+            return Fail<HandoverView>(ErrorKind.Forbidden, "shop_not_assigned", "This shop is outside your scope.");
+        if (role == RegisterRoles.Operator) await _store.EndAttendanceAsync(u.Id, Now);   // "Close my shift" ends this person's stint
+        var h = await BuildHandoverAsync(shopId, date, shift, Math.Max(0, unsyncedOnDevice));
+        var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
+        if (cur?.Status == ShiftCloseStatus.Closed) return ServiceResult<HandoverView>.Ok(h);
+        var next = h.Exceptions.Count > 0 || !reviewer
+            ? new ShiftClose(shopId, date, shift, ShiftCloseStatus.ExceptionsOpen, null, null, cur?.ReopenedBy, cur?.ReopenedAt, cur?.ReopenReason, (cur?.Version ?? 0) + 1)
+            : new ShiftClose(shopId, date, shift, ShiftCloseStatus.Closed, u.Id, Now, cur?.ReopenedBy, cur?.ReopenedAt, cur?.ReopenReason, (cur?.Version ?? 0) + 1);
+        if (!await _store.TrySaveShiftCloseAsync(next, cur?.Version ?? 0)) return Fail<HandoverView>(ErrorKind.Conflict, "concurrent_close", "Someone else changed this shift's state meanwhile. Refresh.");
+        return ServiceResult<HandoverView>.Ok(h with { Status = next.Status });
+    }
+
+    public async Task<ServiceResult<ShiftClose>> ReopenShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, string reason)
+    {
+        if (RoleOf(u) != RegisterRoles.PlantQualityManager) return Fail<ShiftClose>(ErrorKind.Forbidden, "reopen_needs_plant_qm", "Only the plant Quality Manager reopens a closed shift.");
+        if (string.IsNullOrWhiteSpace(reason)) return Fail<ShiftClose>(ErrorKind.Validation, "reason_required", "Give the reason for reopening.");
+        var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
+        if (cur?.Status != ShiftCloseStatus.Closed) return Fail<ShiftClose>(ErrorKind.Conflict, "not_closed", "This shift is not closed.");
+        var next = cur with { Status = ShiftCloseStatus.ExceptionsOpen, ReopenedBy = u.Id, ReopenedAt = Now, ReopenReason = reason.Trim(), Version = cur.Version + 1 };
+        if (!await _store.TrySaveShiftCloseAsync(next, cur.Version)) return Fail<ShiftClose>(ErrorKind.Conflict, "concurrent_close", "Someone else changed this shift's state meanwhile. Refresh.");
+        return ServiceResult<ShiftClose>.Ok(next);
+    }
+
+    /// <summary>The figures of a period from the register (amended view, or the shift-close view when asOf is given).</summary>
+    public async Task<(IReadOnlyList<PeriodRate> Rates, IReadOnlyList<PostedFact> Facts, IReadOnlyList<string> Missing)> PeriodAsync(IReadOnlyCollection<int>? shopIds, DateOnly from, DateOnly to, DateTime? asOf = null)
+    {
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shopIds is null || shopIds.Contains(s.Id))).ToList();
+        var all = await _store.ListAsync(new RegisterQuery(shops.Select(s => s.Id).ToList(), from, to, null, null, null, 100000));
+        var facts = PostedView.Resolve(all, asOf);
+        var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToList();
+        var missing = new List<string>();
+        var missingKeys = new HashSet<(int, int, DateOnly, string)>();
+        foreach (var shop in shops.Where(s => s.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc))
+            for (var d = from; d <= to; d = d.AddDays(1))
+            {
+                var roster = await RosterAsync(shop.Id, d);
+                foreach (var sh in shifts)
+                {
+                    var shiftFacts = facts.Where(f => f.ShopId == shop.Id && f.ProductionDate == d && f.ShiftCode == sh).ToList();
+                    if (shiftFacts.Count == 0) continue;
+                    var gaps = MachineShiftRules.Classify(roster, shiftFacts).Where(m => m.State == MachineShiftState.CountMissing).ToList();
+                    foreach (var g in gaps) missingKeys.Add((shop.Id, g.MachineId, d, sh));
+                    if (gaps.Count > 0) missing.Add($"{d:d MMM} {sh} {shop.ShopCode}: {gaps.Count} machine count{(gaps.Count > 1 ? "s" : "")} missing, left out");
+                }
+            }
+        var (kept, excluded) = UncountedRejects.Exclude(facts, missingKeys);
+        missing.AddRange(excluded);
+        var rates = RegisterRates.Period(kept, shops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet(), shops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet(), missing);
+        return (rates, facts, missing);
+    }
+
+    private string SourceFor(DateOnly from) => _options.Synthetic ? "Synthetic data (not plant figures)" : _options.Cutover is DateOnly c && from >= c ? $"Live approved register entries (cutover {c:d MMM yyyy})"
+        : $"Historical workbook period: the register is not the source before cutover{(_options.Cutover is DateOnly c2 ? $" ({c2:d MMM yyyy})" : " (no cutover set)")}";
+
+    /// <summary>A period's rates from approved entries: the amended view, or (asOf) the view as it stood at that time, e.g. the
+    /// shift close. A period that starts before cutover gives no register figures (the workbook is the source there).</summary>
+    public async Task<ServiceResult<PeriodReport>> PeriodReportAsync(CurrentUser u, DateOnly from, DateOnly to, DateTime? asOf)
+    {
+        var role = RoleOf(u);
+        if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<PeriodReport>(ErrorKind.Forbidden, "not_reader", "Reports are for Quality Managers and Management.");
+        if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
+        var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
+        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], []));
+        var (rates, _, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
+        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing));
+    }
+
+    /// <summary>The morning screen: five questions for the meeting, with the source of every figure.</summary>
+    public async Task<ServiceResult<MorningReport>> MorningAsync(CurrentUser u, DateOnly date)
+    {
+        var role = RoleOf(u);
+        if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<MorningReport>(ErrorKind.Forbidden, "not_reader", "The morning screen is for Quality Managers and Management.");
+        var source = SourceFor(date);
+        var shops = await ReadableShopsAsync(u);
+        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && date >= cut))
+            return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, false, "", [], [], [], 0, 0, [], new Dictionary<string, int>()));
+        var (rates, facts, _) = await PeriodAsync(shops, date, date);
+        var all = await _store.ListAsync(new RegisterQuery(shops, date, date, null, null, null, 100000));
+        var open = new List<string>();
+        var shopList = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shops is null || shops.Contains(s.Id))).ToList();
+        foreach (var shop in shopList)
+            foreach (var sh in (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive))
+            {
+                var close = await _store.GetShiftCloseAsync(shop.Id, date, sh.ShiftCode);
+                if (close?.Status != ShiftCloseStatus.Closed && all.Any(s => s.ShopId == shop.Id && s.ShiftCode == sh.ShiftCode))
+                    open.Add($"{shop.ShopCode} {sh.ShiftCode}: {close?.Status ?? ShiftCloseStatus.Open}");
+            }
+        var top = facts.Where(f => f.Kind == RegisterKinds.Rejection).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
+            .OrderByDescending(x => x.Qty).ThenBy(x => x.Defect).Take(3).ToList();
+        var provisional = open.Count > 0;
+        return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, provisional, provisional ? "Provisional: some shifts are not closed; figures may still change." : "All shifts with entries are closed.",
+            rates, open, top, all.Count(s => s.Status == SubmissionStatus.Submitted), all.Count(s => s.Status == SubmissionStatus.Returned), LeakageRules.Summarize(facts), ReworkRules.Operations(facts)));
+    }
+}

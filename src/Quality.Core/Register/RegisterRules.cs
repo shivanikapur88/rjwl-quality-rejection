@@ -1,0 +1,295 @@
+namespace Quality.Core.Register;
+
+/// <summary>What each operator action must carry. Errors are plain sentences for the floor.</summary>
+public static class RegisterValidation
+{
+    public static IReadOnlyList<string> Validate(string kind, RegisterPayload p)
+    {
+        var e = new List<string>();
+        void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
+        static bool Pos(int? n, int max = 99999) => n is > 0 && n <= max;
+        switch (kind)
+        {
+            case RegisterKinds.Rejection:
+                Need(p.MachineId is > 0, "Choose the machine.");
+                Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
+                Need(p.Category is not null && RejectCategory.All.Contains(p.Category), "Choose the reject category: warm-up, setting, casting defect, MR or CRAM.");
+                Need(p.DetectionStage is not null && Stages.Detection.Contains(p.DetectionStage), "Choose where the defect was found.");
+                Need(p.SourceStage is not null && Stages.Source.Contains(p.SourceStage), "Choose where the defect was made (casting or machining).");
+                // As the DPR sheets keep them: warm-up and casting defects are found and made at casting (GDC Stage); machine
+                // setting is punched in machining (the SETTING column of Machine shop MR) and booked once, under CR; MR is made and
+                // found in machining; CRAM is a casting defect found after casting (Machine shop CRAM, PT or FI).
+                if (p.Category is RejectCategory.WarmUp or RejectCategory.Casting) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up and casting defects are found and made at casting.");
+                if (p.Category == RejectCategory.Setting) Need(p.DetectionStage == Stages.Machining && p.SourceStage == Stages.Machining, "Machine setting rejects are punched in machining (they count once, under CR).");
+                if (p.Category == RejectCategory.MR) Need(p.SourceStage == Stages.Machining && p.DetectionStage == Stages.Machining, "An MR reject is made and found in machining.");
+                if (p.Category == RejectCategory.CRAM) Need(p.SourceStage == Stages.Gdc && p.DetectionStage is Stages.Machining or Stages.PreTreatment or Stages.Final, "A CRAM reject is a casting defect found after casting (machining, PT or final).");
+                if (p.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM) Need(!string.IsNullOrWhiteSpace(p.Defect), "Choose the defect.");
+                break;
+            case RegisterKinds.Production:
+                Need(p.MachineId is > 0, "Choose the machine.");
+                Need(p.Produced is >= 0 and <= 99999, "Enter the parts made this shift; enter 0 if the machine made none.");
+                break;
+            case RegisterKinds.LeakTest:
+                Need(!string.IsNullOrWhiteSpace(p.WheelId), "Enter the wheel number.");
+                Need(p.CastingDate is not null, "Enter the wheel's casting date.");
+                Need(p.LeakResult is "Pass" or "Fail", "Choose Pass or Fail.");
+                break;
+            case RegisterKinds.Rework:
+                Need(p.ReworkStage is not null && Stages.Rework.Contains(p.ReworkStage), "Choose the stage where the rework was done.");
+                Need(p.ReworkOperation is "Runout" or "Welding" or "Casting" or "BearingBore" or "Paint", "Choose the rework operation.");
+                Need(Pos(p.Operations), "Enter how many operations were done (1 or more).");
+                break;
+            case RegisterKinds.Transfer:
+                Need(p.Direction is "Transfer" or "Return", "Choose transfer or return.");
+                Need(p.FromLocation is not null && Stages.Locations.Contains(p.FromLocation) && p.ToLocation is not null && Stages.Locations.Contains(p.ToLocation) && p.FromLocation != p.ToLocation, "Choose two different locations.");
+                Need(Pos(p.Quantity), "Enter the quantity moved (1 or more).");
+                break;
+            case RegisterKinds.WipCount:
+                Need(p.WipLocation is Stages.HeatTreatment or Stages.Machining, "Choose HT or machining WIP.");
+                Need(p.CountedQuantity is >= 0 and <= 999999, "Enter the counted quantity; enter 0 if the area is empty.");
+                break;
+            default: e.Add("Unknown action."); break;
+        }
+        if (p.Remarks is { Length: > 500 }) e.Add("Remarks are limited to 500 characters.");
+        return e;
+    }
+}
+
+/// <summary>One approved (posted) fact as reports read it: the amended view resolves amendments and reversals first.</summary>
+public sealed record PostedFact(Guid SubmissionId, string Kind, int ShopId, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, DateTime PostedAt);
+
+public static class PostedView
+{
+    /// <summary>
+    /// The facts in force. An approved amendment replaces its target's payload; an approved reversal removes the target.
+    /// "asOf" gives the shift-close view (only what was posted by the close); null gives the amended view (everything posted).
+    /// </summary>
+    public static IReadOnlyList<PostedFact> Resolve(IEnumerable<Submission> all, DateTime? asOf = null)
+    {
+        var approved = all.Where(s => s.Status == SubmissionStatus.Approved && s.ApprovedAt is DateTime at && (asOf is null || at <= asOf)).ToList();
+        var byId = approved.ToDictionary(s => s.SubmissionId);
+        var result = new Dictionary<Guid, PostedFact>();
+        foreach (var s in approved.Where(s => s.AmendsSubmissionId is null))
+            result[s.SubmissionId] = new PostedFact(s.SubmissionId, s.Kind, s.ShopId, s.ProductionDate, s.ShiftCode, s.ApprovedPayload!, s.ApprovedAt!.Value);
+        foreach (var a in approved.Where(s => s.AmendsSubmissionId is not null).OrderBy(s => s.ApprovedAt))
+        {
+            var root = a.AmendsSubmissionId!.Value; while (byId.TryGetValue(root, out var t) && t.AmendsSubmissionId is Guid up) root = up;
+            if (!result.ContainsKey(root) && !byId.ContainsKey(root)) continue;
+            if (a.IsReversal) result.Remove(root);
+            else if (byId.TryGetValue(root, out var target)) result[root] = new PostedFact(root, target.Kind, target.ShopId, target.ProductionDate, target.ShiftCode, a.ApprovedPayload!, a.ApprovedAt!.Value);
+        }
+        return result.Values.OrderBy(f => f.ProductionDate).ThenBy(f => f.ShiftCode).ThenBy(f => f.PostedAt).ToList();
+    }
+}
+
+/// <summary>A period rate with its working shown: rejects / production, what is counted and what is left out.</summary>
+public sealed record PeriodRate(string Name, int Rejects, int? Production, decimal? Rate, string Basis, IReadOnlyList<string> Exclusions)
+{
+    public string Text => Production is null ? $"{Name}: {Rejects} rejects · production count missing" : Production == 0
+        ? $"{Name}: {Rejects} rejects · no production · rate not assessed" : $"{Name}: {Rejects} / {Production} = {Rate:0.00}%";
+}
+
+/// <summary>
+/// Plant measurement rules. Overall target 5 %. CR = warm-up + setting + casting defects; MR and CRAM separately.
+/// Period rate = Σ rejects / Σ production (never an average of daily rates). Overall and CR are on GDC (casting) production;
+/// MR and CRAM on machining production. No-casting convention: rejects found on a day without casting still count in the
+/// period's numerator; that day adds 0 to the denominator. A machine-shift whose production count is missing is named and
+/// its production left out, never treated as 0.
+/// </summary>
+public static class RegisterRates
+{
+    public const decimal OverallTarget = 5.00m;
+    public const int WarmUpReferenceShots = 60;
+
+    public static IReadOnlyList<PeriodRate> Period(IReadOnlyList<PostedFact> facts, ISet<int> castingShops, ISet<int> machiningShops, IReadOnlyList<string>? missingCounts = null)
+    {
+        var rej = facts.Where(f => f.Kind == RegisterKinds.Rejection).ToList();
+        int Sum(string cat) => rej.Where(f => f.Payload.Category == cat).Sum(f => f.Payload.Quantity ?? 0);
+        var prod = facts.Where(f => f.Kind == RegisterKinds.Production).ToList();
+        int gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0), mc = prod.Where(f => machiningShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0);
+        var hasGdc = prod.Any(f => castingShops.Contains(f.ShopId)); var hasMc = prod.Any(f => machiningShops.Contains(f.ShopId));
+        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Setting) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
+        var excl = (missingCounts ?? []).ToList();
+        PeriodRate Make(string n, int r, int? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
+        return [
+            Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
+            Make("CR", cr, hasGdc ? gdc : null, "warm-up + setting + casting defects over GDC production"),
+            Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production"),
+            Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production"),
+        ];
+    }
+}
+
+/// <summary>
+/// A reject punched on a machine-shift whose production count is missing has no denominator: warm-up and casting rejects
+/// (over GDC production) and MR rejects (over machining production) of such a machine-shift are left out of their rate and
+/// named, never counted against other machines' production. CRAM and setting rejects are over the whole shop's production and stay.
+/// </summary>
+public static class UncountedRejects
+{
+    public static (IReadOnlyList<PostedFact> Kept, IReadOnlyList<string> Excluded) Exclude(IReadOnlyList<PostedFact> facts, ISet<(int ShopId, int MachineId, DateOnly Date, string Shift)> missing)
+    {
+        bool Out(PostedFact f) => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId is int m && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting or RejectCategory.MR
+            && missing.Contains((f.ShopId, m, f.ProductionDate, f.ShiftCode));
+        var excluded = facts.Where(Out).GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId!.Value)).OrderBy(g => g.Key)
+            .Select(g => $"{g.Key.ProductionDate:d MMM} {g.Key.ShiftCode} machine {g.Key.Item3}: {g.Sum(f => f.Payload.Quantity ?? 0)} rejects without a production count, left out").ToList();
+        return (facts.Where(f => !Out(f)).ToList(), excluded);
+    }
+}
+
+/// <summary>Production for one machine-shift: the floor's approved count. A later machine feed never adds to it.</summary>
+public static class ProductionLedger
+{
+    public sealed record Resolved(int MachineId, DateOnly Date, string Shift, int? Produced, string Source, string? Conflict);
+
+    /// <summary>floor: approved floor counts; feed: machine-feed counts. One figure per machine-shift: the floor count when it
+    /// exists (the feed is shown beside it when it differs), else the feed. Never the sum of both.</summary>
+    public static IReadOnlyList<Resolved> Resolve(IEnumerable<(int MachineId, DateOnly Date, string Shift, int Produced)> floor, IEnumerable<(int MachineId, DateOnly Date, string Shift, int Produced)> feed)
+    {
+        var f = floor.GroupBy(x => (x.MachineId, x.Date, x.Shift)).ToDictionary(g => g.Key, g => g.Last().Produced);
+        var m = feed.GroupBy(x => (x.MachineId, x.Date, x.Shift)).ToDictionary(g => g.Key, g => g.Last().Produced);
+        return f.Keys.Union(m.Keys).OrderBy(k => k.Date).ThenBy(k => k.Shift).ThenBy(k => k.MachineId).Select(k =>
+            f.TryGetValue(k, out var fl)
+                ? new Resolved(k.MachineId, k.Date, k.Shift, fl, "floor", m.TryGetValue(k, out var md) && md != fl ? $"machine feed says {md}; the floor count {fl} is used" : null)
+                : new Resolved(k.MachineId, k.Date, k.Shift, m[k], "machine feed", null)).ToList();
+    }
+}
+
+public static class MachineShiftState
+{
+    public const string RanWithRejects = "Ran with rejects", RanConfirmedZero = "Ran with confirmed zero rejects", ConfirmedZeroProduction = "Confirmed zero production",
+        CountMissing = "Production count missing", ZeroRejectsUnconfirmed = "Ran; no rejects punched and none confirmed";
+    public static bool IsException(string s) => s is CountMissing or ZeroRejectsUnconfirmed;
+}
+
+public sealed record MachineShiftRow(int MachineId, string State, int? Produced, int Rejects);
+
+public static class MachineShiftRules
+{
+    /// <summary>Every machine on the historical roster of that shift gets exactly one state.</summary>
+    public static IReadOnlyList<MachineShiftRow> Classify(IEnumerable<int> rosterMachineIds, IReadOnlyList<PostedFact> shiftFacts)
+    {
+        var rows = new List<MachineShiftRow>();
+        foreach (var m in rosterMachineIds.Distinct().OrderBy(x => x))
+        {
+            var prod = shiftFacts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId == m).ToList();
+            var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m).Sum(f => f.Payload.Quantity ?? 0);
+            int? produced = prod.Count == 0 ? null : prod.Last().Payload.Produced;
+            var state = produced is null ? MachineShiftState.CountMissing
+                : produced == 0 ? MachineShiftState.ConfirmedZeroProduction
+                : rejects > 0 ? MachineShiftState.RanWithRejects
+                : prod.Last().Payload.NoRejectsConfirmed == true ? MachineShiftState.RanConfirmedZero : MachineShiftState.ZeroRejectsUnconfirmed;
+            rows.Add(new MachineShiftRow(m, state, produced, rejects));
+        }
+        return rows;
+    }
+}
+
+/// <summary>Air leakage: each wheel counts ONCE, under its casting date. A wheel that failed any run is a leak reject.</summary>
+public static class LeakageRules
+{
+    public sealed record ByCastingDate(DateOnly CastingDate, int WheelsTested, int WheelsFailed, int Runs, int? WheelsCast)
+    {
+        public decimal? PerWheelTested => WheelsTested > 0 ? Math.Round(100m * WheelsFailed / WheelsTested, 2, MidpointRounding.AwayFromZero) : null;
+        public decimal? PerWheelCast => WheelsCast is > 0 ? Math.Round(100m * WheelsFailed / WheelsCast.Value, 2, MidpointRounding.AwayFromZero) : null;
+    }
+
+    public static IReadOnlyList<ByCastingDate> Summarize(IReadOnlyList<PostedFact> facts, IReadOnlyDictionary<DateOnly, int>? castByDate = null)
+    {
+        var tests = facts.Where(f => f.Kind == RegisterKinds.LeakTest).Select(f => f.Payload).ToList();
+        return tests.GroupBy(t => t.CastingDate!.Value).OrderBy(g => g.Key).Select(g =>
+        {
+            var wheels = g.GroupBy(t => t.WheelId!.Trim().ToUpperInvariant()).ToList();
+            return new ByCastingDate(g.Key, wheels.Count, wheels.Count(w => w.Any(t => t.LeakResult == "Fail")), g.Count(), castByDate is not null && castByDate.TryGetValue(g.Key, out var c) ? c : null);
+        }).ToList();
+    }
+}
+
+/// <summary>Rework is counted in OPERATIONS (a wheel welded and then run-out is two operations).</summary>
+public static class ReworkRules
+{
+    /// <summary>Operations by "stage operation" (e.g. "PT Welding", "FI Paint"), as Detailed Rework Data keeps them.</summary>
+    public static IReadOnlyDictionary<string, int> Operations(IReadOnlyList<PostedFact> facts) =>
+        facts.Where(f => f.Kind == RegisterKinds.Rework).GroupBy(f => $"{f.Payload.ReworkStage} {f.Payload.ReworkOperation}").OrderBy(g => g.Key).ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Operations ?? 0));
+}
+
+/// <summary>
+/// The operator chooses from the stage's own options only (the DPR stage sheet's defect columns); free text is never a defect.
+/// A reject is punched at the stage of the station (a PT inspector punches PT's list); "Others" needs a remark.
+/// </summary>
+public static class RegisterCatalogue
+{
+    /// <summary>The register stage of a station whose rejects are stage-bound (GDC, MC, PT, FI); null otherwise.</summary>
+    public static string? RejectStage(Station s) => s.Stage is Stages.Gdc or Stages.Machining or Stages.PreTreatment or Stages.Final ? s.Stage : null;
+
+    /// <summary>The options a station's operator sees: for each category, the active options in sheet order.</summary>
+    public static IReadOnlyList<DefectOption> ForStation(IReadOnlyList<DefectOption> all, Station s) =>
+        !s.Kinds.Contains(RegisterKinds.Rejection) && !s.Kinds.Contains(RegisterKinds.Rework) ? [] : all.Where(d => d.IsActive && (s.Stage == "REWORK" ? d.Category is "ReworkOperation" or "ReworkCause" : d.Stage == s.Stage && d.Category is not ("ReworkOperation" or "ReworkCause")))
+           .OrderBy(d => d.SortOrder).ToList();
+
+    public static IReadOnlyList<string> Check(IReadOnlyList<DefectOption> all, Station station, string kind, RegisterPayload p)
+    {
+        var e = new List<string>();
+        var active = all.Where(d => d.IsActive).ToList();
+        if (kind == RegisterKinds.Rejection)
+        {
+            var stage = RejectStage(station);
+            if (stage is null) { e.Add("Rejects are not punched at this station."); return e; }
+            if (p.DetectionStage != stage) e.Add($"At this station rejects are found at {stage}; choose a {stage} defect.");
+            if (p.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM)
+            {
+                var opt = active.FirstOrDefault(d => d.Stage == p.DetectionStage && d.Category == p.Category && d.Name == p.Defect);
+                if (opt is null) e.Add($"Choose the defect from the {p.DetectionStage} {p.Category} list.");
+                else if (opt.RequiresRemark && string.IsNullOrWhiteSpace(p.Remarks)) e.Add("Say what the defect was in the remarks (\"Others\").");
+            }
+            else if (p.Category == RejectCategory.Setting && !active.Any(d => d.Stage == p.DetectionStage && d.Category == RejectCategory.Setting))
+                e.Add("Machine setting is not punched at this stage.");
+            else if (p.Category is RejectCategory.WarmUp or RejectCategory.Setting && !string.IsNullOrWhiteSpace(p.Defect))
+                e.Add("Warm-up and setting rejects have no defect name.");
+        }
+        else if (kind == RegisterKinds.Rework)
+        {
+            if (!active.Any(d => d.Category == "ReworkOperation" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation))
+                e.Add($"{p.ReworkOperation} rework is not done at {p.ReworkStage}.");
+            var causes = active.Where(d => d.Category == "ReworkCause" && d.Stage == p.ReworkStage && d.Operation == p.ReworkOperation).ToList();
+            if (causes.Count > 0)
+            {
+                var c = causes.FirstOrDefault(d => d.Name == p.Defect);
+                if (c is null) e.Add("Choose the rework cause from the list.");
+                else if (c.RequiresRemark && string.IsNullOrWhiteSpace(p.Remarks)) e.Add("Say what the cause was in the remarks (\"Other\").");
+            }
+            else if (!string.IsNullOrWhiteSpace(p.Defect)) e.Add("This rework operation has no cause to choose.");
+        }
+        return e;
+    }
+}
+
+/// <summary>Die comparison: every rate is shown with its exposure (wheels cast); under the threshold it is provisional. MR is
+/// excluded (made in machining, not by the die).</summary>
+public static class DieRules
+{
+    public const int ProvisionalExposure = 2000;   // provisional threshold, pending plant sign-off
+    public sealed record DieRow(string Die, int WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
+    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, int Cast, int Cr, int Cram, int Mr)> dies) =>
+        dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast, 2, MidpointRounding.AwayFromZero) : null, d.Cast < ProvisionalExposure))
+            .OrderByDescending(r => r.Provisional ? -1 : r.Rate ?? -1).ToList();
+}
+
+/// <summary>WIP: a count is a snapshot, never a movement. Opening, receipts, issues, returns, adjustments and closing are kept apart.</summary>
+public static class WipRules
+{
+    public sealed record WipLine(string Location, int? Opening, int Receipts, int Issues, int Returns, int? Closing, int? Adjustment, string Note);
+
+    public static WipLine Reconcile(string location, int? openingCount, IReadOnlyList<PostedFact> movements, int? closingCount)
+    {
+        var mv = movements.Where(f => f.Kind == RegisterKinds.Transfer).Select(f => f.Payload).ToList();
+        int receipts = mv.Where(p => p.ToLocation == location && p.Direction == "Transfer").Sum(p => p.Quantity ?? 0);
+        int returns = mv.Where(p => p.ToLocation == location && p.Direction == "Return").Sum(p => p.Quantity ?? 0);
+        int issues = mv.Where(p => p.FromLocation == location).Sum(p => p.Quantity ?? 0);
+        int? expected = openingCount is int o ? o + receipts + returns - issues : null;
+        int? adj = expected is int e && closingCount is int c ? c - e : null;
+        var note = openingCount is null ? "opening count missing: no adjustment can be worked out"
+            : closingCount is null ? "closing count missing" : adj == 0 ? "counts agree with movements" : $"count differs from movements by {adj:+#;-#;0}: an adjustment for the plant to explain";
+        return new WipLine(location, openingCount, receipts, issues, returns, closingCount, adj, note);
+    }
+}

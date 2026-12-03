@@ -79,6 +79,17 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.LoginKnownClients',   N'SELECT, INSERT, UPDATE, DELETE'),   -- db/16: login throttle memory (expired rows removed)
         (N'qa.AnalysisDatasets',    N'SELECT, INSERT'),                   -- db/18: analysis datasets (a new version is a new row)
         (N'qa.AnalysisDatasets',    N'UPDATE (IsCurrent)'),               -- db/18: only the current-version flag ever changes
+        (N'qa.RegisterStations',    N'SELECT'),
+        (N'qa.RegisterDefects',     N'SELECT'),                           -- db/19: shop-floor register (defect options per stage)
+        (N'qa.UserStations',        N'SELECT, INSERT, DELETE'),
+        (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
+        (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),
+        (N'qa.RegisterVersions',    N'SELECT, INSERT'),                   -- append-only
+        (N'qa.RegisterDecisions',   N'SELECT, INSERT'),                   -- append-only
+        (N'qa.ShiftCloses',         N'SELECT, INSERT, UPDATE'),
+        (N'qa.ShiftCovers',         N'SELECT, INSERT'),
+        (N'qa.ShiftAttendance',     N'SELECT, INSERT'),
+        (N'qa.ShiftAttendance',     N'UPDATE (EndedAt)'),
         (N'qa.AuditLog',            N'SELECT, INSERT');    -- append-only: no UPDATE, no DELETE
 
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL   -- every entry database (and PRE/FINAL in the master)

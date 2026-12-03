@@ -93,6 +93,7 @@ public sealed class MasterDbContext : DbContext
             e.Property(x => x.PeriodFrom).HasColumnType("date"); e.Property(x => x.PeriodTo).HasColumnType("date"); e.Property(x => x.DataThrough).HasColumnType("date");
             e.Property(x => x.PublishedAt).HasColumnType("datetime2(3)");
         });
+        RegisterModelConfig.Configure(b);   // db/19: shop-floor register
         b.Entity<ProductionCount>(e =>   // db/13
         {
             e.ToTable("ProductionCounts"); e.Property(x => x.ProductionDate).HasColumnType("date");

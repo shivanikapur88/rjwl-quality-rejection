@@ -2,10 +2,14 @@ namespace Quality.Core.Common;
 
 public static class RoleNames
 {
-    public static readonly string[] All = { Administrator, QualityInspector, Supervisor };
+    public static readonly string[] All = { Administrator, QualityInspector, Supervisor, PlantQualityManager, Management };
     public const string Administrator = "Administrator";
     public const string QualityInspector = "QualityInspector";
     public const string Supervisor = "Supervisor";
+    /// <summary>db/19 (shop-floor register): covers every shop, approves amendments, reopens closed shifts.</summary>
+    public const string PlantQualityManager = "PlantQualityManager";
+    /// <summary>db/19 (shop-floor register): read-only reports and drill-down.</summary>
+    public const string Management = "Management";
 }
 
 public static class StageCodes
