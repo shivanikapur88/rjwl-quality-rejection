@@ -47,6 +47,13 @@ async function signIn(page, user) {
   await page.waitForSelector('#app:not([hidden]) h2');
   await settle(page);
 }
+/** Signs out; confirms "Sign out anyway" when entries are still on the tablet. */
+async function signOut(page) {
+  await page.locator('#signout').click();
+  await page.waitForSelector('#dlg[open], #loginForm:visible', { timeout: 15000 });
+  if (await page.locator('#dlg[open]').count()) await page.click('#dlgOk');
+  await page.waitForSelector('#loginForm', { timeout: 15000 }); await settle(page);
+}
 async function settle(page) { await page.waitForLoadState('networkidle').catch(() => { }); await page.waitForTimeout(150); }
 const text = page => page.evaluate(() => document.getElementById('app').innerText);
 
@@ -483,6 +490,103 @@ async function main() {
     check('offline: the installed app (service worker) opens its sign-in screen with no network', swReady && shellOk && /Offline/.test(await w.page.locator('#net').innerText().catch(() => '')));
     await shot(w.page, '22_app_opens_offline', 'tablet', 'Offline: the register opens from its saved files with no network and says entries stay on this tablet.');
     await w.ctx.setOffline(false);
+
+    // ======================================================== B3: Astra's trial cases (day 2, shift B), synthetic only
+    const rem = (l, r) => l.filter(v => (cur(v.submission).remarks || '') === r);
+    const t1 = await actor(browser, 'op.gdc (B3 trial tablet)', 'tablet'); actors.push(t1); const tp = t1.page;
+    await signIn(tp, 'op.gdc');
+    await startShift(tp, { station: 'GDC-CAST', shift: 'B', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    await production(tp, { machine: M['SYN-G1'], produced: 30, model: 'SYN-MODEL-A', die: 'S1' }); await sent(tp);
+    await production(tp, { machine: M['SYN-G2'], produced: 0 }); await sent(tp);
+
+    // H3: a double tap on Save makes one entry
+    await fillReject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B3-DOUBLE' });
+    await tp.locator('#app form button[type=submit]').evaluate(b => { b.click(); b.click(); b.click(); });
+    await tp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(tp);
+    let bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B3 H3: three taps on Save make one entry on the server', rem(bl, 'SYN-B3-DOUBLE').length === 1, `${rem(bl, 'SYN-B3-DOUBLE').length} stored`);
+
+    // H1/H2: the person changes while an entry is in flight; it is sent as the person who saved it, and nothing of theirs shows for the next
+    let release; const held = new Promise(r => { release = r; });
+    await tp.route('**/api/register/submissions', async route => {
+      if (route.request().method() === 'POST') { await held; return route.continue(); }
+      return route.continue();
+    });
+    await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B3-INFLIGHT' });
+    await signOut(tp);
+    await signIn(tp, 'op.mc');
+    release(); await tp.waitForTimeout(1500); await settle(tp);
+    t = await text(tp);
+    check('B3 H1/H2: the next person on the tablet sees none of the previous person\'s entries or receipts', !/SYN-B3-INFLIGHT|SYN-B3-DOUBLE|GDC-CAST/.test(t) && !/Submitted for approval\.|Entry received/.test(await tp.locator('#toast').innerText().catch(() => '')));
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    const inflight = rem(bl, 'SYN-B3-INFLIGHT');
+    check('B3 H1: the in-flight entry is stored once, as the person who saved it', inflight.length === 1 && inflight[0].submission.createdBy === fx.ids['op.gdc'], `${inflight.length} stored`);
+    await tp.unroute('**/api/register/submissions');
+    await signOut(tp);
+    check('B3 H1: the sign-in screen has nothing waiting (the in-flight entry reached the server)', (await tp.locator('#waiting').isHidden()) || !(await tp.locator('#waiting').innerText()).trim());
+    await signIn(tp, 'op.gdc'); await sent(tp);
+    t = await text(tp);
+    check('B3 H1: back as the first person, the entry shows once, from the server', (t.match(/SYN-B3-INFLIGHT/g) || []).length <= 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
+
+    // H4: a QM close while an operator's entry is still on the tablet does not close the shift
+    await tp.route('**/api/register/submissions', route => route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) })
+      : route.continue());
+    await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B3-RESEND' });
+    await tp.waitForTimeout(500);
+    await closeMyShift(tp);
+    t = await text(tp);
+    check('B3 H4: the operator cannot close while an entry is still being resent', /still on this tablet/.test(t) && await tp.getByRole('button', { name: 'Close my shift' }).isDisabled());
+    await shot(tp, '23_b3_close_blocked_during_resend', 'tablet', 'B3 trial: the server is not taking entries; one entry is still on the tablet, so the operator cannot close the shift.');
+    const q3 = await actor(browser, 'qm.a (B3 trial)', 'desktop'); actors.push(q3); const q3p = q3.page;
+    await signIn(q3p, 'qm.a');
+    await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
+    const startQ3 = q3p.getByRole('button', { name: 'Start my shift' }); if (await startQ3.count()) { await startQ3.click(); await settle(q3p); }
+    await approveAll(q3p).catch(() => 0);
+    await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
+    const closeB = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB.count()) { await closeB.click(); await settle(q3p); }
+    t = await text(q3p);
+    check('B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over', /Handover not confirmed: Synthetic Operator GDC at GDC-CAST/.test(t) && !/^\s*Closed\s*$/m.test(t) && /exceptions open/i.test(t));
+    await shot(q3p, '24_b3_qm_close_pending_handover', 'desktop', 'B3 trial: the Quality Manager closes while an operator still has an entry on the tablet: the shift stays "exceptions open" with "Handover not confirmed".');
+    await tp.unroute('**/api/register/submissions');
+    await tp.getByRole('button', { name: 'Send now' }).click(); await settle(tp);
+    await tp.waitForFunction(() => !document.body.innerText.includes('still on this tablet'), null, { timeout: 30000 });
+    await tp.getByRole('button', { name: 'Close my shift' }).click(); await tp.waitForSelector('select[name=date]'); await settle(tp);
+    check('B3 H4: once the entry is sent, the operator hands over', await onStart(tp));
+    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' }); await approveAll(q3p);
+    await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
+    const closeB2 = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB2.count()) { await closeB2.click(); await settle(q3p); }
+    t = await text(q3p);
+    check('B3 H4: after the handover the QM closes the shift', /\bClosed\b/.test(t) && !/Handover not confirmed/.test(t), t.slice(0, 400).replace(/\s+/g, ' '));
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B3 H4: the resent entry is stored once', rem(bl, 'SYN-B3-RESEND').length === 1);
+
+    // M5 + service worker: an operator reloads the installed app with no network and carries on; the handover runs with the service worker on
+    const t2 = await actor(browser, 'op.mc (B3 service-worker tablet)', 'tablet', { sw: true }); actors.push(t2); const sp = t2.page;
+    await sp.goto(BASE + '/register/'); await sp.waitForSelector('#loginForm');
+    await sp.evaluate(() => navigator.serviceWorker.ready.then(() => true)).catch(() => false);
+    await sp.reload(); await sp.waitForSelector('#loginForm');
+    const swControls = await sp.evaluate(() => !!navigator.serviceWorker.controller);
+    await signIn(sp, 'op.mc');
+    await startShift(sp, { station: 'MC-LINE', shift: 'B', date: D2, machines: [M['SYN-M1']] });
+    await t2.ctx.setOffline(true); await sp.waitForTimeout(200);
+    await sp.reload().catch(() => { });
+    await sp.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { });
+    t = await text(sp).catch(() => '');
+    check('B3 M5: reloaded with no network, the operator carries on from the shift kept on the tablet (service worker on)', swControls && /Offline: working from the shift kept on this tablet/.test(t) && /MC-LINE|Machining/.test(t));
+    await shot(sp, '25_b3_offline_reload', 'tablet', 'B3 trial: the app was reloaded with no network. The operator carries on from the shift kept on this tablet (at most 16 hours); entries are saved here.');
+    await production(sp, { machine: M['SYN-M1'], produced: 12, model: 'SYN-MODEL-A', noRejects: true });
+    await sp.waitForSelector('.chip.saved', { timeout: 10000 });
+    check('B3 M5: an entry saved after the offline reload is "Saved on this tablet"', /Saved on this tablet/.test(await text(sp)));
+    await t2.ctx.setOffline(false);
+    await sp.evaluate(() => window.dispatchEvent(new Event('online')));
+    await sent(sp);
+    let cl = await list(tok.qm, { shopId: CNC, from: D2, to: D2, shift: 'B' });
+    check('B3 M5: back online, the entry reaches the server once', cl.filter(v => v.submission.kind === 'Production' && cur(v.submission).produced === 12).length === 1);
+    await closeMyShift(sp);
+    await sp.getByRole('button', { name: 'Close my shift' }).click(); await sp.waitForSelector('select[name=date]'); await settle(sp);
+    const hv = (await call(tok.qm, 'GET', `/api/register/shifts/handover?shopId=${CNC}&productionDate=${D2}&shiftCode=B`)).body;
+    check('B3 service worker: the operator\'s handover is recorded with the service worker controlling the page', await onStart(sp) && !(hv.exceptions || []).some(x => /Handover not confirmed: Synthetic Operator Machining/.test(x)), (hv.exceptions || []).join(' | '));
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {
