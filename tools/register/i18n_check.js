@@ -19,7 +19,7 @@ for (const mm of src.matchAll(/^\s+\w+: '((?:[^'\\]|\\.)+)',$/gm)) strings.add(m
 const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|Rework|LeakTest|Transfer|WipCount|WarmUp|Setting|Casting|MR|CRAM|Submitted|Returned|Approved|Voided|Approve|Return|Void|Operator|QualityManager|PlantQualityManager|Management|Pass|Fail|Runout|Welding|Paint|BearingBore|ReworkCause|Others|English|Bearer |Content-Type|application\/json|Online|Offline.*|2-digit|Switch the screens to English)$/;   // the language button speaks the language it switches to
 const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
 // the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
-const svc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', 'RegisterService.cs'), 'utf8');
+const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');
 const server = [...svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", "((?:[^"\\]|\\.)*)"/g)].map(x => x[1]);
 const missingServer = [...new Set(server)].filter(x => I18N.tr(x) === x).sort();
 if (missing.length || missingServer.length) {

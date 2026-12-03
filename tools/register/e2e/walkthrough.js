@@ -7,6 +7,7 @@
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const { seed, call, login, PW } = require('./seed');
+const { patchXlsx } = require('./xlsx_patch');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5091';
 const OUT = process.argv[3] || 'register-e2e';
@@ -439,7 +440,7 @@ async function main() {
     // ======================================================== Management: morning screen and period (read only)
     const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
     await signIn(xp, 'mgmt');
-    check('management: read only — only the Morning and Period views, no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period');
+    check('management: read only — only the Morning and Period views, no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Sheets');
     t = await text(xp);
     check('morning (day 1): overall 7 ÷ 100 = 7.00%', /Overall\s+7\.00%[\s\S]*?7 ÷ 100 = 7\.00%/.test(t));
     check('morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)', /4 ÷ 100 = 4\.00%/.test(t));
@@ -587,6 +588,54 @@ async function main() {
     await sp.getByRole('button', { name: 'Close my shift' }).click(); await sp.waitForSelector('select[name=date]'); await settle(sp);
     const hv = (await call(tok.qm, 'GET', `/api/register/shifts/handover?shopId=${CNC}&productionDate=${D2}&shiftCode=B`)).body;
     check('B3 service worker: the operator\'s handover is recorded with the service worker controlling the page', await onStart(sp) && !(hv.exceptions || []).some(x => /Handover not confirmed: Synthetic Operator Machining/.test(x)), (hv.exceptions || []).join(' | '));
+
+    // ======================================================== B3: the plant's DPR sheets beside the register (synthetic)
+    // Day 1's other shifts did not run: the plant QM says so, and day 1 becomes a complete day (every expected shift final).
+    for (const shop of [GDC, CNC]) for (const sh of ['B', 'C']) {
+      const r = await call(tok.pqm, 'POST', '/api/register/shifts/not-worked', { shopId: shop, productionDate: D1, shiftCode: sh, note: 'Synthetic walkthrough: one shift on day 1.' });
+      if (r.status !== 200) check(`B3 sheets: shift ${sh} of day 1 confirmed as not worked`, false, JSON.stringify(r.body).slice(0, 200));
+    }
+    const month = D1.slice(0, 7);
+    const sx = await actor(browser, 'pqm (B3 sheets)', 'desktop'); actors.push(sx); const kp = sx.page;
+    await signIn(kp, 'pqm');
+    await kp.locator('nav.tabs button', { hasText: 'Sheets' }).click(); await settle(kp);
+    const mi = kp.getByLabel('Month', { exact: true }); if ((await mi.inputValue()) !== month) { await mi.fill(month); await mi.dispatchEvent('change'); await settle(kp); }
+    const [dl] = await Promise.all([kp.waitForEvent('download'), kp.getByRole('button', { name: 'Download the register month as a DPR workbook' }).click()]);
+    const exportFile = path.join(OUT, `Register_DPR_${month}_SYNTHETIC.xlsx`); await dl.saveAs(exportFile); await settle(kp);
+    t = await text(kp);
+    check('B3 sheets: the plant QM downloads the register month as a DPR workbook; only day 1 (every shift final) is filled', dl.suggestedFilename() === `Register_DPR_${month}_SYNTHETIC.xlsx` && /downloaded: 1 complete day \(/.test(t), t.match(/Register_DPR[^\n]*/) ? t.match(/Register_DPR[^\n]*/)[0] : '');
+    fs.writeFileSync(path.join(OUT, 'register_export_expected.json'), JSON.stringify({ days: { [D1]: { gdc_production: 100, cr: 4, mshop_production: 80, mr: 1, cram: 2, warm_up: 2, machine_setting: 1 } } }, null, 1));
+    // the plant's sheet is the same as the register: reconciled, every figure agrees, and the run is kept
+    await kp.setInputFiles('input[type=file]', exportFile);
+    await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
+    await kp.waitForSelector('#app h3', { timeout: 20000 }); await settle(kp);
+    t = await text(kp);
+    check('B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared', /The register and the sheets agree on all \d+ figures compared/.test(t) && /Every figure compared agrees/.test(t), t.slice(0, 600).replace(/\s+/g, ' '));
+    await shot(kp, '26_b3_sheets_agree', 'desktop', 'B3 sheets (plant QM): the register month downloaded as a DPR workbook, and the same workbook reconciled: every figure agrees; the run is kept.');
+    await axe(kp, 'sheets: reconcile');
+    // the plant's sheet records 101 cast on day 1: the day, the figure and both values are shown
+    const trow = 41 + Number(D1.slice(8, 10)) - 1;
+    const sheetFile = path.join(OUT, `Plant_DPR_${month}_SYNTHETIC_one_figure_changed.xlsx`);
+    fs.writeFileSync(sheetFile, patchXlsx(fs.readFileSync(exportFile), 'Rej. Trends', { ['B' + trow]: 101 }));
+    await kp.setInputFiles('input[type=file]', sheetFile);
+    await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
+    await kp.waitForFunction(() => /do not agree/.test(document.getElementById('app').innerText), null, { timeout: 20000 }); await settle(kp);
+    t = await text(kp);
+    const row = await kp.locator('table tbody tr', { hasText: 'Differs' }).first().innerText().catch(() => '');
+    check('B3 sheets: a sheet with 101 cast on day 1 is found: day 1, GDC production, register 100, sheet 101', /1 of \d+ figures do not agree|\d+ of \d+ figures do not agree/.test(t) && /100\s+101\s+Differs/.test(row), row.replace(/\s+/g, ' '));
+    await shot(kp, '27_b3_sheets_differs', 'desktop', 'B3 sheets: the plant\'s sheet has one figure written differently (101 cast instead of 100): the day, the figure and both values are listed.');
+    await shot(kp, '27_b3_sheets_differs', 'tablet', 'B3 sheets on a tablet (portrait).');
+    const runsNow = (await call(tok.pqm, 'GET', `/api/register/reconciliations?month=${month}`)).body;
+    check('B3 sheets: both runs are kept (newest first), with file name and fingerprint', Array.isArray(runsNow) && runsNow.length >= 2 && /one_figure_changed/.test(runsNow[0].fileName) && runsNow[0].fileSha256.length === 64 && runsNow[0].differs >= 1);
+    // a Quality Manager (not plant) reconciles but does not export; management exports but does not reconcile
+    const qmOnly = (await call(tok.qm, 'GET', `/api/register/export/dpr?month=${month}`));
+    check('B3 sheets: the shop Quality Manager cannot download the export (plant QM and Management only)', qmOnly.status === 403);
+    await kp.getByRole('button', { name: 'This tablet' }).click(); await kp.waitForSelector('#dlg[open] table'); await settle(kp);
+    t = await kp.locator('#dlg').innerText();
+    check('B3 trial kit: "About this tablet" shows the version, storage, entries waiting and offline readiness', /App version/.test(t) && /Storage kept by the browser/.test(t) && /Waiting to be sent/.test(t) && /Opens without the network/.test(t));
+    await shot(kp, '28_b3_about_this_tablet', 'desktop', 'B3 trial kit: "About this tablet" — app version, network, whether the browser keeps the saved entries, entries waiting, and whether the app opens without the network.');
+    await axe(kp, 'about this tablet');
+    await kp.click('#dlgOk');
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {

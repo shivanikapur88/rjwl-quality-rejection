@@ -1,13 +1,20 @@
-# Paperless shop-floor register (Stages B1 and B2)
+# Paperless shop-floor register (Stages B1, B2 and B3)
 
-Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
+Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
+- reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
+- the register month as a DPR workbook for the morning dashboard, and as the app's analysis dataset;
+- plant set-up from one list (dry run first);
+- the tablet trial kit (*This tablet* panel, `TABLET_TRIAL.md`, Hindi review list).
+
+All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
 
 ## Screens (`/register`)
 
 The screens are served by the API at `/register/`. They are plain HTML, CSS and JavaScript with no outside libraries or fonts, under a strict content security policy. Each role sees its own home:
 - **Operator:** start the shift (station, shift, production day, machines), then punch what the station offers. The machine board shows each machine's count, rejects and state in words. Entries list with their state. *Hand over / close my shift*.
-- **Quality Manager / plant QM:** *To review*, *Returned*, *Posted*, *Handover & close*, *Morning*, *Period* for a chosen shop, day and shift. The review tab names waiting entries in the day's other shifts, one tap away.
-- **Management:** *Morning* and *Period*, read only.
+- **Quality Manager / plant QM:** *To review*, *Returned*, *Posted*, *Handover & close*, *Morning*, *Period* for a chosen shop, day and shift, and *Sheets* (B3). The review tab names waiting entries in the day's other shifts, one tap away.
+- **Management:** *Morning*, *Period* and *Sheets*, read only.
+- **Everyone:** *This tablet* in the header (B3) shows the app version, the network, whether the browser keeps the saved entries (with a button to ask it to), the storage used, entries waiting (yours and other people's), and whether the app opens without the network.
 
 See `docs/register/COVERAGE_MATRIX.md` (Screens) for the journeys and the screenshots that show them.
 
@@ -133,12 +140,23 @@ Figures from open shifts are marked provisional. Every report states its source:
 
 Rejects on a machine-shift whose production count is missing are left out of CR and MR and named, never counted against other machines' production.
 
+## The plant's DPR sheets (B3)
+
+The plant's sheets stay in use beside the register. The **Sheets** tab:
+- **Reconcile a DPR workbook** (Quality Manager, plant QM). Upload the plant's workbook (.xlsx or .xlsm, up to 40 MB). The register compares it day by day, model by model, defect by defect and by rework operation, for every day whose expected shifts are all final. The figures that do not agree are listed with the day, the register's value and the sheet's. Each run is kept with who ran it, the file name and its SHA-256; the workbook is not stored.
+- **For the morning dashboard** (plant QM, Management). Download the register month as a DPR workbook. The morning dashboard's *Upload sheets* reads it unchanged.
+- **Earlier reconciliations**, newest first, each one can be opened again.
+
+The administrator can publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*): check first, then publish; the same checks as a dataset file apply.
+
+Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's sheets). The workbook reader and writer (`Xlsx.cs`) need no outside library; the reader refuses a file that is not a workbook and one that unpacks beyond its limits.
+
 ## Migration
 
 1. Run `db/19_upgrade_master_shopfloor_register.sql` on the master database after db/18, then apply the grants in `db/15_api_permissions.sql`. Both are idempotent.
 2. Assign the new roles to the plant QM and management accounts. Existing accounts keep their ids and history.
-3. Assign operators to stations: `PUT /api/register/admin/users/{id}/stations`.
-4. Map the machines to their stations: `PUT /api/register/admin/stations/{code}/machines` with the machine ids. A machine belongs to one station; mapping it to another moves it.
+3. Assign operators to stations and machines to stations from one list: `tools/register/setup.js` (operators by username, machines by code) calls `POST /api/register/admin/setup`. It is a dry run unless `--apply` is given, and any problem refuses the whole list. Single changes still work: `PUT /api/register/admin/users/{id}/stations` and `PUT /api/register/admin/stations/{code}/machines`.
+4. A machine belongs to one station; mapping it to another moves it, and the move is recorded with who and when.
 5. Set `Register:Cutover` only when a sheet family's replacement has been reconciled and signed off. Before cutover the register gives no figures.
 
 ## API (`/api/register`)
@@ -156,16 +174,23 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 | GET | `reports/morning`, `reports/period` |
 | POST | `admin/dies` |
 | PUT | `admin/users/{id}/stations`, `admin/stations/{code}/machines`, `admin/dies/{id}/active` |
+| POST | `shifts/not-worked`, `shifts/handover/confirm` (B3) |
+| GET | `export/dpr?month=` (plant QM, Management): the register month as a DPR workbook (B3) |
+| POST | `reconcile` (multipart, Quality Manager, plant QM): reconcile the plant's workbook (B3) |
+| GET | `reconciliations?month=`, `reconciliations/{id}` (B3) |
+| POST | `admin/setup`, `admin/analysis-dataset` (administrator; dry run by default) (B3) |
 
 ## Tests
 
 | Suite | Result |
 |---|---|
-| Unit: register rules (walkthrough 7.00 % and 8.00 %, machine-shift states, ledger, leakage, rework, die, WIP, catalogue, validation, station machines, whole-day roster) | 474 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 14, including several machines per station) | pass |
-| Whole integration suite | 88 pass |
+| Unit: register rules, and (B3) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`) | 483 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 24, including the B3 export, reconciliation and set-up) | pass |
+| Whole integration suite | 98 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 33 screenshots, axe on 12 screens) | 90 of 90 checks pass (`docs/evidence/register-b2/`) |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 40 screenshots, axe on 14 screens) | 119 of 119 checks pass (`docs/evidence/register-b3/`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b3/dashboard_upload.json`) |
+| Hindi coverage (`tools/register/i18n_check.js`) | every screen sentence and server refusal has Hindi |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
 The integration tests cover:
@@ -182,17 +207,20 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-## Readiness (stage B2)
+## Readiness (stage B3)
 
 | Item | State | Evidence or what is missing |
 |---|---|---|
 | Server rules, API, schema `db/19` with the station-machine map | Ready for review | Unit and integration suites (Tests above) |
 | Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
 | Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
-| Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; plant question 12 |
+| Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; `hindi_review.csv` for the reviewer; plant question 12 |
+| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data | Unit and integration tests; walkthrough screenshots 26–27; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| Plant set-up from one list (dry run first) | Ready for review | Integration test; `tools/register/setup.js` |
+| Supervised one-tablet synthetic trial | Kit ready; **not run** | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
 | Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |
 | Supervised November review on the register | **Not run** | Needs the plant's sign-off on the station-machine list (question 11) and a cutover date |
 | Live capture on a shared, release-signed Android tablet: save, recovery and handover | **Not run** | Needs the tablet, the plant network and a release-signed install; live capture stays on hold until these pass |
-| Retiring each workbook family | **Not started** | A sheet is retired only once the plant has reconciled and signed off its replacement (coverage matrix, acceptance test per family) |
+| The plant's sheets | **Kept in use** | The owner wants the sheets kept for reconciliation; no sheet is retired. A sheet could be retired only once the plant has reconciled and signed off its replacement |
 | Merge, deployment, live plant connection | **Not done** | Each needs separate authorization |
 

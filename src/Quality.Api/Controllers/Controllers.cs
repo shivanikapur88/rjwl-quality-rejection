@@ -560,6 +560,56 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("admin/stations/history"), Authorize(Roles = RoleNames.Administrator)]
     public async Task<IActionResult> StationHistory() => Ok(await _store.GetStationMapChangesAsync());
 
+    // ------------------------------------------------------------------ B3: the register beside the plant's sheets
+    public sealed record AnalysisDatasetBody(string? Month, bool DryRun = true, Guid? BasedOnRevision = null, bool ConfirmPeriodChange = false);
+
+    /// <summary>The register month as a DPR workbook (the plant's layout) that the morning dashboard's "Upload sheets" reads.
+    /// Only days whose expected shifts are all closed or confirmed as not worked; the "Register export" sheet names the rest.</summary>
+    [HttpGet("export/dpr")]
+    public async Task<IActionResult> ExportDpr([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    {
+        var r = await sheets.ExportDprAsync(Me, month);
+        if (!r.IsSuccess) return Map(r);
+        Response.Headers["X-Register-Days"] = string.Join(",", r.Value!.Days.Select(d => d.ToString("yyyy-MM-dd")));
+        return File(r.Value.File, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", r.Value.FileName);
+    }
+
+    /// <summary>Reconciles the plant's DPR workbook with the register (day by day, model by model, defect by defect, rework);
+    /// the run is kept. The workbook itself is not stored: only its name, its SHA-256 and the compared figures.</summary>
+    [HttpPost("reconcile"), RequestSizeLimit(42_000_000), RequestFormLimits(MultipartBodyLengthLimit = 42_000_000)]
+    public async Task<IActionResult> Reconcile(IFormFile? file, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    {
+        if (file is null || file.Length == 0) return ProblemFor(400, "file_required", "Choose the plant's DPR workbook (.xlsx or .xlsm).");
+        await using var s = file.OpenReadStream();
+        return Map(await sheets.ReconcileAsync(Me, s, file.FileName));
+    }
+
+    [HttpGet("reconciliations")]
+    public async Task<IActionResult> Reconciliations([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
+        Map(await sheets.ListReconciliationsAsync(Me, month));
+
+    [HttpGet("reconciliations/{id:long}")]
+    public async Task<IActionResult> Reconciliation(long id, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    {
+        var r = await sheets.GetReconciliationAsync(Me, id);
+        if (!r.IsSuccess) return Map(r);
+        var x = r.Value!;
+        return Ok(new { x.Id, x.Month, x.RunBy, x.RunAt, x.FileName, x.FileSha256, x.Source, x.Agree, x.Differs, x.RegisterOnly, x.SheetOnly, x.Verdict,
+            detail = System.Text.Json.JsonDocument.Parse(x.Lines).RootElement });
+    }
+
+    /// <summary>Administrator: publishes the register month as the app's analysis dataset (Analysis screens and Overview card).
+    /// Dry run by default; a publish replaces the visible dataset only when the bundle passes every check.</summary>
+    [HttpPost("admin/analysis-dataset"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> AnalysisDataset([FromBody] AnalysisDatasetBody body, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
+        Map(await sheets.PublishAnalysisAsync(Me, body.Month, body.DryRun, body.BasedOnRevision, body.ConfirmPeriodChange));
+
+    /// <summary>Administrator: plant set-up from one list: operators' stations (by username) and each station's machines (by
+    /// machine code). Dry run by default; with any problem nothing is written.</summary>
+    [HttpPost("admin/setup"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> Setup([FromBody] Quality.Core.Register.SetupRequest body, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
+        Map(await sheets.SetupAsync(Me, body));
+
     /// <summary>Administrator: the stations an operator may punch at (the operator must also be assigned to the station's shop).</summary>
     [HttpPut("admin/users/{userId:int}/stations"), Authorize(Roles = RoleNames.Administrator)]
     public async Task<IActionResult> SetStations(int userId, [FromBody] List<string> stationCodes)

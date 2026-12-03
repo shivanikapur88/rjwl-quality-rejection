@@ -1,0 +1,68 @@
+# Tablet trial kit (Stage B3)
+
+This is the script for the **supervised one-tablet synthetic trial** that Astra's B2 review allowed. It runs on one shared Android tablet against a **test server** that holds only synthetic data (`Register:SyntheticData=true`). It does not connect to the live plant, and it does not replace any sheet: the plant's DPR sheets stay in use throughout, and the register is reconciled with them (see *After the trial*).
+
+Live capture stays on hold until a release-signed handset passes the save, recovery and handover tests below. The plant's sheets stay in use beside the register; they are reconciled with it, not retired.
+
+## Before the day
+
+| Step | Who | How | Done when |
+|---|---|---|---|
+| 1. Test server | IT | Fresh databases (`tools/create-test-databases.sh`), API with `Register:SyntheticData=true`, HTTPS on the plant Wi-Fi | `https://<test-server>/register/` opens on the tablet and shows the "Synthetic data – not plant figures" badge |
+| 2. Accounts | Administrator | One account per person: two operators, one Quality Manager, the plant QM. Nobody shares a login | Each person signs in with their own ID |
+| 3. Stations and machines | Administrator | `tools/register/setup.js` with an operators CSV and a stations CSV (below), **dry run first**, then `--apply` | The dry run lists the changes with no problems; the apply says APPLIED |
+| 4. Synthetic dies | Administrator | `POST /api/register/admin/dies` with synthetic model and cavity names | The operator's model list shows them |
+| 5. Tablet | IT | Chrome, open the register over HTTPS, *Add to home screen*, open it from the home screen once | "This tablet" shows *Opens without the network: Yes* |
+| 6. Storage | IT | In "This tablet", tap *Ask the browser to keep the saved entries* | *Storage kept by the browser: Yes* |
+| 7. Hindi | Plant | A Hindi-speaking reviewer fills `docs/register/hindi_review.csv` (columns `reviewer_ok`, `reviewer_hindi`, `comment`) | Corrections are back in `i18n.js` |
+
+Set-up lists (synthetic names only):
+
+```
+operators.csv                     stations.csv
+username,stations                 station,machines
+trial.op.gdc,GDC-CAST             GDC-CAST,"SYN-G1;SYN-G2"
+trial.op.mc,"MC-LINE;REWORK"      MC-LINE,"SYN-M1;SYN-M2"
+```
+
+```bash
+REGISTER_TOKEN=<administrator token> node tools/register/setup.js https://<test-server> --operators operators.csv --stations stations.csv
+```
+
+```bash
+REGISTER_TOKEN=<administrator token> node tools/register/setup.js https://<test-server> --operators operators.csv --stations stations.csv --apply
+```
+
+The script refuses the whole list on any problem: an unknown account, an account that is not an operator, a station of a shop the operator is not assigned to, an unknown or inactive machine code, or a machine at two stations. Each machine move is recorded with who made it and when.
+
+## The trial (one shift)
+
+Read "This tablet" at the start and after every reload, and write down what it says.
+
+| # | Test | Steps | Pass when |
+|---|---|---|---|
+| T1 | Save | Operator 1 starts the shift with two machines, punches a production count and a reject for each | Each entry shows *Submitted for approval*; nothing is *Saved on this tablet* |
+| T2 | Save offline | Turn Wi-Fi off. Punch two entries. Turn Wi-Fi on | Both show *Saved on this tablet*, then *Submitted for approval* once online; the QM sees each one once |
+| T3 | Recovery after a reload | Wi-Fi off, punch one entry, close the app from Android's recent apps, reopen it from the home screen | The app opens offline, the operator carries on from the kept shift, the entry is still there; online again, it reaches the server once |
+| T4 | Recovery after a restart | Wi-Fi off, punch one entry, restart the tablet, reopen the app | As T3 |
+| T5 | Two people, one tablet | Operator 1 signs out with an entry waiting (confirms "Sign out anyway"); operator 2 signs in | Operator 2 sees none of operator 1's entries; the sign-in screen says entries of another person wait; operator 1's entry is sent only when operator 1 signs in again |
+| T6 | Close blocked | With an entry still on the tablet, the operator taps *Close my shift* | Refused: the entries on the tablet are named |
+| T7 | Handover | All sent; the operator closes their shift; the QM closes the shop-shift | The QM's close is *Closed*, with no "Handover not confirmed" |
+| T8 | Review | The QM returns one entry with a note; the operator corrects it; the QM approves | The change is shown field by field; the decision carries the QM's name |
+| T9 | Hindi | Switch to हिन्दी and repeat T1 for one machine | Every label is in Hindi; defect, model, die and machine names stay as on the sheets |
+
+Stop the trial and write down what happened if an entry is lost, appears twice, or is shown under the wrong person.
+
+## After the trial: reconciliation with the plant's sheets
+
+The plant's sheets stay in use. The register is checked against them:
+1. The plant QM confirms each shift that did not run (*Handover & close*, "not worked"), so the trial day is complete.
+2. In the register's **Sheets** tab, a Quality Manager uploads the plant's DPR workbook for the month and taps *Reconcile with the register*. The figures are compared day by day (Rej. Trends), model by model and defect by defect (stage sheets), and by rework operation (Detailed Rework Data). Only days on which every expected shift is final are compared.
+3. Each run is kept: file name, SHA-256 fingerprint, the compared figures and who ran it. The workbook itself is not stored.
+4. The plant QM or Management can download the register month as a DPR workbook (*For the morning dashboard*). The morning dashboard's *Upload sheets* reads it unchanged. The administrator can also publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*), dry run first.
+
+## What the trial does not do
+
+- It does not use plant data, plant workbooks or the live plant server.
+- It does not retire any sheet.
+- It does not merge, deploy or publish anything; each of those needs separate authorization.

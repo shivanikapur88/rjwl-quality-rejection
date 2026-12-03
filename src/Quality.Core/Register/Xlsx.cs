@@ -1,0 +1,290 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+
+namespace Quality.Core.Register;
+
+/// <summary>A cell that cannot be trusted as a value (a formula without a saved result, an Excel error, a bad text reference).</summary>
+public sealed record XlsxBad(string Reason);
+
+/// <summary>
+/// Stage B3: the smallest .xlsx (and .xlsm) reader and writer the DPR export and the reconciliation need, on
+/// System.IO.Compression and XmlReader only. Values: double, string, bool or <see cref="XlsxBad"/>; a date is its serial number
+/// (1900 system; 1904 workbooks are converted). Rows and columns are 0-based here.
+/// </summary>
+public static class Xlsx
+{
+    public const long MaxFile = 40L * 1024 * 1024, MaxPart = 120L * 1024 * 1024, MaxTotal = 400L * 1024 * 1024;
+    private const string Main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    private const string RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+
+    public static string ColName(int c) { var s = ""; for (c += 1; c > 0; c = (c - 1) / 26) s = (char)('A' + (c - 1) % 26) + s; return s; }
+    public static int ColIndex(string letters)
+    {
+        var c = 0; foreach (var ch in letters.ToUpperInvariant()) { if (ch < 'A' || ch > 'Z') break; c = c * 26 + (ch - 'A' + 1); }
+        return c - 1;
+    }
+    public static double Serial(DateOnly d) => d.DayNumber - new DateOnly(1899, 12, 30).DayNumber;
+    public static DateOnly FromSerial(double s) => new DateOnly(1899, 12, 30).AddDays((int)Math.Round(s));
+
+    // ------------------------------------------------------------------------------------------------ writing
+    /// <summary>One sheet to write: cells by (row, column); DateOnly values are written as dates.</summary>
+    public sealed class SheetBuilder(string name)
+    {
+        public string Name { get; } = name;
+        public SortedDictionary<int, SortedDictionary<int, object>> Rows { get; } = new();
+        public SheetBuilder Set(int row, int col, object? value)
+        {
+            if (value is null) return this;
+            if (!Rows.TryGetValue(row, out var r)) Rows[row] = r = new SortedDictionary<int, object>();
+            r[col] = value;
+            return this;
+        }
+    }
+
+    public static byte[] Write(IReadOnlyList<SheetBuilder> sheets)
+    {
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Part(string path, Action<XmlWriter> body, bool raw = false)
+            {
+                var e = zip.CreateEntry(path, CompressionLevel.Optimal);
+                e.LastWriteTime = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);   // the same workbook gives the same bytes
+                using var s = e.Open();
+                using var w = XmlWriter.Create(s, new XmlWriterSettings { Encoding = new UTF8Encoding(false), Indent = false, ConformanceLevel = raw ? ConformanceLevel.Fragment : ConformanceLevel.Document });
+                if (raw) { w.WriteRaw("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"); body(w); return; }
+                w.WriteStartDocument(true); body(w); w.WriteEndDocument();
+            }
+            Part("[Content_Types].xml", w =>
+            {
+                const string ct = "http://schemas.openxmlformats.org/package/2006/content-types";
+                w.WriteStartElement("Types", ct);
+                void Def(string ext, string type) { w.WriteStartElement("Default", ct); w.WriteAttributeString("Extension", ext); w.WriteAttributeString("ContentType", type); w.WriteEndElement(); }
+                void Over(string part, string type) { w.WriteStartElement("Override", ct); w.WriteAttributeString("PartName", part); w.WriteAttributeString("ContentType", type); w.WriteEndElement(); }
+                Def("rels", "application/vnd.openxmlformats-package.relationships+xml"); Def("xml", "application/xml");
+                Over("/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
+                Over("/xl/styles.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml");
+                for (var i = 0; i < sheets.Count; i++) Over($"/xl/worksheets/sheet{i + 1}.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
+                w.WriteEndElement();
+            });
+            Part("_rels/.rels", w =>
+            {
+                const string pr = "http://schemas.openxmlformats.org/package/2006/relationships";
+                w.WriteStartElement("Relationships", pr); w.WriteStartElement("Relationship", pr);
+                w.WriteAttributeString("Id", "rId1"); w.WriteAttributeString("Type", RelNs + "/officeDocument"); w.WriteAttributeString("Target", "xl/workbook.xml");
+                w.WriteEndElement(); w.WriteEndElement();
+            });
+            Part("xl/workbook.xml", w =>
+            {
+                w.WriteStartElement("workbook", Main); w.WriteAttributeString("xmlns", "r", null, RelNs);
+                w.WriteStartElement("sheets", Main);
+                for (var i = 0; i < sheets.Count; i++)
+                {
+                    w.WriteStartElement("sheet", Main); w.WriteAttributeString("name", sheets[i].Name); w.WriteAttributeString("sheetId", (i + 1).ToString(CultureInfo.InvariantCulture));
+                    w.WriteAttributeString("id", RelNs, $"rId{i + 1}"); w.WriteEndElement();
+                }
+                w.WriteEndElement(); w.WriteEndElement();
+            });
+            Part("xl/_rels/workbook.xml.rels", w =>
+            {
+                const string pr = "http://schemas.openxmlformats.org/package/2006/relationships";
+                w.WriteStartElement("Relationships", pr);
+                void Rel(string id, string type, string target) { w.WriteStartElement("Relationship", pr); w.WriteAttributeString("Id", id); w.WriteAttributeString("Type", RelNs + "/" + type); w.WriteAttributeString("Target", target); w.WriteEndElement(); }
+                for (var i = 0; i < sheets.Count; i++) Rel($"rId{i + 1}", "worksheet", $"worksheets/sheet{i + 1}.xml");
+                Rel($"rId{sheets.Count + 1}", "styles", "styles.xml");
+                w.WriteEndElement();
+            });
+            Part("xl/styles.xml", w => w.WriteRaw(
+                $"<styleSheet xmlns=\"{Main}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
+                "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+                "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
+                "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+                "<cellXfs count=\"3\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
+                "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>" +
+                "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"), raw: true);
+            for (var i = 0; i < sheets.Count; i++)
+            {
+                var sh = sheets[i];
+                Part($"xl/worksheets/sheet{i + 1}.xml", w =>
+                {
+                    w.WriteStartElement("worksheet", Main); w.WriteStartElement("sheetData", Main);
+                    foreach (var (r, cells) in sh.Rows)
+                    {
+                        w.WriteStartElement("row", Main); w.WriteAttributeString("r", (r + 1).ToString(CultureInfo.InvariantCulture));
+                        foreach (var (c, v) in cells)
+                        {
+                            w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
+                            switch (v)
+                            {
+                                case string s:
+                                    w.WriteAttributeString("t", "inlineStr"); w.WriteStartElement("is", Main); w.WriteStartElement("t", Main);
+                                    if (s.Length > 0 && (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1]))) w.WriteAttributeString("xml", "space", null, "preserve");
+                                    w.WriteString(s); w.WriteEndElement(); w.WriteEndElement(); break;
+                                case DateOnly d:
+                                    w.WriteAttributeString("s", "1"); w.WriteElementString("v", Main, Serial(d).ToString(CultureInfo.InvariantCulture)); break;
+                                case bool b:
+                                    w.WriteAttributeString("t", "b"); w.WriteElementString("v", Main, b ? "1" : "0"); break;
+                                default:
+                                    w.WriteElementString("v", Main, Convert.ToDouble(v, CultureInfo.InvariantCulture).ToString("R", CultureInfo.InvariantCulture)); break;
+                            }
+                            w.WriteEndElement();
+                        }
+                        w.WriteEndElement();
+                    }
+                    w.WriteEndElement(); w.WriteEndElement();
+                });
+            }
+        }
+        return ms.ToArray();
+    }
+
+    // ------------------------------------------------------------------------------------------------ reading
+    public sealed class Book
+    {
+        internal readonly Dictionary<string, byte[]> Parts = new(StringComparer.Ordinal);
+        internal readonly Dictionary<string, string> SheetPaths = new(StringComparer.Ordinal);
+        internal readonly List<string> Shared = [];
+        private readonly Dictionary<string, Grid> _cache = new(StringComparer.Ordinal);
+        public bool Date1904 { get; internal set; }
+        public IReadOnlyList<string> SheetNames => SheetPaths.Keys.ToList();
+        public bool HasSheet(string name) => SheetPaths.ContainsKey(name);
+        public DateOnly DateOf(double serial) => Date1904 ? new DateOnly(1904, 1, 1).AddDays((int)Math.Round(serial)) : FromSerial(serial);
+
+        /// <summary>The sheet's cells; problems (a cell or row given twice) are listed in <see cref="Grid.Bad"/>.</summary>
+        public Grid Sheet(string name)
+        {
+            if (_cache.TryGetValue(name, out var g)) return g;
+            if (!SheetPaths.TryGetValue(name, out var path)) throw new InvalidDataException($"The workbook has no \"{name}\" sheet.");
+            if (!Parts.TryGetValue(path, out var raw)) throw new InvalidDataException($"The \"{name}\" sheet is missing from the workbook file.");
+            g = new Grid(name);
+            using var xr = XmlReader.Create(new MemoryStream(raw), Settings);
+            var row = -1;
+            while (xr.Read())
+            {
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                if (xr.LocalName == "row")
+                {
+                    row = int.TryParse(xr.GetAttribute("r"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var rr) ? rr - 1 : row + 1;
+                    if (!g.SeenRows.Add(row)) g.Bad.Add($"{name}!row {row + 1} appears twice");
+                    continue;
+                }
+                if (xr.LocalName == "mergeCell") { if (xr.GetAttribute("ref") is string mref) g.Merges.Add(mref); continue; }
+                if (xr.LocalName != "c") continue;
+                var cref = xr.GetAttribute("r") ?? ""; var type = xr.GetAttribute("t");
+                bool hasF = false; string? v = null; var inline = new StringBuilder();
+                if (!xr.IsEmptyElement)
+                    using (var sub = xr.ReadSubtree())
+                    {
+                        var inIs = false;
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType == XmlNodeType.EndElement && sub.LocalName == "is") inIs = false;
+                            if (sub.NodeType != XmlNodeType.Element) continue;
+                            if (sub.LocalName == "f") hasF = true;
+                            else if (sub.LocalName == "is") inIs = !sub.IsEmptyElement;
+                            else if (sub.LocalName == "v") v = sub.ReadElementContentAsString();
+                            else if (sub.LocalName == "t" && inIs) inline.Append(sub.ReadElementContentAsString());
+                        }
+                    }
+                var letters = new string(cref.TakeWhile(char.IsLetter).ToArray());
+                var col = ColIndex(letters);
+                var r = int.TryParse(cref[letters.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rn) ? rn - 1 : row;
+                object? val = type switch
+                {
+                    "s" => int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var si) && si >= 0 && si < Shared.Count ? Shared[si] : new XlsxBad("invalid text reference"),
+                    "inlineStr" => inline.ToString(),
+                    "str" => v ?? "",
+                    "b" => v == "1",
+                    "e" => new XlsxBad("an Excel error value"),
+                    _ when hasF && string.IsNullOrEmpty(v) => new XlsxBad("formula without a saved value (open and save the workbook in Excel)"),
+                    _ => string.IsNullOrEmpty(v) ? null : double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : new XlsxBad("not a number"),
+                };
+                if (col < 0 || r < 0) continue;
+                if (g.Cells.ContainsKey((r, col))) g.Bad.Add($"{name}!{cref} appears twice");
+                if (val is not null) g.Cells[(r, col)] = val;
+            }
+            _cache[name] = g;
+            return g;
+        }
+    }
+
+    public sealed class Grid(string name)
+    {
+        public string Name { get; } = name;
+        public Dictionary<(int Row, int Col), object> Cells { get; } = new();
+        public List<string> Bad { get; } = [];
+        public List<string> Merges { get; } = [];
+        internal HashSet<int> SeenRows { get; } = [];
+        public object? this[int row, int col] => Cells.TryGetValue((row, col), out var v) ? v : null;
+        public string Text(int row, int col) => this[row, col] switch { null => "", string s => Ws(s), double d => d.ToString(CultureInfo.InvariantCulture), bool b => b ? "TRUE" : "FALSE", _ => "" };
+        public int MaxRow => Cells.Count == 0 ? -1 : Cells.Keys.Max(k => k.Row);
+    }
+
+    /// <summary>Whitespace runs collapsed to one space, trimmed (as the dashboard reads headings).</summary>
+    public static string Ws(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static readonly XmlReaderSettings Settings = new() { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true, IgnoreWhitespace = false, CloseInput = true };
+
+    /// <summary>Reads a workbook. Refuses a file that is not a workbook, is too large, or unpacks beyond the limits (zip bomb).</summary>
+    public static Book Read(Stream input)
+    {
+        using var buf = new MemoryStream();
+        var tmp = new byte[81920]; int n; long total = 0;
+        while ((n = input.Read(tmp, 0, tmp.Length)) > 0) { total += n; if (total > MaxFile) throw new InvalidDataException($"The workbook is larger than {MaxFile / 1048576} MB."); buf.Write(tmp, 0, n); }
+        buf.Position = 0;
+        ZipArchive zip;
+        try { zip = new ZipArchive(buf, ZipArchiveMode.Read, leaveOpen: true); }
+        catch (InvalidDataException) { throw new InvalidDataException("This file is not an Excel workbook (.xlsx or .xlsm)."); }
+        var book = new Book(); long unpacked = 0;
+        using (zip)
+        {
+            foreach (var e in zip.Entries)
+            {
+                var path = e.FullName;
+                if (!(path == "xl/workbook.xml" || path == "xl/_rels/workbook.xml.rels" || path == "xl/sharedStrings.xml" || path.StartsWith("xl/worksheets/", StringComparison.Ordinal) && path.EndsWith(".xml", StringComparison.Ordinal))) continue;
+                if (e.Length > MaxPart) throw new InvalidDataException("A sheet in the workbook is too large to read.");
+                using var s = e.Open(); using var o = new MemoryStream();
+                while ((n = s.Read(tmp, 0, tmp.Length)) > 0)
+                {
+                    unpacked += n;
+                    if (o.Length + n > MaxPart || unpacked > MaxTotal) throw new InvalidDataException("A sheet in the workbook unpacks to more than the limit; it was not read.");
+                    o.Write(tmp, 0, n);
+                }
+                book.Parts[path] = o.ToArray();
+            }
+        }
+        if (!book.Parts.TryGetValue("xl/workbook.xml", out var wb)) throw new InvalidDataException("This file is not an Excel workbook (.xlsx or .xlsm).");
+        var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (book.Parts.TryGetValue("xl/_rels/workbook.xml.rels", out var rels))
+            using (var xr = XmlReader.Create(new MemoryStream(rels), Settings))
+                while (xr.Read()) if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "Relationship" && xr.GetAttribute("Id") is string id && xr.GetAttribute("Target") is string t) targets[id] = t;
+        using (var xr = XmlReader.Create(new MemoryStream(wb), Settings))
+            while (xr.Read())
+            {
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                if (xr.LocalName == "workbookPr" && xr.GetAttribute("date1904") is "1" or "true") book.Date1904 = true;
+                if (xr.LocalName == "sheet" && xr.GetAttribute("name") is string name)
+                {
+                    var rid = xr.GetAttribute("id", RelNs);
+                    if (rid is null || !targets.TryGetValue(rid, out var t)) continue;
+                    book.SheetPaths[name] = t.StartsWith('/') ? t[1..] : "xl/" + (t.StartsWith("./", StringComparison.Ordinal) ? t[2..] : t);
+                }
+            }
+        if (book.Parts.TryGetValue("xl/sharedStrings.xml", out var ss))
+            using (var xr = XmlReader.Create(new MemoryStream(ss), Settings))
+            {
+                StringBuilder? cur = null; var depthRph = 0;
+                while (xr.Read())
+                {
+                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "si") { cur = new StringBuilder(); if (xr.IsEmptyElement) { book.Shared.Add(""); cur = null; } }
+                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "rPh" && !xr.IsEmptyElement) depthRph++;
+                    else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "rPh") depthRph--;
+                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && cur is not null && depthRph == 0) cur.Append(xr.ReadElementContentAsString());
+                    else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "si" && cur is not null) { book.Shared.Add(cur.ToString()); cur = null; }
+                }
+            }
+        return book;
+    }
+}

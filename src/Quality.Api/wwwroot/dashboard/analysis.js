@@ -784,6 +784,7 @@
         apply.textContent = `Publish ${f.name}`; apply.disabled = false;
       } catch (e) { if (mine === selection) { out.replaceChildren(make('p', 'error', e.message)); } }
     });
+    wireRegisterPublish(showCurrent);
     apply.addEventListener('click', async () => {
       if (!checked) return;
       if (checked.seq !== selection || el('anaFile').files[0] !== checked.file) { reset(); out.append(make('p', 'error', 'The chosen file changed after it was checked. Check it again before publishing.')); return; }
@@ -801,6 +802,43 @@
         out.append(make('p', 'error', `${job.name}: ${e.message}`));
         if (job.seq === selection) { checked = null; apply.textContent = 'Publish dataset'; }
       }
+    });
+  }
+
+  /** B3: the register month as the dataset. Check (dry run) and publish are bound to the month that was checked; the server
+   *  rebuilds and re-validates the month on publish and refuses if another version was published meanwhile. */
+  function wireRegisterPublish(showCurrent) {
+    let job = null, seq = 0;
+    const month = el('regMonth'), out = el('regResult'), apply = el('regApply');
+    const now = new Date(); now.setUTCDate(1); now.setUTCMonth(now.getUTCMonth() - 1); month.value = now.toISOString().slice(0, 7);
+    const reset = () => { job = null; apply.disabled = true; apply.textContent = 'Publish register month'; out.replaceChildren(); el('regPeriodBox').hidden = true; };
+    month.addEventListener('change', () => { seq++; reset(); });
+    el('regCheck').addEventListener('click', async () => {
+      const mine = ++seq, m = month.value; reset();
+      if (!/^\d{4}-\d{2}$/.test(m)) { out.append(make('p', 'error', 'Choose a month first.')); return; }
+      out.append(make('p', 'muted small', `Checking the register for ${m}…`));
+      try {
+        const r = await api('/api/register/admin/analysis-dataset', { method: 'POST', body: JSON.stringify({ month: m, dryRun: true }) });
+        if (mine !== seq || month.value !== m) return;
+        out.replaceChildren(make('p', r.problems.length ? 'error' : 'ok-text', r.problems.length ? `Register ${m}: ${plural(r.problems.length, 'problem')}; nothing can be published.` : `Checked register ${m}: ${r.periodFrom} to ${r.periodTo}, complete days through ${r.dataThrough}.`));
+        out.append(table(['Table', 'Rows'], Object.entries(r.tableRows).map(([k, v]) => ({ cells: [k, fmt(v)] })), { num: [1], limit: 0 }));
+        if (r.problems.length) { const ul = make('ul', 'small'); for (const p of r.problems.slice(0, 50)) ul.append(make('li', null, `${p.table}${p.row ? ' row ' + p.row : ''}: ${p.message}`)); out.append(ul); return; }
+        job = { month: m, basedOn: r.currentRevision, seq: mine };
+        const newPeriod = `${r.periodFrom}..${r.periodTo}`;
+        if (r.currentPeriod && r.currentPeriod !== newPeriod) { el('regPeriodBox').hidden = false; el('regPeriodOk').checked = false; text(el('regPeriodText'), `Replace the visible period ${r.currentPeriod} with ${newPeriod}.`); }
+        apply.textContent = `Publish register ${m}`; apply.disabled = false;
+      } catch (e) { if (mine === seq) out.replaceChildren(make('p', 'error', e.message)); }
+    });
+    apply.addEventListener('click', async () => {
+      if (!job) return;
+      if (job.seq !== seq || month.value !== job.month) { reset(); out.append(make('p', 'error', 'The month changed after it was checked. Check it again before publishing.')); return; }
+      const j = job; apply.disabled = true;
+      try {
+        const r = await api('/api/register/admin/analysis-dataset', { method: 'POST', body: JSON.stringify({ month: j.month, dryRun: false, basedOnRevision: j.basedOn, confirmPeriodChange: el('regPeriodOk').checked }) });
+        out.append(make('p', r.published ? 'ok-text' : 'error', r.published ? `Published register ${j.month}: revision ${r.revision.slice(0, 8)}.` : `Register ${j.month}: not published.`));
+        if (j.seq === seq) { job = null; apply.textContent = 'Publish register month'; }
+        await showCurrent(); if (lastOverview) renderLoss(lastOverview);
+      } catch (e) { out.append(make('p', 'error', `Register ${j.month}: ${e.message}`)); if (j.seq === seq) { job = null; apply.textContent = 'Publish register month'; } }
     });
   }
 

@@ -29,6 +29,7 @@
   const fmtN = n => n === null || n === undefined ? '–' : new Intl.NumberFormat(I18N.locale() || 'en-IN').format(n);   // one grouping in both languages (Astra M6)
   const fmtPct = r => r === null || r === undefined ? '–' : Number(r).toFixed(2) + '%';
   const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtShort = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' });
   const fmtTime = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : '';
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -68,6 +69,7 @@
     already_decided: 'This entry is already decided: {0}.',
     decided_meanwhile: 'Another decision was recorded first: {0} (version {1}).',
     entries_on_tablet: '{0} entries are still on this tablet. Send them before you close your shift.',
+    workbook_unreadable: 'The workbook cannot be read: {0}',
   };
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);
   function problem(r) {
@@ -179,9 +181,9 @@
 
   // ---------------------------------------------------------------- dialog
   /** A modal question. Resolves to the form's values (object) on OK, or null on cancel. */
-  function ask({ title, body, okText = 'OK', okClass = 'primary', validate }) {
+  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false }) {
     const d = $('dlg'), form = $('dlgForm');
-    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel');
+    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
     const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass;
     return new Promise(resolve => {
       const done = v => { form.removeEventListener('submit', onSubmit); $('dlgCancel').removeEventListener('click', onCancel); d.removeEventListener('cancel', onCancel); if (d.open) d.close(); resolve(v); };
@@ -810,8 +812,8 @@
 
   function tabs(current) {
     const items = isReviewer()
-      ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period']]
-      : [['morning', 'Morning'], ['period', 'Period']];
+      ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']]
+      : [['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']];
     return el('nav', { class: 'tabs', 'aria-label': 'Register views' }, items.map(([v, label]) => el('button', { type: 'button', 'aria-current': v === current ? 'page' : null, text: v === 'review' && S.counts ? T('To review ({0})', fmtN(S.counts.submitted)) : v === 'returned' && S.counts ? T('Returned ({0})', fmtN(S.counts.returned)) : label, onclick: () => go(v) })));
   }
 
@@ -838,6 +840,7 @@
         if (view === 'handover') await renderQmHandover(body); else renderQmList(body, view);
       } else if (view === 'morning') await renderMorning(body);
       else if (view === 'period') await renderPeriod(body);
+      else if (view === 'sheets') await renderSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
   }
@@ -1068,7 +1071,151 @@
           el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
-  // ---------------------------------------------------------------- go
+  // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
+  // The sheets stay in use. Quality Managers reconcile the plant's DPR workbook with the register (day by day, model by model,
+  // defect by defect, rework); every run is kept. The plant QM and Management download the register month as a DPR workbook
+  // for the morning dashboard's "Upload sheets".
+  const RECON_STATUS = { Agree: ['ok', 'Agrees'], Differs: ['returned', 'Differs'], 'Register only': ['saved', 'Register only'], 'Sheet only': ['saved', 'Sheet only'] };
+  const LEVELS = { Day: 'Day total', Model: 'Model', Defect: 'Defect (month)', Rework: 'Rework' };
+  const raw = x => document.createTextNode(String(x));   // names and file names as written (never translated)
+  function reconVerdict(n) {
+    const bad = n.differs + n.registerOnly + n.sheetOnly, compared = n.agree + bad;
+    if (!compared) return tr('Nothing to compare: the register and the sheets share no day in this month.');
+    return bad ? T('{0} of {1} figures do not agree.', fmtN(bad), fmtN(compared)) : T('The register and the sheets agree on all {0} figures compared.', fmtN(compared));
+  }
+  function reconCounts(n) {
+    return el('div', { class: 'kpis' }, [['Agree', n.agree, 'ok'], ['Differ', n.differs, n.differs ? 'returned' : 'ok'], ['Register only', n.registerOnly, n.registerOnly ? 'saved' : 'ok'], ['Sheet only', n.sheetOnly, n.sheetOnly ? 'saved' : 'ok']]
+      .map(([w, v, c]) => el('div', { class: 'kpi' }, el('div', { class: 'w', text: w }), el('div', { class: 'v', text: fmtN(v) }), el('span', { class: 'chip ' + c, text: v ? (c === 'ok' ? 'Agrees' : 'Check') : 'None' }))));
+  }
+  function reconLines(lines, caption) {
+    const shown = lines.filter(l => l.status !== 'Agree');
+    if (!shown.length) return el('p', { class: 'note', text: 'Every figure compared agrees.' });
+    const top = shown.slice(0, 300);
+    return el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: caption }),
+      el('thead', {}, el('tr', {}, el('th', { text: 'Day' }), el('th', { text: 'Level' }), el('th', { text: 'Figure' }), el('th', { class: 'num', text: 'Register' }), el('th', { class: 'num', text: 'Sheet' }), el('th', { text: 'Status' }))),
+      el('tbody', {}, top.map(l => { const [c, w] = RECON_STATUS[l.status] || ['saved', l.status];
+        return el('tr', {}, el('th', { scope: 'row', text: l.date ? fmtDate(l.date) : 'Month' }), el('td', { text: LEVELS[l.level] || l.level }), el('td', { lang: 'en' }, raw(l.figure)),
+          el('td', { class: 'num', text: fmtN(l.register) }), el('td', { class: 'num', text: fmtN(l.sheet) }), el('td', {}, el('span', { class: 'chip ' + c, text: w }))); }))),
+      shown.length > top.length ? el('p', { class: 'muted', text: T('Showing {0} of {1} figures that do not agree.', fmtN(top.length), fmtN(shown.length)) }) : null);
+  }
+  async function download(path, fallbackName) {
+    let r;
+    try { r = await fetch(path, { headers: { Authorization: 'Bearer ' + S.session.token }, cache: 'no-store' }); }
+    catch { setNet(false); throw new Error('The server cannot be reached. Check the network.'); }
+    if (r.status === 401) { sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
+    if (!r.ok) { let b = null; try { b = await r.json(); } catch { } throw new Error(problem({ status: r.status, body: b })); }
+    const blob = await r.blob(), cd = r.headers.get('Content-Disposition') || '';
+    const name = (cd.match(/filename\*=UTF-8''([^;]+)/i) || [])[1] || (cd.match(/filename="?([^";]+)"?/i) || [])[1] || fallbackName;
+    const a = el('a', { href: URL.createObjectURL(blob), download: decodeURIComponent(name) }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean) };
+  }
+  async function renderSheets(body) {
+    const q = S.q; q.sheetMonth = q.sheetMonth || q.morning.slice(0, 7);
+    const role = S.ctx.registerRole, canExport = role === 'PlantQualityManager' || role === 'Management', canReconcile = isReviewer();
+    const mid = nid('sm');
+    body.append(el('section', { class: 'card' }, el('h2', { text: "The plant's DPR sheets" }),
+      el('p', { class: 'muted', text: "The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept." }),
+      el('div', { class: 'filters' }, el('div', {}, el('label', { for: mid, text: 'Month' }), el('input', { id: mid, type: 'month', value: q.sheetMonth, onchange: e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { q.sheetMonth = e.target.value; go('sheets'); } } })))));
+    if (canReconcile) {
+      const fid = nid('sf'), out = el('div', { role: 'status' });
+      out.style.marginTop = '.8rem';
+      const file = el('input', { id: fid, type: 'file', accept: '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const btn = el('button', { type: 'button', class: 'btn primary', text: 'Reconcile with the register', onclick: async () => {
+        const f = file.files[0]; if (!f) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: "Choose the plant's DPR workbook (.xlsx or .xlsm)." })); return; }
+        btn.disabled = true; out.replaceChildren(el('p', { class: 'muted', text: T('Reading {0}…', f.name) }));
+        try {
+          const fd = new FormData(); fd.append('file', f, f.name);
+          let r; try { r = await fetch('/api/register/reconcile', { method: 'POST', headers: { Authorization: 'Bearer ' + S.session.token, Accept: 'application/json' }, body: fd, cache: 'no-store' }); }
+          catch { setNet(false); throw new Error('The server cannot be reached. Check the network.'); }
+          if (r.status === 401) { sessionExpired(); return; }
+          let b = null; try { b = await r.json(); } catch { }
+          if (!r.ok) throw new Error(problem({ status: r.status, body: b }));
+          const sm = b.summary, n = { agree: sm.agree, differs: sm.differ, registerOnly: sm.registerOnly, sheetOnly: sm.sheetOnly };
+          out.replaceChildren(el('h3', { text: T('{0}: {1}', f.name, b.month) }),
+            el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), text: reconVerdict(n) }),
+            reconCounts(n),
+            el('p', { class: 'muted', text: T('Days compared: {0}', sm.daysCompared.length ? sm.daysCompared.map(fmtDate).join(', ') : '–') }),
+            sm.daysWithDifferences.length ? el('p', { text: T('Days with differences: {0}', sm.daysWithDifferences.map(fmtDate).join(', ')) }) : null,
+            reconLines(sm.lines, 'Figures that do not agree'),
+            sm.notes.length ? el('details', {}, el('summary', { text: T('Notes ({0})', fmtN(sm.notes.length)) }), el('ul', {}, sm.notes.map(x => el('li', { lang: 'en' }, raw(x))))) : null);
+          if (b.month !== q.sheetMonth) { q.sheetMonth = b.month; }
+          await drawRuns();
+        } catch (e) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
+        finally { btn.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'Reconcile a DPR workbook' }),
+        el('p', { class: 'muted', text: 'Only days on which every expected shift is closed or confirmed as not worked are compared. The workbook itself is not kept; its name, its fingerprint and the compared figures are.' }),
+        el('div', {}, el('label', { for: fid, text: "Plant's DPR workbook" }), file), el('div', { class: 'row', style: 'margin-top:.6rem' }, btn), out));
+    }
+    if (canExport) {
+      const out = el('div', { role: 'status' });
+      const btn = el('button', { type: 'button', class: 'btn', text: 'Download the register month as a DPR workbook', onclick: async () => {
+        btn.disabled = true;
+        try {
+          const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}`, `Register_DPR_${q.sheetMonth}.xlsx`);
+          out.replaceChildren(el('p', { class: 'note', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }));
+        } catch (e) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
+        finally { btn.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'For the morning dashboard' }),
+        el('p', { class: 'muted', text: "The register month in the DPR layout. Upload it with the dashboard's \"Upload sheets\"; days whose shifts are still open are left blank and named in the file." }),
+        el('div', { class: 'row' }, btn), out));
+    }
+    const runs = el('section', { class: 'card' }, el('h2', { text: 'Earlier reconciliations' }));
+    body.append(runs);
+    async function drawRuns() {
+      const list = await call(`/api/register/reconciliations?month=${q.sheetMonth}`);
+      const detail = el('div');
+      runs.replaceChildren(el('h2', { text: T('Earlier reconciliations · {0}', q.sheetMonth) }),
+        list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { text: '' }))),
+          el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShort(x.runAt.slice(0, 10))} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
+            el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
+            el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': T('Open the run of {0}', x.fileName), onclick: async () => {
+              try {
+                const d = await call(`/api/register/reconciliations/${x.id}`);
+                const n = { agree: d.agree, differs: d.differs, registerOnly: d.registerOnly, sheetOnly: d.sheetOnly };
+                detail.replaceChildren(el('h3', { text: T('{0}: {1}', d.fileName, d.month) }), el('p', { class: 'note' + (n.differs + n.registerOnly + n.sheetOnly ? ' warn' : ''), text: reconVerdict(n) }),
+                  el('p', { class: 'muted' }, el('span', { text: 'Fingerprint (SHA-256): ' }), el('code', { lang: 'en' }, raw(d.fileSha256.slice(0, 16) + '…'))),
+                  reconLines(d.detail.lines || [], 'Figures that do not agree'));
+                detail.querySelector('h3').setAttribute('tabindex', '-1'); detail.querySelector('h3').focus();
+              } catch (e) { toast(e.message); }
+            } }))))))) : el('p', { class: 'muted', text: 'No reconciliation for this month yet.' }), detail);
+    }
+    await drawRuns();
+  }
+
+  // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
+  const APP_VERSION = 'B3 · qr-register-v3';
+  async function aboutTablet() {
+    const rows = [];
+    const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));
+    add('App version', APP_VERSION);
+    add('Network', tr(navigator.onLine ? 'Online' : 'Offline'), navigator.onLine);
+    let persisted = null, est = null;
+    try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch { }
+    try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch { }
+    add('Storage kept by the browser', persisted === null ? tr('Not reported by this browser') : tr(persisted ? 'Yes: entries are not cleared to free space' : 'No: the browser may clear saved entries when space runs low'), persisted === true);
+    if (est && est.quota) add('Storage used', T('{0} MB of {1} MB', fmtN(Math.round((est.usage || 0) / 1048576)), fmtN(Math.round(est.quota / 1048576))));
+    const durable = await Outbox.durable();
+    add('Entries saved on this tablet', tr(durable ? 'Yes (IndexedDB)' : 'No: entries cannot be saved on this tablet'), durable);
+    let mine = 0, others = 0;
+    try { mine = S.session ? (await Outbox.forOwner(owner())).length : 0; others = await Outbox.othersCount(S.session ? owner() : Outbox.ownerKey('none')); } catch { }
+    add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
+    const sw = 'serviceWorker' in navigator ? !!navigator.serviceWorker.controller : false;
+    add('Opens without the network', tr(sw ? 'Yes (the app is kept on this tablet)' : 'Not yet: open the register once online over HTTPS'), sw);
+    add('Screen', `${window.innerWidth} × ${window.innerHeight}`);
+    add('Language', I18N.get() === 'hi' ? 'हिन्दी' : 'English');
+    const msg = el('p', { role: 'status' });
+    const persist = el('button', { type: 'button', class: 'btn', text: 'Ask the browser to keep the saved entries', disabled: persisted === true || !(navigator.storage && navigator.storage.persist), onclick: async () => {
+      let ok = false; try { ok = await navigator.storage.persist(); } catch { }
+      msg.textContent = tr(ok ? 'The browser will keep the saved entries.' : 'The browser did not agree. Install the register on the home screen, then ask again.');
+    } });
+    await ask({ title: 'About this tablet', okText: 'Close', noCancel: true, body: [el('div', { class: 'scroll' }, el('table', {}, el('tbody', {}, rows))), el('div', { class: 'row', style: 'margin-top:.6rem' }, persist), msg,
+      el('p', { class: 'muted', text: 'Read this panel at the start of the tablet trial and after every reload. Nothing here leaves the tablet.' })] });
+  }
+  $('about').addEventListener('click', () => { aboutTablet().catch(e => toast(e.message)); });
+
   // ---------------------------------------------------------------- language (English / हिन्दी), kept on this tablet
   function applyStatic() {
     document.title = tr('Shop-floor register');

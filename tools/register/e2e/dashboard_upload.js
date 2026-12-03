@@ -1,0 +1,70 @@
+// Stage B3 (link to the morning dashboard): a register DPR export goes through the dashboard's OWN "Upload sheets" unchanged.
+// SYNTHETIC only: the workbook is the register's export of synthetic entries; the dashboard page is the v39 synthetic build; the
+// claude.ai store is a mock in this browser (nothing is published anywhere).
+// Usage: node dashboard_upload.js <dashboard page.html> <register export.xlsx> <expected.json> > result.json
+// expected.json: { "days": { "2031-05-01": { "gdc": 160, "cr": 9, ... } } } — the register's own figures for the exported days.
+// Checks: the workbook is read without an error; the dashboard's reconciliation does not report a difference; the daily table carries
+// the register's figures; the publish through the dialog completes and every table is written.
+const { chromium } = require('playwright');
+const fs = require('fs');
+const [,, pageFile, wb, expFile] = process.argv;
+const expected = JSON.parse(fs.readFileSync(expFile, 'utf8'));
+const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_daily', 'defect_daily'];
+(async () => {
+  const b = await chromium.launch(); const out = { errs: [], ok: {} };
+  const st = { db: { 'dash/meta': { title: 'Rejection Analysis' } }, blobs: {}, leases: {}, now: Date.now(), n: 0 };
+  const ctx = await b.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.exposeBinding('__store', async (_s, op, a, c, d) => {
+    if (op === 'get') return JSON.parse(JSON.stringify(st.db[a] || null));
+    if (op === 'update' || op === 'set') { const v = JSON.parse(d); st.db[a] = op === 'set' ? v : Object.assign({}, st.db[a], v); return true; }
+    if (op === 'delete') { delete st.db[a]; return true; }
+    if (op === 'acquire') { const l = st.leases[a]; if (l && l.holder !== c && l.exp > st.now) return { acquired: false }; st.leases[a] = { holder: c, exp: st.now + (d || 30000) }; return { acquired: true }; }
+    if (op === 'upload') { const id = 'up' + (st.n++); st.blobs[id] = a; return { id, url: '/_blob/' + id, sizeBytes: Buffer.byteLength(a) }; }
+    if (op === 'fetch') return st.blobs[a] == null ? { status: 404, text: '' } : { status: 200, text: st.blobs[a] };
+  });
+  await ctx.addInitScript(() => {
+    window.__who = { edit: true, id: 'u1' }; const realFetch = window.fetch.bind(window);
+    window.fetch = async (u, o) => { const mm = String(u).match(/\/_blob\/(up\d+)$/); if (!mm) return realFetch(u, o); const r = await window.__store('fetch', mm[1]); return new Response(r.text, { status: r.status }); };
+    window.claude = { use: async (name) => name === 'assets' ? { upload: async (blob) => window.__store('upload', await blob.text()) }
+      : name === 'db' ? { doc: (p) => ({ get: async () => { const d = await window.__store('get', p); return { exists: !!d, data: () => d }; },
+          update: async (d) => window.__store('update', p, 'me', JSON.stringify(d)), set: async (d) => window.__store('set', p, 'me', JSON.stringify(d)), delete: async () => window.__store('delete', p),
+          acquire: async (o) => window.__store('acquire', p, o.holder, o.ttlMs) }) }
+      : name === 'user' ? { canEdit: async () => true, id: async () => 'u1' } : null };
+  });
+  const p = await ctx.newPage(); p.on('pageerror', (e) => out.errs.push(e.message));
+  await p.goto('file://' + pageFile); await p.waitForTimeout(800);
+  await p.click('#upload-sheets');
+  await p.setInputFiles('#upload-file', wb);
+  await p.waitForFunction(() => ['checked', 'differs', 'error'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(300);
+  const read = await p.evaluate(() => {
+    const st = document.querySelector('[data-draw="uploadStatus"]'), r = RJUP.result;
+    return { phase: RJUP.phase, error: RJUP.error ? String(RJUP.error) : null, status: st ? st.textContent.replace(/\s+/g, ' ').trim() : '',
+      checks: [...document.querySelectorAll('.rj-up-checks li')].map((l) => l.textContent.replace(/\s+/g, ' ').trim()),
+      tables: r ? Object.fromEntries(Object.entries(r).filter(([, v]) => Array.isArray(v)).map(([k, v]) => [k, v.length])) : null,
+      daily: r && r.daily ? r.daily : null };
+  });
+  out.read = { phase: read.phase, error: read.error, status: read.status.slice(0, 800), checks: read.checks, tables: read.tables };
+  out.ok.read_without_error = read.phase === 'checked';
+  // the daily table carries the register's figures for every exported day
+  const mism = [];
+  for (const [date, fig] of Object.entries(expected.days)) {
+    const row = (read.daily || []).find((r) => String(r.date).slice(0, 10) === date);
+    if (!row) { mism.push(date + ': no daily row'); continue; }
+    for (const [k, v] of Object.entries(fig)) if (Number(row[k]) !== v) mism.push(`${date} ${k}: dashboard ${row[k]} vs register ${v}`);
+  }
+  out.daily_rows = (read.daily || []).length; out.daily_sample = (read.daily || []).slice(0, 2); out.mismatches = mism;
+  out.ok.daily_figures_match_register = mism.length === 0 && (read.daily || []).length > 0;
+  // publish through the dialog (to the mock store) and confirm every table was written
+  if (read.phase === 'checked') {
+    const ap = await p.$('#upload-accept-month'); if (ap) await p.check('#upload-accept-month');
+    await p.click('#upload-apply');
+    await p.waitForFunction(() => ['done', 'superseded', 'partial', 'failed'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(400);
+    out.publish = await p.evaluate(() => ({ phase: RJUP.phase }));
+    out.datasets = Object.keys(st.db).filter((k) => k.startsWith('datasets/')).sort();
+    out.ok.publish_completes = out.publish.phase === 'done' && ALL.every((t) => out.datasets.includes('datasets/' + t));
+  } else out.ok.publish_completes = false;
+  out.ok.no_page_errors = out.errs.length === 0;
+  out.all = Object.values(out.ok).every(Boolean);
+  console.log(JSON.stringify(out, null, 1));
+  await b.close();
+})();

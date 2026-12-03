@@ -21,7 +21,7 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 | **CRAM+PT+FI** | Combined casting-defects-after-casting view | — | Management › period report (detection stage kept apart from source stage) | day | — | Rates | Calculated | Period report test |
 | **Rej. Trends** | Daily register: production and rejects per category, daily and MTD rates | — | Morning screen and period report | day | — | Morning meeting | Calculated (Σ rejects / Σ production, working shown) | Walkthrough morning and period assertions |
 | **Detailed Rework Data**: RCM welding; M/C bearing bore U/S; PT welding and runout; Final casting rework (5 causes) and paint rework (11 causes) | Rework, counted in **operations** | Rework bay operator | Operator › REWORK: *Rework* (stage → operation → cause) | operation × stage × shift × day | QM | Rework operations by stage | Original. The Rework Qty & % and Overall RW Qty columns are calculated | Walkthrough (PT welding + PT runout = 2 operations; FI paint with its cause); unit theory |
-| **Cumm rework for mail** and **Dashboard for mail** | Mail summaries | — | Morning screen (no mail) | — | — | — | Calculated | Retired with Rej. Trends |
+| **Cumm rework for mail** and **Dashboard for mail** | Mail summaries | — | Morning screen (no mail) | — | — | — | Calculated | Kept in use beside the register (B3: no sheet is retired) |
 | **Top Defects Pareto (CR / CRAM)** and **Defect Sum** | Pareto charts | — | Morning screen: top 3 defects | — | — | — | Calculated | Morning test (top defects present) |
 | **Warm-Up shot details** | Warm-up shots per model per day | GDC operator | Operator › GDC-CAST: *Reject* → Warm-up (no defect name) | machine × shift × day | QM | CR (warm-up is in CR) | Original | Walkthrough (2 warm-up in CR) |
 | **Transfer & Return** | Movements between areas | Sending operator | Operator: *Transfer* (Transfer / Return, from → to, qty) | movement × shift × day | QM | WIP reconciliation | Original | Walkthrough (50 transferred to HT, 2 returned) |
@@ -56,6 +56,21 @@ The register's screens are at `/register` on the API server. They are made for A
 | Morning meeting | Management (read only), QM | *Morning*: rates with the working, open shifts, top 3 defects, waiting decisions, leakage and rework | Rej. Trends, Dashboard for mail, Pareto sheets | `17_morning` |
 | Period and dies | Management, QM | *Period*: Σ rejects ÷ Σ production, exclusions, dies with exposure | Rej. Trends MTD, die-wise tracker | `18_period` |
 
+## Reconciliation with the plant's sheets (stage B3)
+
+The plant's DPR sheets stay in use. No sheet is retired. A Quality Manager uploads the month's DPR workbook in the register's **Sheets** tab, and the register compares it figure by figure for every day on which every expected shift is closed or confirmed as not worked:
+
+| Level | Sheet and columns | Figures compared |
+|---|---|---|
+| Day total | Rej. Trends (from row 41) | GDC production (B), CR (C), machining production net of setting (G), MR (H), CRAM (K), warm-up (R), setting (S); casting defects from GDC Stage; CRAM by sheet (MC, PT, FI) |
+| Model | GDC Stage, Machine shop MR, CRAM, PT, FI (39-row day blocks) | Each model's production or received quantity and Rej. Qty, by day |
+| Defect (month) | The same stage sheets | Each defect column's month total, by sheet and model |
+| Rework | Detailed Rework Data (category in row 4, subtype in row 5) | Operations by day for each stage, operation and cause |
+
+Each run keeps who ran it, when, the file name, its SHA-256 and every compared figure; the workbook itself is not stored. Cells that cannot be counted (text, a formula with no saved value) are named, and a Rej. Qty that does not match its defects is noted.
+
+**Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
+
 ## Plant questions (unresolved)
 
 1. **Models and dies.** Answered by the die-wise workbook: die = model + cavity no. The November file reads as 17 models and 80 dies (checked privately; the master stays out of Git and is loaded by the administrator). Still open: does a GDC machine always cast the same die, or does the die change between shifts? The register allows a count per die on each machine-shift.
@@ -69,4 +84,5 @@ The register's screens are at `/register` on the API server. They are made for A
 8. **"Others".** The register asks for a remark whenever "Others" is chosen. Should frequent remarks become new options?
 9. **Leak re-runs.** A wheel that fails and then passes counts as one failed wheel. Please confirm.
 11. **Machines at each station.** The register maps each machine to one station (the GDC casting machines to GDC-CAST, the machining machines to MC-LINE, the leak testers to LEAK). Please confirm the list of machines at each station, and whether any machine moves between stations.
-12. **Hindi wording.** The Hindi screens use plain shop-floor Hindi; defect, model, die and machine names stay as on the sheets. Please have an operator and a supervisor read every screen and mark any word they would say differently.
+12. **Hindi wording.** The Hindi screens use plain shop-floor Hindi; defect, model, die and machine names stay as on the sheets. Please have an operator and a supervisor read every screen and mark any word they would say differently. B3: every sentence is listed with its Hindi in `docs/register/hindi_review.csv` (columns for the reviewer's OK, wording and comment).
+13. **RCM welding in the dashboard.** The DPR workbook's Detailed Rework Data has an RCM (GDC) welding column. The morning dashboard's rework total does not read that column; the register and its reconciliation do. Should the dashboard count it?

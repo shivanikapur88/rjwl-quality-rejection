@@ -49,6 +49,16 @@ public interface IRegisterStore
     Task<int> MarkHandoverAsync(IReadOnlyCollection<Guid> attendanceIds, int by, DateTime at, string? note);
     /// <summary>Every recorded change of the station-machine map (B3, Astra M1).</summary>
     Task<IReadOnlyList<StationMapChange>> GetStationMapChangesAsync();
+    /// <summary>The stations an operator may punch at (replaces the list).</summary>
+    Task SetUserStationsAsync(int userId, IReadOnlyCollection<string> codes);
+    /// <summary>Replaces the machines of one station and records each change (see EfRegisterStore).</summary>
+    Task<IReadOnlyList<StationMapChange>> SetStationMachinesAsync(string stationCode, IReadOnlyCollection<int> machineIds, int changedBy, DateTime at, DateTime? effectiveFrom = null, bool dryRun = false);
+    /// <summary>Runs <paramref name="work"/> in one transaction: every store call inside joins it; nothing is kept if it throws.</summary>
+    Task<T> InTransactionAsync<T>(Func<Task<T>> work);
+    /// <summary>B3: a reconciliation of the register with the plant's DPR workbook, kept for the month (append only).</summary>
+    Task<long> AddReconciliationAsync(ReconciliationRun run);
+    Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit);
+    Task<ReconciliationRun?> GetReconciliationAsync(long id);
 }
 
 public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic);
@@ -676,7 +686,7 @@ public sealed class RegisterService
         return (rates, facts, missing);
     }
 
-    private string SourceFor(DateOnly from) => _options.Synthetic ? "Synthetic data (not plant figures)" : _options.Cutover is DateOnly c && from >= c ? $"Live approved register entries (cutover {c:d MMM yyyy})"
+    public string SourceFor(DateOnly from) => _options.Synthetic ? "Synthetic data (not plant figures)" : _options.Cutover is DateOnly c && from >= c ? $"Live approved register entries (cutover {c:d MMM yyyy})"
         : $"Historical workbook period: the register is not the source before cutover{(_options.Cutover is DateOnly c2 ? $" ({c2:d MMM yyyy})" : " (no cutover set)")}";
 
     /// <summary>A period's rates from approved entries: the amended view, or (asOf) the view as it stood at that time, e.g. the
@@ -695,6 +705,29 @@ public sealed class RegisterService
         return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies));
     }
 
+    /// <summary>B3 (Astra M2): the shifts of the day EXPECTED to report that are not yet final: a casting or machining shop with
+    /// producing machines in service that shift, or any shop-shift with an entry or an operator who started it. Each is closed,
+    /// confirmed as not worked, or listed here, including one that never sent anything ("awaiting first entry"). The morning
+    /// screen and the DPR export (a day is exported only when this list is empty) use the same rule.</summary>
+    public async Task<IReadOnlyList<string>> OpenShiftsAsync(IReadOnlyCollection<int>? shops, DateOnly date, IReadOnlyList<RegisterCount>? counts = null)
+    {
+        counts ??= await _store.CountByShiftAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
+        var open = new List<string>();
+        var shopList = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shops is null || shops.Contains(s.Id))).ToList();
+        foreach (var shop in shopList)
+            foreach (var sh in (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).OrderBy(s => s.SortOrder))
+            {
+                var close = await _store.GetShiftCloseAsync(shop.Id, date, sh.ShiftCode);
+                if (ShiftCloseStatus.IsFinal(close?.Status)) continue;
+                var entries = counts.Any(c => c.ShopId == shop.Id && c.ProductionDate == date && c.ShiftCode == sh.ShiftCode && c.Count > 0);
+                var worked = (await _store.ListAttendanceAsync(null, shop.Id, date, sh.ShiftCode)).Any(a => a.IsOperatorStint);
+                var expected = shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, sh.ShiftCode)).Count > 0;
+                if (entries || worked) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {close?.Status ?? ShiftCloseStatus.Open}");
+                else if (expected) open.Add($"{shop.ShopCode} {sh.ShiftCode}: Awaiting first entry");
+            }
+        return open;
+    }
+
     /// <summary>The morning screen: five questions for the meeting, with the source of every figure.</summary>
     public async Task<ServiceResult<MorningReport>> MorningAsync(CurrentUser u, DateOnly date)
     {
@@ -706,22 +739,7 @@ public sealed class RegisterService
             return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, false, "", [], [], [], 0, 0, [], new Dictionary<string, int>()));
         var (rates, facts, _) = await PeriodAsync(shops, date, date);
         var counts = await _store.CountByShiftAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
-        var open = new List<string>();
-        var shopList = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shops is null || shops.Contains(s.Id))).ToList();
-        // B3 (Astra M2): the shifts EXPECTED to report: a casting or machining shop with producing machines in service that shift,
-        // or any shop-shift with an entry or an operator who started it. Each is closed, confirmed as not worked, or listed here,
-        // including one that never sent anything ("awaiting first entry").
-        foreach (var shop in shopList)
-            foreach (var sh in (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).OrderBy(s => s.SortOrder))
-            {
-                var close = await _store.GetShiftCloseAsync(shop.Id, date, sh.ShiftCode);
-                if (ShiftCloseStatus.IsFinal(close?.Status)) continue;
-                var entries = counts.Any(c => c.ShopId == shop.Id && c.ShiftCode == sh.ShiftCode && c.Count > 0);
-                var worked = (await _store.ListAttendanceAsync(null, shop.Id, date, sh.ShiftCode)).Any(a => a.IsOperatorStint);
-                var expected = shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, sh.ShiftCode)).Count > 0;
-                if (entries || worked) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {close?.Status ?? ShiftCloseStatus.Open}");
-                else if (expected) open.Add($"{shop.ShopCode} {sh.ShiftCode}: Awaiting first entry");
-            }
+        var open = await OpenShiftsAsync(shops, date, counts);
         var top = facts.Where(f => f.Kind == RegisterKinds.Rejection).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
             .OrderByDescending(x => x.Qty).ThenBy(x => x.Defect).Take(3).ToList();
         var provisional = open.Count > 0;

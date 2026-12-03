@@ -23,6 +23,7 @@ public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateO
 public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; }
     public DateTime? HandoverAt { get; set; } public int? HandoverBy { get; set; } public string? HandoverNote { get; set; } }
 public sealed class StationMachineHistoryRow { public long Id { get; set; } public int MachineId { get; set; } public string? StationCode { get; set; } public string? PreviousStation { get; set; } public DateTime EffectiveFrom { get; set; } public int ChangedBy { get; set; } public DateTime ChangedAt { get; set; } }
+public sealed class ReconciliationRow { public long Id { get; set; } public string Month { get; set; } = ""; public int RunBy { get; set; } public DateTime RunAt { get; set; } public string FileName { get; set; } = ""; public string FileSha256 { get; set; } = ""; public string Source { get; set; } = ""; public int Agree { get; set; } public int Differs { get; set; } public int RegisterOnly { get; set; } public int SheetOnly { get; set; } public string Verdict { get; set; } = ""; public string Lines { get; set; } = ""; }
 public sealed class ShiftCoverRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int UserId { get; set; } public int AssignedBy { get; set; } public DateTime AssignedAt { get; set; } }
 
 public static class RegisterModelConfig
@@ -41,6 +42,7 @@ public static class RegisterModelConfig
         b.Entity<ShiftCloseRow>(e => { e.ToTable("ShiftCloses"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
         b.Entity<ShiftAttendanceRow>(e => { e.ToTable("ShiftAttendance"); e.HasKey(x => x.Id); e.Property(x => x.ProductionDate).HasColumnType("date"); });
         b.Entity<StationMachineHistoryRow>(e => { e.ToTable("RegisterStationMachineHistory"); e.HasKey(x => x.Id); });
+        b.Entity<ReconciliationRow>(e => { e.ToTable("RegisterReconciliations"); e.HasKey(x => x.Id); e.Property(x => x.Month).IsFixedLength().HasMaxLength(7).IsUnicode(false); e.Property(x => x.FileSha256).IsFixedLength().HasMaxLength(64).IsUnicode(false); });
         b.Entity<ShiftCoverRow>(e => { e.ToTable("ShiftCovers"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.UserId }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
     }
 }
@@ -81,6 +83,38 @@ public sealed class EfRegisterStore : IRegisterStore
         catch { await tx.RollbackAsync(); throw; }
         finally { _db.ChangeTracker.Clear(); }
     }
+
+    public async Task<T> InTransactionAsync<T>(Func<Task<T>> work)
+    {
+        if (_db.Database.CurrentTransaction is not null) return await work();
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        try { var r = await work(); await tx.CommitAsync(); return r; }
+        catch { await tx.RollbackAsync(); throw; }
+        finally { _db.ChangeTracker.Clear(); }
+    }
+
+    public async Task<long> AddReconciliationAsync(ReconciliationRun run)
+    {
+        var row = new ReconciliationRow { Month = run.Month, RunBy = run.RunBy, RunAt = run.RunAt, FileName = run.FileName, FileSha256 = run.FileSha256, Source = run.Source,
+            Agree = run.Agree, Differs = run.Differs, RegisterOnly = run.RegisterOnly, SheetOnly = run.SheetOnly, Verdict = run.Verdict, Lines = run.Lines };
+        _db.Add(row); await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        return row.Id;
+    }
+
+    private static ReconciliationRun Run(ReconciliationRow x, bool lines) => new(x.Id, x.Month, x.RunBy, Utc(x.RunAt), x.FileName, x.FileSha256, x.Source, x.Agree, x.Differs, x.RegisterOnly, x.SheetOnly, x.Verdict, lines ? x.Lines : "");
+
+    public async Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit)
+    {
+        var q = _db.Set<ReconciliationRow>().AsNoTracking();
+        if (month is not null) q = q.Where(x => x.Month == month);
+        // the lines are not loaded for a list
+        return (await q.OrderByDescending(x => x.RunAt).ThenByDescending(x => x.Id).Take(limit)
+            .Select(x => new ReconciliationRow { Id = x.Id, Month = x.Month, RunBy = x.RunBy, RunAt = x.RunAt, FileName = x.FileName, FileSha256 = x.FileSha256, Source = x.Source,
+                Agree = x.Agree, Differs = x.Differs, RegisterOnly = x.RegisterOnly, SheetOnly = x.SheetOnly, Verdict = x.Verdict }).ToListAsync()).Select(x => Run(x, false)).ToList();
+    }
+
+    public async Task<ReconciliationRun?> GetReconciliationAsync(long id) =>
+        await _db.Set<ReconciliationRow>().AsNoTracking().FirstOrDefaultAsync(x => x.Id == id) is { } r ? Run(r, true) : null;
 
     public async Task<IReadOnlyList<Station>> GetStationsAsync()
     {
@@ -158,7 +192,7 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task SetUserStationsAsync(int userId, IReadOnlyCollection<string> codes)
     {
-        await using var tx = await _db.Database.BeginTransactionAsync();
+        await using var tx = await BeginAsync();
         await _db.Set<UserStationRow>().Where(x => x.UserId == userId).ExecuteDeleteAsync();
         _db.Set<UserStationRow>().AddRange(codes.Distinct().Select(c => new UserStationRow { UserId = userId, StationCode = c }));
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
