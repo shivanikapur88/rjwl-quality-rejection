@@ -1,0 +1,116 @@
+{
+ "what": "Shared dashboard page v36: Astra's review of v35",
+ "authorized": "the owner's standing authorization to publish fix rounds",
+ "order": [
+  "1. three new parts (rj-1.c5c797f2.js, rj-3.b4a928e2.js, rj-5.b456b2f4.js)",
+  "2. files/index.html pinned to version 42, now 43; in one atomic batch",
+  "3. read back: all 7 files of build/ in the store with their SHA-256"
+ ],
+ "datasets": "unchanged (die tables at version 7)",
+ "page": {
+  "store_version_before": 42,
+  "store_version_after": 43,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "044943104c2225c351e1dc1407f8aeeb37273c056d1a2176357320cdb2262ba9",
+    "stored_bytes": 45219,
+    "written": true
+   },
+   {
+    "name": "rj.fdf1c11b.css",
+    "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+    "stored_bytes": 34536,
+    "written": false
+   },
+   {
+    "name": "rj-1.c5c797f2.js",
+    "sha256": "c5c797f2a4f638fc9015d9cebd7a71ed273b6f44d378165769d8ca0c9c3c277d",
+    "stored_bytes": 24828,
+    "written": true
+   },
+   {
+    "name": "rj-2.fadfa3b2.js",
+    "sha256": "fadfa3b2524152cab4f77e35eb653f38226ba2b5df1e4e0bf327077f2895127d",
+    "stored_bytes": 20382,
+    "written": false
+   },
+   {
+    "name": "rj-3.b4a928e2.js",
+    "sha256": "b4a928e23abf0b2c3a27f7612893a2a723b3af22e782afec96843b1f9d040a29",
+    "stored_bytes": 48088,
+    "written": true
+   },
+   {
+    "name": "rj-4.4019b14a.js",
+    "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+    "stored_bytes": 3179,
+    "written": false
+   },
+   {
+    "name": "rj-5.b456b2f4.js",
+    "sha256": "b456b2f4d1f9074d59dce5917a6f16eec81b3a4933e166dbb7a9a826c96bd0b8",
+    "stored_bytes": 119278,
+    "written": true
+   }
+  ]
+ },
+ "verify": "verified: all 7 files of the build are in the store with their SHA-256",
+ "followup_v44": {
+  "why": "The dashboard's own check of the live page (version 43) reported a drawing issue: no_function on heatScale. The heat map's printed caption was a drawn element without a registered drawing (it was filled in from another drawing), so the dashboard flagged it.",
+  "fix": "The caption is now a drawing of its own (dash.draw('heatScale')), computed from the same displayed cells as the shading. New test O30: every drawn element in the page template has a registered drawing; it fails on the version-43 build (results/o30_on_published_v43_build.json) and passes now.",
+  "order": [
+   "1. one new part (rj-5.8ccd1ffd.js)",
+   "2. files/index.html pinned to version 43, now 44; in one atomic batch",
+   "3. read back: all 7 files of build/ in the store with their SHA-256"
+  ],
+  "store_version_before": 43,
+  "store_version_after": 44,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "16938a75cf911ee14c61a84e67427c83757390b252eba5f3bac13d48bb7c99d0",
+    "stored_bytes": 45219,
+    "written": true
+   },
+   {
+    "name": "rj.fdf1c11b.css",
+    "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+    "stored_bytes": 34536,
+    "written": false
+   },
+   {
+    "name": "rj-1.c5c797f2.js",
+    "sha256": "c5c797f2a4f638fc9015d9cebd7a71ed273b6f44d378165769d8ca0c9c3c277d",
+    "stored_bytes": 24828,
+    "written": false
+   },
+   {
+    "name": "rj-2.fadfa3b2.js",
+    "sha256": "fadfa3b2524152cab4f77e35eb653f38226ba2b5df1e4e0bf327077f2895127d",
+    "stored_bytes": 20382,
+    "written": false
+   },
+   {
+    "name": "rj-3.b4a928e2.js",
+    "sha256": "b4a928e23abf0b2c3a27f7612893a2a723b3af22e782afec96843b1f9d040a29",
+    "stored_bytes": 48088,
+    "written": false
+   },
+   {
+    "name": "rj-4.4019b14a.js",
+    "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+    "stored_bytes": 3179,
+    "written": false
+   },
+   {
+    "name": "rj-5.8ccd1ffd.js",
+    "sha256": "8ccd1ffd7c04b37ddd18c7c8eb5d2a49a29ad6f8ef56b6f0e27881798275a204",
+    "stored_bytes": 119372,
+    "written": true
+   }
+  ],
+  "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+ },
+ "current_store_version": 44
+}
