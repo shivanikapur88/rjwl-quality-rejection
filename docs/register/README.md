@@ -165,7 +165,7 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 | Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 14, including several machines per station) | pass |
 | Whole integration suite | 88 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium) | see `docs/evidence/register-b2/summary.txt` |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 33 screenshots, axe on 12 screens) | 90 of 90 checks pass (`docs/evidence/register-b2/`) |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
 The integration tests cover:
