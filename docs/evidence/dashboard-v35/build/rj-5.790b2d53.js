@@ -65,7 +65,7 @@ const step = W < 420 ? 7 : 4, ticks = dates.filter((d, i) => i % step === 0);
 svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((d) => String(+d.slice(8))).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
 const key = document.createElement('div'); key.className = 'rj-legend rj-deptkey';
 for (const [, n, c] of DEPTS) { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c; s.append(i, n); key.append(s); }
-if (month != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(i, `Month ${RJ.pct(month, 1)}`); key.append(s); }
+if (month != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(i, `Month ${RJ.pct(month)}`); key.append(s); }
 el.replaceChildren(svg.node(), key); const tip = RJ.tip(el);
 const parts = (r) => `CR ${RJ.int(r.cr || 0)} · MR ${r.mr == null ? 'blank' : RJ.int(r.mr)} · CRAM ${r.cram == null ? 'blank' : RJ.int(r.cram)}`;
 const say = (q) => { const r = q.r, day = RJ.day(q.d); if (!r) return `${day}: no register row`;
@@ -206,7 +206,7 @@ const pts = Object.entries(by).filter(([, o]) => den(o) > 0).sort().map(([date, 
 if (!pts.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No machining recorded for this model.' })); return; }
 const have = new Set(pts.map((q) => q.date)), all = []; for (let d = pts[0].date.slice(0, 8) + '01'; d <= pts[pts.length - 1].date; d = RJ.addDays(d, 1)) all.push(have.has(d) ? pts.find((q) => q.date === d) : { date: d, v: null, text: 'no machining recorded' });
 const kept = Object.values(by).filter((o) => den(o) > 0), avg = d3.sum(kept, (o) => o.cram) / d3.sum(kept, den);
-RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: all }], { ...(net ? { ref: RJ.TARGETS.CRAM } : {}), h: 150, avg, avgLabel: `this model's month ${RJ.pct(avg, 1)}` }); });
+RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: all }], { ...(net ? { ref: RJ.TARGETS.CRAM } : {}), h: 150, avg, avgLabel: `this model's month ${RJ.pct(avg)}` }); });
 
 const deptStages = () => RJ.state.dept === 'CRAM' ? RJ.CRAM_STAGES : [RJ.state.dept];
 dash.draw('pareto', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') return RJ.empty(el, s);
@@ -831,5 +831,5 @@ RJ.on(document, 'click', 'clampTap', (e) => { const n = e.target.closest && e.ta
 if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });
 };
 m.rjFn['rj-5'].call(window);
-(m.rjParts = m.rjParts || []).push('rj-5:49dec5d4');
+(m.rjParts = m.rjParts || []).push('rj-5:dcdc7ce4');
 }

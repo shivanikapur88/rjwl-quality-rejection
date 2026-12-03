@@ -42,6 +42,7 @@ const daily = csv('daily.csv'), stage = csv('model_stage.csv'), num = (v) => (v 
     dots: [...document.querySelectorAll('[data-draw="ovDaily"] svg circle')].map((c) => [+c.getAttribute('cx'), getComputedStyle(c).fill]),
     fg: (() => { const s = document.createElement('span'); s.style.color = 'var(--color-fg)'; document.querySelector('.rj').append(s); const c = getComputedStyle(s).color; s.remove(); return c; })(),
     monthKey: (document.querySelector('[data-draw="ovDaily"] .rj-monthkey') || {}).textContent || '',
+    heroPct: (document.querySelector('.rj-bignum [data-draw="kpi"]') || {}).textContent || '',
     diamonds: document.querySelectorAll('[data-draw="ovDaily"] svg .rj-nocastmark').length,
     prodBars: [...document.querySelectorAll('[data-draw="ovDaily"] svg rect')].filter((r) => r.style.fill && r.style.fill !== 'transparent' && !r.classList.contains('rj-idlemark')).length,
     target: (document.querySelector('[data-draw="ovDaily"] .rj-ref') || {}).textContent,
@@ -86,7 +87,7 @@ const daily = csv('daily.csv'), stage = csv('model_stage.csv'), num = (v) => (v 
   const deptDays = Object.fromEntries(['cr', 'mr', 'cram'].map((k) => [k, pg.days.filter((r) => (r[k] || 0) > 0).length])), got3 = Object.fromEntries(Object.entries(pg.deptBars).map(([k, v]) => [k, v.length]));
   out.O3 = { redDots, greyDots, fgDots, rates: withRate.length, hidot: pg.hidot, diamonds: pg.diamonds, noCast: pg.days.filter((r) => r.no_gdc).length, deptDays, got3, target: pg.target, monthKey: pg.monthKey, month: ov0.pct };
   const o3 = redDots === 0 && greyDots + fgDots === withRate.length && fgDots === 1 && pg.hidot === 1 && pg.diamonds === out.O3.noCast && out.O3.noCast > 0 && JSON.stringify(got3) === JSON.stringify(deptDays)
-    && pg.target === 'Target 5%' && above.length > 0 && pg.monthKey === `Month ${(ov0.pct * 100).toFixed(1)}%`;
+    && pg.target === 'Target 5%' && above.length > 0 && pg.monthKey === `Month ${(ov0.pct * 100).toFixed(2)}%` && pg.monthKey.slice(6) === pg.heroPct;
   // O4 tooltips (hover the day's band)
   // the tooltip is read in the same task as the pointer event: the preview re-runs every drawing when a "hidden" attribute changes (as the
   // tooltip's does), so the chart is redrawn right after

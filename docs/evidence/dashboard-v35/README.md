@@ -22,7 +22,7 @@ The original v32 reproductions pass. She found three High and two Medium defects
 
 ## Publication
 
-Page only, as store version 41 (`publication_record.json`). The die datasets are unchanged at version 7.
+Page only, as store version 41, then version 42 (`publication_record.json`). Version 42 shows the month's Overall in the daily chart's key with two decimals, as in the header ("Month 7.85%", not "7.9%"); O3 checks they match. The die datasets are unchanged at version 7.
 
 ## Checks
 
@@ -33,5 +33,5 @@ Page only, as store version 41 (`publication_record.json`). The die datasets are
 | Contrast | 0 of 17,372 below the minimums |
 | Phone and tablet, 10 profiles, with the populated dialog (M8) | pass |
 | One-writer, design, labels, leak, reader, Replace | pass |
-| Mutation | running after v34's run; the result follows in a commit (`results/mutation_result.json`) |
+| Mutation | Not run each round from v35 on, at the owner's instruction (3 Dec). The run started on the v35 build was stopped after 58 mutants, all detected (`results/mutation_result.json`). |
 | Clean clone | `results/clean_clone.txt` |

@@ -1279,5 +1279,5 @@ v35 fixes her three High and two Medium findings and closes the mobile audit's p
 | Overview O1–O20 | O18: missing casting production named with its rejects, no all-clear; O19: stopped day needs both productions 0, note follows the in-month flag; O20: lower bound in counts, compared unrounded; O13 updated |
 | Phone and tablet M1–M8 | M8: a populated dialog (13 checks) on 10 profiles; confirmation and footer reachable by scroll and keyboard, including after rotation. It found the footer 22 px below the dialog's edge and a 24–42 px confirmation row; both fixed. |
 | Die card, load, importers, builder, verifier, contrast, design, reader, Replace | pass |
-| Mutation | running after v34's run; the result follows in a commit (`results/mutation_result.json`) |
-| Live | store version 41 read back equal to `build/` |
+| Mutation | not run each round (owner, 3 Dec); 58 of the v35 run's mutants, all detected, before it was stopped |
+| Live | store versions 41 and 42 (month key with two decimals) read back equal to their builds |

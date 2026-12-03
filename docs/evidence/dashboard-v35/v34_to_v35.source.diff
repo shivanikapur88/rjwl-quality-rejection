@@ -78,6 +78,15 @@
    // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
    document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
    document.querySelectorAll('#upload-apply').forEach((b) => b.addEventListener('click', () => UP.apply()));
+@@ -1834,7 +1843,7 @@
+     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((d) => String(+d.slice(8))).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+     const key = document.createElement('div'); key.className = 'rj-legend rj-deptkey';
+     for (const [, n, c] of DEPTS) { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c; s.append(i, n); key.append(s); }
+-    if (month != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(i, `Month ${RJ.pct(month, 1)}`); key.append(s); }
++    if (month != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(i, `Month ${RJ.pct(month)}`); key.append(s); }   // v35 (owner): the same two decimals as the header's Overall
+     el.replaceChildren(svg.node(), key); const tip = RJ.tip(el);
+     const parts = (r) => `CR ${RJ.int(r.cr || 0)} · MR ${r.mr == null ? 'blank' : RJ.int(r.mr)} · CRAM ${r.cram == null ? 'blank' : RJ.int(r.cram)}`;
+     const say = (q) => { const r = q.r, day = RJ.day(q.d); if (!r) return `${day}: no register row`;
 @@ -1857,15 +1866,20 @@
    dash.draw('ovDailyHead', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = '—'; return; }
      const cast = s.data.filter((r) => r.gdc_production > 0), real = cast.filter((r) => r.overall_pct != null), part = cast.filter((r) => r.overall_pct == null), T = RJ.OVERALL[0];
@@ -114,3 +123,12 @@
        + (miss.length ? ` No register row: ${RJ.range(miss)} (the line breaks there).` : ''); });
    // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
    dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
+@@ -1994,7 +2010,7 @@
+     // reference: pieces-weighted over the days shown, so it is the month's figure for this model, not an average of daily rates
+     const have = new Set(pts.map((q) => q.date)), all = []; for (let d = pts[0].date.slice(0, 8) + '01'; d <= pts[pts.length - 1].date; d = RJ.addDays(d, 1)) all.push(have.has(d) ? pts.find((q) => q.date === d) : { date: d, v: null, text: 'no machining recorded' });
+     const kept = Object.values(by).filter((o) => den(o) > 0), avg = d3.sum(kept, (o) => o.cram) / d3.sum(kept, den);
+-    RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: all }], { ...(net ? { ref: RJ.TARGETS.CRAM } : {}), h: 150, avg, avgLabel: `this model's month ${RJ.pct(avg, 1)}` }); });
++    RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: all }], { ...(net ? { ref: RJ.TARGETS.CRAM } : {}), h: 150, avg, avgLabel: `this model's month ${RJ.pct(avg)}` }); });
+ 
+   // ---------- Defects ----------
+   const deptStages = () => RJ.state.dept === 'CRAM' ? RJ.CRAM_STAGES : [RJ.state.dept];
