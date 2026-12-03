@@ -1,0 +1,22 @@
+{
+ "errs": [],
+ "O39": {
+  "Overall": "29 Sep: 11.71%",
+  "CR": "29 Sep: 5.06%",
+  "MR": "29 Sep: 0.48%",
+  "CRAM": "29 Sep: 5.05% · 30 Sep: 8 CRAM, machining count missing",
+  "ok": true
+ },
+ "O40": {
+  "rows": [
+   "Net machining = received - setting46,97446,9740Unconfirmed recorded quantities match; 2 Sep machining count unconfirmed",
+   "CRAM = machining + PT + final2,0382,0380Matches"
+  ],
+  "ok": true
+ },
+ "ok": {
+  "O39": true,
+  "O40": true
+ },
+ "all": true
+}

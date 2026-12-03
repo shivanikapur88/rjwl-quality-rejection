@@ -1,0 +1,4 @@
+date,stage,model,defect,qty
+2026-09-01,GDC (CR),SYN-A,POROSITY,2
+2026-09-01,Machining (MR),SYN-A,DENT,1
+2026-09-02,CRAM found at PT,SYN-A,POROSITY,8

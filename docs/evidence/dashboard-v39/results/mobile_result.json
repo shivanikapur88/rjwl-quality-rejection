@@ -1,0 +1,1708 @@
+{
+ "profiles": {
+  "320 portrait": {
+   "vp": {
+    "width": 320,
+    "height": 640
+   },
+   "tabs": {
+    "overview": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "models": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "defects": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "rework": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "data": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "machines": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "cost": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    },
+    "actions": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.109375
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     119,
+     286,
+     403
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 75
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 73
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 73
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "Galaxy S8": {
+   "vp": {
+    "width": 360,
+    "height": 740
+   },
+   "tabs": {
+    "overview": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "models": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "defects": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "rework": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "data": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "machines": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "cost": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "actions": {
+     "sw": 360,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     187,
+     326,
+     367
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 73
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 73
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPhone SE": {
+   "vp": {
+    "width": 320,
+    "height": 568
+   },
+   "tabs": {
+    "overview": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "models": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "defects": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "rework": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "data": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "machines": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "cost": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    },
+    "actions": {
+     "sw": 320,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.12323943661971831
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     83,
+     286,
+     403
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 75
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 73
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 73
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPhone 13": {
+   "vp": {
+    "width": 390,
+    "height": 664
+   },
+   "tabs": {
+    "overview": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "models": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "defects": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "rework": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "data": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "machines": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "cost": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    },
+    "actions": {
+     "sw": 390,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.10542168674698796
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     157,
+     356,
+     350
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 56
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 56
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "Pixel 7": {
+   "vp": {
+    "width": 412,
+    "height": 839
+   },
+   "tabs": {
+    "overview": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "models": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "defects": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "rework": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "data": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "machines": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "cost": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    },
+    "actions": {
+     "sw": 412,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.08343265792610251
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     245,
+     378,
+     350
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 56
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 56
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPhone 14 Pro Max": {
+   "vp": {
+    "width": 430,
+    "height": 740
+   },
+   "tabs": {
+    "overview": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "models": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "defects": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "rework": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "data": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "machines": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "cost": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    },
+    "actions": {
+     "sw": 430,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.0945945945945946
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     17,
+     195,
+     396,
+     350
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 56
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 56
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPhone 13 landscape": {
+   "vp": {
+    "width": 750,
+    "height": 342
+   },
+   "tabs": {
+    "overview": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "models": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "defects": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "rework": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "data": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "machines": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "cost": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    },
+    "actions": {
+     "sw": 750,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.2046783625730994
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     95,
+     16,
+     560,
+     310
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 73
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 73
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "Pixel 7 landscape": {
+   "vp": {
+    "width": 863,
+    "height": 360
+   },
+   "tabs": {
+    "overview": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "models": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "defects": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "rework": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "data": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "machines": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "cost": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    },
+    "actions": {
+     "sw": 863,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.19444444444444445
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     152,
+     25,
+     560,
+     310
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 54
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 73
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 73
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPad Mini": {
+   "vp": {
+    "width": 768,
+    "height": 1024
+   },
+   "tabs": {
+    "overview": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "models": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "defects": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "rework": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "data": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "machines": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "cost": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    },
+    "actions": {
+     "sw": 768,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.068359375
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     104,
+     357,
+     560,
+     310
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  },
+  "iPad Mini landscape": {
+   "vp": {
+    "width": 1024,
+    "height": 768
+   },
+   "tabs": {
+    "overview": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "models": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "defects": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "rework": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "data": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "machines": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "cost": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    },
+    "actions": {
+     "sw": 1024,
+     "cut": [],
+     "clipped": [],
+     "overlap": [],
+     "small": [],
+     "nav": 70,
+     "navShare": 0.09114583333333333
+    }
+   },
+   "dialog": {
+    "open": true,
+    "fits": true,
+    "headVisible": true,
+    "closeVisible": true,
+    "scrolls": true,
+    "box": [
+     232,
+     229,
+     560,
+     310
+    ],
+    "small": []
+   },
+   "populated": {
+    "before": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "rotated": {
+     "open": true,
+     "phase": "differs",
+     "fits": true,
+     "checks": 13,
+     "seen": [
+      {
+       "id": "upload-accept-diff",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "upload-apply",
+       "inView": true,
+       "h": 44
+      },
+      {
+       "id": "Close",
+       "inView": true,
+       "h": 44
+      }
+     ]
+    },
+    "kb": [
+     "upload-accept-diff",
+     "Close",
+     ".rj { font-f",
+     "upload-dialog",
+     "upload-file"
+    ],
+    "order": [
+     "LABEL",
+     "upload-file",
+     "LABEL",
+     "upload-accept-diff",
+     "BUTTON"
+    ],
+    "tick": {
+     "kept": true,
+     "reached": true
+    }
+   }
+  }
+ },
+ "errs": [],
+ "ok": {
+  "320 portrait": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "Galaxy S8": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPhone SE": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPhone 13": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "Pixel 7": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPhone 14 Pro Max": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPhone 13 landscape": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "Pixel 7 landscape": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPad Mini": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  },
+  "iPad Mini landscape": {
+   "M1": true,
+   "M2": true,
+   "M3": true,
+   "M4": true,
+   "M5": true,
+   "M6": true,
+   "M7": true,
+   "M8": true
+  }
+ },
+ "all": true
+}

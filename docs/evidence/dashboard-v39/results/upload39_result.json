@@ -1,0 +1,96 @@
+{
+ "errs": [],
+ "U23": {
+  "phase": "done",
+  "switch": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:22 (publication mx7vu5ro3u9h24). The dashboard's tables changed while they were being read (daily), so no claim is made about what it shows now. Check Data & KPIs (Publication read-back). (Read 3 Dec, 18:22:46.)At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "before": "current",
+  "held": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:22 (publication mx7vu8pi4988f2). Checking what the dashboard shows now…At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "after": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:22 (publication mx7vu8pi4988f2). What the dashboard shows now could not be read (model_stage not readable); check Data & KPIs (Publication read-back). (Read 3 Dec, 18:22:50.)At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "ok": true
+ },
+ "U24": {
+  "phase": "error",
+  "apply": true,
+  "status": "Not read: The workbook cannot be used as it is: Detailed Rework Data has rework on 30 Sep but Rej. Trends has no row for that day. Nothing was changed.",
+  "ok": true
+ },
+ "U25": {
+  "phase": "error",
+  "apply": true,
+  "status": "Not read: The workbook cannot be used as it is: Detailed Rework Data!C37 (Runout): the daily rows add up to 464 operations but the month total is 0. Nothing was changed.",
+  "ok": true
+ },
+ "U26": {
+  "preview": "differs",
+  "previewFirstLast": [
+   "2026-09-01",
+   "2026-09-30"
+  ],
+  "phase": "done",
+  "storedFirstLast": [
+   "2026-09-01",
+   "2026-09-30"
+  ],
+  "storedRows": 30,
+  "receipt": "Published 1–30 September 2026 from swap.xlsx at 3 Dec, 18:22 (publication mx7vue3orlvbpy). The dashboard shows this publication for everyone now. (Read 3 Dec, 18:22:56.)At publication: every file, rec",
+  "ok": true
+ },
+ "U27": {
+  "phase": "checked",
+  "machining": [
+   "Net machining = received - settingUnconfirmed: recorded quantities match; 2 Sep machining count unconfirmed",
+   "CRAM = machining + PT + final✓ agrees"
+  ],
+  "ok": true
+ },
+ "U28": {
+  "phase": "differs",
+  "x": {
+   "first": "2026-09-01",
+   "last": "2026-09-20",
+   "rows": 20,
+   "pct": 0.06803788440691505,
+   "inc": "",
+   "d10": {
+    "gdc": 0
+   }
+  },
+  "status": "prefilled.xlsx: September 2026, days 1–20: 18 with production; 5 models.Reported through 20 Sep · Rej. Trends dated through 30 Sep · last activity 19 Sep.Rej. Trends rows for 21–30 Sep hold only formula results of 0 (pre-filled, not yet reported); they are not included and certify nothing. Last day with production, rejects or rework: 19 Sep; the register rows after it have only zeros or blanks.GDC production35,054CR2.99%MR0.31%CRAM3.81%Overall6.80%Rework operations529GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 27 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC product",
+  "ok": true
+ },
+ "U29": {
+  "completed": {
+   "stored": "published",
+   "pub": "mx7vui1q4bmtmw",
+   "status": "Your last Replace: published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:23 (publication mx7vui1q4bmtmw). The dashboard shows this publication for everyone now. (Read 3 Dec, 18:23:03.)",
+   "ok": true
+  },
+  "closed": {
+   "pub": "mx7vuloahtedn5",
+   "down": "",
+   "hand": "",
+   "u2": "",
+   "back": "Your last Replace: published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:23 (publication mx7vuloahtedn5). The dashboard shows this publication for everyone now. (Read 3 Dec, 18:23:14.)",
+   "keptDown": true,
+   "keptHand": true,
+   "ok": true
+  },
+  "superseded": {
+   "phase": "superseded",
+   "stored": "superseded",
+   "status": "Your last Replace stopped at 3 Dec, 18:23: synthetic_month.xlsx (1–30 September 2026) was overtaken by another publication before its check was recorded, so it is not verified (attempt mx7vuttscsgb7t). The dashboard's tables carry more than one publication: model_stage, model_defect, model_daily, rework_daily, defect_daily this one; daily another. Check Data & KPIs (Publication read-back) before p",
+   "ok": true
+  },
+  "ok": true
+ },
+ "ok": {
+  "U23": true,
+  "U24": true,
+  "U25": true,
+  "U26": true,
+  "U27": true,
+  "U28": true,
+  "U29": true
+ },
+ "all": true
+}
