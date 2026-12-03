@@ -219,9 +219,23 @@ public sealed class EntryFormViewModel : BaseViewModel
 			// Simulator seed 1188: the form shows a RESTORED Save-pressed entry (not yet recorded for sending). Edited away from it, the
 			// form is no longer that entry: it takes a fresh id; the kept entry stays under its own id, and equal details typed again
 			// are asked about at Save.
-			if (_restored is { Pressed: true } rc && rc.SubmissionId == SubmissionId && _drafts.HasKept(rc.SubmissionId)
-				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && (Remarks ?? "").Trim() == rc.Remarks.Trim()))
+			// Simulator seed 36 (S20): the same for a Save-pressed entry kept under the form's id by the form ITSELF (its Save was
+			// interrupted, e.g. by leaving for Home), not only for a restored one.
+			if (_drafts.AllDrafts.LastOrDefault(d => d.Pressed && d.SubmissionId == SubmissionId) is { } rc
+				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && EntryDraftStore.PostedRemarks(Remarks) == EntryDraftStore.PostedRemarks(rc.Remarks)))
 			{
+				LeaveRestored();
+				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
+				return;
+			}
+			// Simulator seed 2022 (S21): the form's id is STORED on the server (settled elsewhere, e.g. found recorded from Home). Edited away
+			// from the stored details, the form is no longer that entry: it takes a fresh id, so equal details typed again later meet the
+			// receipt and are asked about instead of being replayed into the stored row.
+			if (!_drafts.IsInFlight(SubmissionId) && _drafts.StoredDetails(SubmissionId) is { } stored && _session.User?.UserId is int su
+				&& _shop is not null && _stage is not null && _machine is not null
+				&& stored != EntryDraftStore.Hash(new PendingSubmission(su, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? "")))
+			{
+				LeaveRestored();
 				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 			}
 			return;
@@ -236,6 +250,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 		SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 	}
 	private Guid? _divergedId;
+
+	/// <summary>Simulator seed 483 (S22): the form was edited away from the entry it restored and took a fresh id; it is no longer that
+	/// entry. Clearing it later (Clear, Start a new rejection) must not discard the restored entry because equal details were typed
+	/// again: that kept entry is another confirmed rejection and stays under its own id.</summary>
+	private void LeaveRestored() { if (_restored is { } r && r.SubmissionId == SubmissionId) { _restored = null; OnPropertyChanged(nameof(CanDiscardRestored)); } }
 
 	/// <summary>Astra thirteenth recheck: when the form is handed over (or rebound) while it no longer represents the save on its way
 	/// (the inspector edited away from it during the attempt, even if back to equal details), what it shows is kept as its OWN entry
@@ -821,7 +840,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// Renewed only when the 30 minutes are over. An id answered meanwhile (by another form for this machine) is KEPT:
 		// saving again is then replayed as "already saved", never stored a second time (sixth Sonnet review).
 		// Astra recheck: decided by THIS id (not by the machine's newest pending save, which may be another one).
-		if (!_drafts.IsPending(SubmissionId) && !_drafts.WasAnswered(SubmissionId))
+		// Astra fifteenth recheck: a discarded save that is still watched keeps its id here ("Use the earlier save" sends it under
+		// that id, so a delayed commit is replayed rather than doubled).
+		if (!_drafts.IsPending(SubmissionId) && !_drafts.WasAnswered(SubmissionId) && !_drafts.IsWatched(SubmissionId))
 		{
 			_outcomeUnknown = false;
 			SubmissionId = Guid.NewGuid();
@@ -1273,6 +1294,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 				return false;
 			}
 		}
+		var discarded = _drafts.IsWatched(other.SubmissionId);
+		if (discarded && found.IsSuccess && EntryDraftStore.HashOf(found.Value!) != EntryDraftStore.Hash(other))
+		{
+			// Astra fifteenth recheck: the server holds other details under the discarded save's id, so those details were never
+			// stored: nothing to ask about; the watch ends and this entry is sent as it is.
+			_drafts.Unwatch(other.SubmissionId);
+			return true;
+		}
 		if (found.IsSuccess && EntryDraftStore.HashOf(found.Value!) != EntryDraftStore.Hash(other))
 		{
 			// Astra eleventh recheck: the server holds a DIFFERENT entry under the earlier save's id, so the earlier save was never
@@ -1312,8 +1341,10 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return false;
 		}
 		var state = found.Error!.Code == "entry_not_found" ? "is not recorded (yet: it may still be on its way)" : "has had no answer, and the server cannot be asked right now";
-		var differentRejection = await Ask("Earlier save on this machine",
-			$"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
+		// Astra fifteenth recheck: a save discarded from Home may still arrive; the same rejection is sent under ITS id (one row either way).
+		var differentRejection = await Ask("Earlier save on this machine", discarded
+			? $"Your save at {sentAt} ({details}) was discarded from Home when the server had no entry from it, but its answer had been lost and it {(found.Error!.Code == "entry_not_found" ? "may still arrive" : "cannot be checked right now")}.\n\nIs the entry on this form a DIFFERENT rejection?"
+			: $"Your save at {sentAt} ({details}) {state}.\n\nIs the entry on this form a DIFFERENT rejection? The earlier save is kept and can still be finished.",
 			"Different: save it", "No");
 		if (differentRejection is null) return false;
 		if (differentRejection == true)
@@ -1327,7 +1358,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if (useEarlier is null) return false;
 		if (useEarlier == true)
 		{
-			_drafts.DropKeptCopy(probe.SubmissionId, EntryDraftStore.Hash(probe));   // the inspector said this form was a copy of the earlier save
+			// The inspector said this form was a copy of the earlier save. A pending earlier save is itself kept, so the form's copy goes.
+			// Simulator seed 30 (S19): a DISCARDED earlier save is only watched, not kept: the Save-pressed copy moves to its id instead,
+			// so the rejection stays on the phone until it is sent under that id.
+			if (discarded) _drafts.MoveKeptCopy(probe.SubmissionId, other.SubmissionId, EntryDraftStore.Hash(probe));
+			else _drafts.DropKeptCopy(probe.SubmissionId, EntryDraftStore.Hash(probe));
 			ShowPending(other);
 			SubmissionId = other.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
 			Notice = $"The earlier save from {sentAt} is shown again: tap Save entry to send it (no duplicate).";

@@ -165,6 +165,7 @@ public sealed class EntryDraftStore
                 foreach (var a in p.Answered ?? new()) { _answered.TryAdd(a.Id, a.At); if (a.Hash is { } h) _storedHash.TryAdd(a.Id, h); }
                 foreach (var a in p.Abandoned ?? new()) _abandoned.TryAdd(a.Id, a.At);
                 _receipts.AddRange(p.Receipts ?? new()); _decisions.AddRange(p.Decisions ?? new()); _notices.AddRange(p.Notices ?? new());
+                _watched.AddRange(p.Watched ?? new());
                 // Astra twelfth recheck: a file written before the Pressed flag existed (PR #5) cannot say which kept entries had Save
                 // pressed (an absent flag reads as false). All of them are treated as pressed until their owner resolves them: they
                 // survive sign-out and count for the server-change rule.
@@ -196,7 +197,7 @@ public sealed class EntryDraftStore
     private const int FormatVersion = 4;
     private sealed record Persisted(List<PendingSubmission>? Pending, List<RememberedId>? Answered, List<RememberedId>? Abandoned, int Version = 0,
         List<ReceiptRecord>? Receipts = null, List<DifferentDecision>? Decisions = null, List<OwnerNotice>? Notices = null, List<EntryDraft>? Drafts = null,
-        int DraftFormat = 0);
+        int DraftFormat = 0, List<WatchedSave>? Watched = null);
     /// <summary>2 = kept entries carry an explicit Pressed flag (Astra eleventh recheck). Older files: every kept entry is pressed.</summary>
     private const int DraftFormat = 2;
 
@@ -216,7 +217,7 @@ public sealed class EntryDraftStore
             Cap(_answered); Cap(_abandoned); Trim();
             _storage.Save(System.Text.Json.JsonSerializer.Serialize(new Persisted(_pending.Values.ToList(),
                 _answered.Select(kv => new RememberedId(kv.Key, kv.Value, _storedHash.GetValueOrDefault(kv.Key))).ToList(),
-                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion, _receipts, _decisions, _notices, _drafts, DraftFormat)));
+                _abandoned.Select(kv => new RememberedId(kv.Key, kv.Value)).ToList(), FormatVersion, _receipts, _decisions, _notices, _drafts, DraftFormat, _watched)));
             return true;
         }
         catch (Exception) { return false; }   // the state in memory is kept; the next change writes everything again
@@ -233,7 +234,7 @@ public sealed class EntryDraftStore
     public bool SetPending(PendingSubmission pending, bool sending = true)
     {
         if (sending && !TryLoad()) return false;   // saved state unreadable: nothing may be sent
-        if (sending) { _answered.Remove(pending.SubmissionId); _abandoned.Remove(pending.SubmissionId); }
+        if (sending) { _answered.Remove(pending.SubmissionId); _abandoned.Remove(pending.SubmissionId); _watched.RemoveAll(w => w.Save.SubmissionId == pending.SubmissionId); }
         else if (WasAnswered(pending.SubmissionId) || _abandoned.ContainsKey(pending.SubmissionId)) return true;
         var server = string.IsNullOrEmpty(pending.Server) ? CurrentServer() : pending.Server;
         var existing = _pending.GetValueOrDefault(pending.SubmissionId);
@@ -349,7 +350,7 @@ public sealed class EntryDraftStore
     {
         var id = sent.SubmissionId; var h = HashOf(stored);
         if (_inFlight.TryGetValue(id, out var n)) { if (n <= 1) _inFlight.Remove(id); else _inFlight[id] = n - 1; }
-        _pending.Remove(id);
+        _pending.Remove(id); _watched.RemoveAll(w => w.Save.SubmissionId == id);
         _answered[id] = Now(); _storedHash[id] = h;
         RemoveDraftsFor(id, h);
         if (receipt) AddReceipt(sent, stored, deployment);
@@ -366,7 +367,7 @@ public sealed class EntryDraftStore
     {
         string? settledHash = null;
         if (_pending.TryGetValue(submissionId, out var settled)) _storedHash[submissionId] = settledHash = Hash(settled);
-        _pending.Remove(submissionId);
+        _pending.Remove(submissionId); _watched.RemoveAll(w => w.Save.SubmissionId == submissionId);
         RemoveDraftsFor(submissionId, settledHash);   // only the copy of what was stored (Astra tenth recheck)
         _answered[submissionId] = Now();
         Persist();   // a failed write keeps the old file (the id stays pending there: safe, it is settled by lookup later)
@@ -394,13 +395,36 @@ public sealed class EntryDraftStore
         return false;
     }
 
-    /// <summary>The inspector chose to start a new rejection: the earlier unknown save is let go and cannot come back.</summary>
+    /// <summary>The owner discarded the unsettled save <paramref name="submissionId"/> (Home): it leaves the work queue and a late
+    /// "unknown" cannot bring it back.
+    /// Astra fifteenth recheck: a "not found" lookup is only the answer AT THAT MOMENT; a delayed request can still commit afterwards.
+    /// The discarded save is therefore watched for <see cref="ReceiptWindow"/>: a later entry with exactly its details (same owner,
+    /// machine and server) is asked about before it is sent, and "the same rejection" sends it under the DISCARDED id (the server
+    /// then replays the row it may have stored instead of adding a second one).</summary>
     public void Abandon(Guid submissionId)
     {
-        _pending.Remove(submissionId);
+        if (_pending.Remove(submissionId, out var p))
+        {
+            _watched.RemoveAll(w => w.Save.SubmissionId == submissionId);
+            _watched.Add(new WatchedSave(p with { MaybeDelivered = true }, Now()));
+        }
         _abandoned[submissionId] = Now();
         Persist();
     }
+
+    // Astra fifteenth recheck: discarded saves whose delivery was uncertain (see Abandon). Not part of the work queue or of the
+    // server-change rule; only consulted by BeginSend for an entry with the same details.
+    private readonly List<WatchedSave> _watched = new();
+
+    /// <summary>A discarded uncertain save under <paramref name="submissionId"/> is still watched.</summary>
+    public bool IsWatched(Guid submissionId) => _watched.Any(w => w.Save.SubmissionId == submissionId);
+
+    /// <summary>The watch on <paramref name="submissionId"/> ends (its id was sent again, settled, or the server holds other details
+    /// under it, so these details were never stored).</summary>
+    public void Unwatch(Guid submissionId) { if (_watched.RemoveAll(w => w.Save.SubmissionId == submissionId) > 0) Persist(); }
+
+    /// <summary>For diagnostics and tests.</summary>
+    public IReadOnlyList<WatchedSave> AllWatched => _watched.ToList();
 
     /// <summary>The server answered this id (and it is still remembered).</summary>
     public bool WasAnswered(Guid submissionId) => _answered.ContainsKey(submissionId);
@@ -409,7 +433,7 @@ public sealed class EntryDraftStore
     public bool IsPending(Guid submissionId) { TryLoad(); return _pending.ContainsKey(submissionId); }
 
     /// <summary>Only for a full reset (tests). A server change no longer clears pending saves: they stay with their server.</summary>
-    public void ClearPending() { _pending.Clear(); _answered.Clear(); _abandoned.Clear(); Persist(); }
+    public void ClearPending() { _pending.Clear(); _answered.Clear(); _abandoned.Clear(); _watched.Clear(); Persist(); }
 
     /// <summary>The newest unsettled save of this user, shop, stage and machine ON THE CURRENT SERVER; null if none.</summary>
     public PendingSubmission? PendingEntry(int userId, int shopId, int stageId, int machineId)
@@ -473,6 +497,14 @@ public sealed class EntryDraftStore
                 && d.Server == server && DraftHash(d) == hash && !Decided(d.SubmissionId)) is { } kept)
         {
             other = new PendingSubmission(kept.UserId, kept.Shop.Id, kept.Stage.Id, kept.Machine.Id, kept.SubmissionId, kept.PhenomenonId, kept.QuantityText, kept.Remarks, Server: kept.Server);
+            return BeginSendResult.OtherPending;
+        }
+        // Astra fifteenth recheck: a save its owner discarded after a "not found" lookup may still have been stored by a delayed
+        // request. An entry with exactly its details is asked about first (same rejection: sent under the discarded id).
+        if (_watched.LastOrDefault(w => w.Save.SubmissionId != sent.SubmissionId && w.Save.UserId == sent.UserId && w.Save.MachineId == sent.MachineId
+                && (w.Save.Server == server || w.Save.Server == UnknownOrigin) && Hash(w.Save with { Server = "" }) == hash && !Decided(w.Save.SubmissionId)) is { } watched)
+        {
+            other = watched.Save;
             return BeginSendResult.OtherPending;
         }
         receipt = FindReceipt(sent, hash);
@@ -565,6 +597,8 @@ public sealed class EntryDraftStore
             || _drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment
                 && Matches(x, new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
         _receipts.RemoveAll(x => now - x.At > ReceiptWindow && !Needed(x));
+        _watched.RemoveAll(w => now - w.At > ReceiptWindow);
+        if (_watched.Count > MaxRemembered) _watched.RemoveRange(0, _watched.Count - MaxRemembered);
     }
 
     /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was
@@ -589,8 +623,11 @@ public sealed class EntryDraftStore
         // (or recorded for sending) while the confirmation was on screen still depends on this receipt: it stays until that copy is
         // resolved, so the copy is asked about again instead of posting a second row.
         if (_receipts.FirstOrDefault(x => x.SubmissionId == submissionId) is not { } r) return;
-        var depends = _pending.Values.Any(p => p.SubmissionId != submissionId && p.UserId == r.OwnerUserId && p.MachineId == r.MachineId && Matches(r, p))
-            || _drafts.Any(d => d.SubmissionId != submissionId && d.UserId == r.OwnerUserId && d.Machine.Id == r.MachineId
+        // Astra fifteenth recheck: only a copy on the receipt's OWN server depends on it (ids of shops and machines repeat across
+        // deployments; a kept entry on another server is never asked about through this receipt).
+        var depends = _pending.Values.Any(p => p.SubmissionId != submissionId && p.UserId == r.OwnerUserId && p.MachineId == r.MachineId
+                && (p.Server == r.Deployment || p.Server == UnknownOrigin) && Matches(r, p))
+            || _drafts.Any(d => d.SubmissionId != submissionId && d.UserId == r.OwnerUserId && d.Machine.Id == r.MachineId && d.Server == r.Deployment
                 && Matches(r, new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
         if (depends) return;
         _receipts.Remove(r); Persist();
@@ -642,6 +679,9 @@ public sealed class EntryDraftStore
     private readonly HashSet<Guid> _contested = new();
     /// <summary>The details each id settled in this run was stored with (receipts keep them across a restart).</summary>
     private readonly Dictionary<Guid, string> _storedHash = new();
+    /// <summary>Simulator seed 2022 (S21): the details the server holds under <paramref name="id"/>, when known ("!" + hash: other details
+    /// than that hash); null when the id is not known to be stored.</summary>
+    public string? StoredDetails(Guid id) => WasAnswered(id) || _receipts.Any(r => r.SubmissionId == id) ? StoredHash(id) : null;
     private string? StoredHash(Guid id) => _storedHash.TryGetValue(id, out var h) ? h
         : _receipts.FirstOrDefault(r => r.SubmissionId == id)?.PayloadHash;
     /// <summary>Simulator: another form (or visit) has seen this save while it was unsettled. Its receipt is then remembered even
@@ -699,6 +739,9 @@ public sealed record ReceiptRecord(string Deployment, int OwnerUserId, int ShopI
 /// <summary>Redesign: the inspector said the entry <paramref name="FormId"/> with these details is a DIFFERENT rejection from
 /// <paramref name="OtherKey"/> ("p:" pending id, "r:" receipt entry id). Durable; a change of details needs a new decision.</summary>
 public sealed record DifferentDecision(Guid FormId, string PayloadHash, string OtherKey, DateTimeOffset At);
+
+/// <summary>Astra fifteenth recheck: an uncertain save its owner discarded at <paramref name="At"/>, watched for a later identical entry.</summary>
+public sealed record WatchedSave(PendingSubmission Save, DateTimeOffset At);
 
 /// <summary>Redesign: an outcome to show only to the inspector who made the save (e.g. a receipt that arrived after a hand-over).</summary>
 public sealed record OwnerNotice(string Deployment, int OwnerUserId, string Text, DateTimeOffset At);

@@ -12,6 +12,9 @@ namespace Quality.Tests.Unit;
 /// interleavings (fixed seeds) of typing, re-typing a copy, typing a genuinely DIFFERENT rejection with identical details (a
 /// "twin"), Save, lookup / POST / phenomenon-list answers (answered, lost, failed, refused), truthful or dismissed dialog answers,
 /// leaving and returning to forms, inspector changes, server changes, storage read AND write failures and app restarts.
+/// Astra fifteenth recheck: a POST can also commit LATE (its answer is lost and the row appears only some steps later, after
+/// lookups have said "not found"), and the owner can open Home's "Check or discard these" and discard what it offers, then retype
+/// the same wheel or type a genuine twin.
 ///
 /// Astra tenth recheck: every rejection has an IDENTITY that is independent of its details (two genuine rejections can carry the
 /// same remarks and quantity), every Save press is recorded on its own (not only once the app records it), the fake server
@@ -71,6 +74,9 @@ public sealed partial class MobileViewModelTests
     private async Task<string?> RunSimulationAsync(int seed, int steps)
     {
         var rnd = new Random(seed);
+        // Astra fifteenth recheck: every third seed focuses on delayed commits and Home's discard (the other seeds keep the general mix).
+        var focus = seed % 3 == 0;
+        if (focus) steps = Math.Max(steps, 100);   // the chain (late POST, Home check, discard, retype, late commit) needs room
         var servers = new[] { "https://plant-a.example", "https://plant-b.example" };
         var users = new[] { 42, 4 };
         var rows = servers.ToDictionary(s => s, _ => new List<SimRow>());
@@ -79,6 +85,9 @@ public sealed partial class MobileViewModelTests
         var storage = new CountingStorage();
         EntryDraftStore drafts = new(storage) { CurrentServer = () => server };
         var requests = new List<SimRequest>();
+        var lateCommits = new List<SimRequest>();   // POSTs that reached the server but commit only later
+        HomeViewModel? homeVm = null; Task? homeTask = null;   // Home with its resolve flow on screen
+        int statLate = 0, statHome = 0, statWatched = 0, statWatchedAsk = 0;   // RJ_SIM_STATS: how often the fifteenth-recheck paths ran
         var forms = new List<EntryFormViewModel>();
         var shown = new HashSet<EntryFormViewModel>();
         var seenBy = new Dictionary<EntryFormViewModel, int>();   // the inspector a form has been shown to since the last sign-in
@@ -94,6 +103,7 @@ public sealed partial class MobileViewModelTests
         var idOf = new Dictionary<Guid, string>();                  // submission id -> identity
         var confirmed = new HashSet<string>();                      // identities whose Save was pressed
         var exempt = new HashSet<string>();                         // the app said it could not store them (failed phone write)
+        var ownerDiscarded = new HashSet<string>();                 // the owner discarded them from Home
         var storeMsg = new HashSet<string>();   // identities whose LATEST press was answered "could not store", captured at that moment
         var pendingIds = new HashSet<Guid>();
         var snaps = new List<(Guid Id, string Remarks, string? Ident)>();
@@ -180,6 +190,7 @@ public sealed partial class MobileViewModelTests
                     q.Tcs.TrySetResult(Json(existing is null ? HttpStatusCode.Created : HttpStatusCode.OK, new CreateEntryResult(Dto(stored), existing is not null)));
                     break;
                 case "lost": if (existing is null) Store(q); q.Tcs.TrySetException(new TaskCanceledException("answer lost")); break;
+                case "late": if (existing is null) lateCommits.Add(q); q.Tcs.TrySetException(new TaskCanceledException("answer lost")); break;
                 case "fail": q.Tcs.TrySetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)); break;
                 // Astra thirteenth recheck: session expiry (the token of the request) and a certificate failure are interleaved too.
                 case "expired": q.Tcs.TrySetResult(Problem(HttpStatusCode.Unauthorized, "token_expired", "Expired.")); break;
@@ -200,6 +211,17 @@ public sealed partial class MobileViewModelTests
         {
             // The inspector answers truthfully: is the rejection on the asking form the same one as the rejection asked about?
             if (d.Title == "Sign out") return true;
+            // Astra fifteenth recheck: Home's resolve questions are the owner's free choice; a discarded rejection is exempt from I4
+            // (the owner chose to drop it) until it is pressed again.
+            if (d.Title is "Not found yet" or "Not found on this server" or "Recorded with other details" or "Kept entry")
+            {
+                var discard = rnd.Next(2) == 0;
+                var q0 = d.Message.IndexOf('"'); var e0 = q0 >= 0 ? d.Message.IndexOf('"', q0 + 1) : -1;
+                // Twins share a tag, and the record's identity cannot be told from the question: every rejection carrying the discarded
+                // tag is exempt (simulator seed 36); a later Save press of any of them makes it count again.
+                if (discard && e0 > q0) { var tagGone = d.Message[(q0 + 1)..e0]; foreach (var gone in tagOfIdent.Where(kv => kv.Value == tagGone).Select(kv => kv.Key).ToList()) { exempt.Add(gone); ownerDiscarded.Add(gone); } }
+                return discard;
+            }
             var mine = IdentOfForm(d.Vm);
             string? theirs = d.About is Guid ab ? (idOf.TryGetValue(ab, out var ai) ? ai : rows.Values.SelectMany(x => x).FirstOrDefault(x => x.Id == ab)?.Ident) : null;
             var h = theirs is null ? d.Message.IndexOf("entry #", StringComparison.Ordinal) : -1;
@@ -214,7 +236,7 @@ public sealed partial class MobileViewModelTests
             };
         }
 
-        void Answer(SimDialog d, bool dismiss) { dialogs.Open.Remove(d); asker = d.Vm; d.Tcs.TrySetResult(!dismiss && Truth(d)); }
+        void Answer(SimDialog d, bool dismiss) { if (d.About is Guid wa && drafts.IsWatched(wa)) statWatchedAsk++; dialogs.Open.Remove(d); asker = d.Vm; var answer = !dismiss && Truth(d); if (verbose) log.Add($"answer {d.Title}={answer}{(heal ? " (heal)" : "")}"); d.Tcs.TrySetResult(answer); }
 
         void MapIds()
         {
@@ -284,7 +306,7 @@ public sealed partial class MobileViewModelTests
                     var st = $"{f.SubmissionId.ToString()[..4]} [{f.Remarks} q{f.QuantityText}] edit={f.CanEdit}";
                     if (formState.GetValueOrDefault(f) != st) { log.Add($"form#{f.GetHashCode() % 1000} {st}"); formState[f] = st; }
                 }
-            var kd = drafts.AllDrafts.Select(d => $"{d.Remarks}/{d.UserId}").ToHashSet();
+            var kd = drafts.AllDrafts.Select(d => $"{d.Remarks}/{d.UserId}" + (verbose ? $"/{d.SubmissionId.ToString()[..4]}{(d.Pressed ? "/P" : "")}" : "")).ToHashSet();
             foreach (var x in kd.Except(seenKept)) log.Add("+kept " + x); foreach (var x in seenKept.Except(kd)) log.Add("-kept " + x);
             seenKept = kd;
             foreach (var p in drafts.AllPending) if (idOf.TryGetValue(p.SubmissionId, out var i) && intended.ContainsKey(i)) confirmed.Add(i);
@@ -330,11 +352,12 @@ public sealed partial class MobileViewModelTests
             }
         }
 
-        async Task Appear(EntryFormViewModel vm) { asker = vm; shown.Add(vm); if (_session.User?.UserId is int u) seenBy[vm] = u; await vm.OnAppearingAsync(); }
+        async Task Appear(EntryFormViewModel vm) { homeVm?.OnDisappearing(); homeVm = null; asker = vm; shown.Add(vm); if (_session.User?.UserId is int u) seenBy[vm] = u; await vm.OnAppearingAsync(); }
 
         async Task Open(int user)
         {
             // Only the top form of the navigation stack is on screen: opening another one hides the current one.
+            homeVm?.OnDisappearing(); homeVm = null;
             foreach (var f in forms.Where(shown.Contains).ToList()) { f.OnDisappearing(); shown.Remove(f); }
             if (forms.Count >= 2) { forms[0].OnDisappearing(); shown.Remove(forms[0]); forms.RemoveAt(0); }
             var vm = new EntryFormViewModel(_api, _nav, _session, drafts, dialogs); asker = vm; forms.Add(vm); shown.Add(vm);
@@ -361,11 +384,24 @@ public sealed partial class MobileViewModelTests
         for (var step = 0; step < steps; step++)
         {
             Snapshot();
+            // Home's check has finished: the inspector goes back to the form they were on.
+            if (homeVm is not null && homeTask is { IsCompleted: true } && !storage.Frozen)
+            {
+                homeVm.OnDisappearing(); homeVm = null; log.Add("back from home");
+                if (forms.Count > 0) { _ = Appear(forms[^1]); await Quiet(); }
+            }
             var me = _session.User?.UserId ?? users[0];
             var pick = rnd.Next(100);
             // Once the phone's storage has frozen, the app is dead: the next thing that happens is the restart (no inspector action
             // can happen in a dead app, so nothing it "did" after the freeze may be counted as pressed).
+            // Focus seeds are calmer: two thirds of the disruptive steps (hand-over, server change, failures, kills) become typing or Save.
+            if (focus && pick >= 78 && rnd.Next(3) != 0) pick = rnd.Next(34);
             if (storage.Frozen) pick = 96;
+            // Astra fifteenth recheck: steer toward the delayed-commit discard path. With an uncertain save of this inspector on the
+            // phone, Home's check is opened more often; with a discarded (watched) save, the wheel is re-entered more often.
+            else if (pick >= 34 && homeVm is null && drafts.AllPending.Any(p => p.UserId == me && p.Server == server && p.MaybeDelivered && !drafts.IsInFlight(p.SubmissionId)) && rnd.Next(focus ? 2 : 5) == 0) pick = 56;
+            else if (pick >= 20 && drafts.AllWatched.Any(w => w.Save.UserId == me && w.Save.Server == server) && rnd.Next(focus ? 2 : 4) == 0) pick = 12;
+            else if (focus && pick >= 20 && lateCommits.Count > 0 && rnd.Next(6) == 0) pick = 54;
             // A confirmation on screen is left (Record another or Home) in some later step, not at once.
             if (!storage.Frozen && pages.Count > 0 && rnd.Next(4) == 0)
             {
@@ -376,6 +412,8 @@ public sealed partial class MobileViewModelTests
             // The inspector can only type into, save or leave the form on screen (a hidden form may still finish its own work).
             var onScreen = forms.Where(shown.Contains).ToList();
             var form = onScreen.Count > 0 ? onScreen[rnd.Next(onScreen.Count)] : null;
+            // Focus seeds: a form showing a re-entered discarded save is saved more often (the step that meets the watch).
+            if (focus && pick >= 34 && form is not null && form.CanSubmit && drafts.AllWatched.Any(w => w.Save.Remarks == form.Remarks && w.Save.UserId == me) && rnd.Next(2) == 0) pick = 25;
             if (pick < 12 && form is not null && form.CanEdit && form.Phenomena.Count > 0)
             {
                 var ident = $"R{++counter}"; var tag = $"T{counter}-u{me}-{(server == servers[0] ? "A" : "B")}";
@@ -387,7 +425,14 @@ public sealed partial class MobileViewModelTests
                 // A copy of a rejection whose save is uncertain or found by lookup (the cases the app must catch); "03" for 3 sometimes.
                 var copies = drafts.AllPending.Where(p => p.UserId == me && p.Server == server && idOf.ContainsKey(p.SubmissionId)).Select(p => (Ident: idOf[p.SubmissionId], Tag: p.Remarks, Qty: EntryDraftStore.PostedQuantity(p.QuantityText)))
                     .Concat(rows[server].Where(r => r.User == me && drafts.AllReceipts.Any(x => x.EntryId == r.EntryId)).Select(r => (r.Ident, r.Tag, Qty: r.Qty.ToString())))
+                    .Concat(drafts.AllWatched.Where(w => w.Save.UserId == me && w.Save.Server == server && idOf.ContainsKey(w.Save.SubmissionId)).Select(w => (Ident: idOf[w.Save.SubmissionId], Tag: w.Save.Remarks, Qty: EntryDraftStore.PostedQuantity(w.Save.QuantityText))))
                     .Where(c => TagOf(c.Tag) is not null && intended.ContainsKey(c.Ident)).Distinct().ToList();
+                // Astra fifteenth recheck: a save discarded from Home is the copy most worth retyping (the owner re-enters the wheel).
+                var discardedCopies = copies.Where(c => drafts.AllWatched.Any(w => w.Save.UserId == me && idOf.GetValueOrDefault(w.Save.SubmissionId) == c.Ident)).ToList();
+                if (discardedCopies.Count > 0 && rnd.Next(2) == 0) copies = discardedCopies;
+                // A copy typed onto a form that already shows exactly those details changes nothing on screen: indistinguishable, not
+                // generated (as for twins; simulator seed 777).
+                copies = copies.Where(c => !(form.Remarks == c.Tag && EntryDraftStore.PostedQuantity(form.QuantityText) == c.Qty && IdentOfForm(form) != c.Ident)).ToList();
                 if (copies.Count > 0) { var c = copies[rnd.Next(copies.Count)]; Type(form, c.Ident, c.Tag, rnd.Next(3) == 0 ? "0" + c.Qty : c.Qty, "copy"); }
             }
             else if (pick < 20 && form is not null && form.CanEdit && form.Phenomena.Count > 0)
@@ -397,6 +442,7 @@ public sealed partial class MobileViewModelTests
                 var twins = rows[server].Where(r => r.User == me && TagOf(r.Tag) is not null).Select(r => (r.Tag, Qty: r.Qty.ToString()))
                     .Concat(drafts.AllPending.Where(p => p.UserId == me && p.Server == server && TagOf(p.Remarks) is not null).Select(p => (Tag: p.Remarks, Qty: EntryDraftStore.PostedQuantity(p.QuantityText))))
                     .Concat(drafts.AllDrafts.Where(k => k.UserId == me && k.Server == server && TagOf(k.Remarks) is not null).Select(k => (Tag: k.Remarks, Qty: EntryDraftStore.PostedQuantity(k.QuantityText))))
+                    .Concat(drafts.AllWatched.Where(w => w.Save.UserId == me && w.Save.Server == server && TagOf(w.Save.Remarks) is not null).Select(w => (Tag: w.Save.Remarks, Qty: EntryDraftStore.PostedQuantity(w.Save.QuantityText))))
                     .Distinct().ToList();
                 // A twin typed onto a form that already shows exactly those details would be indistinguishable from it: not generated.
                 twins = twins.Where(t => !(form.Remarks == t.Tag && EntryDraftStore.PostedQuantity(form.QuantityText) == t.Qty)).ToList();
@@ -425,13 +471,32 @@ public sealed partial class MobileViewModelTests
                     if (dialogs.Open.FirstOrDefault(x => x.Vm == form && x.Title.StartsWith("Start a new")) is { } sd) { dialogs.Open.Remove(sd); sd.Tcs.TrySetResult(true); }
                     await Quiet(); Type(form, fi, ft, fq, "start new, retype");
                 }
-                if (form.CanEdit && form.CanSubmit && IdentOfForm(form) is { } pi && intended[pi].User == me) { confirmed.Add(pi); pressIdent[form] = pi; exempt.Remove(pi); }
+                if (form.CanEdit && form.CanSubmit && IdentOfForm(form) is { } pi && intended[pi].User == me)
+                {
+                    confirmed.Add(pi); pressIdent[form] = pi; exempt.Remove(pi); ownerDiscarded.Remove(pi);
+                    // An id whose rejection the owner discarded from Home, and that nothing on the phone holds any more, now carries the
+                    // rejection pressed on this form (simulator seeds 672 and 1992: the form kept the never-sent id).
+                    if (idOf.TryGetValue(form.SubmissionId, out var was0) && was0 != pi && ownerDiscarded.Contains(was0)
+                        && !drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId) && !drafts.AllDrafts.Any(d => d.SubmissionId == form.SubmissionId))
+                        idOf[form.SubmissionId] = pi;
+                }
                 asker = form; _ = form.SubmitAsync(); log.Add(verbose ? $"save {form.SubmissionId.ToString()[..4]} {form.Remarks} press={pressIdent.GetValueOrDefault(form)}" : "save");
+            }
+            else if (pick >= 54 && pick < 56 && lateCommits.Count > 0)
+            {
+                var q = lateCommits[rnd.Next(lateCommits.Count)]; lateCommits.Remove(q); Store(q); log.Add($"late commit {q.Tag}"); statLate++;
+            }
+            else if (pick >= 56 && pick < 58 && _session.User is not null && homeVm is null)
+            {
+                // The owner goes Home and taps "Check or discard these" (forms are hidden while Home is on screen).
+                foreach (var fm in forms.Where(shown.Contains).ToList()) { fm.OnDisappearing(); shown.Remove(fm); }
+                homeVm = new HomeViewModel(_api, _nav, _session, drafts, dialogs); asker = null;
+                homeTask = homeVm.ResolveAsync(); log.Add("home: check or discard"); statHome++;
             }
             else if (pick < 58 && requests.Count > 0)
             {
                 var q = requests[rnd.Next(requests.Count)];
-                var outcome = q.Kind is "lookup" or "phen" ? (rnd.Next(4) == 0 ? "fail" : "ok") : new[] { "ok", "ok", "ok", "lost", "lost", "fail", "fail", "refused", "refused", "expired", "cert" }[rnd.Next(11)];
+                var outcome = q.Kind is "lookup" or "phen" ? (rnd.Next(4) == 0 ? "fail" : "ok") : focus && rnd.Next(3) == 0 ? "late" : new[] { "ok", "ok", "ok", "lost", "lost", "late", "late", "late", "fail", "fail", "refused", "refused", "expired", "cert" }[rnd.Next(14)];
                 log.Add($"{q.Kind} {outcome}"); Resolve(q, outcome);
             }
             else if (pick < 72 && dialogs.Open.Count > 0) { var d = dialogs.Open[rnd.Next(dialogs.Open.Count)]; var dismiss = rnd.Next(6) == 0; log.Add($"dialog {d.Title}{(dismiss ? " dismissed" : "")}"); Answer(d, dismiss); }
@@ -440,7 +505,7 @@ public sealed partial class MobileViewModelTests
             {
                 // Hand-over: usually through the sign-in screen (forms leave and may come back); sometimes directly (defensive path).
                 var u = users[rnd.Next(users.Length)]; var viaScreen = rnd.Next(4) != 0;
-                if (viaScreen) foreach (var fm in forms) { fm.OnDisappearing(); shown.Remove(fm); }
+                if (viaScreen) { foreach (var fm in forms) { fm.OnDisappearing(); shown.Remove(fm); } homeVm?.OnDisappearing(); homeVm = null; }
                 await SignInAs(u); seenBy.Clear();
                 if (viaScreen && form is not null) _ = Appear(form);
                 log.Add($"sign in {u}{(viaScreen ? "" : " (form stayed)")}");
@@ -467,7 +532,7 @@ public sealed partial class MobileViewModelTests
             {
                 // Process kill: forms and open requests die; a request in flight may or may not have reached the server.
                 foreach (var q in requests.ToList()) { if (q.Kind == "post" && rnd.Next(2) == 0) Store(q); requests.Remove(q); }
-                dialogs.Open.Clear(); forms.Clear(); shown.Clear(); seenBy.Clear();
+                dialogs.Open.Clear(); forms.Clear(); shown.Clear(); seenBy.Clear(); homeVm = null;
                 if (rnd.Next(3) == 0) storage.FailLoads = 1;
                 storage.FailSaves = 0; storage.FreezeAfter = -1;
                 drafts = new EntryDraftStore(storage) { CurrentServer = () => server };
@@ -483,12 +548,18 @@ public sealed partial class MobileViewModelTests
                 if (forms.Count > 0) { _ = Appear(forms[^1]); await Quiet(); }
             }
             var bad = Check(); if (bad is not null) return bad + " | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24));
+            statWatched = Math.Max(statWatched, drafts.AllWatched.Count);
         }
+        if (Environment.GetEnvironmentVariable("RJ_SIM_DUMP") is { Length: > 0 } dumpFile) File.AppendAllText(dumpFile, $"seed {seed}: " + string.Join(", ", log) + "\n");
+        if (Environment.GetEnvironmentVariable("RJ_SIM_STATS") is { Length: > 0 } statsFile)
+            File.AppendAllText(statsFile, $"{seed} late={statLate} home={statHome} watched={statWatched} watchedAsked={statWatchedAsk}\n");
 
         // Healing: network up, every dialog answered truthfully, each saved record finished by its owner on its server.
         heal = true; storage.FailSaves = 0; storage.FreezeAfter = -1; _nav.FailNext = false; _nav.HoldNext = null;
         drafts.TryRead();   // the owner opens Home, which reads the saved state again if the start-up read failed (seed 2073)
         if (held is { Task.IsCompleted: false }) held.SetResult();
+        foreach (var q in lateCommits.ToList()) Store(q); lateCommits.Clear();   // every delayed request has committed by now
+        homeVm?.OnDisappearing(); homeVm = null;
         foreach (var x in pages.ToList()) await LeavePage(x, home: false);
         for (var round = 0; round < 25; round++)
         {
@@ -503,6 +574,7 @@ public sealed partial class MobileViewModelTests
             if (next is null && kept is null) break;
             var (owner, srv) = next is not null ? (next.UserId, next.Server) : (kept!.UserId, kept.Server);
             server = srv; _apiSettings.BaseUrl = server; await SignInAs(owner); seenBy.Clear();
+            if (verbose) log.Add($"heal: owner {owner} finishes {(next is not null ? "pending " + next.Remarks + " " + next.SubmissionId.ToString()[..4] : "kept " + kept!.Remarks + " " + kept.SubmissionId.ToString()[..4])}");
             forms.Clear(); shown.Clear(); await Open(owner);
             var vm = forms[^1];
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)

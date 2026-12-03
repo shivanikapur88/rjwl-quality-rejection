@@ -1,0 +1,38 @@
+{
+ "ms": 2648,
+ "phase": "differs",
+ "error": null,
+ "tables": {
+  "daily": {
+   "rows": 27,
+   "refRows": 27,
+   "differences": 0,
+   "examples": []
+  },
+  "model_stage": {
+   "rows": 80,
+   "refRows": 80,
+   "differences": 0,
+   "examples": []
+  },
+  "model_defect": {
+   "rows": 587,
+   "refRows": 587,
+   "differences": 0,
+   "examples": []
+  },
+  "model_daily": {
+   "rows": 913,
+   "refRows": 913,
+   "differences": 0,
+   "examples": []
+  },
+  "rework_daily": {
+   "rows": 368,
+   "refRows": 368,
+   "differences": 0,
+   "examples": []
+  }
+ },
+ "errors": []
+}

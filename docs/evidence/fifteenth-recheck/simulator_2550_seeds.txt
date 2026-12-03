@@ -1,0 +1,30 @@
+Simulator seeds 1-2,550 on commit a8c389a (final app and simulator code), four batches, 2026-11-30
+== batch starting at seed 1
+Test run summary: Passed!
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 11m 27s 827ms
+== batch starting at seed 651
+Test run summary: Passed!
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 11m 30s 825ms
+== batch starting at seed 1301
+Test run summary: Passed!
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 11m 29s 565ms
+== batch starting at seed 1951
+Test run summary: Passed!
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 10m 35s 402ms
+home total=6649 seedsWith=2030
+watchedAsked total=114 seedsWith=62
+late total=1208 seedsWith=748
+watched total=440 seedsWith=419
+seeds 2550

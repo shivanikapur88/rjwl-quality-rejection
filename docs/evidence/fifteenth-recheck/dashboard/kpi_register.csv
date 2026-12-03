@@ -1,0 +1,10 @@
+kpi,numerator,denominator,source,exclusions,owner,status
+Overall rejection %,"CR + MR + CRAM (warm-up and machine setting included, in CR)",GDC production; a day with no casting shows 0 and its rejects count in the month,Rej. Trends N77 + setting left out of CR on 14-27 Nov,None,Quality head,Agreed · 5%
+CR % (casting),Warm-up + casting defects + all machine-setting rejects,GDC production; a day with no casting shows 0,Rej. Trends D77 + setting left out of CR on 14-27 Nov,None,GDC in-charge,Agreed · setting in CR only
+CR % excl. warm-up,Casting defects (GDC Stage tab),GDC production,GDC Stage row 4,Warm-up shots,GDC in-charge,Agreed
+Warm-up,Warm-up shots per day,"Count against 60 shots/day, and share of that day's GDC production",Rej. Trends col R,None (also counts in the 5%),GDC in-charge,Agreed
+MR % (machining),Machining rejects excl. setting,Net machining (received - setting),Rej. Trends I77,Machine-setting rejects,Machine shop in-charge,Agreed
+CRAM %,"Casting defects found at machining, PT and final",Net machining,Rej. Trends L77,None,Machine shop in-charge,Agreed
+Rework %,Rework operations by stage (a wheel can count in several),Machining production,Detailed Rework Data row 37,A wheel scrapped after rework is booked as non-filling (welding) or bend/sizing (runout),PT and final supervisors,Agreed
+Minutes per recovered wheel,Rework minutes,Wheels recovered,Not recorded yet,-,PT supervisor,Needs rework log
+Leak-test failure %,Leak-test failures (each wheel tested once; a leaking wheel cannot be corrected),Pieces leak-tested,"Leakage tracker, model-wise and die-wise (full month to follow)",None (no retests),Process engineer,Agreed · needs tracker data

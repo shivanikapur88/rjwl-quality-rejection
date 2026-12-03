@@ -103,7 +103,7 @@ public sealed partial class MobileViewModelTests
         var dialogs = new QueueDialogs(true, true);                                        // discard both
         var home = new HomeViewModel(_api, _nav, _session, drafts, dialogs);
         await home.ResolveCommand.ExecuteAsync();                                          // the lookup says: not recorded
-        Assert.Equal(new[] { "Not recorded", "Kept entry" }, dialogs.Confirms);
+        Assert.Equal(new[] { "Not found yet", "Kept entry" }, dialogs.Confirms);
         Assert.Equal(0, drafts.UnresolvedOnCurrentServer());
     }
 
