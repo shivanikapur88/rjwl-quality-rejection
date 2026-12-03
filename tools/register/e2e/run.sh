@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Shop-floor register, stage B2: the synthetic shift walkthrough through the real screens, on a FRESH test database.
+# NEVER point this at a plant server.
+#   SQLCMD="sqlcmd -S localhost,14333 -U sa -P '...' -C" QR_SQL="Server=localhost,14333;User Id=sa;Password=...;TrustServerCertificate=True" \
+#     tools/register/e2e/run.sh <out-dir> [axe.min.js]
+# Creates QRREG_Master/_Gdc/_Cnc, starts the API on port 5091 with Register:SyntheticData=true, seeds synthetic accounts,
+# machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium) and stops the API.
+set -euo pipefail
+OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
+mkdir -p "$OUT"
+SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRREG ON > "$OUT/databases.log"
+export ConnectionStrings__Master="$QR_SQL;Database=QRREG_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRREG_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRREG_Cnc"
+export ConnectionStrings__PreEntries="$QR_SQL;Database=QRREG_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRREG_Master"
+export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
+export Register__SyntheticData=true ASPNETCORE_URLS=http://127.0.0.1:5091 ASPNETCORE_ENVIRONMENT=Development
+(cd "$ROOT/src/Quality.Api" && dotnet run --no-build --no-launch-profile > "$OUT/api.log" 2>&1) & API=$!
+trap 'kill $API 2>/dev/null || true; pkill -f "Quality.Api" 2>/dev/null || true' EXIT
+for _ in $(seq 1 90); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
+done
+node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed.json"
+# Day 1 of the walkthrough is the production day before the test day: the synthetic machines are dated as in service for
+# the last 30 days (their creation record is moved back), as plant machines are. Test database only.
+eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
+node "$ROOT/tools/register/e2e/walkthrough.js" http://127.0.0.1:5091 "$OUT" "$AXE"

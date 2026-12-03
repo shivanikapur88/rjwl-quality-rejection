@@ -1,0 +1,931 @@
+// Shop-floor register: the screens of the three roles (Operator, Quality Manager / plant QM, Management), for Android tablets,
+// phones and desktops. The API decides every permission; this page only offers what the person's role can do. No external
+// libraries; no inline script (strict content-security policy). Text from the server is always set as text, never as HTML.
+'use strict';
+(() => {
+  const SKEY = 'qr.register.session';
+  const $ = id => document.getElementById(id);
+  const tr = s => I18N.tr(s), T = (s, ...a) => I18N.T(s, ...a);
+  /** One/many sentence with a count: the template for 1, or the template for other counts. */
+  const Tn = (n, one, many) => T(n === 1 ? one : many, fmtN(n));
+  const S = { session: null, ctx: null, cal: null, catalogue: {}, models: [], entries: [], outbox: [], view: '', q: null, list: [], durable: true, online: navigator.onLine };
+
+  // ---------------------------------------------------------------- small helpers
+  function el(tag, props, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = tr(v);
+      else if (k === 'placeholder' || k === 'aria-label') n.setAttribute(k, tr(v));
+      else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+      else if (k.startsWith('aria-') || k.startsWith('data-') || k === 'for' || k === 'role' || k === 'inputmode' || k === 'autocomplete' || k === 'list') n.setAttribute(k, v === true ? 'true' : v);
+      else n[k] = v;
+    }
+    for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(tr(String(c))));
+    return n;
+  }
+  let uid = 0; const nid = p => `${p}-${++uid}`;
+  const fmtN = n => n === null || n === undefined ? '–' : new Intl.NumberFormat().format(n);
+  const fmtPct = r => r === null || r === undefined ? '–' : Number(r).toFixed(2) + '%';
+  const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtTime = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : '';
+  const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+  let toastTimer = null;
+  function toast(msg) { const t = $('toast'); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
+
+  function setNet(online) {
+    S.online = online;
+    const n = $('net');
+    n.textContent = tr(online ? 'Online' : 'Offline – entries stay on this tablet');
+    n.classList.toggle('off', !online);
+  }
+  window.addEventListener('online', () => { setNet(true); flush(); });
+  window.addEventListener('offline', () => setNet(false));
+
+  // ---------------------------------------------------------------- session and API
+  const loadSession = () => { try { return JSON.parse(sessionStorage.getItem(SKEY) || 'null'); } catch { return null; } };
+  const saveSession = s => { try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch { } };
+  const clearSession = () => { try { sessionStorage.removeItem(SKEY); } catch { } };
+
+  /** Calls the API. Returns {status, body}; throws {network: true} when the server cannot be reached. */
+  async function api(path, opts = {}) {
+    const headers = { Accept: 'application/json' };
+    if (S.session) headers.Authorization = 'Bearer ' + S.session.token;
+    if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
+    let r;
+    try { r = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: 'no-store' }); }
+    catch { setNet(false); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
+    setNet(true);
+    let body = null; const text = await r.text(); try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+    return { status: r.status, body };
+  }
+  const problem = r => (r.body && (r.body.title || r.body.detail)) || T('The server had a problem ({0}). Please try again.', r.status);
+  /** As api(), but a refusal becomes an Error with the server's own sentence, and 401 ends the session. */
+  async function call(path, opts) {
+    const r = await api(path, opts);
+    if (r.status === 401) { sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
+    if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.status = r.status; throw e; }
+    return r.body;
+  }
+
+  function sessionExpired() {
+    clearSession(); S.session = null;
+    showLogin('Your session has ended. Sign in again. Entries saved on this tablet are kept and are sent once you sign in.');
+  }
+
+  // ---------------------------------------------------------------- sign-in
+  async function showLogin(message) {
+    $('app').hidden = true; $('app').replaceChildren(); $('signout').hidden = true; $('who').textContent = ''; $('source').hidden = true;
+    $('login').hidden = false;
+    const err = $('loginError'); err.hidden = !message; err.textContent = tr(message || '');
+    const others = await Outbox.othersCount('');
+    const w = $('waiting'); w.hidden = others === 0;
+    w.textContent = others ? Tn(others, '{0} entry saved on this tablet waits to be sent. Each is sent when the person who saved it signs in.', '{0} entries saved on this tablet wait to be sent. Each is sent when the person who saved it signs in.') : '';
+    $('user').focus();
+  }
+
+  $('loginForm').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const err = $('loginError'); err.hidden = true;
+    const username = $('user').value.trim(), password = $('pass').value;
+    if (!username || !password) { err.textContent = tr('Enter your ID and your password or PIN.'); err.hidden = false; return; }
+    try {
+      const r = await api('/api/auth/login', { method: 'POST', body: { username, password } });
+      if (r.status !== 200) throw new Error(r.status === 401 ? 'The ID or password is not correct.' : problem(r));
+      S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role };
+      saveSession(S.session);
+      $('pass').value = '';
+      await start();
+    } catch (e) { err.textContent = tr(e.message); err.hidden = false; $('pass').focus(); $('pass').select(); }
+  });
+
+  $('signout').addEventListener('click', async () => {
+    const mine = await Outbox.forOwner(owner());
+    if (mine.length) {
+      const ok = await ask({ title: 'Entries are still on this tablet', body: [el('p', { text: Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') })], okText: 'Sign out anyway' });
+      if (!ok) return;
+    }
+    clearSession(); S.session = null; S.ctx = null; showLogin('');
+  });
+
+  const owner = () => Outbox.ownerKey(S.session ? S.session.userId : 'none');
+
+  // ---------------------------------------------------------------- start-up
+  async function start() {
+    $('login').hidden = true;
+    let res;
+    try { res = await call('/api/register/context'); }
+    catch (e) {
+      if (!S.session) return;
+      if (e.code === 'no_register_role') { clearSession(); S.session = null; showLogin('This account has no register role. Ask the administrator.'); return; }
+      $('app').hidden = false;
+      $('app').replaceChildren(el('section', { class: 'card' }, el('h2', { text: 'Cannot load the register' }), el('p', { text: e.message }),
+        el('p', { text: 'Entries you save are kept on this tablet; the register opens once the server answers.' }),
+        el('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: start })));
+      return;
+    }
+    S.ctx = res.context; S.cal = res.calendar;
+    $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
+    $('signout').hidden = false;
+    const src = $('source'); src.textContent = tr(S.ctx.synthetic ? 'Synthetic data – not plant figures' : S.ctx.source); src.hidden = !S.ctx.synthetic;
+    $('app').hidden = false;
+    S.durable = await Outbox.durable();
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { }
+    const [cat, models] = await Promise.all([call('/api/register/catalogue').catch(() => ({})), call('/api/register/models').catch(() => [])]);
+    S.catalogue = cat || {}; S.models = models || [];
+    if (S.ctx.registerRole === 'Operator') { await operatorHome(); flush(); }
+    else if (S.ctx.registerRole === 'Management') { S.q = defaultQuery(); go('morning'); }
+    else { S.q = defaultQuery(); go('review'); }
+  }
+  const roleLabel = r => ({ Operator: 'Operator', QualityManager: 'Quality Manager', PlantQualityManager: 'Plant Quality Manager', Management: 'Management (read only)' })[r] || r;
+
+  // ---------------------------------------------------------------- dialog
+  /** A modal question. Resolves to the form's values (object) on OK, or null on cancel. */
+  function ask({ title, body, okText = 'OK', okClass = 'primary', validate }) {
+    const d = $('dlg'), form = $('dlgForm');
+    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel');
+    const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass;
+    return new Promise(resolve => {
+      const done = v => { form.removeEventListener('submit', onSubmit); $('dlgCancel').removeEventListener('click', onCancel); d.removeEventListener('cancel', onCancel); if (d.open) d.close(); resolve(v); };
+      const onCancel = ev => { ev.preventDefault(); done(null); };
+      const onSubmit = ev => {
+        ev.preventDefault();
+        const values = Object.fromEntries(new FormData(form).entries());
+        const msg = validate ? validate(values) : null;
+        if (msg) { const e = $('dlgBody').querySelector('.error') || $('dlgBody').appendChild(el('p', { class: 'error', role: 'alert' })); e.textContent = tr(msg); return; }
+        done(values);
+      };
+      form.addEventListener('submit', onSubmit); $('dlgCancel').addEventListener('click', onCancel); d.addEventListener('cancel', onCancel);
+      d.showModal();
+      const first = $('dlgBody').querySelector('input, select, textarea'); (first || ok).focus();
+    });
+  }
+
+  // ---------------------------------------------------------------- names
+  const stationOf = code => (S.ctx.stations || []).find(s => s.code === code);
+  function machineName(id) {
+    if (id === null || id === undefined) return '';
+    for (const s of S.ctx.stations || []) { const m = s.machines.find(x => x.id === id); if (m) return m.code; }
+    const m = (S.ctx.shopMachines || []).find(x => x.id === id); return m ? m.code : T('machine {0}', id);
+  }
+  const personName = id => ((S.ctx.people || []).find(p => p.id === id) || {}).displayName || (S.session && id === S.session.userId ? S.ctx.displayName : T('user {0}', id));
+  const modelOf = id => S.models.find(m => m.id === id);
+  const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
+  const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
+  const stageLabel = s => tr({ GDC: 'GDC (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
+  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final' })[s] || s;
+  const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
+  const kindLabel = k => tr({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k;
+
+  /** One line title and detail lines describing an entry's payload, in floor words. */
+  function describe(kind, p) {
+    const lines = [];
+    const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
+    let title = kindLabel(kind);
+    switch (kind) {
+      case 'Production':
+        title = p.produced === 0 ? T('Production · {0}: 0 (did not run)', machineName(p.machineId)) : T('Production · {0}: {1}', machineName(p.machineId), fmtN(p.produced));
+        if (md) lines.push(md);
+        if (p.noRejectsConfirmed) lines.push(tr('No rejects on this machine this shift (confirmed)'));
+        break;
+      case 'Rejection':
+        title = T('Reject · {0} × {1}', catLabel(p.category) + (p.defect ? ': ' + p.defect : ''), fmtN(p.quantity));
+        lines.push(T('Machine {0}', machineName(p.machineId)) + (md ? ' · ' + md : ''));
+        lines.push(T('Found at {0}, made at {1}', stageLabel(p.detectionStage), stageLabel(p.sourceStage)));
+        break;
+      case 'LeakTest':
+        title = T(p.leakResult === 'Fail' ? 'Leak test · wheel {0} · FAIL' : 'Leak test · wheel {0} · Pass', p.wheelId);
+        lines.push(p.machineId ? T('Cast {0} · tester {1}', p.castingDate ? fmtDate(p.castingDate) : '–', machineName(p.machineId)) : T('Cast {0}', p.castingDate ? fmtDate(p.castingDate) : '–'));
+        break;
+      case 'Rework':
+        title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
+        if (p.defect) lines.push(T('Cause: {0}', p.defect));
+        break;
+      case 'Transfer':
+        title = T(p.direction === 'Return' ? 'Return · {0} from {1} to {2}' : 'Transfer · {0} from {1} to {2}', fmtN(p.quantity), stageLabel(p.fromLocation), stageLabel(p.toLocation));
+        break;
+      case 'WipCount':
+        title = T('WIP count · {0}: {1}', stageLabel(p.wipLocation), fmtN(p.countedQuantity));
+        break;
+    }
+    if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
+    return { title, lines };
+  }
+
+  // ---------------------------------------------------------------- the outbox: save on the tablet first, then send
+  let flushing = false, retryTimer = null, backoff = 5000;
+  function scheduleRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(flush, backoff); backoff = Math.min(backoff * 2, 60000);
+  }
+  setInterval(() => { if (S.session) flush(); }, 30000);
+
+  /** Saves an entry on the tablet (state "Saved on this tablet") and tries to send it at once. */
+  async function saveEntry(entry) {
+    const item = { id: entry.id || Outbox.newId(), owner: owner(), server: location.origin, userId: S.session.userId, visit: S.ctx.openShift ? S.ctx.openShift.id : null,
+      kind: entry.kind, stationCode: entry.stationCode, productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
+      savedAt: new Date().toISOString(), state: 'saved', attempts: 0, lastError: null };
+    await Outbox.put(item);
+    toast(S.durable ? 'Saved on this tablet. Sending…' : 'Saved for this session only (this browser cannot keep entries). Sending…');
+    flush();
+    return item;
+  }
+
+  /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. */
+  async function flush() {
+    if (flushing || !S.session) return;
+    if (navigator.onLine === false) { renderOutboxCount(); return; }   // no network: entries stay "Saved on this tablet"; the online event sends them
+    flushing = true;
+    let changed = false;
+    try {
+      for (const it of await Outbox.forOwner(owner())) {
+        if (it.state === 'refused') continue;
+        it.state = 'awaiting'; it.attempts = (it.attempts || 0) + 1; it.lastTry = new Date().toISOString();
+        await Outbox.put(it); changed = true; renderOutboxCount();
+        let r;
+        try { r = await api('/api/register/submissions', { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }); }
+        catch { it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); scheduleRetry(); break; }
+        if (r.status === 201 || r.status === 200) {
+          await Outbox.del(it.id); backoff = 5000;
+          toast(r.status === 200 ? 'Already received by the server: submitted for approval.' : 'Submitted for approval.');
+        } else if (r.status === 401) { sessionExpired(); break; }
+        else if (r.status >= 500 || r.status === 429 || r.status === 408) { it.lastError = 'The server did not take it yet. It is sent again automatically.'; await Outbox.put(it); scheduleRetry(); break; }
+        else { it.state = 'refused'; it.lastError = problem(r); it.code = r.body && r.body.code; await Outbox.put(it); toast('An entry was not accepted. Open it to correct it.'); }
+      }
+    } finally {
+      flushing = false;
+      if (changed && S.session && S.ctx && S.ctx.registerRole === 'Operator') await refreshOperator();
+    }
+  }
+
+  function renderOutboxCount() {
+    const n = $('outboxCount'); if (!n) return;
+    Outbox.forOwner(owner()).then(items => { n.textContent = items.length ? Tn(items.length, '{0} entry on this tablet not yet confirmed by the server', '{0} entries on this tablet not yet confirmed by the server') : tr('Every entry has reached the server'); n.className = items.length ? 'note warn' : 'note'; });
+  }
+
+  // ---------------------------------------------------------------- operator
+  const shiftKey = () => S.ctx.openShift ? { date: S.ctx.openShift.productionDate, shift: S.ctx.openShift.shiftCode, station: S.ctx.openShift.stationCode } : null;
+
+  async function operatorHome() {
+    if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) { renderStart(); return; }
+    await refreshOperator(true);
+  }
+
+  async function refreshOperator(render) {
+    const k = shiftKey(); if (!k) return;
+    try { S.entries = await call(`/api/register/submissions?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}&limit=1000`); } catch { /* offline: the last list and the outbox are shown */ }
+    S.outbox = await Outbox.forOwner(owner());
+    if (render || S.view === 'shift') renderShift();
+    else renderOutboxCount();
+  }
+
+  function renderStart(prefill) {
+    S.view = 'start';
+    const app = $('app');
+    const stations = S.ctx.stations || [];
+    if (!stations.length) { app.replaceChildren(el('section', { class: 'card' }, el('h2', { text: 'No station assigned' }), el('p', { text: 'Ask the administrator to assign you to your station.' }))); return; }
+    const form = el('form', { class: 'card', novalidate: true });
+    let station = (prefill && stationOf(prefill.station)) || stations[0];
+    const date0 = S.cal.productionDate;
+    const stationField = el('fieldset', {}, el('legend', { text: 'Station' }), el('div', { class: 'choices wide' }, stations.map(s =>
+      el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'station', value: s.code, checked: s.code === station.code, onchange: () => { station = s; drawMachines(); } }),
+        el('span', {}, s.name, el('small', { text: `${s.code} · ${stageLabel(s.stage)}` }))))));
+    const shiftField = el('fieldset', {}, el('legend', { text: 'Shift' }), el('div', { class: 'choices' }, S.cal.shifts.map(sh =>
+      el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'shift', value: sh.shiftCode, checked: sh.shiftCode === ((prefill && prefill.shift) || S.cal.currentShift) }),
+        el('span', {}, T('Shift {0}', sh.shiftCode), el('small', { text: T('from {0}', sh.startTime.slice(0, 5)) }))))));
+    const dateId = nid('date');
+    const dateField = el('div', {}, el('label', { for: dateId, text: 'Production day' }),
+      el('select', { id: dateId, name: 'date' }, [date0, addDays(date0, -1)].map(d => el('option', { value: d, text: T(d === date0 ? '{0} (today)' : '{0} (yesterday – a night shift that began yesterday)', fmtDate(d)), selected: prefill ? prefill.date === d : d === date0 }))));
+    const machinesBox = el('div');
+    function drawMachines() {
+      const ms = station.machines || [];
+      if (!ms.length) { machinesBox.replaceChildren(el('p', { class: 'hint', text: 'No machines are chosen at this station.' })); return; }
+      const all = el('button', { type: 'button', class: 'btn', text: 'Select all', onclick: () => machinesBox.querySelectorAll('input[name=machine]').forEach(c => { c.checked = true; }) });
+      machinesBox.replaceChildren(el('fieldset', {}, el('legend', { text: T('Machines you run this shift ({0} at this station)', ms.length) }),
+        el('div', { class: 'choices' }, ms.map(m => el('label', { class: 'choice' }, el('input', { type: 'checkbox', name: 'machine', value: m.id, checked: !!(prefill && prefill.machines && prefill.machines.includes(m.id)) }), el('span', {}, m.code, el('small', { text: m.name }))))),
+        el('div', { class: 'row', style: 'margin-top:.5rem' }, all)));
+    }
+    drawMachines();
+    const err = el('p', { class: 'error', role: 'alert', hidden: true });
+    form.append(el('h2', { text: 'Start your shift' }),
+      el('p', { class: 'muted', text: 'Choose where you work and the machines you run. Every entry you punch carries your name, this station and this shift.' }),
+      stationField, shiftField, dateField, machinesBox, err,
+      el('button', { type: 'submit', class: 'btn primary wide', text: 'Start my shift' }));
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault(); err.hidden = true;
+      const fd = new FormData(form);
+      const machines = fd.getAll('machine').map(Number);
+      const needs = (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
+      if (needs && !machines.length) { err.textContent = tr('Choose at least one machine you run this shift.'); err.hidden = false; return; }
+      try {
+        await call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines } });
+        const res = await call('/api/register/context?date=' + fd.get('date'));
+        S.ctx = res.context; toast('Shift started.');
+        await operatorHome();
+      } catch (e) { err.textContent = tr(e.message); err.hidden = false; }
+    });
+    app.replaceChildren(form);
+    if (!S.durable) app.prepend(el('p', { class: 'note bad', text: 'This browser cannot keep entries on the tablet. Entries are sent only while the network works. Use the installed register app in Chrome.' }));
+  }
+
+  /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
+  function myItems() {
+    const k = shiftKey();
+    const server = (S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
+    const known = new Set(server.map(x => x.id));
+    const local = (S.outbox || []).filter(o => !known.has(o.id)).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
+    return [...local, ...server].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+  }
+  const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
+
+  function stateChip(item) {
+    if (item.src === 'tablet') {
+      const o = item.o;
+      if (o.state === 'refused') return el('span', { class: 'chip refused', text: 'Not accepted' });
+      if (o.state === 'awaiting') return el('span', { class: 'chip awaiting', text: 'Awaiting server confirmation' });
+      return el('span', { class: 'chip saved', text: 'Saved on this tablet' });
+    }
+    const s = item.v.submission;
+    if (s.amendsSubmissionId) return el('span', { class: 'chip ' + s.status.toLowerCase(), text: T(s.isReversal ? 'Reversal · {0}' : 'Amendment · {0}', tr(item.v.statusText)) });
+    const map = { Submitted: ['submitted', 'Submitted for approval'], Returned: ['returned', 'Returned for correction'], Approved: ['approved', 'Approved'], Voided: ['voided', 'Voided as duplicate'] };
+    const [c, t] = map[s.status] || ['submitted', item.v.statusText];
+    return el('span', { class: 'chip ' + c, text: t });
+  }
+
+  function renderShift() {
+    S.view = 'shift';
+    const k = shiftKey(); const station = stationOf(k.station); const os = S.ctx.openShift;
+    const items = myItems();
+    const mine = items.filter(i => !i.other);
+    const shiftMachines = (station.machines || []).filter(m => os.machineIds.includes(m.id));
+    const head = el('section', { class: 'card' },
+      el('div', { class: 'row between' },
+        el('div', {}, el('h2', { text: T('{0} · Shift {1}', station.name, k.shift) }),
+          el('p', { class: 'muted', text: shiftMachines.length ? T('{0} · started {1} · machines {2}', fmtDate(k.date), fmtTime(os.startedAt), shiftMachines.map(m => m.code).join(', ')) : T('{0} · started {1}', fmtDate(k.date), fmtTime(os.startedAt)) })),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'btn', text: 'Change station or machines', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
+          el('button', { type: 'button', class: 'btn primary', text: 'Hand over / close my shift', onclick: renderOperatorHandover }))),
+      el('p', { id: 'outboxCount', class: 'note', text: '' }));
+    const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
+      el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
+    const left = el('div', {}, actions);
+    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, mine));
+    const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
+    if (!items.length) listCard.append(el('p', { class: 'muted', text: 'Nothing punched yet.' }));
+    else listCard.append(el('ul', { class: 'list' }, items.map(entryCard)));
+    $('app').replaceChildren(head, el('div', { class: 'grid2' }, left, listCard));
+    renderOutboxCount();
+  }
+
+  /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
+  function machineBoard(machines, items) {
+    const rows = machines.map(m => {
+      const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && i.o.state === 'refused'));
+      const prod = live.filter(i => i.kind === 'Production');
+      const produced = prod.length ? prod.reduce((a, i) => a + (i.payload.produced || 0), 0) : null;
+      const rejects = live.filter(i => i.kind === 'Rejection').reduce((a, i) => a + (i.payload.quantity || 0), 0);
+      const confirmed = prod.some(i => i.payload.noRejectsConfirmed);
+      let state, cls;
+      if (produced === null) { state = 'No count yet'; cls = 'missing'; }
+      else if (produced === 0) { state = 'Did not run (0 confirmed)'; cls = 'ok'; }
+      else if (rejects > 0) { state = 'Ran with rejects'; cls = 'ok'; }
+      else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
+      else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
+      return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
+    });
+    return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: 'My machines this shift' }),
+      el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { text: 'State' }))), el('tbody', {}, rows))),
+      el('p', { class: 'hint', text: 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
+  }
+
+  function entryCard(item) {
+    const d = describe(item.kind, item.payload);
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
+    d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
+    const meta = [item.station, T(item.src === 'tablet' ? 'saved {0}' : 'punched {0}', fmtTime(item.at))];
+    if (item.other) meta.push(T('for {0} shift {1}', fmtDate(item.o.productionDate), item.o.shiftCode));
+    li.append(el('p', { class: 'meta', text: meta.join(' · ') }));
+    const row = el('div', { class: 'row' });
+    if (item.src === 'tablet') {
+      if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : 'note', text: tr(item.o.lastError) }));
+      if (item.o.state === 'refused') {
+        row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => renderForm({ kind: item.kind, station: stationOf(item.station), initial: item.payload, replaceLocal: item.o }) }),
+          el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
+      } else row.append(el('button', { type: 'button', class: 'btn', text: 'Send now', onclick: () => { backoff = 5000; flush(); } }));
+    } else {
+      const s = item.v.submission;
+      const last = s.decisions[s.decisions.length - 1];
+      if (s.status === 'Returned' && last && last.note) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', personName(last.decidedBy), last.note) }));
+      if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', item.v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
+      if ((s.status === 'Returned' || s.status === 'Submitted') && !s.amendsSubmissionId)
+        row.append(el('button', { type: 'button', class: s.status === 'Returned' ? 'btn primary' : 'btn', text: 'Correct', onclick: () => renderForm({ kind: s.kind, station: stationOf(s.stationCode), initial: item.payload, correct: s }) }));
+    }
+    if (row.childNodes.length) li.append(row);
+    return li;
+  }
+
+  async function discardLocal(o) {
+    const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
+    if (!ok) return;
+    await Outbox.del(o.id); toast('Discarded.'); await refreshOperator(true);
+  }
+
+  // ---------------------------------------------------------------- the punch forms
+  /** The form of one action at a station. opts: {kind, station, initial, correct (server submission), replaceLocal (outbox item), amend:{target, reverse}} */
+  function renderForm(opts) {
+    S.view = 'form';
+    const { kind, station } = opts;
+    const p0 = opts.initial || {};
+    const k = opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode } : shiftKey();
+    const form = el('form', { class: 'card', novalidate: true });
+    const fields = el('div');
+    const err = el('p', { class: 'error', role: 'alert', hidden: true });
+    const opts2 = S.catalogue[station.code] || [];
+    const os = S.ctx.openShift;
+    const shiftMs = os && os.stationCode === station.code ? (station.machines || []).filter(m => os.machineIds.includes(m.id)) : [];
+    const machines = shiftMs.length ? shiftMs : (station.machines || []);
+    const v = { ...p0 };   // the values being edited
+    const isGdc = station.stage === 'GDC';
+
+    const field = (label, input, hint) => { const id = input.id || (input.id = nid('f')); return el('div', {}, el('label', { for: id, text: label }), input, hint ? el('p', { class: 'hint', text: hint }) : null); };
+    const radios = (legend, name, options, value, onpick) => el('fieldset', {}, el('legend', { text: legend }), el('div', { class: 'choices' }, options.map(o =>
+      el('label', { class: 'choice' }, el('input', { type: 'radio', name, value: o.value, checked: String(o.value) === String(value), onchange: () => onpick(o.value) }), el('span', {}, o.label, o.small ? el('small', { text: o.small }) : null)))));
+    const num = (name, value, min) => el('input', { type: 'number', name, inputmode: 'numeric', min: String(min), max: '99999', step: '1', value: value ?? '', oninput: e => {
+      v[name] = e.target.value === '' ? null : Number(e.target.value);
+      // only a change between "0" and "made parts" changes the form; redraw then, and keep the cursor in the count
+      if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
+    } });
+    let wasZero = v.produced === 0;
+    const machinePick = (legend) => machines.length ? radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); }) : '';
+    function modelPick(needDie) {
+      const box = el('div');
+      const models = S.models.filter(m => m.isActive || m.id === v.modelId);
+      if (!models.length) return el('p', { class: 'note bad', text: 'The model and die list is empty. Ask the administrator to load it.' });
+      const sel = el('select', { name: 'modelId', onchange: e => { v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; drawDie(); } },
+        el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
+      const dieBox = el('div');
+      function drawDie() {
+        if (!needDie) { dieBox.replaceChildren(); return; }
+        const m = modelOf(v.modelId);
+        if (!m) { dieBox.replaceChildren(el('p', { class: 'hint', text: 'Choose the model to see its dies.' })); return; }
+        dieBox.replaceChildren(radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }));
+      }
+      drawDie();
+      box.append(field('Model', sel), dieBox);
+      return box;
+    }
+
+    function draw() {
+      fields.replaceChildren();
+      switch (kind) {
+        case 'Production': {
+          fields.append(machinePick());
+          fields.append(field('Parts made this shift', num('produced', v.produced, 0), 'Enter 0 if the machine did not run. A blank is never a zero.'));
+          if (v.produced !== 0) {
+            fields.append(modelPick(isGdc));
+            fields.append(el('label', { class: 'choice', style: 'margin-top:.8rem' }, el('input', { type: 'checkbox', name: 'noRejects', checked: !!v.noRejectsConfirmed, onchange: e => { v.noRejectsConfirmed = e.target.checked || null; } }),
+              el('span', { text: 'No rejects on this machine this shift' })));
+          } else { v.modelId = null; v.dieId = null; v.noRejectsConfirmed = null; fields.append(el('p', { class: 'note', text: '0 records that this machine did not run this shift (a confirmed zero).' })); }
+          break;
+        }
+        case 'Rejection': {
+          const cats = { GDC: ['WarmUp', 'Casting'], MC: ['MR', 'Setting', 'CRAM'], PT: ['CRAM'], FI: ['CRAM'] }[station.stage] || [];
+          if (!v.category || !cats.includes(v.category)) v.category = cats[0];
+          fields.append(machinePick());
+          if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c) })), v.category, x => { v.category = x; v.defect = null; draw(); }));
+          if (['Casting', 'MR', 'CRAM'].includes(v.category)) fields.append(defectPick(opts2.filter(o => o.category === v.category)));
+          else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR.' : 'Machine setting rejects have no defect name. They count once, in CR.' }));
+          fields.append(field('Quantity rejected', num('quantity', v.quantity, 1)));
+          fields.append(modelPick(['WarmUp', 'Casting', 'CRAM'].includes(v.category)));
+          break;
+        }
+        case 'Rework': {
+          const ops = opts2.filter(o => o.category === 'ReworkOperation');
+          const stages = [...new Set(ops.map(o => o.stage))];
+          if (!v.reworkStage) v.reworkStage = stages[0];
+          fields.append(radios('Stage where the rework was done', 'reworkStage', stages.map(s => ({ value: s, label: reworkStageLabel(s) })), v.reworkStage, x => { v.reworkStage = x; v.reworkOperation = null; v.defect = null; draw(); }));
+          const here = ops.filter(o => o.stage === v.reworkStage);
+          if (!here.some(o => o.operation === v.reworkOperation)) v.reworkOperation = here.length ? here[0].operation : null;
+          fields.append(radios('Operation', 'reworkOperation', here.map(o => ({ value: o.operation, label: o.name })), v.reworkOperation, x => { v.reworkOperation = x; v.defect = null; draw(); }));
+          const causes = opts2.filter(o => o.category === 'ReworkCause' && o.stage === v.reworkStage && o.operation === v.reworkOperation);
+          if (causes.length) fields.append(defectPick(causes, 'Cause'));
+          else v.defect = null;
+          fields.append(field('Operations done', num('operations', v.operations ?? 1, 1), 'Rework is counted in operations: one wheel welded twice is 2.'));
+          break;
+        }
+        case 'LeakTest': {
+          fields.append(machinePick('Leak-test machine'));
+          fields.append(field('Wheel number', el('input', { name: 'wheelId', value: v.wheelId || '', autocapitalize: 'characters', spellcheck: false, oninput: e => { v.wheelId = e.target.value; } })));
+          fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
+          fields.append(radios('Result', 'leakResult', [{ value: 'Pass', label: 'Pass' }, { value: 'Fail', label: 'Fail' }], v.leakResult, x => { v.leakResult = x; }));
+          break;
+        }
+        case 'Transfer': {
+          const locs = ['GDC', 'HT', 'MC', 'PT', 'FI', 'STORE', 'CUSTOMER'];
+          const here = { GDC: 'GDC', HT: 'HT', MC: 'MC', PT: 'PT', FI: 'FI' }[station.stage] || 'GDC';
+          if (!v.direction) v.direction = 'Transfer';
+          if (!v.fromLocation) v.fromLocation = here;
+          fields.append(radios('Movement', 'direction', [{ value: 'Transfer', label: 'Transfer (send on)' }, { value: 'Return', label: 'Return (send back)' }], v.direction, x => { v.direction = x; }));
+          const sel = (name, label) => field(label, el('select', { name, onchange: e => { v[name] = e.target.value; } }, el('option', { value: '', text: 'Choose' }), locs.map(l => el('option', { value: l, text: stageLabel(l), selected: v[name] === l }))));
+          fields.append(sel('fromLocation', 'From'), sel('toLocation', 'To'));
+          fields.append(field('Quantity moved', num('quantity', v.quantity, 1)));
+          break;
+        }
+        case 'WipCount': {
+          if (!v.wipLocation) v.wipLocation = station.stage === 'HT' ? 'HT' : 'MC';
+          fields.append(radios('Area counted', 'wipLocation', [{ value: 'HT', label: 'Heat treatment WIP' }, { value: 'MC', label: 'Machining WIP' }], v.wipLocation, x => { v.wipLocation = x; }));
+          fields.append(field('Counted quantity', num('countedQuantity', v.countedQuantity, 0), 'A count is stock at this moment, not a movement. Enter 0 if the area is empty.'));
+          break;
+        }
+      }
+      const remarksRequired = currentOption() && currentOption().requiresRemark;
+      fields.append(field(remarksRequired ? 'Remarks (required: say what it was)' : 'Remarks (optional)', el('textarea', { name: 'remarks', maxLength: 500, value: v.remarks || '', oninput: e => { v.remarks = e.target.value; } })));
+      if (opts.correct) fields.append(field('What did you change? (optional)', el('input', { name: 'note', maxLength: 200, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
+      if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
+    }
+    function currentOption() {
+      if (kind === 'Rejection' && v.defect) return opts2.find(o => o.category === v.category && o.name === v.defect);
+      if (kind === 'Rework' && v.defect) return opts2.find(o => o.category === 'ReworkCause' && o.stage === v.reworkStage && o.operation === v.reworkOperation && o.name === v.defect);
+      return null;
+    }
+    function defectPick(options, legend) {
+      const listId = nid('defects');
+      const filter = el('input', { type: 'search', placeholder: 'Type to filter', 'aria-controls': listId, oninput: e => { const q = e.target.value.trim().toUpperCase(); list.querySelectorAll('label').forEach(l => { l.hidden = q && !l.textContent.toUpperCase().includes(q); }); } });
+      const list = el('div', { id: listId, class: 'choices defects' }, options.map(o => el('label', { class: 'choice' },
+        el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: o.name }))));
+      return el('fieldset', {}, el('legend', { text: T(legend === 'Cause' ? 'Cause ({0} on the {1} sheet)' : 'Defect ({0} on the {1} sheet)', options.length, options[0] ? options[0].sourceSheet : '') }), options.length > 8 ? filter : null, list);
+    }
+    draw();
+
+    const title = opts.amend ? (opts.amend.reverse ? 'Reverse a posted entry' : 'Amend a posted entry') : opts.correct ? T('Correct: {0}', kindLabel(kind)) : kindLabel(kind);
+    form.append(el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }), fields, err,
+      el('div', { class: 'row end', style: 'margin-top:1rem' },
+        el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
+        el('button', { type: 'submit', class: 'btn primary', text: opts.amend ? 'Submit for the plant QM' : opts.correct ? 'Send correction' : 'Save' })));
+    function back() { if (S.ctx.registerRole === 'Operator') renderShift(); else go(S.view0 || 'posted'); }
+
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault(); err.hidden = true;
+      const payload = clean(kind, v);
+      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines);
+      const reasonMissing = opts.amend && !(v._reason || '').trim();
+      if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
+      try {
+        if (opts.amend) {
+          const t = opts.amend.target;
+          await call('/api/register/submissions', { method: 'POST', body: { submissionId: Outbox.newId(), kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim() } });
+          toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
+          go('posted');
+        } else if (opts.correct) {
+          await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
+          toast('Correction sent for approval.');
+          await refreshOperator(true);
+        } else {
+          if (opts.replaceLocal) await Outbox.del(opts.replaceLocal.id);   // a refused entry is replaced by a new one with a new id
+          await saveEntry({ kind, stationCode: station.code, productionDate: k.date, shiftCode: k.shift, payload });
+          S.outbox = await Outbox.forOwner(owner());
+          renderShift();
+        }
+      } catch (e) { err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; }
+    });
+    $('app').replaceChildren(form);
+    form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
+  }
+
+  /** The payload as the server expects it: only the fields of this action, numbers as numbers, the stages of the reject. */
+  function clean(kind, v) {
+    const p = {};
+    const put = (k, x) => { if (x !== undefined && x !== null && x !== '') p[k] = x; };
+    put('machineId', v.machineId); put('remarks', (v.remarks || '').trim() || null);
+    switch (kind) {
+      case 'Production': put('produced', v.produced); if (v.produced !== 0) { put('modelId', v.modelId); put('dieId', v.dieId); if (v.noRejectsConfirmed) p.noRejectsConfirmed = true; } break;
+      case 'Rejection':
+        put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
+        put('modelId', v.modelId); if (['WarmUp', 'Casting', 'CRAM'].includes(v.category)) put('dieId', v.dieId);
+        break;
+      case 'Rework': put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1); delete p.machineId; break;
+      case 'LeakTest': put('wheelId', (v.wheelId || '').trim().toUpperCase()); put('castingDate', v.castingDate); put('leakResult', v.leakResult); break;
+      case 'Transfer': put('direction', v.direction); put('fromLocation', v.fromLocation); put('toLocation', v.toLocation); put('quantity', v.quantity); delete p.machineId; break;
+      case 'WipCount': put('wipLocation', v.wipLocation); put('countedQuantity', v.countedQuantity); delete p.machineId; break;
+    }
+    return p;
+  }
+
+  /** The same checks the server makes, in the same words, so the operator sees them before saving. */
+  function check(kind, p, station, machines) {
+    const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0;
+    if (needMachine && !p.machineId) return 'Choose the machine.';
+    if (kind === 'Rejection') {
+      p.detectionStage = station.stage;
+      p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
+    }
+    switch (kind) {
+      case 'Production':
+        if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
+        if (p.produced > 0 && !p.modelId) return 'Choose the model.';
+        if (p.produced > 0 && station.stage === 'GDC' && !p.dieId) return 'Choose the die that cast the wheels.';
+        break;
+      case 'Rejection':
+        if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
+        if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
+        if (!p.modelId) return 'Choose the model.';
+        if (['WarmUp', 'Casting', 'CRAM'].includes(p.category) && !p.dieId) return 'Choose the die that cast the wheel.';
+        break;
+      case 'Rework': if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
+      case 'LeakTest': if (!p.wheelId) return 'Enter the wheel number.'; if (!p.castingDate) return "Enter the wheel's casting date."; if (!p.leakResult) return 'Choose Pass or Fail.'; break;
+      case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; break;
+      case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; break;
+    }
+    const opt = kind === 'Rejection' ? (S.catalogue[station.code] || []).find(o => o.category === p.category && o.name === p.defect)
+      : kind === 'Rework' ? (S.catalogue[station.code] || []).find(o => o.category === 'ReworkCause' && o.stage === p.reworkStage && o.operation === p.reworkOperation && o.name === p.defect) : null;
+    if (opt && opt.requiresRemark && !p.remarks) return 'Say what it was in the remarks ("Others").';
+    return null;
+  }
+
+  // ---------------------------------------------------------------- operator handover
+  async function renderOperatorHandover() {
+    S.view = 'handover';
+    const k = shiftKey(); const station = stationOf(k.station);
+    await flush();
+    const left = (await Outbox.forOwner(owner())).filter(o => o.productionDate === k.date && o.shiftCode === k.shift);
+    const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }));
+    let h = null;
+    try { h = await call(`/api/register/shifts/handover?shopId=${station.shopId}&productionDate=${k.date}&shiftCode=${encodeURIComponent(k.shift)}&unsyncedOnDevice=${left.length}`); }
+    catch (e) { card.append(el('p', { class: 'note bad', text: e.network ? 'The server cannot be reached, so the shift cannot be closed now. Your entries stay on this tablet.' : e.message })); }
+    if (left.length) card.append(el('p', { class: 'note bad', text: Tn(left.length, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
+      el('button', { type: 'button', class: 'btn primary', text: 'Send now', onclick: async () => { backoff = 5000; await flush(); renderOperatorHandover(); } }));
+    if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds));
+    const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0, onclick: async () => {
+      try {
+        const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: left.length } });
+        toast(T('Your shift is closed. The shop-shift is: {0}.', tr(r.status)));
+        const res = await call('/api/register/context'); S.ctx = res.context; renderStart();
+      } catch (e) { toast(e.message); }
+    } });
+    card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
+    $('app').replaceChildren(card);
+  }
+
+  /** The handover facts: what is pending, returned, missing, unconfirmed or still on tablets, and the state of each machine. */
+  function handoverSummary(h, onlyMachines) {
+    const box = el('div');
+    box.append(el('p', {}, el('span', { class: 'chip ' + (h.status === 'Closed' ? 'ok' : h.exceptions.length ? 'missing' : 'submitted'), text: h.status === 'Open' ? 'Open' : h.status })));
+    const facts = [['Awaiting approval', h.pending], ['Returned for correction', h.returned], ['Machines without a count', h.missingCounts], ['Ran with no rejects punched or confirmed', h.unconfirmedZero], ['Entries still on tablets', h.unsynced]];
+    box.append(el('div', { class: 'kpis' }, facts.map(([l, n]) => el('div', { class: 'kpi' }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: l })))));
+    box.append(el('p', { class: 'muted', text: h.lastSync ? T('Last entry received {0}', fmtTime(h.lastSync)) : 'No entry received yet' }));
+    if (h.exceptions.length) box.append(el('ul', {}, h.exceptions.map(x => el('li', { text: x }))));
+    const ms = h.machines.filter(m => !onlyMachines || onlyMachines.includes(m.machineId));
+    if (ms.length) box.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Machines (approved entries)' }),
+      el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { text: 'State' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }))),
+      el('tbody', {}, ms.map(m => el('tr', {}, el('th', { scope: 'row', text: machineName(m.machineId) }),
+        el('td', {}, el('span', { class: 'chip ' + (/missing|none confirmed/.test(m.state) ? 'missing' : 'ok'), text: m.state })),
+        el('td', { class: 'num', text: m.produced === null ? '–' : fmtN(m.produced) }), el('td', { class: 'num', text: fmtN(m.rejects) })))))));
+    return box;
+  }
+
+  // ---------------------------------------------------------------- Quality Manager, plant QM and Management
+  function defaultQuery() {
+    const shops = S.ctx.shops || [];
+    return { shopId: shops.length ? shops[0].id : null, date: S.cal.productionDate, shift: S.cal.currentShift, morning: addDays(S.cal.productionDate, -1), from: addDays(S.cal.productionDate, -6), to: S.cal.productionDate };
+  }
+  const isReviewer = () => S.ctx.registerRole === 'QualityManager' || S.ctx.registerRole === 'PlantQualityManager';
+  const isPlantQm = () => S.ctx.registerRole === 'PlantQualityManager';
+
+  function tabs(current) {
+    const items = isReviewer()
+      ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period']]
+      : [['morning', 'Morning'], ['period', 'Period']];
+    return el('nav', { class: 'tabs', 'aria-label': 'Register views' }, items.map(([v, label]) => el('button', { type: 'button', 'aria-current': v === current ? 'page' : null, text: v === 'review' && S.counts ? T('To review ({0})', S.counts.submitted) : v === 'returned' && S.counts ? T('Returned ({0})', S.counts.returned) : label, onclick: () => go(v) })));
+  }
+
+  function shiftFilters(onchange) {
+    const q = S.q;
+    const shop = el('select', { onchange: e => { q.shopId = Number(e.target.value); onchange(); } }, (S.ctx.shops || []).map(s => el('option', { value: s.id, text: s.name, selected: s.id === q.shopId })));
+    const date = el('input', { type: 'date', value: q.date, onchange: e => { if (e.target.value) { q.date = e.target.value; onchange(); } } });
+    const shift = el('select', { onchange: e => { q.shift = e.target.value; onchange(); } }, S.cal.shifts.map(s => el('option', { value: s.shiftCode, text: T('Shift {0}', s.shiftCode), selected: s.shiftCode === q.shift })));
+    const f = (label, input) => { input.id = nid('q'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
+    return el('div', { class: 'filters' }, f('Shop', shop), f('Production day', date), f('Shift', shift));
+  }
+
+  async function go(view) {
+    S.view = view; S.view0 = view;
+    const app = $('app');
+    const body = el('div');
+    app.replaceChildren(tabs(view), body);
+    const nav = app.querySelector('nav');
+    try {
+      if (['review', 'returned', 'posted', 'handover'].includes(view)) {
+        body.append(el('section', { class: 'card' }, shiftFilters(() => go(view)), qmShiftBanner()));
+        await loadShopShift();
+        nav.replaceWith(tabs(view));
+        if (view === 'handover') await renderQmHandover(body); else renderQmList(body, view);
+      } else if (view === 'morning') await renderMorning(body);
+      else if (view === 'period') await renderPeriod(body);
+    } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
+    const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
+  }
+
+  function qmShiftBanner() {
+    const q = S.q, os = S.ctx.openShift;
+    if (os && os.shopId === q.shopId && os.productionDate === q.date && os.shiftCode === q.shift) return el('p', { class: 'muted', text: T('You are on shift here since {0}.', fmtTime(os.startedAt)) });
+    return el('div', { class: 'row', style: 'margin-top:.6rem' }, el('span', { class: 'muted', text: 'Record that you are on this shift:' }),
+      el('button', { type: 'button', class: 'btn', text: 'Start my shift', onclick: async () => {
+        try { await call('/api/register/shift/start', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift } }); S.ctx = (await call('/api/register/context?date=' + q.date)).context; toast('Shift started.'); go(S.view); }
+        catch (e) { toast(e.message); }
+      } }));
+  }
+
+  async function loadShopShift() {
+    const q = S.q;
+    S.dayList = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.date}&to=${q.date}&limit=1000`);
+    S.list = S.dayList.filter(v => v.submission.shiftCode === q.shift);
+    S.counts = { submitted: S.list.filter(v => v.submission.status === 'Submitted').length, returned: S.list.filter(v => v.submission.status === 'Returned').length };
+  }
+
+  function renderQmList(body, view) {
+    const want = { review: ['Submitted'], returned: ['Returned'], posted: ['Approved', 'Voided'] }[view];
+    const rows = S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => a.submission.createdAt.localeCompare(b.submission.createdAt));
+    const title = { review: 'Entries to review ({0})', returned: 'Returned for correction ({0})', posted: 'Posted entries ({0})' }[view];
+    const card = el('section', { class: 'card' }, el('h2', { text: T(title, rows.length) }));
+    if (view === 'review') card.append(el('p', { class: 'muted', text: 'Check each entry against the floor. "Ratify & approve" signs the exact version you see under your name. Nobody approves an entry they made or changed.' }));
+    if (!rows.length) card.append(el('p', { class: 'muted', text: view === 'review' ? 'Nothing waits for approval in this shift.' : 'None.' }));
+    else card.append(el('ul', { class: 'list' }, rows.map(v => reviewCard(v, view))));
+    // the same day's other shifts: say what waits there, one tap away (a reviewer never has to guess which shift to open)
+    if (view !== 'posted') {
+      const others = {};
+      for (const v of S.dayList || []) if (v.submission.shiftCode !== S.q.shift && want.includes(v.submission.status)) others[v.submission.shiftCode] = (others[v.submission.shiftCode] || 0) + 1;
+      const codes = Object.keys(others).sort();
+      if (codes.length) card.append(el('div', { class: 'row', style: 'margin-top:.6rem' }, el('span', { text: view === 'review' ? 'Also waiting on this day:' : 'Also returned on this day:' }),
+        codes.map(c => el('button', { type: 'button', class: 'btn', text: T('Shift {0}: {1}', c, fmtN(others[c])), onclick: () => { S.q.shift = c; go(view); } }))));
+    }
+    body.append(card);
+  }
+
+  function reviewCard(view0, tab) {
+    const s = view0.submission; const p = currentPayload(s); const d = describe(s.kind, p);
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v: view0 })));
+    d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
+    const cur = s.versions.find(x => x.versionNo === s.currentVersion);
+    li.append(el('p', { class: 'meta', text: s.currentVersion > 1
+      ? T('{0} · punched by {1} at {2} · version {3} by {4} at {5}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt), s.currentVersion, personName(cur.submittedBy), fmtTime(cur.submittedAt))
+      : T('{0} · punched by {1} at {2}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt)) }));
+    if (s.amendsSubmissionId) li.append(el('p', { class: 'note warn', text: T(s.isReversal ? 'Reverses a posted entry. Reason: {0}. The plant QM approves it.' : 'Amends a posted entry. Reason: {0}. The plant QM approves it.', s.reason || '–') }));
+    if (view0.changesFromPrevious && view0.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', view0.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ') + (cur.note ? ` (“${cur.note}”)` : '')) }));
+    const last = s.decisions[s.decisions.length - 1];
+    if (last && (s.status !== 'Submitted')) li.append(el('p', { class: 'meta', text: T(last.decision === 'Approve' ? 'Approved by {0} at {1}' : last.decision === 'Return' ? 'Returned by {0} at {1}' : 'Voided by {0} at {1}', personName(last.decidedBy), fmtTime(last.decidedAt)) + (last.note ? ' · ' + last.note : '') }));
+    const row = el('div', { class: 'row' });
+    const me = S.session.userId;
+    const mine = s.createdBy === me || s.versions.some(x => x.submittedBy === me);
+    if (tab === 'review' && isReviewer()) {
+      if (mine) li.append(el('p', { class: 'note', text: 'You made or changed this entry, so another Quality Manager decides on it.' }));
+      else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
+      else row.append(
+        el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', onclick: () => decide(s, 'Approve', d) }),
+        el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
+        el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', onclick: () => decide(s, 'Void', d) }));
+    }
+    if (tab === 'posted' && isReviewer() && s.status === 'Approved' && !s.isReversal) {
+      const station = stationOf(s.stationCode);
+      if (station) row.append(
+        el('button', { type: 'button', class: 'btn', text: 'Amend', onclick: () => renderForm({ kind: s.kind, station, initial: p, amend: { target: s } }) }),
+        el('button', { type: 'button', class: 'btn danger', text: 'Reverse', onclick: () => renderForm({ kind: s.kind, station, initial: p, amend: { target: s, reverse: true, payload: p } }) }));
+    }
+    if (row.childNodes.length) li.append(row);
+    return li;
+  }
+
+  async function decide(s, decision, d) {
+    let values;
+    if (decision === 'Approve') {
+      values = await ask({ title: T('Ratify & approve version {0}?', s.currentVersion), okText: 'Ratify & approve', okClass: 'ok',
+        body: [el('p', { class: 'meta', text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })),
+          el('p', { text: 'Approving records your signature: your name, the time and this exact version. A posted entry is never edited; a later change needs an amendment.' })] });
+    } else if (decision === 'Return') {
+      const id = nid('note');
+      values = await ask({ title: 'Return for correction', okText: 'Return', body: [el('p', { class: 'meta', text: d.title }), el('label', { for: id, text: 'What needs correcting? (required)' }), el('textarea', { id, name: 'note', maxLength: 500, required: true })],
+        validate: v => (v.note || '').trim() ? null : 'Say what needs correcting.' });
+    } else {
+      const candidates = S.list.filter(v => v.submission.submissionId !== s.submissionId && v.submission.kind === s.kind && v.submission.status !== 'Voided');
+      if (!candidates.length) { toast('There is no other entry of this kind in this shift to link as the original.'); return; }
+      const id = nid('dup'), nid2 = nid('note');
+      values = await ask({ title: 'Void as duplicate', okText: 'Void as duplicate', okClass: 'danger', body: [el('p', { class: 'meta', text: d.title }),
+        el('label', { for: id, text: 'It repeats this entry' }), el('select', { id, name: 'dup' }, candidates.map(v => el('option', { value: v.submission.submissionId, text: `${describe(v.submission.kind, currentPayload(v.submission)).title} · ${personName(v.submission.createdBy)} ${fmtTime(v.submission.createdAt)}` }))),
+        el('label', { for: nid2, text: 'Reason (required)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
+        validate: v => (v.note || '').trim() ? null : 'Give the reason.' });
+    }
+    if (!values) return;
+    try {
+      await call(`/api/register/submissions/${s.submissionId}/decision`, { method: 'POST', body: { version: s.currentVersion, decision, note: (values.note || '').trim() || null, duplicateOf: values.dup || null } });
+      toast(decision === 'Approve' ? 'Approved and signed.' : decision === 'Return' ? 'Returned to the operator.' : 'Voided as duplicate.');
+    } catch (e) { toast(e.code === 'decided_meanwhile' || e.code === 'already_decided' || e.code === 'stale_version' ? T('{0} The list is refreshed.', tr(e.message)) : e.message); }
+    go(S.view);
+  }
+
+  async function renderQmHandover(body) {
+    const q = S.q;
+    const h = await call(`/api/register/shifts/handover?shopId=${q.shopId}&productionDate=${q.date}&shiftCode=${encodeURIComponent(q.shift)}`);
+    const card = el('section', { class: 'card' }, el('h2', { text: 'Handover and shift close' }), handoverSummary(h, null));
+    if (h.attendance.length) card.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Who worked this shift' }),
+      el('thead', {}, el('tr', {}, el('th', { text: 'Person' }), el('th', { text: 'Station' }), el('th', { text: 'Machines' }), el('th', { text: 'From' }), el('th', { text: 'To' }))),
+      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || '–' }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' })))))));
+    const row = el('div', { class: 'row', style: 'margin-top:1rem' });
+    if (h.status !== 'Closed') row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: async () => {
+      try { const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift } }); toast(r.status === 'Closed' ? 'Shift closed.' : T('Not closed: {0}. Clear the exceptions first.', tr(r.status))); } catch (e) { toast(e.message); }
+      go('handover');
+    } }));
+    if (h.status === 'Closed' && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: async () => {
+      const id = nid('r');
+      const v = await ask({ title: 'Reopen this closed shift?', okText: 'Reopen', okClass: 'danger', body: [el('label', { for: id, text: 'Reason (required)' }), el('textarea', { id, name: 'reason', maxLength: 500 })], validate: x => (x.reason || '').trim() ? null : 'Give the reason.' });
+      if (!v) return;
+      try { await call('/api/register/shifts/reopen', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, reason: v.reason.trim() } }); toast('Shift reopened.'); } catch (e) { toast(e.message); }
+      go('handover');
+    } }));
+    if ((S.ctx.alternates || []).length) {
+      const id = nid('alt');
+      const sel = el('select', { id }, S.ctx.alternates.map(a => el('option', { value: a.id, text: a.displayName })));
+      row.append(el('label', { for: id, text: 'Hand this shift to', style: 'margin:0' }), sel, el('button', { type: 'button', class: 'btn', text: 'Hand over', onclick: async () => {
+        try { await call('/api/register/shifts/cover', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, userId: Number(sel.value) } }); toast(T('{0} now covers this shift.', sel.selectedOptions[0].textContent)); } catch (e) { toast(e.message); }
+      } }));
+    }
+    card.append(row);
+    body.append(card);
+  }
+
+  // ---------------------------------------------------------------- morning screen and period report
+  function rateKpis(rates) {
+    return el('div', { class: 'kpis' }, rates.map(r => {
+      const over = r.rate !== null && r.rate > 5;
+      return el('div', { class: 'kpi' }, el('div', { class: 'w', text: r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
+        r.production ? null : el('div', { class: 't', text: r.production === null ? 'count missing' : 'no production' }),
+        el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
+        el('div', { class: 'w', text: r.basis }),
+        r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
+        r.exclusions && r.exclusions.length ? el('div', { class: 'w', text: T('Left out: {0}', r.exclusions.map(tr).join('; ')) }) : null);
+    }));
+  }
+
+  async function renderMorning(body) {
+    const q = S.q;
+    const id = nid('m');
+    const date = el('input', { id, type: 'date', value: q.morning, onchange: e => { if (e.target.value) { q.morning = e.target.value; go('morning'); } } });
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, el('div', {}, el('label', { for: id, text: 'Day reviewed' }), date))));
+    const m = await call(`/api/register/reports/morning?date=${q.morning}`);
+    const head = el('section', { class: 'card' }, el('h2', { text: T('Morning meeting · {0}', fmtDate(m.date)) }), el('p', { class: 'muted', text: T('Source: {0}', tr(m.source)) }));
+    if (m.provisional) head.append(el('p', { class: 'note warn', text: m.provisionalNote || 'Some shifts are still open: these figures are provisional.' }));
+    if (!m.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this day (before the cutover). Use the historical workbook for this period.' })); body.append(head); return; }
+    body.append(head);
+    body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
+    body.append(el('div', { class: 'grid2' },
+      el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every shift of the day is closed.' })),
+      el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect === 'WarmUp' ? catLabel('WarmUp') : t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
+      el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
+      el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
+        m.leakage.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Air leakage, by casting date (each wheel once)' }),
+          el('thead', {}, el('tr', {}, el('th', { text: 'Cast on' }), el('th', { class: 'num', text: 'Wheels tested' }), el('th', { class: 'num', text: 'Failed' }), el('th', { class: 'num', text: 'Runs' }), el('th', { class: 'num', text: '% of tested' }))),
+          el('tbody', {}, m.leakage.map(l => el('tr', {}, el('th', { scope: 'row', text: fmtDate(l.castingDate) }), el('td', { class: 'num', text: fmtN(l.wheelsTested) }), el('td', { class: 'num', text: fmtN(l.wheelsFailed) }), el('td', { class: 'num', text: fmtN(l.runs) }), el('td', { class: 'num', text: fmtPct(l.perWheelTested) }))))))
+          : el('p', { text: 'No leak tests.' }),
+        Object.keys(m.reworkOperations).length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Rework, in operations' }),
+          el('tbody', {}, Object.entries(m.reworkOperations).map(([k, n]) => { const [st, ...op] = k.split(' '); return el('tr', {}, el('th', { scope: 'row', text: `${reworkStageLabel(st)} ${op.join(' ')}` }), el('td', { class: 'num', text: fmtN(n) })); }))))
+          : el('p', { text: 'No rework.' }))));
+  }
+
+  async function renderPeriod(body) {
+    const q = S.q;
+    const f = (label, key) => { const id = nid('p'); return el('div', {}, el('label', { for: id, text: label }), el('input', { id, type: 'date', value: q[key], onchange: e => { if (e.target.value) { q[key] = e.target.value; go('period'); } } })); };
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('From', 'from'), f('To', 'to'))));
+    const r = await call(`/api/register/reports/period?from=${q.from}&to=${q.to}`);
+    const head = el('section', { class: 'card' }, el('h2', { text: T('Period {0} – {1}', fmtDate(r.from), fmtDate(r.to)) }), el('p', { class: 'muted', text: T('Source: {0} · {1}', tr(r.source), tr(r.view)) }));
+    body.append(head);
+    if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates)));
+    if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
+    if (r.dies.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Dies: casting-origin rejects against wheels cast' }),
+      el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),
+      el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Die' }), el('th', { class: 'num', text: 'Wheels cast' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { class: 'num', text: 'Rate' }), el('th', { text: 'Exposure' }))),
+        el('tbody', {}, r.dies.map(d => el('tr', {}, el('th', { scope: 'row', text: d.die }), el('td', { class: 'num', text: fmtN(d.wheelsCast) }), el('td', { class: 'num', text: fmtN(d.castingOriginRejects) }), el('td', { class: 'num', text: fmtPct(d.rate) }),
+          el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
+  }
+
+  // ---------------------------------------------------------------- go
+  // ---------------------------------------------------------------- language (English / हिन्दी), kept on this tablet
+  function applyStatic() {
+    document.title = tr('Shop-floor register');
+    document.querySelectorAll('[data-t]').forEach(n => { n.textContent = tr(n.dataset.t); });
+    const b = $('lang'); const hi = I18N.get() === 'hi';
+    b.textContent = hi ? 'English' : 'हिन्दी';
+    b.setAttribute('lang', hi ? 'en' : 'hi');
+    b.setAttribute('aria-label', hi ? 'Switch the screens to English' : 'स्क्रीन हिन्दी में दिखाएँ (Switch to Hindi)');
+  }
+  $('lang').addEventListener('click', () => {
+    I18N.set(I18N.get() === 'hi' ? 'en' : 'hi');
+    location.reload();   // the session and the entries on this tablet are kept; the screen is drawn again in the new language
+  });
+  applyStatic();
+
+  if ('serviceWorker' in navigator && window.isSecureContext) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { }); });
+  setNet(navigator.onLine);
+  S.session = loadSession();
+  if (S.session && S.session.token) start(); else showLogin('');
+})();

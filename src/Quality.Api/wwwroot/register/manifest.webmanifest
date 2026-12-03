@@ -1,0 +1,16 @@
+{
+  "name": "Shop-floor register",
+  "short_name": "Register",
+  "description": "Paperless shop-floor register: production, rejects, rework, leak tests, transfers and WIP counts, punched by each person under their own ID.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f4f6f8",
+  "theme_color": "#0b3d5c",
+  "icons": [
+    { "src": "../dashboard/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "../dashboard/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "../dashboard/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

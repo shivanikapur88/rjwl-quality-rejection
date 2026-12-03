@@ -174,7 +174,8 @@ app.UseHttpsRedirection();
 // only this site's own scripts/styles, no inline script, no framing. The pages call the same API with the same roles.
 app.Use(async (ctx, next) =>
 {
-    if (ctx.Request.Path.StartsWithSegments("/dashboard"))
+    // Stage B2: the shop-floor register screens (wwwroot/register) get the same strict policy.
+    if (ctx.Request.Path.StartsWithSegments("/dashboard") || ctx.Request.Path.StartsWithSegments("/register"))
     {
         var h = ctx.Response.Headers;
         h.ContentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";

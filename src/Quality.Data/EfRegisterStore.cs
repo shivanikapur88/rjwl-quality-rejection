@@ -8,6 +8,7 @@ public sealed class RegisterStationRow { public string StationCode { get; set; }
 public sealed class RegisterModelRow { public int Id { get; set; } public string ModelName { get; set; } = ""; public bool IsActive { get; set; } = true; }
 public sealed class RegisterDieRow { public int Id { get; set; } public int ModelId { get; set; } public string CavityNo { get; set; } = ""; public bool IsActive { get; set; } = true; }
 public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; } }
+public sealed class StationMachineRow { public int MachineId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class UserStationRow { public int UserId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class RegisterSubmissionRow
 {
@@ -30,6 +31,7 @@ public static class RegisterModelConfig
         b.Entity<RegisterDefectRow>(e => { e.ToTable("RegisterDefects"); e.HasKey(x => x.Id); });
         b.Entity<RegisterModelRow>(e => { e.ToTable("RegisterModels"); e.HasKey(x => x.Id); });
         b.Entity<RegisterDieRow>(e => { e.ToTable("RegisterDies"); e.HasKey(x => x.Id); });
+        b.Entity<StationMachineRow>(e => { e.ToTable("RegisterStationMachines"); e.HasKey(x => x.MachineId); });
         b.Entity<UserStationRow>(e => { e.ToTable("UserStations"); e.HasKey(x => new { x.UserId, x.StationCode }); });
         b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)"); });
         b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
@@ -48,9 +50,24 @@ public sealed class EfRegisterStore : IRegisterStore
     public EfRegisterStore(MasterDbContext db) => _db = db;
     private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
 
-    public async Task<IReadOnlyList<Station>> GetStationsAsync() =>
-        (await _db.Set<RegisterStationRow>().AsNoTracking().OrderBy(x => x.StationCode).ToListAsync())
-        .Select(x => new Station(x.StationCode, x.ShopId, x.StationName, x.Kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), x.IsActive, x.Stage)).ToList();
+    public async Task<IReadOnlyList<Station>> GetStationsAsync()
+    {
+        var map = (await _db.Set<StationMachineRow>().AsNoTracking().ToListAsync()).ToLookup(x => x.StationCode, x => x.MachineId);
+        return (await _db.Set<RegisterStationRow>().AsNoTracking().OrderBy(x => x.StationCode).ToListAsync())
+            .Select(x => new Station(x.StationCode, x.ShopId, x.StationName, x.Kinds.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), x.IsActive, x.Stage,
+                map[x.StationCode].OrderBy(i => i).ToList())).ToList();
+    }
+
+    /// <summary>Replaces the machines of one station (a machine moved here leaves its earlier station), in one transaction.</summary>
+    public async Task SetStationMachinesAsync(string stationCode, IReadOnlyCollection<int> machineIds)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var ids = machineIds.Distinct().ToList();
+        await _db.Set<StationMachineRow>().Where(x => x.StationCode == stationCode || ids.Contains(x.MachineId)).ExecuteDeleteAsync();
+        _db.Set<StationMachineRow>().AddRange(ids.Select(i => new StationMachineRow { MachineId = i, StationCode = stationCode }));
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        await tx.CommitAsync();
+    }
 
     public async Task<IReadOnlyList<DefectOption>> GetDefectsAsync() =>
         (await _db.Set<RegisterDefectRow>().AsNoTracking().OrderBy(x => x.SortOrder).ToListAsync())

@@ -1,0 +1,504 @@
+// Shop-floor register, stage B2: the SYNTHETIC two-day shift walkthrough driven through the real screens (Chromium), with
+// the failure cases, screenshots at phone, tablet and desktop widths (English and Hindi) and axe accessibility checks.
+// It runs against a FRESH test database seeded by seed.js (run.sh does both). NEVER point it at a plant server.
+//   node walkthrough.js <baseUrl> <outDir> [axe.min.js]
+// Writes <outDir>/screenshots/*.jpg, screenshots.md, results.json and summary.txt; exits 1 if any check fails.
+'use strict';
+const fs = require('fs'), path = require('path');
+const { chromium } = require('playwright');
+const { seed, call, login, PW } = require('./seed');
+
+const BASE = process.argv[2] || 'http://127.0.0.1:5091';
+const OUT = process.argv[3] || 'register-e2e';
+const AXE = process.argv[4] || '';
+const SHOTS = path.join(OUT, 'screenshots');
+fs.mkdirSync(SHOTS, { recursive: true });
+const VIEW = { phone: { width: 390, height: 844 }, tablet: { width: 800, height: 1280 }, landscape: { width: 1280, height: 800 }, desktop: { width: 1440, height: 900 } };
+const VIEW_NAME = { phone: 'phone 390×844', tablet: 'Android tablet portrait 800×1280', landscape: 'Android tablet landscape 1280×800', desktop: 'desktop 1440×900' };
+const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
+const results = [], shots = [], axeRuns = [];
+
+function check(name, ok, detail = '') {
+  results.push({ name, ok: !!ok, detail: String(detail || '') });
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+  return !!ok;
+}
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// ------------------------------------------------------------------------------------------------------------ browser actors
+async function actor(browser, user, view, { sw = false } = {}) {
+  const ctx = await browser.newContext({ viewport: VIEW[view], locale: 'en-IN', timezoneId: 'Asia/Kolkata', serviceWorkers: sw ? 'allow' : 'block' });
+  const a = { ctx, user, errors: [] };
+  a.page = await newPage(a);
+  return a;
+}
+async function newPage(a) {
+  const page = await a.ctx.newPage();
+  page.on('pageerror', e => a.errors.push(e.message));
+  // a refused request is logged by the browser as "Failed to load resource"; that is the refusal under test, not a script error
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|net::ERR_/.test(m.text())) a.errors.push(m.text()); });
+  return page;
+}
+async function signIn(page, user) {
+  if (!page.url().includes('/register/')) await page.goto(BASE + '/register/');
+  await page.waitForSelector('#loginForm');
+  await page.fill('#user', user); await page.fill('#pass', PW);
+  await page.click('#loginForm button[type=submit]');
+  await page.waitForSelector('#app:not([hidden]) h2');
+  await settle(page);
+}
+async function settle(page) { await page.waitForLoadState('networkidle').catch(() => { }); await page.waitForTimeout(150); }
+const text = page => page.evaluate(() => document.getElementById('app').innerText);
+
+async function shot(page, name, view, desc) {
+  const prev = page.viewportSize();
+  const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
+  if (change) { await page.setViewportSize(VIEW[view]); await page.waitForTimeout(200); }
+  const file = `${name}_${view}.jpg`;
+  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; window.scrollTo(0, 0); });
+  await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
+  shots.push({ file, view: VIEW_NAME[view], desc });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  if (view === 'phone' || view === 'tablet') check(`layout: ${name} fits the ${VIEW_NAME[view]} without sideways scrolling`, overflow <= 0, overflow > 0 ? `${overflow}px too wide` : '');
+  if (change) { await page.setViewportSize(prev); await page.waitForTimeout(100); }
+}
+
+async function axe(page, label) {
+  if (!axeSrc) return;
+  if (!(await page.evaluate(() => typeof window.axe !== 'undefined'))) await page.evaluate(axeSrc);
+  const v = await page.evaluate(async () => (await window.axe.run(document, { runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] } }))
+    .violations.map(x => ({ id: x.id, impact: x.impact, nodes: x.nodes.length, help: x.help })));
+  axeRuns.push({ label, violations: v });
+  const bad = v.filter(x => x.impact === 'serious' || x.impact === 'critical');
+  check(`axe: ${label} has no serious or critical WCAG 2.1 AA violation`, bad.length === 0, bad.map(x => `${x.id}×${x.nodes}`).join(', '));
+}
+
+// ------------------------------------------------------------------------------------------------------------ operator steps
+const onStart = page => page.locator('h2', { hasText: /^(Start your shift|अपनी शिफ्ट शुरू करें)$/ }).isVisible();
+async function startShift(page, { station, shift = 'A', date, machines = [] }) {
+  if (!(await onStart(page))) { await page.getByRole('button', { name: 'Change station or machines' }).click(); await page.waitForSelector('select[name=date]'); }
+  await page.locator('label.choice', { has: page.locator('input[name=station]'), hasText: station }).locator('input').check();
+  await page.locator(`input[name=shift][value="${shift}"]`).check();
+  await page.locator('select[name=date]').selectOption(date);
+  for (const c of await page.locator('input[name=machine]').all()) await c.uncheck();
+  for (const m of machines) await page.locator(`input[name=machine][value="${m}"]`).check();
+  await page.locator('#app form button[type=submit]').click();
+  await page.waitForSelector('#outboxCount', { timeout: 15000 });
+  await settle(page);
+}
+async function openAction(page, label) {
+  await page.locator('.actions button', { hasText: new RegExp(`^${label.replace(/[/]/g, '\\/')}$`) }).click();
+  await page.waitForSelector('form h2');
+}
+const radio = (page, name, value) => page.locator(`input[type=radio][name="${name}"][value="${value}"]`).check();
+async function pickDie(page, die) { await page.locator('label.choice', { has: page.locator('input[name=dieId]'), hasText: new RegExp(`^${die}$`) }).locator('input').check(); }
+async function save(page) { await page.locator('#app form button[type=submit]').click(); await page.waitForSelector('#outboxCount', { timeout: 15000 }); }
+/** Every entry of the person has reached the server: the tablet's outbox is empty and no entry shows a tablet state. */
+async function sent(page) {
+  await page.waitForFunction(() => { const n = document.getElementById('outboxCount'); return n && n.className === 'note' && n.textContent.length > 0 && !document.querySelector('.chip.saved, .chip.awaiting, .chip.refused'); }, null, { timeout: 30000 });
+  await settle(page);
+}
+async function fillProduction(page, { machine, produced, model, die, noRejects }) {
+  await openAction(page, 'Production count');
+  await radio(page, 'machineId', machine);
+  await page.locator('input[name=produced]').fill(String(produced));
+  if (model) await page.locator('select[name=modelId]').selectOption({ label: model });
+  if (die) await pickDie(page, die);
+  if (noRejects) await page.locator('input[name=noRejects]').check();
+}
+async function production(page, o) { await fillProduction(page, o); await save(page); }
+async function fillReject(page, { machine, category, defect, qty, model, die, remarks }) {
+  await openAction(page, 'Reject');
+  if (machine) await radio(page, 'machineId', machine);
+  if (category && await page.locator(`input[name=category][value="${category}"]`).count()) await radio(page, 'category', category);
+  if (defect) await radio(page, 'defect', defect);
+  await page.locator('input[name=quantity]').fill(String(qty));
+  if (model) await page.locator('select[name=modelId]').selectOption({ label: model });
+  if (die) await pickDie(page, die);
+  if (remarks) await page.locator('textarea[name=remarks]').fill(remarks);
+}
+async function reject(page, o) { await fillReject(page, o); await save(page); }
+async function leak(page, { machine, wheel, cast, result }) {
+  await openAction(page, 'Leak test');
+  await radio(page, 'machineId', machine);
+  await page.locator('input[name=wheelId]').fill(wheel);
+  await page.locator('input[name=castingDate]').fill(cast);
+  await radio(page, 'leakResult', result);
+  await save(page);
+}
+async function rework(page, { stage, op, cause, n = 1 }) {
+  await openAction(page, 'Rework');
+  await radio(page, 'reworkStage', stage);
+  await radio(page, 'reworkOperation', op);
+  if (cause) await radio(page, 'defect', cause);
+  await page.locator('input[name=operations]').fill(String(n));
+  await save(page);
+}
+async function transfer(page, { dir, from, to, qty }) {
+  await openAction(page, 'Transfer / return');
+  await radio(page, 'direction', dir);
+  await page.locator('select[name=fromLocation]').selectOption(from);
+  await page.locator('select[name=toLocation]').selectOption(to);
+  await page.locator('input[name=quantity]').fill(String(qty));
+  await save(page);
+}
+async function wip(page, { area, qty }) {
+  await openAction(page, 'WIP count');
+  await radio(page, 'wipLocation', area);
+  await page.locator('input[name=countedQuantity]').fill(String(qty));
+  await save(page);
+}
+const card = (page, re) => page.locator('li.entry', { hasText: re });
+async function closeMyShift(page) {
+  await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
+  await page.waitForSelector('h2:text("Hand over / close my shift")');
+  await settle(page);
+}
+
+// ------------------------------------------------------------------------------------------------------------ reviewer steps
+async function qmFilter(page, view, { shop, date, shift }) {
+  await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click();
+  await settle(page);
+  const sel = page.locator('.filters select').first();
+  if (shop && (await sel.inputValue()) !== String(shop)) { await sel.selectOption(String(shop)); await settle(page); }
+  const d = page.locator('.filters input[type=date]').first();
+  if (date && (await d.inputValue()) !== date) { await d.fill(date); await settle(page); }
+  const s = page.locator('.filters select').nth(1);
+  if (shift && (await s.inputValue()) !== shift) { await s.selectOption(shift); await settle(page); }
+}
+async function dialogOk(page, fill) {
+  await page.waitForSelector('#dlg[open]');
+  if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v);
+  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: 15000 }).catch(() => null);
+  await page.click('#dlgOk');
+  await done; await settle(page);
+}
+async function approveAll(page) {
+  let n = 0;
+  for (let i = 0; i < 60; i++) {
+    const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
+    if (!(await b.count())) break;
+    await b.click(); await dialogOk(page); n++;
+  }
+  return n;
+}
+
+// ------------------------------------------------------------------------------------------------------------ server facts (read through the API)
+async function list(token, q) { return (await call(token, 'GET', '/api/register/submissions?limit=1000&' + new URLSearchParams(q))).body; }
+const cur = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
+
+// ------------------------------------------------------------------------------------------------------------ the walkthrough
+async function main() {
+  const fx = await seed();   // idempotent: the same synthetic accounts, machines, station map and dies
+  const D2 = fx.cal.productionDate, D1 = addDays(D2, -1);
+  const M = fx.machineIds, GDC = fx.shops.GDC.id, CNC = fx.shops.CNC.id;
+  console.log(`synthetic walkthrough: D1=${D1} D2=${D2} (production days of the test server)`);
+  const tok = { qm: await login('qm.a'), pqm: await login('pqm'), mgmt: await login('mgmt') };
+  const browser = await chromium.launch();
+  const actors = [];
+  try {
+    // ======================================================== Day 1, GDC casting cell: Synthetic Operator GDC on a tablet (landscape)
+    const g = await actor(browser, 'op.gdc', 'landscape'); actors.push(g); const gp = g.page;
+    await gp.goto(BASE + '/register/');
+    await shot(gp, '01_sign_in', 'phone', 'Sign-in: each person signs in with their own ID and password or PIN; nobody picks a name from a list.');
+    await axe(gp, 'sign-in');
+    check('sign-in: hidden controls stay hidden ("Sign out" is not shown before anyone signs in)', !(await gp.locator('#signout').isVisible()) && !(await gp.locator('#source').isVisible()));
+    await signIn(gp, 'op.gdc');
+    check('sign-in: after signing in, "Sign out" and the synthetic-data badge are shown', await gp.locator('#signout').isVisible() && await gp.locator('#source').isVisible());
+    check('operator: the start screen asks for station, shift, production day and machines', await onStart(gp));
+    check('operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2', (await gp.locator('input[name=machine]').count()) === 2 && /SYN-G1[\s\S]*SYN-G2/.test(await text(gp)));
+    await shot(gp, '02_operator_start', 'tablet', 'Operator: start the shift at a station with the machines run (two GDC casting machines).');
+    await shot(gp, '02_operator_start', 'phone', 'Operator: start screen on a phone.');
+    await axe(gp, 'operator start');
+    await startShift(gp, { station: 'GDC-CAST', date: D1, machines: [M['SYN-G1'], M['SYN-G2']] });
+    check('operator: the shift screen shows the station, shift and machines', /GDC casting cell · Shift A/.test(await text(gp)) && /SYN-G1, SYN-G2/.test(await text(gp)));
+
+    await production(gp, { machine: M['SYN-G1'], produced: 100, model: 'SYN-MODEL-A', die: 'S1' }); await sent(gp);
+    await production(gp, { machine: M['SYN-G2'], produced: 0 }); await sent(gp);
+    await reject(gp, { machine: M['SYN-G1'], category: 'WarmUp', qty: 2, model: 'SYN-MODEL-A', die: 'S1' }); await sent(gp);
+    await fillReject(gp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 2, model: 'SYN-MODEL-A', die: 'S1' });
+    await shot(gp, '03_operator_reject_form', 'tablet', 'Operator: a casting reject chosen from the GDC Stage defect list (no free text), with the model and the die that cast the wheel.');
+    await shot(gp, '03_operator_reject_form', 'phone', 'Operator: the reject form on a phone.');
+    await axe(gp, 'operator reject form');
+    await save(gp); await sent(gp);
+    await transfer(gp, { dir: 'Transfer', from: 'GDC', to: 'HT', qty: 50 }); await sent(gp);
+    await transfer(gp, { dir: 'Return', from: 'HT', to: 'GDC', qty: 2 }); await sent(gp);
+    let t = await text(gp);
+    check('operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)', /SYN-G1\s+100\s+4\s+Ran with rejects/.test(t) && /SYN-G2\s+0\s+0\s+Did not run \(0 confirmed\)/.test(t), t.match(/SYN-G1[^\n]*\n?[^\n]*/)?.[0]);
+    check('operator: each saved entry reads "Submitted for approval" once the server confirms it', (await gp.locator('.chip.submitted').count()) === 6);
+
+    // a second production count for the same machine-shift is refused by the server; the tablet shows it and lets it be discarded
+    await production(gp, { machine: M['SYN-G1'], produced: 100, model: 'SYN-MODEL-A', die: 'S1' });
+    await gp.waitForSelector('.chip.refused', { timeout: 15000 }); await settle(gp);
+    t = await text(gp);
+    check('failure: a second production count for SYN-G1 is refused ("Not accepted") with the reason', /Not accepted/.test(t) && /already/i.test(t));
+    await shot(gp, '04_operator_refused_duplicate', 'landscape', 'Failure case: a second production count for the same machine and shift is not accepted; the operator reads why and discards it.');
+    await card(gp, /Not accepted/).getByRole('button', { name: 'Discard' }).click();
+    await gp.waitForSelector('#dlg[open]'); await gp.click('#dlgOk'); await settle(gp);
+    check('failure: the refused entry is discarded from the tablet', (await gp.locator('.chip.refused').count()) === 0);
+    let gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
+    check('server: exactly one production count for SYN-G1 on day 1', gl.filter(v => v.submission.kind === 'Production' && cur(v.submission).machineId === M['SYN-G1']).length === 1);
+
+    // heat-treatment WIP is counted at the HT station (a station without machines)
+    await startShift(gp, { station: 'GDC-HT', date: D1 });
+    await wip(gp, { area: 'HT', qty: 40 }); await sent(gp);
+    await startShift(gp, { station: 'GDC-CAST', date: D1, machines: [M['SYN-G1'], M['SYN-G2']] });
+    await shot(gp, '05_operator_shift', 'landscape', 'Operator: the shift screen; punch buttons for the station, the machine board (count, rejects, state in words) and the entries with their state.');
+    await shot(gp, '05_operator_shift', 'tablet', 'Operator: the shift screen on a tablet held upright.');
+    await shot(gp, '05_operator_shift', 'phone', 'Operator: the shift screen on a phone.');
+    await axe(gp, 'operator shift');
+
+    // ======================================================== the Quality Manager reviews day 1, GDC (desktop)
+    const q = await actor(browser, 'qm.a', 'desktop'); actors.push(q); const qp = q.page;
+    await signIn(qp, 'qm.a');
+    await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
+    const startQm = qp.getByRole('button', { name: 'Start my shift' });
+    if (await startQm.count()) { await startQm.click(); await settle(qp); }
+    check('reviewer: the Quality Manager records being on the shift', /You are on shift here since/.test(await text(qp)));
+    check('reviewer: seven entries wait for review', /Entries to review \(7\)/.test(await text(qp)));
+    await shot(qp, '06_qm_review', 'desktop', 'Quality Manager: entries to review for a shop, day and shift; Ratify & approve, Return (with a note) or Void as duplicate (with a link).');
+    await shot(qp, '06_qm_review', 'landscape', 'Quality Manager: review on a tablet in landscape.');
+    await shot(qp, '06_qm_review', 'phone', 'Quality Manager: review on a phone.');
+    await axe(qp, 'reviewer: to review');
+    await card(qp, /Cold Shot/).getByRole('button', { name: 'Return' }).click();
+    await dialogOk(qp, { 'textarea[name=note]': 'Recount at the cell: 1 cold shot, not 2' });
+    const approved1 = await approveAll(qp);
+    check('reviewer: the other six entries are ratified and approved through the screen', approved1 === 6, `${approved1} approved`);
+
+    // the operator corrects the returned entry
+    await gp.reload(); await gp.waitForSelector('#outboxCount'); await settle(gp);
+    t = await text(gp);
+    check('operator: the returned entry shows "Returned for correction" and the reviewer\'s note', /Returned for correction/.test(t) && /Recount at the cell: 1 cold shot, not 2/.test(t));
+    await shot(gp, '07_operator_returned', 'tablet', 'Operator: an entry returned with the Quality Manager\'s note, ready to correct.');
+    await card(gp, /Returned for correction/).getByRole('button', { name: 'Correct' }).click();
+    await gp.waitForSelector('form h2');
+    await gp.locator('input[name=quantity]').fill('1');
+    await gp.locator('input[name=note]').fill('Recounted: 1');
+    await gp.locator('#app form button[type=submit]').click();
+    await gp.waitForSelector('#outboxCount'); await settle(gp);
+    check('operator: the correction shows the change "quantity 2 → 1"', /Changed: [^\n]*2 → 1/.test(await text(gp)));
+    await qp.reload(); await qp.waitForSelector('nav.tabs'); await settle(qp);
+    await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
+    check('reviewer: the correction (version 2) shows what changed', /version 2/.test(await text(qp)) && /2 → 1/.test(await text(qp)));
+    check('reviewer: the corrected entry is approved', (await approveAll(qp)) === 1);
+    gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
+    const cold = gl.find(v => cur(v.submission).defect === 'Cold Shot');
+    check('server: the cold-shot reject is approved at version 2 with quantity 1', cold && cold.submission.status === 'Approved' && cold.submission.currentVersion === 2 && cur(cold.submission).quantity === 1);
+
+    // the operator hands over; the Quality Manager closes the shop-shift
+    await closeMyShift(gp);
+    await shot(gp, '08_operator_handover', 'tablet', 'Operator: hand over — what is pending, returned, missing, unconfirmed or still on tablets, and each machine\'s state.');
+    await axe(gp, 'operator handover');
+    await gp.getByRole('button', { name: 'Close my shift' }).click(); await gp.waitForSelector('select[name=date]'); await settle(gp);
+    check('operator: after closing, the tablet is back at the start screen', await onStart(gp));
+    await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' });
+    const closeBtn = qp.getByRole('button', { name: 'Close shift' });
+    if (await closeBtn.count()) { await closeBtn.click(); await settle(qp); }
+    t = await text(qp);
+    check('reviewer: day 1 shift A in GDC is Closed, with who worked it', /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t));
+    await shot(qp, '09_qm_handover', 'desktop', 'Quality Manager: handover and shift close, with the machine states and who worked which station and machines.');
+    await shot(qp, '09_qm_handover', 'phone', 'Quality Manager: handover on a phone.');
+    await axe(qp, 'reviewer: handover');
+
+    // a late entry into the closed shift is refused
+    await startShift(gp, { station: 'GDC-CAST', date: D1, machines: [M['SYN-G1']] });
+    if (await onStart(gp)) check('failure: a late entry into a closed shift is refused', /closed/i.test(await text(gp)), 'refused at shift start');
+    else {
+      await reject(gp, { machine: M['SYN-G1'], category: 'WarmUp', qty: 1, model: 'SYN-MODEL-A', die: 'S1' });
+      await gp.waitForSelector('.chip.refused', { timeout: 15000 }); await settle(gp);
+      check('failure: a late entry into a closed shift is refused with the reason', /This shift is closed/.test(await text(gp)));
+      await shot(gp, '10_operator_late_entry_refused', 'landscape', 'Failure case: a late entry into a closed shift is not accepted; the Quality Manager reopens the shift or records an amendment.');
+      await card(gp, /Not accepted/).getByRole('button', { name: 'Discard' }).click(); await gp.waitForSelector('#dlg[open]'); await gp.click('#dlgOk'); await settle(gp);
+    }
+    gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
+    check('server: the closed shift has no late entry', gl.filter(v => v.submission.kind === 'Rejection' && cur(v.submission).category === 'WarmUp').length === 1);
+
+    // an amendment by a Quality Manager: never approved by its author; the plant QM approves it
+    await qmFilter(qp, 'posted', { shop: GDC, date: D1, shift: 'A' });
+    await card(qp, /Transfer · 50/).getByRole('button', { name: 'Amend' }).click();
+    await qp.waitForSelector('form h2');
+    await qp.locator('input[name=quantity]').fill('48');
+    await qp.locator('textarea[name=reason]').fill('Gate count: 48 moved, not 50');
+    await qp.locator('#app form button[type=submit]').click(); await qp.waitForSelector('nav.tabs'); await settle(qp);
+    await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
+    const amendCard = card(qp, /Amends a posted entry/);
+    check('self-approval: the author of the amendment is not offered Ratify & approve', (await amendCard.count()) === 1 && (await amendCard.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /another Quality Manager decides/.test(await amendCard.innerText()));
+    await shot(qp, '11_qm_amendment_no_self_approval', 'desktop', 'Quality Manager: an amendment of a posted entry (reason required); its author cannot approve it — the plant QM does.');
+    const qb = await actor(browser, 'qm.b', 'landscape'); actors.push(qb);
+    await signIn(qb.page, 'qm.b'); await qmFilter(qb.page, 'review', { shop: GDC, date: D1, shift: 'A' });
+    const amendB = card(qb.page, /Amends a posted entry/);
+    check('amendment: another Quality Manager is told the plant QM approves amendments', (await amendB.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /approved by the plant QM/.test(await amendB.innerText()));
+    const pq = await actor(browser, 'pqm', 'desktop'); actors.push(pq);
+    await signIn(pq.page, 'pqm'); await qmFilter(pq.page, 'review', { shop: GDC, date: D1, shift: 'A' });
+    check('amendment: the plant QM approves it', (await approveAll(pq.page)) === 1);
+    gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
+    const am = gl.find(v => v.submission.amendsSubmissionId);
+    check('server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author', am && am.submission.status === 'Approved' && cur(am.submission).quantity === 48 && am.submission.decisions.at(-1).decidedBy === fx.ids.pqm);
+
+    // ======================================================== Day 1, machining, leak test, rework and WIP: Synthetic Operator Machining (tablet portrait)
+    const m = await actor(browser, 'op.mc', 'tablet'); actors.push(m); let mp = m.page;
+    await signIn(mp, 'op.mc');
+    await mp.locator('label.choice', { has: mp.locator('input[name=station]'), hasText: 'MC-LINE' }).locator('input').check();
+    const offered = await mp.locator('input[name=machine]').evaluateAll(xs => xs.map(x => x.closest('label').innerText.split('\n')[0]));
+    check('machines: MC-LINE offers only its own machines SYN-M1 and SYN-M2 (not the leak testers)', offered.join(',') === 'SYN-M1,SYN-M2', offered.join(', '));
+    await startShift(mp, { station: 'MC-LINE', date: D1, machines: [M['SYN-M1'], M['SYN-M2']] });
+    await production(mp, { machine: M['SYN-M1'], produced: 80, model: 'SYN-MODEL-A' }); await sent(mp);
+    await production(mp, { machine: M['SYN-M2'], produced: 0 }); await sent(mp);
+    await reject(mp, { machine: M['SYN-M1'], category: 'Setting', qty: 1, model: 'SYN-MODEL-A' }); await sent(mp);
+
+    // lost acknowledgement: the server stores the entry, the answer never reaches the tablet; the same id is sent again
+    let dropped = 0;
+    await mp.route('**/api/register/submissions', async route => {
+      if (route.request().method() === 'POST' && dropped === 0) { dropped++; await route.fetch(); return route.abort('failed'); }
+      return route.continue();
+    });
+    await reject(mp, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 1, model: 'SYN-MODEL-A' });
+    for (let i = 0; i < 150 && dropped === 0; i++) await mp.waitForTimeout(100);   // the server has stored it; its answer is dropped
+    await settle(mp);
+    await mp.waitForFunction(() => /1 entry on this tablet not yet confirmed/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
+    check('failure: after a lost answer the tablet keeps the entry as not yet confirmed (it is resent with the same id)', dropped === 1 && /not yet confirmed by the server/.test(await mp.locator('#outboxCount').innerText()));
+    await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet keeps its copy as not yet confirmed and sends the same id again; the server answers "already received".');
+    await mp.unroute('**/api/register/submissions');
+    await sent(mp);
+    let ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
+    check('server: the resent entry is stored once (same id, no second copy)', dropped === 1 && ml.filter(v => cur(v.submission).defect === 'CHATTERING').length === 1);
+    await reject(mp, { machine: M['SYN-M1'], category: 'CRAM', defect: 'CASTING CRACK', qty: 2, model: 'SYN-MODEL-A', die: 'S1' }); await sent(mp);
+
+    // leak test at the LEAK station with two leak-testing machines
+    await startShift(mp, { station: 'LEAK', date: D1, machines: [M['SYN-L1'], M['SYN-L2']] });
+    await leak(mp, { machine: M['SYN-L1'], wheel: 'SYN-W-001', cast: D1, result: 'Pass' }); await sent(mp);
+    await leak(mp, { machine: M['SYN-L1'], wheel: 'SYN-W-002', cast: D1, result: 'Fail' }); await sent(mp);
+
+    // offline: saved on the tablet; the shift cannot be closed; the app is closed; on reopening the entry waits and is sent after sign-in
+    await m.ctx.setOffline(true); await mp.waitForTimeout(200);
+    await leak(mp, { machine: M['SYN-L2'], wheel: 'SYN-W-002', cast: D1, result: 'Pass' });
+    await mp.waitForSelector('.chip.saved', { timeout: 10000 }); await mp.waitForTimeout(200);
+    t = await text(mp);
+    check('offline: the entry is "Saved on this tablet" and the header says the tablet is offline', /Saved on this tablet/.test(t) && /Offline/.test(await mp.locator('#net').innerText()));
+    await shot(mp, '13_operator_offline_saved', 'tablet', 'Offline: the entry is saved on the tablet first (state "Saved on this tablet"); nothing is lost while the network is down.');
+    await closeMyShift(mp);
+    t = await text(mp);
+    check('offline: closing the shift is blocked while an entry of the shift is still on the tablet', /still on this tablet/.test(t) && await mp.getByRole('button', { name: 'Close my shift' }).isDisabled());
+    await shot(mp, '14_operator_close_blocked', 'tablet', 'Offline: the shift cannot be closed while an entry is still on the tablet.');
+    await mp.close();                                   // the app is closed with the entry still on the tablet
+    await m.ctx.setOffline(false);
+    mp = m.page = await newPage(m);
+    await mp.goto(BASE + '/register/'); await mp.waitForSelector('#loginForm');
+    check('recovery: after the app is closed and reopened, the sign-in screen says an entry waits on this tablet', /1 entry saved on this tablet waits to be sent/.test(await mp.locator('#waiting').innerText()));
+    await shot(mp, '15_sign_in_entry_waiting', 'phone', 'Recovery: the app was closed with an entry still on the tablet; on reopening, the sign-in screen says one entry waits to be sent.');
+    await signIn(mp, 'op.mc'); await sent(mp);
+    ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
+    check('recovery: after sign-in the waiting entry reaches the server (three leak tests, one copy each)', ml.filter(v => v.submission.kind === 'LeakTest').length === 3);
+
+    // rework (operations) and machining WIP
+    await startShift(mp, { station: 'REWORK', date: D1 });
+    await rework(mp, { stage: 'PT', op: 'Welding' }); await sent(mp);
+    await rework(mp, { stage: 'PT', op: 'Runout' }); await sent(mp);
+    await rework(mp, { stage: 'FI', op: 'Paint', cause: 'Hanger touch' }); await sent(mp);
+    await startShift(mp, { station: 'MC-WIP', date: D1 });
+    await wip(mp, { area: 'MC', qty: 25 }); await sent(mp);
+    await shot(mp, '16_operator_shift_machining', 'tablet', 'Operator (machining): entries across the machining line, leak test, rework bay and WIP store in one shift.');
+    await closeMyShift(mp);
+    await mp.getByRole('button', { name: 'Close my shift' }).click(); await mp.waitForSelector('select[name=date]'); await settle(mp);
+    check('operator: the machining shift is handed over once every entry reached the server', await onStart(mp));
+
+    await qmFilter(qp, 'review', { shop: CNC, date: D1, shift: 'A' });
+    const startQm2 = qp.getByRole('button', { name: 'Start my shift' }); if (await startQm2.count()) { await startQm2.click(); await settle(qp); }
+    const approvedM = await approveAll(qp);
+    check('reviewer: the twelve machining-shop entries of day 1 are approved', approvedM === 12, `${approvedM} approved`);
+    await qmFilter(qp, 'handover', { shop: CNC, date: D1, shift: 'A' });
+    const closeM = qp.getByRole('button', { name: 'Close shift' }); if (await closeM.count()) { await closeM.click(); await settle(qp); }
+    t = await text(qp);
+    check('reviewer: day 1 shift A in the machining shop is Closed', /\bClosed\b/.test(t), t.slice(0, 900).replace(/\s+/g, ' '));
+    await shot(qp, '16b_qm_handover_machining', 'desktop', 'Quality Manager: day 1 in the machining shop, closed: two machining machines with counts; the leak testers need none.');
+
+    // ======================================================== Day 2: no casting; 20 machined with one CRAM reject
+    await startShift(gp, { station: 'GDC-CAST', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    await production(gp, { machine: M['SYN-G1'], produced: 0 }); await sent(gp);
+    await production(gp, { machine: M['SYN-G2'], produced: 0 }); await sent(gp);
+    await startShift(mp, { station: 'MC-LINE', date: D2, machines: [M['SYN-M1'], M['SYN-M2']] });
+    await production(mp, { machine: M['SYN-M1'], produced: 20, model: 'SYN-MODEL-A' }); await sent(mp);
+    await production(mp, { machine: M['SYN-M2'], produced: 0 }); await sent(mp);
+    await reject(mp, { machine: M['SYN-M1'], category: 'CRAM', defect: 'CASTING CRACK', qty: 1, model: 'SYN-MODEL-A', die: 'S1' }); await sent(mp);
+    await qmFilter(qp, 'review', { shop: GDC, date: D2, shift: 'A' });
+    const a2 = await approveAll(qp);
+    await qmFilter(qp, 'review', { shop: CNC, date: D2, shift: 'A' });
+    const a3 = await approveAll(qp);
+    check('reviewer: the five day-2 entries are approved (the day-2 shifts stay open)', a2 + a3 === 5, `${a2} + ${a3}`);
+
+    // ======================================================== Management: morning screen and period (read only)
+    const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
+    await signIn(xp, 'mgmt');
+    check('management: read only — only the Morning and Period views, no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period');
+    t = await text(xp);
+    check('morning (day 1): overall 7 ÷ 100 = 7.00%', /Overall\s+7\.00%[\s\S]*?7 ÷ 100 = 7\.00%/.test(t));
+    check('morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)', /4 ÷ 100 = 4\.00%/.test(t));
+    check('morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%', /1 ÷ 80 = 1\.25%/.test(t) && /2 ÷ 80 = 2\.50%/.test(t));
+    check('morning (day 1): above the 5% target is said in words', /Above the 5% target/.test(t));
+    check('morning (day 1): leakage by casting date and rework in operations are shown', /Air leakage, by casting date/.test(t) && /Rework, in operations/.test(t));
+    await shot(xp, '17_morning', 'desktop', 'Morning meeting (management, read only): rates with the working, open shifts, top defects, decisions waiting, leakage and rework.');
+    await shot(xp, '17_morning', 'phone', 'Morning meeting on a phone.');
+    await axe(xp, 'morning screen');
+    await xp.locator('nav.tabs button', { hasText: 'Period' }).click(); await settle(xp);
+    const from = xp.getByLabel('From'); if ((await from.inputValue()) !== D1) { await from.fill(D1); await settle(xp); }
+    t = await text(xp);
+    check('period (day 1–2): overall 8 ÷ 100 = 8.00%', /8 ÷ 100 = 8\.00%/.test(t));
+    check('period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional', /SYN-MODEL-A S1\s+100\s+6\s+6\.00%\s+Provisional/.test(t));
+    await shot(xp, '18_period', 'desktop', 'Period report: Σ rejects ÷ Σ production, and die-wise casting-origin rejects with exposure.');
+    await shot(xp, '18_period', 'phone', 'Period report on a phone.');
+    await axe(xp, 'period report');
+    const per = (await call(tok.mgmt, 'GET', `/api/register/reports/period?from=${D1}&to=${D2}`)).body;
+    const ov = per.rates.find(r => r.name === 'Overall');
+    check('server: the period API gives 8 rejects ÷ 100 = 8.00 % overall', ov && ov.rejects === 8 && ov.production === 100 && Number(ov.rate).toFixed(2) === '8.00');
+
+    // ======================================================== Hindi: operator and Quality Manager screens
+    await gp.getByRole('button', { name: /Hindi|हिन्दी/ }).click(); await gp.waitForSelector('#outboxCount'); await settle(gp);
+    t = await text(gp);
+    check('Hindi: the operator screen switches to Hindi (lang="hi") and keeps the session', (await gp.evaluate(() => document.documentElement.lang)) === 'hi' && /एंट्री करें/.test(t) && /इस शिफ्ट की मेरी मशीनें/.test(t));
+    await shot(gp, '19_operator_shift_hindi', 'tablet', 'Hindi: the operator\'s shift screen in Hindi (defect, model, die and machine names stay as on the sheets).');
+    await shot(gp, '19_operator_shift_hindi', 'phone', 'Hindi: the operator\'s shift screen on a phone.');
+    await axe(gp, 'operator shift (Hindi)');
+    await gp.locator('.actions button').first().click(); await gp.waitForSelector('form h2');
+    await shot(gp, '20_operator_reject_form_hindi', 'phone', 'Hindi: the reject form.');
+    await axe(gp, 'operator reject form (Hindi)');
+    await gp.locator('form .row.end button').first().click(); await settle(gp);
+    await qp.getByRole('button', { name: /Hindi|हिन्दी/ }).click(); await qp.waitForSelector('nav.tabs'); await settle(qp);
+    await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' }).catch(() => { });
+    await qp.locator('nav.tabs button').nth(3).click(); await settle(qp);
+    t = await text(qp);
+    check('Hindi: the Quality Manager screen switches to Hindi', (await qp.evaluate(() => document.documentElement.lang)) === 'hi' && /हैंडओवर/.test(t));
+    await shot(qp, '21_qm_handover_hindi', 'landscape', 'Hindi: the Quality Manager\'s handover and close screen.');
+    await axe(qp, 'reviewer handover (Hindi)');
+
+    // the installed app opens without the network: the service worker keeps the register's own files (never /api)
+    const w = await actor(browser, 'offline-shell', 'tablet', { sw: true }); actors.push(w);
+    await w.page.goto(BASE + '/register/'); await w.page.waitForSelector('#loginForm');
+    const swReady = await w.page.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active)).catch(() => false);
+    await w.ctx.setOffline(true);
+    await w.page.reload().catch(() => { });
+    const shellOk = await w.page.locator('#loginForm').isVisible().catch(() => false);
+    check('offline: the installed app (service worker) opens its sign-in screen with no network', swReady && shellOk && /Offline/.test(await w.page.locator('#net').innerText().catch(() => '')));
+    await shot(w.page, '22_app_opens_offline', 'tablet', 'Offline: the register opens from its saved files with no network and says entries stay on this tablet.');
+    await w.ctx.setOffline(false);
+
+    for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
+  } catch (e) {
+    check('walkthrough ran to the end', false, e.stack || e.message);
+    for (const a of actors) if (a.errors.length) console.log(`page errors (${a.user}):`, a.errors.slice(0, 5).join(' | '));
+  } finally {
+    await browser.close();
+  }
+}
+
+main().then(() => {
+  const failed = results.filter(r => !r.ok);
+  fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ base: BASE, synthetic: true, checks: results, axe: axeRuns, screenshots: shots }, null, 2));
+  const lines = results.map(r => `${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail && !r.ok ? ' — ' + r.detail : ''}`);
+  lines.push('', `${results.length - failed.length} of ${results.length} checks passed; ${shots.length} screenshots; axe ${axeSrc ? 'run on ' + axeRuns.length + ' screens' : 'NOT run (no axe.min.js given)'}.`);
+  fs.writeFileSync(path.join(OUT, 'summary.txt'), lines.join('\n') + '\n');
+  const md = ['# Register walkthrough screenshots (synthetic data only)', '', 'Every figure, name and code in these screenshots is synthetic (`Register:SyntheticData=true`, accounts and machines from `seed.js`).', '',
+    '| Screenshot | Width | What it shows |', '|---|---|---|', ...shots.map(s => `| [${s.file}](screenshots/${s.file}) | ${s.view} | ${s.desc} |`)];
+  fs.writeFileSync(path.join(OUT, 'screenshots.md'), md.join('\n') + '\n');
+  console.log(lines.at(-1));
+  process.exit(failed.length ? 1 : 0);
+});

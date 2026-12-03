@@ -1,6 +1,48 @@
-# Paperless shop-floor register (Stage B1: server, rules and API)
+# Paperless shop-floor register (Stages B1 and B2)
 
-This branch adds the server side of the shop-floor register: schema `db/19`, Core rules, the API and tests. Screens, the phone outbox and screenshots follow in a later stage. All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
+Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
+
+## Screens (`/register`)
+
+The screens are served by the API at `/register/`. They are plain HTML, CSS and JavaScript with no outside libraries or fonts, under a strict content security policy. Each role sees its own home:
+- **Operator:** start the shift (station, shift, production day, machines), then punch what the station offers. The machine board shows each machine's count, rejects and state in words. Entries list with their state. *Hand over / close my shift*.
+- **Quality Manager / plant QM:** *To review*, *Returned*, *Posted*, *Handover & close*, *Morning*, *Period* for a chosen shop, day and shift. The review tab names waiting entries in the day's other shifts, one tap away.
+- **Management:** *Morning* and *Period*, read only.
+
+See `docs/register/COVERAGE_MATRIX.md` (Screens) for the journeys and the screenshots that show them.
+
+### Android tablets
+
+The screens are built for Android tablets in portrait and landscape. They also work on phones and desktops:
+- touch targets of at least 48 px;
+- states written in words, never colour alone;
+- no sideways scrolling at 390 px;
+- two columns from 900 px (punch on the left, entries on the right).
+
+Chrome on the tablet installs the register as an app (*Add to home screen*), with `manifest.webmanifest`. The service worker (`sw.js`) keeps only the register's own files so the app opens without the network. It never stores anything under `/api`.
+
+### Hindi
+
+A button in the header switches the screens between English and हिन्दी. The choice is kept on the tablet. Every screen text, server refusal and state is translated (`i18n.js`). Defect, model, die and machine names stay as on the sheets. The plant should review the Hindi wording before cutover (readiness table).
+
+### The tablet outbox
+
+Every entry is saved on the tablet (IndexedDB) **before** it is sent, under an id chosen on the tablet, and it shows one of these states:
+- **Saved on this tablet:** the tablet is offline, or the entry has not been sent yet.
+- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry.
+- **Submitted for approval:** the server has the entry. From then on, the server's state is shown (returned, approved, voided).
+- **Not accepted:** the server refused the entry, for example a second production count for the machine-shift or a late entry into a closed shift. The reason is shown, and the operator corrects and resends it or discards it.
+
+Each entry belongs to the person who saved it, the server it was saved for and their shift visit. It is sent only while that person is signed in to that server. The sign-in screen says how many entries wait on the tablet. A shift cannot be closed while one of its entries is still on the tablet.
+
+### Several machines per station
+
+Each machine is mapped to one station (`qa.RegisterStationMachines`, set with `PUT /api/register/admin/stations/{code}/machines`), for example:
+- two GDC casting machines at GDC-CAST;
+- two machining machines at MC-LINE;
+- two leak testers at LEAK.
+
+Once a shop's machines are mapped, a station offers only its own machines. Only machines at production stations need a count each shift, so leak testers never show as "count missing". A machine counts as in service on a production day if it was in service at any time that day.
 
 ## Roles and logins
 
@@ -96,13 +138,14 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 1. Run `db/19_upgrade_master_shopfloor_register.sql` on the master database after db/18, then apply the grants in `db/15_api_permissions.sql`. Both are idempotent.
 2. Assign the new roles to the plant QM and management accounts. Existing accounts keep their ids and history.
 3. Assign operators to stations: `PUT /api/register/admin/users/{id}/stations`.
-4. Set `Register:Cutover` only when a sheet family's replacement has been reconciled and signed off. Before cutover the register gives no figures.
+4. Map the machines to their stations: `PUT /api/register/admin/stations/{code}/machines` with the machine ids. A machine belongs to one station; mapping it to another moves it.
+5. Set `Register:Cutover` only when a sheet family's replacement has been reconciled and signed off. Before cutover the register gives no figures.
 
 ## API (`/api/register`)
 
 | Method | Endpoint |
 |---|---|
-| GET | `me`, `models` |
+| GET | `me`, `models`, `context` (who is signed in, their stations and machines, open shift; with the shift calendar) |
 | GET | `catalogue` |
 | POST | `shift/start`, `shift/end` |
 | POST | `submissions` |
@@ -112,16 +155,17 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 | POST | `shifts/close`, `shifts/reopen`, `shifts/cover` |
 | GET | `reports/morning`, `reports/period` |
 | POST | `admin/dies` |
-| PUT | `admin/users/{id}/stations`, `admin/dies/{id}/active` |
+| PUT | `admin/users/{id}/stations`, `admin/stations/{code}/machines`, `admin/dies/{id}/active` |
 
 ## Tests
 
 | Suite | Result |
 |---|---|
-| Unit: register rules (walkthrough 7.00 % and 8.00 %, machine-shift states, ledger, leakage, rework, die, WIP, catalogue, validation) | 67 register tests, part of 464 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 13) | pass |
-| Existing integration suite | 74 pass (87 in total with the register) |
+| Unit: register rules (walkthrough 7.00 % and 8.00 %, machine-shift states, ledger, leakage, rework, die, WIP, catalogue, validation, station machines, whole-day roster) | 474 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 14, including several machines per station) | pass |
+| Whole integration suite | 88 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 33 screenshots, axe on 12 screens) | 90 of 90 checks pass (`docs/evidence/register-b2/`) |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
 The integration tests cover:
@@ -138,4 +182,17 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-Device checks (a release-signed shared handset: save, recovery, handover) are **not run** here; they belong to Stage B2.
+## Readiness (stage B2)
+
+| Item | State | Evidence or what is missing |
+|---|---|---|
+| Server rules, API, schema `db/19` with the station-machine map | Ready for review | Unit and integration suites (Tests above) |
+| Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
+| Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
+| Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; plant question 12 |
+| Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |
+| Supervised November review on the register | **Not run** | Needs the plant's sign-off on the station-machine list (question 11) and a cutover date |
+| Live capture on a shared, release-signed Android tablet: save, recovery and handover | **Not run** | Needs the tablet, the plant network and a release-signed install; live capture stays on hold until these pass |
+| Retiring each workbook family | **Not started** | A sheet is retired only once the plant has reconciled and signed off its replacement (coverage matrix, acceptance test per family) |
+| Merge, deployment, live plant connection | **Not done** | Each needs separate authorization |
+

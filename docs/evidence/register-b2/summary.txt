@@ -1,0 +1,92 @@
+PASS  layout: 01_sign_in fits the phone 390×844 without sideways scrolling
+PASS  axe: sign-in has no serious or critical WCAG 2.1 AA violation
+PASS  sign-in: hidden controls stay hidden ("Sign out" is not shown before anyone signs in)
+PASS  sign-in: after signing in, "Sign out" and the synthetic-data badge are shown
+PASS  operator: the start screen asks for station, shift, production day and machines
+PASS  operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2
+PASS  layout: 02_operator_start fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 02_operator_start fits the phone 390×844 without sideways scrolling
+PASS  axe: operator start has no serious or critical WCAG 2.1 AA violation
+PASS  operator: the shift screen shows the station, shift and machines
+PASS  layout: 03_operator_reject_form fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 03_operator_reject_form fits the phone 390×844 without sideways scrolling
+PASS  axe: operator reject form has no serious or critical WCAG 2.1 AA violation
+PASS  operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)
+PASS  operator: each saved entry reads "Submitted for approval" once the server confirms it
+PASS  failure: a second production count for SYN-G1 is refused ("Not accepted") with the reason
+PASS  failure: the refused entry is discarded from the tablet
+PASS  server: exactly one production count for SYN-G1 on day 1
+PASS  layout: 05_operator_shift fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 05_operator_shift fits the phone 390×844 without sideways scrolling
+PASS  axe: operator shift has no serious or critical WCAG 2.1 AA violation
+PASS  reviewer: the Quality Manager records being on the shift
+PASS  reviewer: seven entries wait for review
+PASS  layout: 06_qm_review fits the phone 390×844 without sideways scrolling
+PASS  axe: reviewer: to review has no serious or critical WCAG 2.1 AA violation
+PASS  reviewer: the other six entries are ratified and approved through the screen
+PASS  operator: the returned entry shows "Returned for correction" and the reviewer's note
+PASS  layout: 07_operator_returned fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  operator: the correction shows the change "quantity 2 → 1"
+PASS  reviewer: the correction (version 2) shows what changed
+PASS  reviewer: the corrected entry is approved
+PASS  server: the cold-shot reject is approved at version 2 with quantity 1
+PASS  layout: 08_operator_handover fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  axe: operator handover has no serious or critical WCAG 2.1 AA violation
+PASS  operator: after closing, the tablet is back at the start screen
+PASS  reviewer: day 1 shift A in GDC is Closed, with who worked it
+PASS  layout: 09_qm_handover fits the phone 390×844 without sideways scrolling
+PASS  axe: reviewer: handover has no serious or critical WCAG 2.1 AA violation
+PASS  failure: a late entry into a closed shift is refused with the reason
+PASS  server: the closed shift has no late entry
+PASS  self-approval: the author of the amendment is not offered Ratify & approve
+PASS  amendment: another Quality Manager is told the plant QM approves amendments
+PASS  amendment: the plant QM approves it
+PASS  server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author
+PASS  machines: MC-LINE offers only its own machines SYN-M1 and SYN-M2 (not the leak testers)
+PASS  failure: after a lost answer the tablet keeps the entry as not yet confirmed (it is resent with the same id)
+PASS  layout: 12_operator_lost_answer fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  server: the resent entry is stored once (same id, no second copy)
+PASS  offline: the entry is "Saved on this tablet" and the header says the tablet is offline
+PASS  layout: 13_operator_offline_saved fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  offline: closing the shift is blocked while an entry of the shift is still on the tablet
+PASS  layout: 14_operator_close_blocked fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  recovery: after the app is closed and reopened, the sign-in screen says an entry waits on this tablet
+PASS  layout: 15_sign_in_entry_waiting fits the phone 390×844 without sideways scrolling
+PASS  recovery: after sign-in the waiting entry reaches the server (three leak tests, one copy each)
+PASS  layout: 16_operator_shift_machining fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  operator: the machining shift is handed over once every entry reached the server
+PASS  reviewer: the twelve machining-shop entries of day 1 are approved
+PASS  reviewer: day 1 shift A in the machining shop is Closed
+PASS  reviewer: the five day-2 entries are approved (the day-2 shifts stay open)
+PASS  management: read only — only the Morning and Period views, no review or close
+PASS  morning (day 1): overall 7 ÷ 100 = 7.00%
+PASS  morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)
+PASS  morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%
+PASS  morning (day 1): above the 5% target is said in words
+PASS  morning (day 1): leakage by casting date and rework in operations are shown
+PASS  layout: 17_morning fits the phone 390×844 without sideways scrolling
+PASS  axe: morning screen has no serious or critical WCAG 2.1 AA violation
+PASS  period (day 1–2): overall 8 ÷ 100 = 8.00%
+PASS  period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional
+PASS  layout: 18_period fits the phone 390×844 without sideways scrolling
+PASS  axe: period report has no serious or critical WCAG 2.1 AA violation
+PASS  server: the period API gives 8 rejects ÷ 100 = 8.00 % overall
+PASS  Hindi: the operator screen switches to Hindi (lang="hi") and keeps the session
+PASS  layout: 19_operator_shift_hindi fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 19_operator_shift_hindi fits the phone 390×844 without sideways scrolling
+PASS  axe: operator shift (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  layout: 20_operator_reject_form_hindi fits the phone 390×844 without sideways scrolling
+PASS  axe: operator reject form (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  Hindi: the Quality Manager screen switches to Hindi
+PASS  axe: reviewer handover (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  offline: the installed app (service worker) opens its sign-in screen with no network
+PASS  layout: 22_app_opens_offline fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  no script errors in the op.gdc session
+PASS  no script errors in the qm.a session
+PASS  no script errors in the qm.b session
+PASS  no script errors in the pqm session
+PASS  no script errors in the op.mc session
+PASS  no script errors in the mgmt session
+PASS  no script errors in the offline-shell session
+
+90 of 90 checks passed; 33 screenshots; axe run on 12 screens.

@@ -49,6 +49,19 @@ public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, str
 public sealed record MorningReport(DateOnly Date, string Source, bool Provisional, string ProvisionalNote, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> OpenShifts,
     IReadOnlyList<DefectCount> TopDefects, int AwaitingApproval, int Returned, IReadOnlyList<LeakageRules.ByCastingDate> Leakage, IReadOnlyDictionary<string, int> ReworkOperations);
 
+/// <summary>What a register screen needs after sign-in: the person's register role, their stations with the machines in
+/// service on the day (operators), their open shift (to resume after a reload), the shops they review and the alternates
+/// they may hand a shift to (Quality Managers). Nothing here is a figure.</summary>
+public sealed record RegisterContext(string RegisterRole, int UserId, string DisplayName, string Source, bool Synthetic, DateOnly Date,
+    IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
+    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People);
+/// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
+public sealed record ShopMachineRef(int Id, int ShopId, string Code, string Name, string? StationCode, bool IsActive);
+public sealed record StationContext(string Code, int ShopId, string Name, string Stage, IReadOnlyList<string> Kinds, IReadOnlyList<MachineRef> Machines);
+public sealed record MachineRef(int Id, string Code, string Name);
+public sealed record ShopRef(int Id, string Code, string Name);
+public sealed record PersonRef(int Id, string DisplayName);
+
 public sealed class RegisterService
 {
     private readonly IRegisterStore _store;
@@ -87,14 +100,39 @@ public sealed class RegisterService
         return shops.Contains(s.ShopId) || await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode);
     }
 
-    /// <summary>Historical roster: the shop's machines active on that production day (retired machines drop out from their retirement).</summary>
+    /// <summary>Historical roster: the shop's machines in service at any time on that production day. A machine added or
+    /// brought back during the day counts from that day; a retired machine drops out from the day after its retirement.</summary>
     public async Task<IReadOnlyList<int>> RosterAsync(int shopId, DateOnly date)
     {
         var machines = await _master.GetMachinesAsync(shopId, null, null);
         var history = MachineHistory.Build(await _master.GetMachineStatusEventsAsync());
-        var at = date.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc);
-        return machines.Where(m => history.TryGetValue(m.Id, out var h) ? h.ActiveAt(at) : m.IsActive).Select(m => m.Id).ToList();
+        var from = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var to = from.AddDays(1);
+        return machines.Where(m => history.TryGetValue(m.Id, out var h) ? h.ActiveDuring(from, to) : m.IsActive).Select(m => m.Id).ToList();
     }
+
+    /// <summary>The machine named on an entry must be one of the station's machines in service that day; a station with
+    /// machines mapped needs one on production, rejects and leak tests. Null when the machine is acceptable.</summary>
+    private async Task<(string Code, string Message)?> CheckMachineAsync(Station station, DateOnly date, string kind, int? machineId)
+    {
+        if (machineId is not int mid)
+            return StationMachines.NeedsMachine(kind) && station.Machines.Count > 0 ? ("machine_required", "Choose the machine.") : null;
+        var all = await _store.GetStationsAsync();
+        var m = await _master.GetMachineAsync(mid);
+        if (m is null || m.ShopId != station.ShopId) return ("machine_not_in_shop", "This machine is not in the station's shop.");
+        var shopRoster = await RosterAsync(station.ShopId, date);
+        if (!shopRoster.Contains(mid)) return ("machine_retired", "This machine was not in service on that day.");
+        if (!StationMachines.AtStation(station, all, shopRoster).Contains(mid)) return ("machine_not_at_station", "This machine does not work at this station.");
+        return null;
+    }
+
+    /// <summary>The machines in service that day at this station (see <see cref="StationMachines"/>).</summary>
+    public async Task<IReadOnlyList<int>> StationRosterAsync(Station station, DateOnly date) =>
+        StationMachines.AtStation(station, await _store.GetStationsAsync(), await RosterAsync(station.ShopId, date));
+
+    /// <summary>The shop's machines in service that day that are expected to have a production count each shift.</summary>
+    public async Task<IReadOnlyList<int>> ProducingRosterAsync(int shopId, DateOnly date) =>
+        StationMachines.Producing(shopId, await _store.GetStationsAsync(), await RosterAsync(shopId, date));
 
     public async Task<ServiceResult<IReadOnlyList<Station>>> MyStationsAsync(CurrentUser u)
     {
@@ -186,12 +224,8 @@ public sealed class RegisterService
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
-            if (r.Payload.MachineId is int mid)
-            {
-                var m = await _master.GetMachineAsync(mid);
-                if (m is null || m.ShopId != station.ShopId) return Fail<SubmitResult>(ErrorKind.Validation, "machine_not_in_shop", "This machine is not in the station's shop.");
-                if (!(await RosterAsync(station.ShopId, r.ProductionDate)).Contains(mid)) return Fail<SubmitResult>(ErrorKind.Validation, "machine_retired", "This machine was not in service on that day.");
-            }
+            var check = await CheckMachineAsync(station, r.ProductionDate, r.Kind, r.Payload.MachineId);
+            if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message);
         }
         if (!amendment && r.Kind == RegisterKinds.Production && r.Payload.MachineId is int pm
             && (await _store.ListAsync(new RegisterQuery([station.ShopId], r.ProductionDate, r.ProductionDate, r.ShiftCode, null, null, 5000)))
@@ -246,12 +280,8 @@ public sealed class RegisterService
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
-            if (r.Payload.MachineId is int mid && r.Payload.MachineId != s.Current.MachineId)
-            {
-                var m = await _master.GetMachineAsync(mid);
-                if (m is null || m.ShopId != s.ShopId) return Fail<SubmissionView>(ErrorKind.Validation, "machine_not_in_shop", "This machine is not in the station's shop.");
-                if (!(await RosterAsync(s.ShopId, s.ProductionDate)).Contains(mid)) return Fail<SubmissionView>(ErrorKind.Validation, "machine_retired", "This machine was not in service on that day.");
-            }
+            if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.Kind, r.Payload.MachineId) is { } bad)
+                return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
         }
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
         var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, Now, r.Note?.Trim());
@@ -324,8 +354,8 @@ public sealed class RegisterService
             var station = (await MyStationsAsync(u)).Value?.FirstOrDefault(s => s.Code == stationCode);
             if (station is null) return Fail<ShiftAttendance>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
             shop = station.ShopId; code = station.Code;
-            var roster = await RosterAsync(shop, date);
-            if (machines.Any(m => !roster.Contains(m))) return Fail<ShiftAttendance>(ErrorKind.Validation, "machine_not_in_service", "A chosen machine is not in this shop's roster for that day.");
+            var roster = await StationRosterAsync(station, date);
+            if (machines.Any(m => !roster.Contains(m))) return Fail<ShiftAttendance>(ErrorKind.Validation, "machine_not_in_service", "A chosen machine does not work at this station or is not in service that day.");
         }
         else if (role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
         {
@@ -336,6 +366,51 @@ public sealed class RegisterService
         var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, Now, null);
         await _store.StartAttendanceAsync(a);
         return ServiceResult<ShiftAttendance>.Ok(a);
+    }
+
+    public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)
+    {
+        var role = RoleOf(u);
+        if (role == RegisterRoles.None) return Fail<RegisterContext>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+        var stations = new List<StationContext>();
+        var readable = await ReadableShopsAsync(u);
+        if (role != RegisterRoles.Management)
+        {
+            // Operators: their own stations. Quality Managers: every station of the shops they review (to read and amend entries).
+            var machines = await _master.GetMachinesAsync(null, null, null);
+            var list = role == RegisterRoles.Operator ? (await MyStationsAsync(u)).Value!
+                : (await _store.GetStationsAsync()).Where(s => s.IsActive && (readable is null || readable.Contains(s.ShopId))).ToList();
+            foreach (var s in list)
+            {
+                var roster = (await StationRosterAsync(s, date)).ToHashSet();
+                stations.Add(new StationContext(s.Code, s.ShopId, s.Name, s.Stage, s.Kinds,
+                    machines.Where(m => m.ShopId == s.ShopId && roster.Contains(m.Id)).OrderBy(m => m.MachineCode, StringComparer.Ordinal).Select(m => new MachineRef(m.Id, m.MachineCode, m.MachineName)).ToList()));
+            }
+        }
+        // The open stint (started, not ended) on the day before, the day or the day after: a night shift crosses midnight.
+        ShiftAttendance? open = null;
+        if (role is RegisterRoles.Operator or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
+            foreach (var d in new[] { date.AddDays(-1), date, date.AddDays(1) })
+                foreach (var a in await _store.ListAttendanceAsync(u.Id, null, d, null))
+                    if (a.EndedAt is null && (open is null || a.StartedAt > open.StartedAt)) open = a;
+        var shops = role == RegisterRoles.Operator ? [] : (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (readable is null || readable.Contains(s.Id)))
+            .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
+        var alternates = role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager
+            ? (await _master.GetUsersAsync(null, true)).Where(x => x.Id != u.Id && RegisterRoleMap.For(x.Role?.RoleName ?? "") is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
+                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList()
+            : [];
+        // Reviewers and management read entries: they get the names of the machines and people the entries refer to.
+        var shopMachines = new List<ShopMachineRef>(); var people = new List<PersonRef>();
+        if (role != RegisterRoles.Operator)
+        {
+            var at = (await _store.GetStationsAsync()).SelectMany(s => s.Machines.Select(m => (m, s.Code))).ToDictionary(x => x.m, x => x.Code);
+            shopMachines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Any(s => s.Id == m.ShopId))
+                .Select(m => new ShopMachineRef(m.Id, m.ShopId, m.MachineCode, m.MachineName, at.GetValueOrDefault(m.Id), m.IsActive)).ToList();
+            people = (await _master.GetUsersAsync(null, null)).Where(x => RegisterRoleMap.For(x.Role?.RoleName ?? "") != RegisterRoles.None)
+                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList();
+        }
+        var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
+        return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
@@ -365,7 +440,7 @@ public sealed class RegisterService
     {
         var all = await _store.ListAsync(new RegisterQuery([shopId], date, date, shift, null, null, 5000));
         var facts = PostedView.Resolve(all);
-        var roster = await RosterAsync(shopId, date);
+        var roster = await ProducingRosterAsync(shopId, date);
         var machines = MachineShiftRules.Classify(roster, facts);
         int pending = all.Count(s => s.Status == SubmissionStatus.Submitted), returned = all.Count(s => s.Status == SubmissionStatus.Returned);
         int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
@@ -374,7 +449,7 @@ public sealed class RegisterService
         if (returned > 0) ex.Add($"{returned} returned for correction");
         if (missing > 0) ex.Add($"{missing} machine{(missing > 1 ? "s" : "")} without a production count");
         if (unconfirmed > 0) ex.Add($"{unconfirmed} machine{(unconfirmed > 1 ? "s" : "")} ran with no rejects punched and none confirmed");
-        if (unsynced > 0) ex.Add($"{unsynced} saved on the phone and not yet confirmed by the server");
+        if (unsynced > 0) ex.Add($"{unsynced} saved on a device and not yet confirmed by the server");
         var close = await _store.GetShiftCloseAsync(shopId, date, shift);
         var status = close?.Status ?? ShiftCloseStatus.Open;
         var sups = (await _master.GetAllUserShopsAsync()).Where(x => x.ShopId == shopId).Select(x => x.UserId).ToHashSet();
@@ -430,7 +505,7 @@ public sealed class RegisterService
         foreach (var shop in shops.Where(s => s.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc))
             for (var d = from; d <= to; d = d.AddDays(1))
             {
-                var roster = await RosterAsync(shop.Id, d);
+                var roster = await ProducingRosterAsync(shop.Id, d);
                 foreach (var sh in shifts)
                 {
                     var shiftFacts = facts.Where(f => f.ShopId == shop.Id && f.ProductionDate == d && f.ShiftCode == sh).ToList();

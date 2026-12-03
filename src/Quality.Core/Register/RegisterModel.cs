@@ -125,8 +125,12 @@ public sealed record DieMasterRow(string Model, string Cavity);
 
 public sealed record FieldChange(string Field, string? Before, string? After);
 
-/// <summary>A station on the floor: its shop and the operator actions it offers.</summary>
-public sealed record Station(string Code, int ShopId, string Name, IReadOnlyList<string> Kinds, bool IsActive = true, string Stage = "");
+/// <summary>A station on the floor: its shop, the operator actions it offers and the machines that work there (empty: none
+/// mapped yet, and the shop's machines are used).</summary>
+public sealed record Station(string Code, int ShopId, string Name, IReadOnlyList<string> Kinds, bool IsActive = true, string Stage = "", IReadOnlyList<int>? MachineIds = null)
+{
+    public IReadOnlyList<int> Machines => MachineIds ?? [];
+}
 
 /// <summary>One option an operator may punch: a defect column of a DPR stage sheet (Category Casting / MR / Setting / CRAM), or a
 /// rework operation or cause of Detailed Rework Data. SourceSheet and SourceColumn say which workbook column it replaces.</summary>
