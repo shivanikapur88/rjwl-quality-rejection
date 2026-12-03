@@ -1335,7 +1335,7 @@ v38 fixes her three High, four Medium and one Low point, and the preview harness
 
 ## 55. Shared dashboard v39: Astra's seven corrections to v38 (branch `claude/dashboard-v39`)
 
-Base: `claude/dashboard-v38` (`de0628b`, store version 46). v39 fixes the seven points Astra raised on v38. Each has a synthetic regression through the upload dialog or the rendered screen, and every one fails on the v38 build. **Not published:** the store stays at version 46 until publishing is separately authorized. Basic suite only (owner, 3 Dec). Details: `docs/evidence/dashboard-v39/README.md`.
+Base: `claude/dashboard-v38` (`de0628b`, store version 46). v39 fixes the seven points Astra raised on v38. Each has a synthetic regression through the upload dialog or the rendered screen, and every one fails on the v38 build. **Published on 3 Dec 2026 as store version 47** with the owner's authorization (see §56). Basic suite only (owner, 3 Dec). Details: `docs/evidence/dashboard-v39/README.md`.
 
 | Check | Result |
 |---|---|
@@ -1350,3 +1350,15 @@ Base: `claude/dashboard-v38` (`de0628b`, store version 46). v39 fixes the seven 
 | New tests on the v38 build | U23–U29 and O39–O40 all fail |
 | Overview O1–O38, upload U1–U22, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, labels, leak, reader, Replace | pass (U4 and reader W4c harness changes documented; both pass on v38 too) |
 | Plant workbook (private, figures not printed) | the six tables, problems, month rates and checks are identical between v38 and v39 |
+
+## 56. Release of 3 Dec 2026: the review stack merged into main, dashboard v39 published
+
+The owner authorized both steps on 3 Dec 2026 ("merge and publish"). The choices were the whole stack into main, and dashboard v39 as store version 47. Details: `docs/evidence/release-2026-12-03/README.md`.
+
+| Step | Result |
+|---|---|
+| Merge | PRs #1 to #37 retargeted to `main` one at a time and merged with merge commits, bottom-up; every one "clean". Before merging, each PR's head contained its base. `main` = `1de42b3`. |
+| Content check | `main` differs from `claude/shopfloor-register-b3` (`777daad`) by exactly the v38→v39 diff (50 files, evidence and `TEST_EVIDENCE.md` only). |
+| Build and unit suite on `main` | Core, Api and unit tests build with 0 warnings; unit 483 of 483 pass. The integration suite (98) and the register walkthrough (119) ran on `777daad`, whose source is identical. |
+| Deployment | None. The repository has no workflows, and nothing was deployed to a server or connected to the plant. |
+| Publication | Dashboard v39 as store version 47, page only; read back equal to `build/` (`docs/evidence/dashboard-v39/publication_record.json`). |

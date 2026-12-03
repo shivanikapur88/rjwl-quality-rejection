@@ -4,7 +4,7 @@ Basis: PR #33, branch `claude/dashboard-v38`, commit `de0628b` (store version 46
 
 This round fixes the seven points Astra raised on v38. Each fix has a synthetic regression that goes through the normal screen or upload path. The new tests (U23–U29, O39–O40) pass on v39. Run against the v38 build with v38's own tables folder and harness, every one of them fails (`results/new_tests_on_v38_build_*.json`). Each failure shows the old result. Following the owner's 3 Dec instruction, only the basic test suite ran, with no mutation run.
 
-**Not published.** The store stays at version 46. Publishing v39 needs separate authorization. No plant data is in this folder.
+**Published on 3 Dec 2026 as store version 47**, with the owner's authorization (`publication_record.json`). Until then the store stayed at version 46. No plant data is in this folder.
 
 | # | Astra (v38) | Fix in v39 | Regression (old result on v38 → v39) |
 |---|---|---|---|
@@ -62,3 +62,7 @@ The November workbook was read privately with the v38 and v39 pages. Only "ident
 - **Reader W2, W4a, W4b, W4c (`harness/v23reader.js`).** These v23 workbooks drop the 2 Sep register row but keep that day's rework, so v39 also names the rework day (point 2). W4c was read as "differs" before and is now refused for that reason only. Its assertion still requires that the note in PT column AC is **not** stage activity: PT is never named. The changed test passes on v38 too.
 
 **Still manual:** the populated dialog on a real iPhone and a real Android phone. Only Chromium is available here.
+
+## Publication
+
+Page only, as store version 47 (`publication_record.json`), authorized by the owner on 3 Dec 2026. Before writing, the stored `index.html` was read back at version 46 and found equal to the v38 build. Then three new parts and `index.html` pinned to version 46 were written in one atomic batch. The read-back afterwards found all seven files of `build/` in the store with their SHA-256. The die datasets are unchanged at version 7. Astra has not yet reviewed v39.
