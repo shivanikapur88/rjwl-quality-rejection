@@ -1299,3 +1299,21 @@ v36 fixes her five High, three Medium and four Low or design points. Every new t
 | Die card, load, importers, builder, verifier, contrast (0 of 17,382), design, reader, Replace | pass |
 | Live | store version 43 read back equal to `build/` |
 | Live, version 44 | The dashboard's own check of version 43 reported `no_function` on `heatScale`: the heat map caption had no drawing of its own. Fixed with its own drawing. O30 fails on the version-43 build and passes now. Basic suite rerun on the new build: pass. Store version 44 read back equal to `build/`. |
+
+## 53. Shared dashboard v37: Astra's review of v36 (branch `claude/dashboard-v37`)
+
+Base: `claude/dashboard-v36`. Astra's verdict on v36:
+- fit for supervised November die reviews;
+- use in the morning meeting with a register cross-check on missing production;
+- hold routine use of Upload sheets.
+
+v37 fixes her three High, four Medium and one Low point. Every new test fails on the v36 build, run with v36's own tables folder. Basic suite only (owner, 3 Dec). Published as store version 45, page only. Details: `docs/evidence/dashboard-v37/README.md`.
+
+| Check | Result |
+|---|---|
+| Upload U14–U16 (new suite, mock store) | U14: a validation error is masked until the reopened visit is confirmed; U15: a Replace that completed while the visit check was pending is never reported as "Nothing was changed", and a later confirmed visit sees "Updated"; U16: no workbook can be chosen while a visit is checked |
+| Overview O1–O34 | O26 rewritten: every red paint on every tab names its own value above its own target, or is the loss band or a key; O31 a blank casting count with zeros elsewhere is unknown, never an all-clear or a rest day; O32 the calendar and the month agree on an undefined rate; O33 the heat caption follows the department; O34 late-only CRAM is counted and the accessible summary is current |
+| Preview harness | draws only what became visible (a tooltip no longer redraws the page); a calculation on a failed input is an error |
+| Upload U1–U13, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, reader, Replace | pass |
+| Live | store version 45 read back equal to `build/` |
+

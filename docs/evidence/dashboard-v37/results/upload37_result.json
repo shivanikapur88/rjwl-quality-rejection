@@ -1,0 +1,103 @@
+{
+ "errs": [],
+ "U14": {
+  "ok": true,
+  "confirmed": {
+   "at": "reading",
+   "during": {
+    "status": "Checking editor…",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": true
+   },
+   "after": {
+    "status": "Not read: The workbook cannot be used as it is: GDC Stage!AE44: Rej. Qty 7 is not its defects + warm-up (0). Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": false
+   }
+  },
+  "refused": {
+   "at": "reading",
+   "during": {
+    "status": "Checking editor…",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": true
+   },
+   "after": {
+    "status": "Not read: Your editor or edit permission could not be confirmed, so the workbook was discarded. Choose it again. Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": null,
+    "apply": true,
+    "picker": true
+   }
+  }
+ },
+ "U15": {
+  "pending": {
+   "phase": "done",
+   "status": "Checking editor…"
+  },
+  "failed": {
+   "phase": "done",
+   "status": "Your editor or edit permission could not be confirmed, so the outcome of this Replace is not shown here. A verified editor can check the publication outcome in Data & KPIs (Publication read-back)."
+  },
+  "store": {
+   "pointing": [
+    "daily",
+    "model_stage",
+    "model_defect",
+    "model_daily",
+    "rework_daily",
+    "defect_daily"
+   ],
+   "complete": true
+  },
+  "later": {
+   "phase": "done",
+   "status": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Every file, record and the title were read back and match; the check is recorded for readers."
+  },
+  "ok": true
+ },
+ "U16": {
+  "first": {
+   "phase": "differs",
+   "file": "synthetic_month.xlsx"
+  },
+  "during": {
+   "picker": true,
+   "phase": "verifying"
+  },
+  "tried": "set",
+  "back": {
+   "phase": "differs",
+   "file": "synthetic_month.xlsx",
+   "grid": true,
+   "picker": false
+  },
+  "second": {
+   "phase": "differs",
+   "file": "base.xlsx",
+   "grid": true
+  },
+  "ok": true
+ },
+ "ok": {
+  "U14": true,
+  "U15": true,
+  "U16": true
+ },
+ "all": true
+}

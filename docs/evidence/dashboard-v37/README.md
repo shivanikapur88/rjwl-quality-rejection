@@ -48,4 +48,12 @@ Page only, as store version 45 (`publication_record.json`). The die datasets are
 
 ## Checks (basic suite)
 
-RESULTS_TABLE
+| Suite | Result |
+|---|---|
+| Overview O1–O34, upload U1–U13 and U14–U16, die card G1–G49, load L1–L17 | pass |
+| The new tests on the v36 build (its own tables folder) | O26, O31, O32, O33, O34, U14, U15, U16 fail |
+| Die importer (41), WIP importer (38), builder B1–B18, verifier (9) | pass; the build reproduces byte for byte |
+| Contrast | 0 of 17,382 below the minimums |
+| Phone and tablet, 10 profiles, populated dialog with keyboard tick (M8) | pass |
+| One-writer, design, labels, leak, reader, Replace | pass |
+| Mutation | not run (owner, 3 Dec: basic tests only) |

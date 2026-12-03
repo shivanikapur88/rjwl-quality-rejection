@@ -1,0 +1,59 @@
+{
+ "what": "Shared dashboard page v37: Astra's review of v36",
+ "authorized": "the owner's standing authorization to publish fix rounds",
+ "order": [
+  "1. 5 new parts (rj-1.320c309a.js, rj-2.966a6cf4.js, rj-3.48c760fd.js, rj-4.b16328df.js, rj-5.7cceff54.js)",
+  "2. files/index.html pinned to version 44, now 45; in one atomic batch",
+  "3. read back: all 7 files of build/ in the store with their SHA-256"
+ ],
+ "datasets": "unchanged (die tables at version 7)",
+ "page": {
+  "store_version_before": 44,
+  "store_version_after": 45,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "2bbdc56532111290d7c30b59391f15a6109a2dec29a167cf5fe4ba4c02491b2a",
+    "stored_bytes": 45251,
+    "written": true
+   },
+   {
+    "name": "rj.fdf1c11b.css",
+    "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+    "stored_bytes": 34536,
+    "written": false
+   },
+   {
+    "name": "rj-1.320c309a.js",
+    "sha256": "320c309a379fdc076c006f796fb3ab5a048f6588891411997bda5e4ad561b8c9",
+    "stored_bytes": 25226,
+    "written": true
+   },
+   {
+    "name": "rj-2.966a6cf4.js",
+    "sha256": "966a6cf49c8a08bc79b46747a8c778fc6f071b85481a85f79d31a7b11fd14a0e",
+    "stored_bytes": 20239,
+    "written": true
+   },
+   {
+    "name": "rj-3.48c760fd.js",
+    "sha256": "48c760fd8ee4298703ae3e821983bf57867d3d17dc861fc96a5e86205bcf778c",
+    "stored_bytes": 49024,
+    "written": true
+   },
+   {
+    "name": "rj-4.b16328df.js",
+    "sha256": "b16328df3d54ff9d1180e4ef2fb8df4ad6b0df9281e121fce639ffab720bb841",
+    "stored_bytes": 3192,
+    "written": true
+   },
+   {
+    "name": "rj-5.7cceff54.js",
+    "sha256": "7cceff5424820685319cd3b7ba3ae6844c1282710454f3c757e8fda2ab903e98",
+    "stored_bytes": 120479,
+    "written": true
+   }
+  ]
+ },
+ "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+}

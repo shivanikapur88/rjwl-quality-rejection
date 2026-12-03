@@ -1,0 +1,103 @@
+{
+ "errs": [],
+ "U14": {
+  "ok": false,
+  "confirmed": {
+   "at": "reading",
+   "during": {
+    "status": "Not read: The workbook cannot be used as it is: GDC Stage!AE44: Rej. Qty 7 is not its defects + warm-up (0). Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": false
+   },
+   "after": {
+    "status": "Not read: The workbook cannot be used as it is: GDC Stage!AE44: Rej. Qty 7 is not its defects + warm-up (0). Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": false
+   }
+  },
+  "refused": {
+   "at": "reading",
+   "during": {
+    "status": "Not read: The workbook cannot be used as it is: GDC Stage!AE44: Rej. Qty 7 is not its defects + warm-up (0). Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": "totalOnly.xlsx",
+    "apply": true,
+    "picker": false
+   },
+   "after": {
+    "status": "Not read: Your editor or edit permission could not be confirmed, so the workbook was discarded. Choose it again. Nothing was changed.",
+    "grid": false,
+    "checks": false,
+    "phase": "error",
+    "file": null,
+    "apply": true,
+    "picker": false
+   }
+  }
+ },
+ "U15": {
+  "pending": {
+   "phase": "done",
+   "status": "Checking editor…"
+  },
+  "failed": {
+   "phase": "error",
+   "status": "Not read: Your editor or edit permission could not be confirmed, so the workbook was discarded. Choose it again. Nothing was changed."
+  },
+  "store": {
+   "pointing": [
+    "daily",
+    "model_stage",
+    "model_defect",
+    "model_daily",
+    "rework_daily",
+    "defect_daily"
+   ],
+   "complete": true
+  },
+  "later": {
+   "phase": "idle",
+   "status": ""
+  },
+  "ok": false
+ },
+ "U16": {
+  "first": {
+   "phase": "differs",
+   "file": "synthetic_month.xlsx"
+  },
+  "during": {
+   "picker": false,
+   "phase": "verifying"
+  },
+  "tried": "set",
+  "back": {
+   "phase": "differs",
+   "file": "base.xlsx",
+   "grid": false,
+   "picker": false
+  },
+  "second": {
+   "phase": "differs",
+   "file": "base.xlsx",
+   "grid": false
+  },
+  "ok": false
+ },
+ "ok": {
+  "U14": false,
+  "U15": false,
+  "U16": false
+ },
+ "all": false
+}
