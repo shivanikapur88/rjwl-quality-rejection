@@ -1,0 +1,69 @@
+{
+ "what": "Shared dashboard page v32: Astra's review of v31 (editor handover, CR split reconciled date by date, no complete date, byte-defined digest, digest recomputed on change) and the owner's redesign of the two Overview cards",
+ "authorized": "the owner asked for the redesign and said to publish it (2 Dec)",
+ "order": [
+  "1. the plant's corrected die tables re-imported with the v32 importer (same figures as version 6; digests in the byte form) uploaded as new assets",
+  "2. ONE atomic batch: datasets/die_rejects and die_defects (each pinned to version 6, now 7), the five new parts, and files/index.html (pinned to version 35, now 36). The v31 page checked the earlier digest form and the v32 page the byte form, so page and tables were changed together; no reader could load one without the other",
+  "3. read back: all 7 files of build/ in the store with their SHA-256 (tools/check_publish_plan.py verify); index.html equal to build/index.html: True; the v31 page replaced had SHA-256 d2c102e53d37a790d0dd0b10091cfce5244f6aef1b5b0ce25cfdf8d237065e8e"
+ ],
+ "page": {
+  "store_version_before": 35,
+  "store_version_after": 36,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "2c37ff72f98dac07dcc5cc11f3820efdc70567102bcab82efef7b315dbcbddfe",
+    "stored_bytes": 44511
+   },
+   {
+    "name": "rj.90afe192.css",
+    "sha256": "90afe1927adb6f956e21aadb2c868a98c7d35735830bf08b6769532046df0e72",
+    "stored_bytes": 30573
+   },
+   {
+    "name": "rj-1.0cdb355d.js",
+    "sha256": "0cdb355d2ec46126a6baa2cbc777dc64108137ef8f061051bfa01eb7ac8e3eee",
+    "stored_bytes": 22185
+   },
+   {
+    "name": "rj-2.c844d177.js",
+    "sha256": "c844d177d0520a23c899f4d62b513d82e3c8552047902c32286126f4bc76a710",
+    "stored_bytes": 20168
+   },
+   {
+    "name": "rj-3.42868399.js",
+    "sha256": "42868399a0cb6abe4b88ba7ac90f868d392a857de1786744243d552812d33c1a",
+    "stored_bytes": 45017
+   },
+   {
+    "name": "rj-4.4019b14a.js",
+    "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+    "stored_bytes": 3179
+   },
+   {
+    "name": "rj-5.6654d425.js",
+    "sha256": "6654d42546f5073aecdef9d9a818916e9c0a493d10896225066554b80f485c80",
+    "stored_bytes": 107860
+   }
+  ],
+  "total_stored_bytes": 273493,
+  "limit_per_document": 262144,
+  "load_check_sha256": "1a66c65a4393857c7aa1c78a3eac46a00dbd7c295bc6ecdcaf133319250755b9",
+  "source_sha256_note": "build/ is rebuilt byte for byte by tools/build_page.js from analysis-dashboard-page-v32.source.html"
+ },
+ "data": {
+  "changed": [
+   "datasets/die_rejects (version 6 -> 7)",
+   "datasets/die_defects (version 6 -> 7)"
+  ],
+  "tables": {
+   "die_rejects.csv": "sha256 144b0a44f75540ac8a64e166cadc27b11dc75dd4ddfcbbfa22851131a2681b38",
+   "die_defects.csv": "sha256 a27d831596f911220c54588d7dad39032d5e4ed07919a47d397dde6b4f928eb8"
+  },
+  "from": "the plant's corrected die-wise sheet of 2 Dec, imported with tools/parse_die.py v32 --layout <approved layout v2> --blank-as-zero <the two rows the owner confirmed>, strict: 66 dies, 253 checks agree, figures identical to version 6; the byte-form digests recomputed independently and equal"
+ },
+ "rollback": "the v31 page and its die tables together: files/index.html written back with ../dashboard-v31/build/index.html and the datasets pointed back at their version-6 assets (/_blob/081c133d..., /_blob/4e7a61a8...), in one batch",
+ "clean_up_policy": "keep the parts of the current and the previous build; delete only files named by neither MANIFEST. Nothing was deleted in this publication.",
+ "plant_data": "none in this folder",
+ "live_check_after": "pending: the type checks the published page only while someone views it"
+}

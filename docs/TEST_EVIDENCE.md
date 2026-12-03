@@ -1198,3 +1198,26 @@ Base: `claude/dashboard-v30` (`eb18069`). Astra's verdict on v30: use it for a f
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
+
+## 48. Shared dashboard v32: Astra's review of v31, and the Overview redesigned (branch `claude/dashboard-v32`)
+
+Base: `claude/dashboard-v31` (`4f786bb`). Astra's verdict on v31: use it for the morning quality meeting and supervised November die reviews, and hold routine unattended imports. v32 fixes her two High and three Medium findings, plus the digest-cache limit, each with a test on synthetic data. It also ships the owner's redesign of the two Overview cards. Published as store version 36 on the owner's go-ahead: the die tables with byte-form digests (datasets version 7), the parts and `index.html` in one atomic batch.
+
+| Check | Result |
+|---|---|
+| Upload U1–U6 (`harness/v31upload.js`) | After a refused Replace nothing of the workbook stays on screen (U3). A change of editor during the read (U4), no readable editor id (U5), and a change before the dialog is reopened (U6) each discard the workbook, leaving only a message. |
+| Overview O1–O12 | CR's split reconciled date by date: the complete month (O1), +100 stage casting on one date (O8), warm-up blanked on one date (O10, Astra's case), opposite daily differences (O11). No complete date: "Overall unavailable · no complete register dates", the hero line "—", and 3,666 recorded rejects said apart (O12). The grouped breakdown (O2). |
+| Die card G1–G49 | The importer's own tables for `ＡLPHA FR` and `𠮷ETA 17` (both 10 bytes, so the characters decide their order) verify in the page (G48). A quantity changed in place in a pinned array withholds "Top defects" (G49). |
+| Die importer, 41 cases; WIP importer, 38 | `unicode` accepted; every accepted import's digests recomputed independently in the byte form. |
+| Load L1–L17, builder B1–B18, verifier (9) | pass |
+| Contrast, one-writer, design, labels, leak, reader, Replace | 0 of 17,152 below the minimums (the loss band counted as a background band; its line and dots measured); 246 mouse + 254 keyboard actions; the rest pass; Replace identical to v25 |
+| Mutation | **189 / 189 detected.** 187 on the full run, every baseline first. G-bn (string instead of byte order) survived because the synthetic unicode names had different byte lengths, so the length prefix decided their order; both names are now 10 bytes, and G48 checks that. O-r was an equivalent mutant (it removed a redundant guard) and is now aimed at the count of complete dates the drawings read. Both are then detected. The page itself did not change. |
+| Live | store version 36 and datasets version 7 read back equal to `build/` and the import (`tools/check_publish_plan.py verify`); the dashboard's own check of the page runs when it is next viewed |
+
+**Open:**
+- the plant's confirmation of layout v2;
+- RJWL's approval of the 2,000-wheel threshold;
+- Sam's AA recheck;
+- the WIP answers;
+- the November Replace;
+- the leak-test reply.

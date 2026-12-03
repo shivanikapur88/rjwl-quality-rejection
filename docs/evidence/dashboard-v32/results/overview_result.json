@@ -1,0 +1,406 @@
+{
+ "errs": [],
+ "O1": {
+  "want": [
+   [
+    "Casting defects",
+    905
+   ],
+   [
+    "Warm-up",
+    482
+   ],
+   [
+    "Machine setting",
+    185
+   ],
+   [
+    "CR not reconciled by date",
+    56
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "got": [
+   [
+    "Casting defects",
+    905
+   ],
+   [
+    "Warm-up",
+    482
+   ],
+   [
+    "Machine setting",
+    185
+   ],
+   [
+    "CR not reconciled by date",
+    56
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ]
+ },
+ "O2": {
+  "got": [
+   [
+    "CR · casting rejection",
+    "1,628 · 42%"
+   ],
+   [
+    "casting defects",
+    "905 · 24%"
+   ],
+   [
+    "warm-up",
+    "482 · 13%"
+   ],
+   [
+    "machine setting",
+    "185 · 5%"
+   ],
+   [
+    "split not reconciled",
+    "56 · 1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ],
+  "want": [
+   [
+    "CR · casting rejection",
+    "1,628 · 42%"
+   ],
+   [
+    "casting defects",
+    "905 · 24%"
+   ],
+   [
+    "warm-up",
+    "482 · 13%"
+   ],
+   [
+    "machine setting",
+    "185 · 5%"
+   ],
+   [
+    "split not reconciled",
+    "56 · 1%"
+   ],
+   [
+    "MR · machining",
+    "173 · 5%"
+   ],
+   [
+    "CRAM · found after casting",
+    "2,038 · 53%"
+   ]
+  ]
+ },
+ "O3": {
+  "redDots": 23,
+  "above": 23,
+  "greyDots": 3,
+  "within": 3,
+  "diamonds": 2,
+  "noCast": 2,
+  "prodBars": 26,
+  "cast": 26,
+  "target": "Target 5%"
+ },
+ "O4": {
+  "tNc": "13 Sep: No casting · 91 rejects included in the month",
+  "tHi": "1 Sep: 6.96% overall (134 rejected of 1,926 cast) · above the 5% target"
+ },
+ "O5": {
+  "hero": [
+   "3,839",
+   "52,707"
+  ],
+  "ov": [
+   3839,
+   52707
+  ],
+  "total": 3839
+ },
+ "O6": {
+  "l1366": {
+   "aTop": 444.875,
+   "cTop": 444.875,
+   "aBottom": 839.265625,
+   "sw": 1366
+  },
+  "l390": {
+   "aTop": 817.609375,
+   "cTop": 1251.390625,
+   "aBottom": 1239.390625,
+   "sw": 390
+  },
+  "l360": {
+   "aTop": 832.609375,
+   "cTop": 1266.390625,
+   "aBottom": 1254.390625,
+   "sw": 360
+  }
+ },
+ "O7": {
+  "date": "2026-09-13",
+  "tot": 3748,
+  "overall": 3748,
+  "want": 3748,
+  "hero": [
+   "3,748",
+   "52,707"
+  ],
+  "tip": "13 Sep: No casting · 84 rejects recorded, not in the month's total (a register input is blank)",
+  "caption": "The total is the month's Overall figure (CR 1,620, MR 166, CRAM 1,962); machine setting is counted once, under CR. CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on one date its 56 stay whole: 17 Sep (CR 56, its parts 54). Not in this total: 84 rejects recorded on 13 Sep, where a register input is blank. Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.",
+  "note": "Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target. ◇ No casting · rejects included in month (30 Sep). ◇ No casting, and a register input blank, so its rejects are not in the month's total (13 Sep).",
+  "checks": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ]
+ },
+ "O8": {
+  "date": "2026-09-01",
+  "got": [
+   [
+    "Casting defects",
+    871
+   ],
+   [
+    "Warm-up",
+    460
+   ],
+   [
+    "Machine setting",
+    181
+   ],
+   [
+    "CR not reconciled by date",
+    116
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "want": [
+   [
+    "Casting defects",
+    871
+   ],
+   [
+    "Warm-up",
+    460
+   ],
+   [
+    "Machine setting",
+    181
+   ],
+   [
+    "CR not reconciled by date",
+    116
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "why": "CR 60, its parts 160",
+  "caption": "The total is the month's Overall figure (CR 1,628, MR 173, CRAM 2,038); machine setting is counted once, under CR. CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on 2 dates its 116 stay whole: 1 Sep (CR 60, its parts 160); 17 Sep (CR 56, its parts 54). Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register."
+ },
+ "O10": {
+  "date": "2026-09-01",
+  "got": [
+   [
+    "Casting defects",
+    871
+   ],
+   [
+    "Warm-up",
+    460
+   ],
+   [
+    "Machine setting",
+    181
+   ],
+   [
+    "CR not reconciled by date",
+    116
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "want": [
+   [
+    "Casting defects",
+    871
+   ],
+   [
+    "Warm-up",
+    460
+   ],
+   [
+    "Machine setting",
+    181
+   ],
+   [
+    "CR not reconciled by date",
+    116
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "overall": 3839,
+  "caption": "The total is the month's Overall figure (CR 1,628, MR 173, CRAM 2,038); machine setting is counted once, under CR. CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on 2 dates its 116 stay whole: 1 Sep (warm-up blank); 17 Sep (CR 56, its parts 54). Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register."
+ },
+ "O11": {
+  "dates": [
+   "2026-09-01",
+   "2026-09-02"
+  ],
+  "got": [
+   [
+    "Casting defects",
+    841
+   ],
+   [
+    "Warm-up",
+    439
+   ],
+   [
+    "Machine setting",
+    168
+   ],
+   [
+    "CR not reconciled by date",
+    180
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "want": [
+   [
+    "Casting defects",
+    841
+   ],
+   [
+    "Warm-up",
+    439
+   ],
+   [
+    "Machine setting",
+    168
+   ],
+   [
+    "CR not reconciled by date",
+    180
+   ],
+   [
+    "MR",
+    173
+   ],
+   [
+    "CRAM",
+    2038
+   ]
+  ],
+  "caption": "The total is the month's Overall figure (CR 1,628, MR 173, CRAM 2,038); machine setting is counted once, under CR. CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on 3 dates its 180 stay whole: 1 Sep (CR 60, its parts 65); 2 Sep (CR 64, its parts 59); 17 Sep (CR 56, its parts 54). Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register."
+ },
+ "O12": {
+  "hero": [
+   "—",
+   "—"
+  ],
+  "chart": "Overall unavailable · no complete register dates",
+  "caption": "Overall unavailable · no complete register dates. Recorded rejects on dates with a blank register input: 3,666 (1–30 Sep).",
+  "rec": 3666
+ },
+ "O9": {
+  "gone": "2026-09-02",
+  "span": 17.614000000000033,
+  "step": 17.613449096679688,
+  "note": "Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target. ◇ No casting · rejects included in month (13, 30 Sep). No register row: 2 Sep (the line breaks there).",
+  "aria": "Daily overall rejection, 1 Sep to 30 Sep: 22 of 25 days with a rate above the 5% target; highest 11.71% on 29 Sep; 2 no-casting days; 0 days with a blank input; 1 dates without a register row.",
+  "checks": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "xs": [
+   1,
+   10,
+   6,
+   6,
+   2
+  ]
+ },
+ "ok": {
+  "O1": true,
+  "O2": true,
+  "O3": true,
+  "O4": true,
+  "O5": true,
+  "O6": true,
+  "O7": true,
+  "O8": true,
+  "O9": true,
+  "O10": true,
+  "O11": true,
+  "O12": true
+ },
+ "all": true
+}
