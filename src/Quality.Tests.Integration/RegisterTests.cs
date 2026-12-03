@@ -43,6 +43,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         public required HttpClient Admin, OpG, OpM, SupA, SupB, Pqm, Mgmt;
         public required int OpGId, OpMId, SupAId, SupBId, PqmId;
         public required int G1, M1;
+        public required int Model, Die1, Die2;   // a synthetic model with dies (cavities) S1 and S2
         public DateOnly Today => DateOnly.FromDateTime(Clock.Now.UtcDateTime);
         public int Gdc => Shops["GDC"].Id; public int Cnc => Shops["CNC"].Id;
         public ValueTask DisposeAsync() => App.DisposeAsync();
@@ -83,11 +84,16 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
         }
         var g1 = await Machine("GDC", $"SYN-G-{tag}"); var m1 = await Machine("CNC", $"SYN-M-{tag}");
+        var load = await admin.PostAsJsonAsync("/api/register/admin/dies", new[] { new DieMasterRow($"SYN-MODEL-{tag}", "S1"), new DieMasterRow($"SYN-MODEL-{tag}", "S2") });
+        Assert.Equal(HttpStatusCode.OK, load.StatusCode);
+        var model = (await admin.GetFromJsonAsync<JsonElement>("/api/register/models")).EnumerateArray().Single(x => x.GetProperty("modelName").GetString() == $"SYN-MODEL-{tag}");
+        var dies = model.GetProperty("dies").EnumerateArray().Select(d => d.GetProperty("id").GetInt32()).ToList();
         async Task<HttpClient> C((int Id, string Username, string Password) u) => ClientFor(app, await F.LoginAsync(u.Username, u.Password));
         return new Floor
         {
             App = app, Clock = clock, Shops = shops, Admin = admin, OpG = await C(opG), OpM = await C(opM), SupA = await C(supA), SupB = await C(supB), Pqm = await C(pqm), Mgmt = await C(mgmt),
             OpGId = opG.Id, OpMId = opM.Id, SupAId = supA.Id, SupBId = supB.Id, PqmId = pqm.Id, G1 = g1, M1 = m1,
+            Model = model.GetProperty("id").GetInt32(), Die1 = dies[0], Die2 = dies[1],
         };
     }
 
@@ -106,9 +112,9 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
 
     private static async Task<Res> Get(HttpClient c, string url) => await Read(await c.GetAsync(url));
 
-    private static RegisterPayload Prod(int machine, int? n) => new() { MachineId = machine, Produced = n };
-    private static RegisterPayload Rej(int machine, string cat, string found, string made, int qty, string? defect = null, string? remarks = null) =>
-        new() { MachineId = machine, Category = cat, DetectionStage = found, SourceStage = made, Quantity = qty, Defect = defect, Remarks = remarks };
+    private static RegisterPayload Prod(int machine, int? n, int? model = null, int? die = null) => new() { MachineId = machine, Produced = n, ModelId = model, DieId = die };
+    private static RegisterPayload Rej(int machine, string cat, string found, string made, int qty, string? defect = null, string? remarks = null, int? model = null, int? die = null) =>
+        new() { MachineId = machine, Category = cat, DetectionStage = found, SourceStage = made, Quantity = qty, Defect = defect, Remarks = remarks, ModelId = model, DieId = die };
 
     private static async Task<Guid> Punch(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p)
     {
@@ -159,23 +165,23 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D1, "A", m)).Status);
         Assert.Equal(HttpStatusCode.OK, (await StartQm(fl.SupA, fl.Gdc, D1, "A")).Status);
 
-        await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Production, Prod(g, 100));
-        await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Rejection, Rej(g, RejectCategory.WarmUp, "GDC", "GDC", 2));
+        await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Production, Prod(g, 100, fl.Model, fl.Die1));
+        await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Rejection, Rej(g, RejectCategory.WarmUp, "GDC", "GDC", 2, model: fl.Model, die: fl.Die1));
         // the casting reject is punched as 2 by mistake, returned, corrected to 1 and then approved
-        var cast = await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Rejection, Rej(g, RejectCategory.Casting, "GDC", "GDC", 2, "Cold Shot"));
+        var cast = await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Rejection, Rej(g, RejectCategory.Casting, "GDC", "GDC", 2, "Cold Shot", model: fl.Model, die: fl.Die1));
         Assert.Equal("note_required", (await Decide(fl.SupA, cast, 1, Decisions.Return)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, cast, 1, Decisions.Return, "Count is 1, not 2")).Status);
-        var corrected = await Read(await fl.OpG.PostAsJsonAsync($"/api/register/submissions/{cast}/versions", new CorrectRequest(1, Rej(g, RejectCategory.Casting, "GDC", "GDC", 1, "Cold Shot"), "recounted")));
+        var corrected = await Read(await fl.OpG.PostAsJsonAsync($"/api/register/submissions/{cast}/versions", new CorrectRequest(1, Rej(g, RejectCategory.Casting, "GDC", "GDC", 1, "Cold Shot", model: fl.Model, die: fl.Die1), "recounted")));
         Assert.Equal(HttpStatusCode.OK, corrected.Status);
         Assert.Equal(SubmissionStatus.Submitted, corrected.Body.GetProperty("submission").GetProperty("status").GetString());
         var change = Assert.Single(corrected.Body.GetProperty("changesFromPrevious").EnumerateArray());
         Assert.Equal(("quantity", "2", "1"), (change.GetProperty("field").GetString(), change.GetProperty("before").GetString(), change.GetProperty("after").GetString()));
         Assert.Equal("stale_version", (await Decide(fl.SupA, cast, 1, Decisions.Approve)).Code);   // the reviewer must see version 2
 
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Production, Prod(m, 80));
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1));       // booked once, under CR
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.MR, "MC", "MC", 1, "CHATTERING"));
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "POROSITY"));
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Production, Prod(m, 80, fl.Model));
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));       // booked once, under CR
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model));
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "POROSITY", model: fl.Model, die: fl.Die1));
 
         // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D1, "A")).Status);
@@ -225,8 +231,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D2, "A", g)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D2, "A", m)).Status);
         await Punch(fl.OpG, "GDC-CAST", D2, "A", RegisterKinds.Production, Prod(g, 0));
-        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Production, Prod(m, 20));
-        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY"));
+        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Production, Prod(m, 20, fl.Model));
+        await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY", model: fl.Model, die: fl.Die1));
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupB, fl.Gdc, D2, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupB, fl.Cnc, D2, "A");
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupB, fl.Gdc, D2, "A")).Body.GetProperty("status").GetString());
@@ -240,6 +246,50 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("Overall: 8 / 100 = 8.00%", p["Overall"].GetProperty("text").GetString());   // Σ rejects / Σ production
         Assert.Equal((3, 100), (p["CRAM"].GetProperty("rejects").GetInt32(), p["CRAM"].GetProperty("production").GetInt32()));
         Assert.Empty(period.Body.GetProperty("excluded").EnumerateArray());
+        // die-wise: the die cast 100 wheels; its casting-origin rejects are 2 warm-up + 1 casting + 3 CRAM (MR and setting are not the die's)
+        var die = Assert.Single(period.Body.GetProperty("dies").EnumerateArray(), d => d.GetProperty("die").GetString() == "SYN-MODEL-WALK S1");
+        Assert.Equal((100, 6, 6.00m, true), (die.GetProperty("wheelsCast").GetInt32(), die.GetProperty("castingOriginRejects").GetInt32(), die.GetProperty("rate").GetDecimal(), die.GetProperty("provisional").GetBoolean()));
+    }
+
+    // ---------- the model and die master (die = model + cavity no., as in the die-wise workbook) ----------
+    [Fact]
+    public async Task The_die_master_is_loaded_by_the_administrator_and_every_casting_entry_names_a_live_die_of_its_model()
+    {
+        var D = new DateOnly(2031, 3, 22);
+        await using var fl = await FloorAsync(D, "DIE");
+        async Task<Res> Load(HttpClient c, params DieMasterRow[] rows) => await Read(await c.PostAsJsonAsync("/api/register/admin/dies", rows));
+        var again = await Load(fl.Admin, new DieMasterRow("SYN-MODEL-DIE", "S1"), new DieMasterRow("syn-model-die ", "s2"), new DieMasterRow("SYN-MODEL-DIE", "S3"));
+        Assert.Equal((0, 1), (again.Body.GetProperty("modelsAdded").GetInt32(), again.Body.GetProperty("diesAdded").GetInt32()));   // only S3 is new
+        Assert.Equal("duplicate_die", (await Load(fl.Admin, new DieMasterRow("SYN-OTHER", "S1"), new DieMasterRow("SYN-OTHER", "S1"))).Code);
+        Assert.Equal("cavity_invalid", (await Load(fl.Admin, new DieMasterRow("SYN-OTHER", "cavity one"))).Code);
+        Assert.Equal(HttpStatusCode.Forbidden, (await Load(fl.SupA, new DieMasterRow("SYN-OTHER", "S1"))).Status);
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterModels WHERE ModelName = 'SYN-OTHER'"));   // a refused load adds nothing
+        var other = await Load(fl.Admin, new DieMasterRow("SYN-OTHER-DIE", "S1"));
+        Assert.Equal(HttpStatusCode.OK, other.Status);
+        var models = (await Get(fl.OpG, "/api/register/models")).Body.EnumerateArray().ToList();
+        var otherDie = models.Single(x => x.GetProperty("modelName").GetString() == "SYN-OTHER-DIE").GetProperty("dies")[0].GetProperty("id").GetInt32();
+        Assert.Equal(["S1", "S2", "S3"], models.Single(x => x.GetProperty("id").GetInt32() == fl.Model).GetProperty("dies").EnumerateArray().Select(d => d.GetProperty("cavityNo").GetString()));
+        Assert.Equal(HttpStatusCode.OK, (await Get(fl.Mgmt, "/api/register/models")).Status);
+
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 40))).Code);                  // no model
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 40, fl.Model))).Code);        // no die
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 40, fl.Model, otherDie))).Code);   // another model's die
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent", model: fl.Model))).Code);
+        // the machine changed die mid-shift: one count per die, and the machine's output is their sum
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 40, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 25, fl.Model, fl.Die2) with { NoRejectsConfirmed = true });
+        Assert.Equal("production_already_recorded", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 5, fl.Model, fl.Die1))).Code);
+        Assert.Equal("production_already_recorded", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 0))).Code);   // ran and idle at once
+        await ApproveAll(fl.SupA, fl.Gdc, D, "A");
+        var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
+        var row = h.Body.GetProperty("machines").EnumerateArray().Single(x => x.GetProperty("machineId").GetInt32() == fl.G1);
+        Assert.Equal((65, MachineShiftState.RanConfirmedZero), (row.GetProperty("produced").GetInt32(), row.GetProperty("state").GetString()));
+        // a retired die is no longer accepted; its earlier entries keep it
+        Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync($"/api/register/admin/dies/{fl.Die2}/active", new { isActive = false })).StatusCode);
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die2))).Code);
+        var dies = (await Get(fl.Mgmt, $"/api/register/reports/period?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body.GetProperty("dies").EnumerateArray().ToList();
+        Assert.Equal(25, dies.Single(d => d.GetProperty("die").GetString() == "SYN-MODEL-DIE S2").GetProperty("wheelsCast").GetInt32());
     }
 
     // ---------- the punch lists ----------
@@ -276,11 +326,11 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(169, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDefects"));
 
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
-        var free = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "cold shot near hub"));
+        var free = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "cold shot near hub", model: fl.Model, die: fl.Die1));
         Assert.Equal("invalid_entry", free.Code);
-        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Others"))).Code);   // needs a remark
-        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Others", "flow line"))).Status);
-        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY"))).Code);   // MC's list, at a GDC station
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Others", model: fl.Model, die: fl.Die1))).Code);   // needs a remark
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Others", "flow line", model: fl.Model, die: fl.Die1))).Status);
+        Assert.Equal("invalid_entry", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY", model: fl.Model, die: fl.Die1))).Code);   // MC's list, at a GDC station
     }
 
     // ---------- save, submit, retry ----------
@@ -289,12 +339,12 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
     {
         var D = new DateOnly(2031, 3, 10);
         await using var fl = await FloorAsync(D, "RETRY");
-        Assert.Equal("shift_not_started", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90))).Code);
+        Assert.Equal("shift_not_started", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1))).Code);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         var id = Guid.NewGuid();
-        var first = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90), id);
+        var first = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1), id);
         Assert.Equal(HttpStatusCode.Created, first.Status);
-        var again = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90), id);   // the phone never saw the answer
+        var again = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1), id);   // the phone never saw the answer
         Assert.Equal(HttpStatusCode.OK, again.Status);
         Assert.True(again.Body.GetProperty("alreadySubmitted").GetBoolean());
 
@@ -302,10 +352,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await using (var restarted = F.CreateFactory(new Dictionary<string, string?>()).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); })))
         {
             var op = ClientFor(restarted, fl.OpG.DefaultRequestHeaders.Authorization!.Parameter!);
-            var third = await Submit(op, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90), id);
+            var third = await Submit(op, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1), id);
             Assert.Equal(HttpStatusCode.OK, third.Status);
-            Assert.Equal("submission_id_reused", (await Submit(op, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 91), id)).Code);   // same id, other content
-            Assert.Equal("submission_id_reused", (await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 90), id)).Code);  // same id, other person
+            Assert.Equal("submission_id_reused", (await Submit(op, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 91, fl.Model, fl.Die1), id)).Code);   // same id, other content
+            Assert.Equal("submission_id_reused", (await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 90, fl.Model, fl.Die1), id)).Code);  // same id, other person
         }
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", id)));
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterVersions WHERE SubmissionId = @id", ("@id", id)));
@@ -336,7 +386,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         for (var round = 0; round < 5; round++)
         {
-            var id = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1 + round));
+            var id = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1 + round, model: fl.Model, die: fl.Die1));
             var results = await Task.WhenAll(Decide(fl.SupA, id, 1, Decisions.Approve), round % 2 == 0 ? Decide(fl.SupB, id, 1, Decisions.Approve) : Decide(fl.SupB, id, 1, Decisions.Return, "recount"));
             Assert.Single(results, r => r.Status == HttpStatusCode.OK);
             var loser = Assert.Single(results, r => r.Status == HttpStatusCode.Conflict);
@@ -351,16 +401,16 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var D = new DateOnly(2031, 3, 12);
         await using var fl = await FloorAsync(D, "SELF");
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        var id = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 3, "Gas Block"));
+        var id = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 3, "Gas Block", model: fl.Model, die: fl.Die1));
         Assert.Equal("not_reviewer", (await Decide(fl.OpG, id, 1, Decisions.Approve)).Code);   // an operator never ratifies
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, id, 1, Decisions.Approve)).Status);
 
         // the plant QM records an amendment and may not approve it; a supervisor may not approve an amendment at all
-        var amend = await Submit(fl.Pqm, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Gas Block"), amends: id, reason: "recount at end of shift");
+        var amend = await Submit(fl.Pqm, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Gas Block", model: fl.Model, die: fl.Die1), amends: id, reason: "recount at end of shift");
         Assert.Equal(HttpStatusCode.Created, amend.Status);
         Assert.Equal("self_approval", (await Decide(fl.Pqm, amend.Id, 1, Decisions.Approve)).Code);
         Assert.Equal("amendment_needs_plant_qm", (await Decide(fl.SupA, amend.Id, 1, Decisions.Approve)).Code);
-        Assert.Equal("reason_required", (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Gas Block"), amends: id)).Code);
+        Assert.Equal("reason_required", (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Gas Block", model: fl.Model, die: fl.Die1), amends: id)).Code);
 
         // the database's own rule: a row approved by its creator is refused even if the API were bypassed
         var ex = await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => SqlFixture.Scalar<int>(F.MasterCs,
@@ -374,8 +424,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var D = new DateOnly(2031, 3, 21);
         await using var fl = await FloorAsync(D, "DUP");
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        var a = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent"));
-        var b = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent"));
+        var a = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent", model: fl.Model, die: fl.Die1));
+        var b = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent", model: fl.Model, die: fl.Die1));
         Assert.Equal("duplicate_link_required", (await Decide(fl.SupA, b, 1, Decisions.Void, "punched twice")).Code);
         Assert.Equal("duplicate_link_invalid", (await Decide(fl.SupA, b, 1, Decisions.Void, "punched twice", b)).Code);
         var v = await Decide(fl.SupA, b, 1, Decisions.Void, "punched twice", a);
@@ -394,12 +444,12 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         fl.Clock.Now = fl.Clock.Now.AddHours(20);   // retired late in the evening of D
         Assert.Equal(HttpStatusCode.OK, (await fl.Admin.PatchAsJsonAsync($"/api/admin/machines/{fl.G1}/status", new SetStatusRequest(false))).StatusCode);
         // a late entry for D (still in service that day) is accepted
-        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 60))).Status);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 60, fl.Model, fl.Die1))).Status);
         // the next day it is not in the roster: neither offered at shift start nor accepted
         var next = D.AddDays(1);
         Assert.Equal("machine_not_in_service", (await Start(fl.OpG, "GDC-CAST", next, "A", fl.G1)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", next, "A")).Status);
-        Assert.Equal("machine_retired", (await Submit(fl.OpG, "GDC-CAST", next, "A", RegisterKinds.Production, Prod(fl.G1, 10))).Code);
+        Assert.Equal("machine_retired", (await Submit(fl.OpG, "GDC-CAST", next, "A", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
         var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={next:yyyy-MM-dd}&shiftCode=A");
         Assert.DoesNotContain(h.Body.GetProperty("machines").EnumerateArray(), x => x.GetProperty("machineId").GetInt32() == fl.G1);
     }
@@ -411,25 +461,25 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var D = new DateOnly(2031, 3, 15);
         await using var fl = await FloorAsync(D, "LATE");
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        var prod = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70));
-        Assert.Equal("production_already_recorded", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70))).Code);   // never counted twice
+        var prod = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70, fl.Model, fl.Die1));
+        Assert.Equal("production_already_recorded", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70, fl.Model, fl.Die1))).Code);   // never counted twice
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
         // the machine ran with no rejects punched and none confirmed: the shift cannot close
         var open = await Close(fl.SupA, fl.Gdc, D, "A");
         Assert.Equal(ShiftCloseStatus.ExceptionsOpen, open.Body.GetProperty("status").GetString());
         Assert.Contains("1 machine ran with no rejects punched and none confirmed", open.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
-        var confirm = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70) with { NoRejectsConfirmed = true }, amends: prod, reason: "operator confirms no rejects");
+        var confirm = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70, fl.Model, fl.Die1) with { NoRejectsConfirmed = true }, amends: prod, reason: "operator confirms no rejects");
         var ratified = await Decide(fl.Pqm, confirm.Id, 1, Decisions.Approve);
         Assert.True(ratified.Status == HttpStatusCode.OK, ratified.ToString());
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
 
-        Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1))).Code);
+        Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1))).Code);
         Assert.Equal("reopen_needs_plant_qm", (await Read(await fl.SupA.PostAsJsonAsync("/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", reason = "late warm-up slip" }))).Code);
         Assert.Equal("reason_required", (await Read(await fl.Pqm.PostAsJsonAsync("/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", reason = " " }))).Code);
         var reopened = await Read(await fl.Pqm.PostAsJsonAsync("/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", reason = "late warm-up slip" }));
         Assert.Equal(HttpStatusCode.OK, reopened.Status);
         Assert.Equal(ShiftCloseStatus.ExceptionsOpen, reopened.Body.GetProperty("status").GetString());
-        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1))).Status);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1))).Status);
         Assert.Equal("late warm-up slip", await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ReopenReason FROM qa.ShiftCloses WHERE ShopId = @s AND ProductionDate = @d AND ShiftCode = 'A'", ("@s", fl.Gdc), ("@d", D.ToDateTime(TimeOnly.MinValue))));
     }
 
@@ -441,8 +491,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var alt = await F.CreateUserAsync("Supervisor", "PRE");
         var altC = ClientFor(fl.App, await F.LoginAsync(alt.Username, alt.Password));
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
-        var pending = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent"));
-        var returned = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 4, "Dent"));
+        var pending = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Dent", model: fl.Model, die: fl.Die1));
+        var returned = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 4, "Dent", model: fl.Model, die: fl.Die1));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, returned, 1, Decisions.Return, "which machine?")).Status);
 
         // the operator closes their shift with 2 punches still on the phone: their stint ends, the shift has exceptions open
@@ -477,14 +527,14 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("station_not_assigned", (await Start(fl.OpG, "MC-LINE", D, "A", fl.M1)).Code);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        Assert.Equal("station_not_assigned", (await Submit(fl.OpG, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 5))).Code);
+        Assert.Equal("station_not_assigned", (await Submit(fl.OpG, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 5, fl.Model, fl.Die1))).Code);
         Assert.Equal("action_not_at_station", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.LeakTest, new RegisterPayload { WheelId = "SYN-1", CastingDate = D, LeakResult = "Pass" })).Code);
-        Assert.Equal("machine_not_in_shop", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.M1, 5))).Code);
-        Assert.Equal("not_operator", (await Submit(fl.Mgmt, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 5))).Code);
-        Assert.Equal("not_operator", (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 5))).Code);
+        Assert.Equal("machine_not_in_shop", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.M1, 5, fl.Model, fl.Die1))).Code);
+        Assert.Equal("not_operator", (await Submit(fl.Mgmt, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 5, fl.Model, fl.Die1))).Code);
+        Assert.Equal("not_operator", (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 5, fl.Model, fl.Die1))).Code);
 
-        var gEntry = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 50));
-        var mEntry = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 40));
+        var gEntry = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 50, fl.Model, fl.Die1));
+        var mEntry = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 40, fl.Model, fl.Die1));
         Assert.Equal("not_found", (await Get(fl.OpG, $"/api/register/submissions/{mEntry}")).Code);   // another operator's entry
         Assert.Equal(HttpStatusCode.OK, (await Get(fl.OpG, $"/api/register/submissions/{gEntry}")).Status);
         var mine = (await Get(fl.OpG, $"/api/register/submissions?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body.EnumerateArray().ToList();
@@ -513,19 +563,19 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var D = new DateOnly(2031, 3, 18);
         await using var fl = await FloorAsync(D, "AMEND");
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100));
-        var cast = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 3, "Shrinkage"));
-        var warm = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 2));
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100, fl.Model, fl.Die1));
+        var cast = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 3, "Shrinkage", model: fl.Model, die: fl.Die1));
+        var warm = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 2, model: fl.Model, die: fl.Die1));
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
         fl.Clock.Now = fl.Clock.Now.AddHours(8);
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
         var closedAt = fl.Clock.Now.UtcDateTime;
 
         fl.Clock.Now = fl.Clock.Now.AddHours(10);   // next morning: the recount finds 2, not 3; the warm-up slip was a double count
-        var amend = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Shrinkage"), amends: cast, reason: "recount");
+        var amend = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Shrinkage", model: fl.Model, die: fl.Die1), amends: cast, reason: "recount");
         var reverse = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, new RegisterPayload(), amends: warm, reversal: true, reason: "double count");
         Assert.Equal(HttpStatusCode.Created, amend.Status); Assert.Equal(HttpStatusCode.Created, reverse.Status);
-        Assert.Equal("amend_mismatch", (await Submit(fl.SupA, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Shrinkage"), amends: cast, reason: "x")).Code);
+        Assert.Equal("amend_mismatch", (await Submit(fl.SupA, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 2, "Shrinkage", model: fl.Model, die: fl.Die1), amends: cast, reason: "x")).Code);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, amend.Id, 1, Decisions.Approve)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, reverse.Id, 1, Decisions.Approve)).Status);
 

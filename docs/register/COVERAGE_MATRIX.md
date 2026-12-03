@@ -34,16 +34,17 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 
 | Family | Purpose | First to know | Screen | Grain | Approver | Kind | Acceptance test |
 |---|---|---|---|---|---|---|---|
-| **Die-wise** (including the corrected layout) | Rejects by die against exposure (wheels cast) | GDC | Period report and die card. Rates under the provisional 2,000 exposure are marked provisional; MR is excluded | die × period | Plant QM | Calculated from the register once dies are recorded (see questions) | `DieRules` unit test |
+| **Die-wise** (including the corrected layout): Model Name, Cavity No., production, warm-up, GDC casting defects, CRAM defects | Rejects by die against exposure (wheels cast) | GDC (casting), MC/PT/FI (CRAM) | The die is chosen on every casting production, warm-up, casting and CRAM entry. The period report's `dies` lists rates under the provisional 2,000 exposure as provisional. MR and setting are not the die's. | die (model + cavity) × period | Plant QM | Calculated from the register. The model and die **master** comes from this workbook (`tools/die_master_from_workbook.py` → `POST /api/register/admin/dies`). | Walkthrough (die S1: 100 cast, 6 casting-origin rejects, 6.00 % provisional); `The_die_master_is_loaded_…` |
 | **Air-leakage tracker** | Leak runs per wheel | Leak tester | Operator › LEAK: *Leak test* (wheel id, casting date, Pass/Fail) | run | QM | Original. Counted once per wheel by casting date; a wheel fails if any run failed | Walkthrough (3 runs, 2 wheels, 1 failed) |
 | **HT WIP** | Stock at heat treatment | HT operator | Operator › GDC-HT: *WIP count* | count × shift | QM | Original (stock, not movement) | Walkthrough (HT 40) |
 | **Machining WIP** | Stock at machining | Machining store | Operator › MC-WIP: *WIP count* | count × shift | QM | Original | Walkthrough (MC 25) |
 | **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (`WipRules.Reconcile`) | area × period | Plant QM | Calculated | `WipRules` unit test |
-| **Mappings** (models, dies, machines, defects) | Reference | Administrator | Admin | — | — | Master | Defect catalogue test (169 options, all linked to phenomena) |
+| **Mappings** (models, dies, machines, defects) | Reference | Administrator | Admin: models and dies from the die-wise workbook; defects from the DPR sheet columns | — | — | Master | Defect catalogue test (169 options, all linked to phenomena); die master test |
 
 ## Plant questions (unresolved)
 
-1. **Models and dies.** Every DPR sheet is model-wise, so the register needs the model and die of each production and reject entry. Please supply the model/part master and die master: they are plant data and must be loaded by the plant administrator, not committed. Until then, die-wise and model-wise views cannot come from the register.
+1. **Models and dies.** Answered by the die-wise workbook: die = model + cavity no. The November file reads as 17 models and 80 dies (checked privately; the master stays out of Git and is loaded by the administrator). Still open: does a GDC machine always cast the same die, or does the die change between shifts? The register allows a count per die on each machine-shift.
+10. **Die-wise GDC columns.** The die-wise sheet says "Crack" where GDC Stage says "CI Ring Crack", and has no Riser Non Filling, Sand Drop or Engraving Not Visible columns. Are those three counted under "Others" in the die-wise sheet? The register keeps the GDC Stage list (25 defects), so the die view can show all 25.
 2. **Machine setting.** It is punched in machining (the MR sheet's SETTING column) and booked once, under CR, as the existing app does. Please confirm that no setting rejects are recorded at GDC.
 3. **PT and FI.** Is every PT and FI reject a casting defect (CRAM)? The sheets list only casting defects. Do PT or FI ever reject for machining (MR) reasons?
 4. **Rework stations.** Is rework punched at one rework bay, or at each stage (RCM, M/C, PT, Final)? The register records the stage on each operation either way.

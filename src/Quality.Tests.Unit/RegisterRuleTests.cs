@@ -262,4 +262,58 @@ public sealed class RegisterRuleTests
         Assert.Equal((7, 100, 7.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // not 10/100
         Assert.Contains("3 rejects without a production count, left out", Assert.Single(excluded));
     }
+
+    [Fact]
+    public void A_machine_that_changed_die_counts_the_sum_of_its_per_die_counts()
+    {
+        List<PostedFact> facts = [
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 1, Produced = 40, ModelId = 7, DieId = 70, NoRejectsConfirmed = true }),
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 1, Produced = 25, ModelId = 7, DieId = 71, NoRejectsConfirmed = true }),
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 2, Produced = 30, ModelId = 7, DieId = 70, NoRejectsConfirmed = true }),
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 2, Produced = 10, ModelId = 7, DieId = 71 }),   // one die unconfirmed
+        ];
+        var rows = MachineShiftRules.Classify([1, 2], facts).ToDictionary(r => r.MachineId);
+        Assert.Equal((65, MachineShiftState.RanConfirmedZero), (rows[1].Produced!.Value, rows[1].State));
+        Assert.Equal((40, MachineShiftState.ZeroRejectsUnconfirmed), (rows[2].Produced!.Value, rows[2].State));
+    }
+
+    [Fact]
+    public void Die_figures_take_casting_production_and_casting_origin_rejects_only()
+    {
+        List<PostedFact> facts = [
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 1, Produced = 100, ModelId = 7, DieId = 70 }),
+            F(RegisterKinds.Production, Cnc, D1, new RegisterPayload { MachineId = 21, Produced = 80, ModelId = 7, DieId = 70 }),   // machining count: not wheels cast
+            Rej(D1, RejectCategory.WarmUp, 2) with { Payload = new RegisterPayload { MachineId = 1, Category = RejectCategory.WarmUp, Quantity = 2, DieId = 70 } },
+            Rej(D1, RejectCategory.CRAM, 3) with { Payload = new RegisterPayload { MachineId = 21, Category = RejectCategory.CRAM, Quantity = 3, DieId = 70 } },
+            Rej(D1, RejectCategory.MR, 4) with { Payload = new RegisterPayload { MachineId = 21, Category = RejectCategory.MR, Quantity = 4, DieId = 70 } },     // not the die's
+        ];
+        var row = Assert.Single(DieRules.FromFacts(facts, new HashSet<int> { Gdc }, id => $"M S{id - 69}"));
+        Assert.Equal(("M S1", 100, 5, 5.00m, true), (row.Die, row.WheelsCast, row.CastingOriginRejects, row.Rate!.Value, row.Provisional));
+    }
+
+    private static readonly IReadOnlyList<ModelInfo> Models = [new(7, "SYN-A", true, [new(70, 7, "S1", true), new(71, 7, "S2", false)]), new(8, "SYN-B", true, [new(80, 8, "S1", true)]), new(9, "SYN-OLD", false, [])];
+
+    [Theory]
+    [InlineData(RegisterKinds.Production, null, 0, null, null, true)]      // an idle machine: a confirmed 0 needs no model
+    [InlineData(RegisterKinds.Production, null, 40, 7, 70, true)]
+    [InlineData(RegisterKinds.Production, null, 40, 7, null, false)]       // casting production names its die
+    [InlineData(RegisterKinds.Production, null, 40, 7, 80, false)]         // another model's die
+    [InlineData(RegisterKinds.Production, null, 40, 7, 71, false)]         // retired die
+    [InlineData(RegisterKinds.Production, null, 40, 9, null, false)]       // model no longer in production
+    [InlineData(RegisterKinds.Rejection, RejectCategory.Casting, 0, 7, 70, true)]
+    [InlineData(RegisterKinds.Rejection, RejectCategory.Casting, 0, null, null, false)]
+    public void Casting_entries_name_a_live_die_of_their_model(string kind, string? cat, int produced, int? model, int? die, bool ok)
+    {
+        var p = new RegisterPayload { MachineId = 1, Produced = kind == RegisterKinds.Production ? produced : null, Category = cat, ModelId = model, DieId = die };
+        Assert.Equal(ok, RegisterMasterRules.Check(Models, new Station("GDC-CAST", Gdc, "GDC", [kind], true, "GDC"), kind, p).Count == 0);
+    }
+
+    [Theory]
+    [InlineData(RejectCategory.MR, 8, null, true)]        // MR names the model; it is not the die's
+    [InlineData(RejectCategory.MR, null, null, false)]
+    [InlineData(RejectCategory.CRAM, 8, null, false)]     // CRAM is traced to the die that cast it
+    [InlineData(RejectCategory.CRAM, 8, 80, true)]
+    public void Machining_rejects_name_the_model_and_CRAM_names_its_die(string cat, int? model, int? die, bool ok) =>
+        Assert.Equal(ok, RegisterMasterRules.Check(Models, new Station("MC-LINE", Cnc, "MC", [RegisterKinds.Rejection], true, "MC"), RegisterKinds.Rejection,
+            new RegisterPayload { MachineId = 21, Category = cat, ModelId = model, DieId = die }).Count == 0);
 }

@@ -37,6 +37,21 @@ The operator only chooses. Free text is never a defect. Each station offers exac
 
 "Others" needs a remark. Every option is linked to the existing app's phenomenon of the same stage and name. An administrator retires an option with `IsActive = 0`, and a used option is never deleted.
 
+## Models and dies
+
+Die = model + cavity no., as in the die-wise rejection workbook. The rules:
+- Casting production that ran, warm-up, casting and CRAM rejects name the model and the die that cast the wheel.
+- Machining production, MR and setting name the model.
+- A confirmed 0 (an idle machine) names neither.
+- The die must be one of the model's and still active.
+- A machine that changes die within a shift has one count per die, and the machine's output is their sum.
+
+The administrator loads the master from the workbook:
+```
+python3 -I tools/die_master_from_workbook.py <die-wise.xlsx> <outside-the-repo>/dies.json
+```
+Then post the JSON to `POST /api/register/admin/dies`. The load is safe to repeat: it adds only what is missing. A die is retired with `PUT /api/register/admin/dies/{id}/active`. The master is plant data and is never committed. The tool refuses to write inside the repository and prints only counts.
+
 ## Workflow
 
 Punch → **Submitted** (durable id from the phone; a retry with the same id and content gets the same answer, `200 alreadySubmitted`) → review:
@@ -87,7 +102,7 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 
 | Method | Endpoint |
 |---|---|
-| GET | `me` |
+| GET | `me`, `models` |
 | GET | `catalogue` |
 | POST | `shift/start`, `shift/end` |
 | POST | `submissions` |
@@ -96,15 +111,17 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 | GET | `shifts/handover` |
 | POST | `shifts/close`, `shifts/reopen`, `shifts/cover` |
 | GET | `reports/morning`, `reports/period` |
-| PUT | `admin/users/{id}/stations` |
+| POST | `admin/dies` |
+| PUT | `admin/users/{id}/stations`, `admin/dies/{id}/active` |
 
 ## Tests
 
 | Suite | Result |
 |---|---|
-| Unit: register rules (walkthrough 7.00 % and 8.00 %, machine-shift states, ledger, leakage, rework, die, WIP, catalogue, validation) | 53 register tests, part of 450 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 12) | pass |
-| Existing integration suite | 74 pass (86 in total with the register) |
+| Unit: register rules (walkthrough 7.00 % and 8.00 %, machine-shift states, ledger, leakage, rework, die, WIP, catalogue, validation) | 67 register tests, part of 464 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 13) | pass |
+| Existing integration suite | 74 pass (87 in total with the register) |
+| Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
 The integration tests cover:

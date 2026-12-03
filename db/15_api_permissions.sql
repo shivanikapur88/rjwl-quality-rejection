@@ -81,6 +81,10 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.AnalysisDatasets',    N'UPDATE (IsCurrent)'),               -- db/18: only the current-version flag ever changes
         (N'qa.RegisterStations',    N'SELECT'),
         (N'qa.RegisterDefects',     N'SELECT'),                           -- db/19: shop-floor register (defect options per stage)
+        (N'qa.RegisterModels',      N'SELECT, INSERT'),                   -- db/19: model master (administrator loads it)
+        (N'qa.RegisterModels',      N'UPDATE (IsActive)'),
+        (N'qa.RegisterDies',        N'SELECT, INSERT'),                   -- db/19: die master (model + cavity no.)
+        (N'qa.RegisterDies',        N'UPDATE (IsActive)'),
         (N'qa.UserStations',        N'SELECT, INSERT, DELETE'),
         (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
         (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),

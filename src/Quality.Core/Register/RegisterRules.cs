@@ -172,13 +172,15 @@ public static class MachineShiftRules
         var rows = new List<MachineShiftRow>();
         foreach (var m in rosterMachineIds.Distinct().OrderBy(x => x))
         {
+            // a machine that changed die (or model) during the shift has one count per die: the machine's output is their sum
             var prod = shiftFacts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId == m).ToList();
             var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m).Sum(f => f.Payload.Quantity ?? 0);
-            int? produced = prod.Count == 0 ? null : prod.Last().Payload.Produced;
+            int? produced = prod.Count == 0 ? null : prod.Sum(f => f.Payload.Produced ?? 0);
+            var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
             var state = produced is null ? MachineShiftState.CountMissing
                 : produced == 0 ? MachineShiftState.ConfirmedZeroProduction
                 : rejects > 0 ? MachineShiftState.RanWithRejects
-                : prod.Last().Payload.NoRejectsConfirmed == true ? MachineShiftState.RanConfirmedZero : MachineShiftState.ZeroRejectsUnconfirmed;
+                : ran.All(f => f.Payload.NoRejectsConfirmed == true) ? MachineShiftState.RanConfirmedZero : MachineShiftState.ZeroRejectsUnconfirmed;
             rows.Add(new MachineShiftRow(m, state, produced, rejects));
         }
         return rows;
@@ -217,6 +219,38 @@ public static class ReworkRules
 /// The operator chooses from the stage's own options only (the DPR stage sheet's defect columns); free text is never a defect.
 /// A reject is punched at the stage of the station (a PT inspector punches PT's list); "Others" needs a remark.
 /// </summary>
+/// <summary>Model and die on an entry: casting production (when it ran), warm-up, casting and CRAM rejects carry the model and
+/// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
+public static class RegisterMasterRules
+{
+    public static IReadOnlyList<string> Check(IReadOnlyList<ModelInfo> models, Station station, string kind, RegisterPayload p)
+    {
+        var e = new List<string>();
+        bool needModel, needDie;
+        switch (kind)
+        {
+            case RegisterKinds.Production:
+                needModel = p.Produced > 0; needDie = needModel && station.Stage == Stages.Gdc; break;
+            case RegisterKinds.Rejection:
+                needModel = true; needDie = p.Category is RejectCategory.WarmUp or RejectCategory.Casting or RejectCategory.CRAM; break;
+            default:
+                needModel = false; needDie = false; break;
+        }
+        if (!needModel && p.ModelId is null && p.DieId is null) return e;
+        var model = models.FirstOrDefault(m => m.Id == p.ModelId);
+        if (model is null) { e.Add(needModel ? "Choose the model." : "Unknown model."); return e; }
+        if (!model.IsActive) e.Add("This model is no longer in production.");
+        if (p.DieId is int d)
+        {
+            var die = model.Dies.FirstOrDefault(x => x.Id == d);
+            if (die is null) e.Add("This die (cavity) is not one of the model's.");
+            else if (!die.IsActive) e.Add("This die (cavity) is retired.");
+        }
+        else if (needDie) e.Add("Choose the die (cavity no.) that cast the wheel.");
+        return e;
+    }
+}
+
 public static class RegisterCatalogue
 {
     /// <summary>The register stage of a station whose rejects are stage-bound (GDC, MC, PT, FI); null otherwise.</summary>
@@ -270,6 +304,19 @@ public static class DieRules
 {
     public const int ProvisionalExposure = 2000;   // provisional threshold, pending plant sign-off
     public sealed record DieRow(string Die, int WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
+    /// <summary>Die figures from posted register facts: wheels cast (casting production on the die), and the die's
+    /// casting-origin rejects: warm-up and casting defects at GDC plus CRAM found later. MR and setting are not the die's.</summary>
+    public static IReadOnlyList<DieRow> FromFacts(IReadOnlyList<PostedFact> facts, IReadOnlySet<int> castingShops, Func<int, string> dieName)
+    {
+        var withDie = facts.Where(f => f.Payload.DieId is int).ToList();
+        return Compare(withDie.GroupBy(f => f.Payload.DieId!.Value).Select(g => (
+            dieName(g.Key),
+            g.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0),
+            g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting).Sum(f => f.Payload.Quantity ?? 0),
+            g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category == RejectCategory.CRAM).Sum(f => f.Payload.Quantity ?? 0),
+            0)));
+    }
+
     public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, int Cast, int Cr, int Cram, int Mr)> dies) =>
         dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast, 2, MidpointRounding.AwayFromZero) : null, d.Cast < ProvisionalExposure))
             .OrderByDescending(r => r.Provisional ? -1 : r.Rate ?? -1).ToList();

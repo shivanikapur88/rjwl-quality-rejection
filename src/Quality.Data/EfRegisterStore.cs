@@ -5,6 +5,8 @@ namespace Quality.Data;
 
 // db/19 rows
 public sealed class RegisterStationRow { public string StationCode { get; set; } = ""; public int ShopId { get; set; } public string StationName { get; set; } = ""; public string Kinds { get; set; } = ""; public string Stage { get; set; } = ""; public bool IsActive { get; set; } }
+public sealed class RegisterModelRow { public int Id { get; set; } public string ModelName { get; set; } = ""; public bool IsActive { get; set; } = true; }
+public sealed class RegisterDieRow { public int Id { get; set; } public int ModelId { get; set; } public string CavityNo { get; set; } = ""; public bool IsActive { get; set; } = true; }
 public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; } }
 public sealed class UserStationRow { public int UserId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class RegisterSubmissionRow
@@ -26,6 +28,8 @@ public static class RegisterModelConfig
     {
         b.Entity<RegisterStationRow>(e => { e.ToTable("RegisterStations"); e.HasKey(x => x.StationCode); });
         b.Entity<RegisterDefectRow>(e => { e.ToTable("RegisterDefects"); e.HasKey(x => x.Id); });
+        b.Entity<RegisterModelRow>(e => { e.ToTable("RegisterModels"); e.HasKey(x => x.Id); });
+        b.Entity<RegisterDieRow>(e => { e.ToTable("RegisterDies"); e.HasKey(x => x.Id); });
         b.Entity<UserStationRow>(e => { e.ToTable("UserStations"); e.HasKey(x => new { x.UserId, x.StationCode }); });
         b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)"); });
         b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
@@ -51,6 +55,40 @@ public sealed class EfRegisterStore : IRegisterStore
     public async Task<IReadOnlyList<DefectOption>> GetDefectsAsync() =>
         (await _db.Set<RegisterDefectRow>().AsNoTracking().OrderBy(x => x.SortOrder).ToListAsync())
         .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive)).ToList();
+
+    public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync()
+    {
+        var models = await _db.Set<RegisterModelRow>().AsNoTracking().OrderBy(x => x.ModelName).ToListAsync();
+        var dies = (await _db.Set<RegisterDieRow>().AsNoTracking().ToListAsync()).GroupBy(d => d.ModelId).ToDictionary(g => g.Key, g => g.ToList());
+        static int Num(string c) => int.TryParse(new string(c.Where(char.IsDigit).ToArray()), out var n) ? n : int.MaxValue;
+        return models.Select(m => new ModelInfo(m.Id, m.ModelName, m.IsActive,
+            (dies.TryGetValue(m.Id, out var ds) ? ds : []).OrderBy(d => Num(d.CavityNo)).ThenBy(d => d.CavityNo).Select(d => new DieInfo(d.Id, d.ModelId, d.CavityNo, d.IsActive)).ToList())).ToList();
+    }
+
+    public async Task<(int Models, int Dies)> AddDiesAsync(IReadOnlyList<DieMasterRow> rows)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable);
+        var models = await _db.Set<RegisterModelRow>().ToListAsync();
+        var byName = models.ToDictionary(m => m.ModelName, StringComparer.OrdinalIgnoreCase);
+        var addedModels = 0;
+        foreach (var name in rows.Select(r => r.Model).Distinct(StringComparer.OrdinalIgnoreCase))
+            if (!byName.ContainsKey(name)) { var m = new RegisterModelRow { ModelName = name }; _db.Add(m); byName[name] = m; addedModels++; }
+        await _db.SaveChangesAsync();
+        var existing = (await _db.Set<RegisterDieRow>().ToListAsync()).Select(d => (d.ModelId, d.CavityNo.ToUpperInvariant())).ToHashSet();
+        var addedDies = 0;
+        foreach (var r in rows)
+        {
+            var mid = byName[r.Model].Id;
+            if (existing.Add((mid, r.Cavity))) { _db.Add(new RegisterDieRow { ModelId = mid, CavityNo = r.Cavity }); addedDies++; }
+        }
+        await _db.SaveChangesAsync();
+        await tx.CommitAsync();
+        _db.ChangeTracker.Clear();
+        return (addedModels, addedDies);
+    }
+
+    public async Task<bool> SetDieActiveAsync(int dieId, bool active) =>
+        await _db.Set<RegisterDieRow>().Where(d => d.Id == dieId).ExecuteUpdateAsync(u => u.SetProperty(d => d.IsActive, active)) == 1;
 
     public async Task<IReadOnlyList<string>> GetUserStationsAsync(int userId) =>
         await _db.Set<UserStationRow>().AsNoTracking().Where(x => x.UserId == userId).Select(x => x.StationCode).ToListAsync();

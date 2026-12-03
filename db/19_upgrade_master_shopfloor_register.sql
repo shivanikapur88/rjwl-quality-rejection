@@ -385,6 +385,25 @@ FROM (VALUES
 ) v(Stage, Category, Operation, Name, SortOrder, Sheet, Col, Remark, PhenStage)
 WHERE NOT EXISTS (SELECT 1 FROM qa.RegisterDefects d WHERE d.Stage = v.Stage AND d.Category = v.Category AND ISNULL(d.Operation, N'') = ISNULL(v.Operation, N'') AND d.Name = v.Name);
 GO
+-- Model and die masters (die = model + cavity number, as in the die-wise rejection workbook: "Model Name" and "Cavity No.").
+-- Plant data: loaded by the administrator (POST /api/register/admin/dies, or tools/die_master_from_workbook.py), never seeded
+-- here. A die is retired with IsActive = 0 and never deleted, so earlier entries keep their die.
+IF OBJECT_ID(N'qa.RegisterModels', N'U') IS NULL
+CREATE TABLE qa.RegisterModels (
+    Id        int IDENTITY(1,1) NOT NULL CONSTRAINT PK_RegisterModels PRIMARY KEY,
+    ModelName nvarchar(100) NOT NULL CONSTRAINT UQ_RegisterModels_Name UNIQUE CONSTRAINT CK_RegisterModels_Name CHECK (LEN(LTRIM(RTRIM(ModelName))) > 0),
+    IsActive  bit           NOT NULL CONSTRAINT DF_RegisterModels_IsActive DEFAULT (1)
+);
+GO
+IF OBJECT_ID(N'qa.RegisterDies', N'U') IS NULL
+CREATE TABLE qa.RegisterDies (
+    Id       int IDENTITY(1,1) NOT NULL CONSTRAINT PK_RegisterDies PRIMARY KEY,
+    ModelId  int          NOT NULL CONSTRAINT FK_RegisterDies_Models REFERENCES qa.RegisterModels(Id),
+    CavityNo nvarchar(10) NOT NULL CONSTRAINT CK_RegisterDies_Cavity CHECK (LEN(LTRIM(RTRIM(CavityNo))) > 0),
+    IsActive bit          NOT NULL CONSTRAINT DF_RegisterDies_IsActive DEFAULT (1),
+    CONSTRAINT UQ_RegisterDies UNIQUE (ModelId, CavityNo)
+);
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

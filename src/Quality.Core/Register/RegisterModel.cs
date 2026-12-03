@@ -72,6 +72,10 @@ public static class Stages
 public sealed record RegisterPayload
 {
     public int? MachineId { get; init; }
+    /// <summary>The model (part) of this production or reject, from the model master.</summary>
+    public int? ModelId { get; init; }
+    /// <summary>The die (model + cavity no.) that cast the wheel: on casting production, warm-up, casting and CRAM rejects.</summary>
+    public int? DieId { get; init; }
     public int? Quantity { get; init; }
     public string? Category { get; init; }
     public string? DetectionStage { get; init; }
@@ -113,6 +117,11 @@ public sealed record RegisterPayload
         return list;
     }
 }
+
+/// <summary>The model master: a model and its dies (cavities), as the die-wise rejection workbook lists them.</summary>
+public sealed record DieInfo(int Id, int ModelId, string CavityNo, bool IsActive);
+public sealed record ModelInfo(int Id, string ModelName, bool IsActive, IReadOnlyList<DieInfo> Dies);
+public sealed record DieMasterRow(string Model, string Cavity);
 
 public sealed record FieldChange(string Field, string? Before, string? After);
 

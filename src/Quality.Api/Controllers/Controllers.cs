@@ -454,6 +454,22 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("catalogue")]
     public async Task<IActionResult> Catalogue() => Map(await _svc.CatalogueAsync(Me));
 
+    /// <summary>The model and die (cavity) master the operator chooses from.</summary>
+    [HttpGet("models")]
+    public async Task<IActionResult> Models() => Map(await _svc.ModelsAsync(Me));
+
+    /// <summary>Administrator: add models and dies (model + cavity no.), e.g. the output of tools/die_master_from_workbook.py.
+    /// Adds only what is missing; never renames, retires or deletes.</summary>
+    [HttpPost("admin/dies"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> AddDies([FromBody] List<Quality.Core.Register.DieMasterRow> rows) =>
+        Map(await _svc.AddDiesAsync(Me, rows), x => Ok(new { modelsAdded = x.Models, diesAdded = x.Dies }));
+
+    public sealed record DieActiveBody(bool IsActive);
+
+    [HttpPut("admin/dies/{id:int}/active"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> SetDieActive(int id, [FromBody] DieActiveBody b) =>
+        await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
+
     [HttpPost("shift/start")]
     public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds));
 

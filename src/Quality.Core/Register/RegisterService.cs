@@ -15,6 +15,10 @@ public interface IRegisterStore
     Task<IReadOnlyList<string>> GetUserStationsAsync(int userId);
     /// <summary>The defect options of every stage (db/19 qa.RegisterDefects), in sheet order.</summary>
     Task<IReadOnlyList<DefectOption>> GetDefectsAsync();
+    Task<IReadOnlyList<ModelInfo>> GetModelsAsync();
+    /// <summary>Adds the models and dies that are not there yet (never renames, retires or deletes). Returns (models, dies) added.</summary>
+    Task<(int Models, int Dies)> AddDiesAsync(IReadOnlyList<DieMasterRow> rows);
+    Task<bool> SetDieActiveAsync(int dieId, bool active);
     Task<Submission?> GetAsync(Guid id);
     Task<bool> TryInsertAsync(Submission s);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
@@ -41,7 +45,7 @@ public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldCh
 public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Pending, int Returned, int MissingCounts, int UnconfirmedZero,
     int Unsynced, DateTime? LastSync, IReadOnlyList<MachineShiftRow> Machines, IReadOnlyList<string> Exceptions, IReadOnlyList<int> Supervisors, IReadOnlyList<ShiftAttendance> Attendance);
 public sealed record DefectCount(string Defect, int Qty);
-public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded);
+public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded, IReadOnlyList<DieRules.DieRow> Dies);
 public sealed record MorningReport(DateOnly Date, string Source, bool Provisional, string ProvisionalNote, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> OpenShifts,
     IReadOnlyList<DefectCount> TopDefects, int AwaitingApproval, int Returned, IReadOnlyList<LeakageRules.ByCastingDate> Leakage, IReadOnlyDictionary<string, int> ReworkOperations);
 
@@ -111,6 +115,31 @@ public sealed class RegisterService
         return ServiceResult<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>.Ok(stations.ToDictionary(s => s.Code, s => RegisterCatalogue.ForStation(all, s)));
     }
 
+    /// <summary>The model and die master, for every register role (the operator chooses from it).</summary>
+    public async Task<ServiceResult<IReadOnlyList<ModelInfo>>> ModelsAsync(CurrentUser u) =>
+        RoleOf(u) == RegisterRoles.None && u.Role != RoleNames.Administrator
+            ? Fail<IReadOnlyList<ModelInfo>>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.")
+            : ServiceResult<IReadOnlyList<ModelInfo>>.Ok(await _store.GetModelsAsync());
+
+    /// <summary>Administrator: load models and dies (e.g. from the die-wise workbook). Adds only what is missing.</summary>
+    public async Task<ServiceResult<(int Models, int Dies)>> AddDiesAsync(CurrentUser u, IReadOnlyList<DieMasterRow> rows)
+    {
+        if (u.Role != RoleNames.Administrator) return Fail<(int, int)>(ErrorKind.Forbidden, "admin_only", "Only the administrator maintains the model master.");
+        if (rows.Count is 0 or > 5000) return Fail<(int, int)>(ErrorKind.Validation, "rows_invalid", "Send between 1 and 5000 model/cavity rows.");
+        var clean = new List<DieMasterRow>();
+        foreach (var row in rows)
+        {
+            var model = System.Text.RegularExpressions.Regex.Replace(row.Model ?? "", @"\s+", " ").Trim();
+            var cavity = (row.Cavity ?? "").Trim().ToUpperInvariant();
+            if (model.Length is 0 or > 100) return Fail<(int, int)>(ErrorKind.Validation, "model_invalid", "A model name is blank or longer than 100 characters.");
+            if (!System.Text.RegularExpressions.Regex.IsMatch(cavity, "^[A-Z0-9-]{1,10}$")) return Fail<(int, int)>(ErrorKind.Validation, "cavity_invalid", $"Cavity \"{cavity}\" of {model} is not a cavity number (e.g. S1).");
+            clean.Add(new DieMasterRow(model, cavity));
+        }
+        var dup = clean.GroupBy(x => (x.Model.ToUpperInvariant(), x.Cavity)).FirstOrDefault(g => g.Count() > 1);
+        if (dup is not null) return Fail<(int, int)>(ErrorKind.Validation, "duplicate_die", $"{dup.First().Model} {dup.First().Cavity} is listed twice.");
+        return ServiceResult<(int, int)>.Ok(await _store.AddDiesAsync(clean));
+    }
+
     public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
     {
         if (r.SubmissionId == Guid.Empty) return Fail<SubmitResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
@@ -155,6 +184,7 @@ public sealed class RegisterService
         {
             var errors = RegisterValidation.Validate(r.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (r.Payload.MachineId is int mid)
             {
@@ -165,8 +195,9 @@ public sealed class RegisterService
         }
         if (!amendment && r.Kind == RegisterKinds.Production && r.Payload.MachineId is int pm
             && (await _store.ListAsync(new RegisterQuery([station.ShopId], r.ProductionDate, r.ProductionDate, r.ShiftCode, null, null, 5000)))
-               .Any(x => x.Kind == RegisterKinds.Production && x.AmendsSubmissionId is null && x.Status != SubmissionStatus.Voided && x.Current.MachineId == pm))
-            return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", "This machine's production for this shift is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.");
+               .Any(x => x.Kind == RegisterKinds.Production && x.AmendsSubmissionId is null && x.Status != SubmissionStatus.Voided && x.Current.MachineId == pm
+                         && (x.Current.Produced == 0 || r.Payload.Produced == 0 || (x.Current.ModelId == r.Payload.ModelId && x.Current.DieId == r.Payload.DieId))))
+            return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", "This machine's production for this shift (and die) is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.");
         var now = Now;
         var s = new Submission
         {
@@ -213,6 +244,7 @@ public sealed class RegisterService
             var errors = RegisterValidation.Validate(s.Kind, r.Payload);
             var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (r.Payload.MachineId is int mid && r.Payload.MachineId != s.Current.MachineId)
             {
@@ -425,9 +457,12 @@ public sealed class RegisterService
         if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<PeriodReport>(ErrorKind.Forbidden, "not_reader", "Reports are for Quality Managers and Management.");
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
-        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], []));
-        var (rates, _, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
-        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing));
+        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], []));
+        var (rates, facts, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
+        var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
+        var casting = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
+        var dies = DieRules.FromFacts(facts, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
+        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies));
     }
 
     /// <summary>The morning screen: five questions for the meeting, with the source of every figure.</summary>

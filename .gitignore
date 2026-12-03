@@ -9,3 +9,4 @@ secrets.json
 create_user*.sql
 *.apk
 *.aab
+__pycache__/
