@@ -105,6 +105,8 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	public AsyncCommand ResetCommand { get; }
 
+	public AsyncCommand DiscardRestoredCommand { get; }
+
 	public AsyncCommand IncreaseCommand { get; }
 
 	public AsyncCommand DecreaseCommand { get; }
@@ -141,6 +143,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				UserEdited();
 				OnPropertyChanged("HasQuantityError");
 				OnPropertyChanged("SummaryText");
+				OnPropertyChanged(nameof(CanDiscardRestored));
 				OnPropertyChanged("CanSubmit");
 				SubmitCommand.RaiseCanExecuteChanged();
 			}
@@ -211,7 +214,18 @@ public sealed class EntryFormViewModel : BaseViewModel
 	private void RotateIfEditedAway(bool attemptEnded = false)
 	{
 		var p = _drafts.AllPending.FirstOrDefault(x => x.SubmissionId == SubmissionId);
-		if (p is null) return;
+		if (p is null)
+		{
+			// Simulator seed 1188: the form shows a RESTORED Save-pressed entry (not yet recorded for sending). Edited away from it, the
+			// form is no longer that entry: it takes a fresh id; the kept entry stays under its own id, and equal details typed again
+			// are asked about at Save.
+			if (_restored is { Pressed: true } rc && rc.SubmissionId == SubmissionId && _drafts.HasKept(rc.SubmissionId)
+				&& !(_selected?.Id == rc.PhenomenonId && EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(rc.QuantityText) && (Remarks ?? "").Trim() == rc.Remarks.Trim()))
+			{
+				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
+			}
+			return;
+		}
 		// Astra twelfth recheck: an edit made while the save is on its way is remembered, even if the inspector then types the same
 		// details again before the answer arrives (equal details are not the same wheel). A definite "not stored" then gives the
 		// form a fresh id; an uncertain outcome keeps the id (a retry must reuse it).
@@ -297,6 +311,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			{
 				UserEdited();
 				OnPropertyChanged("SummaryText");
+				OnPropertyChanged(nameof(CanDiscardRestored));
 				OnPropertyChanged("HasSelection");
 				OnPropertyChanged(nameof(IsChoosingPhenomenon));
 				OnPropertyChanged("CanSubmit");
@@ -330,6 +345,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		Title = "Rejection entry";
 		SubmitCommand = new AsyncCommand(SubmitAsync, () => CanSubmit);
 		ResetCommand = new AsyncCommand(ClearAsync);   // app design round: asks first when something was entered
+		DiscardRestoredCommand = new AsyncCommand(DiscardRestoredAsync);
 		ChangePhenomenonCommand = new AsyncCommand(() =>
 		{
 			SelectedPhenomenon = null;
@@ -399,11 +415,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 			SubmissionId = Guid.NewGuid(); OnPropertyChanged("SubmissionId"); ErrorMessage = null; Notice = null; RaiseGate();
 		}
 		var nextShop = BaseViewModel.Arg<ShopDto>(args, "shop"); var nextStage = BaseViewModel.Arg<StageDto>(args, "stage");
-		if (nextShop?.Id != _shop?.Id || nextStage?.Id != _stage?.Id)
+		if (nextShop?.Id != _shop?.Id || nextStage?.Id != _stage?.Id || _catalogServer != _drafts.CurrentServer())
 		{
 			// Astra thirteenth recheck: the previous stage's defects are never selectable under the new stage's heading, even if the
 			// new list fails to load (Save stays disabled until it does).
-			_all = new List<PhenomenonDto>(); Phenomena.Clear(); Internally(() => SelectedPhenomenon = null);
+			_all = new List<PhenomenonDto>(); Phenomena.Clear(); Internally(() => SelectedPhenomenon = null); _catalogServer = null;
 		}
 		_shop = nextShop;
 		_stage = nextStage;
@@ -592,6 +608,20 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// <summary>An earlier save on this machine is unsettled: the inspector can say this is a DIFFERENT rejection.</summary>
 	public bool CanStartNew => _outcomeUnknown && !_submitting;
 
+	/// <summary>Astra fourteenth recheck: a restored kept entry whose defect is no longer offered can be discarded without choosing a
+	/// substitute defect (which would change its fingerprint). Shown outside the details panel, which needs a selection.</summary>
+	public bool CanDiscardRestored => _restored is { } rc && rc.SubmissionId == SubmissionId && _selected is null && !_all.Any(p => p.Id == rc.PhenomenonId) && rc.PhenomenonId is not null;
+
+	public async Task DiscardRestoredAsync()
+	{
+		if (_restored is not { } rc || !CanDiscardRestored) return;
+		var signIn = _session.User; var op = _opSeq;
+		if (!await _dialogs.ConfirmAsync("Discard this kept entry?", $"The kept entry ({rc.QuantityText} × defect no longer offered{(string.IsNullOrWhiteSpace(rc.Remarks) ? "" : ", \"" + rc.Remarks + "\"")}) was never sent. Discard it?", "Discard", "Keep")) return;
+		if (op != _opSeq || !ReferenceEquals(_session.User, signIn) || !ReferenceEquals(_restored, rc)) return;
+		_drafts.DiscardKept(rc);
+		_restored = null; Reset(); OnPropertyChanged(nameof(CanDiscardRestored));
+	}
+
 	/// <summary>Astra review: the explicit way to record a genuinely new rejection while an earlier save is unsettled.</summary>
 	public async Task StartNewAsync()
 	{
@@ -656,6 +686,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		ErrorMessage = d.Interrupted
 			? "This entry was not sent: the form was left, or the sign-in or server changed, while it was being checked. Check the details and tap Save entry."
 			: "Your session expired while this entry was being saved. Check the details and tap Save again - it will not create a duplicate.";
+		if (d.PhenomenonId is int gone && !_all.Any(p => p.Id == gone))
+			ErrorMessage += " Its defect is no longer offered: choose the defect again, or tap Discard this kept entry.";
+		OnPropertyChanged(nameof(CanDiscardRestored));
 	}
 
 	public override async Task OnAppearingAsync()
@@ -682,6 +715,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 
 	private int _listSeq;
+	/// <summary>Astra fourteenth recheck: the server the defect list on screen came from. Ids are per deployment: a list from server A
+	/// is never offered (or sent) on server B, even when shop, stage and machine have the same numbers there.</summary>
+	private string? _catalogServer;
 	public Task LoadPhenomenaAsync()
 	{
 		if (_shop is null || _stage is null)
@@ -699,6 +735,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			CanRetryLoad = true;   // stays set if the call fails or throws
 			ApiResult<List<PhenomenonDto>> r = await _api.GetPhenomenaAsync(shop.Id, stage.Id);
 			if (!Current()) return;
+			if (r.IsSuccess) _catalogServer = server;
 			if (!r.IsSuccess)
 			{
 				ErrorMessage = r.Error.Message;
@@ -812,6 +849,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		Internally(() => { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); });
 		SubmissionId = Guid.NewGuid(); OnPropertyChanged("SubmissionId");
 		ErrorMessage = null; Notice = "The signed-in inspector or server changed, so this form was cleared. Anything typed is kept for the inspector who typed it.";
+		if (_catalogServer != server) { _all = new List<PhenomenonDto>(); Phenomena.Clear(); _catalogServer = null; _ = LoadPhenomenaAsync(); }   // Astra fourteenth recheck
 		_resumePending = user is int u ? _drafts.PendingEntry(u, _shop.Id, _stage.Id, _machine.Id) : null;
 		if (user is int du && _drafts.Peek(du, _shop.Id, _stage.Id, _machine.Id) is { } kept) _resume = kept;
 		OnPropertyChanged(nameof(CanStartNew));
@@ -831,6 +869,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if ((object)_selected == null)
 		{
 			ErrorMessage = "Select a rejection phenomenon.";
+			return;
+		}
+		if (_catalogServer != _drafts.CurrentServer())
+		{
+			ErrorMessage = "The defect list for this server has not loaded yet. Wait for it (or tap Retry), then choose the defect again.";
 			return;
 		}
 		int? parsedQuantity = ParsedQuantity;
@@ -1077,7 +1120,11 @@ public sealed class EntryFormViewModel : BaseViewModel
 				{
 					// The app is about to return to sign-in; keep this entry so it can be resumed with the same submission id.
 					// Astra fourth recheck: bound to the server the request was SENT to (the answer may arrive after a server switch).
-					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, sent?.Server ?? "", Pressed: true));
+					// Astra fourteenth recheck (simulator seed 1030): only what was SENT is a pressed entry. If the inspector typed another
+					// entry on the form while this save was on its way, that content is kept as an ordinary (unpressed) entry; the save that
+					// was sent stays pending under its own id.
+					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, sent?.Server ?? "",
+						Pressed: sent is null || SameDetails(sent)));
 					ErrorMessage = e.Message;
 					break;
 				}
@@ -1116,7 +1163,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// with it, or it is still the current one). A 401 for an older token, answered after another inspector signed in, is an outcome
 	/// for its owner (Home notice); the current inspector's form never says "your session has expired".</summary>
 	private bool ExpiredHere(ApiError error, LoginResponse? signIn) =>
-		error.Kind == ApiErrorKind.SessionExpired && (_session.User is null || ReferenceEquals(_session.User, signIn));
+		error.Kind == ApiErrorKind.SessionExpired && (ReferenceEquals(_session.User, signIn) || (_session.User is null && ReferenceEquals(_session.EndedByExpiry, signIn)));
 
 	private string RefusalNotice(PendingSubmission? sent, ApiError error, bool kept)
 	{

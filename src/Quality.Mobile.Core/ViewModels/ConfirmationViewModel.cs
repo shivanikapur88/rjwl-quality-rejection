@@ -55,9 +55,16 @@ public sealed class ConfirmationViewModel : BaseViewModel
 	{
 		_nav = nav; _session = session; _drafts = drafts;
 		Title = "Entry saved";
-		RecordAnotherCommand = new AsyncCommand(() => { Acknowledge(); return _nav.GoBackAsync(); });
+		// Astra fourteenth recheck: an obsolete page (the sign-in changed while it was on screen) acknowledges nothing and returns to
+		// Home rather than to another inspector's form.
+		RecordAnotherCommand = new AsyncCommand(() => { var bound = Bound; Acknowledge(); return bound ? _nav.GoBackAsync() : _nav.GoToAsync("//home"); });
 		HomeCommand = new AsyncCommand(() => { Acknowledge(); return _nav.GoToAsync("//home"); });
+		if (_session is not null) _session.Changed += OnSessionChanged;
 	}
+
+	/// <summary>Astra fourteenth recheck: a confirmation already on screen hides the entry the moment another sign-in (or none) is
+	/// current, not only at its next appearance.</summary>
+	private void OnSessionChanged() { if (_entry is not null && !Bound) Hide(); }
 
 	/// <summary>Astra thirteenth recheck: the page belongs to the sign-in and server that saved the entry. For anyone else (a hand-over
 	/// while the page was opening) it shows nothing of the entry.</summary>

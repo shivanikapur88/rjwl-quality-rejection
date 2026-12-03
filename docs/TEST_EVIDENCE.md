@@ -801,3 +801,45 @@ This round, the full SQL integration suite was also run **before** the commit: 7
 * RJWL servers;
 * the final 1–30 November workbook.
 
+## 31. Astra's fourteenth recheck (branch `claude/fourteenth-recheck`)
+
+Clean clone of `b377863`, fresh databases, script `verify3.sh` (output in `docs/evidence/fourteenth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 313 / 313 passed (8 new in `MobileFourteenthRecheckTests.cs`; `H2_…` updated to the new question) |
+| Integration tests, RCSI ON / OFF | 72 / 72 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `f90102f3…6268` |
+
+**Pre-commit SQL run:** 72 / 72 with RCSI ON, on the working tree before the commit. This time the log is saved: `precommit_sql_integration_ON.txt`.
+
+**Guard checks:** 9 / 9 (`mutation_check.txt`). Each new guard was disabled in a copy of the code, and its test fails.
+
+**Simulator** (60 seeds in the normal suite):
+* **Seeds 1–2,550 pass** on the final app code (`simulator_2550_seeds.txt`).
+* Confirmation pages now stay on screen across steps.
+* It found two app defects, both fixed with regression tests:
+  * S17 (seed 1030): an expiry kept unpressed content as pressed;
+  * S18 (seed 1188): a twin was merged into a restored pressed entry.
+* It also found three faults of its own, all fixed:
+  * a page navigation consumed a slow-page hold (seed 308);
+  * an injected navigation failure was not caught on the page's buttons;
+  * the healing phase never re-read a file whose start-up read had failed (seed 2073).
+* Earlier runs of this round failed on these until they were fixed. The figures above are the final run.
+
+**Browser checks** (final code):
+* `zero_only_wording.js` passes in three cases: incomplete, complete, and current day with no slots due. Incomplete selections now say "no rate can be calculated from the reported production".
+* `zero_count_rate.js`, `astra10.js`, `astra11.js` and `astra12.js` still pass.
+
+**Shared analysis dashboard (page version 12):** 29 upload acceptance cases behave as intended. The November workbook rebuilds with 0 differences, and all ten checks agree (`dashboard/README.md`).
+
+**Not tested:**
+* a release-signed Android device (foreground/background and frame timing around the confirmation page);
+* a real installed-version upgrade;
+* power loss;
+* the iOS build;
+* RJWL servers;
+* the final 1–30 November workbook.
+

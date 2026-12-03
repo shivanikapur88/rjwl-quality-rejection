@@ -64,9 +64,13 @@ public sealed class Session : ISession
 		}
 	}
 
+	public event Action? Changed;
+
+	public LoginResponse? EndedByExpiry { get; private set; }
+
 	public async Task StartAsync(LoginResponse login)
 	{
-		User = login;
+		User = login; EndedByExpiry = null; Changed?.Invoke();
 		try
 		{
 			await _store.SetAsync("session.v1", JsonSerializer.Serialize(login));
@@ -78,7 +82,7 @@ public sealed class Session : ISession
 
 	public Task EndAsync()
 	{
-		User = null;
+		var had = User is not null; User = null; EndedByExpiry = null; if (had) Changed?.Invoke();
 		try
 		{
 			_store.Remove("session.v1");
@@ -96,7 +100,9 @@ public sealed class Session : ISession
 			return;   // review fix: a late 401 for an earlier session must not end a newer one
 		}
 		bool flag = (object)User != null;
+		EndedByExpiry = User;   // the sign-in this 401 ended (null: nobody was signed in, it ended nothing)
 		User = null;
+		if (flag) Changed?.Invoke();
 		try
 		{
 			_store.Remove("session.v1");

@@ -179,4 +179,12 @@ under a different submission id. Supervisors review the log. The rates of confir
   - A new stage drops the old catalogue.
   - Receipts stay until acknowledged or past the window (no count trimming inside it).
   - A reset after the server stored the save gives up the id.
+- **Astra fourteenth recheck.**
+  - An acknowledgement keeps a receipt that a kept copy or unsettled save still matches.
+  - The defect list is bound to its server.
+  - Home offers **Check or discard these** for the owner's saves and kept entries; the form offers **Discard this kept entry** when its defect is retired.
+  - The confirmation page hides on any sign-in change.
+  - The session records which sign-in a 401 ended.
+  - On a session expiry, only what was sent is a pressed entry.
+  - Editing away from a restored Save-pressed entry gives the form a fresh id, and a Save equal to a Save-pressed entry kept under another id is asked about.
 

@@ -21,6 +21,13 @@ public interface ISession
 
 	event Action? Expired;
 
+	/// <summary>Astra fourteenth recheck: raised whenever the signed-in user changes (sign-in, sign-out, expiry).</summary>
+	event Action? Changed;
+
+	/// <summary>Astra fourteenth recheck: the sign-in that the last 401 actually ended (null if none). A 401 for an older token,
+	/// answered while nobody is signed in, did not end anything and is not an expiry of the request's own sign-in.</summary>
+	LoginResponse? EndedByExpiry { get; }
+
 	Task<bool> RestoreAsync();
 
 	Task StartAsync(LoginResponse login);

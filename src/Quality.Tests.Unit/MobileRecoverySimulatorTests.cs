@@ -226,6 +226,11 @@ public sealed partial class MobileViewModelTests
             foreach (var p in drafts.AllPending.Where(p => idOf.TryGetValue(p.SubmissionId, out var was) && (!confirmed.Contains(was) || !pendingIds.Contains(p.SubmissionId))))
                 if (forms.FirstOrDefault(f => f.SubmissionId == p.SubmissionId && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == p.Remarks && confirmed.Contains(pressIdent[f])) is { } pf)
                     idOf[p.SubmissionId] = pressIdent[pf];
+            // The same for a kept entry: an unpressed kept copy whose id was then Save-pressed on a form for another rejection with these
+            // details (the press writes its copy over it, same id and details) now belongs to the pressed one (simulator seed 1030).
+            foreach (var k in drafts.AllDrafts.Where(k => k.Pressed && idOf.TryGetValue(k.SubmissionId, out var was) && !confirmed.Contains(was)))
+                if (forms.FirstOrDefault(f => f.SubmissionId == k.SubmissionId && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == k.Remarks && confirmed.Contains(pressIdent[f])) is { } kf)
+                    idOf[k.SubmissionId] = pressIdent[kf];
             foreach (var p in drafts.AllPending.Where(p => !idOf.ContainsKey(p.SubmissionId)))
             {
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == p.SubmissionId && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == p.Remarks);
@@ -288,6 +293,20 @@ public sealed partial class MobileViewModelTests
 
         void Snapshot() { snaps.Clear(); foreach (var f in forms) snaps.Add((f.SubmissionId, f.Remarks, IdentOfForm(f))); }
         var navSeen = _nav.Calls.Count; TaskCompletionSource? held = null; var heldFailed = false;
+        var pages = new List<(ConfirmationViewModel Page, EntryFormViewModel Form)>();
+        async Task LeavePage((ConfirmationViewModel Page, EntryFormViewModel Form) x, bool home)
+        {
+            pages.Remove(x);
+            // The page's own navigation can fail like any other (the injected "next page fails to open"): the inspector is still
+            // somewhere, so the step goes on (the acknowledgement, if any, happened before the navigation).
+            // A tap starts the page's navigation; the inspector does not wait for it (it may be held by a slow page).
+            static async Task Tap(Func<Task> f) { try { await f(); } catch (InvalidOperationException) { } }
+            if (home) { _ = Tap(() => x.Page.HomeCommand.ExecuteAsync()); await Quiet(); log.Add("confirmation: Home"); return; }   // the form stays hidden
+            _ = Tap(() => x.Page.RecordAnotherCommand.ExecuteAsync());
+            await Quiet();
+            if (forms.Contains(x.Form)) { _ = Appear(x.Form); await Quiet(); }
+            log.Add("confirmation: record another");
+        }
         async Task FollowNavigation()
         {
             // A save confirmed on its own visit opens the confirmation page; the inspector then comes back to the form ("Record
@@ -304,9 +323,10 @@ public sealed partial class MobileViewModelTests
                 vm.OnDisappearing(); shown.Remove(vm); await Quiet();
                 // Astra thirteenth recheck: the confirmation PAGE is modelled: it is bound to the sign-in that saved, and the inspector
                 // leaves it with "Record another", the action that acknowledges its receipt (a page for another sign-in shows nothing).
+                // Astra fourteenth recheck: the page STAYS on screen for some steps (other forms may keep copies, the inspector may change)
+                // before its owner taps Record another or Home in a later step.
                 var page = new ConfirmationViewModel(_nav, _session, drafts); await page.OnNavigatedToAsync(args); await page.OnAppearingAsync();
-                if (page.EntryNumber != "") await page.RecordAnotherCommand.ExecuteAsync();
-                _ = Appear(vm); await Quiet(); log.Add(page.EntryNumber != "" ? "confirmation, record another" : "confirmation for another sign-in, back");   // its opening check may wait
+                pages.Add((page, vm)); log.Add(page.EntryNumber != "" ? "confirmation on screen" : "confirmation for another sign-in");
             }
         }
 
@@ -346,6 +366,13 @@ public sealed partial class MobileViewModelTests
             // Once the phone's storage has frozen, the app is dead: the next thing that happens is the restart (no inspector action
             // can happen in a dead app, so nothing it "did" after the freeze may be counted as pressed).
             if (storage.Frozen) pick = 96;
+            // A confirmation on screen is left (Record another or Home) in some later step, not at once.
+            if (!storage.Frozen && pages.Count > 0 && rnd.Next(4) == 0)
+            {
+                await LeavePage(pages[rnd.Next(pages.Count)], rnd.Next(4) == 0); await Quiet(); await FollowNavigation();
+                var badPage = Check(); if (badPage is not null) return badPage + " | " + string.Join(", ", log.TakeLast(verbose ? 999 : 24));
+                continue;
+            }
             // The inspector can only type into, save or leave the form on screen (a hidden form may still finish its own work).
             var onScreen = forms.Where(shown.Contains).ToList();
             var form = onScreen.Count > 0 ? onScreen[rnd.Next(onScreen.Count)] : null;
@@ -445,6 +472,7 @@ public sealed partial class MobileViewModelTests
                 storage.FailSaves = 0; storage.FreezeAfter = -1;
                 drafts = new EntryDraftStore(storage) { CurrentServer = () => server };
                 held = null; _nav.HoldNext = null; _nav.HeldCall = -1; navSeen = _nav.Calls.Count;   // a page still opening died with the app
+                pages.Clear();                                                                         // and pages on screen too
                 log.Add("restart"); await Open(me);
             }
             await Quiet(); await FollowNavigation();
@@ -459,7 +487,9 @@ public sealed partial class MobileViewModelTests
 
         // Healing: network up, every dialog answered truthfully, each saved record finished by its owner on its server.
         heal = true; storage.FailSaves = 0; storage.FreezeAfter = -1; _nav.FailNext = false; _nav.HoldNext = null;
+        drafts.TryRead();   // the owner opens Home, which reads the saved state again if the start-up read failed (seed 2073)
         if (held is { Task.IsCompleted: false }) held.SetResult();
+        foreach (var x in pages.ToList()) await LeavePage(x, home: false);
         for (var round = 0; round < 25; round++)
         {
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)

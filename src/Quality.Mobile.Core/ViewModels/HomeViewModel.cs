@@ -103,9 +103,16 @@ public sealed class HomeViewModel : BaseViewModel
 
 	public AsyncCommand RefreshCommand { get; }
 
-	public HomeViewModel(IApiClient api, INavigator nav, ISession session, EntryDraftStore? drafts = null)
+	private readonly IDialogs? _dialogs;
+
+	/// <summary>Astra fourteenth recheck: the owner can resolve each save kept on this phone from Home, also when its machine was
+	/// deactivated or its defect retired (the form for that machine can then no longer be opened or finished).</summary>
+	public AsyncCommand ResolveCommand { get; }
+
+	public HomeViewModel(IApiClient api, INavigator nav, ISession session, EntryDraftStore? drafts = null, IDialogs? dialogs = null)
 	{
-		_drafts = drafts;
+		_drafts = drafts; _dialogs = dialogs;
+		ResolveCommand = new AsyncCommand(ResolveAsync);
 		_api = api;
 		_nav = nav;
 		_session = session;
@@ -120,6 +127,42 @@ public sealed class HomeViewModel : BaseViewModel
 		ScanCommand = new AsyncCommand(() => _nav.GoToAsync(Routes.Scan));
 		SummaryCommand = new AsyncCommand(() => _nav.GoToAsync(Routes.Summary));
 		CorrectionsCommand = new AsyncCommand(() => _nav.GoToAsync(Routes.Corrections));
+	}
+
+	/// <summary>Each of the signed-in inspector's saves on this server, one at a time: a save the server has is settled (and kept
+	/// as a receipt); a save the server does not have can be discarded by its owner; a kept entry can be discarded. Nothing is
+	/// sent from here, and every answer is bound to the sign-in that asked.</summary>
+	public async Task ResolveAsync()
+	{
+		if (_drafts is null || _dialogs is null || _session.User is not { } signIn || !_session.IsInspector) return;
+		var me = signIn.UserId; var server = _drafts.CurrentServer(); bool Still() => ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == server;
+		foreach (var p in _drafts.AllPending.Where((p) => p.UserId == me && p.Server == server && !_drafts.IsInFlight(p.SubmissionId)).ToList())
+		{
+			var what = $"{EntryDraftStore.PostedQuantity(p.QuantityText)} × defect {p.PhenomenonId}{(string.IsNullOrWhiteSpace(p.Remarks) ? "" : ", \"" + p.Remarks.Trim() + "\"")}, saved {p.SentAt.ToLocalTime():dd MMM HH:mm}";
+			var found = await _api.FindEntryBySubmissionAsync(p.ShopId, p.SubmissionId);
+			if (!Still()) return;
+			if (found.IsSuccess && EntryDraftStore.HashOf(found.Value!) == EntryDraftStore.Hash(p))
+			{
+				_drafts.SettleStored(p, found.Value!, receipt: true, server);
+				await _dialogs.AlertAsync("Already recorded", $"Your save ({what}) is recorded as entry #{found.Value!.Id}. Nothing else is needed.");
+			}
+			else if (found.IsSuccess)
+				await _dialogs.AlertAsync("Open the machine to finish it", $"Another entry is recorded under this save ({what}). Open its machine to keep your details as a new entry.");
+			else if (found.Error!.Code == "entry_not_found")
+			{
+				if (await _dialogs.ConfirmAsync("Not recorded", $"The server has no entry from this save ({what}). If its machine is still in use, open it to send the save (no duplicate is created). Discard it?", "Discard", "Keep") && Still())
+					_drafts.Abandon(p.SubmissionId);
+			}
+			else { await _dialogs.AlertAsync("Cannot check now", found.Error.Message); return; }
+			if (!Still()) return;
+		}
+		foreach (var d in _drafts.AllDrafts.Where((d) => d.UserId == me && d.Server == server).ToList())
+		{
+			if (await _dialogs.ConfirmAsync("Kept entry", $"An entry kept on this phone ({d.Machine.MachineCode}: {EntryDraftStore.PostedQuantity(d.QuantityText)}{(string.IsNullOrWhiteSpace(d.Remarks) ? "" : ", \"" + d.Remarks.Trim() + "\"")}) was never sent. Open its machine to send it, or discard it here.", "Discard", "Keep") && Still())
+				_drafts.DiscardKept(d);
+			if (!Still()) return;
+		}
+		OnPropertyChanged(nameof(UnsettledNotice)); OnPropertyChanged(nameof(HasUnsettled));
 	}
 
 	/// <summary>Astra tenth recheck: late answers (stage list, shop list) act only for the Home visit and sign-in that asked.</summary>
