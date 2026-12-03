@@ -33,11 +33,18 @@ The app works the same on Android phones and, once RJWL builds it on a Mac, on i
 
 After an app update, an unanswered save from the previous version may ask: "Was it made on this server?" Answer **Yes** only if you are sure. If you answer **No or not sure**, a second question asks whether it was made on another server: **Yes, another server** keeps it for that server and it is not offered here again; **Cancel** (or closing the question) decides nothing, sends nothing, and you are asked again when you save. A rejection cannot be saved on that machine until one of the answers is given, so ask your supervisor if you do not know. If the server already has it, the app settles it without asking.
 
-Unanswered saves stay with the server they were made on. After switching servers in Settings, they are not shown on the other server; when you switch back, the app settles them there.
+Unanswered saves stay with the server they were made on. The server address cannot be changed in Settings while this phone has saves that have not reached the current server. Finish them first (Home lists them), or ask an administrator. An administrator can still change the server; the saves are then kept for the old server and settled when it is selected again.
+
+**From Save onwards, a rejection is never lost or stored twice.** Once you tap **Save entry**, the details are kept on the phone until the server has them, even if the network fails, the app is closed, or someone else signs in. Text typed but never saved is kept when it can be, but only a saved entry is guaranteed.
+* **"Checking an earlier save on this machine…"**: the form is read-only for a moment while the app asks the server about an earlier save. Wait for the answer; typing is not possible until then.
+* **"Already recorded as entry #N"** when you save: the same rejection is already on the server. Tap **No** if you were entering it again; then you can discard the form. Tap **Different: save it** only for a genuinely new rejection with the same details.
+* **"Finishing the previous inspector's save…"**: the phone was handed over while a save was on its way. The form clears for you when that save ends.
+* **Home notices:** a save that is answered after you handed the phone over is shown on **your** Home next time you sign in ("Entry #N … was saved", or why it was not). The next inspector never sees it.
+* **"Could not check saved entries"** on Home: the phone could not read its saved entries. Nothing is sent on a machine with an unanswered save until it can. Restart the app; if this stays, call the administrator.
 | "The selected rejection phenomenon is no longer active" | An administrator just deactivated it | The list reloads; choose again |
 | "Machine no longer active" | An administrator just deactivated the machine | You are taken back to the refreshed machine list |
 | Session expired while saving | Your sign-in ended during the save | Sign in again as the **same** user; the entry reopens with the same details. Tap **Save entry**; it cannot duplicate. |
-| "An earlier attempt of this entry may already be saved with different details" | You changed the form after an uncertain save | Check **My entries** before saving again |
+| "An earlier attempt of this entry may already be saved with different details" | You changed the form after an uncertain save | Check **My entries**. Your new details are kept on the form with a new save id; tap **Save entry** to send them. |
 
 **Closing the app** with an unsaved entry discards it (the app works online only). If you had already tapped Save entry, check **My entries**.
 

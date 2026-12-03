@@ -99,6 +99,22 @@ public sealed class SettingsViewModel : BaseViewModel
 			return null;
 		}
 		var previous = _settings.BaseUrl;
+		// Redesign §3.6 (handset rule): the server is not changed while entries saved on this phone have not reached it. An
+		// administrator may still change it; those entries stay kept for the old server and are sent when the phone is back on it.
+		if (_drafts is not null && !string.IsNullOrEmpty(previous) && !SameServer(previous, normalized) && _drafts.UnresolvedOnCurrentServer() is var open && open != 0)
+		{
+			var what = open is int n ? $"{n} {(n == 1 ? "entry" : "entries")} saved on this phone {(n == 1 ? "has" : "have")} not reached the current server yet"
+				: "The entries saved on this phone could not be checked";
+			if (!_session.IsAdministrator)
+			{
+				ErrorMessage = $"Server not changed. {what}. Open each machine on Home to finish them, or ask an administrator to change the server.";
+				ServerUrl = previous;
+				return null;
+			}
+			var signIn = _session.User;
+			var go = await _dialogs.ConfirmAsync("Change server anyway?", $"{what}. They stay on this phone for the current server and are sent only when it is selected again.", "Change server", "Cancel");
+			if (!go || !ReferenceEquals(_session.User, signIn)) { ServerUrl = previous; return null; }
+		}
 		_settings.BaseUrl = normalized;
 		ServerUrl = normalized;
 		// Full review #10: a token is only for the server that issued it. A different server ends the session,
@@ -180,8 +196,10 @@ public sealed class SettingsViewModel : BaseViewModel
 
 	public async Task LogoutAsync()
 	{
+		var signIn = _session.User;   // redesign: bound to the inspector who opened the prompt
 		if (await _dialogs.ConfirmAsync("Sign out", "Sign out of this device?", "Sign out", "Cancel"))
 		{
+			if (signIn is null || !ReferenceEquals(_session.User, signIn)) return;   // another inspector signed in meanwhile: nothing is done
 			// Review fix: an explicit sign-out discards the entry kept for an expired session. Fable review: only THIS inspector's.
 			if (_session.User?.UserId is int me) _drafts?.Clear(me);
 			await _session.EndAsync();

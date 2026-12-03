@@ -1,0 +1,6 @@
+commit: 50dd4f1 (code identical to the evidence commit)
+command: RJ_SIM_RUNS=2400 dotnet test --project src/Quality.Tests.Unit --no-build -- --filter-method "*Random_interleavings*"
+first seed: 1 22:09:19.788   last seed: 2400 22:40:09.677   (seed, UTC time started)
+  total: 1
+  failed: 0
+  succeeded: 1

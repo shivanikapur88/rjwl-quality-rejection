@@ -94,7 +94,7 @@ public sealed partial class MobileViewModelTests
         var first = PostedSubmissionId(_http.Calls.Single().Body!);
         vm.Reset();                                // Clear, then the same entry again
         Assert.Equal(first, vm.SubmissionId);
-        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "edge crack";   // the same rejection again
         _http.Respond = _ => Task.FromResult(Problem(HttpStatusCode.BadRequest, "quantity_invalid", "Quantity must be a whole number from 1 to 9999."));
         await vm.SubmitAsync();
         Assert.Equal(first, PostedSubmissionId(_http.Calls[1].Body!));

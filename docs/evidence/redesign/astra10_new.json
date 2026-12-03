@@ -1,0 +1,12 @@
+{
+  "totalsRequested": [
+    "2026-11-23..2026-11-29"
+  ],
+  "controls": {
+    "from": "2026-11-23",
+    "to": "2026-11-29"
+  },
+  "hash": "#from=2026-11-23&to=2026-11-29",
+  "rangeWins": true,
+  "consoleErrors": []
+}

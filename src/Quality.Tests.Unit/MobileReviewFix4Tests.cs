@@ -198,7 +198,10 @@ public sealed partial class MobileViewModelTests
         await again.SubmitAsync();
         Assert.NotEqual(first, again.SubmissionId);
         Assert.Contains("Check My entries", again.ErrorMessage);
-        Assert.Null(_drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+        // Redesign: the details just confirmed are not lost with the refused id: they are kept under the new one, and the
+        // first, unanswered save stays unresolved until a receipt, a lookup or the inspector settles it.
+        Assert.Equal("7", _drafts.AllPending.Single(p => p.SubmissionId == again.SubmissionId).QuantityText);
+        Assert.True(_drafts.IsPending(first));
     }
 
     [Fact]
@@ -221,7 +224,7 @@ public sealed partial class MobileViewModelTests
             await vm.SubmitAsync();
             vm.Reset();
             Assert.Equal(first, vm.SubmissionId);
-            vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
+            vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "edge crack";   // the same rejection again (redesign: other details get a new id)
         }
         _http.Respond = _ => throw new HttpRequestException("The SSL connection could not be established, see inner exception.",
             new AuthenticationException("The remote certificate is invalid according to the validation procedure."));
@@ -230,14 +233,14 @@ public sealed partial class MobileViewModelTests
         Assert.Equal(first, vm.SubmissionId);
         Assert.Equal(first, _drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
 
-        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "edge crack";
         _http.Respond = _ => Task.FromResult(Problem(HttpStatusCode.Unauthorized, "token_expired", "expired"));
         await vm.SubmitAsync();                    // session expired: the draft keeps the same id, still pending
         Assert.Equal(first, _drafts.Take(42)!.SubmissionId);
         Assert.Equal(first, _drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
 
         await SignInAsync();
-        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3";
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "3"; vm.Remarks = "edge crack";
         _http.Respond = _ => Task.FromResult(Problem(HttpStatusCode.BadRequest, "quantity_invalid", "Quantity must be a whole number from 1 to 9999."));
         await vm.SubmitAsync();                    // a refusal of THIS attempt ...
         vm.Reset();

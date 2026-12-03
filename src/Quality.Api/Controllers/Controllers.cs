@@ -334,6 +334,14 @@ public sealed class ReportsController : ApiControllerBase
         [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops) =>
         Map(await _reports.EntriesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId), limit,
             excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+
+    /// <summary>Mobile redesign §4 (observation mode): entries that may be one rejection saved twice: same shop, inspector,
+    /// machine, phenomenon and quantity within 10 minutes under different submission ids. Supervisor/administrator; read-only.</summary>
+    [HttpGet("possible-duplicates")]
+    [ProducesResponseType(typeof(PossibleDuplicatesDto), 200)]
+    public async Task<IActionResult> PossibleDuplicates([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] int? shopId, [FromQuery] string? shiftCode,
+        [FromQuery] int? machineId, [FromQuery] int? phenomenonId) =>
+        Map(await _reports.PossibleDuplicatesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId)));
 }
 
 /// <summary>Round 3, #8: production counts for the rejection rate (administrators).</summary>

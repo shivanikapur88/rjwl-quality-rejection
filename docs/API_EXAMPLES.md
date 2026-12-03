@@ -58,6 +58,7 @@ Errors use RFC 7807 problem JSON with an extra `code` field, for example:
 | GET `/api/reports/entries?…&limit&excludeShops=GDC,CNC` | Supervisor/Admin | entries behind a selection, newest first; `excludeShops` leaves those shops out before the limit (the dashboard passes the shops the totals left out) |
 | GET `/api/reports/totals?fromDate&toDate&shopId&shiftCode&machineId&phenomenonId&top&compare` | Supervisor/Admin | totals by day/shift, shop, phenomenon, machine; previous period; rate with coverage and count completeness (`countSlots`, `expectedSlots`, `rejectedWithoutCount`, `rejectedOnZeroCount`) (≤ 92 days) |
 | GET `/api/reports/entries?…same filters…&limit` | Supervisor/Admin | entries behind a selection (≤ 200), newest first |
+| GET `/api/reports/possible-duplicates?…same filters…` | Supervisor/Admin | observation mode: pairs of non-reversed entries with the same shop, inspector, machine, phenomenon and quantity within 10 minutes under different submission ids (`items[].first/second/secondsApart`, `windowMinutes`, `unavailableShops`, `truncatedShops`); blocks nothing |
 | GET `/api/machines/lookup?code=RJWLQR:M:<id>` | QualityInspector | machine, shop and stages for a scanned label |
 | GET `/api/admin/machines/{id}/qr.svg` | Administrator | QR label image |
 | POST `/api/admin/production-counts` | Administrator | `{ rows, dryRun, source }`; all-or-nothing, ≤ 5,000 rows, body ≤ 2 MB |

@@ -20,6 +20,10 @@
                     <Button Grid.Column="1" Text="Try again" Command="{Binding RetryCommand}" IsVisible="{Binding CanRetryLoad}" Style="{StaticResource TertiaryButton}" VerticalOptions="Center" AutomationId="retry-phenomena" />
                 </Grid>
             </Border>
+            <!-- Redesign: an earlier save on this machine is being checked; the form is read-only meanwhile -->
+            <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding IsRecovering}">
+                <Label Text="{Binding RecoveryText}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding RecoveryText}" />
+            </Border>
             <Border Style="{StaticResource InfoBanner}" Padding="12,8" IsVisible="{Binding HasNotice}">
                 <Label Text="{Binding Notice}" Style="{StaticResource Body}" SemanticProperties.Description="{Binding Notice}" />
             </Border>
@@ -29,7 +33,7 @@
         </VerticalStackLayout>
 
         <!-- Step 1: choose the phenomenon (phenomena for THIS stage, loaded from the server) -->
-        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="8" IsVisible="{Binding IsChoosingPhenomenon}">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" RowSpacing="8" IsVisible="{Binding IsChoosingPhenomenon}" IsEnabled="{Binding CanEdit}">
             <SearchBar SemanticProperties.Description="Search rejection phenomenon" x:Name="Search" Text="{Binding SearchText}" Placeholder="Search rejection phenomenon" />
             <Border Grid.Row="1" Style="{StaticResource CardList}">
                 <CollectionView ItemsSource="{Binding Phenomena}" SelectionMode="Single" SelectedItem="{Binding SelectedPhenomenon, Mode=TwoWay}" SelectionChanged="OnPhenomenonSelected">
@@ -47,7 +51,7 @@
         </Grid>
 
         <!-- Step 2: quantity, remarks, save -->
-        <ScrollView Grid.Row="2" IsVisible="{Binding HasSelection}">
+        <ScrollView Grid.Row="2" IsVisible="{Binding HasSelection}" IsEnabled="{Binding CanEdit}">
             <VerticalStackLayout Spacing="12" Padding="0,0,0,8">
                 <Border Style="{StaticResource Card}" Padding="16,12">
                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
