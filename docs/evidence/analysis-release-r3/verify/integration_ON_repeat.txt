@@ -1,0 +1,6 @@
+RCSI ON, worktree build of c3cbf08, five consecutive runs after the clean-clone run's single failure:
+run 1:  total: 74  failed: 0  succeeded: 74 
+run 2:  total: 74  failed: 0  succeeded: 74 
+run 3:  total: 74  failed: 0  succeeded: 74 
+run 4:  total: 74  failed: 0  succeeded: 74 
+run 5:  total: 74  failed: 0  succeeded: 74 

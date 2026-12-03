@@ -1,0 +1,13 @@
+23a24,25
+>   .rj-logo { display: block; height: 20px; width: auto; flex: none; padding-right: 16px; border-right: 1px solid var(--hero-line); }
+>   @media (max-width: 520px) { .rj-logo { height: 16px; padding-right: 0; border-right: 0; flex-basis: 100%; width: auto; max-width: 90px; } }
+228,229c230,231
+<       <div class="rj-brandrow"><span class="rj-mark" aria-hidden="true">RJ</span><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span></div>
+<       <h1 class="rj-title">Rejection and rework analysis</h1>
+---
+>       <div class="rj-brandrow"><img class="rj-logo" src="data:image/png;base64,<RICO logo, white, 480×89 PNG>" alt="RICO" width="108" height="20"><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span></div>
+>       <h1 class="rj-title">Rejection Analysis</h1>
+1110c1112
+<       try { await db.doc('dash/meta').update({ title: 'RJWL ' + mon + ' Rejections' }); } catch { /* the title stays */ }
+---
+>       try { await db.doc('dash/meta').update({ title: 'Rejection Analysis' }); } catch { /* the title stays */ }   // owner, 1 Dec: the app's name

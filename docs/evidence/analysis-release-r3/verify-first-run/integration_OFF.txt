@@ -1,0 +1,18 @@
+Running tests from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+failed Quality.Tests.Integration.SettingRuleTests.Machine_setting_rejections_count_in_the_casting_shop_and_not_in_machining (8s 759ms)
+  from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+  Xunit.MicrosoftTestingPlatform.XunitException: System.Net.Http.HttpRequestException : Response status code does not indicate success: 409 (Conflict).
+    at System.Net.Http.HttpResponseMessage.EnsureSuccessStatusCode()
+    at System.Net.Http.Json.HttpClientJsonExtensions.<FromJsonAsyncCore>g__Core|12_0[TValue,TJsonOptions](HttpClient client, Task`1 responseTask, Boolean usingResponseHeadersRead, CancellationTokenSource linkedCTS, Func`4 deserializeMethod, TJsonOptions jsonOptions, CancellationToken cancellationToken)
+    at Quality.Tests.Integration.SettingRuleTests.Machine_setting_rejections_count_in_the_casting_shop_and_not_in_machining() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/SettingRuleTests.cs:39
+    --- End of stack trace from previous location ---
+/tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify40/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) failed with 1 error(s) (35s 580ms)
+Exit code: 2
+[… EF Core and host log lines removed; the API log shows 'Read chosen as deadlock victim; retrying (1)' ×4 and '(2)' ×1, and SQL error 1205 …]
+Test run summary: Failed!
+  total: 74
+  failed: 1
+  succeeded: 73
+  skipped: 0
+  duration: 35s 894ms
+exit 2

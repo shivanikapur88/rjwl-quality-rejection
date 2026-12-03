@@ -563,3 +563,52 @@ code { font-size: 0.8125rem; }
 #analysis .cols .col, #lossCard .cols .col { overflow: visible; }
 #analysis .cols .col:first-child :is(.col-label, .col-mark), #lossCard .cols .col:first-child :is(.col-label, .col-mark) { align-self: flex-start; }
 #analysis .cols .col:last-child :is(.col-label, .col-mark), #lossCard .cols .col:last-child :is(.col-label, .col-mark) { align-self: flex-end; }
+/* Astra, PR #14: a mark wider than its column becomes a dot of the same tone (its value is in the readout) */
+.col-mark.dot { font-size: 0 !important; width: 6px; height: 6px; padding: 0; margin: 0 auto 3px; border-radius: 50%; background: var(--tone, var(--text-secondary)); align-self: center !important; line-height: 0; }
+/* Minimal text on phones: explanatory notes and tile sub-lines show two lines; a tap shows the rest (the full text stays in the page). */
+@media (max-width: 600px) {
+  #analysis p.note, #lossCard p.note, #analysis .tile-delta, #lossCard .tile-delta {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+  #analysis p.note.open, #lossCard p.note.open, #analysis .tile-delta.open, #lossCard .tile-delta.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+}
+/* Fable check (r4): dot shapes carry the mark's meaning (not only its colour) */
+.col-mark.dot.dot-ring { background: transparent; border: 1.5px solid var(--tone, var(--text-secondary)); width: 7px; height: 7px; box-sizing: border-box; }
+.col-mark.dot.dot-sq { border-radius: 1px; }
+.col-mark.dot.dot-dash { height: 2px; width: 7px; border-radius: 1px; margin-bottom: 5px; }
+.dot-key { margin: 4px 0 0; }
+/* the stepper buttons keep their size when the readout wraps */
+.col-step { align-items: flex-start; }
+.col-step .stepbtn { align-self: flex-start; }
+.col-step .stepbtn:disabled { opacity: .45; cursor: default; }
+@media (pointer: coarse) { #lossCard .link-dark, #analysis details.source > summary, #analysis .source summary { min-height: 44px; display: inline-flex; align-items: center; } }
+/* phones: folded filters; a clamped note shows a small cue that it opens */
+.filters-phone { display: grid; gap: 8px; margin: 0 0 12px; }
+.filters-box { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); }
+.filters-box > summary { min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.filters-box[open] > summary { border-bottom: 1px solid var(--border); }
+.filters-box > form { margin: 0; border: 0; box-shadow: none; }
+@media (max-width: 600px) {
+  #analysis p.note:not(.open)::after, #lossCard p.note:not(.open)::after { content: none; }
+  #analysis p.note[aria-expanded="false"], #lossCard p.note[aria-expanded="false"] { text-decoration: underline dotted; text-underline-offset: 3px; }
+}
+/* phones: tile sub-lines take one line (tap to read the rest), so the first chart sits higher */
+@media (max-width: 600px) { #analysis .tile-delta:not(.open), #lossCard .tile-delta:not(.open) { -webkit-line-clamp: 1; line-clamp: 1; } }
+/* phones: the source folds into one line; warnings show two lines and open on tap */
+.source-phone > summary { min-height: 44px; display: flex; align-items: center; flex-wrap: wrap; gap: 0 4px; cursor: pointer; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  #analysis p.warning { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+  #analysis p.warning.open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+}
+/* a clamped warning shows exactly two lines: its vertical padding becomes a transparent border band (overflow clips inside the
+   border, so no sliver of a third line shows); the visible outline is drawn by a shadow */
+@media (max-width: 600px) {
+  #analysis p.warning:not(.open) { padding: 0 14px; border: 10px solid transparent; border-left-width: 1px; border-right-width: 1px;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--warn) 30%, transparent); }
+}
+/* RICO logo (white reverse on the navy bar) with the app title "Rejection Analysis" */
+.brand.has-logo::before { content: none; }
+.brand.has-logo { gap: 12px; }
+.brand-logo { display: block; height: 18px; width: auto; flex: none; }
+.brand-title { font-weight: 700; opacity: 1 !important; display: inline !important; padding-left: 12px; border-left: 1px solid rgba(255, 255, 255, .35); line-height: 1.2; }
+@media (max-width: 420px) { .brand-logo { height: 15px; } .brand-title { padding-left: 10px; font-size: 1rem; } }
+.brand .brand-title { font-weight: 600; }

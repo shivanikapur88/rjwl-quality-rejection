@@ -1,6 +1,6 @@
 {
-  "name": "Quality Rejection Dashboard",
-  "short_name": "Quality Rejections",
+  "name": "Rejection Analysis",
+  "short_name": "Rejections",
   "description": "Rejected parts by day, shift, phenomenon and machine; rejection rate; machine QR labels.",
   "id": "/dashboard/",
   "start_url": "/dashboard/",

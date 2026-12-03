@@ -1,0 +1,10 @@
+Dashboard v18, local preview (plant figures removed from this copy; the shared dashboard holds plant data, this repository does not).
+
+Phone note clamp (390 px): a KPI sub-line has line-clamp 2; a tap toggles it open; page width 390 (no sideways scroll); no page errors.
+Leak card, both models with tests: casting-date chart drawn; cutoff = that model's last test minus its measured 90% lag.
+Leak card, one model's tests removed: that model shows "No leak tests recorded for this model yet: no casting-date rates.";
+the other model is unchanged. No page errors in either preview.
+The October range in the leak note is computed from the model's earliest casting date in the test rows (no fixed "27–31 Oct").
+Independent check (Fable re-check): plotted points per model equal its own count; no script errors; no sideways scroll at 390 px
+on all 8 tabs, light and dark.
+Published to the shared dashboard 1 Dec 2026 as store version 20 (store version 19 = page v17, read back equal before the write).

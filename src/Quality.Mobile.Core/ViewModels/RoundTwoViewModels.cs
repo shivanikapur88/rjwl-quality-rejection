@@ -282,7 +282,7 @@ public sealed class SummaryViewModel : BaseViewModel
 
     // ---------------- Analysis release: plant register for this day ----------------
     public ObservableCollection<SummaryLine> RegisterLines { get; } = new();
-    private string _registerNote = "Compare this day with the plant's register (workbook dataset).", _registerStatus = "";
+    private string _registerNote = "Compare with the plant register.", _registerStatus = "";
     public string RegisterNote { get => _registerNote; private set => Set(ref _registerNote, value, nameof(RegisterNote)); }
     /// <summary>"Production day", "No casting", "Awaiting register", "Missing production count" (empty until compared).</summary>
     public string RegisterStatus { get => _registerStatus; private set { if (Set(ref _registerStatus, value, nameof(RegisterStatus))) OnPropertyChanged(nameof(HasRegister)); } }
@@ -299,13 +299,13 @@ public sealed class SummaryViewModel : BaseViewModel
     private string? ShiftCode => _shift?.Id is int i && i < _shiftCodes.Count ? _shiftCodes[i] : null;
 
     /// <summary>Another day or shift: the earlier comparison (and its note) is not kept under it.</summary>
-    private void ResetRegister() { Interlocked.Increment(ref _registerSeq); RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Compare this day with the plant's register (workbook dataset)."; }
+    private void ResetRegister() { Interlocked.Increment(ref _registerSeq); RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Compare with the plant register."; }
 
     private async Task OpenReconciliationAsync()
     {
         if (_links is null || _settings is null || _day == default) return;
         try { await _links.OpenAsync(ReconciliationUrl(_settings.BaseUrl, _day, ShiftCode)); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { ErrorMessage = "The browser could not be opened. Open the dashboard and choose Daily Reconciliation for this day."; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ErrorMessage = "The browser could not be opened. Open Daily Reconciliation on the dashboard."; }
     }
 
     private async Task CompareRegisterAsync()
@@ -326,9 +326,9 @@ public sealed class SummaryViewModel : BaseViewModel
         var differs = d.Rows.Count(x => x.Status == "Differs"); var matched = d.Rows.Count(x => x.Status == "Matched");
         var other = d.Rows.Count - differs - matched;
         RegisterStatus = d.DayLabel;
-        RegisterNote = $"Register / calculated · {d.Header.Source}, data through {d.Header.DataThrough.ToString("d MMM", CultureInfo.CurrentCulture)}. "
-            + (differs == 0 && other == 0 ? "All measures match. " : $"{matched} matched, {differs} differ, {other} could not be compared. ")
-            + (differs > 0 ? "Open the full reconciliation to see the rows behind them. " : "") + d.ShiftNote;
+        // Minimal text: counts first; the register is daily, so a shift view says so in a few words.
+        RegisterNote = (differs == 0 && other == 0 ? "All measures match." : $"{matched} match · {differs} differ · {other} not compared.")
+            + $" Register / calculated, data to {d.Header.DataThrough.ToString("d MMM", CultureInfo.CurrentCulture)}." + (string.IsNullOrEmpty(code) ? "" : " The register is daily (no shift detail).");
     }
 
     /// <summary>The day shown is before today: "›" can move on.</summary>
@@ -380,7 +380,11 @@ public sealed class SummaryViewModel : BaseViewModel
             if (!c.IsSuccess) { ErrorMessage = calendarError = c.Error!.Message; return; }
             var firstTime = _day == default;
             _today = c.Value!.ProductionDate;
-            if (firstTime || _day > _today || wasToday) _day = _today;   // "today" stays today when the production day moves on
+            if (firstTime || _day > _today || wasToday)
+            {
+                if (_day != _today) ResetRegister();   // Fable check (r4): a register comparison of the old day never stays under the new one
+                _day = _today;                          // "today" stays today when the production day moves on
+            }
             var previousCurrent = _currentShift;
             _currentShift = c.Value.CurrentShift;
             SetDay(_day);   // "today" may have moved on: "›" may be enabled again

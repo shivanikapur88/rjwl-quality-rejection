@@ -38,15 +38,15 @@ public sealed partial class MobileViewModelTests
         Assert.Equal("Production day", vm.RegisterStatus);
         var mr = vm.RegisterLines.Single(l => l.Name.StartsWith("MR"));
         Assert.Equal(("Differs (+2)", "26 / 28"), (mr.Detail, mr.Value));
-        Assert.Contains("1 matched, 1 differ, 0 could not be compared", vm.RegisterNote); Assert.Contains("shift B applies only", vm.RegisterNote);
+        Assert.Contains("1 match · 1 differ · 0 not compared", vm.RegisterNote); Assert.Contains("daily (no shift detail)", vm.RegisterNote);
         await vm.OpenReconciliationCommand.ExecuteAsync();
         Assert.Equal("https://qr.plant.example/dashboard/#view=recon&date=2026-11-27&shift=B", Assert.Single(links.Opened).ToString());
         await vm.PreviousDayCommand.ExecuteAsync();                                       // another day: the old comparison is not kept under it
         Assert.False(vm.HasRegister); Assert.Empty(vm.RegisterLines);
-        Assert.StartsWith("Compare this day", vm.RegisterNote);                           // nor its note
+        Assert.StartsWith("Compare with the plant register", vm.RegisterNote);                           // nor its note
         await vm.NextDayCommand.ExecuteAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
         vm.SelectedShift = vm.ShiftOptions[1];                                            // another shift: reset too
-        Assert.False(vm.HasRegister); Assert.StartsWith("Compare this day", vm.RegisterNote);
+        Assert.False(vm.HasRegister); Assert.StartsWith("Compare with the plant register", vm.RegisterNote);
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed partial class MobileViewModelTests
         var vm = new SummaryViewModel(_api);
         await vm.OnAppearingAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
         Assert.DoesNotContain("All measures match", vm.RegisterNote);
-        Assert.Contains("0 matched, 0 differ, 2 could not be compared", vm.RegisterNote);
+        Assert.Contains("0 match · 0 differ · 2 not compared", vm.RegisterNote);
     }
 
     [Fact]
@@ -96,5 +96,24 @@ public sealed partial class MobileViewModelTests
         await vm.OnAppearingAsync();
         await vm.OpenReconciliationCommand.ExecuteAsync();
         Assert.Contains("browser could not be opened", vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Summary_clears_the_register_comparison_when_the_production_day_rolls_over()
+    {
+        // Fable check (r4): compare on 26 Nov; the calendar moves on to 27 Nov; a refresh shows 27 Nov without 26 Nov's comparison.
+        await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 3, "S1", "Sup", "Supervisor"));
+        var today = new DateOnly(2026, 11, 26);
+        _http.Respond = r => Task.FromResult(r.RequestUri!.AbsolutePath.EndsWith("/calendar")
+            ? Json(HttpStatusCode.OK, new CalendarDto(today, "A", "Asia/Kolkata", new[] { new ShiftDto("A", "Shift A", "06:00") }))
+            : r.RequestUri.AbsolutePath.EndsWith("/analysis/reconciliation") ? Json(HttpStatusCode.OK, Recon(today))
+            : Json(HttpStatusCode.OK, new ReportDto(today, today, "A", new ReportTotal(0, 0), Array.Empty<ShopTotalDto>(), Array.Empty<DayShiftTotalDto>(), Array.Empty<PhenomenonTotalDto>(), Array.Empty<MachineTotalDto>(), Array.Empty<string>())));
+        var vm = new SummaryViewModel(_api, new AnaSettings(), new Links());
+        await vm.OnAppearingAsync(); await vm.CompareRegisterCommand.ExecuteAsync();
+        Assert.True(vm.HasRegister);
+        today = new DateOnly(2026, 11, 27);
+        await vm.RefreshAllAsync();
+        Assert.False(vm.HasRegister); Assert.Empty(vm.RegisterLines); Assert.Equal("", vm.RegisterStatus);
+        Assert.StartsWith("Compare with the plant register", vm.RegisterNote);
     }
 }

@@ -188,7 +188,7 @@ Read-only for supervisors. From round 3, administrators can also upload producti
 ### 12.6 Dashboard desktop app (approved 28 Nov 2026)
 
 For supervisors and administrators on Windows PCs. The dashboard is installable from Edge or Chrome as a desktop app (web app manifest, own window, Start-menu and taskbar icon). No separate code base: it is the same pages served by the API.
-* Manifest `/dashboard/manifest.webmanifest`: name "Quality Rejection Dashboard", scope and start `/dashboard/`, standalone window, theme #1f3a5f, icons 192/512/maskable/SVG, shortcuts to the dashboard and the QR labels.
+* Manifest `/dashboard/manifest.webmanifest`: name "Rejection Analysis" (short name "Rejections"), scope and start `/dashboard/`, standalone window, theme #1f3a5f, icons 192/512/maskable/SVG, shortcuts to the dashboard and the QR labels.
 * Service worker `/dashboard/sw.js` (scope `/dashboard/`): network first; it saves only the dashboard's static files for a fast start and a clear page when offline. **It never handles or saves `/api` requests**, so no report data is stored on the PC.
 * "Install app" button in the header when the browser offers installation; hidden once installed.
 * Requires HTTPS (browser rule). IT can deploy it with the `WebAppInstallForceList` policy ([BUILD_AND_DEPLOY.md §4a](BUILD_AND_DEPLOY.md)).

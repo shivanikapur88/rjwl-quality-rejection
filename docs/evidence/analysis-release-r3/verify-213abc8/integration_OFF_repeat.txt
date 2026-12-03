@@ -1,0 +1,7 @@
+RCSI OFF, worktree build of 213abc8 (six read attempts with back-off), five consecutive runs while the guard check loaded the host:
+run 1:  total: 74  failed: 0  succeeded: 74 
+run 2:  total: 74  failed: 0  succeeded: 74 
+run 3:  total: 74  failed: 0  succeeded: 74 
+run 4:  total: 74  failed: 0  succeeded: 74 
+run 5:  total: 74  failed: 0  succeeded: 74 
+(The host log is printed only for failing tests, so how often a retry fired in these passing runs is not visible.)

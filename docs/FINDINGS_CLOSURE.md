@@ -920,3 +920,32 @@ clipped chart (`docs/evidence/analysis-release-r2/design_check/`).
 **Guard check.** The earlier guard "leak headline leaves out wheels cast after the last test" mutated a line that, after this
 round's test-evidence rule, only sets the caption; removing it changes no figure, so no test failed. The rule now lives in the
 evidenced-dates filter, and the replacement guard (G11b) is detected by three tests.
+
+### Astra review of PR #14 at `04bd5ee` (analysis release r2)
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | One recorded CRAM stage made a day look complete (0 ÷ 100 = 0.00%); two sheets of different stages covered each other's gap. | One resolution per day: machining, PT and final CRAM are each resolved from the register or their own stage sheet's span. A day lacking one is "Rejection data missing (CRAM machining, final)", has no rate and is out of both sides of the period and casting-loss rates. | `Each_CRAM_stage_needs_its_own_source_before_a_day_enters_a_rate` (period 4%, not 2%) |
+| 2 | **High** | Casting loss and reconciliation used different CR for a day; register-only parts were "CR missing"; a CR total alone gave 0% warm-up. | The same resolution feeds both screens: GDC Stage first incl. its covered zero (the register figure stays as the comparison); all three register parts give a known CR; a CR total alone is "CR total only" with warm-up unknown. The calculated CR needs all three sheet figures. | `Casting_loss_and_reconciliation_resolve_each_CR_part_once` |
+| 3 | **High** | A "NotRun" record with a zero-failure row produced a clean die rate; p90 = 0 became a 1-day window. | Evidence is a recorded failure, or a recorded run that applies to the model (model's own record first). "Not run" is never evidence; "not run" with a run or failure is a flagged log conflict. The window is the measured p90 (0 = same day); 3 days only without a measured lag, and stated. | `Not_run_is_never_test_evidence_and_the_window_is_the_measured_lag` |
+| 4 | **High** | "All dies (same basis)" divided all failures by one die's count; its caption printed another numerator. | Failures of dies with a die-matrix count ÷ their wheels cast; "All dies" only when every failing die has a count, otherwise "Counted dies" naming the dies left out. The bar prints its own numerator (`AllDiesFailures`). | `The_all_dies_reference_compares_the_same_population` |
+| 5 | Medium | A model ranked at 0 ÷ 10 when the PT sheet and the tested count shared no dates. | A rate uses dates with both the denominator's quantity and the stage sheet's coverage; none → "No comparable dates", unranked. | `A_rate_needs_dates_both_sources_cover` |
+| 6 | Medium | Rework per 100 depended on which volume rows were present; a two-operation row was no repeat; minutes ignored earlier attempts outside the filter. | One denominator for the range (model-wise only if it covers every date with rework, else the register), operations without a count shown as left out; repeats from operations per wheel and cause; minutes include every recorded attempt on the wheel, any date. | `Rework_rates_use_one_complete_denominator_and_count_every_operation_and_attempt` |
+| 7 | Medium | An unconfirmed GDC 0 printed "2 ÷ 0 = 0.00%" and entered the period. | Own status "0 cast, not confirmed": no daily rate, left out of both sides of the period and casting-loss rates, named. | `An_unconfirmed_zero_is_not_a_production_day` |
+| 8 | Medium | A late Publish answer for A reset B's successful check. | The answer reports its own file and resets the form only if no other file was chosen or checked since. | E2E `M8` |
+| 9 | Medium | The readout and Open could refer to different days; an empty range threw on the stepper. | One active column for tap, focus, ‹ › and Open (hover previews only); an empty range shows "No days in this range." | E2E `M9`, `M9b` |
+| 10 | Low | Month-chart labels and marks overlapped at 360 px. | Labels spaced by measured width (counted back from the last day; the active day keeps its label, neighbours give way); a mark wider than its column becomes a dot of its tone (value in the readout). | E2E `L10` (bounding boxes) |
+
+**Minimal text (owner).** Notes and tile sub-lines are shorter and clamp to two lines on phones (tap to read more); tile labels and app
+register notes are shorter; the shared dashboard v18 clamps its notes on phones the same way.
+
+**Complete Fable check of round r3 and its re-check** (`docs/evidence/analysis-release-r3/fable_check.md`): 930 and then 1,032
+figures recomputed with 0 mismatches. Six medium findings (a 0% from rejects on dates without a count; two machining sheets read as
+one span; die rates over untested dates; the die view's own lag; a rework denominator that changed with the cause filter; the app's
+register comparison surviving a day rollover) and ten low ones fixed with tests; the re-check's six low items fixed or documented.
+
+**Owner request (1 Dec 2026): the app is titled "Rejection Analysis" with the RICO logo.** Web dashboard and QR-label page: the
+RICO logo (white reverse on the navy bar) and "Rejection Analysis" replace the placeholder mark and "Quality Rejection Dashboard";
+page titles, the installable app's name ("Rejection Analysis", short "Rejections") and the offline cache follow. Android app: app
+name "Rejection Analysis" (launcher label), shell title, and the sign-in screen shows the RICO logo (brand blue) above the title.
+The logo file is the one the owner supplied (transparent PNG, trimmed). Screenshots: `docs/evidence/analysis-release-r3/screenshots/branding/`.

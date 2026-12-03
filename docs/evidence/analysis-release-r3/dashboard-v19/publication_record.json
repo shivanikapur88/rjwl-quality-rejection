@@ -1,0 +1,97 @@
+{
+ "what": "Shared claude.ai dashboard: complete November month published from the plant workbook, and the page retitled with the RICO logo",
+ "page": {
+  "v18_store_version": 20,
+  "v19_store_version": 21,
+  "change": "title \"Rejection Analysis\", RICO logo (white, embedded), dash/meta title \"Rejection Analysis\", the upload keeps that title"
+ },
+ "data_publication": {
+  "how": "the page's own Upload sheets reader run locally on the workbook (run_page_upload_locally.js), its five tables published as assets, records updated in one atomic batch pinned to the versions read; read back",
+  "publication_id": "mx4fucq0b736rz",
+  "tables": [
+   "daily",
+   "model_stage",
+   "model_defect",
+   "model_daily",
+   "rework_daily"
+  ],
+  "period": "1–30 November 2026",
+  "days_with_production": 28,
+  "previous": "1–27 Nov (days 1–27 identical in the new workbook; 28–30 added)",
+  "checks": [
+   {
+    "check": "GDC production",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "CR = warm-up + casting defects + all machine setting (plant rule)",
+    "result": "differs",
+    "note": "the register left N setting rejects out of CR"
+   },
+   {
+    "check": "MR rejects",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Net machining = received - setting",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "CRAM = machining + PT + final",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "CRAM defects add up to CRAM",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "MR defects add up to MR rejects",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Machine-setting rejects",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Warm-up shots",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Day by day: GDC production",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Day by day: CR (setting included)",
+    "result": "differs",
+    "note": "17 days differ: 14 Nov, 15 Nov, 16 Nov, 17 Nov, 18 Nov, 19 Nov, 20 Nov, 21 Nov, …"
+   },
+   {
+    "check": "Day by day: MR rejects",
+    "result": "agrees",
+    "note": null
+   },
+   {
+    "check": "Day by day: CRAM",
+    "result": "agrees",
+    "note": null
+   }
+  ],
+  "differences_reviewed": "From 14 Nov the register leaves machine-setting rejects out of CR; the plant rule (30 Nov) adds them: the month CR check and the day-by-day CR check (14–30 Nov) differ for that reason only. Published with both differences named in every table description (owner decision of 30 Nov).",
+  "publish_lock": "no dash/publish lease held at the time; title record unchanged before the write"
+ },
+ "leak_tracker": {
+  "result": "a fresh parse of the tracker received 30 Nov equals the four live leak tables exactly (leak_die, leak_machine, leak_mfg, leak_tests); no newer tracker exists",
+  "open": "failures recorded on test dates 1–6 and 10–23 Nov only; 7–9 and 24–30 Nov (both models) need the plant to confirm whether tests ran (confirmation form sent to the owner; plant data, not in Git)"
+ },
+ "render_check": "full-month preview: all 8 tabs at 1366 and 390 px, light and dark: no page errors, no sideways scroll, no empty drawing; header check: logo loads, title \"Rejection Analysis\", no sideways scroll",
+ "plant_data": "figures, workbook and tracker are not in this repository; this record names checks and periods only"
+}

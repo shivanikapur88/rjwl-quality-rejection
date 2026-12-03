@@ -1,0 +1,62 @@
+Guard checks, round r3 (source of 5973525; Core, app view-models and unit tests are unchanged through c3cbf08; synthetic fixtures).
+Each rule is removed in a copy of the source; the AnalysisReleaseTests, MobileViewModelTests and MobileAnalysisReleaseTests classes must fail.
+Script: mutation_check.py (40 guards: 15 earlier, 9 from round r2, 11 for Astra's PR #14 findings, 5 for the Fable check).
+
+control (unmutated): 0 failed of 279: 
+G3 tracker keys include casting date: DETECTED 3 failed of 279: A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only, A_tracker_can_balance_and_still_be_wrong, Same_machine_on_both_dates_keeps_the_attribution
+G4 cohort numerator excludes earlier-cast wheels: DETECTED 4 failed of 279: Leak_cohort_uses_matching_numerator_and_denominator_and_keeps_October_cast_out, Unknown_machine_stays_visible_and_both_wheels_cast_counts_are_kept, The_dies_have_a_model_reference_on_their_own_basis, A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only
+G5 missing denominator is no rate (not 0%): DETECTED 3 failed of 279: A_model_whose_rejects_all_fall_on_dates_without_a_count_has_no_rate, A_low_volume_row_stays_visible_and_a_missing_denominator_never_ranks_as_zero, A_rate_needs_dates_both_sources_cover
+G6 supervisor needs every dataset shop: DETECTED 1 failed of 279: Inspectors_and_supervisors_outside_the_dataset_shops_cannot_read_analysis
+G7 suppression when dates ran on different machines: DETECTED 2 failed of 279: A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only, A_tracker_can_balance_and_still_be_wrong
+G8 no-casting day is neutral 0% display: DETECTED 1 failed of 279: A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month
+G9 app: another day clears the register comparison: DETECTED 1 failed of 279: Summary_compares_the_same_day_and_shift_with_the_plant_register_and_opens_the_reconciliation
+G10 validation before publication: DETECTED 2 failed of 279: A_refused_bundle_leaves_the_last_complete_version_and_zero_row_tables_keep_their_metadata, Publishing_refuses_an_unknown_shop_code_and_an_unknown_model_or_die_is_an_error
+G13 null tables are listed problems: DETECTED 1 failed of 279: Null_tables_and_unknown_shops_are_listed_problems_never_server_errors
+G14 stage filter gives no false 0% for another stage: DETECTED 1 failed of 279: Each_sheet_is_one_stage_and_class_in_Model_and_Defect_too
+G15 unknown shop codes refused at publication: DETECTED 1 failed of 279: Publishing_refuses_an_unknown_shop_code_and_an_unknown_model_or_die_is_an_error
+G18 a die without test evidence has no rate: DETECTED 3 failed of 279: Die_rates_are_withheld_when_most_of_the_cohort_has_no_test_evidence, A_die_without_test_evidence_has_no_rate, Not_run_is_never_test_evidence_and_the_window_is_the_measured_lag
+G19 zero-operation rework rows refused: DETECTED 1 failed of 279: Rework_never_divides_by_zero_and_counts_every_attempt_of_a_recovered_wheel
+G20 WIP null adjustment is an assumption: DETECTED 1 failed of 279: Wip_with_an_unrecorded_adjustment_is_never_a_verified_match
+G1 exact-match CR rule (setting added only when register = warm-up + defects): DETECTED 5 failed of 279: Exact_match_rule_for_historical_register_days(register:, A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month, CRAM_found_at_machining_counts_with_PT_and_final, Casting_loss_states_the_unresolved_adjustment_and_the_CR_in_the_rate
+G2 a day with a missing GDC count stays out of the period rate: DETECTED 2 failed of 279: A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month, CRAM_found_at_machining_counts_with_PT_and_final
+G11b leak headline uses evidenced casting dates only: DETECTED 5 failed of 279: The_leak_headline_leaves_out_wheels_cast_after_the_last_test_and_works_for_any_cohort, Test_log_scopes_dies_and_class_placement_are_consistent, A_die_without_test_evidence_has_no_rate, Not_run_is_never_test_evidence_and_the_window_is_the_measured_lag
+G12 casting loss states the unresolved adjustment: DETECTED 1 failed of 279: Casting_loss_states_the_unresolved_adjustment_and_the_CR_in_the_rate
+G16 CRAM found at machining is counted: DETECTED 3 failed of 279: A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month, Each_CRAM_stage_needs_its_own_source_before_a_day_enters_a_rate, CRAM_found_at_machining_counts_with_PT_and_final
+G17 a day without MR data is never complete: DETECTED 1 failed of 279: A_day_without_rejection_data_is_never_a_green_zero
+G21 rework minutes include every attempt, any date: DETECTED 2 failed of 279: Rework_repeats_are_per_wheel_and_cause_and_minutes_ignore_the_cause_filter, Rework_rates_use_one_complete_denominator_and_count_every_operation_and_attempt
+G22 CR rate leaves out days without CR data: DETECTED 2 failed of 279: A_day_without_rejection_data_is_never_a_green_zero, Casting_loss_leaves_a_day_without_CR_data_out_of_the_CR_rate
+G23 rate numerator uses matching dates only: DETECTED 2 failed of 279: A_model_whose_rejects_all_fall_on_dates_without_a_count_has_no_rate, A_partial_denominator_covers_only_its_own_dates
+G24 stage sheet coverage: a covered date with no rows is zero: DETECTED 2 failed of 279: Casting_loss_and_reconciliation_resolve_each_CR_part_once, A_no_casting_day_without_rejection_data_is_named_missing_and_CR_is_built_from_the_sheets
+G25 each CRAM stage needs its own source (one stage never completes CRAM): DETECTED 1 failed of 279: Each_CRAM_stage_needs_its_own_source_before_a_day_enters_a_rate
+G26 GDC Stage covered zero wins over the register casting defects: DETECTED 1 failed of 279: Casting_loss_and_reconciliation_resolve_each_CR_part_once
+G27 register-only CR parts give a known CR: DETECTED 5 failed of 279: An_unconfirmed_zero_is_not_a_production_day, Exact_match_rule_for_historical_register_days(register:, Exact_match_rule_for_historical_register_days(register:, Exact_match_rule_for_historical_register_days(register:
+G28 warm-up share needs a recorded warm-up count: DETECTED 2 failed of 279: Casting_loss_and_reconciliation_resolve_each_CR_part_once, Casting_loss_leaves_a_day_without_CR_data_out_of_the_CR_rate
+G29 a zero-failure row is not test evidence: DETECTED 1 failed of 279: Not_run_is_never_test_evidence_and_the_window_is_the_measured_lag
+G30 follow-up window is the measured p90 lag: DETECTED 1 failed of 279: Not_run_is_never_test_evidence_and_the_window_is_the_measured_lag
+G31 dies reference uses the counted dies only: DETECTED 1 failed of 279: The_all_dies_reference_compares_the_same_population
+G32 no comparable dates means no rate: DETECTED 2 failed of 279: Each_sheet_is_one_stage_and_class_in_Model_and_Defect_too, A_rate_needs_dates_both_sources_cover
+G33 rework uses one complete denominator: DETECTED 2 failed of 279: Rework_denominator_never_depends_on_the_cause_filter_or_on_machining_after_the_sheet_ends, Rework_rates_use_one_complete_denominator_and_count_every_operation_and_attempt
+G34 repeats count operations per wheel and cause: DETECTED 1 failed of 279: Rework_rates_use_one_complete_denominator_and_count_every_operation_and_attempt
+G35 an unconfirmed zero stays out of the period: DETECTED BUILD FAIL 6d4cac3/scratchpad/mutAN3/src/Quality.Core/Analysis/AnalysisCalculator.cs(717,26): error CS0162: Unreachable code detected [/tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/mutAN3/src/Quality.Core/Quality.Core.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:01.89
+
+G36 a sheet is one stage and class in Model & Defect: DETECTED 2 failed of 279: Each_sheet_is_one_stage_and_class_in_Model_and_Defect_too, Selecting_a_model_keeps_dates_and_stage_and_shows_its_defects_only
+G37 no rate when every reject is on a date without a count: DETECTED BUILD FAIL 6d4cac3/scratchpad/mutAN3/src/Quality.Core/Analysis/AnalysisCalculator.cs(109,30): error CS0162: Unreachable code detected [/tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/mutAN3/src/Quality.Core/Quality.Core.csproj]
+    0 Warning(s)
+    1 Error(s)
+
+Time Elapsed 00:00:02.01
+
+G38 die rates withheld when half the cohort is untested: DETECTED 1 failed of 279: Die_rates_are_withheld_when_most_of_the_cohort_has_no_test_evidence
+G39 a die view uses the model lag: DETECTED 1 failed of 279: A_die_view_uses_the_model_s_lag_and_test_days
+G40 the app clears the old day register comparison on rollover: DETECTED 1 failed of 279: Summary_clears_the_register_comparison_when_the_production_day_rolls_over
+
+G35 and G37 first produced code that did not compile (a constant 'if (false)'), which proves nothing. Rewritten so the mutant compiles
+(an always-false but non-constant condition) and rerun on the same source:
+G35 an unconfirmed zero stays out of the period: DETECTED 1 failed of 279: An_unconfirmed_zero_is_not_a_production_day
+G37 no rate when every reject is on a date without a count: DETECTED 1 failed of 279: A_model_whose_rejects_all_fall_on_dates_without_a_count_has_no_rate
+
+Result: 40 / 40 rules guarded (every mutant compiles and at least one test fails); control 279 / 279.

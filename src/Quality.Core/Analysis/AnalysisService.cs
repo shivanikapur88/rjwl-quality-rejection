@@ -91,6 +91,9 @@ public static class AnalysisValidator
             if (!DefectClasses.All.Contains(r.DefectClass)) Bad("stageDefects", n, $"Unknown defectClass '{r.DefectClass}'.");
             if (r.DefectClass == DefectClasses.CastingDefect && r.Stage != AnalysisStages.Gdc) Bad("stageDefects", n, "Casting defects are read from the GDC Stage sheet (stage GDC).");
             if (r.DefectClass == DefectClasses.Cram && r.Stage == AnalysisStages.Gdc) Bad("stageDefects", n, "CRAM rows are found after casting: at MACHINING, PT or FINAL.");
+            // Fable check (r4): each class belongs to the sheet that records it (a misplaced class would land in the wrong figure).
+            if (r.DefectClass == DefectClasses.MachiningDefect && r.Stage != AnalysisStages.Machining) Bad("stageDefects", n, "Machining defects (MR) are read from the Machining Stage sheet (stage MACHINING).");
+            if (r.DefectClass == DefectClasses.WarmUp && r.Stage != AnalysisStages.Gdc) Bad("stageDefects", n, "Warm-up is read from the GDC Stage sheet (stage GDC).");
             Text("stageDefects", n, r.Defect, "defect"); Text("stageDefects", n, r.Sheet, "sheet"); Text("stageDefects", n, r.Model, "model", false);
             Qty("stageDefects", n, r.Quantity, "quantity");
         }
@@ -148,7 +151,8 @@ public static class AnalysisValidator
             for (var i = 0; i < t.DieMachine.Count; i++) { var r = t.DieMachine[i]; var n = i + 1; if (r is null) { Bad("leak.dieMachine", n, "Empty row."); continue; } Text("leak.dieMachine", n, r.Model, "model"); Text("leak.dieMachine", n, r.Die, "die"); Text("leak.dieMachine", n, r.Machine, "machine"); if (!InLeak(r.Date)) Bad("leak.dieMachine", n, "Date outside the tracker's range."); }
             if (t.DieMachine.Where(r => r is not null && r.Model is not null && r.Die is not null).GroupBy(r => (r.Model.Trim().ToUpperInvariant(), r.Die.Trim().ToUpperInvariant(), r.Date)).Any(g => g.Count() > 1)) Bad("leak.dieMachine", null, "A die has two machines on one date.");
             for (var i = 0; i < t.TestDays.Count; i++) { var r = t.TestDays[i]; var n = i + 1; if (r is null) { Bad("leak.testDays", n, "Empty row."); continue; } if (r.Status is not ("Run" or "NotRun")) Bad("leak.testDays", n, "status is Run or NotRun."); if (!InPeriod(r.TestDate)) Bad("leak.testDays", n, "Test date outside the period."); }
-            for (var i = 0; i < t.Tested.Count; i++) { var r = t.Tested[i]; var n = i + 1; if (r is null) { Bad("leak.tested", n, "Empty row."); continue; } Text("leak.tested", n, r.Model, "model"); Qty("leak.tested", n, r.Tested, "tested"); if (r.CastingFrom > r.CastingTo) Bad("leak.tested", n, "castingFrom after castingTo."); if (!InLeak(r.CastingFrom) || !InLeak(r.CastingTo) || r.TestedThrough < r.CastingFrom || r.TestedThrough > b.PeriodTo) Bad("leak.tested", n, "Dates outside the tracker's range."); }
+            if (t.TestDays.Where(r => r is not null).GroupBy(r => (r.TestDate, M: r.Model?.Trim().ToUpperInvariant())).Any(g => g.Count() > 1)) Bad("leak.testDays", null, "A test date appears twice for the same model (or for all models): one record per date and scope.");
+                        for (var i = 0; i < t.Tested.Count; i++) { var r = t.Tested[i]; var n = i + 1; if (r is null) { Bad("leak.tested", n, "Empty row."); continue; } Text("leak.tested", n, r.Model, "model"); Qty("leak.tested", n, r.Tested, "tested"); if (r.CastingFrom > r.CastingTo) Bad("leak.tested", n, "castingFrom after castingTo."); if (!InLeak(r.CastingFrom) || !InLeak(r.CastingTo) || r.TestedThrough < r.CastingFrom || r.TestedThrough > b.PeriodTo) Bad("leak.tested", n, "Dates outside the tracker's range."); }
         }
         return p;
     }

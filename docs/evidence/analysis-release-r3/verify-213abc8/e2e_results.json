@@ -1,0 +1,578 @@
+{
+ "base": "fresh synthetic test database",
+ "passed": 57,
+ "failed": 0,
+ "results": [
+  {
+   "name": "1a all shops: GDC row 8 parts, 8 ÷ 100 = 8.00%",
+   "pass": true,
+   "detail": [
+    "GDC Shop (incl. 3 machine setting)",
+    "8",
+    "2",
+    "8 ÷ 100",
+    "8.00%"
+   ]
+  },
+  {
+   "name": "1b all shops: CNC row 2 ÷ 200 = 1.00%",
+   "pass": true,
+   "detail": [
+    "CNC Shop (excl. 3 machine setting, counted in CR)",
+    "2",
+    "1",
+    "2 ÷ 200",
+    "1.00%"
+   ]
+  },
+  {
+   "name": "1c machine CNC-E1 keeps its 5 booked rejects; grand total 10",
+   "pass": true,
+   "detail": {
+    "gdc": [
+     "GDC Shop (incl. 3 machine setting)",
+     "8",
+     "2",
+     "8 ÷ 100",
+     "8.00%"
+    ],
+    "cnc": [
+     "CNC Shop (excl. 3 machine setting, counted in CR)",
+     "2",
+     "1",
+     "2 ÷ 200",
+     "1.00%"
+    ],
+    "tile": {
+     "value": "3.33%",
+     "note": "10 rejected of 300 produced · based on 100% of rejected parts",
+     "parts": "10"
+    },
+    "cncMachine": "5"
+   }
+  },
+  {
+   "name": "1d GDC drill-down: same 8 ÷ 100 = 8.00% (setting from CNC counted in CR)",
+   "pass": true,
+   "detail": {
+    "gdc": [
+     "GDC Shop (incl. 3 machine setting)",
+     "8",
+     "2",
+     "8 ÷ 100",
+     "8.00%"
+    ],
+    "tile": {
+     "value": "8.00%",
+     "note": "8 rejected of 100 produced · based on 100% of rejected parts",
+     "parts": "8"
+    },
+    "note": "Machine setting: 3 rejected parts booked in CNC count in CR (GDC), not in machining (plant rule, 30 Nov). Machine rows list everything booked on the machine."
+   }
+  },
+  {
+   "name": "1e GDC drill-down names the transferred setting and its source shop",
+   "pass": true,
+   "detail": "Machine setting: 3 rejected parts booked in CNC count in CR (GDC), not in machining (plant rule, 30 Nov). Machine rows list everything booked on the machine."
+  },
+  {
+   "name": "A6 the entries behind the GDC view explain all 8 rejects, incl. the setting entry booked in CNC",
+   "pass": true,
+   "detail": [
+    [
+     "Dec 1, 01:15 PM",
+     "Dec 1 A",
+     "CNC",
+     "CNC-E1",
+     "SETTING",
+     "3",
+     "INS001",
+     "synthetic e2e"
+    ],
+    [
+     "Dec 1, 01:15 PM",
+     "Dec 1 A",
+     "GDC",
+     "GDC-E1",
+     "Bore B/H",
+     "5",
+     "INS001",
+     "synthetic e2e"
+    ]
+   ]
+  },
+  {
+   "name": "1f SETTING filter: 3 ÷ 100 casting production = 3.00%, all 3 in the rate",
+   "pass": true,
+   "detail": {
+    "gdc": [
+     "GDC Shop (incl. 3 machine setting)",
+     "3",
+     "1",
+     "3 ÷ 100",
+     "3.00%"
+    ],
+    "tile": {
+     "value": "3.00%",
+     "note": "3 rejected of 100 produced · based on 100% of rejected parts",
+     "parts": "3"
+    }
+   }
+  },
+  {
+   "name": "1g Back returns to GDC (8 ÷ 100) then all shops (8 ÷ 100, CNC 2 ÷ 200)",
+   "pass": true,
+   "detail": {
+    "back1": [
+     "GDC Shop (incl. 3 machine setting)",
+     "8",
+     "2",
+     "8 ÷ 100",
+     "8.00%"
+    ],
+    "back2": {
+     "gdc": [
+      "GDC Shop (incl. 3 machine setting)",
+      "8",
+      "2",
+      "8 ÷ 100",
+      "8.00%"
+     ],
+     "cnc": [
+      "CNC Shop (excl. 3 machine setting, counted in CR)",
+      "2",
+      "1",
+      "2 ÷ 200",
+      "1.00%"
+     ]
+    }
+   }
+  },
+  {
+   "name": "1h Overview Casting loss card states warm-up + casting defects + setting = CR",
+   "pass": true,
+   "detail": "Warm-up 195 + casting defects 180 + machine setting 36 = CR 411"
+  },
+  {
+   "name": "2a 10 Nov shows \"No casting\" with the plant display 0% (not a target-met day)",
+   "pass": true,
+   "detail": {
+    "head": "Tue, Nov 10, 2026 · No casting",
+    "overall": "Overall rejection (day)\t0.00%\t–\t–\tNo casting\t–\t\nNo casting: shown as 0% (plant convention). Its 39 rejects count in the month.\nRegister: overall % · Calculated: Stage sheets ÷ model-wise wheels cast",
+    "col10": {
+     "mark": "0%",
+     "tone": "col-stack t-neutral",
+     "label": "Tue, Nov 10, 2026: No casting, plant display 0%; 39 rejects count in the month"
+    },
+    "col29": {
+     "mark": "…",
+     "tone": "col-stack t-missing"
+    },
+    "tiles": [
+     "OVERALL, NOV 1 – NOV 30\n3.78%\n(CR 2,992 + MR 726 + CRAM 238) ÷ GDC 104,622",
+     "NO-CASTING DAYS\n113\nrejects on 3 days, in the rate",
+     "LEFT OUT OF THE RATE\n1 day\nno GDC count: Nov 5",
+     "AWAITING REGISTER\n3 days\nNov 28, Nov 29, Nov 30"
+    ]
+   }
+  },
+  {
+   "name": "2b the 10 Nov column is neutral, marked 0%, and says its rejects count in the month",
+   "pass": true,
+   "detail": {
+    "mark": "0%",
+    "tone": "col-stack t-neutral",
+    "label": "Tue, Nov 10, 2026: No casting, plant display 0%; 39 rejects count in the month"
+   }
+  },
+  {
+   "name": "2c a missing upload (29 Nov) is shown differently from a no-casting day",
+   "pass": true,
+   "detail": {
+    "mark": "…",
+    "tone": "col-stack t-missing"
+   }
+  },
+  {
+   "name": "2d period rate = Σ(CR+MR+CRAM) ÷ ΣGDC incl. no-casting rejects",
+   "pass": true,
+   "detail": {
+    "tiles": [
+     "OVERALL, NOV 1 – NOV 30\n3.78%\n(CR 2,992 + MR 726 + CRAM 238) ÷ GDC 104,622",
+     "NO-CASTING DAYS\n113\nrejects on 3 days, in the rate",
+     "LEFT OUT OF THE RATE\n1 day\nno GDC count: Nov 5",
+     "AWAITING REGISTER\n3 days\nNov 28, Nov 29, Nov 30"
+    ],
+    "expected": {
+     "numerator": 3956,
+     "denominator": 104622,
+     "overall": 0.03781231480950469,
+     "noCastingRejects": 113,
+     "missingCountRejects": 190,
+     "awaiting": [
+      "2026-11-28",
+      "2026-11-29",
+      "2026-11-30"
+     ]
+    }
+   }
+  },
+  {
+   "name": "A1 CRAM found at machining is reconciled (register vs Machine shop CRAM sheet)",
+   "pass": true,
+   "detail": "CRAM found at machining\t0\t0\t0\tMatched\t–\t\nBoth sources agree.\nRegister: CRAM machining · Calculated: Machine shop CRAM sheet"
+  },
+  {
+   "name": "5a 27 Nov MR: register 26, calculated 28, +2 Differs",
+   "pass": true,
+   "detail": "MR (machining rejection)\t26\t28\t+2\tDiffers\tView 8 rows\t\nCalculated exceeds the register by 2. Open the contributing rows to trace it.\nRegister: MR · Calculated: Machining stage sheet"
+  },
+  {
+   "name": "5b opening MR lists its rows (sheet, date, model) totalling the calculated value",
+   "pass": true,
+   "detail": {
+    "hash": "#view=recon&date=2026-11-27&open=mr",
+    "title": "Rows behind “MR (machining rejection)” · Fri, Nov 27, 2026",
+    "total": "Total 28.",
+    "sheets": [
+     "Machining Stage"
+    ],
+    "focus": "Rows behind “MR (machining rejection)” · Fri, Nov 27, 2026"
+   }
+  },
+  {
+   "name": "N1 after Back the focused \"View rows\" button is on screen (scroll restored)",
+   "pass": true,
+   "detail": null
+  },
+  {
+   "name": "5c Back returns to the same selection (27 Nov, no drill), focus on the MR rows button",
+   "pass": true,
+   "detail": {
+    "after": {
+     "hash": "#view=recon&date=2026-11-27",
+     "drill": false,
+     "date": "2026-11-27"
+    },
+    "focusAfter": "rows:mr"
+   }
+  },
+  {
+   "name": "M4 Previous day is disabled on the first day of the period",
+   "pass": true,
+   "detail": null
+  },
+  {
+   "name": "5d an inspector gets 403 from the analysis API by direct call",
+   "pass": true,
+   "detail": [
+    403,
+    403
+   ]
+  },
+  {
+   "name": "5e a supervisor not assigned to every dataset shop gets 403",
+   "pass": true,
+   "detail": "This analysis covers shops you are not assigned to (CNC, PRE, FINAL). Ask an administrator."
+  },
+  {
+   "name": "3a the tracker check names the disagreement although die S3 totals balance",
+   "pass": true,
+   "detail": {
+    "warn": "Tracker check: the Consolidate sheet and the daily sheets disagree on 2 model + die + casting-date keys. Machine attribution for the affected dies is withheld until the plant resolves it; other dies are unaffected.",
+    "mism": "MODEL\tDIE\tCASTING DATE\tCONSOLIDATE\tDAILY SHEETS\tDIFFERENCE (DAILY − CONSOLIDATE)\nSPL FR LW\tS3\tNov 6\t0\t2\t+2\nSPL FR LW\tS3\tNov 13\t2\t0\t−2"
+   }
+  },
+  {
+   "name": "3b die S3 machine attribution is withheld; no machine bar includes S3",
+   "pass": true,
+   "detail": [
+    "M-02dies S1, S2, S4, S5, S630",
+    "M-03dies S1, S2, S5, S625",
+    "M-01dies S1, S4, S518",
+    "M-04dies S2, S4, S5, S617",
+    "Attribution suppressed (tracker conflict)dies S317"
+   ]
+  },
+  {
+   "name": "4a cohort measure: November-cast failures only; test-period failures include October-cast wheels",
+   "pass": true,
+   "detail": [
+    "FAILURES PER 100 CAST\n0.58\n107 ÷ 18,440 cast, Nov 1–Nov 23 · later casts not tested yet",
+    "FAILURES IN TEST PERIOD\n110\nincl. 3 cast before Nov 1"
+   ]
+  },
+  {
+   "name": "4b a casting date after the last test awaits tests (no rate)",
+   "pass": true,
+   "detail": "Nov 24\tAwaiting tests\t940\t0\t–"
+  },
+  {
+   "name": "4c a test run with no failures, and a day with no record, are distinct",
+   "pass": true,
+   "detail": [
+    "Wed, Nov 11, 2026: Test run, no failures",
+    "Mon, Nov 16, 2026: No record"
+   ]
+  },
+  {
+   "name": "H2 a die opens its casting dates and machines (filter kept in the address)",
+   "pass": true,
+   "detail": {
+    "hash": "#view=leak&model=SPL+FR+LW&from=2026-11-01&to=2026-11-30&die=S3",
+    "heads": [
+     "Dies · known failures per 100 wheels cast on the die (die matrix)",
+     "Casting dates · die S3 · known failures (counts: wheels cast per die per day are not recorded)",
+     "GDC machines · failure counts, for investigation (not a ranking)",
+     "Lag from casting to test",
+     "Dies (table)",
+     "Wheels cast by die vs by casting date",
+     "Tracker reconciliation · Consolidate vs daily sheets",
+     "Casting dates (table)"
+    ],
+    "chip": "Die: S3 ×"
+   }
+  },
+  {
+   "name": "H1 focusing a column shows its value in the readout",
+   "pass": true,
+   "detail": "Fri, Nov 6, 2026: Test evidence, 910 wheels cast (all dies of the model), 2 known failures on die S3"
+  },
+  {
+   "name": "M5 Back returns to all dies with focus on the die that was opened",
+   "pass": true,
+   "detail": {
+    "hash": "#view=leak&model=SPL+FR+LW",
+    "focus": "bar:die:S3"
+   }
+  },
+  {
+   "name": "H3 a stale check never enables Publish; the button names the checked file and publishes it",
+   "pass": true,
+   "detail": {
+    "afterStale": {
+     "disabled": true,
+     "label": "Publish dataset"
+    },
+    "label": "Publish B.json",
+    "published": [
+     {
+      "dry": false,
+      "source": "SYNTHETIC file B"
+     }
+    ]
+   }
+  },
+  {
+   "name": "M8 a late Publish answer for A keeps B checked; Publish then sends B",
+   "pass": true,
+   "detail": {
+    "after": {
+     "label": "Publish B.json",
+     "disabled": false,
+     "out": "Checked B.json: 2026-11-01 to 2026-11-30, data through 2026-11-27.\n\nTABLE\tROWS\nregister\t27\nstageDefects\t873\nvolumes\t230\ndefectSummary\t1\nrework\t190\nwip\t16\nleak.consolidate\t150\nleak.daily\t150\nleak.castByDie\t12\nleak.castByDate\t60\nleak.dieMachine\t322\nleak.testDays\t22\nleak.tested\t0\n\nPublished A.json: revision 11111111."
+    },
+    "pubs": [
+     "SYNTHETIC file A",
+     "SYNTHETIC file B"
+    ]
+   }
+  },
+  {
+   "name": "M9 focusing 5 Nov then Open opens 5 Nov (readout and Open refer to one active day)",
+   "pass": true,
+   "detail": {
+    "ro": "Thu, Nov 5, 2026: Missing production count, 190 rejects not in the rate",
+    "hash": "#view=recon&date=2026-11-05"
+   }
+  },
+  {
+   "name": "L10 no overlapping day labels or marks at 360 px (reconciliation 27 Nov, air leakage)",
+   "pass": true,
+   "detail": {
+    "recon": [],
+    "leak": []
+   }
+  },
+  {
+   "name": "M9b a range with no days has no stepper and no error",
+   "pass": true,
+   "detail": {
+    "steppers": 0,
+    "errs": []
+   }
+  },
+  {
+   "name": "6a a refused dataset changes nothing (last complete version stays)",
+   "pass": true,
+   "detail": {
+    "problems": [
+     {
+      "table": "register",
+      "row": 1,
+      "message": "gdcProduction must be 0 to 10,000,000."
+     }
+    ],
+    "revision": "1b708aec-d8d6-43c4-862d-42e0db13363c"
+   }
+  },
+  {
+   "name": "6b a stale publisher (based on an older revision) is refused",
+   "pass": true,
+   "detail": [
+    200,
+    409,
+    "Another dataset was published since you checked this one (now 1c7b7390). Nothing was changed: check the file again."
+   ]
+  },
+  {
+   "name": "6c zero-row tables keep revision and period metadata",
+   "pass": true,
+   "detail": {
+    "revision": "1c7b7390-04c5-4332-94d0-415e472414e7",
+    "source": "SYNTHETIC November-style workbook (development fixture, not plant data)",
+    "periodFrom": "2026-11-01",
+    "periodTo": "2026-11-30",
+    "dataThrough": "2026-11-27",
+    "publishedAtUtc": "2026-12-01T07:46:03.904Z",
+    "inventoryStatus": "provisional",
+    "tableRows": {
+     "register": 27,
+     "stageDefects": 873,
+     "volumes": 230,
+     "defectSummary": 1,
+     "rework": 190,
+     "wip": 0,
+     "leak.consolidate": 150,
+     "leak.daily": 150,
+     "leak.castByDie": 12,
+     "leak.castByDate": 60,
+     "leak.dieMachine": 0,
+     "leak.testDays": 22,
+     "leak.tested": 0
+    },
+    "shopCodes": [
+     "GDC",
+     "CNC",
+     "PRE",
+     "FINAL"
+    ]
+   }
+  },
+  {
+   "name": "6d WIP missing: stock view names the record that unlocks it; late detection still works",
+   "pass": true,
+   "detail": "Source: SYNTHETIC November-style workbook (development fixture, not plant data)\n\nReporting period Sun, Nov 1, 2026 – Mon, Nov 30, 2026 · data through Fri, Nov 27, 2026 · showing Nov 1 – Nov 30 · revision 1c7b7390, published 12/1/2026, 1:16:03 PM · inventory provisional\n\nWhat this source does not rec"
+  },
+  {
+   "name": "6e machine assignment missing: Unknown machine visible, coverage low, rates still shown",
+   "pass": true,
+   "detail": {
+    "tiles": [
+     "FAILURES PER 100 CAST\n0.58\n107 ÷ 18,440 cast, Nov 1–Nov 23 · later casts not tested yet",
+     "FAILURES IN TEST PERIOD\n110\nincl. 3 cast before Nov 1",
+     "LAST TEST\nNov 23\nLast 4 days provisional",
+     "FAILURES WITH A MACHINE\n0%\n90 unknown · 17 withheld"
+    ],
+    "missing": "What this source does not record (3) and notes\nWheels leak-tested per cohort: not in the source (needed for a leak-test failure rate).\nMachine for the die on the casting date: not recorded for 90 failures (Unknown machine).\nMachine-level production: not in the source, so machines show failure counts only (for investigation, not a ranking).\nCasting dates within 4 days of the last test are provisional (90% of failures are found within that lag); later dates await tests.\nThe tracker's Consolidate sheet and daily sheets disagree on some casting dates: see Reconciliation. Affected machine attribution is suppressed.",
+    "unknown": "Unknown machinedies S1, S2, S4, S5, S690"
+   }
+  },
+  {
+   "name": "6f model missing on some rows: shown as \"Model not recorded\" with no rate, and named",
+   "pass": true,
+   "detail": "Source: SYNTHETIC November-style workbook (development fixture, not plant data)\n\nReporting period Sun, Nov 1, 2026 – Mon, Nov 30, 2026 · data through Fri, Nov 27, 2026 · showing Nov 1 – Nov 30 · revis"
+  },
+  {
+   "name": "6g the complete dataset is published again",
+   "pass": true,
+   "detail": 200
+  },
+  {
+   "name": "M1 rate ranking shows numerator and denominator beside the rate; low volume first row visible",
+   "pass": true,
+   "detail": "CQ-7 · Bore B/HGDC stage (casting) · low volume (2 pieces)50.00% (1 ÷ 2)"
+  },
+  {
+   "name": "M2 selecting a model keeps dates, stage and mode",
+   "pass": true,
+   "detail": {
+    "hash": "#view=model&from=2026-11-01&to=2026-11-30&stage=GDC&model=AX-14&mode=rate",
+    "chips": [
+     "Model: AX-14 ×",
+     "Found at: GDC ×"
+    ]
+   }
+  },
+  {
+   "name": "M3 Back restores the previous filters",
+   "pass": true,
+   "detail": "#view=model&mode=rate&stage=GDC"
+  },
+  {
+   "name": "P1 no page errors (desktop)",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "R desktop model-defect: no sideways page scroll",
+   "pass": true,
+   "detail": 1366
+  },
+  {
+   "name": "R desktop air-leakage: no sideways page scroll",
+   "pass": true,
+   "detail": 1366
+  },
+  {
+   "name": "R desktop daily-reconciliation: no sideways page scroll",
+   "pass": true,
+   "detail": 1366
+  },
+  {
+   "name": "R desktop rework: no sideways page scroll",
+   "pass": true,
+   "detail": 1366
+  },
+  {
+   "name": "R desktop casting-wip: no sideways page scroll",
+   "pass": true,
+   "detail": 1366
+  },
+  {
+   "name": "P2 no page errors (desktop)",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "R phone model-defect: no sideways page scroll",
+   "pass": true,
+   "detail": 390
+  },
+  {
+   "name": "R phone air-leakage: no sideways page scroll",
+   "pass": true,
+   "detail": 390
+  },
+  {
+   "name": "R phone daily-reconciliation: no sideways page scroll",
+   "pass": true,
+   "detail": 390
+  },
+  {
+   "name": "R phone rework: no sideways page scroll",
+   "pass": true,
+   "detail": 390
+  },
+  {
+   "name": "R phone casting-wip: no sideways page scroll",
+   "pass": true,
+   "detail": 390
+  },
+  {
+   "name": "P2 no page errors (phone)",
+   "pass": true,
+   "detail": []
+  }
+ ]
+}

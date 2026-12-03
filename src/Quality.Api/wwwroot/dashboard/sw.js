@@ -3,9 +3,9 @@
 // It never stores report data or anything under /api: the numbers always come live from the server, and nothing
 // about rejections stays on a shared PC.
 'use strict';
-const VERSION = 'qr-dashboard-v25';   // raise after changing any dashboard file (old saved copies are then dropped)
+const VERSION = 'qr-dashboard-v29';   // raise after changing any dashboard file (old saved copies are then dropped)
 const SHELL = ['./', 'index.html', 'labels.html', 'dashboard.css', 'common.js', 'dashboard.js', 'analysis.js', 'labels.js', 'manifest.webmanifest',
-  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/icon.svg', 'icons/favicon-32.png'];
+  'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/icon.svg', 'icons/favicon-32.png', 'icons/rico-logo-white.png', 'icons/rico-logo.png'];
 
 // Path on the server -> the one cache key for it ('/dashboard/' and '/dashboard/index.html' are the same page).
 const SHELL_PATHS = new Map(SHELL.map(f => [new URL(f, self.location).pathname, new URL(f === './' ? 'index.html' : f, self.location).href]));

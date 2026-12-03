@@ -74,7 +74,9 @@ A **null** value means "not recorded", never 0. Validation refuses: dates outsid
 days earlier), negative or huge quantities, unknown stages, classes or bases, casting defects outside GDC Stage, CRAM outside
 machining, PT or final (or found at GDC), a confirmed no-casting day whose GDC production is not 0, duplicate keys (register date, volume date + model + basis,
 WIP date + model, die matrix model + die + period, cast-by-date model + date, die machine model + die + date), and more than
-50,000 rows in a table, a rework row with fewer than 1 operation, an unknown shop code, a die or model not in the tracker. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
+50,000 rows in a table, a rework row with fewer than 1 operation, an unknown shop code, machining defects outside MACHINING,
+warm-up outside GDC, and a test date recorded twice for the same scope. A screen asked for a die or model the tracker does not
+have answers 400. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
 
 **Live app records versus workbook fields.** Live entries record shop, inspection stage, machine, phenomenon, quantity,
 production date and shift. They do **not** record model, die, lot, casting date or tested quantity; warm-up is not a live
@@ -127,3 +129,40 @@ phenomenon. Those come only from the workbooks, and the screens say so where a f
   causes, and are withheld when any attempt lacks minutes; repeats are per wheel and cause.
 * **WIP:** a null adjustment is an assumption (0 assumed, flagged), never a verified match.
 * **Entries behind a GDC view** include the machine-setting entries counted in CR (each with its booking shop).
+
+## Changes in the Astra review round of PR #14
+
+* **One resolution per day.** Each part (warm-up, casting defects, setting, CR, MR, CRAM at machining, PT and final) is resolved
+  once, with whether it is known, and Casting loss, Daily Reconciliation and the period rate all read it. A part is known from the
+  register, or from **its own** stage sheet when that sheet covers the date. Casting defects: GDC Stage first, its covered zero
+  included; the register figure stays as the comparison.
+* **CRAM** is known only when machining, PT and final are each known ("Rejection data missing (CRAM machining, final)").
+* **CR**: all three parts known → the exact-match rule; only a register CR total → that total ("CR total only"), warm-up share
+  unknown; neither → missing. The calculated CR in the reconciliation needs all three sheet figures (an unknown part is never 0).
+* **0 cast, not confirmed** as a no-casting day: its own status, no daily rate (never "÷ 0"), left out of both sides of the period
+  and casting-loss rates, and named.
+* **Leak test evidence**: a recorded failure of the model, or a recorded run that applies to it (the model's own record overrides an
+  all-models record). "Not run" is never evidence; a date with "not run" and a run or failure is flagged as a log conflict. The
+  follow-up window is the measured 90% lag itself (0 = same day); only without a measured lag is 3 days assumed, and stated.
+* **Dies reference**: failures of dies with a die-matrix count ÷ their wheels cast; "All dies" only when every die with failures has
+  a count, otherwise "Counted dies" naming the dies left out. The bar prints its own numerator.
+* **Comparable dates**: a model rate uses dates with both the denominator's quantity and the stage sheet's coverage; none →
+  "No comparable dates" and no rank.
+* **Rework per 100**: one denominator for the range (model-wise if it covers every date with rework, else the register, else the
+  one covering more operations, with the operations it lacks left out and shown). Repeats count operations per wheel and cause;
+  minutes per recovered wheel include every recorded attempt on that wheel, on any date.
+
+## Changes after the complete Fable check of round r3
+
+* **Model & Defect**: a sheet is one stage **and** class (the Machining Stage sheet and the Machine shop CRAM sheet are two sheets);
+  a rate uses dates inside the span of every sheet its rejects come from. Under a stage filter the Models table uses that stage's
+  sheets only. A row or column whose rejects all fall on dates without a count has no rate ("all on dates without a count"); each
+  Models cell says why it has no rate and how many rejects its rate leaves out.
+* **Air Leakage**: the die matrix counts every wheel of the cohort, including wheels cast on dates without test evidence; that
+  share is stated, and with half or more of the cohort untested die rates and the dies reference are withheld. Failures outside
+  the headline (no cast count or no evidence for their casting date) are named on the headline tile. A die drill-down uses the
+  model's lag, follow-up window and test days.
+* **Rework per 100**: the denominator is chosen from all causes (a cause filter never switches it) over the rework sheet's own
+  dates inside the range; the dates are printed with the rate. A rework sheet with a single dated row has a one-day span.
+* **Test log**: a model's own record overrides an all-models record without being a conflict; "run" and "not run" in the same
+  scope, or a failure on a "not run" date, is a conflict.

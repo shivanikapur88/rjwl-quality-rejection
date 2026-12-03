@@ -987,3 +987,32 @@ model's own last test; a model without tests shows no casting-date rates (`dashb
 **Not tested:** a release-signed Android device (the "Plant register" card and the browser hand-off); iOS; RJWL servers; the real
 November dataset in the app (only synthetic).
 
+## 36. Analysis release round r3: Astra's review of PR #14, complete Fable check, minimal phone text, "Rejection Analysis" (branch `claude/analysis-release-r3`)
+
+Base: PR #14 (`claude/analysis-release-r2`, head `04bd5ee`). Clean clone of `c3cbf08`, fresh databases, script `verify8.sh`
+(output in `docs/evidence/analysis-release-r3/verify/`). Synthetic data only.
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 136 warnings (recovered Mobile.Core) |
+| Unit tests | **402 / 402** (new: Astra's ten PR #14 findings, the Fable check, the app's day rollover) |
+| Integration tests, RCSI ON / OFF | OFF **74 / 74**; ON **73 / 74** in this run (see below), **74 / 74** in five repeat runs and in the clean clone of `213abc8` |
+| Fresh install, upgrade path, import check | exit 0 |
+| End to end (Chromium, fresh synthetic databases) | **57 / 57** (new: `M8` late Publish answer, `M9` one active day, `M9b` empty range, `L10` no overlapping labels or marks at 360 px) |
+| Debug APK | built, SHA-256 `21ca69a2…d41b` (app name "Rejection Analysis") |
+
+**Clean-clone runs.** `5973525`: all passed except one RCSI OFF test (a report read lost both deadlock retries, as in round r2;
+`verify-first-run/`). Reads now get up to six attempts with back-off (`213abc8`); five RCSI OFF runs and the clean clone of
+`213abc8` then passed 74 / 74. The final clean clone (`c3cbf08`) adds the app title, logo and a CSS fix; in it one RCSI ON test failed once: a supervisor created a
+moment earlier got 401 at sign-in (`SecurityTests.Server_enforces_roles_and_shop_assignment`). Nothing this round touched sign-in;
+the cause is not yet explained (not the throttle, which answers 429; the administrator-deactivation test touches administrators
+only). It did not recur in five repeat runs (`verify/integration_ON_repeat.txt`) and is logged as a follow-up.
+**Guard checks:** 40 / 40 rules guarded (two mutants rewritten to compile and rerun); control 279 / 279 (`mutation_check.txt`). **Fable:** complete check (930 figures, 0 mismatches) and re-check (1,032
+figures, 0 mismatches); six medium and ten low findings fixed (`fable_check.md`). **Design:** no overflow at five widths; phone
+notes marked only when cut off (`design_check/`).
+
+**Shared analysis dashboard v18** (store version 20): per-model measured-lag cutoff, computed October range, phone notes clamped.
+
+**Not tested:** a release-signed Android device (sign-in logo, Plant register, day rollover); iOS; RJWL servers; the real
+November dataset in the app.
+
