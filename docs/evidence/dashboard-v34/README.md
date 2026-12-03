@@ -58,7 +58,7 @@ Page only, as store version 39, then version 40 for the heading fix (`publicatio
 | Contrast | 0 of 17,372 below the minimums, light and dark, 5 widths |
 | Phone and tablet, 10 device profiles | pass |
 | One-writer, design, labels, leak, reader, Replace | pass |
-| Mutation | 205 mutants: running on the published build (version 40); the result follows in a commit (`results/mutation_result.json`) |
+| Mutation | Interrupted by a worker restart after 54 of 205, all detected (`results/mutation_result.json`). v34 was superseded live by v35, whose build contains all of v34; the complete run is on v35 (`../dashboard-v35/results/mutation_result.json`). |
 | Clean clone | `results/clean_clone.txt` |
 
 Screenshots: `screenshots/` (synthetic September test data).
