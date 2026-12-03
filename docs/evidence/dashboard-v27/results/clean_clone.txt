@@ -1,0 +1,8 @@
+Clean clone of claude/dashboard-v27 at 1109517 (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- tools/build_page.js (acorn 8.14.0) rebuilds analysis-dashboard-page-v27.html byte for byte from the source; it equals the stored
+  page (version 29); stored document 242,366 bytes, headroom 19,778
+- tools/run_die_cases.py: 16 cases regenerated and run, all pass; tools/test_build_page.js: B1-B9 pass
+- synthetic page, WIP and die tables regenerated from the generators and importers: identical to the ones used for the results
+- harness/v27die.js G1-G10, v26wip.js K1-K13 and v26design.js D1-D4 on the built page: all pass (logo mapped from
+  src/Quality.Api/wwwroot/dashboard/icons/rico-logo-white.png)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px

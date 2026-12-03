@@ -1,0 +1,22 @@
+{
+ "what": "Shared dashboard page v27: the plant's die-wise rejection summary (November 2026)",
+ "page": {
+  "store_version_before": 28,
+  "store_version_after": 29,
+  "written": "files/index.html, pinned to version 28 (read first: equal to the v26 build)",
+  "published_sha256": "6e4f8052b8ec4f90e1e68e97a51e95d19e167e755f69c8b01d7738c52c83d9d2",
+  "source_sha256": "597f6526745684ae59f4d3a0a7aa87da2a691bd600c9b1601a9bdb4c8b92bff2",
+  "stored_bytes_conservative": 242366,
+  "limit": 262144,
+  "read_back": "equal to analysis-dashboard-page-v27.html; tools/build_page.js rebuilds it byte for byte from the source"
+ },
+ "data": {
+  "added": [
+   "datasets/die_rejects (version 1)",
+   "datasets/die_defects (version 1)"
+  ],
+  "from": "the plant's die-wise rejection sheet for November 2026, imported locally with tools/parse_die.py --casting-from-columns: 64 dies with entries, 16 listed dies without entries, 187 checks agree; the sheet's casting Total differs from its columns on 58 dies (recorded, plant to recheck)",
+  "unchanged": "every other dataset"
+ },
+ "plant_data": "none in this folder"
+}

@@ -1,0 +1,158 @@
+{
+ "G5": [
+  [
+   "ALPHA FR",
+   "ALPHA FR · Bajaj"
+  ],
+  [
+   "BETA 17",
+   "BETA 17 · Bajaj"
+  ],
+  [
+   "ABVA RR",
+   "ABVA RR · Hero"
+  ],
+  [
+   "HF FRONT",
+   "HF FRONT · Hero"
+  ]
+ ],
+ "G1": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "G2": {
+  "rows": [
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true,
+   true
+  ],
+  "flag": "The sheet's own casting Total differs from its defect columns on 2 of 11 dies (marked ◆). This card uses the defect columns; the plant has been asked which is right."
+ },
+ "G6": [
+  true,
+  true,
+  true,
+  true
+ ],
+ "G7": [
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true,
+  true
+ ],
+ "G3": [
+  "S24",
+  "Not recorded",
+  "17",
+  "36",
+  "140",
+  "No production recorded",
+  "No production recorded",
+  "No production recorded",
+  "RUN OUT 51 · BORE SHIFT 49 · C.I. RING UNCLEAN 40"
+ ],
+ "G4": {
+  "row": [
+   "S1",
+   "5,642",
+   "52",
+   "35",
+   "Not reported",
+   "1.54%",
+   "Not reported",
+   "Not reported",
+   "Others 22 · Shrinkage 13"
+  ],
+  "chart": "No die of this model has production and CRAM recorded."
+ },
+ "G8": {
+  "none": [
+   "No die-wise summary published.",
+   0
+  ],
+  "error": [
+   "The die-wise summary could not be loaded.",
+   0
+  ]
+ },
+ "G10": [
+  "Not loaded",
+  "Not loaded",
+  "Not loaded",
+  "Not loaded",
+  "Not loaded",
+  "Not loaded",
+  ""
+ ],
+ "G9": {
+  "360": {
+   "sw": 360,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "390": {
+   "sw": 390,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "768": {
+   "sw": 768,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  }
+ },
+ "ok": {
+  "G1": true,
+  "G2": true,
+  "G3": true,
+  "G4": true,
+  "G5": true,
+  "G6": true,
+  "G7": true,
+  "G8": true,
+  "G9": true,
+  "G10": true
+ },
+ "all": true,
+ "pageErrors": []
+}

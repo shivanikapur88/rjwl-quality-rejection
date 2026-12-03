@@ -1085,3 +1085,17 @@ Base: `claude/dashboard-v25` (`d70aa15`). Page and tools only; published as stor
 
 **Fable check:** confirmed Astra's seven fixes and ~1,300 recomputed figures (no mismatch); its new findings (2 High, 9 Medium, Lows) are fixed or listed with reasons in the evidence README. **Not done:** the plant's WIP answers; the November Replace; the leak-test reply.
 
+## 43. Shared dashboard v27: the plant's die-wise rejection summary (branch `claude/dashboard-v27`)
+
+Base: `claude/dashboard-v26` (`55b0fae`). Page, tools and two new datasets; page published as store version 29 and read back identical. Synthetic data only in Git.
+
+| Check | Result |
+|---|---|
+| Die-wise importer, 16 cases | every sheet total checked; 13 defects refused with the earlier import kept current; the unexplained casting Total refused unless `--casting-from-columns`, which keeps it alongside |
+| Card G1–G10 | every die's figures equal an independent computation; ◆ on differing sheet Totals; no rate without production; "Not reported" never 0; load errors named; no sideways scroll at 360/390/768 |
+| Builder B1–B9 | end-of-line and block comments removed by the parser only; syntax trees unchanged |
+| Mutation | 36 / 36 detected |
+| v26 and v23 suites | pass; Replace output identical to v25 |
+
+**Open:** the plant's recheck of the sheet's casting Total; the WIP answers; the November Replace; the leak-test reply.
+
