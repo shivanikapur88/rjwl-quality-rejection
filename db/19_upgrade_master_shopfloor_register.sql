@@ -404,6 +404,17 @@ CREATE TABLE qa.RegisterDies (
     CONSTRAINT UQ_RegisterDies UNIQUE (ModelId, CavityNo)
 );
 GO
+-- Which machines work at which station: the GDC casting machines at GDC-CAST, the machining machines at MC-LINE, the
+-- leak-testing machines at LEAK. A machine works at one station. Only machines at a station that records production are
+-- expected to have a production count each shift, so a leak tester is never reported as "count missing". Kept by the
+-- administrator (PUT /api/register/admin/stations/{code}/machines). A shop with no machine mapped keeps the earlier rule
+-- (every machine of the shop is at every station of the shop).
+IF OBJECT_ID(N'qa.RegisterStationMachines', N'U') IS NULL
+CREATE TABLE qa.RegisterStationMachines (
+    MachineId   int          NOT NULL CONSTRAINT PK_RegisterStationMachines PRIMARY KEY CONSTRAINT FK_RegisterStationMachines_Machines REFERENCES qa.Machines(Id),
+    StationCode nvarchar(30) NOT NULL CONSTRAINT FK_RegisterStationMachines_Stations REFERENCES qa.RegisterStations(StationCode)
+);
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

@@ -340,3 +340,32 @@ public static class WipRules
         return new WipLine(location, openingCount, receipts, issues, returns, closingCount, adj, note);
     }
 }
+
+/// <summary>
+/// Which machines work at a station, and which are expected to have a production count. A plant has several GDC casting
+/// machines, several machining machines and several leak-testing machines; the administrator maps each machine to the one
+/// station where it works (db/19 qa.RegisterStationMachines). Once any machine of a shop is mapped, the mapping decides:
+/// a station offers only its own machines, and only machines at a station that records Production are expected to have a
+/// count (a leak tester is never "count missing"). A shop with nothing mapped keeps the earlier rule: every machine of the
+/// shop is at each of its stations and is expected to have a count.
+/// </summary>
+public static class StationMachines
+{
+    private static bool ShopMapped(IReadOnlyList<Station> all, int shopId) => all.Any(s => s.ShopId == shopId && s.Machines.Count > 0);
+
+    /// <summary>The machines in service that day at this station (shopRoster: the shop's machines in service that day).</summary>
+    public static IReadOnlyList<int> AtStation(Station station, IReadOnlyList<Station> all, IReadOnlyList<int> shopRoster) =>
+        ShopMapped(all, station.ShopId) ? shopRoster.Where(station.Machines.Contains).ToList() : shopRoster;
+
+    /// <summary>The machines in service that day that are expected to have a production count each shift.</summary>
+    public static IReadOnlyList<int> Producing(int shopId, IReadOnlyList<Station> all, IReadOnlyList<int> shopRoster)
+    {
+        if (!ShopMapped(all, shopId)) return shopRoster;
+        var producing = all.Where(s => s.ShopId == shopId && s.Kinds.Contains(RegisterKinds.Production)).SelectMany(s => s.Machines).ToHashSet();
+        return shopRoster.Where(producing.Contains).ToList();
+    }
+
+    /// <summary>A station with machines mapped needs the machine on every entry that names one: production, rejects and leak tests
+    /// (the leak tester that ran the test).</summary>
+    public static bool NeedsMachine(string kind) => kind is RegisterKinds.Production or RegisterKinds.Rejection or RegisterKinds.LeakTest;
+}

@@ -316,4 +316,65 @@ public sealed class RegisterRuleTests
     public void Machining_rejects_name_the_model_and_CRAM_names_its_die(string cat, int? model, int? die, bool ok) =>
         Assert.Equal(ok, RegisterMasterRules.Check(Models, new Station("MC-LINE", Cnc, "MC", [RegisterKinds.Rejection], true, "MC"), RegisterKinds.Rejection,
             new RegisterPayload { MachineId = 21, Category = cat, ModelId = model, DieId = die }).Count == 0);
+
+    // ---------- several machines per station: casting machines, machining machines and leak testers ----------
+    private static readonly Station GdcCast = new("GDC-CAST", Gdc, "Cast", [RegisterKinds.Rejection, RegisterKinds.Production], true, "GDC", [11, 12, 13]);
+    private static readonly Station McLine = new("MC-LINE", Cnc, "MC", [RegisterKinds.Rejection, RegisterKinds.Production], true, "MC", [21, 22]);
+    private static readonly Station Leak = new("LEAK", Cnc, "Leak", [RegisterKinds.LeakTest], true, "LEAK", [31, 32]);
+    private static readonly Station McWip = new("MC-WIP", Cnc, "WIP", [RegisterKinds.WipCount], true, "MC");
+    private static readonly IReadOnlyList<Station> Mapped = [GdcCast, McLine, Leak, McWip];
+
+    [Fact]
+    public void Each_station_offers_only_its_own_machines_in_service()
+    {
+        IReadOnlyList<int> cnc = [21, 22, 31, 32, 99];   // 99: in service but not mapped to any station
+        Assert.Equal([21, 22], StationMachines.AtStation(McLine, Mapped, cnc));
+        Assert.Equal([31, 32], StationMachines.AtStation(Leak, Mapped, cnc));
+        Assert.Empty(StationMachines.AtStation(McWip, Mapped, cnc));
+        Assert.Equal([31], StationMachines.AtStation(Leak, Mapped, [21, 22, 31]));   // leak tester 32 retired that day
+    }
+
+    [Fact]
+    public void Only_machines_at_a_production_station_are_expected_to_have_a_count()
+    {
+        Assert.Equal([21, 22], StationMachines.Producing(Cnc, Mapped, [21, 22, 31, 32, 99]));   // leak testers and unmapped 99 excluded
+        Assert.Equal([11, 12, 13], StationMachines.Producing(Gdc, Mapped, [11, 12, 13]));
+        // the leak testers never show as "count missing" at handover
+        var states = MachineShiftRules.Classify(StationMachines.Producing(Cnc, Mapped, [21, 22, 31, 32]), [Prod(Cnc, D1, 50, 21, noRejects: true), Prod(Cnc, D1, 40, 22, noRejects: true)]);
+        Assert.All(states, s => Assert.NotEqual(MachineShiftState.CountMissing, s.State));
+        Assert.Equal(2, states.Count);
+    }
+
+    [Fact]
+    public void A_shop_with_nothing_mapped_keeps_every_machine_at_every_station()
+    {
+        var unmapped = new Station("PT-INSP", 3, "PT", [RegisterKinds.Rejection], true, "PT");
+        Assert.Equal([41, 42], StationMachines.AtStation(unmapped, [unmapped], [41, 42]));
+        Assert.Equal([41, 42], StationMachines.Producing(3, [unmapped], [41, 42]));
+    }
+
+    [Theory]
+    [InlineData(RegisterKinds.Production, true)]
+    [InlineData(RegisterKinds.Rejection, true)]
+    [InlineData(RegisterKinds.LeakTest, true)]
+    [InlineData(RegisterKinds.Transfer, false)]
+    [InlineData(RegisterKinds.WipCount, false)]
+    [InlineData(RegisterKinds.Rework, false)]
+    public void Production_rejects_and_leak_tests_name_their_machine(string kind, bool needs) => Assert.Equal(needs, StationMachines.NeedsMachine(kind));
+
+    [Fact]
+    public void A_machine_added_or_retired_during_a_day_is_in_service_that_day()
+    {
+        var day = new DateTime(2026, 9, 1, 0, 0, 0, DateTimeKind.Utc);
+        var h = Quality.Core.Services.MachineHistory.Build(new[]
+        {
+            new Quality.Core.Abstractions.MachineStatusEvent(1, Quality.Core.Common.AuditActions.MachineCreated, day.AddHours(19), null, "{\"IsActive\":true}"),
+            new Quality.Core.Abstractions.MachineStatusEvent(2, Quality.Core.Common.AuditActions.MachineDeactivated, day.AddHours(21), "{\"IsActive\":true}", "{\"IsActive\":false}"),
+        });
+        Assert.False(h[1].ActiveAt(day.AddHours(12)));                     // added in the evening: not yet there at noon
+        Assert.True(h[1].ActiveDuring(day, day.AddDays(1)));               // but in service that day
+        Assert.False(h[1].ActiveDuring(day.AddDays(-1), day));             // and not the day before
+        Assert.True(h[2].ActiveDuring(day, day.AddDays(1)));               // retired in the evening: still in service that day
+        Assert.False(h[2].ActiveDuring(day.AddDays(1), day.AddDays(2)));   // and gone the next day
+    }
 }

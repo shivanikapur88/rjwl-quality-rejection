@@ -86,6 +86,7 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterDies',        N'SELECT, INSERT'),                   -- db/19: die master (model + cavity no.)
         (N'qa.RegisterDies',        N'UPDATE (IsActive)'),
         (N'qa.UserStations',        N'SELECT, INSERT, DELETE'),
+        (N'qa.RegisterStationMachines', N'SELECT, INSERT, DELETE'),   -- db/19: machines at each station
         (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
         (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),
         (N'qa.RegisterVersions',    N'SELECT, INSERT'),                   -- append-only

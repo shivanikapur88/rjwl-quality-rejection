@@ -28,6 +28,15 @@ public sealed class MachineHistory
         return state;
     }
 
+    /// <summary>Active at any moment of [<paramref name="fromUtc"/>, <paramref name="toUtc"/>): active at the start, or made
+    /// active before the end. A machine added or brought back during a production day counts for that day.</summary>
+    public bool ActiveDuring(DateTime fromUtc, DateTime toUtc)
+    {
+        if (ActiveAt(fromUtc)) return true;
+        foreach (var (at, after) in _changes) { if (at >= toUtc) break; if (at > fromUtc && after) return true; }
+        return false;
+    }
+
     private static (bool? Active, int? ShopId) Read(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return (null, null);

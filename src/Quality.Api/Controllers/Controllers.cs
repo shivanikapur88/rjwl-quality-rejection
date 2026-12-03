@@ -450,6 +450,15 @@ public sealed class RegisterController : ApiControllerBase
         return Ok(new { registerRole = role, stations });
     }
 
+    /// <summary>Everything a register screen needs after sign-in, for the given production day (default: today's).</summary>
+    [HttpGet("context")]
+    public async Task<IActionResult> Context([FromQuery] DateOnly? date, [FromServices] Quality.Core.Services.ReportService reports)
+    {
+        var cal = await reports.CalendarAsync();
+        var r = await _svc.ContextAsync(Me, date ?? cal.ProductionDate);
+        return Map(r, x => Ok(new { context = x, calendar = cal }));
+    }
+
     /// <summary>The punch lists by station: the defect columns of each stage's DPR sheet, and the rework operations and causes.</summary>
     [HttpGet("catalogue")]
     public async Task<IActionResult> Catalogue() => Map(await _svc.CatalogueAsync(Me));
@@ -514,6 +523,21 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpGet("reports/morning")]
     public async Task<IActionResult> Morning([FromQuery] DateOnly date) => Map(await _svc.MorningAsync(Me, date));
+
+    /// <summary>Administrator: the machines that work at a station (several GDC casting machines at GDC-CAST, machining machines at
+    /// MC-LINE, leak testers at LEAK). Replaces the station's list; a machine listed here leaves any earlier station.</summary>
+    [HttpPut("admin/stations/{code}/machines"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> SetStationMachines(string code, [FromBody] List<int> machineIds, [FromServices] Quality.Core.Abstractions.IMasterData master)
+    {
+        var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == code);
+        if (station is null) return ProblemFor(404, "station_not_found", "Unknown station.");
+        if (machineIds.Count > 500) return ProblemFor(400, "too_many", "At most 500 machines per station.");
+        foreach (var id in machineIds.Distinct())
+            if (await master.GetMachineAsync(id) is not { } m || m.ShopId != station.ShopId)
+                return ProblemFor(400, "machine_not_in_shop", "Every machine must belong to the station's shop.");
+        await _store.SetStationMachinesAsync(code, machineIds);
+        return NoContent();
+    }
 
     /// <summary>Administrator: the stations an operator may punch at (the operator must also be assigned to the station's shop).</summary>
     [HttpPut("admin/users/{userId:int}/stations"), Authorize(Roles = RoleNames.Administrator)]

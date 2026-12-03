@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b3d5c">
+<meta name="color-scheme" content="light">
+<title>Shop-floor register</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="../dashboard/icons/favicon-32.png">
+<link rel="apple-touch-icon" href="../dashboard/icons/icon-192.png">
+<link rel="stylesheet" href="register.css">
+<script src="i18n.js" defer></script>
+<script src="outbox.js" defer></script>
+<script src="register.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main" data-t="Skip to content">Skip to content</a>
+<header class="top">
+  <div class="brand">
+    <h1 data-t="Shop-floor register">Shop-floor register</h1>
+    <span id="source" class="source" hidden></span>
+  </div>
+  <div class="who">
+    <span id="net" class="net" role="status" aria-live="polite"></span>
+    <span id="who"></span>
+    <button id="lang" type="button" class="btn ghost">हिन्दी</button>
+    <button id="signout" type="button" class="btn ghost" hidden data-t="Sign out">Sign out</button>
+  </div>
+</header>
+<main id="main" tabindex="-1">
+  <section id="login" class="card narrow" hidden aria-labelledby="loginTitle">
+    <h2 id="loginTitle" data-t="Sign in with your own ID">Sign in with your own ID</h2>
+    <p class="muted" data-t="Every entry carries the name of the person signed in. Do not use someone else's ID.">Every entry carries the name of the person signed in. Do not use someone else's ID.</p>
+    <form id="loginForm" novalidate>
+      <label for="user" data-t="Employee ID or username">Employee ID or username</label>
+      <input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+      <label for="pass" data-t="Password or PIN">Password or PIN</label>
+      <input id="pass" name="password" type="password" autocomplete="current-password" required>
+      <p id="loginError" class="error" role="alert" hidden></p>
+      <button type="submit" class="btn primary wide" data-t="Sign in">Sign in</button>
+    </form>
+    <p id="waiting" class="note" hidden></p>
+  </section>
+  <div id="app" hidden></div>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<dialog id="dlg" aria-labelledby="dlgTitle">
+  <form method="dialog" id="dlgForm">
+    <h2 id="dlgTitle"></h2>
+    <div id="dlgBody"></div>
+    <div class="row end">
+      <button value="cancel" type="button" id="dlgCancel" class="btn">Cancel</button>
+      <button value="ok" type="submit" id="dlgOk" class="btn primary">OK</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

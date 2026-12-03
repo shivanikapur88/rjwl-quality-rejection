@@ -292,6 +292,81 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(25, dies.Single(d => d.GetProperty("die").GetString() == "SYN-MODEL-DIE S2").GetProperty("wheelsCast").GetInt32());
     }
 
+    // ---------- several casting, machining and leak-testing machines ----------
+    [Fact]
+    public async Task Several_casting_machining_and_leak_machines_each_work_at_their_own_station()
+    {
+        var D = new DateOnly(2031, 3, 25);
+        await using var fl = await FloorAsync(D, "MULTI");
+        async Task<int> Machine(string shop, string code)
+        {
+            var r = await fl.Admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(fl.Shops[shop].Id, code, "SYNTHETIC " + code, true));
+            Assert.Equal(HttpStatusCode.Created, r.StatusCode);
+            return (await r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        }
+        int g1 = fl.G1, g2 = await Machine("GDC", "SYN-G2-MULTI"), m1 = fl.M1, m2 = await Machine("CNC", "SYN-M2-MULTI"), l1 = await Machine("CNC", "SYN-L1-MULTI"), l2 = await Machine("CNC", "SYN-L2-MULTI");
+        async Task<HttpStatusCode> Map(string station, params int[] ids) => (await fl.Admin.PutAsJsonAsync($"/api/register/admin/stations/{station}/machines", ids)).StatusCode;
+        try
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, await Map("MC-LINE", m1, g1));   // a GDC machine cannot work at a machining station
+            Assert.Equal(HttpStatusCode.Forbidden, (await fl.SupA.PutAsJsonAsync("/api/register/admin/stations/LEAK/machines", new[] { l1 })).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, await Map("GDC-CAST", g1, g2));
+            Assert.Equal(HttpStatusCode.NoContent, await Map("MC-LINE", m1, m2));
+            Assert.Equal(HttpStatusCode.NoContent, await Map("LEAK", l1, l2));
+
+            // the operator's screen gets each station with its own machines
+            var ctx = (await Get(fl.OpM, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context");
+            int[] Ids(string code) => ctx.GetProperty("stations").EnumerateArray().Single(s => s.GetProperty("code").GetString() == code).GetProperty("machines").EnumerateArray().Select(m => m.GetProperty("id").GetInt32()).ToArray();
+            Assert.Equal(new[] { m1, m2 }.Order(), Ids("MC-LINE").Order());
+            Assert.Equal(new[] { l1, l2 }.Order(), Ids("LEAK").Order());
+            Assert.Empty(Ids("MC-WIP"));
+            Assert.Equal(JsonValueKind.Null, ctx.GetProperty("openShift").ValueKind);
+            Assert.Equal("Operator", ctx.GetProperty("registerRole").GetString());
+
+            Assert.Equal("machine_not_in_service", (await Start(fl.OpM, "MC-LINE", D, "A", m1, l1)).Code);   // a leak tester is not a machining machine
+            Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", m1, m2)).Status);
+            var open = (await Get(fl.OpM, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context").GetProperty("openShift");
+            Assert.Equal(("MC-LINE", 2), (open.GetProperty("stationCode").GetString(), open.GetProperty("machineIds").GetArrayLength()));   // resumes after a reload
+            await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m1, 80, fl.Model) with { NoRejectsConfirmed = true });
+            await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m2, 60, fl.Model) with { NoRejectsConfirmed = true });
+            Assert.Equal("machine_not_at_station", (await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(l1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model))).Code);
+
+            Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A", l1, l2)).Status);
+            var leak = new RegisterPayload { WheelId = "SYN-W-1", CastingDate = D, LeakResult = "Pass" };
+            Assert.Equal("machine_required", (await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, leak)).Code);
+            Assert.Equal("machine_not_at_station", (await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, leak with { MachineId = m1 })).Code);
+            await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, leak with { MachineId = l1 });
+            await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, leak with { MachineId = l2, WheelId = "SYN-W-2" });
+
+            Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", g1, g2)).Status);
+            await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(g1, 100, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
+            await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(g2, 50, fl.Model, fl.Die2) with { NoRejectsConfirmed = true });
+
+            // the handover expects a count from every casting and machining machine, and none from the leak testers
+            await ApproveAll(fl.SupA, fl.Cnc, D, "A");
+            await ApproveAll(fl.SupA, fl.Gdc, D, "A");
+            int[] Rows(Res h) => h.Body.GetProperty("machines").EnumerateArray().Select(x => x.GetProperty("machineId").GetInt32()).Order().ToArray();
+            var hc = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Cnc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
+            var hg = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
+            Assert.Equal(new[] { m1, m2 }.Order(), Rows(hc));
+            Assert.Equal(new[] { g1, g2 }.Order(), Rows(hg));
+            Assert.Equal(0, hc.Body.GetProperty("missingCounts").GetInt32());
+            Assert.Equal(0, hg.Body.GetProperty("missingCounts").GetInt32());
+
+            // the Quality Manager's screen gets the shops they review and the alternates they may hand over to
+            var qctx = (await Get(fl.SupA, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context");
+            Assert.Contains(qctx.GetProperty("shops").EnumerateArray(), s => s.GetProperty("id").GetInt32() == fl.Gdc);
+            Assert.Contains(qctx.GetProperty("alternates").EnumerateArray(), p => p.GetProperty("id").GetInt32() == fl.SupBId);
+            Assert.DoesNotContain(qctx.GetProperty("alternates").EnumerateArray(), p => p.GetProperty("id").GetInt32() == fl.SupAId);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Get(fl.Admin, "/api/register/context")).Status);   // no register role
+        }
+        finally
+        {
+            // stations are shared by the other tests: put the shops back to "nothing mapped"
+            foreach (var s in new[] { "GDC-CAST", "MC-LINE", "LEAK" }) Assert.Equal(HttpStatusCode.NoContent, await Map(s));
+        }
+    }
+
     // ---------- the punch lists ----------
     [Fact]
     public async Task Each_station_offers_every_defect_of_its_DPR_sheet_and_free_text_is_refused()
@@ -500,7 +575,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(ShiftCloseStatus.ExceptionsOpen, mine.Body.GetProperty("status").GetString());
         var ex = mine.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()!).ToList();
         Assert.Contains("1 awaiting approval", ex); Assert.Contains("1 returned for correction", ex);
-        Assert.Contains("2 saved on the phone and not yet confirmed by the server", ex);
+        Assert.Contains("2 saved on a device and not yet confirmed by the server", ex);
         Assert.Contains(ex, e => e.EndsWith("without a production count"));
         var stint = Assert.Single(mine.Body.GetProperty("attendance").EnumerateArray(), a => a.GetProperty("userId").GetInt32() == fl.OpGId);
         Assert.NotEqual(JsonValueKind.Null, stint.GetProperty("endedAt").ValueKind);
