@@ -99,6 +99,8 @@ th, td { text-align: left; padding: .5rem .55rem; border-bottom: 1px solid var(-
 th { font-size: .9rem; color: var(--muted); }
 td.num, th.num { text-align: right; }
 .scroll { overflow-x: auto; }
+th.nowrap, td.nowrap { white-space: nowrap; }
+td.file { overflow-wrap: anywhere; min-width: 8rem; }
 caption { text-align: left; font-weight: 600; padding-bottom: .3rem; }
 
 .grid2 { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }

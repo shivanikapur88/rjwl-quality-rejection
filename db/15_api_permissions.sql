@@ -94,7 +94,9 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.ShiftCloses',         N'SELECT, INSERT, UPDATE'),
         (N'qa.ShiftCovers',         N'SELECT, INSERT'),
         (N'qa.ShiftAttendance',     N'SELECT, INSERT'),
-        (N'qa.ShiftAttendance',     N'UPDATE (EndedAt)'),
+        (N'qa.ShiftAttendance',     N'UPDATE (EndedAt, HandoverAt, HandoverBy, HandoverNote)'),   -- B3: handover acknowledgement
+        (N'qa.RegisterStationMachineHistory', N'SELECT, INSERT'),   -- B3: append-only station-map history
+        (N'qa.RegisterReconciliations', N'SELECT, INSERT'),         -- B3: reconciliation runs against the plant's DPR workbook
         (N'qa.AuditLog',            N'SELECT, INSERT');    -- append-only: no UPDATE, no DELETE
 
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL   -- every entry database (and PRE/FINAL in the master)

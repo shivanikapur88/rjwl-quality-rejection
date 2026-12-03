@@ -58,6 +58,7 @@ builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
     DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase)));
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
+builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
 builder.Services.AddSingleton(new CorrectionOptions(cfg.GetValue("Corrections:MaxAgeDays", 30)));
 builder.Services.AddSingleton<IShiftCalendarProvider, ShiftCalendarProvider>();
 builder.Services.AddSingleton<IdentityPasswordVerifier>();

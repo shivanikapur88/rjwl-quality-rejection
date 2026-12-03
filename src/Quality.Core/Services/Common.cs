@@ -7,7 +7,8 @@ namespace Quality.Core.Services;
 
 public enum ErrorKind { Validation, Unauthorized, Forbidden, NotFound, Conflict, Unavailable }
 
-public sealed record ServiceError(ErrorKind Kind, string Code, string Message);
+/// <summary>Args: the values in the message, in order, so a client can show the refusal in its own language (B3, Astra M6).</summary>
+public sealed record ServiceError(ErrorKind Kind, string Code, string Message, IReadOnlyList<string>? Args = null);
 
 public sealed class ServiceResult<T>
 {
@@ -17,6 +18,7 @@ public sealed class ServiceResult<T>
     public bool IsSuccess => Error is null;
     public static ServiceResult<T> Ok(T value) => new(value, null);
     public static ServiceResult<T> Fail(ErrorKind kind, string code, string message) => new(default, new ServiceError(kind, code, message));
+    public static ServiceResult<T> Fail(ErrorKind kind, string code, string message, params string[] args) => new(default, new ServiceError(kind, code, message, args));
     public static ServiceResult<T> Fail(ServiceError error) => new(default, error);
 }
 

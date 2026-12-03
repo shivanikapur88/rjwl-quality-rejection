@@ -145,6 +145,18 @@
           </div>
           <label id="anaPeriodBox" class="check" hidden><input id="anaPeriodOk" type="checkbox"> <span id="anaPeriodText"></span></label>
           <div id="anaResult" role="status"></div>
+          <h3 class="small">From the shop-floor register</h3>
+          <p class="muted small">Builds the month from approved register entries: only days on which every expected shift is closed or confirmed as not
+            worked. The same checks apply, and the visible dataset changes only when you publish. The plant's DPR sheets stay in use beside it;
+            reconcile them in the register's Sheets tab.</p>
+          <div class="upload">
+            <label for="regMonth" class="small">Month</label>
+            <input id="regMonth" type="month" aria-label="Register month">
+            <button type="button" id="regCheck">Check register month</button>
+            <button type="button" id="regApply" class="primary" disabled>Publish register month</button>
+          </div>
+          <label id="regPeriodBox" class="check" hidden><input id="regPeriodOk" type="checkbox"> <span id="regPeriodText"></span></label>
+          <div id="regResult" role="status"></div>
         </section>
       </div>
       <p class="muted small foot">Counts of rejected parts recorded in the app; reversed entries (approved corrections) are excluded. Production days start at the first shift; night-shift entries after midnight belong to the previous day. The rejection rate uses the rejected parts of machines, days and shifts that have a production count, including shifts counted as 0 produced (plant decision, 30 Nov 2026); rejected parts on shifts with no count are left out, as shown by its coverage.</p>

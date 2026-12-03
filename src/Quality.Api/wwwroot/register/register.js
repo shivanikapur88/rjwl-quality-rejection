@@ -26,9 +26,10 @@
     return n;
   }
   let uid = 0; const nid = p => `${p}-${++uid}`;
-  const fmtN = n => n === null || n === undefined ? '–' : new Intl.NumberFormat().format(n);
+  const fmtN = n => n === null || n === undefined ? '–' : new Intl.NumberFormat(I18N.locale() || 'en-IN').format(n);   // one grouping in both languages (Astra M6)
   const fmtPct = r => r === null || r === undefined ? '–' : Number(r).toFixed(2) + '%';
   const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+  const fmtShort = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' });
   const fmtTime = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : '';
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
@@ -41,7 +42,7 @@
     n.textContent = tr(online ? 'Online' : 'Offline – entries stay on this tablet');
     n.classList.toggle('off', !online);
   }
-  window.addEventListener('online', () => { setNet(true); flush(); });
+  window.addEventListener('online', () => { setNet(true); if (S.session && S.offline) start(); else flush(); });
   window.addEventListener('offline', () => setNet(false));
 
   // ---------------------------------------------------------------- session and API
@@ -52,7 +53,8 @@
   /** Calls the API. Returns {status, body}; throws {network: true} when the server cannot be reached. */
   async function api(path, opts = {}) {
     const headers = { Accept: 'application/json' };
-    if (S.session) headers.Authorization = 'Bearer ' + S.session.token;
+    const token = opts.token !== undefined ? opts.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
+    if (token) headers.Authorization = 'Bearer ' + token;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     let r;
     try { r = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: 'no-store' }); }
@@ -61,7 +63,20 @@
     let body = null; const text = await r.text(); try { body = text ? JSON.parse(text) : null; } catch { body = text; }
     return { status: r.status, body };
   }
-  const problem = r => (r.body && (r.body.title || r.body.detail)) || T('The server had a problem ({0}). Please try again.', r.status);
+  /** B3 (Astra M6): refusals whose sentence holds values are shown from the code and its values, so they read in Hindi too. */
+  const REFUSALS = {
+    stale_version: 'You reviewed version {0}; the entry is now at version {1}. Review the new version.',
+    already_decided: 'This entry is already decided: {0}.',
+    decided_meanwhile: 'Another decision was recorded first: {0} (version {1}).',
+    entries_on_tablet: '{0} entries are still on this tablet. Send them before you close your shift.',
+    workbook_unreadable: 'The workbook cannot be read: {0}',
+  };
+  const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);
+  function problem(r) {
+    const b = r.body && typeof r.body === 'object' ? r.body : null;
+    if (b && REFUSALS[b.code] && Array.isArray(b.args)) return T(REFUSALS[b.code], ...b.args.map((a, i) => STATUS_ARGS.has(b.code) && i === 0 ? tr(a) : /^\d+$/.test(a) ? fmtN(Number(a)) : a));
+    return (b && (b.title || b.detail)) || T('The server had a problem ({0}). Please try again.', r.status);
+  }
   /** As api(), but a refusal becomes an Error with the server's own sentence, and 401 ends the session. */
   async function call(path, opts) {
     const r = await api(path, opts);
@@ -70,8 +85,14 @@
     return r.body;
   }
 
+  /** B3 (Astra H2): nothing of the previous person stays in memory: entries, outbox view, lists, counts, context, filters. */
+  function resetPersonState() {
+    Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null });
+    clearTimeout(retryTimer); backoff = 5000;
+  }
+
   function sessionExpired() {
-    clearSession(); S.session = null;
+    clearSession(); resetPersonState();
     showLogin('Your session has ended. Sign in again. Entries saved on this tablet are kept and are sent once you sign in.');
   }
 
@@ -80,7 +101,7 @@
     $('app').hidden = true; $('app').replaceChildren(); $('signout').hidden = true; $('who').textContent = ''; $('source').hidden = true;
     $('login').hidden = false;
     const err = $('loginError'); err.hidden = !message; err.textContent = tr(message || '');
-    const others = await Outbox.othersCount('');
+    let others = 0; try { others = await Outbox.othersCount(''); } catch { }
     const w = $('waiting'); w.hidden = others === 0;
     w.textContent = others ? Tn(others, '{0} entry saved on this tablet waits to be sent. Each is sent when the person who saved it signs in.', '{0} entries saved on this tablet wait to be sent. Each is sent when the person who saved it signs in.') : '';
     $('user').focus();
@@ -94,6 +115,7 @@
     try {
       const r = await api('/api/auth/login', { method: 'POST', body: { username, password } });
       if (r.status !== 200) throw new Error(r.status === 401 ? 'The ID or password is not correct.' : problem(r));
+      resetPersonState();
       S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role };
       saveSession(S.session);
       $('pass').value = '';
@@ -107,7 +129,8 @@
       const ok = await ask({ title: 'Entries are still on this tablet', body: [el('p', { text: Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') })], okText: 'Sign out anyway' });
       if (!ok) return;
     }
-    clearSession(); S.session = null; S.ctx = null; showLogin('');
+    const was = owner();
+    clearSession(); resetPersonState(); Outbox.delContext(was).catch(() => { }); showLogin('');
   });
 
   const owner = () => Outbox.ownerKey(S.session ? S.session.userId : 'none');
@@ -119,14 +142,24 @@
     try { res = await call('/api/register/context'); }
     catch (e) {
       if (!S.session) return;
-      if (e.code === 'no_register_role') { clearSession(); S.session = null; showLogin('This account has no register role. Ask the administrator.'); return; }
+      if (e.code === 'no_register_role') { clearSession(); resetPersonState(); showLogin('This account has no register role. Ask the administrator.'); return; }
+      // B3 (Astra M5): offline after a reload: an operator carries on from the shift kept on this tablet (at most 16 hours old)
+      const kept = e.network ? await Outbox.getContext(owner()).catch(() => null) : null;
+      if (kept && kept.value && kept.value.ctx && kept.value.ctx.registerRole === 'Operator' && kept.value.ctx.userId === S.session.userId) {
+        Object.assign(S, { ctx: kept.value.ctx, cal: kept.value.cal, catalogue: kept.value.catalogue || {}, models: kept.value.models || [], offline: kept.savedAt });
+        $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
+        $('signout').hidden = false; $('app').hidden = false;
+        S.durable = await Outbox.durable();
+        await operatorHome();
+        return;
+      }
       $('app').hidden = false;
       $('app').replaceChildren(el('section', { class: 'card' }, el('h2', { text: 'Cannot load the register' }), el('p', { text: e.message }),
         el('p', { text: 'Entries you save are kept on this tablet; the register opens once the server answers.' }),
         el('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: start })));
       return;
     }
-    S.ctx = res.context; S.cal = res.calendar;
+    S.ctx = res.context; S.cal = res.calendar; S.offline = null;
     $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
     $('signout').hidden = false;
     const src = $('source'); src.textContent = tr(S.ctx.synthetic ? 'Synthetic data – not plant figures' : S.ctx.source); src.hidden = !S.ctx.synthetic;
@@ -135,17 +168,22 @@
     try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { }
     const [cat, models] = await Promise.all([call('/api/register/catalogue').catch(() => ({})), call('/api/register/models').catch(() => [])]);
     S.catalogue = cat || {}; S.models = models || [];
-    if (S.ctx.registerRole === 'Operator') { await operatorHome(); flush(); }
+    if (S.ctx.registerRole === 'Operator') { await keepContext(); await operatorHome(); flush(); }
     else if (S.ctx.registerRole === 'Management') { S.q = defaultQuery(); go('morning'); }
     else { S.q = defaultQuery(); go('review'); }
+  }
+  /** M5: keep this person's shift context on the tablet for an offline reload (never another person's; removed at sign-out). */
+  async function keepContext() {
+    if (!S.session || !S.ctx || S.ctx.registerRole !== 'Operator') return;
+    try { await Outbox.putContext(owner(), { ctx: S.ctx, cal: S.cal, catalogue: S.catalogue, models: S.models }); } catch { }
   }
   const roleLabel = r => ({ Operator: 'Operator', QualityManager: 'Quality Manager', PlantQualityManager: 'Plant Quality Manager', Management: 'Management (read only)' })[r] || r;
 
   // ---------------------------------------------------------------- dialog
   /** A modal question. Resolves to the form's values (object) on OK, or null on cancel. */
-  function ask({ title, body, okText = 'OK', okClass = 'primary', validate }) {
+  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false }) {
     const d = $('dlg'), form = $('dlgForm');
-    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel');
+    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
     const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass;
     return new Promise(resolve => {
       const done = v => { form.removeEventListener('submit', onSubmit); $('dlgCancel').removeEventListener('click', onCancel); d.removeEventListener('cancel', onCancel); if (d.open) d.close(); resolve(v); };
@@ -222,42 +260,81 @@
   }
   setInterval(() => { if (S.session) flush(); }, 30000);
 
-  /** Saves an entry on the tablet (state "Saved on this tablet") and tries to send it at once. */
-  async function saveEntry(entry) {
-    const item = { id: entry.id || Outbox.newId(), owner: owner(), server: location.origin, userId: S.session.userId, visit: S.ctx.openShift ? S.ctx.openShift.id : null,
+  /** Saves an entry on the tablet (state "Saved on this tablet") and tries to send it at once. The id is the form's own
+   *  (B3, Astra H3): pressing Save twice, or saving again after a storage error, keeps ONE entry. Throws when the tablet cannot
+   *  store it (Astra H6): the caller keeps the values on screen and nothing is recorded. */
+  async function saveEntry(entry, replaces) {
+    const item = { id: entry.id, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), state: 'saved', attempts: 0, lastError: null };
-    await Outbox.put(item);
-    toast(S.durable ? 'Saved on this tablet. Sending…' : 'Saved for this session only (this browser cannot keep entries). Sending…');
+    if (replaces) await Outbox.replace(replaces.id, item); else await Outbox.put(item);
+    toast('Saved on this tablet. Sending…');
     flush();
     return item;
   }
 
-  /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. */
+  /** The payload with empty fields left out and keys in order, to compare what was sent with what the server holds. */
+  const canon = p => JSON.stringify(Object.keys(p || {}).filter(k => p[k] !== null && p[k] !== undefined && p[k] !== '' && p[k] !== false).sort().reduce((o, k) => (o[k] = p[k], o), {}));
+  /** B3 (Astra H7): the server holds THIS entry: same id, same person, same action, place, day, shift and content. */
+  function holdsEntry(sub, it, userId) {
+    if (!sub || sub.submissionId !== it.id || sub.createdBy !== userId) return false;
+    if (sub.kind !== it.kind || sub.stationCode !== it.stationCode || sub.productionDate !== it.productionDate || sub.shiftCode !== it.shiftCode) return false;
+    const first = (sub.versions || []).find(v => v.versionNo === 1);
+    return !!first && canon(first.payload) === canon(it.payload);
+  }
+
+  /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. B3 (Astra H1): the batch is
+   *  bound to the person who started it: it is sent with their token, stops the moment the person on the tablet changes, and
+   *  says nothing on the next person's screen. */
   async function flush() {
     if (flushing || !S.session) return;
     if (navigator.onLine === false) { renderOutboxCount(); return; }   // no network: entries stay "Saved on this tablet"; the online event sends them
+    const sess = S.session, own = owner(), mine = () => S.session === sess;
     flushing = true;
     let changed = false;
     try {
-      for (const it of await Outbox.forOwner(owner())) {
-        if (it.state === 'refused') continue;
+      for (const it of await Outbox.forOwner(own)) {
+        if (!mine()) break;
+        if (it.state === 'refused') {
+          // a refused copy whose id the server holds after all (an earlier answer was lost) is not left on the tablet
+          if (await reconcile(it, sess)) { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
+          continue;
+        }
         it.state = 'awaiting'; it.attempts = (it.attempts || 0) + 1; it.lastTry = new Date().toISOString();
-        await Outbox.put(it); changed = true; renderOutboxCount();
+        await Outbox.put(it); changed = true; if (mine()) renderOutboxCount();
         let r;
-        try { r = await api('/api/register/submissions', { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }); }
-        catch { it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); scheduleRetry(); break; }
+        try { r = await api('/api/register/submissions', { method: 'POST', token: sess.token, body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }); }
+        catch { it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break; }
         if (r.status === 201 || r.status === 200) {
-          await Outbox.del(it.id); backoff = 5000;
-          toast(r.status === 200 ? 'Already received by the server: submitted for approval.' : 'Submitted for approval.');
-        } else if (r.status === 401) { sessionExpired(); break; }
-        else if (r.status >= 500 || r.status === 429 || r.status === 408) { it.lastError = 'The server did not take it yet. It is sent again automatically.'; await Outbox.put(it); scheduleRetry(); break; }
-        else { it.state = 'refused'; it.lastError = problem(r); it.code = r.body && r.body.code; await Outbox.put(it); toast('An entry was not accepted. Open it to correct it.'); }
+          if (holdsEntry(r.body && r.body.submission, it, sess.userId)) {
+            await Outbox.del(it.id); backoff = 5000;
+            if (mine()) toast(r.status === 200 ? 'Entry received. Do not enter it again.' : 'Submitted for approval.');
+          } else {   // an answer that is not this entry: keep it, never mark it received
+            it.state = 'refused'; it.code = 'receipt_mismatch'; it.lastError = 'The server answered with a different entry. This entry is kept on the tablet: show it to the Quality Manager.';
+            await Outbox.put(it);
+          }
+        } else if (r.status === 401) { if (mine()) sessionExpired(); break; }
+        else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) { it.lastError = 'The server did not take it yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break; }
+        else {
+          if (await reconcile(it, sess)) { if (mine()) toast('Entry received. Do not enter it again.'); continue; }
+          it.state = 'refused'; it.lastError = problem(r); it.code = r.body && r.body.code; await Outbox.put(it);
+          if (mine()) toast('An entry was not accepted. Open it to correct it.');
+        }
       }
     } finally {
       flushing = false;
-      if (changed && S.session && S.ctx && S.ctx.registerRole === 'Operator') await refreshOperator();
+      if (!mine()) { if (S.session) setTimeout(flush, 0); }   // the next person's own entries
+      else if (changed && S.ctx && S.ctx.registerRole === 'Operator') await refreshOperator();
     }
+  }
+
+  /** H7: looks the entry up by its id. When the server holds exactly this entry, the tablet copy is removed. */
+  async function reconcile(it, sess) {
+    let r;
+    try { r = await api(`/api/register/submissions/${it.id}`, { token: sess.token }); } catch { return false; }
+    if (r.status !== 200 || !holdsEntry(r.body && r.body.submission, it, sess.userId)) return false;
+    await Outbox.del(it.id);
+    return true;
   }
 
   function renderOutboxCount() {
@@ -275,8 +352,20 @@
 
   async function refreshOperator(render) {
     const k = shiftKey(); if (!k) return;
-    try { S.entries = await call(`/api/register/submissions?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}&limit=1000`); } catch { /* offline: the last list and the outbox are shown */ }
-    S.outbox = await Outbox.forOwner(owner());
+    const sess = S.session, key = `${sess.userId}|${k.date}|${k.shift}`;
+    try {
+      const list = await call(`/api/register/submissions?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}&limit=1000`);
+      if (S.session !== sess) return;   // H2: an answer for the previous person is dropped
+      S.entries = list; S.entriesFor = key; S.entriesError = false;
+      S.totals = list.length >= 1000 ? (await call(`/api/register/submissions/counts?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}`).catch(() => [])).reduce((a, c) => a + c.count, 0) : null;
+    } catch {
+      if (S.session !== sess) return;
+      if (S.entriesFor !== key) { S.entries = []; S.entriesFor = key; S.entriesError = true; }   // never another person's or shift's list
+    }
+    try { S.outbox = await Outbox.forOwner(owner()); } catch { S.outbox = []; }
+    // H7: a tablet copy the server already holds is removed (the server's copy is shown)
+    for (const o of S.outbox) { const v = (S.entries || []).find(x => x.submission.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
+    try { S.outbox = await Outbox.forOwner(owner()); } catch { }
     if (render || S.view === 'shift') renderShift();
     else renderOutboxCount();
   }
@@ -323,11 +412,12 @@
         await call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines } });
         const res = await call('/api/register/context?date=' + fd.get('date'));
         S.ctx = res.context; toast('Shift started.');
+        await keepContext();
         await operatorHome();
       } catch (e) { err.textContent = tr(e.message); err.hidden = false; }
     });
     app.replaceChildren(form);
-    if (!S.durable) app.prepend(el('p', { class: 'note bad', text: 'This browser cannot keep entries on the tablet. Entries are sent only while the network works. Use the installed register app in Chrome.' }));
+    if (!S.durable) app.prepend(el('p', { class: 'note bad', role: 'alert', text: 'This tablet cannot store entries, so Save will not work. Use the installed register app in Chrome, or write entries on the paper slip.' }));
   }
 
   /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
@@ -335,7 +425,8 @@
     const k = shiftKey();
     const server = (S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
     const known = new Set(server.map(x => x.id));
-    const local = (S.outbox || []).filter(o => !known.has(o.id)).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
+    // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
+    const local = (S.outbox || []).filter(o => !known.has(o.id) || o.state === 'refused').map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
     return [...local, ...server].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
   const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
@@ -367,7 +458,10 @@
         el('div', { class: 'row' },
           el('button', { type: 'button', class: 'btn', text: 'Change station or machines', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
           el('button', { type: 'button', class: 'btn primary', text: 'Hand over / close my shift', onclick: renderOperatorHandover }))),
-      el('p', { id: 'outboxCount', class: 'note', text: '' }));
+      el('p', { id: 'outboxCount', class: 'note', text: '' }),
+      S.offline ? el('p', { class: 'note warn', text: T('Offline: working from the shift kept on this tablet ({0}). Entries are saved here and sent when the network returns.', fmtTime(S.offline)) }) : null,
+      S.entriesError ? el('p', { class: 'note bad', role: 'alert', text: 'Your entries on the server could not be loaded. Entries saved on this tablet are shown; the list fills in once the server answers.' }) : null,
+      S.totals ? el('p', { class: 'note warn', text: T('Showing the latest {0} of {1} entries.', fmtN((S.entries || []).length), fmtN(S.totals)) }) : null);
     const actions = el('section', { class: 'card', 'aria-labelledby': 'actTitle' }, el('h2', { id: 'actTitle', text: 'Punch' }),
       el('div', { class: 'actions' }, station.kinds.map(kind => el('button', { type: 'button', class: 'btn primary', text: kindLabel(kind), onclick: () => renderForm({ kind, station }) }))));
     const left = el('div', {}, actions);
@@ -411,8 +505,13 @@
     if (item.src === 'tablet') {
       if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : 'note', text: tr(item.o.lastError) }));
       if (item.o.state === 'refused') {
-        row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => renderForm({ kind: item.kind, station: stationOf(item.station), initial: item.payload, replaceLocal: item.o }) }),
-          el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
+        if (item.o.code === 'shift_closed') {
+          // B3 (Astra H5): the shift was closed before this entry arrived. It stays here for the Quality Manager: they reopen the
+          // shift (then "Send again") or record it as an amendment (then discard this copy).
+          li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".' }));
+          row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send again', onclick: async () => { item.o.state = 'saved'; item.o.lastError = null; item.o.code = null; try { await Outbox.put(item.o); } catch { } backoff = 5000; flush(); } }));
+        } else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => renderForm({ kind: item.kind, station: stationOf(item.station), initial: item.payload, replaceLocal: item.o }) }));
+        row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
       } else row.append(el('button', { type: 'button', class: 'btn', text: 'Send now', onclick: () => { backoff = 5000; flush(); } }));
     } else {
       const s = item.v.submission;
@@ -429,7 +528,8 @@
   async function discardLocal(o) {
     const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
     if (!ok) return;
-    await Outbox.del(o.id); toast('Discarded.'); await refreshOperator(true);
+    try { await Outbox.del(o.id); toast('Discarded.'); } catch { toast('The tablet could not remove it. Try again.'); }
+    await refreshOperator(true);
   }
 
   // ---------------------------------------------------------------- the punch forms
@@ -438,7 +538,12 @@
     S.view = 'form';
     const { kind, station } = opts;
     const p0 = opts.initial || {};
-    const k = opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode } : shiftKey();
+    // H5: a correction of a refused tablet entry keeps the entry's own day and shift (never the shift open now)
+    const k = opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode }
+      : opts.replaceLocal ? { date: opts.replaceLocal.productionDate, shift: opts.replaceLocal.shiftCode } : shiftKey();
+    // H3: one id per form, made once: a second Save (double tap, or again after a storage error) is the same entry
+    const formId = Outbox.newId();
+    let busy = false;
     const form = el('form', { class: 'card', novalidate: true });
     const fields = el('div');
     const err = el('p', { class: 'error', role: 'alert', hidden: true });
@@ -560,35 +665,47 @@
     draw();
 
     const title = opts.amend ? (opts.amend.reverse ? 'Reverse a posted entry' : 'Amend a posted entry') : opts.correct ? T('Correct: {0}', kindLabel(kind)) : kindLabel(kind);
+    const submit = el('button', { type: 'submit', class: 'btn primary', text: opts.amend ? 'Submit for the plant QM' : opts.correct ? (opts.correct.amendsSubmissionId ? 'Send the revised amendment' : 'Send correction') : 'Save' });
     form.append(el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }), fields, err,
       el('div', { class: 'row end', style: 'margin-top:1rem' },
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
-        el('button', { type: 'submit', class: 'btn primary', text: opts.amend ? 'Submit for the plant QM' : opts.correct ? 'Send correction' : 'Save' })));
+        submit));
     function back() { if (S.ctx.registerRole === 'Operator') renderShift(); else go(S.view0 || 'posted'); }
 
     form.addEventListener('submit', async ev => {
-      ev.preventDefault(); err.hidden = true;
+      ev.preventDefault();
+      if (busy) return;   // H3: the first Save is still running
+      err.hidden = true;
       const payload = clean(kind, v);
       const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines);
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
+      busy = true; submit.disabled = true;
       try {
         if (opts.amend) {
           const t = opts.amend.target;
-          await call('/api/register/submissions', { method: 'POST', body: { submissionId: Outbox.newId(), kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim() } });
+          await call('/api/register/submissions', { method: 'POST', body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim() } });
           toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
           go('posted');
         } else if (opts.correct) {
           await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
           toast('Correction sent for approval.');
-          await refreshOperator(true);
+          if (S.ctx.registerRole === 'Operator') await refreshOperator(true); else go('returned');
         } else {
-          if (opts.replaceLocal) await Outbox.del(opts.replaceLocal.id);   // a refused entry is replaced by a new one with a new id
-          await saveEntry({ kind, stationCode: station.code, productionDate: k.date, shiftCode: k.shift, payload });
-          S.outbox = await Outbox.forOwner(owner());
+          // H5/H6: a refused entry is replaced by the corrected one in one tablet transaction, keeping its station, day and shift
+          const r0 = opts.replaceLocal;
+          try {
+            await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : undefined }, r0);
+          } catch {
+            const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
+            e.storage = true; throw e;
+          }
+          S.outbox = await Outbox.forOwner(owner()).catch(() => S.outbox);
           renderShift();
+          return;
         }
-      } catch (e) { err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; }
+      } catch (e) { err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); }
+      busy = false; submit.disabled = false;
     });
     $('app').replaceChildren(form);
     form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
@@ -661,8 +778,8 @@
       try {
         const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: left.length } });
         toast(T('Your shift is closed. The shop-shift is: {0}.', tr(r.status)));
-        const res = await call('/api/register/context'); S.ctx = res.context; renderStart();
-      } catch (e) { toast(e.message); }
+        const res = await call('/api/register/context'); S.ctx = res.context; await keepContext(); renderStart();
+      } catch (e) { toast(e.message); if (e.code === 'entries_on_tablet') renderOperatorHandover(); }
     } });
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
     $('app').replaceChildren(card);
@@ -671,7 +788,7 @@
   /** The handover facts: what is pending, returned, missing, unconfirmed or still on tablets, and the state of each machine. */
   function handoverSummary(h, onlyMachines) {
     const box = el('div');
-    box.append(el('p', {}, el('span', { class: 'chip ' + (h.status === 'Closed' ? 'ok' : h.exceptions.length ? 'missing' : 'submitted'), text: h.status === 'Open' ? 'Open' : h.status })));
+    box.append(el('p', {}, el('span', { class: 'chip ' + (h.status === 'Closed' || h.status === 'Not worked' ? 'ok' : h.exceptions.length ? 'missing' : 'submitted'), text: h.status === 'Open' ? 'Open' : h.status })));
     const facts = [['Awaiting approval', h.pending], ['Returned for correction', h.returned], ['Machines without a count', h.missingCounts], ['Ran with no rejects punched or confirmed', h.unconfirmedZero], ['Entries still on tablets', h.unsynced]];
     box.append(el('div', { class: 'kpis' }, facts.map(([l, n]) => el('div', { class: 'kpi' }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: l })))));
     box.append(el('p', { class: 'muted', text: h.lastSync ? T('Last entry received {0}', fmtTime(h.lastSync)) : 'No entry received yet' }));
@@ -695,9 +812,9 @@
 
   function tabs(current) {
     const items = isReviewer()
-      ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period']]
-      : [['morning', 'Morning'], ['period', 'Period']];
-    return el('nav', { class: 'tabs', 'aria-label': 'Register views' }, items.map(([v, label]) => el('button', { type: 'button', 'aria-current': v === current ? 'page' : null, text: v === 'review' && S.counts ? T('To review ({0})', S.counts.submitted) : v === 'returned' && S.counts ? T('Returned ({0})', S.counts.returned) : label, onclick: () => go(v) })));
+      ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']]
+      : [['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']];
+    return el('nav', { class: 'tabs', 'aria-label': 'Register views' }, items.map(([v, label]) => el('button', { type: 'button', 'aria-current': v === current ? 'page' : null, text: v === 'review' && S.counts ? T('To review ({0})', fmtN(S.counts.submitted)) : v === 'returned' && S.counts ? T('Returned ({0})', fmtN(S.counts.returned)) : label, onclick: () => go(v) })));
   }
 
   function shiftFilters(onchange) {
@@ -718,11 +835,12 @@
     try {
       if (['review', 'returned', 'posted', 'handover'].includes(view)) {
         body.append(el('section', { class: 'card' }, shiftFilters(() => go(view)), qmShiftBanner()));
-        await loadShopShift();
+        if (!await loadShopShift(view)) return;
         nav.replaceWith(tabs(view));
         if (view === 'handover') await renderQmHandover(body); else renderQmList(body, view);
       } else if (view === 'morning') await renderMorning(body);
       else if (view === 'period') await renderPeriod(body);
+      else if (view === 'sheets') await renderSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
   }
@@ -737,25 +855,36 @@
       } }));
   }
 
-  async function loadShopShift() {
-    const q = S.q;
-    S.dayList = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.date}&to=${q.date}&limit=1000`);
-    S.list = S.dayList.filter(v => v.submission.shiftCode === q.shift);
-    S.counts = { submitted: S.list.filter(v => v.submission.status === 'Submitted').length, returned: S.list.filter(v => v.submission.status === 'Returned').length };
+  const WANT = { review: ['Submitted'], returned: ['Returned'], posted: ['Approved', 'Voided'], handover: [] };
+  const LIST_LIMIT = 1000;
+  /** B3 (Astra H9): the shift's entries of the tab's statuses, filtered on the server BEFORE the limit and oldest first, and the
+   *  day's complete counts by shift and status. A list that reaches the limit says "showing N of M". */
+  async function loadShopShift(view) {
+    const q = S.q, key = `${q.shopId}|${q.date}|${q.shift}|${view}`, sess = S.session;
+    const counts = await call(`/api/register/submissions/counts?shopId=${q.shopId}&from=${q.date}&to=${q.date}`);
+    const lists = await Promise.all((WANT[view] || []).map(st => call(`/api/register/submissions?shopId=${q.shopId}&from=${q.date}&to=${q.date}&shift=${encodeURIComponent(q.shift)}&status=${st}&order=oldest&limit=${LIST_LIMIT}`)));
+    if (S.session !== sess || key !== `${S.q.shopId}|${S.q.date}|${S.q.shift}|${view}`) return false;   // the filters changed meanwhile
+    S.dayCounts = counts;
+    const n = (shift, st) => counts.filter(c => c.shiftCode === shift && st.includes(c.status)).reduce((a, c) => a + c.count, 0);
+    S.counts = { submitted: n(q.shift, ['Submitted']), returned: n(q.shift, ['Returned']) };
+    S.list = lists.flat();
+    S.listTotal = n(q.shift, WANT[view] || []);
+    return true;
   }
 
   function renderQmList(body, view) {
-    const want = { review: ['Submitted'], returned: ['Returned'], posted: ['Approved', 'Voided'] }[view];
+    const want = WANT[view];
     const rows = S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => a.submission.createdAt.localeCompare(b.submission.createdAt));
     const title = { review: 'Entries to review ({0})', returned: 'Returned for correction ({0})', posted: 'Posted entries ({0})' }[view];
-    const card = el('section', { class: 'card' }, el('h2', { text: T(title, rows.length) }));
+    const card = el('section', { class: 'card' }, el('h2', { text: T(title, fmtN(S.listTotal)) }));
+    if (rows.length < S.listTotal) card.append(el('p', { class: 'note warn', role: 'status', text: T('Showing the oldest {0} of {1}. Decide these, and the next ones appear.', fmtN(rows.length), fmtN(S.listTotal)) }));
     if (view === 'review') card.append(el('p', { class: 'muted', text: 'Check each entry against the floor. "Ratify & approve" signs the exact version you see under your name. Nobody approves an entry they made or changed.' }));
     if (!rows.length) card.append(el('p', { class: 'muted', text: view === 'review' ? 'Nothing waits for approval in this shift.' : 'None.' }));
     else card.append(el('ul', { class: 'list' }, rows.map(v => reviewCard(v, view))));
     // the same day's other shifts: say what waits there, one tap away (a reviewer never has to guess which shift to open)
     if (view !== 'posted') {
       const others = {};
-      for (const v of S.dayList || []) if (v.submission.shiftCode !== S.q.shift && want.includes(v.submission.status)) others[v.submission.shiftCode] = (others[v.submission.shiftCode] || 0) + 1;
+      for (const c of S.dayCounts || []) if (c.shiftCode !== S.q.shift && want.includes(c.status) && c.count > 0) others[c.shiftCode] = (others[c.shiftCode] || 0) + c.count;
       const codes = Object.keys(others).sort();
       if (codes.length) card.append(el('div', { class: 'row', style: 'margin-top:.6rem' }, el('span', { text: view === 'review' ? 'Also waiting on this day:' : 'Also returned on this day:' }),
         codes.map(c => el('button', { type: 'button', class: 'btn', text: T('Shift {0}: {1}', c, fmtN(others[c])), onclick: () => { S.q.shift = c; go(view); } }))));
@@ -786,6 +915,12 @@
         el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
         el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', onclick: () => decide(s, 'Void', d) }));
     }
+    // B3 (Astra M3): the Quality Manager who raised an amendment revises it when the plant QM returns it
+    if (tab === 'returned' && isReviewer() && s.amendsSubmissionId && s.createdBy === me && !s.isReversal) {
+      const station = stationOf(s.stationCode);
+      if (station) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Revise the amendment', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s }) }));
+    }
+    if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
     if (tab === 'posted' && isReviewer() && s.status === 'Approved' && !s.isReversal) {
       const station = stationOf(s.stationCode);
       if (station) row.append(
@@ -807,7 +942,9 @@
       values = await ask({ title: 'Return for correction', okText: 'Return', body: [el('p', { class: 'meta', text: d.title }), el('label', { for: id, text: 'What needs correcting? (required)' }), el('textarea', { id, name: 'note', maxLength: 500, required: true })],
         validate: v => (v.note || '').trim() ? null : 'Say what needs correcting.' });
     } else {
-      const candidates = S.list.filter(v => v.submission.submissionId !== s.submissionId && v.submission.kind === s.kind && v.submission.status !== 'Voided');
+      let shiftList = [];
+      try { shiftList = await call(`/api/register/submissions?shopId=${s.shopId}&from=${s.productionDate}&to=${s.productionDate}&shift=${encodeURIComponent(s.shiftCode)}&order=oldest&limit=${LIST_LIMIT}`); } catch (e) { toast(e.message); return; }
+      const candidates = shiftList.filter(v => v.submission.submissionId !== s.submissionId && v.submission.kind === s.kind && v.submission.status !== 'Voided');
       if (!candidates.length) { toast('There is no other entry of this kind in this shift to link as the original.'); return; }
       const id = nid('dup'), nid2 = nid('note');
       values = await ask({ title: 'Void as duplicate', okText: 'Void as duplicate', okClass: 'danger', body: [el('p', { class: 'meta', text: d.title }),
@@ -828,14 +965,40 @@
     const h = await call(`/api/register/shifts/handover?shopId=${q.shopId}&productionDate=${q.date}&shiftCode=${encodeURIComponent(q.shift)}`);
     const card = el('section', { class: 'card' }, el('h2', { text: 'Handover and shift close' }), handoverSummary(h, null));
     if (h.attendance.length) card.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Who worked this shift' }),
-      el('thead', {}, el('tr', {}, el('th', { text: 'Person' }), el('th', { text: 'Station' }), el('th', { text: 'Machines' }), el('th', { text: 'From' }), el('th', { text: 'To' }))),
-      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || '–' }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' })))))));
+      el('thead', {}, el('tr', {}, el('th', { text: 'Person' }), el('th', { text: 'Station' }), el('th', { text: 'Machines' }), el('th', { text: 'From' }), el('th', { text: 'To' }), el('th', { text: 'Handover' }))),
+      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || '–' }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' }),
+        el('td', { text: !a.stationCode ? '–' : a.handoverAt ? (a.handoverBy === a.userId ? T('Handed over {0}', fmtTime(a.handoverAt)) : T('Confirmed by {0}: {1}', personName(a.handoverBy), a.handoverNote || '')) : 'Not handed over' })))))));
+    // B3 (Astra H4): each operator hands over from their tablet; if one could not, the Quality Manager confirms it with a reason
+    const pend = h.handovers || [];
+    if (pend.length) card.append(el('div', { class: 'note warn' }, el('h3', { text: 'Handover not confirmed' }),
+      el('p', { text: 'These operators have not closed their shift on their tablet, so an entry may still be waiting there. Check the tablet with them, then confirm.' }),
+      el('ul', { class: 'list' }, pend.map(ph => el('li', { class: 'row between' },
+        el('span', { text: T('{0} at {1} · since {2}', ph.name, ph.stationCode, fmtTime(ph.startedAt)) }),
+        el('button', { type: 'button', class: 'btn', text: 'Confirm handover', onclick: async () => {
+          const id = nid('hr');
+          const v = await ask({ title: T('Confirm the handover of {0}?', ph.name), okText: 'Confirm handover',
+            body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it is refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
+            validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
+          if (!v) return;
+          try { await call('/api/register/shifts/handover/confirm', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, attendanceId: ph.attendanceId, reason: v.reason.trim() } }); toast('Handover confirmed.'); } catch (e) { toast(e.message); }
+          go('handover');
+        } }))))));
+    if (h.status === 'Not worked') card.append(el('p', { class: 'note', text: T('Recorded as not worked: {0}', h.note || '–') }));
     const row = el('div', { class: 'row', style: 'margin-top:1rem' });
-    if (h.status !== 'Closed') row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: async () => {
+    const quiet = !h.attendance.length && !h.lastSync && !h.pending && !h.returned;
+    if (h.status !== 'Closed' && h.status !== 'Not worked' && quiet) row.append(el('button', { type: 'button', class: 'btn', text: 'Record as not worked', onclick: async () => {
+      const id = nid('nw');
+      const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
+        validate: x => (x.note || '').trim() ? null : 'Say why the shift was not worked.' });
+      if (!v) return;
+      try { await call('/api/register/shifts/not-worked', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, note: v.note.trim() } }); toast('Recorded as not worked.'); } catch (e) { toast(e.message); }
+      go('handover');
+    } }));
+    if (h.status !== 'Closed' && h.status !== 'Not worked' && !quiet) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: async () => {
       try { const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift } }); toast(r.status === 'Closed' ? 'Shift closed.' : T('Not closed: {0}. Clear the exceptions first.', tr(r.status))); } catch (e) { toast(e.message); }
       go('handover');
     } }));
-    if (h.status === 'Closed' && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: async () => {
+    if ((h.status === 'Closed' || h.status === 'Not worked') && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: async () => {
       const id = nid('r');
       const v = await ask({ title: 'Reopen this closed shift?', okText: 'Reopen', okClass: 'danger', body: [el('label', { for: id, text: 'Reason (required)' }), el('textarea', { id, name: 'reason', maxLength: 500 })], validate: x => (x.reason || '').trim() ? null : 'Give the reason.' });
       if (!v) return;
@@ -878,7 +1041,7 @@
     body.append(head);
     body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
     body.append(el('div', { class: 'grid2' },
-      el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every shift of the day is closed.' })),
+      el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
       el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect === 'WarmUp' ? catLabel('WarmUp') : t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
       el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
       el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
@@ -908,7 +1071,151 @@
           el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
-  // ---------------------------------------------------------------- go
+  // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
+  // The sheets stay in use. Quality Managers reconcile the plant's DPR workbook with the register (day by day, model by model,
+  // defect by defect, rework); every run is kept. The plant QM and Management download the register month as a DPR workbook
+  // for the morning dashboard's "Upload sheets".
+  const RECON_STATUS = { Agree: ['ok', 'Agrees'], Differs: ['returned', 'Differs'], 'Register only': ['saved', 'Register only'], 'Sheet only': ['saved', 'Sheet only'] };
+  const LEVELS = { Day: 'Day total', Model: 'Model', Defect: 'Defect (month)', Rework: 'Rework' };
+  const raw = x => document.createTextNode(String(x));   // names and file names as written (never translated)
+  function reconVerdict(n) {
+    const bad = n.differs + n.registerOnly + n.sheetOnly, compared = n.agree + bad;
+    if (!compared) return tr('Nothing to compare: the register and the sheets share no day in this month.');
+    return bad ? T('{0} of {1} figures do not agree.', fmtN(bad), fmtN(compared)) : T('The register and the sheets agree on all {0} figures compared.', fmtN(compared));
+  }
+  function reconCounts(n) {
+    return el('div', { class: 'kpis' }, [['Agree', n.agree, 'ok'], ['Differ', n.differs, n.differs ? 'returned' : 'ok'], ['Register only', n.registerOnly, n.registerOnly ? 'saved' : 'ok'], ['Sheet only', n.sheetOnly, n.sheetOnly ? 'saved' : 'ok']]
+      .map(([w, v, c]) => el('div', { class: 'kpi' }, el('div', { class: 'w', text: w }), el('div', { class: 'v', text: fmtN(v) }), el('span', { class: 'chip ' + c, text: v ? (c === 'ok' ? 'Agrees' : 'Check') : 'None' }))));
+  }
+  function reconLines(lines, caption) {
+    const shown = lines.filter(l => l.status !== 'Agree');
+    if (!shown.length) return el('p', { class: 'note', text: 'Every figure compared agrees.' });
+    const top = shown.slice(0, 300);
+    return el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: caption }),
+      el('thead', {}, el('tr', {}, el('th', { text: 'Day' }), el('th', { text: 'Level' }), el('th', { text: 'Figure' }), el('th', { class: 'num', text: 'Register' }), el('th', { class: 'num', text: 'Sheet' }), el('th', { text: 'Status' }))),
+      el('tbody', {}, top.map(l => { const [c, w] = RECON_STATUS[l.status] || ['saved', l.status];
+        return el('tr', {}, el('th', { scope: 'row', text: l.date ? fmtDate(l.date) : 'Month' }), el('td', { text: LEVELS[l.level] || l.level }), el('td', { lang: 'en' }, raw(l.figure)),
+          el('td', { class: 'num', text: fmtN(l.register) }), el('td', { class: 'num', text: fmtN(l.sheet) }), el('td', {}, el('span', { class: 'chip ' + c, text: w }))); }))),
+      shown.length > top.length ? el('p', { class: 'muted', text: T('Showing {0} of {1} figures that do not agree.', fmtN(top.length), fmtN(shown.length)) }) : null);
+  }
+  async function download(path, fallbackName) {
+    let r;
+    try { r = await fetch(path, { headers: { Authorization: 'Bearer ' + S.session.token }, cache: 'no-store' }); }
+    catch { setNet(false); throw new Error('The server cannot be reached. Check the network.'); }
+    if (r.status === 401) { sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
+    if (!r.ok) { let b = null; try { b = await r.json(); } catch { } throw new Error(problem({ status: r.status, body: b })); }
+    const blob = await r.blob(), cd = r.headers.get('Content-Disposition') || '';
+    const name = (cd.match(/filename\*=UTF-8''([^;]+)/i) || [])[1] || (cd.match(/filename="?([^";]+)"?/i) || [])[1] || fallbackName;
+    const a = el('a', { href: URL.createObjectURL(blob), download: decodeURIComponent(name) }); document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean) };
+  }
+  async function renderSheets(body) {
+    const q = S.q; q.sheetMonth = q.sheetMonth || q.morning.slice(0, 7);
+    const role = S.ctx.registerRole, canExport = role === 'PlantQualityManager' || role === 'Management', canReconcile = isReviewer();
+    const mid = nid('sm');
+    body.append(el('section', { class: 'card' }, el('h2', { text: "The plant's DPR sheets" }),
+      el('p', { class: 'muted', text: "The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept." }),
+      el('div', { class: 'filters' }, el('div', {}, el('label', { for: mid, text: 'Month' }), el('input', { id: mid, type: 'month', value: q.sheetMonth, onchange: e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { q.sheetMonth = e.target.value; go('sheets'); } } })))));
+    if (canReconcile) {
+      const fid = nid('sf'), out = el('div', { role: 'status' });
+      out.style.marginTop = '.8rem';
+      const file = el('input', { id: fid, type: 'file', accept: '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      const btn = el('button', { type: 'button', class: 'btn primary', text: 'Reconcile with the register', onclick: async () => {
+        const f = file.files[0]; if (!f) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: "Choose the plant's DPR workbook (.xlsx or .xlsm)." })); return; }
+        btn.disabled = true; out.replaceChildren(el('p', { class: 'muted', text: T('Reading {0}…', f.name) }));
+        try {
+          const fd = new FormData(); fd.append('file', f, f.name);
+          let r; try { r = await fetch('/api/register/reconcile', { method: 'POST', headers: { Authorization: 'Bearer ' + S.session.token, Accept: 'application/json' }, body: fd, cache: 'no-store' }); }
+          catch { setNet(false); throw new Error('The server cannot be reached. Check the network.'); }
+          if (r.status === 401) { sessionExpired(); return; }
+          let b = null; try { b = await r.json(); } catch { }
+          if (!r.ok) throw new Error(problem({ status: r.status, body: b }));
+          const sm = b.summary, n = { agree: sm.agree, differs: sm.differ, registerOnly: sm.registerOnly, sheetOnly: sm.sheetOnly };
+          out.replaceChildren(el('h3', { text: T('{0}: {1}', f.name, b.month) }),
+            el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), text: reconVerdict(n) }),
+            reconCounts(n),
+            el('p', { class: 'muted', text: T('Days compared: {0}', sm.daysCompared.length ? sm.daysCompared.map(fmtDate).join(', ') : '–') }),
+            sm.daysWithDifferences.length ? el('p', { text: T('Days with differences: {0}', sm.daysWithDifferences.map(fmtDate).join(', ')) }) : null,
+            reconLines(sm.lines, 'Figures that do not agree'),
+            sm.notes.length ? el('details', {}, el('summary', { text: T('Notes ({0})', fmtN(sm.notes.length)) }), el('ul', {}, sm.notes.map(x => el('li', { lang: 'en' }, raw(x))))) : null);
+          if (b.month !== q.sheetMonth) { q.sheetMonth = b.month; }
+          await drawRuns();
+        } catch (e) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
+        finally { btn.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'Reconcile a DPR workbook' }),
+        el('p', { class: 'muted', text: 'Only days on which every expected shift is closed or confirmed as not worked are compared. The workbook itself is not kept; its name, its fingerprint and the compared figures are.' }),
+        el('div', {}, el('label', { for: fid, text: "Plant's DPR workbook" }), file), el('div', { class: 'row', style: 'margin-top:.6rem' }, btn), out));
+    }
+    if (canExport) {
+      const out = el('div', { role: 'status' });
+      const btn = el('button', { type: 'button', class: 'btn', text: 'Download the register month as a DPR workbook', onclick: async () => {
+        btn.disabled = true;
+        try {
+          const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}`, `Register_DPR_${q.sheetMonth}.xlsx`);
+          out.replaceChildren(el('p', { class: 'note', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }));
+        } catch (e) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
+        finally { btn.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'For the morning dashboard' }),
+        el('p', { class: 'muted', text: "The register month in the DPR layout. Upload it with the dashboard's \"Upload sheets\"; days whose shifts are still open are left blank and named in the file." }),
+        el('div', { class: 'row' }, btn), out));
+    }
+    const runs = el('section', { class: 'card' }, el('h2', { text: 'Earlier reconciliations' }));
+    body.append(runs);
+    async function drawRuns() {
+      const list = await call(`/api/register/reconciliations?month=${q.sheetMonth}`);
+      const detail = el('div');
+      runs.replaceChildren(el('h2', { text: T('Earlier reconciliations · {0}', q.sheetMonth) }),
+        list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { text: '' }))),
+          el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShort(x.runAt.slice(0, 10))} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
+            el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
+            el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': T('Open the run of {0}', x.fileName), onclick: async () => {
+              try {
+                const d = await call(`/api/register/reconciliations/${x.id}`);
+                const n = { agree: d.agree, differs: d.differs, registerOnly: d.registerOnly, sheetOnly: d.sheetOnly };
+                detail.replaceChildren(el('h3', { text: T('{0}: {1}', d.fileName, d.month) }), el('p', { class: 'note' + (n.differs + n.registerOnly + n.sheetOnly ? ' warn' : ''), text: reconVerdict(n) }),
+                  el('p', { class: 'muted' }, el('span', { text: 'Fingerprint (SHA-256): ' }), el('code', { lang: 'en' }, raw(d.fileSha256.slice(0, 16) + '…'))),
+                  reconLines(d.detail.lines || [], 'Figures that do not agree'));
+                detail.querySelector('h3').setAttribute('tabindex', '-1'); detail.querySelector('h3').focus();
+              } catch (e) { toast(e.message); }
+            } }))))))) : el('p', { class: 'muted', text: 'No reconciliation for this month yet.' }), detail);
+    }
+    await drawRuns();
+  }
+
+  // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
+  const APP_VERSION = 'B3 · qr-register-v3';
+  async function aboutTablet() {
+    const rows = [];
+    const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));
+    add('App version', APP_VERSION);
+    add('Network', tr(navigator.onLine ? 'Online' : 'Offline'), navigator.onLine);
+    let persisted = null, est = null;
+    try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch { }
+    try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch { }
+    add('Storage kept by the browser', persisted === null ? tr('Not reported by this browser') : tr(persisted ? 'Yes: entries are not cleared to free space' : 'No: the browser may clear saved entries when space runs low'), persisted === true);
+    if (est && est.quota) add('Storage used', T('{0} MB of {1} MB', fmtN(Math.round((est.usage || 0) / 1048576)), fmtN(Math.round(est.quota / 1048576))));
+    const durable = await Outbox.durable();
+    add('Entries saved on this tablet', tr(durable ? 'Yes (IndexedDB)' : 'No: entries cannot be saved on this tablet'), durable);
+    let mine = 0, others = 0;
+    try { mine = S.session ? (await Outbox.forOwner(owner())).length : 0; others = await Outbox.othersCount(S.session ? owner() : Outbox.ownerKey('none')); } catch { }
+    add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
+    const sw = 'serviceWorker' in navigator ? !!navigator.serviceWorker.controller : false;
+    add('Opens without the network', tr(sw ? 'Yes (the app is kept on this tablet)' : 'Not yet: open the register once online over HTTPS'), sw);
+    add('Screen', `${window.innerWidth} × ${window.innerHeight}`);
+    add('Language', I18N.get() === 'hi' ? 'हिन्दी' : 'English');
+    const msg = el('p', { role: 'status' });
+    const persist = el('button', { type: 'button', class: 'btn', text: 'Ask the browser to keep the saved entries', disabled: persisted === true || !(navigator.storage && navigator.storage.persist), onclick: async () => {
+      let ok = false; try { ok = await navigator.storage.persist(); } catch { }
+      msg.textContent = tr(ok ? 'The browser will keep the saved entries.' : 'The browser did not agree. Install the register on the home screen, then ask again.');
+    } });
+    await ask({ title: 'About this tablet', okText: 'Close', noCancel: true, body: [el('div', { class: 'scroll' }, el('table', {}, el('tbody', {}, rows))), el('div', { class: 'row', style: 'margin-top:.6rem' }, persist), msg,
+      el('p', { class: 'muted', text: 'Read this panel at the start of the tablet trial and after every reload. Nothing here leaves the tablet.' })] });
+  }
+  $('about').addEventListener('click', () => { aboutTablet().catch(e => toast(e.message)); });
+
   // ---------------------------------------------------------------- language (English / हिन्दी), kept on this tablet
   function applyStatic() {
     document.title = tr('Shop-floor register');

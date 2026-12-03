@@ -23,3 +23,9 @@ node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed.json"
 # the last 30 days (their creation record is moved back), as plant machines are. Test database only.
 eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
 node "$ROOT/tools/register/e2e/walkthrough.js" http://127.0.0.1:5091 "$OUT" "$AXE"
+# B3 (optional): the register's DPR export through the morning dashboard's own "Upload sheets" (a synthetic dashboard page,
+# with the claude.ai store mocked in the browser: nothing is published). DASHBOARD_PAGE = the dashboard v39 synthetic build.
+if [ -n "${DASHBOARD_PAGE:-}" ]; then
+  X=$(ls "$OUT"/Register_DPR_*_SYNTHETIC.xlsx | head -1)
+  node "$ROOT/tools/register/e2e/dashboard_upload.js" "$DASHBOARD_PAGE" "$X" "$OUT/register_export_expected.json" > "$OUT/dashboard_upload.json"
+fi

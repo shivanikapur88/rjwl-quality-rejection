@@ -168,13 +168,30 @@ public sealed record Submission
 public static class ShiftCloseStatus
 {
     public const string Open = "Open", ExceptionsOpen = "Shift ended — exceptions open", Closed = "Closed";
+    /// <summary>B3 (Astra M2): a Quality Manager confirmed that this shop-shift was not worked (no entries, nobody on shift).</summary>
+    public const string NotWorked = "Not worked";
+    /// <summary>Closed or confirmed as not worked: nothing more is expected from this shop-shift.</summary>
+    public static bool IsFinal(string? status) => status is Closed or NotWorked;
 }
 
-public sealed record ShiftClose(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int? ClosedBy, DateTime? ClosedAt, int? ReopenedBy, DateTime? ReopenedAt, string? ReopenReason, int Version);
+public sealed record ShiftClose(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int? ClosedBy, DateTime? ClosedAt, int? ReopenedBy, DateTime? ReopenedAt, string? ReopenReason, int Version, string? Note = null);
 
 /// <summary>Who worked where: started when a person signs in and starts their shift (station and machines), ended at handover
-/// or "Close my shift". The basis for shift-wise attribution; a mid-shift swap starts a new record.</summary>
-public sealed record ShiftAttendance(Guid Id, int UserId, int ShopId, string? StationCode, DateOnly ProductionDate, string ShiftCode, IReadOnlyList<int> MachineIds, DateTime StartedAt, DateTime? EndedAt);
+/// or "Close my shift". The basis for shift-wise attribution; a mid-shift swap starts a new record.
+/// B3 (Astra H4): the HANDOVER ACKNOWLEDGEMENT. An operator's stint is handed over when their tablet reported nothing of this
+/// shop-shift still waiting on it ("Close my shift" after the outbox drained: HandoverBy = the operator), or when a Quality
+/// Manager confirmed the handover with a reason (HandoverBy = the Quality Manager, HandoverNote = the reason). A shop-shift
+/// is closed only when every operator stint in it is handed over.</summary>
+public sealed record ShiftAttendance(Guid Id, int UserId, int ShopId, string? StationCode, DateOnly ProductionDate, string ShiftCode, IReadOnlyList<int> MachineIds, DateTime StartedAt, DateTime? EndedAt,
+    DateTime? HandoverAt = null, int? HandoverBy = null, string? HandoverNote = null)
+{
+    public bool IsOperatorStint => StationCode is not null;
+    public bool HandedOver => HandoverAt is not null;
+}
+
+/// <summary>B3 (Astra M1): one change of the station a machine works at, with who made it and from when it applies. The machine's
+/// station on a past day is read from these, so moving a machine today never changes yesterday's expected roster.</summary>
+public sealed record StationMapChange(int MachineId, string? StationCode, string? PreviousStation, DateTime EffectiveFrom, int ChangedBy, DateTime ChangedAt);
 
 public sealed record ShiftCover(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId, int AssignedBy, DateTime AssignedAt);
 
@@ -185,4 +202,10 @@ public static class ApprovalSignature
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{submissionId:D}|{version}|{payload.ToJson()}|{approverId}|{at:O}")));
 
     public static string PayloadHash(RegisterPayload p) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p.ToJson())));
+}
+
+/// <summary>B3: another entry or close of the same shop-shift held its lock for too long (the client resends; nothing was written).</summary>
+public sealed class RegisterShiftBusyException : Exception
+{
+    public RegisterShiftBusyException() : base("Another entry or close of this shift is being saved.") { }
 }

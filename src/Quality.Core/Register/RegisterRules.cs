@@ -368,4 +368,35 @@ public static class StationMachines
     /// <summary>A station with machines mapped needs the machine on every entry that names one: production, rejects and leak tests
     /// (the leak tester that ran the test).</summary>
     public static bool NeedsMachine(string kind) => kind is RegisterKinds.Production or RegisterKinds.Rejection or RegisterKinds.LeakTest;
+
+    /// <summary>B3 (Astra M1): the stations as they stood during [fromUtc, toUtc). A machine belongs to every station it was at
+    /// for any part of the window: today's map, unwound through the recorded changes. A machine moved mid-shift is at both
+    /// stations for that shift (either operator may punch it), and moving it today leaves yesterday's stations as they were.
+    /// A machine's first placement (from no station) reaches back: before it, the machine was at that station.</summary>
+    public static IReadOnlyList<Station> During(IReadOnlyList<Station> current, IReadOnlyList<StationMapChange> changes, DateTime fromUtc, DateTime toUtc)
+    {
+        if (changes.Count == 0) return current;
+        var now = current.SelectMany(s => s.Machines.Select(m => (m, s.Code))).GroupBy(x => x.m).ToDictionary(g => g.Key, g => (string?)g.First().Code);
+        var add = new Dictionary<string, HashSet<int>>(); var remove = new Dictionary<string, HashSet<int>>();
+        foreach (var g in changes.GroupBy(c => c.MachineId))
+        {
+            var list = g.OrderBy(c => c.EffectiveFrom).ThenBy(c => c.ChangedAt).ToList();
+            // The station at the window's start: the last change at or before it; with none, what the first change replaced.
+            // A machine's FIRST placement (it was at no station before) is where it has always worked: plant set-up maps the
+            // machines once, on the day the register starts, and the days before that keep the same stations (B3 trial finding:
+            // otherwise every shift before set-up day sees an unmapped shop and counts leak testers as "count missing").
+            var atStart = list.LastOrDefault(c => c.EffectiveFrom <= fromUtc) is { } last ? last.StationCode
+                : list[0].PreviousStation ?? list[0].StationCode;
+            var during = new HashSet<string?> { atStart };
+            foreach (var c in list.Where(c => c.EffectiveFrom > fromUtc && c.EffectiveFrom < toUtc)) during.Add(c.StationCode);
+            var cur = now.GetValueOrDefault(g.Key);
+            foreach (var st in during.OfType<string>()) if (st != cur) (add.TryGetValue(st, out var a) ? a : add[st] = []).Add(g.Key);
+            if (cur is not null && !during.Contains(cur)) (remove.TryGetValue(cur, out var r) ? r : remove[cur] = []).Add(g.Key);
+        }
+        return current.Select(s =>
+        {
+            var ids = s.Machines.Where(m => !(remove.TryGetValue(s.Code, out var r) && r.Contains(m))).Concat(add.TryGetValue(s.Code, out var a) ? a : []).Distinct().OrderBy(x => x).ToList();
+            return s with { MachineIds = ids };
+        }).ToList();
+    }
 }

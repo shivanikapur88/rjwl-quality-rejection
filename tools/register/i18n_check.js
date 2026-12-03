@@ -1,0 +1,30 @@
+// Lists every screen sentence in register.js that has no Hindi entry (B3, Astra M6). Run: node tools/register/i18n_check.js
+// A sentence counts when it is a quoted string passed as text:, title:, okText:, T(), Tn(), tr(), toast(), new Error() or a
+// validation message, and starts with a capital letter, a digit or "{". Exit code 1 when one is missing.
+'use strict';
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const root = path.join(__dirname, '..', '..', 'src', 'Quality.Api', 'wwwroot', 'register');
+const src = fs.readFileSync(path.join(root, 'register.js'), 'utf8');
+const sandbox = { localStorage: { getItem: () => 'hi', setItem() { } }, document: { documentElement: {} } };
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(root, 'i18n.js'), 'utf8') + ';this.I18N = I18N;', sandbox);
+const I18N = sandbox.I18N;
+const strings = new Set();
+const re = /(?:text|title|okText|lastError)\s*[:=]\s*'((?:[^'\\]|\\.)+)'|(?:\bT|\bTn|\btr|toast|new Error|\? |: |return )\(?\s*(?:[a-zA-Z.]+\s*,\s*)?'((?:[^'\\]|\\.)+)'/g;
+let m;
+while ((m = re.exec(src))) { const s = (m[1] || m[2]).replace(/\\'/g, "'"); if (/^[A-Z0-9{"]/.test(s) && /[a-z]/.test(s) && s.length > 2) strings.add(s); }
+// Tn's second template and the REFUSALS templates
+for (const mm of src.matchAll(/Tn\([^,]+,\s*'((?:[^'\\]|\\.)+)',\s*'((?:[^'\\]|\\.)+)'/g)) { strings.add(mm[1].replace(/\\'/g, "'")); strings.add(mm[2].replace(/\\'/g, "'")); }
+for (const mm of src.matchAll(/^\s+\w+: '((?:[^'\\]|\\.)+)',$/gm)) strings.add(mm[1].replace(/\\'/g, "'"));
+const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|Rework|LeakTest|Transfer|WipCount|WarmUp|Setting|Casting|MR|CRAM|Submitted|Returned|Approved|Voided|Approve|Return|Void|Operator|QualityManager|PlantQualityManager|Management|Pass|Fail|Runout|Welding|Paint|BearingBore|ReworkCause|Others|English|Bearer |Content-Type|application\/json|Online|Offline.*|2-digit|Switch the screens to English)$/;   // the language button speaks the language it switches to
+const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
+// the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
+const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');
+const server = [...svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", "((?:[^"\\]|\\.)*)"/g)].map(x => x[1]);
+const missingServer = [...new Set(server)].filter(x => I18N.tr(x) === x).sort();
+if (missing.length || missingServer.length) {
+  if (missing.length) { console.log(`${missing.length} screen sentence(s) without Hindi:`); missing.forEach(s => console.log('  ' + s)); }
+  if (missingServer.length) { console.log(`${missingServer.length} server refusal(s) without Hindi:`); missingServer.forEach(s => console.log('  ' + s)); }
+  process.exit(1);
+}
+console.log(`i18n check: ${strings.size} screen sentences and ${new Set(server).size} server refusals, every one has Hindi.`);
