@@ -1,0 +1,96 @@
+{
+ "errs": [],
+ "U23": {
+  "phase": "done",
+  "switch": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:10 (publication mx7veoetk3t8cp). The dashboard shows this publication for everyone now.At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "before": "current",
+  "held": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:10 (publication mx7verafuklp6z). The dashboard shows this publication for everyone now.At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "after": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 18:10 (publication mx7verafuklp6z). What the dashboard shows now could not be read; check Data & KPIs (Publication read-back).At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "ok": false
+ },
+ "U24": {
+  "phase": "differs",
+  "apply": true,
+  "status": "norow30.xlsx: September 2026, days 1–29: 27 with production, 1 with rejects but no production; 5 models.GDC production52,707CR3.07%MR0.35%CRAM4.15%Overall7.14%Rework operations855GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 79 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsDiffers: by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesM",
+  "ok": false
+ },
+ "U25": {
+  "phase": "differs",
+  "apply": true,
+  "status": "runout0.xlsx: September 2026, days 1–30: 28 with production, 1 with rejects but no production; 5 models.GDC production52,707CR3.09%MR0.35%CRAM4.14%Overall7.28%Rework operations412GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 87 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsDiffers: by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesM",
+  "ok": false
+ },
+ "U26": {
+  "preview": "differs",
+  "previewFirstLast": [
+   "2026-09-30",
+   "2026-09-01"
+  ],
+  "phase": "done",
+  "storedFirstLast": [
+   "2026-09-30",
+   "2026-09-01"
+  ],
+  "storedRows": 30,
+  "receipt": "Published 30–1 September 2026 from swap.xlsx at 3 Dec, 18:10 (publication mx7vewt1lkt2ms). The dashboard shows this publication for everyone now.At publication: every file, record and the title were r",
+  "ok": false
+ },
+ "U27": {
+  "phase": "checked",
+  "machining": [
+   "Net machining = received - setting✓ agrees",
+   "CRAM = machining + PT + final✓ agrees"
+  ],
+  "ok": false
+ },
+ "U28": {
+  "phase": "differs",
+  "x": {
+   "first": "2026-09-01",
+   "last": "2026-09-30",
+   "rows": 30,
+   "pct": 0.06803788440691505,
+   "inc": "",
+   "d10": {
+    "gdc": 0
+   }
+  },
+  "status": "prefilled.xlsx: September 2026, days 1–30: 18 with production; 5 models.Last day with production, rejects or rework: 19 Sep; the register rows after it have only zeros or blanks.GDC production35,054CR2.99%MR0.31%CRAM3.81%Overall6.80%Rework operations529GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 27 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)Differs: 6 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 Sep, 19 SepDay by day: MR rejects✓ agreesDay by day: CRAM✓ agrees2 checks differ (shown above). Publish only if thes",
+  "ok": false
+ },
+ "U29": {
+  "completed": {
+   "stored": null,
+   "pub": "mx7vf0udtblvq4",
+   "status": "",
+   "ok": null
+  },
+  "closed": {
+   "pub": "mx7vf4iv45xpml",
+   "down": "",
+   "hand": "",
+   "u2": "",
+   "back": "",
+   "keptDown": false,
+   "keptHand": false,
+   "ok": false
+  },
+  "superseded": {
+   "phase": "superseded",
+   "stored": null,
+   "status": "",
+   "ok": null
+  },
+  "ok": false
+ },
+ "ok": {
+  "U23": false,
+  "U24": false,
+  "U25": false,
+  "U26": false,
+  "U27": false,
+  "U28": false,
+  "U29": false
+ },
+ "all": false
+}

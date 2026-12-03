@@ -1332,3 +1332,21 @@ v38 fixes her three High, four Medium and one Low point, and the preview harness
 | Overview O1–O38 | O26 stricter (own value, approved target, computed figure); O35 each header figure has its own last day; O36 a stopped day with CR blank is unknown and "Unconfirmed (register blank)", never rest or "Agrees"; O37 one rate wording on pills and month bars; O38 a missing required table makes its calculations an error |
 | Upload U1–U16, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, reader, Replace | pass (reader W3 and Replace R1, R4, R5, R9: message text only, as intended) |
 | Live | store version 46 read back equal to `build/` |
+
+## 55. Shared dashboard v39: Astra's seven corrections to v38 (branch `claude/dashboard-v39`)
+
+Base: `claude/dashboard-v38` (`de0628b`, store version 46). v39 fixes the seven points Astra raised on v38. Each has a synthetic regression through the upload dialog or the rendered screen, and every one fails on the v38 build. **Not published:** the store stays at version 46 until publishing is separately authorized. Basic suite only (owner, 3 Dec). Details: `docs/evidence/dashboard-v39/README.md`.
+
+| Check | Result |
+|---|---|
+| U23 (1) receipt during a table switch; a failed re-read | "changing (daily)", never "for everyone now"; the old answer is cleared while the re-read runs; "could not be read (model_stage not readable)" |
+| U24 (2) rework on a day with no register row | refused, naming 30 Sep |
+| U25 (3) Runout total 0 against daily rows of 464 | refused, naming `Detailed Rework Data!C37 (Runout)` |
+| U26 (4) register rows for 1 and 30 Sep swapped | preview, stored daily table and receipt read 1–30 Sep in date order |
+| U27, O40 (5) blank machining count on 2 Sep, quantities agreeing | "Unconfirmed: recorded quantities match; 2 Sep machining count unconfirmed" (preview and Data & KPIs) |
+| O39 (6) CRAM recorded on 30 Sep, machining count blank | "29 Sep: 5.05% · 30 Sep: 8 CRAM, machining count missing" |
+| U29 (7) the owner's last Replace | survives a reload (completed, closed dialog, superseded); hidden but kept while permission is unavailable and during a handover |
+| U28 pre-filled formula-zero rows; three dates | period through 20 Sep; 21–30 Sep named as pre-filled; 10 Sep kept as a confirmed zero; "Reported through · dated through · last activity" |
+| New tests on the v38 build | U23–U29 and O39–O40 all fail |
+| Overview O1–O38, upload U1–U22, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, labels, leak, reader, Replace | pass (U4 and reader W4c harness changes documented; both pass on v38 too) |
+| Plant workbook (private, figures not printed) | the six tables, problems, month rates and checks are identical between v38 and v39 |

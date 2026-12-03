@@ -1,0 +1,4 @@
+stage,customer,model,processed,rejected,warm_up
+GDC (CR),SYN CUST,SYN-A,200,2,2
+Machining (MR),SYN CUST,SYN-A,100,1,0
+CRAM found at PT,SYN CUST,SYN-A,0,8,0
