@@ -1,0 +1,19 @@
+{
+ "what": "Shared dashboard page v24: stock between stages (plant WIP estimates); logo moved to a store asset",
+ "page": {
+  "store_version_before": 25,
+  "store_version_after": 26,
+  "written": "files/index.html, pinned to version 25 (a first attempt at 267,812 bytes was refused by the 256 KiB document limit and changed nothing)",
+  "sha256": "6a44632b5748846872054a861bc06595ce3b315d90cd2d0b5c3d572b0c6c7585",
+  "read_back": "equal to analysis-dashboard-page-v24.html"
+ },
+ "data": {
+  "added": "datasets/wip_snapshots (new, fixed): the plant's HT WIP and machining WIP counts, parsed with tools/parse_wip.py; 432 rows; 32 sheet totals all agree with their detail rows",
+  "assets": [
+   "wip_snapshots.csv (sha256 e23ed6449bec62664ab8d993fb72bfad561c5402df2b5743dce9092e8ab47c1e)",
+   "rico-logo-white.png (sha256 5fa76ff436c316126e99f0ab92b7f6cfc9b151d98c5659fba1aaffa42085c085, identical to src/Quality.Api/wwwroot/dashboard/icons/rico-logo-white.png)"
+  ],
+  "unchanged": "the November register tables (still awaiting the editor's Replace)"
+ },
+ "plant_data": "none in this folder (figures stay in the store; tests use synthetic workbooks)"
+}

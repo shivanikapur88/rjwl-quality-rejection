@@ -1,0 +1,17 @@
+[
+ {
+  "mutant": "W1 a side not counted shown as 0",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "W2 a blank plant cell shown as 0",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "W3 missing table not stated",
+  "suite_passes": false,
+  "detected": true
+ }
+]

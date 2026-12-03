@@ -1062,3 +1062,7 @@ Base: `claude/dashboard-v22` (`1229c9a`). Page only; published as store version 
 | Labels | 35 renders × 4 fonts, strict: 0 fails |
 
 **Store limit:** no conditional writes; a write already sent cannot be recalled (detected and reported, R11). **Not done:** the editor's Replace for November; the plant's leak-test reply.
+
+## 40. Shared dashboard v24: stock between stages (branch `claude/dashboard-v24`)
+
+The plant's two WIP workbooks (estimates) are parsed into `wip_snapshots`, with every sheet total checked: 32 of 32 agree on the plant's files. They are shown on a Data & KPIs card as stock counts only: blank where not counted, MIX REWORK kept separate, no rates. Synthetic tests: parser (good and two tampered workbooks), card K1–K5 and 3/3 mutants, v23 suites unchanged. The logo now loads from a store asset, which brought the page under the store's 256 KiB document limit (about 4.5 KB left). Published as store version 26 and read back identical.
