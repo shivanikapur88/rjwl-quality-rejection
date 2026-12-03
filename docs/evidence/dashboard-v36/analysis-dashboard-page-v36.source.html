@@ -2067,6 +2067,10 @@
     for (const r of rows) { byD[r.defect] = (byD[r.defect] || 0) + +r.qty; byM[r.model] = (byM[r.model] || 0) + +r.qty; }
     const defects = Object.entries(byD).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]); const models = Object.entries(byM).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]);
     const cell = {}; for (const r of rows) cell[r.model + '|' + r.defect] = (cell[r.model + '|' + r.defect] || 0) + +r.qty; return { defects, models, cell }; };
+  // v36: the range of the cells SHOWN (the top 8 models × top 8 defects), for the shading and for its printed caption
+  const heatRange = (h) => { const vals = h.models.flatMap((m) => h.defects.map((d) => h.cell[m + '|' + d] || 0)).filter((v) => v > 0); return { vals, min: d3.min(vals) || 0, top: d3.max(vals) || 1 }; };
+  // v36 (live check): the caption is a drawing of its own (the dashboard runs only registered drawings)
+  dash.draw('heatScale', (el) => { const h = heat(); if (!h) { el.textContent = ''; return; } const r = heatRange(h); el.textContent = r.vals.length ? `Shading from ${RJ.int(r.min)} to ${RJ.int(r.top)} parts` : ''; });
   dash.draw('heatHead', (th) => { const h = heat(); th.replaceChildren(); if (!h) return; const tr = th.insertRow();
     const a = document.createElement('th'); a.className = 'l'; a.textContent = 'Model'; tr.append(a);
     for (const d of h.defects) { const x = document.createElement('th'); x.textContent = RJ.defect(d); x.style.whiteSpace = 'normal'; x.style.minWidth = '72px'; tr.append(x); } });
@@ -2075,8 +2079,7 @@
     // close), in a single blue (a count, not a status); the largest counts are bold
     // v36 (Astra, review of v35): the scale comes from the cells SHOWN (not hidden models or defects), and its strength from how far apart they
     // are: counts within a few percent of each other stay nearly the same shade
-    const vals = h.models.flatMap((m) => h.defects.map((d) => h.cell[m + '|' + d] || 0)).filter((v) => v > 0), min = d3.min(vals) || 0, top = d3.max(vals) || 1, span = top - min || 1, k = Math.min(1, (top - min) / top * 2);
-    RJ.heatScale = vals.length ? [min, top] : null; const hs = document.querySelector('[data-draw="heatScale"]'); if (hs) hs.textContent = vals.length ? `Shading from ${RJ.int(min)} to ${RJ.int(top)} parts` : '';
+    const { vals, min, top } = heatRange(h), span = top - min || 1, k = Math.min(1, (top - min) / top * 2);
     for (const m of h.models) { const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = m;
       for (const d of h.defects) { const v = h.cell[m + '|' + d] || 0, td = tr.insertCell(); td.textContent = v ? RJ.int(v) : '·';
         if (v) { const a = 0.08 + 0.42 * k * ((v - min) / span); td.style.background = `color-mix(in srgb, var(--rj-blue) ${Math.round(a * 100)}%, transparent)`;

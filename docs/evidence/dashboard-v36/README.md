@@ -39,14 +39,19 @@ All five of her v33 reproductions passed on v35. She found five High, three Medi
 
 ## Publication
 
-Page only, as store version 43 (`publication_record.json`). The die datasets are unchanged at version 7.
+Page only, as store version 43, then version 44 (`publication_record.json`). The die datasets are unchanged at version 7.
+
+**Version 44: found by the dashboard's own check of the live page.** After version 43 was opened, the dashboard reported `no_function` for `heatScale`. The heat map's printed caption ("Shading from X to Y parts") was a drawn element, but it was filled in from inside the heat map's drawing and had no drawing of its own. The dashboard runs only registered drawings, so it flagged the caption. The preview harness skipped unregistered names silently, so the suite did not see it.
+- **Fix:** the caption is now a drawing of its own, computed from the same displayed cells as the shading. Only `rj-5` and `index.html` changed.
+- **New test O30:** every drawn element in the page template has a registered drawing. The preview now exposes its registered names for this. O30 fails on the version-43 build (`results/o30_on_published_v43_build.json`, `['heatScale']`) and passes on version 44.
 
 ## Checks (basic suite)
 
 | Suite | Result |
 |---|---|
-| Overview O1–O29, upload U1–U13 (run twice), die card G1–G49, load L1–L17 | pass |
+| Overview O1–O30, upload U1–U13 (run twice on version 43, again on version 44), die card G1–G49, load L1–L17 | pass |
 | The new tests on the v35 build | O7, O16, O21–O29, U12, U13 fail |
+| O30 on the version-43 build | fails on `heatScale`, as it should |
 | Die importer (41), WIP importer (38), builder B1–B18, verifier (9) | pass; the build reproduces byte for byte |
 | Contrast | 0 of 17,382 below the minimums |
 | Phone and tablet, 10 profiles, populated dialog with keyboard tick (M8) | pass |

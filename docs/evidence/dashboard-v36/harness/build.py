@@ -35,7 +35,7 @@ html,body { margin:0; background:var(--color-bg); color:var(--color-fg); font-fa
 const FILES = ''' + json.dumps(files) + ''';
 const IDS = ''' + json.dumps(ids) + ''', ERRS = ''' + json.dumps(errs) + ''', DELAY = ''' + str(delay) + ''', T0 = Date.now();
 const PARTS = ''' + json.dumps(parts).replace('</', '<\\/') + ''';
-const calcs = {}, cache = {}, draws = {}, ondata = [];
+const calcs = {}, cache = {}, draws = {}, ondata = []; window.__drawNames = () => Object.keys(draws);   // v36: lets a test check every drawn element has a registered drawing
 window.dash = {
   colors: ['#1f4e8c', '#1f8a7d', '#b86e0b', '#6b4fa0'],
   data(id) { if (ERRS.includes(id)) return { status: 'error', data: [], message: 'simulated load failure' }; if (DELAY && Date.now() - T0 < DELAY) return { status: 'loading', data: [] }; const f = FILES[IDS[id] || id]; if (f !== undefined) { const d = d3.csvParse(f); return { status: 'ok', data: d, columns: d.columns }; }

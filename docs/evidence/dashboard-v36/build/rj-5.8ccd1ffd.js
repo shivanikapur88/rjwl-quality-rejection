@@ -229,12 +229,13 @@ const rows = s.data.filter((r) => st.includes(r.stage)); const byD = {}, byM = {
 for (const r of rows) { byD[r.defect] = (byD[r.defect] || 0) + +r.qty; byM[r.model] = (byM[r.model] || 0) + +r.qty; }
 const defects = Object.entries(byD).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]); const models = Object.entries(byM).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]);
 const cell = {}; for (const r of rows) cell[r.model + '|' + r.defect] = (cell[r.model + '|' + r.defect] || 0) + +r.qty; return { defects, models, cell }; };
+const heatRange = (h) => { const vals = h.models.flatMap((m) => h.defects.map((d) => h.cell[m + '|' + d] || 0)).filter((v) => v > 0); return { vals, min: d3.min(vals) || 0, top: d3.max(vals) || 1 }; };
+dash.draw('heatScale', (el) => { const h = heat(); if (!h) { el.textContent = ''; return; } const r = heatRange(h); el.textContent = r.vals.length ? `Shading from ${RJ.int(r.min)} to ${RJ.int(r.top)} parts` : ''; });
 dash.draw('heatHead', (th) => { const h = heat(); th.replaceChildren(); if (!h) return; const tr = th.insertRow();
 const a = document.createElement('th'); a.className = 'l'; a.textContent = 'Model'; tr.append(a);
 for (const d of h.defects) { const x = document.createElement('th'); x.textContent = RJ.defect(d); x.style.whiteSpace = 'normal'; x.style.minWidth = '72px'; tr.append(x); } });
 dash.draw('heatRows', (tb) => { const h = heat(); tb.replaceChildren(); if (!h) return; const max = d3.max(Object.values(h.cell)) || 1;
-const vals = h.models.flatMap((m) => h.defects.map((d) => h.cell[m + '|' + d] || 0)).filter((v) => v > 0), min = d3.min(vals) || 0, top = d3.max(vals) || 1, span = top - min || 1, k = Math.min(1, (top - min) / top * 2);
-RJ.heatScale = vals.length ? [min, top] : null; const hs = document.querySelector('[data-draw="heatScale"]'); if (hs) hs.textContent = vals.length ? `Shading from ${RJ.int(min)} to ${RJ.int(top)} parts` : '';
+const { vals, min, top } = heatRange(h), span = top - min || 1, k = Math.min(1, (top - min) / top * 2);
 for (const m of h.models) { const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = m;
 for (const d of h.defects) { const v = h.cell[m + '|' + d] || 0, td = tr.insertCell(); td.textContent = v ? RJ.int(v) : '·';
 if (v) { const a = 0.08 + 0.42 * k * ((v - min) / span); td.style.background = `color-mix(in srgb, var(--rj-blue) ${Math.round(a * 100)}%, transparent)`;
@@ -838,5 +839,5 @@ RJ.on(document, 'click', 'clampTap', (e) => { const n = e.target.closest && e.ta
 if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });
 };
 m.rjFn['rj-5'].call(window);
-(m.rjParts = m.rjParts || []).push('rj-5:e4108e38');
+(m.rjParts = m.rjParts || []).push('rj-5:5eb869d5');
 }

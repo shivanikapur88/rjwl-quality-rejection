@@ -317,6 +317,10 @@ const daily = csv('daily.csv'), stage = csv('model_stage.csv'), num = (v) => (v 
     const v = variant('o29', (t) => { const x = t.daily.find((y) => y.date === dL); x.gdc_production = String(Math.round(+x.gdc_production * 0.25)); }), g = await look(v.html, dL);
     const gs = v.t.daily.filter((x) => +x.gdc_production > 0 && !(+x.gdc_production === 0)).map((x) => +x.gdc_production).sort((a, b) => a - b), med = gs.length % 2 ? gs[(gs.length - 1) / 2] : (gs[gs.length / 2 - 1] + gs[gs.length / 2]) / 2;
     out.O29 = { tip: g.tip, med }; var o29 = (g.tip || '').includes(`a low-volume day: under half the median casting day of ${int(med)} cast`); }
+  // O30 (v36, found by the dashboard's own check of the live page): every drawn element of the page has a registered drawing function
+  { const r = await read(page, () => { const t = document.getElementById('page'); const root = t ? t.content : document; const have = new Set(window.__drawNames());
+      return [...new Set([...root.querySelectorAll('[data-draw]')].map((e) => e.dataset.draw))].filter((n) => !have.has(n)); });
+    out.O30 = r; var o30 = Array.isArray(r) && !r.length; }
   for (const f of fs.readdirSync(H)) if (/^ov31_.*\.html$/.test(f)) fs.rmSync(path.join(H, f));
-  out.ok = { O1: o1, O2: o2, O3: o3, O4: o4, O5: o5, O6: o6, O7: o7, O8: o8, O9: o9, O10: o10, O11: o11, O12: o12, O13: o13, O14: o14, O15: o15, O16: o16, O17: o17, O18: o18, O19: o19, O20: o20, O21: o21, O22: o22, O23: o23, O24: o24, O25: o25, O26: o26, O27: o27, O28: o28, O29: o29 }; out.all = Object.values(out.ok).every(Boolean) && !out.errs.length;
+  out.ok = { O1: o1, O2: o2, O3: o3, O4: o4, O5: o5, O6: o6, O7: o7, O8: o8, O9: o9, O10: o10, O11: o11, O12: o12, O13: o13, O14: o14, O15: o15, O16: o16, O17: o17, O18: o18, O19: o19, O20: o20, O21: o21, O22: o22, O23: o23, O24: o24, O25: o25, O26: o26, O27: o27, O28: o28, O29: o29, O30: o30 }; out.all = Object.values(out.ok).every(Boolean) && !out.errs.length;
   console.log(JSON.stringify(out, null, 1)); await b.close(); })();

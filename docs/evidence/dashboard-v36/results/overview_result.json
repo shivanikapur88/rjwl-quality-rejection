@@ -669,6 +669,7 @@
   "tip": "28 Sep: 29.30% overall (160 rejected of 546 cast, a low-volume day: under half the median casting day of 2,017 cast: CR 58 · MR 6 · CRAM 96) · above the 5% target",
   "med": 2016.5
  },
+ "O30": [],
  "ok": {
   "O1": true,
   "O2": true,
@@ -698,7 +699,8 @@
   "O26": true,
   "O27": true,
   "O28": true,
-  "O29": true
+  "O29": true,
+  "O30": true
  },
  "all": true
 }

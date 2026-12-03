@@ -1294,7 +1294,8 @@ v36 fixes her five High, three Medium and four Low or design points. Every new t
 | Check | Result |
 |---|---|
 | Upload U1–U13 | U12: every opening is checked, also while a workbook is read or Replace runs, and after a re-mount; U13: an authorization failure after a partial publication clears the workbook, with a separate partial-publication notice. Run twice. |
-| Overview O1–O29 | O21 no target verdict without production; O22 missing casting count named; O23 model chart reference equals the table; O24 blank CR in the tooltip; O25 rework gap and labels; O26 red only for a missed target, all tabs; O27 heat scale from the cells shown; O28 stage breakdown beside each total; O29 median in the low-volume tooltip; O16 warm-up bar |
+| Overview O1–O30 | O21 no target verdict without production; O22 missing casting count named; O23 model chart reference equals the table; O24 blank CR in the tooltip; O25 rework gap and labels; O26 red only for a missed target, all tabs; O27 heat scale from the cells shown; O28 stage breakdown beside each total; O29 median in the low-volume tooltip; O16 warm-up bar; O30 every drawn element has a registered drawing |
 | Phone and tablet M1–M8 | M8 now ticks the confirmation by keyboard and reaches an enabled Replace |
 | Die card, load, importers, builder, verifier, contrast (0 of 17,382), design, reader, Replace | pass |
 | Live | store version 43 read back equal to `build/` |
+| Live, version 44 | The dashboard's own check of version 43 reported `no_function` on `heatScale`: the heat map caption had no drawing of its own. Fixed with its own drawing. O30 fails on the version-43 build and passes now. Basic suite rerun on the new build: pass. Store version 44 read back equal to `build/`. |
