@@ -170,4 +170,13 @@ under a different submission id. Supervisors review the log. The rates of confir
   - Outcomes no visit can show, even with nobody signed in, go to the owner's Home in the same write.
   - Phenomenon-list answers are bound to their request.
   - Receipts are trimmed (by age and by count) only at start-up, keeping those still needed.
+- **Astra thirteenth recheck.**
+  - The confirmation page is bound to the sign-in that saved, and only its own action (Record another or Home) acknowledges the receipt.
+  - A form handed over after diverging from its save keeps its content under a fresh id.
+  - Clear discards a restored record by its own fingerprint.
+  - Notices are rebuilt from what is actually kept.
+  - An obsolete token's 401 goes to its owner.
+  - A new stage drops the old catalogue.
+  - Receipts stay until acknowledged or past the window (no count trimming inside it).
+  - A reset after the server stored the save gives up the id.
 

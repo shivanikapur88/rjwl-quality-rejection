@@ -265,11 +265,13 @@ public sealed class EntryDraftStore
     {
         var id = sent.SubmissionId;
         if (_inFlight.TryGetValue(id, out var n)) { if (n <= 1) _inFlight.Remove(id); else _inFlight[id] = n - 1; }
+        OwnerNotice? added = null; var predicted = false;
         if (notice is not null)
         {
             var releases = outcome == AttemptOutcome.Refused && !_inFlight.ContainsKey(id) && _pending.TryGetValue(id, out var r0) && !r0.MaybeDelivered;
             var kept = (outcome != AttemptOutcome.Stored && _pending.ContainsKey(id) && !releases) || outcome == AttemptOutcome.Unknown || HasKept(id);
-            _notices.Add(notice(kept));   // in memory before the outcome's own write (a release persists it together)
+            added = notice(kept); predicted = kept;
+            _notices.Add(added);   // in memory before the outcome's own write (a release persists it together)
         }
         switch (outcome)
         {
@@ -291,7 +293,14 @@ public sealed class EntryDraftStore
                 // has it or its owner explicitly discards it.
                 break;
         }
-        if (notice is not null) Persist();
+        if (notice is not null && added is not null)
+        {
+            // Astra thirteenth recheck: if the release could not be written, the record is still kept: the notice must say so (it is
+            // corrected in memory before any later write can store it).
+            var keptNow = _pending.ContainsKey(id) || HasKept(id);
+            if (keptNow != predicted) { var i = _notices.IndexOf(added); if (i >= 0) _notices[i] = notice(keptNow); }
+            Persist();
+        }
     }
 
     /// <summary>The server holds a DIFFERENT entry under <paramref name="sent"/>'s id (payload mismatch): the confirmed details are
@@ -537,17 +546,15 @@ public sealed class EntryDraftStore
         var now = Now();
         // Astra tenth recheck: a receipt is kept while a copy could still use it: for the window, and beyond it while its owner
         // still has an unsettled save or a kept entry on that machine and server.
-        _receipts.RemoveAll(x => now - x.At > ReceiptWindow
-            && !_pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin))
-            && !_drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment));
-        if (_receipts.Count > MaxRemembered)
-        {
-            bool Needed(ReceiptRecord x) => _pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin))
-                || _drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment);
-            var excess = _receipts.Count - MaxRemembered;
-            var drop = _receipts.Where(x => !Needed(x)).Take(excess).ToHashSet();   // oldest first
-            _receipts.RemoveAll(drop.Contains);
-        }
+        // Astra thirteenth recheck: a receipt stays until it is acknowledged (its confirmation was seen and left, see
+        // AcknowledgeReceipt) or it is older than the window. The count limit no longer drops a receipt inside the window (a restart
+        // with only an unread Home notice must not expose a copy). Beyond the window a receipt is kept only for an EXACT copy still
+        // on the phone (same owner, machine, server and details), not for any save on that machine.
+        bool Needed(ReceiptRecord x) =>
+            _pending.Values.Any(p => p.UserId == x.OwnerUserId && p.MachineId == x.MachineId && (p.Server == x.Deployment || p.Server == UnknownOrigin) && Matches(x, p))
+            || _drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment
+                && Matches(x, new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
+        _receipts.RemoveAll(x => now - x.At > ReceiptWindow && !Needed(x));
     }
 
     /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was
@@ -585,6 +592,8 @@ public sealed class EntryDraftStore
     /// <summary>Astra eleventh recheck: a receipt written by PR #4 kept the quantity as typed and the remarks lower-cased; the
     /// original case cannot be rebuilt, so it matches a probe with the same integer quantity and the same remarks IGNORING case
     /// (it may ask once too often, never once too few).</summary>
+    private static bool Matches(ReceiptRecord x, PendingSubmission p) => x.V >= 2 ? x.PayloadHash == Hash(p) : LegacyMatch(x.PayloadHash, p);
+
     private static bool LegacyMatch(string legacyHash, PendingSubmission probe)
     {
         var a = legacyHash.Split('|', 7); var b = Hash(probe).Split('|', 7);

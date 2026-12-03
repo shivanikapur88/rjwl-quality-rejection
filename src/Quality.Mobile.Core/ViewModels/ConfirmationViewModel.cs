@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Quality.Core.Dtos;
 using Quality.Mobile.Core.Infrastructure;
+using Quality.Mobile.Core.Services;
 
 namespace Quality.Mobile.Core.ViewModels;
 
@@ -44,16 +45,53 @@ public sealed class ConfirmationViewModel : BaseViewModel
 
 	public bool HasRemarks => !string.IsNullOrWhiteSpace(_entry?.Remarks);
 
-	public ConfirmationViewModel(INavigator nav)
+	private readonly ISession? _session;
+	private readonly EntryDraftStore? _drafts;
+	private object? _signIn; private string? _server; private System.Guid? _submissionId; private bool _acknowledge;
+
+	public ConfirmationViewModel(INavigator nav) : this(nav, null, null) { }
+
+	public ConfirmationViewModel(INavigator nav, ISession? session, EntryDraftStore? drafts)
 	{
-		_nav = nav;
+		_nav = nav; _session = session; _drafts = drafts;
 		Title = "Entry saved";
-		RecordAnotherCommand = new AsyncCommand(() => _nav.GoBackAsync());
-		HomeCommand = new AsyncCommand(() => _nav.GoToAsync("//home"));
+		RecordAnotherCommand = new AsyncCommand(() => { Acknowledge(); return _nav.GoBackAsync(); });
+		HomeCommand = new AsyncCommand(() => { Acknowledge(); return _nav.GoToAsync("//home"); });
+	}
+
+	/// <summary>Astra thirteenth recheck: the page belongs to the sign-in and server that saved the entry. For anyone else (a hand-over
+	/// while the page was opening) it shows nothing of the entry.</summary>
+	private bool Bound => _signIn is null || (_session is not null && ReferenceEquals(_session.User, _signIn) && (_server is null || _drafts is null || _drafts.CurrentServer() == _server));
+
+	/// <summary>The inspector who saved the entry has seen this page and moves on: an ordinary receipt is no longer needed (a later
+	/// identical entry is a new wheel). Receipts that protect an uncertain or contested save stay.</summary>
+	private void Acknowledge()
+	{
+		if (_acknowledge && Bound && _entry is not null && _submissionId is System.Guid id) _drafts?.AcknowledgeReceipt(id);
+		_acknowledge = false;
+	}
+
+	public override Task OnAppearingAsync()
+	{
+		if (!Bound) Hide();
+		return base.OnAppearingAsync();
+	}
+
+	private void Hide()
+	{
+		_entry = null; _shopName = null; _acknowledge = false;
+		Headline = "This confirmation belongs to another sign-in. Your entries are listed under My entries.";
+		foreach (var name in new[] { "Headline", "EntryNumber", "Shop", "Stage", "Machine", "Phenomenon", "Quantity", "Inspector", "SavedAt", "Remarks", "ShiftText", "HasRemarks" })
+			OnPropertyChanged(name);
 	}
 
 	public override Task OnNavigatedToAsync(IDictionary<string, object> args)
 	{
+		_signIn = args.TryGetValue("signIn", out var si) ? si : null;
+		_server = BaseViewModel.Arg<string>(args, "server");
+		_submissionId = args.TryGetValue("submissionId", out var sid) && sid is System.Guid g ? g : null;
+		_acknowledge = args.TryGetValue("acknowledge", out var ack) && ack is bool b && b;
+		if (!Bound) { Hide(); return Task.CompletedTask; }
 		_entry = BaseViewModel.Arg<EntryDto>(args, "entry");
 		_shopName = BaseViewModel.Arg<string>(args, "shopName");
 		bool flag = args.TryGetValue("already", out object value) && value is bool && (bool)value;

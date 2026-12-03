@@ -102,7 +102,9 @@
           <h2>Production counts (for the rejection rate)</h2>
           <p class="muted small">Upload parts <b>produced</b> per machine, production day and shift as a CSV file with the columns
             <code>shop,machine,date,shift,produced</code> (date as YYYY-MM-DD, shift A/B/C). Existing values for the same machine, day and shift are replaced.
-            The whole file is checked first; nothing is saved if any row is wrong.</p>
+            The whole file is checked first; nothing is saved if any row is wrong.
+            <b>Write 0 only for a machine-shift you have confirmed did not run</b>: its rejected parts then count in the period rate.
+            Leave a machine-shift out when its count is not known yet; it then stays outside the rate and shows as missing.</p>
           <div class="upload">
             <input id="prodFile" type="file" accept=".csv,text/csv" aria-label="Production counts CSV file">
             <button type="button" id="prodCheck">Check file</button>
@@ -112,7 +114,7 @@
           <div id="prodResult" role="status"></div>
         </section>
       </div>
-      <p class="muted small foot">Counts of rejected parts recorded in the app; reversed entries (approved corrections) are excluded. Production days start at the first shift; night-shift entries after midnight belong to the previous day. The rejection rate uses only rejected parts of machines, days and shifts that have a production count, as shown by its coverage.</p>
+      <p class="muted small foot">Counts of rejected parts recorded in the app; reversed entries (approved corrections) are excluded. Production days start at the first shift; night-shift entries after midnight belong to the previous day. The rejection rate uses the rejected parts of machines, days and shifts that have a production count, including shifts counted as 0 produced (plant decision, 30 Nov 2026); rejected parts on shifts with no count are left out, as shown by its coverage.</p>
     </section>
   </main>
   <div id="tip" class="tip" role="tooltip" hidden></div>

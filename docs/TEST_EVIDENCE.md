@@ -763,3 +763,41 @@ Clean clone of `41b8a06`, fresh databases, script `verify3.sh` (output in `docs/
 * RJWL servers;
 * the final 1–30 November workbook.
 
+## 30. Astra's thirteenth recheck (branch `claude/thirteenth-recheck`)
+
+Clean clone of `375df87`, fresh databases, script `verify3.sh` (output in `docs/evidence/thirteenth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 305 / 305 passed (9 new in `MobileThirteenthRecheckTests.cs`; 2 updated to the new acknowledgement rule) |
+| Integration tests, RCSI ON / OFF | 72 / 72 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `78d8d4ff…61a0` |
+
+This round, the full SQL integration suite was also run **before** the commit: 72 / 72 with RCSI ON.
+
+**Guard checks:** 9 / 9 (`mutation_check.txt`). Each new guard was disabled in a copy of the code, and its test fails.
+* For U3, the confirmation page checks its binding twice, once on navigation and once on appearance. Removing either check alone is covered by the other; removing both makes the test fail.
+
+**Simulator** (60 seeds in the normal suite):
+* **Seeds 1–2,550 pass** on the final app code (`simulator_2550_seeds.txt`).
+* It found S16 at seed 1686: a form reset while its confirmation opened kept the stored id. It is fixed and has a regression test (U9).
+* It now models the confirmation page and interleaves 401 and certificate outcomes.
+
+**Browser checks** (final code):
+* `zero_only_wording.js` passes:
+  * incomplete: "0 produced", "0 produced on reported shifts; 1 machine-shift has no count yet", both reject quantities, and a row reading "0 produced ⚠ incomplete";
+  * complete: "No production".
+* `zero_count_rate.js`, `astra10.js`, `astra11.js` and `astra12.js` still pass (`rerun_*.json`).
+
+**Shared analysis dashboard (page version 11):** 20 upload acceptance cases behave as intended, and the reader still rebuilds the November tables with 0 differences (`dashboard/README.md`).
+
+**Not tested:**
+* a release-signed Android device, including real foreground/background and frame timing around the confirmation page;
+* a real installed-version upgrade;
+* power loss;
+* the iOS build;
+* RJWL servers;
+* the final 1–30 November workbook.
+
