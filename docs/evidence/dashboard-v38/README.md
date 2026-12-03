@@ -5,7 +5,7 @@ Astra reviewed PR #32 at `f087351` (store version 45). Her verdict:
 - **Use** it in the morning quality meeting with a check on the last register date.
 - **Hold** routine use of the shared Upload sheets workflow.
 
-She found three High, four Medium and one Low point, plus one remaining difference in the preview harness. All are fixed here, each with a test on synthetic data. Every new test fails on the v37 build (`results/new_tests_on_v37_build_*.json`) and passes on v38. As the owner asked on 3 Dec, this round ran the basic test suite only, with no mutation run. No plant data is in this folder.
+She found three High, four Medium and one Low point, plus one remaining difference in the preview harness. All are fixed here, each with a test on synthetic data. Every new test (U17–U22, O35–O38) fails on the v37 build, run with v37's own tables folder and harness (`results/new_tests_on_v37_build_*.json`), and passes on v38. As the owner asked on 3 Dec, this round ran the basic test suite only, with no mutation run. No plant data is in this folder.
 
 ## High
 
@@ -28,7 +28,7 @@ She found three High, four Medium and one Low point, plus one remaining differen
 
 | Astra | Fix | Test |
 |---|---|---|
-| **8. Upload differences still appeared red, and O26 could not see it.** O26 visited the tabs with the dialog closed, and it accepted a `data-miss` value from an ancestor. | In the dialog, a differing check reads "Differs: …" in amber, and the summary and the other-month confirmation are amber notes. Red is kept for a workbook that cannot be read or applied (Not read, Not saved, Stopped). O26 now needs each red mark's **own** `data-miss`; an ancestor's counts only for text whose red is inherited from it. The target must be an approved one (the department targets, the overall 5% and the 60-shot warm-up). A header pill or bar, or a calendar cell, must carry the very figure the page computes for it. | U20: a populated preview with differing checks has no red paint in the dialog, and every difference reads "Differs: …" in amber. O26 (stricter), on every tab |
+| **8. Upload differences still appeared red, and O26 could not see it.** O26 visited the tabs with the dialog closed, and it accepted a `data-miss` value from an ancestor. | In the dialog, a differing check reads "Differs: …" in amber, and the summary and the other-month confirmation are amber notes. Red is kept for a workbook that cannot be read or applied (Not read, Not saved, Stopped). O26 now needs each red mark's **own** `data-miss`; an ancestor's counts only for text whose red is inherited from it. The target must be an approved one (the department targets, the overall 5% and the 60-shot warm-up). A header pill or bar, or a calendar cell, must carry the very figure the page computes for it. | U20: a populated preview with differing checks has no red paint in the dialog, and every difference reads "Differs: …" in amber. O26 (stricter), on every tab. The stricter O26 passes on the v37 build too: on the tabs, no v37 red mark relied on an ancestor's value or an unapproved target. The red that Astra saw was in the dialog, which U20 covers and which fails on v37 |
 
 ## The preview harness
 
