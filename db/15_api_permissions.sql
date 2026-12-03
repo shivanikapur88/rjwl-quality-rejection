@@ -77,6 +77,8 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.EntryCorrections',    N'SELECT, INSERT, UPDATE'),
         (N'qa.ProductionCounts',    N'SELECT, INSERT, UPDATE'),
         (N'qa.LoginKnownClients',   N'SELECT, INSERT, UPDATE, DELETE'),   -- db/16: login throttle memory (expired rows removed)
+        (N'qa.AnalysisDatasets',    N'SELECT, INSERT'),                   -- db/18: analysis datasets (a new version is a new row)
+        (N'qa.AnalysisDatasets',    N'UPDATE (IsCurrent)'),               -- db/18: only the current-version flag ever changes
         (N'qa.AuditLog',            N'SELECT, INSERT');    -- append-only: no UPDATE, no DELETE
 
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL   -- every entry database (and PRE/FINAL in the master)

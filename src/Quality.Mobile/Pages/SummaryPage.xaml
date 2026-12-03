@@ -34,6 +34,19 @@
                     <BindableLayout.ItemTemplate><DataTemplate x:DataType="vm:SummaryLine"><ctl:SummaryRow /></DataTemplate></BindableLayout.ItemTemplate>
                 </VerticalStackLayout>
                 <Label Text="{Binding TopNote}" Style="{StaticResource Caption}" IsVisible="{Binding HasTopNote}" />
+                <!-- Analysis release: the plant register for the same production day (and shift where the source has it). -->
+                <Label Text="Plant register" Style="{StaticResource Heading}" Margin="0,8,0,0" />
+                <Border Style="{StaticResource Card}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="{Binding RegisterStatus}" Style="{StaticResource Subheading}" IsVisible="{Binding HasRegister}" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding RegisterLines}" Spacing="8">
+                            <BindableLayout.ItemTemplate><DataTemplate x:DataType="vm:SummaryLine"><ctl:SummaryRow /></DataTemplate></BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label Text="{Binding RegisterNote}" Style="{StaticResource Caption}" />
+                        <Button Text="Compare with plant register" Command="{Binding CompareRegisterCommand}" SemanticProperties.Hint="Reads the plant register for the day and shift shown" />
+                        <Button Text="Open daily reconciliation" Command="{Binding OpenReconciliationCommand}" Style="{StaticResource SecondaryButton}" SemanticProperties.Hint="Opens the supervisor dashboard in the browser for the same day and shift" />
+                    </VerticalStackLayout>
+                </Border>
                 <Label Text="Rejected parts recorded in the app. Reversed entries are not counted." Style="{StaticResource Caption}" />
             </VerticalStackLayout>
         </ScrollView>

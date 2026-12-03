@@ -1,0 +1,302 @@
+{
+ "day27": {
+  "gdc": 4540,
+  "gdc_calc": 4540,
+  "warm": 70,
+  "cdef": 64,
+  "setting": 13,
+  "cr_reg": 134,
+  "cr_eff": 147,
+  "rule": "SettingAdded",
+  "cr_calc": 147,
+  "mr_reg": 26,
+  "mr_calc": 28,
+  "pt": 2,
+  "fin": 4,
+  "rejects": 179
+ },
+ "day10": {
+  "gdc": 0,
+  "gdc_calc": 0,
+  "warm": 0,
+  "cdef": 0,
+  "setting": 0,
+  "cr_reg": 0,
+  "cr_eff": 0,
+  "rule": "Matches",
+  "cr_calc": 0,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 8,
+  "fin": 2,
+  "rejects": 38
+ },
+ "day15": {
+  "gdc": 0,
+  "gdc_calc": 0,
+  "warm": 0,
+  "cdef": 0,
+  "setting": 0,
+  "cr_reg": 0,
+  "cr_eff": 0,
+  "rule": "Matches",
+  "cr_calc": 0,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 2,
+  "fin": 4,
+  "rejects": 34
+ },
+ "day22": {
+  "gdc": 0,
+  "gdc_calc": 0,
+  "warm": 0,
+  "cdef": 0,
+  "setting": 0,
+  "cr_reg": 0,
+  "cr_eff": 0,
+  "rule": "Matches",
+  "cr_calc": 0,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 8,
+  "fin": 2,
+  "rejects": 38
+ },
+ "day20": {
+  "gdc": 4460,
+  "gdc_calc": 4460,
+  "warm": 70,
+  "cdef": 60,
+  "setting": 10,
+  "cr_reg": 133,
+  "cr_eff": 133,
+  "rule": "Unresolved",
+  "cr_calc": 140,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 4,
+  "fin": 6,
+  "rejects": 171
+ },
+ "day5": {
+  "gdc": null,
+  "gdc_calc": 4460,
+  "warm": 65,
+  "cdef": 72,
+  "setting": 11,
+  "cr_reg": 148,
+  "cr_eff": 148,
+  "rule": "AlreadyIncluded",
+  "cr_calc": 148,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 6,
+  "fin": 6,
+  "rejects": 188
+ },
+ "day14": {
+  "gdc": 4620,
+  "gdc_calc": 4620,
+  "warm": 40,
+  "cdef": 60,
+  "setting": 12,
+  "cr_reg": 100,
+  "cr_eff": 112,
+  "rule": "SettingAdded",
+  "cr_calc": 112,
+  "mr_reg": 28,
+  "mr_calc": 28,
+  "pt": 8,
+  "fin": 6,
+  "rejects": 154
+ },
+ "period": {
+  "numerator": 3950,
+  "denominator": 104622,
+  "overall": 0.037754965494829006,
+  "noCastingRejects": 110,
+  "missingCountRejects": 188,
+  "awaiting": [
+   "2026-11-28",
+   "2026-11-29",
+   "2026-11-30"
+  ]
+ },
+ "castingLoss": {
+  "warm": 1355,
+  "cdef": 1517,
+  "setting": 275,
+  "cr": 3140,
+  "settingAdded": 128,
+  "unresolvedDays": 1,
+  "daysOverWarmUp": 8,
+  "unresolvedAdjustment": -7,
+  "crInRate": 2992
+ },
+ "boreSummary": {
+  "summary": 1490,
+  "gdcStage": 605
+ },
+ "leakFR": {
+  "cohortFailures": 107,
+  "testPeriodFailures": 110,
+  "octoberCast": 3,
+  "lastTest": "2026-11-23",
+  "dies": {
+   "S1": {
+    "failures": 20,
+    "cast": 4195,
+    "per100": 0.4768
+   },
+   "S2": {
+    "failures": 17,
+    "cast": 4177,
+    "per100": 0.407
+   },
+   "S3": {
+    "failures": 17,
+    "cast": 4137,
+    "per100": 0.4109
+   },
+   "S4": {
+    "failures": 18,
+    "cast": 4137,
+    "per100": 0.4351
+   },
+   "S5": {
+    "failures": 18,
+    "cast": 4137,
+    "per100": 0.4351
+   },
+   "S6": {
+    "failures": 17,
+    "cast": 4137,
+    "per100": 0.4109
+   }
+  },
+  "castByDie": 24920,
+  "castByDate": 24880,
+  "mismatches": [
+   {
+    "die": "S3",
+    "castingDate": "2026-11-06",
+    "consolidate": 0,
+    "daily": 2
+   },
+   {
+    "die": "S3",
+    "castingDate": "2026-11-13",
+    "consolidate": 2,
+    "daily": 0
+   }
+  ],
+  "suppressedDie": "S3",
+  "suppressedMachines": [
+   "M-01",
+   "M-02"
+  ],
+  "castByDateToLastTest": 18440,
+  "untestedShareOfDieCast": 0.25884244372990356
+ },
+ "leakRR": {
+  "unknownMachineFailures": 2
+ },
+ "rework": {
+  "total": 408,
+  "polish": 1,
+  "welding": 204,
+  "noModel": 41
+ },
+ "wip": {
+  "AX-14|9": {
+   "calc": 6080,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "AX-14|10": {
+   "calc": 4605,
+   "unexplained": 0,
+   "noCast": true
+  },
+  "AX-14|11": {
+   "calc": 4620,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "AX-14|12": {
+   "calc": 4680,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "AX-14|13": {
+   "calc": 4735,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "AX-14|14": {
+   "calc": 4785,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "AX-14|15": {
+   "calc": 3325,
+   "unexplained": 0,
+   "noCast": true
+  },
+  "AX-14|16": {
+   "calc": 3360,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "BZ-22|9": {
+   "calc": 4580,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "BZ-22|10": {
+   "calc": 3405,
+   "unexplained": 0,
+   "noCast": true
+  },
+  "BZ-22|11": {
+   "calc": 3425,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "BZ-22|12": {
+   "calc": 3485,
+   "unexplained": 7,
+   "noCast": false
+  },
+  "BZ-22|13": {
+   "calc": 3547,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "BZ-22|14": {
+   "calc": 3597,
+   "unexplained": 0,
+   "noCast": false
+  },
+  "BZ-22|15": {
+   "calc": 2437,
+   "unexplained": 0,
+   "noCast": true
+  },
+  "BZ-22|16": {
+   "calc": 2472,
+   "unexplained": 0,
+   "noCast": false
+  }
+ },
+ "modelDefect": {
+  "cq7": {
+   "rejected": 1,
+   "cast": 2
+  },
+  "splAirLeakFR": 77,
+  "bearingBoreAX14": 120,
+  "machAX14": 44250
+ }
+}

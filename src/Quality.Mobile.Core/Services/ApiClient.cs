@@ -121,6 +121,13 @@ public sealed class ApiClient : IApiClient
 		return SendAsync<ReportDto>(HttpMethod.Get, path);
 	}
 
+	public Task<ApiResult<Quality.Core.Analysis.ReconciliationDto>> GetReconciliationAsync(DateOnly date, string? shiftCode)
+	{
+		var path = "/api/analysis/reconciliation?date=" + date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+		if (!string.IsNullOrEmpty(shiftCode)) path += "&shiftCode=" + Uri.EscapeDataString(shiftCode);
+		return SendAsync<Quality.Core.Analysis.ReconciliationDto>(HttpMethod.Get, path);
+	}
+
 	public Task<ApiResult<MachineLookupDto>> LookupMachineAsync(string scannedText) =>
 		SendAsync<MachineLookupDto>(HttpMethod.Get, "/api/machines/lookup?code=" + Uri.EscapeDataString(scannedText ?? ""));
 

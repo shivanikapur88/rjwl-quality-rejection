@@ -131,7 +131,12 @@ public sealed record ReportDto(DateOnly FromDate, DateOnly ToDate, string? Shift
 /// those shops' rows and counted in <paramref name="ToShopCode"/>'s row when that shop is in the selection (<paramref name="ToShopInView"/>).
 /// The grand total is unchanged. Machine rows still list every rejection booked on the machine. The machining shop's production count is
 /// used as uploaded: whether it already excludes setting wheels is to be confirmed with the plant.</summary>
-public sealed record SettingTransferDto(int Quantity, int Entries, IReadOnlyList<string> FromShops, string ToShopCode, bool ToShopInView);
+/// <param name="InRate">Astra seventeenth recheck: transferred rejections whose own machine-shift has a production count (produced or an
+/// explicit 0): they are in CR's rate. <paramref name="AwaitingCount"/>: those on machine-shifts with no count yet (outside the rate).</param>
+/// <param name="SourcesNotVisible">Machining shops exist that this viewer cannot access: their setting rejections are not in this view.</param>
+/// <param name="SourcesUnavailable">Machining shops that could not be read for setting rejections just now.</param>
+public sealed record SettingTransferDto(int Quantity, int Entries, IReadOnlyList<string> FromShops, string ToShopCode, bool ToShopInView,
+    int InRate = 0, int AwaitingCount = 0, bool SourcesNotVisible = false, IReadOnlyList<string>? SourcesUnavailable = null);
 
 /// <summary>Entries behind a drill-down (newest first, at most Limit). Reversed entries are excluded, as in the totals.</summary>
 public sealed record ReportEntriesDto(IReadOnlyList<EntryDto> Items, bool HasMore, IReadOnlyList<string> UnavailableShops);

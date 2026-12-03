@@ -248,14 +248,20 @@ public sealed class CorrectionsViewModel : BaseViewModel
 
 public sealed record SummaryLine(string Name, string Detail, string Value);
 
+/// <summary>Analysis release: opens a web page (the dashboard's Daily Reconciliation) in the device browser.</summary>
+public interface IExternalLinks { Task OpenAsync(Uri uri); }
+
 /// <summary>Feature #4: rejected parts for one production day and shift (supervisors and administrators).</summary>
 public sealed class SummaryViewModel : BaseViewModel
 {
-    private readonly IApiClient _api;
+    private readonly IApiClient _api; private readonly IAppSettings? _settings; private readonly IExternalLinks? _links;
     private DateOnly _day; private DateOnly _today; private Option? _shift; private string _total = "–", _entries = "", _incomplete = "";
-    public SummaryViewModel(IApiClient api)
+    public SummaryViewModel(IApiClient api, IAppSettings? settings = null, IExternalLinks? links = null)
     {
-        _api = api; Title = "Shift summary";
+        _api = api; _settings = settings; _links = links; Title = "Shift summary";
+        // Analysis release: the plant register for the SAME production day (and shift where the source has it), on request.
+        CompareRegisterCommand = new AsyncCommand(CompareRegisterAsync, () => _day != default);
+        OpenReconciliationCommand = new AsyncCommand(OpenReconciliationAsync, () => _day != default && _links is not null && _settings is not null);
         // Fifth review: "‹" needs a day to step from (the calendar may not have loaded: offline on first open).
         PreviousDayCommand = new AsyncCommand(() => { if (_day == default) return RefreshAllAsync(); SetDay(_day.AddDays(-1)); return LoadAsync(); }, () => _day != default);
         // App design round (A7): "›" is disabled on today (it used to reload today).
@@ -271,12 +277,65 @@ public sealed class SummaryViewModel : BaseViewModel
     public AsyncCommand PreviousDayCommand { get; }
     public AsyncCommand NextDayCommand { get; }
     public AsyncCommand RefreshCommand { get; }
+    public AsyncCommand CompareRegisterCommand { get; }
+    public AsyncCommand OpenReconciliationCommand { get; }
+
+    // ---------------- Analysis release: plant register for this day ----------------
+    public ObservableCollection<SummaryLine> RegisterLines { get; } = new();
+    private string _registerNote = "Compare this day with the plant's register (workbook dataset).", _registerStatus = "";
+    public string RegisterNote { get => _registerNote; private set => Set(ref _registerNote, value, nameof(RegisterNote)); }
+    /// <summary>"Production day", "No casting", "Awaiting register", "Missing production count" (empty until compared).</summary>
+    public string RegisterStatus { get => _registerStatus; private set { if (Set(ref _registerStatus, value, nameof(RegisterStatus))) OnPropertyChanged(nameof(HasRegister)); } }
+    public bool HasRegister => _registerStatus.Length > 0;
+    private int _registerSeq;
+
+    /// <summary>The dashboard link for this day and shift: #view=recon&amp;date=…&amp;shift=….</summary>
+    public static Uri ReconciliationUrl(string baseUrl, DateOnly day, string? shift)
+    {
+        var b = baseUrl.TrimEnd('/');
+        var frag = "view=recon&date=" + day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + (string.IsNullOrEmpty(shift) ? "" : "&shift=" + Uri.EscapeDataString(shift));
+        return new Uri(b + "/dashboard/#" + frag);
+    }
+    private string? ShiftCode => _shift?.Id is int i && i < _shiftCodes.Count ? _shiftCodes[i] : null;
+
+    /// <summary>Another day or shift: the earlier comparison (and its note) is not kept under it.</summary>
+    private void ResetRegister() { Interlocked.Increment(ref _registerSeq); RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Compare this day with the plant's register (workbook dataset)."; }
+
+    private async Task OpenReconciliationAsync()
+    {
+        if (_links is null || _settings is null || _day == default) return;
+        try { await _links.OpenAsync(ReconciliationUrl(_settings.BaseUrl, _day, ShiftCode)); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { ErrorMessage = "The browser could not be opened. Open the dashboard and choose Daily Reconciliation for this day."; }
+    }
+
+    private async Task CompareRegisterAsync()
+    {
+        if (_day == default) return;
+        var (day, code) = (_day, ShiftCode);
+        var seq = Interlocked.Increment(ref _registerSeq);
+        RegisterLines.Clear(); RegisterStatus = ""; RegisterNote = "Reading the plant register…";
+        var r = await _api.GetReconciliationAsync(day, code);
+        if (seq != Volatile.Read(ref _registerSeq) || day != _day || code != ShiftCode) return;   // the day or shift changed meanwhile
+        if (!r.IsSuccess) { RegisterNote = r.Error!.Message; return; }
+        var d = r.Value!;
+        static string N(decimal? v, bool rate) => v is null ? "–" : rate ? (v.Value * 100).ToString("0.00", CultureInfo.CurrentCulture) + "%" : v.Value.ToString("N0", CultureInfo.CurrentCulture);
+        foreach (var x in d.Rows)
+            RegisterLines.Add(new SummaryLine(x.Measure, x.Status + (x.Difference is decimal diff && diff != 0 ? $" ({(x.IsRate ? (diff * 100).ToString("+0.00;-0.00", CultureInfo.CurrentCulture) + " pts" : diff.ToString("+#,0;-#,0", CultureInfo.CurrentCulture))})" : ""),
+                $"{N(x.Register, x.IsRate)} / {N(x.Calculated, x.IsRate)}"));
+        var differs = d.Rows.Count(x => x.Status == "Differs");
+        RegisterStatus = d.DayLabel;
+        RegisterNote = $"Register / calculated · {d.Header.Source}, data through {d.Header.DataThrough.ToString("d MMM", CultureInfo.CurrentCulture)}. "
+            + (differs == 0 ? "No differences." : $"{differs} measure{(differs == 1 ? "" : "s")} differ: open the full reconciliation to see the rows behind them. ") + d.ShiftNote;
+    }
+
     /// <summary>The day shown is before today: "›" can move on.</summary>
     public bool CanGoNext => _day != default && _day < _today;
 
     private void SetDay(DateOnly day)
     {
+        if (_day != day) ResetRegister();
         _day = day;
+        CompareRegisterCommand?.RaiseCanExecuteChanged(); OpenReconciliationCommand?.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(DayText));
         OnPropertyChanged(nameof(CanGoNext));
         NextDayCommand.RaiseCanExecuteChanged();
@@ -301,7 +360,7 @@ public sealed class SummaryViewModel : BaseViewModel
     public string EntriesText { get => _entries; private set => Set(ref _entries, value, nameof(EntriesText)); }
     public string IncompleteNotice { get => _incomplete; private set { if (Set(ref _incomplete, value, nameof(IncompleteNotice))) OnPropertyChanged(nameof(IsIncomplete)); } }
     public bool IsIncomplete => _incomplete.Length > 0;
-    public Option? SelectedShift { get => _shift; set { if (Set(ref _shift, value, nameof(SelectedShift)) && _day != default) _ = LoadAsync(); } }
+    public Option? SelectedShift { get => _shift; set { if (Set(ref _shift, value, nameof(SelectedShift))) { ResetRegister(); if (_day != default) _ = LoadAsync(); } } }
 
     public override Task OnAppearingAsync() => RefreshAllAsync();
 

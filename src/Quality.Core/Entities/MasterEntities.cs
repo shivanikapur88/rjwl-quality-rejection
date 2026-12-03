@@ -90,6 +90,8 @@ public class RejectionPhenomenon
     public string NormalizedName { get; set; } = "";
     public int InspectionStageId { get; set; }
     public InspectionStage? InspectionStage { get; set; }
+    /// <summary>db/17: a stable reporting class ("MachineSetting": counts in CR, the casting shop). Not changed by a rename.</summary>
+    public string? ReportClass { get; set; }
     public bool IsActive { get; set; } = true;
     public int? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }

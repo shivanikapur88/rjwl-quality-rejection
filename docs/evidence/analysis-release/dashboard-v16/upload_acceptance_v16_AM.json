@@ -1,0 +1,83 @@
+{
+ "AN_noLease": {
+  "phase": "failed",
+  "error": "this dashboard cannot lock publication here, so two editors could publish at once; nothing was changed",
+  "monthBox": false,
+  "otherMonth": null,
+  "switched": 0
+ },
+ "AO_monthChanged": {
+  "preview": {
+   "phase": "differs",
+   "error": null,
+   "monthBox": false,
+   "otherMonth": null
+  },
+  "first": {
+   "phase": "failed",
+   "error": "the dashboard now shows another month than when this workbook was read; confirm below and press Replace again",
+   "monthBox": true,
+   "otherMonth": "2026-10",
+   "switched": 0
+  },
+  "afterConfirm": {
+   "phase": "done",
+   "error": null,
+   "monthBox": false,
+   "otherMonth": "2026-10",
+   "switched": 5
+  }
+ },
+ "AO2_monthUnreadableAtReplace": {
+  "first": {
+   "phase": "failed",
+   "error": "the month the dashboard shows could not be read; confirm the month below and press Replace again",
+   "monthBox": true,
+   "otherMonth": "unknown",
+   "switched": 0
+  },
+  "afterConfirm": {
+   "phase": "done",
+   "error": null,
+   "monthBox": false,
+   "otherMonth": "unknown",
+   "switched": 5
+  }
+ },
+ "AO3_monthUnreadableAtPreview": {
+  "phase": "differs",
+  "error": null,
+  "monthBox": true,
+  "otherMonth": "unknown",
+  "applyDisabled": true,
+  "applyDisabledAfterTick": false
+ },
+ "AP_revision": {
+  "phase": "done",
+  "fileRevs": [
+   "mx3oeafax36eri"
+  ],
+  "metaRevs": [
+   "mx3oeafax36eri"
+  ],
+  "same": true
+ },
+ "AM_emptyMixedFlagged": {
+  "shown": true,
+  "text": "These tables come from different publications: a publication did not finish, so figures may mix two workbooks. An editor should publish the workbook again."
+ },
+ "AM2_emptyOneNotFlagged": {
+  "shown": false,
+  "text": ""
+ },
+ "AM3_noColumnsMetaMixedFlagged": {
+  "shown": true,
+  "text": "These tables come from different publications: a publication did not finish, so figures may mix two workbooks. An editor should publish the workbook again."
+ },
+ "AM4_noColumnsMetaSameNotFlagged": {
+  "shown": false,
+  "text": ""
+ },
+ "pageErrors": []
+}
+exit 0

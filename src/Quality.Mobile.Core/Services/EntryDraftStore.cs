@@ -403,6 +403,15 @@ public sealed class EntryDraftStore
     /// stored (then it must not be sent).</summary>
     public bool ClaimOrigin(Guid submissionId, string server)
     {
+        // Astra seventeenth recheck: a claim on a DISCARDED (watched) origin-unknown save is kept on the watch as well.
+        if (!_pending.ContainsKey(submissionId) && _watched.FindIndex(w => w.Save.SubmissionId == submissionId) is var wi and >= 0)
+        {
+            var w = _watched[wi];
+            if (w.Save.Server != UnknownOrigin) return true;
+            _watched[wi] = w with { Save = w.Save with { Server = server } };
+            if (Persist()) return true;
+            _watched[wi] = w; return false;
+        }
         if (!_pending.TryGetValue(submissionId, out var p) || p.Server != UnknownOrigin) return true;
         _pending[submissionId] = p with { Server = server };
         if (Persist()) return true;
@@ -542,6 +551,16 @@ public sealed class EntryDraftStore
     /// asking; the save itself is untouched). False if it could not be written.</summary>
     public bool DeclineOrigin(Guid submissionId, string server)
     {
+        // Astra seventeenth recheck: a DISCARDED (watched) origin-unknown save keeps the exclusion too, so a later matching entry on that
+        // server is not asked about it again (also after a restart).
+        if (!_pending.ContainsKey(submissionId) && _watched.FindIndex(w => w.Save.SubmissionId == submissionId) is var wi and >= 0)
+        {
+            var w = _watched[wi];
+            if (w.Save.Server != UnknownOrigin || (w.Save.DeclinedServers?.Contains(server) ?? false)) return true;
+            _watched[wi] = w with { Save = w.Save with { DeclinedServers = [.. w.Save.DeclinedServers ?? [], server] } };
+            if (Persist()) return true;
+            _watched[wi] = w; return false;
+        }
         if (!_pending.TryGetValue(submissionId, out var p) || p.Server != UnknownOrigin) return true;
         if (p.DeclinedServers?.Contains(server) ?? false) return true;
         _pending[submissionId] = p with { DeclinedServers = [.. p.DeclinedServers ?? [], server] };
@@ -616,8 +635,9 @@ public sealed class EntryDraftStore
             || _drafts.Any(d => d.UserId == x.OwnerUserId && d.Machine.Id == x.MachineId && d.Server == x.Deployment
                 && Matches(x, new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
         _receipts.RemoveAll(x => now - x.At > ReceiptWindow && !Needed(x));
+        // Astra seventeenth recheck: watches are trimmed by AGE only. A count limit dropped the oldest watches inside the 14-day window,
+        // so a matching re-entry could be posted unasked while its original might still commit.
         _watched.RemoveAll(w => now - w.At > ReceiptWindow);
-        if (_watched.Count > MaxRemembered) _watched.RemoveRange(0, _watched.Count - MaxRemembered);
     }
 
     /// <summary>The save <paramref name="saved"/> is on the server as entry <paramref name="entryId"/>, learnt after its answer was

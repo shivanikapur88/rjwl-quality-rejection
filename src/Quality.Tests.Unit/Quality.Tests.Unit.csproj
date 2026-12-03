@@ -17,6 +17,10 @@
     <ProjectReference Include="..\Quality.Mobile.Core\Quality.Mobile.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Synthetic analysis fixture (tools/analysis/make_synthetic_bundle.py): the bundle and its independently computed expectations. -->
+    <None Include="Fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
 </Project>

@@ -929,3 +929,29 @@ Clean clone of `96ea217`, fresh databases, script `verify3.sh` (output in `docs/
 * the final 1–30 November workbook;
 * the live store's lease under real concurrency;
 * whether the live store lets the page fetch published files.
+
+## 34. Analysis release (pilot) and Astra's seventeenth recheck (branch `claude/analysis-release`)
+
+Base: PR #12 at `d125b98`, plus `16dac59` (the seventeenth-recheck fixes). Clean clone of `d074cbf`, fresh databases, script
+`verify6.sh` (output in `docs/evidence/analysis-release/verify/`). Synthetic data only.
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 136 warnings (recovered Mobile.Core) |
+| Unit tests | **374 / 374** (new: `AnalysisReleaseTests` 30, `MobileAnalysisReleaseTests` 3, seventeenth-recheck `Y1`, `Y2`) |
+| Integration tests, RCSI ON / OFF | **74 / 74** each (new: `AnalysisDatasetTests`: whole and concurrent publication, refused file, zero-row metadata, 403s; `SettingRuleTests` extended) |
+| Fresh install, upgrade path (with db/18), import check | exit 0 |
+| End to end (Chromium, fresh synthetic databases, `tools/analysis/e2e/run.sh`) | **50 / 50**: the brief's six outcomes, Fable fixes, no sideways scroll at 390 and 1366 px, no page errors |
+| Debug APK | built, SHA-256 `86e4ad7f…4bacc` |
+
+**Pre-commit SQL runs:** 74 / 74 with RCSI ON and OFF on `409d9f8` (the integration test first found that db/15 lacked rights on
+the new table; fixed). **Guard checks:** 15 / 15 analysis and app rules detected (`mutation_check.txt`; control 251 / 251).
+**Simulator:** seeds 1–2,550 pass on the round-18 mobile code (`round18-base/`). **Fable:** complete check and re-check, all
+findings fixed (`fable_check.md`).
+
+**Shared analysis dashboard v16** (published at completion as store version 18): acceptance A–Y, Z–AD and AE–AL unchanged; new
+AM–AP as intended (empty-table mixed publication flagged from the column name and from `updated.pub`; Replace refused without a
+lease; the month re-read under the lease); November rebuild 0 differences; leak tracker reconciled cell by cell (413 cells).
+
+**Not tested:** a release-signed Android device (including the new "Plant register" card and the browser hand-off); iOS; RJWL
+servers; the real November dataset in the app (only synthetic); the shared dashboard's lease under real concurrency.

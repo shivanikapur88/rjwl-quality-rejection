@@ -30,6 +30,8 @@
   // ---- URL state: #from=..&to=..&shop=..&shift=..&m=..&ml=..&p=..&pl=.. (shareable links) ----
   function readHash() {
     const h = new URLSearchParams(location.hash.slice(1));
+    // Analysis release: an analysis screen's link (#view=…) is not an Overview selection; the Overview keeps its defaults.
+    if (h.get('view')) return {};
     return { from: h.get('from'), to: h.get('to'), shop: h.get('shop'), shift: h.get('shift'),
       m: h.get('m'), ml: h.get('ml'), p: h.get('p'), pl: h.get('pl') };
   }
@@ -43,6 +45,8 @@
     if (drill.machineId) { h.set('m', drill.machineId); h.set('ml', drill.machineLabel || ''); }
     if (drill.phenomenonId) { h.set('p', drill.phenomenonId); h.set('pl', drill.phenomenonLabel || ''); }
     const next = '#' + h.toString();
+    // Analysis release: while an analysis screen is shown, the Overview remembers its link but does not take over the address bar.
+    if (QR.analysisShown && QR.analysisShown()) { lastHash = next; pushNext = false; return; }
     if (pushNext && next !== lastHash) history.pushState(null, '', next); else history.replaceState(null, '', next);
     pushNext = false;
     lastHash = next;
@@ -137,7 +141,7 @@
     if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); }
     // Astra seventh recheck: every request for a new view (Show, a quick range, a link) is numbered when it is made; a quick
     // range waiting for the calendar changes nothing if a newer request was made meanwhile.
-    window.addEventListener('hashchange', () => { if (cal && location.hash !== lastHash) { ++viewSeq; applyHash(); load(); } });
+    window.addEventListener('hashchange', () => { if (QR.isAnalysisHash && QR.isAnalysisHash()) return; if (cal && location.hash !== lastHash && location.hash.length > 1) { ++viewSeq; applyHash(); load(); } });
     document.querySelectorAll('.quick button').forEach(b => b.addEventListener('click', async () => {
       if (!cal) return start();
       const mine = ++viewSeq; userWaiting++;
@@ -265,6 +269,8 @@
       // The selection the numbers on screen belong to: as REQUESTED (dates typed while it loaded are not part of it), with
       // the drill-down labels confirmed by this answer.
       shown = { ...requested, drill: { ...drill } };
+      // Analysis release: the Casting loss card follows the Overview's selection (same dates; the dataset is plant-level).
+      document.dispatchEvent(new CustomEvent('qr:overview', { detail: { sel: shown, report: r } }));
       lastLoadAt = Date.now(); showCalendar();
       markQuickRange();
       if (focusChips) {
@@ -475,16 +481,21 @@
       })), 'No rejections in this selection.', 3, 6, { phoneHide: [1, 2, 5] });
     if (r.topMachines.length > MACHINE_ROWS) el('machines').append(make('p', 'muted small', r.topMachines.length >= 50 ? `Top ${MACHINE_ROWS} of 50 or more machines shown. Drill down by shop to see the others.` : `Top ${MACHINE_ROWS} of ${r.topMachines.length} machines shown. Drill down by shop to see the others.`));
     // Plant rule (30 Nov 2026): machine-setting rejections are casting rejections and count in CR (the GDC shop) only.
-    renderTable(el('shops'), ['Shop', 'Parts', 'Entries', 'Rate'],
+    // Analysis release: the rate's numerator and denominator are shown beside it ("8 ÷ 100").
+    renderTable(el('shops'), ['Shop', 'Parts', 'Entries', 'In rate ÷ produced', 'Rate'],
       r.shops.map(s => ({
         cells: [s.shopName + (s.settingMovedIn ? ` (incl. ${fmt(s.settingMovedIn)} machine setting)` : s.settingMovedOut ? ` (excl. ${fmt(s.settingMovedOut)} machine setting, counted in CR)` : ''),
-          fmt(s.quantity), fmt(s.entries), rowRate(s.rate)],
+          fmt(s.quantity), fmt(s.entries), s.rate ? `${fmt(inRate(s.rate))} ÷ ${fmt(s.rate.produced)}` : '–', rowRate(s.rate)],
         label: `Show only ${s.shopName}`,
         onClick: () => { el('shop').value = String(s.shopId); load(true); },
-      })), 'No shops.', 1);
+      })), 'No shops.', 1, 4, { phoneHide: [2] });
     const st = r.settingTransfer;
-    if (st) el('shops').append(make('p', 'muted small', `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).`
-      + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`) + ' Machine rows list everything booked on the machine.'));
+    if (st) el('shops').append(make('p', 'muted small', (st.quantity ? `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).` : 'Machine setting counts in CR (plant rule, 30 Nov).')
+      + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`)
+      + (st.awaitingCount ? ` ${fmt(st.awaitingCount)} of them are on machine-shifts with no production count yet, so they are outside the rate until counted.` : '')
+      + (st.sourcesNotVisible ? ' Machining shops you cannot view may hold more setting rejections that belong in CR.' : '')
+      + (st.sourcesUnavailable && st.sourcesUnavailable.length ? ` ${st.sourcesUnavailable.join(', ')} could not be read for setting rejections just now.` : '')
+      + ' Machine rows list everything booked on the machine.'));
   }
 
   // Redraw the chart when its width changes (window resize, phone rotation): its size is computed from the width.
@@ -799,5 +810,7 @@
     node.addEventListener('mouseleave', () => { tip.hidden = true; });
     if (setAriaLabel) node.setAttribute('aria-label', label);
   }
+  QR.overviewHash = () => lastHash;
+  QR.reloadOverview = () => { if (cal) load(); };
   void session;
 })();

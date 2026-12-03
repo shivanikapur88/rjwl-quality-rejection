@@ -28,8 +28,8 @@ echo "5. re-run 08 again (idempotent), then 09 (runbook order: 08 before 09)"; $
 echo "6. trigger: deactivating the only admin is refused"
 $Q -d QRUP -Q "UPDATE qa.Users SET IsActive = 0 WHERE Username = 'admin1'" > "$TMP" 2>&1 || true; grep -q "At least one active administrator must remain" "$TMP" || fail "trigger did not refuse"; echo "   At least one active administrator must remain"
 echo "7. round 2/3 upgrades on the same database: 11, 12 (backfills the old entry), 13; then all three again"
-for f in 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients; do $Q -d QRUP -i $DB_DIR/$f.sql >/dev/null; done
-for f in 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients; do $Q -d QRUP -i $DB_DIR/$f.sql >/dev/null; done
+for f in 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients 17_upgrade_master_phenomenon_report_class 18_upgrade_master_analysis_datasets; do $Q -d QRUP -i $DB_DIR/$f.sql >/dev/null; done
+for f in 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients 17_upgrade_master_phenomenon_report_class 18_upgrade_master_analysis_datasets; do $Q -d QRUP -i $DB_DIR/$f.sql >/dev/null; done
 n=$($Q -d QRUP -h -1 -Q "SET NOCOUNT ON; SELECT COUNT(*) FROM qa.QualityRejectionEntries WHERE ProductionDate IS NULL OR ShiftCode IS NULL" | tr -d '[:space:]')
 [ "$n" = "0" ] || fail "entries without production day after 12: $n"; echo "   old entry has a production day and shift"
 $Q -d QRUP -h -1 -Q "SET NOCOUNT ON; IF OBJECT_ID('qa.ProductionCounts') IS NULL THROW 50000, 'no ProductionCounts', 1; SELECT '   production counts table present'"

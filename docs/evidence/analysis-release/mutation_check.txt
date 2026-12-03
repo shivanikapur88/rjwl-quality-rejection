@@ -1,0 +1,16 @@
+control (unmutated): 0 failed of 251: 
+G1 exact-match CR rule (setting always added): DETECTED 2 failed of 251: Exact_match_rule_for_historical_register_days(register:, Casting_loss_adds_up_to_CR_with_the_exact_match_rule
+G2 missing GDC count left out of the period rate: DETECTED 1 failed of 251: A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month
+G3 tracker keys include casting date: DETECTED 3 failed of 251: A_tracker_can_balance_and_still_be_wrong, Same_machine_on_both_dates_keeps_the_attribution, A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only
+G4 cohort numerator excludes earlier-cast wheels: DETECTED 4 failed of 251: Unknown_machine_stays_visible_and_both_wheels_cast_counts_are_kept, Leak_cohort_uses_matching_numerator_and_denominator_and_keeps_October_cast_out, The_leak_headline_leaves_out_wheels_cast_after_the_last_test_and_works_for_any_cohort, A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only
+G5 missing denominator is no rate (not 0%): DETECTED 1 failed of 251: A_low_volume_row_stays_visible_and_a_missing_denominator_never_ranks_as_zero
+G6 supervisor needs every dataset shop: DETECTED 1 failed of 251: Inspectors_and_supervisors_outside_the_dataset_shops_cannot_read_analysis
+G7 suppression when dates ran on different machines: DETECTED 2 failed of 251: A_tracker_can_balance_and_still_be_wrong, A_die_drill_down_shows_that_die_s_casting_dates_and_machines_only
+G8 no-casting day is neutral 0% display: DETECTED 1 failed of 251: A_confirmed_no_casting_day_shows_No_casting_and_its_rejects_reach_the_month
+G9 app: another day clears the register comparison: DETECTED 1 failed of 251: Summary_compares_the_same_day_and_shift_with_the_plant_register_and_opens_the_reconciliation
+G10 validation before publication: DETECTED 2 failed of 251: A_refused_bundle_leaves_the_last_complete_version_and_zero_row_tables_keep_their_metadata, Publishing_refuses_an_unknown_shop_code_and_an_unknown_model_or_die_is_an_error
+G11 leak headline leaves out wheels cast after the last test: DETECTED 1 failed of 251: The_leak_headline_leaves_out_wheels_cast_after_the_last_test_and_works_for_any_cohort
+G12 casting loss states the unresolved adjustment: DETECTED 1 failed of 251: Casting_loss_states_the_unresolved_adjustment_and_the_CR_in_the_rate
+G13 null tables are listed problems: DETECTED 1 failed of 251: Null_tables_and_unknown_shops_are_listed_problems_never_server_errors
+G14 stage filter gives no false 0% for another stage: DETECTED 1 failed of 251: A_stage_filter_never_shows_a_false_zero_rate_for_another_stage
+G15 unknown shop codes refused at publication: DETECTED 1 failed of 251: Publishing_refuses_an_unknown_shop_code_and_an_unknown_model_or_die_is_an_error

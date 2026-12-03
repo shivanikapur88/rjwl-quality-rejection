@@ -865,3 +865,20 @@ Astra confirmed that on a newly opened form the delayed-commit discard leaves on
 **Plant rule in the app (owner's instruction, 30 Nov).** Machine-setting rejections (phenomenon `SETTING`) count in CR, the GDC shop, and leave the machining shop's figures. The report states the transferred quantity (`SettingTransfer`, `SettingMovedOut` / `SettingMovedIn`), and the grand total is unchanged. Machine rows still list everything booked on the machine. The machining production count is used as uploaded; whether it already excludes setting wheels is still to confirm. Integration test `SettingRuleTests`; with the transfer disabled, it fails.
 
 **Not covered:** Android foreground and frame timing, and the release-signed handset acceptance pair, still need a device.
+
+### Astra seventeenth recheck at `d125b98` (PR #12)
+
+Fixed in `16dac59` (branch `claude/seventeenth-recheck`), the base of the analysis release.
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | Selecting GDC changed its rate (8% → 5%): the drill-down lost the setting rejections booked in the machining shops. | A view with the casting shop but not the machining shops still counts their setting rejections in CR, from the shops the viewer may access; hidden or unreadable sources are named. | `SettingRuleTests` (GDC-only view = all-view GDC row), analysis E2E 1a–1g |
+| 2 | **High** | A mixed publication of the shared dashboard could erase rework (an empty table carried no revision; a missing lease let both publishers run). | Shared dashboard v16: the revision is in the column **name** (`pub_<rev>`) and in the source record (`updated.pub`); readers compare revisions, not file names; Replace refuses without lease support. The app's own analysis datasets publish one whole bundle per transaction instead. | dashboard acceptance AM–AP; `AnalysisDatasetTests` |
+| 3 | **High** | The leak parser certified agreement while assigning failures to the wrong machine (die totals compared, not casting dates). | Consolidate is compared with the daily sheets on **model + die + casting date**; a die whose dates disagree on different machines has its attribution withheld; machine rows include "not attributed". | `AnalysisReleaseTests.A_tracker_can_balance_and_still_be_wrong`, E2E 3a–3b |
+| 4 | Medium | The SETTING filter lost the casting denominator. | With the casting shop in view, its production is the denominator. | E2E 1f (3 ÷ 100) |
+| 5 | Medium | Renaming the setting phenomenon rewrote historical CR. | db/17 `ReportClass = MachineSetting`; reports use the class, never the name. | `SettingRuleTests` (rename keeps quantities) |
+| 6 | Medium | A discarded legacy save forgot a later exclusion. | Declining or claiming an origin on a watched save is persisted, with rollback on a failed write. | `Y1_…` |
+| 7 | Medium | Month confirmation went stale between preview and Replace; an unreadable month bypassed it. | The shown month is re-read under the lease before the first switch; a change or an unreadable month needs a fresh confirmation. | dashboard acceptance AO–AO3 |
+| 8 | Medium | The 14-day protection ended early at 2,001 watches. | Watches are trimmed by age only. | `Y2_…` |
+
+**Also:** the leak card uses failures and volumes from the same cohort and labels the test cutoff; late casting dates show "awaiting test coverage"; the 264 unattributed failures stay visible; machine rankings are deferred ("for investigation, not a ranking"). The 14-day window still needs RJWL's acceptance. Seeds 1–2,550 pass on this code.

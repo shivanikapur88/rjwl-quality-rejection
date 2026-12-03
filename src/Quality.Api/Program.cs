@@ -50,6 +50,8 @@ builder.Services.AddScoped<EntryCorrectionService>();
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<MachineLookupService>();
 builder.Services.AddScoped<ProductionCountService>();   // round 3
+builder.Services.AddScoped<Quality.Core.Analysis.IAnalysisDatasetStore, Quality.Data.EfAnalysisDatasetStore>();   // analysis release (db/18)
+builder.Services.AddScoped<Quality.Core.Analysis.AnalysisService>();
 builder.Services.AddSingleton(new CorrectionOptions(cfg.GetValue("Corrections:MaxAgeDays", 30)));
 builder.Services.AddSingleton<IShiftCalendarProvider, ShiftCalendarProvider>();
 builder.Services.AddSingleton<IdentityPasswordVerifier>();
