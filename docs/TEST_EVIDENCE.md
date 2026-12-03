@@ -1066,3 +1066,7 @@ Base: `claude/dashboard-v22` (`1229c9a`). Page only; published as store version 
 ## 40. Shared dashboard v24: stock between stages (branch `claude/dashboard-v24`)
 
 The plant's two WIP workbooks (estimates) are parsed into `wip_snapshots`, with every sheet total checked: 32 of 32 agree on the plant's files. They are shown on a Data & KPIs card as stock counts only: blank where not counted, MIX REWORK kept separate, no rates. Synthetic tests: parser (good and two tampered workbooks), card K1–K5 and 3/3 mutants, v23 suites unchanged. The logo now loads from a store asset, which brought the page under the store's 256 KiB document limit (about 4.5 KB left). Published as store version 26 and read back identical.
+
+## 41. Shared dashboard v25: Astra's review of the WIP card (branch `claude/dashboard-v25`)
+
+Partial stage totals are labelled. Two counts on one date are never added: the importer refuses them, and the card keeps them apart. Stage headings, every subtotal and the grand total are required by the importer. Quantities must be whole wheels, and a refused import keeps the last accepted file. "Not counted" and "Cell blank" are visible on phones, and a load error is named. Card K1–K9 pass; 12 importer cases (9 refused); 14/14 mutants detected; the v23 suites pass on the built page. A build step publishes the comment-stripped page with a check on the stored size: 235,862 of 262,144 bytes. Published as store version 27 and read back identical.

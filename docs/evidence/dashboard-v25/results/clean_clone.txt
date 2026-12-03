@@ -1,0 +1,7 @@
+Clean clone of claude/dashboard-v25 at f2d309d (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- tools/build_page.py rebuilds analysis-dashboard-page-v25.html byte for byte from the source; it equals the stored page (version 27);
+  stored document 235,862 bytes, headroom 26,282
+- 12 importer cases regenerated and run: every defect case refused with the previous file kept; good, footer and partial accepted
+- synthetic WIP table identical to the one used for the results
+- v25wip.js K1-K9 on the built page: all pass (logo mapped from src/Quality.Api/wwwroot/dashboard/icons/rico-logo-white.png)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px

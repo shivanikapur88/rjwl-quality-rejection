@@ -1,0 +1,17 @@
+{
+ "what": "Shared dashboard page v25: Astra's review of the WIP card (v24); a build step for the store's document limit",
+ "page": {
+  "store_version_before": 26,
+  "store_version_after": 27,
+  "written": "files/index.html, pinned to version 26",
+  "published_sha256": "0e22646602c09cff1c8e8a0eb98ead4def41511206a46aa70075a67d11437639",
+  "source_sha256": "533b027bf2bab48809af338d959256c65412fc8c0844d2bba9db9ffcc080595d",
+  "stored_bytes": 235862,
+  "limit": 262144,
+  "read_back": "equal to analysis-dashboard-page-v25.html; tools/build_page.py rebuilds it byte for byte from the source"
+ },
+ "data": {
+  "changed": "none: the plant's WIP files pass the v25 importer (104 checks, all agree) and give a table identical to the published wip_snapshots.csv"
+ },
+ "plant_data": "none in this folder"
+}
