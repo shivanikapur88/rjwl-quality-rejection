@@ -41,6 +41,21 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 | **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (`WipRules.Reconcile`) | area × period | Plant QM | Calculated | `WipRules` unit test |
 | **Mappings** (models, dies, machines, defects) | Reference | Administrator | Admin: models and dies from the die-wise workbook; defects from the DPR sheet columns | — | — | Master | Defect catalogue test (169 options, all linked to phenomena); die master test |
 
+## Screens (stage B2)
+
+The register's screens are at `/register` on the API server. They are made for Android tablets (Chrome, installed from the browser menu), and also work on phones and desktops. Operator and Quality Manager screens have English and Hindi.
+
+| Journey | Role | Screen | What it replaces | Walkthrough evidence |
+|---|---|---|---|---|
+| Start of shift | Operator | *Start your shift*: station, shift, production day, the machines run (only the station's own machines) | The name and machine columns written on each sheet | `02_operator_start`, machine checks for GDC-CAST and MC-LINE |
+| Punch | Operator | *Production count*, *Reject*, *Transfer / return*, *Leak test*, *Rework*, *WIP count*, as the station offers | The DPR and tracker rows above | `03_operator_reject_form`, `05_operator_shift`, `16_operator_shift_machining` |
+| Correct a returned entry | Operator | *Correct* on a returned entry (new version, field-by-field change) | Overwriting a cell | `07_operator_returned` |
+| Hand over | Operator | *Hand over / close my shift* (blocked while an entry is still on the tablet) | Verbal handover | `08_operator_handover`, `14_operator_close_blocked` |
+| Review | Quality Manager | *To review*, *Returned*, *Posted* (Ratify & approve, Return with a note, Void as duplicate with a link; Amend or Reverse a posted entry with a reason) | Checking the sheet and signing it | `06_qm_review`, `11_qm_amendment_no_self_approval` |
+| Close the shift | Quality Manager | *Handover & close*: machine states, who worked which station and machines, close, reopen (plant QM), hand to an alternate | Shift-end sign-off | `09_qm_handover` |
+| Morning meeting | Management (read only), QM | *Morning*: rates with the working, open shifts, top 3 defects, waiting decisions, leakage and rework | Rej. Trends, Dashboard for mail, Pareto sheets | `17_morning` |
+| Period and dies | Management, QM | *Period*: Σ rejects ÷ Σ production, exclusions, dies with exposure | Rej. Trends MTD, die-wise tracker | `18_period` |
+
 ## Plant questions (unresolved)
 
 1. **Models and dies.** Answered by the die-wise workbook: die = model + cavity no. The November file reads as 17 models and 80 dies (checked privately; the master stays out of Git and is loaded by the administrator). Still open: does a GDC machine always cast the same die, or does the die change between shifts? The register allows a count per die on each machine-shift.
@@ -53,3 +68,5 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 7. **Die exposure threshold.** Is 2,000 wheels the right point to stop calling a die rate provisional?
 8. **"Others".** The register asks for a remark whenever "Others" is chosen. Should frequent remarks become new options?
 9. **Leak re-runs.** A wheel that fails and then passes counts as one failed wheel. Please confirm.
+11. **Machines at each station.** The register maps each machine to one station (the GDC casting machines to GDC-CAST, the machining machines to MC-LINE, the leak testers to LEAK). Please confirm the list of machines at each station, and whether any machine moves between stations.
+12. **Hindi wording.** The Hindi screens use plain shop-floor Hindi; defect, model, die and machine names stay as on the sheets. Please have an operator and a supervisor read every screen and mark any word they would say differently.

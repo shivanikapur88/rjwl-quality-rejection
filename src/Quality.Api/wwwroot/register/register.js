@@ -173,6 +173,7 @@
   const personName = id => ((S.ctx.people || []).find(p => p.id === id) || {}).displayName || (S.session && id === S.session.userId ? S.ctx.displayName : T('user {0}', id));
   const modelOf = id => S.models.find(m => m.id === id);
   const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
+  const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
   const stageLabel = s => tr({ GDC: 'GDC (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
   const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final' })[s] || s;
   const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
@@ -181,7 +182,7 @@
   /** One line title and detail lines describing an entry's payload, in floor words. */
   function describe(kind, p) {
     const lines = [];
-    const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieName(p.dieId)) : null].filter(Boolean).join(', ');
+    const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
     switch (kind) {
       case 'Production':
@@ -878,7 +879,7 @@
     body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every shift of the day is closed.' })),
-      el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
+      el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect === 'WarmUp' ? catLabel('WarmUp') : t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
       el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
       el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
         m.leakage.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Air leakage, by casting date (each wheel once)' }),

@@ -55,7 +55,7 @@ async function shot(page, name, view, desc) {
   const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
   if (change) { await page.setViewportSize(VIEW[view]); await page.waitForTimeout(200); }
   const file = `${name}_${view}.jpg`;
-  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; });
+  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; window.scrollTo(0, 0); });
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
   shots.push({ file, view: VIEW_NAME[view], desc });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -202,7 +202,9 @@ async function main() {
     await gp.goto(BASE + '/register/');
     await shot(gp, '01_sign_in', 'phone', 'Sign-in: each person signs in with their own ID and password or PIN; nobody picks a name from a list.');
     await axe(gp, 'sign-in');
+    check('sign-in: hidden controls stay hidden ("Sign out" is not shown before anyone signs in)', !(await gp.locator('#signout').isVisible()) && !(await gp.locator('#source').isVisible()));
     await signIn(gp, 'op.gdc');
+    check('sign-in: after signing in, "Sign out" and the synthetic-data badge are shown', await gp.locator('#signout').isVisible() && await gp.locator('#source').isVisible());
     check('operator: the start screen asks for station, shift, production day and machines', await onStart(gp));
     check('operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2', (await gp.locator('input[name=machine]').count()) === 2 && /SYN-G1[\s\S]*SYN-G2/.test(await text(gp)));
     await shot(gp, '02_operator_start', 'tablet', 'Operator: start the shift at a station with the machines run (two GDC casting machines).');
@@ -334,9 +336,8 @@ async function main() {
     check('server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author', am && am.submission.status === 'Approved' && cur(am.submission).quantity === 48 && am.submission.decisions.at(-1).decidedBy === fx.ids.pqm);
 
     // ======================================================== Day 1, machining, leak test, rework and WIP: Synthetic Operator Machining (tablet portrait)
-    const m = await actor(browser, 'op.mc', 'tablet', { sw: true }); actors.push(m); let mp = m.page;
+    const m = await actor(browser, 'op.mc', 'tablet'); actors.push(m); let mp = m.page;
     await signIn(mp, 'op.mc');
-    await mp.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready.then(() => true)).catch(() => null);
     await mp.locator('label.choice', { has: mp.locator('input[name=station]'), hasText: 'MC-LINE' }).locator('input').check();
     const offered = await mp.locator('input[name=machine]').evaluateAll(xs => xs.map(x => x.closest('label').innerText.split('\n')[0]));
     check('machines: MC-LINE offers only its own machines SYN-M1 and SYN-M2 (not the leak testers)', offered.join(',') === 'SYN-M1,SYN-M2', offered.join(', '));
@@ -352,9 +353,11 @@ async function main() {
       return route.continue();
     });
     await reject(mp, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 1, model: 'SYN-MODEL-A' });
-    await mp.waitForSelector('.chip.awaiting', { timeout: 15000 }); await mp.waitForTimeout(200);
-    check('failure: a lost answer leaves the entry "Awaiting server confirmation" on the tablet', /Awaiting server confirmation/.test(await text(mp)) && /sent again automatically/.test(await text(mp)));
-    await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost; the tablet keeps it as "Awaiting server confirmation" and sends the same id again.');
+    for (let i = 0; i < 150 && dropped === 0; i++) await mp.waitForTimeout(100);   // the server has stored it; its answer is dropped
+    await settle(mp);
+    await mp.waitForFunction(() => /1 entry on this tablet not yet confirmed/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
+    check('failure: after a lost answer the tablet keeps the entry as not yet confirmed (it is resent with the same id)', dropped === 1 && /not yet confirmed by the server/.test(await mp.locator('#outboxCount').innerText()));
+    await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet keeps its copy as not yet confirmed and sends the same id again; the server answers "already received".');
     await mp.unroute('**/api/register/submissions');
     await sent(mp);
     let ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
@@ -377,12 +380,12 @@ async function main() {
     t = await text(mp);
     check('offline: closing the shift is blocked while an entry of the shift is still on the tablet', /still on this tablet/.test(t) && await mp.getByRole('button', { name: 'Close my shift' }).isDisabled());
     await shot(mp, '14_operator_close_blocked', 'tablet', 'Offline: the shift cannot be closed while an entry is still on the tablet.');
-    await mp.close();
+    await mp.close();                                   // the app is closed with the entry still on the tablet
+    await m.ctx.setOffline(false);
     mp = m.page = await newPage(m);
     await mp.goto(BASE + '/register/'); await mp.waitForSelector('#loginForm');
-    check('recovery: after the app is closed and reopened offline, the sign-in screen says an entry waits on this tablet', /1 entry saved on this tablet waits to be sent/.test(await mp.locator('#waiting').innerText()));
-    await shot(mp, '15_sign_in_entry_waiting', 'phone', 'Recovery: the app was closed while offline; on reopening, the sign-in screen says one entry waits on this tablet.');
-    await m.ctx.setOffline(false);
+    check('recovery: after the app is closed and reopened, the sign-in screen says an entry waits on this tablet', /1 entry saved on this tablet waits to be sent/.test(await mp.locator('#waiting').innerText()));
+    await shot(mp, '15_sign_in_entry_waiting', 'phone', 'Recovery: the app was closed with an entry still on the tablet; on reopening, the sign-in screen says one entry waits to be sent.');
     await signIn(mp, 'op.mc'); await sent(mp);
     ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
     check('recovery: after sign-in the waiting entry reaches the server (three leak tests, one copy each)', ml.filter(v => v.submission.kind === 'LeakTest').length === 3);
@@ -405,7 +408,9 @@ async function main() {
     check('reviewer: the twelve machining-shop entries of day 1 are approved', approvedM === 12, `${approvedM} approved`);
     await qmFilter(qp, 'handover', { shop: CNC, date: D1, shift: 'A' });
     const closeM = qp.getByRole('button', { name: 'Close shift' }); if (await closeM.count()) { await closeM.click(); await settle(qp); }
-    check('reviewer: day 1 shift A in the machining shop is Closed', /\bClosed\b/.test(await text(qp)));
+    t = await text(qp);
+    check('reviewer: day 1 shift A in the machining shop is Closed', /\bClosed\b/.test(t), t.slice(0, 900).replace(/\s+/g, ' '));
+    await shot(qp, '16b_qm_handover_machining', 'desktop', 'Quality Manager: day 1 in the machining shop, closed: two machining machines with counts; the leak testers need none.');
 
     // ======================================================== Day 2: no casting; 20 machined with one CRAM reject
     await startShift(gp, { station: 'GDC-CAST', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
@@ -464,6 +469,17 @@ async function main() {
     check('Hindi: the Quality Manager screen switches to Hindi', (await qp.evaluate(() => document.documentElement.lang)) === 'hi' && /हैंडओवर/.test(t));
     await shot(qp, '21_qm_handover_hindi', 'landscape', 'Hindi: the Quality Manager\'s handover and close screen.');
     await axe(qp, 'reviewer handover (Hindi)');
+
+    // the installed app opens without the network: the service worker keeps the register's own files (never /api)
+    const w = await actor(browser, 'offline-shell', 'tablet', { sw: true }); actors.push(w);
+    await w.page.goto(BASE + '/register/'); await w.page.waitForSelector('#loginForm');
+    const swReady = await w.page.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active)).catch(() => false);
+    await w.ctx.setOffline(true);
+    await w.page.reload().catch(() => { });
+    const shellOk = await w.page.locator('#loginForm').isVisible().catch(() => false);
+    check('offline: the installed app (service worker) opens its sign-in screen with no network', swReady && shellOk && /Offline/.test(await w.page.locator('#net').innerText().catch(() => '')));
+    await shot(w.page, '22_app_opens_offline', 'tablet', 'Offline: the register opens from its saved files with no network and says entries stay on this tablet.');
+    await w.ctx.setOffline(false);
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {
