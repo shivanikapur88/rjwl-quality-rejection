@@ -1,0 +1,25 @@
+Simulator seeds 1-2,400 on the final app code (4 batches of 600, RJ_SIM_FIRST / RJ_SIM_RUNS)
+== RJ_SIM_FIRST=1 RJ_SIM_RUNS=600
+Running tests from /home/user/rjwl-round3/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 7m 31s 716ms
+== RJ_SIM_FIRST=601 RJ_SIM_RUNS=600
+Running tests from /home/user/rjwl-round3/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 7m 34s 600ms
+== RJ_SIM_FIRST=1201 RJ_SIM_RUNS=600
+Running tests from /home/user/rjwl-round3/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 7m 33s 055ms
+== RJ_SIM_FIRST=1801 RJ_SIM_RUNS=600
+Running tests from /home/user/rjwl-round3/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+  total: 1
+  failed: 0
+  succeeded: 1
+  duration: 7m 31s 866ms

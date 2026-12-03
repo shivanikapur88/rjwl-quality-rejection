@@ -257,7 +257,9 @@ public sealed class ReportService
     /// <summary>Each entry is paired with the closest EARLIER matching entry inside the window (a run of three gives two pairs).</summary>
     public static IEnumerable<PossibleDuplicateDto> FindPossibleDuplicates(IEnumerable<QualityRejectionEntry> rows)
     {
-        foreach (var g in rows.Where(e => e.ReversedAt == null)
+        // Astra eleventh recheck: a correction's replacement entry is written by an approved correction (its creation time is the
+        // approval, its production day the original's), never by a phone Save, so it can't be a double save and takes no part.
+        foreach (var g in rows.Where(e => e.ReversedAt == null && e.CorrectsEntryId == null)
                      .GroupBy(e => (e.ShopId, e.InspectorId, e.MachineId, e.RejectionPhenomenonId, e.Quantity)))
         {
             var list = g.OrderBy(e => e.ServerCreatedAt).ThenBy(e => e.Id).ToList();

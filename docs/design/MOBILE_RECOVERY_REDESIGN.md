@@ -143,7 +143,7 @@ under a different submission id. Supervisors review the log. The rates of confir
 - **No separate coordinator class.** The operation context (sign-in object, server, visit token), the read-only gate, durable receipts, decisions and owner notices are implemented in `EntryDraftStore` and `EntryFormViewModel`. The rule of §3.2 applies to every async path: a durable effect always happens, and a UI effect happens only if the context still holds. The store format stays 4, with new optional fields; older files load unchanged.
 - **Certain failures keep the record.** A 503, 429, 401, retryable 409 or certificate failure keeps the confirmed record (state Ready). Only a permanent refusal by the entry endpoint (validation, inactive phenomenon or machine) lets a first attempt go; that is the Refused state.
 - **The server log is computed, not written.** Possible duplicates are found when the report is read. That gives the same list as `qa.PossibleDuplicates` without a new table in three entry databases, and without an extra write on the save path.
-- **The simulator runs 40-step sequences.** By default 60 seeds run in the unit suite; 2,400 seeds were run for this round. Storage write failures are covered by the existing unit tests, not by the simulator.
+- **The simulator runs 40-step sequences.** By default 60 seeds run in the unit suite; 2,400 seeds were run for each round. Since the eleventh recheck it also injects storage write failures, kills the app between writes, drives Settings sign-out and fails the confirmation page.
 - **One form per machine** is enforced in effect, not by navigation. A second form shows the same unsettled save (its opening check), and receipts and decisions are shared through the store.
 - **Astra tenth recheck.**
   - Kept copies (*Draft*) are written to the phone with the other records. A Save-pressed copy is written **before** any lookup or question.
@@ -153,4 +153,13 @@ under a different submission id. Supervisors review the log. The rates of confir
   - Settings and Home bind their prompts and late answers to the visit.
   - "Start a new rejection" keeps the earlier save (there is no discard of a confirmed save on the phone; a mistaken one is sent and then corrected through a correction request).
   - The possible-duplicates report anchors each pair on its later entry.
+- **Astra eleventh recheck.**
+  - Kept copies are removed or moved only by **exact id** (with the hash of what was sent under it), never by equal details.
+  - A Save-pressed copy carries a *Pressed* flag: sign-out keeps it, and it counts as unresolved for the server-change rule.
+  - Settlement, stored hash, receipt and owner notice are **one write** (`SettleStored`); a payload mismatch keeps the details under a fresh id in the same write (`SettleAndRekey`). Lookups settle only on an equal full payload.
+  - Receipts are versioned (`V = 2`); a PR #4 receipt is matched by its own rule. Receipts are aged out only at start-up.
+  - The receipt is recorded and the stored id retired **before** the confirmation page opens.
+  - A form reused through a new query releases its previous binding first.
+  - Editing away from a save the server certainly never stored gives the form a fresh id; a save that may have reached the server keeps its id (a retype is a retry; a new wheel uses **Start a new rejection**).
+  - Correction replacements are not listed as possible duplicates.
 

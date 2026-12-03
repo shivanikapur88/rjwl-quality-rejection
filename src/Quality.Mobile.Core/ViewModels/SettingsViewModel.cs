@@ -88,7 +88,9 @@ public sealed class SettingsViewModel : BaseViewModel
 	private Func<bool> Bind()
 	{
 		var visit = _visit; var signIn = _session.User; var server = _settings.BaseUrl;
-		return () => visit == _visit && _shown && ReferenceEquals(_session.User, signIn) && SameServer(_settings.BaseUrl, server);
+		// Astra eleventh recheck: an unchanged address counts as the same, including the empty address of a fresh handset.
+		return () => visit == _visit && _shown && ReferenceEquals(_session.User, signIn)
+			&& (string.Equals((_settings.BaseUrl ?? "").Trim(), (server ?? "").Trim(), StringComparison.Ordinal) || SameServer(_settings.BaseUrl, server));
 	}
 
 	public override Task OnAppearingAsync()
@@ -148,7 +150,10 @@ public sealed class SettingsViewModel : BaseViewModel
 	/// <summary>The session was ended because the server changed: go to sign-in (otherwise every call fails as "session expired").</summary>
 	private async Task SignedOutAsync(string outcome)
 	{
+		var still = Bind();
 		await _dialogs.AlertAsync("Signed out", (outcome + " You were signed out because the server address changed. Sign in to the new server.").TrimStart());
+		// Astra eleventh recheck: answered after someone signed in again (or Settings was left), the alert navigates nobody.
+		if (!still() || _session.IsAuthenticated) return;
 		await _nav.GoToAsync(Routes.Login);
 	}
 

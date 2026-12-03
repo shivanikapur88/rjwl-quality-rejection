@@ -82,7 +82,7 @@ public sealed partial class MobileViewModelTests
     public async Task An_old_format_save_recorded_on_this_server_is_settled_without_asking()
     {
         var id = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[id] = Saved(id);
+        server.Stored[id] = Saved(id) with { Remarks = "made on A" };   // the server holds what was saved
         var drafts = new EntryDraftStore(new MemoryStorage { Json = LegacyJson(id) }) { CurrentServer = () => "https://plant-a.example" };
         await _session.StartAsync(new LoginResponse("tok", DateTime.UtcNow.AddHours(8), 42, "E42", "Inspector", "QualityInspector"));
         _http.Respond = server.Handle;

@@ -35,7 +35,9 @@ public sealed partial class MobileViewModelTests
     private sealed class Nav : INavigator
     {
         public readonly List<(string Route, IDictionary<string, object>? Args)> Calls = new();
-        public Task GoToAsync(string route, IDictionary<string, object>? args = null) { Calls.Add((route, args)); return Task.CompletedTask; }
+        public bool FailNext;   // the next navigation throws (the page could not open)
+        public Task GoToAsync(string route, IDictionary<string, object>? args = null)
+        { Calls.Add((route, args)); if (FailNext) { FailNext = false; throw new InvalidOperationException("navigation failed"); } return Task.CompletedTask; }
         public Task GoBackAsync() { Calls.Add(("..", null)); return Task.CompletedTask; }
     }
     private sealed class Dialogs : IDialogs
@@ -59,7 +61,8 @@ public sealed partial class MobileViewModelTests
     private readonly EntryDraftStore _drafts = new();
     private readonly ApiClient _api;
 
-    public MobileViewModelTests() => _api = new ApiClient(new HttpClient(_http), new Settings(), _session);
+    private readonly Settings _apiSettings = new();   // the address the client sends to (the simulator switches it with the server)
+    public MobileViewModelTests() => _api = new ApiClient(new HttpClient(_http), _apiSettings, _session);
 
     private static HttpResponseMessage Json<T>(HttpStatusCode s, T body) => new(s) { Content = JsonContent.Create(body) };
     private static HttpResponseMessage Problem(HttpStatusCode s, string code, string title) =>

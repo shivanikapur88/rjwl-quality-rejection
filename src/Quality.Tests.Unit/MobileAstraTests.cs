@@ -36,7 +36,10 @@ public sealed partial class MobileViewModelTests
                 var body = JsonDocument.Parse(await r.Content!.ReadAsStringAsync()).RootElement;
                 var id = body.GetProperty("submissionId").GetGuid();
                 var replay = Stored.ContainsKey(id);
-                if (!replay) Stored[id] = Saved(id) with { Id = Stored.Count + 1, Quantity = body.GetProperty("quantity").GetInt32() };
+                // The server keeps what was POSTED (phenomenon, quantity, remarks), as the real one does.
+                if (!replay) Stored[id] = Saved(id) with { Id = Stored.Count + 1, Quantity = body.GetProperty("quantity").GetInt32(),
+                    PhenomenonId = body.GetProperty("phenomenonId").GetInt32(),
+                    Remarks = body.TryGetProperty("remarks", out var rm) && rm.ValueKind == JsonValueKind.String ? rm.GetString() : null };
                 if (LoseNextAnswer) { LoseNextAnswer = false; throw new TaskCanceledException("answer lost"); }
                 return Json(replay ? HttpStatusCode.OK : HttpStatusCode.Created, new CreateEntryResult(Stored[id], replay));
             }

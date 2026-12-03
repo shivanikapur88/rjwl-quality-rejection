@@ -16,7 +16,7 @@ public sealed partial class MobileViewModelTests
     public async Task Dismissing_the_legacy_origin_prompt_sends_nothing_and_keeps_the_earlier_save()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);                                // already stored; its record is from before the update
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };                                // already stored; its record is from before the update
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 1) };
         var drafts = new EntryDraftStore(storage) { CurrentServer = () => "https://plant-a.example" };
         _http.Respond = r => r.RequestUri!.AbsolutePath.Contains("/by-submission/") ? Task.FromResult(Unavailable()) : server.Handle(r);
@@ -41,7 +41,7 @@ public sealed partial class MobileViewModelTests
     public async Task A_sign_in_or_server_change_during_the_check_sends_nothing_and_keeps_the_entry()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };
         var here = "https://plant-a.example";
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, here, 4) };
         var drafts = new EntryDraftStore(storage) { CurrentServer = () => here };
@@ -90,7 +90,7 @@ public sealed partial class MobileViewModelTests
     public async Task A_different_rejection_decision_does_not_survive_Clear()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);                                // A already stored
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };                                // A already stored
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = r => r.RequestUri!.AbsolutePath.Contains("/by-submission/") ? Task.FromResult(Unavailable())

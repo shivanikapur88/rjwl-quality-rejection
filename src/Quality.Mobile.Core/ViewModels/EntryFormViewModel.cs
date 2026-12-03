@@ -138,6 +138,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (Gated) { OnPropertyChanged("QuantityText"); return; }   // redesign: read-only while an earlier save is checked
 			if (Set(ref _qty, value ?? "", "QuantityText"))
 			{
+				UserEdited();
 				OnPropertyChanged("HasQuantityError");
 				OnPropertyChanged("SummaryText");
 				OnPropertyChanged("CanSubmit");
@@ -194,6 +195,34 @@ public sealed class EntryFormViewModel : BaseViewModel
 	public bool HasFormData => _selected is not null || Remarks.Length > 0 || _qty.Trim() != "1";
 
 	/// <summary>The form shows exactly <paramref name="p"/>'s details (compared as the server compares them).</summary>
+	/// <summary>Astra eleventh recheck (simulator): once the inspector edits the form away from an unsettled save that CERTAINLY never
+	/// reached the server (refused, not lost), the form is no longer that save: it takes a fresh id at once, the earlier save stays
+	/// pending under its own id, and the same details typed again later are asked about instead of being merged into it. A save that
+	/// MAY have reached the server (lost answer, still on its way) keeps the id on the form, so retyping it after Clear replays it
+	/// (the common path after a timeout); a genuinely new wheel there is entered with "Start a new rejection".</summary>
+	private void UserEdited()
+	{
+		if (_internal > 0) return;
+		RotateIfEditedAway();
+	}
+
+	/// <summary>Also when the attempt ENDS (certainly not stored) after the inspector edited the form while it was on its way
+	/// (simulator seed 513): the form then no longer shows that save and must not carry its id.</summary>
+	private void RotateIfEditedAway()
+	{
+		var p = _drafts.AllPending.FirstOrDefault(x => x.SubmissionId == SubmissionId);
+		if (p is null || p.MaybeDelivered || _drafts.IsInFlight(p.SubmissionId) || SameDetails(p)) return;
+		SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
+	}
+
+	/// <summary>Astra eleventh recheck: the form takes a fresh id, and the Save-pressed copy of THESE details moves with it (an explicit
+	/// link; a copy of other details under the old id is another entry and stays where it is).</summary>
+	private void RotateId(PendingSubmission shown)
+	{
+		var old = SubmissionId; SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId");
+		_drafts.MoveKeptCopy(old, SubmissionId, EntryDraftStore.Hash(shown with { SubmissionId = old }));
+	}
+
 	private bool SameDetails(PendingSubmission p) => _selected?.Id == p.PhenomenonId
 		&& EntryDraftStore.PostedQuantity(QuantityText) == EntryDraftStore.PostedQuantity(p.QuantityText)
 		&& EntryDraftStore.PostedRemarks(Remarks) == EntryDraftStore.PostedRemarks(p.Remarks);
@@ -206,6 +235,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 		set
 		{
+			if (Gated) { OnPropertyChanged("SearchText"); return; }   // Astra eleventh recheck: read-only while an earlier save is checked
 			if (Set(ref _search, value, "SearchText"))
 			{
 				ApplyFilter();
@@ -224,6 +254,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (Gated) { OnPropertyChanged("Remarks"); return; }
 			if (Set(ref _remarks, value ?? "", "Remarks"))
 			{
+				UserEdited();
 				OnPropertyChanged("RemarksCounter");
 				OnPropertyChanged(nameof(IsRemarksOpen));
 				OnPropertyChanged(nameof(CanAddRemarks));
@@ -246,6 +277,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (Gated) { OnPropertyChanged("SelectedPhenomenon"); return; }
 			if (Set(ref _selected, value, "SelectedPhenomenon"))
 			{
+				UserEdited();
 				OnPropertyChanged("SummaryText");
 				OnPropertyChanged("HasSelection");
 				OnPropertyChanged(nameof(IsChoosingPhenomenon));
@@ -334,6 +366,20 @@ public sealed class EntryFormViewModel : BaseViewModel
 
 	public override async Task OnNavigatedToAsync(IDictionary<string, object> args)
 	{
+		// Astra eleventh recheck: a form that is reused (Shell applies a new query to it, in either order with its appearance) first
+		// lets go of what it showed: typing is kept as its own inspector's entry for its own machine and server, the fields are
+		// cleared, and a save still on its way keeps the form read-only. Only then is the new inspector or machine bound.
+		var nextMachine = BaseViewModel.Arg<MachineDto>(args, "machine");
+		if (_openedUser is not null && _shop is not null && _stage is not null && _machine is not null
+			&& (_session.User?.UserId != _openedUser || _drafts.CurrentServer() != _openedServer || nextMachine?.Id != _machine.Id))
+		{
+			if (HasFormData && _openedUser is int prev && _openedServer is { } prevServer)
+				_drafts.Save(new EntryDraft(prev, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, prevServer, Interrupted: true));
+			if (_submitting) _foreignSave = true;
+			_opSeq++; _resume = null; _resumePending = null; _restored = null; _outcomeUnknown = false;
+			Internally(() => { SelectedPhenomenon = null; QuantityText = "1"; Remarks = ""; SetRemarksOpen(false); });
+			SubmissionId = Guid.NewGuid(); OnPropertyChanged("SubmissionId"); ErrorMessage = null; Notice = null; RaiseGate();
+		}
 		_shop = BaseViewModel.Arg<ShopDto>(args, "shop");
 		_stage = BaseViewModel.Arg<StageDto>(args, "stage");
 		_machine = BaseViewModel.Arg<MachineDto>(args, "machine");
@@ -367,7 +413,12 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 		else
 		{
-			await LoadPhenomenaAsync();   // restores the draft once the phenomena are loaded
+			// Astra eleventh recheck: when an earlier save or a kept entry is already known, the form is read-only from the start (a
+			// slow phenomenon list must not let typing in before the check or restore puts the earlier details back).
+			var known = _resumePending is not null || _resume is not null;
+			if (known) SetRecovering(true);
+			try { await LoadPhenomenaAsync(); }   // restores the draft once the phenomena are loaded
+			finally { if (known) SetRecovering(false); }
 		}
 	}
 
@@ -395,8 +446,17 @@ public sealed class EntryFormViewModel : BaseViewModel
 		ApiResult<EntryDto> found = _shop is null
 			? ApiResult<EntryDto>.Fail(new ApiError(ApiErrorKind.Network, "no_shop", ""))
 			: await _api.FindEntryBySubmissionAsync(_shop.Id, pend.SubmissionId);
-		// Durable, whoever is signed in now; filed under the server the lookup was SENT to (Astra tenth recheck).
-		if (found.IsSuccess) _drafts.RecordReceipt(pend, found.Value!.Id, found.Value.PhenomenonName, found.Value.Quantity, visitServer);
+		// Durable, whoever is signed in now; filed under the server the lookup was SENT to (Astra tenth recheck). Astra eleventh
+		// recheck: the entry found settles this save only if it holds the details and owner the phone confirmed. Another entry under
+		// that id (a payload mismatch earlier) means these details were never stored: they move to a new id, kept and sendable.
+		var match = found.IsSuccess && EntryDraftStore.HashOf(found.Value!) == EntryDraftStore.Hash(pend);
+		var rekeyed = false;
+		if (found.IsSuccess && match) _drafts.SettleStored(pend, found.Value!, receipt: true, visitServer);
+		else if (found.IsSuccess)
+		{
+			var nid = Guid.NewGuid();
+			if (_drafts.SettleAndRekey(pend, nid)) { pend = pend with { SubmissionId = nid, MaybeDelivered = false }; rekeyed = true; }
+		}
 		if (!visitValid())
 		{
 			// Not shown. Astra tenth recheck: if the same inspector is looking at this form again (only the visit changed), the check
@@ -409,7 +469,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return;
 		}
 		// Astra fifth recheck: a receipt is handled FIRST (no origin claim is needed for a save the server already has).
-		if (pend.Server == EntryDraftStore.UnknownOrigin && !found.IsSuccess)
+		if (pend.Server == EntryDraftStore.UnknownOrigin && !match)
 		{
 			// Astra second recheck: saved by an older version without its server. Recorded HERE: it is this server's. Otherwise the
 			// inspector confirms the origin; only a stored confirmation lets it be sent here.
@@ -450,14 +510,24 @@ public sealed class EntryFormViewModel : BaseViewModel
 				return;
 			}
 		}
-		if (found.IsSuccess)
+		if (match)
 		{
-			_drafts.SettlePending(pend.SubmissionId);
 			_outcomeUnknown = false;
 			SubmissionId = Guid.NewGuid();
 			OnPropertyChanged("SubmissionId");
 			var e = found.Value!;
 			Notice = $"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}). The form is ready for a new rejection.";
+		}
+		else if (found.IsSuccess && !rekeyed)
+		{
+			// The new id could not be written: nothing is settled and nothing is shown as stored.
+			Notice = $"Your save at {sentAt} does not match the entry the server holds under its id, and the phone could not store it under a new id yet. It is kept; open this machine again to finish it.";
+		}
+		else if (rekeyed && !(HasFormData && !SameDetails(pend)))
+		{
+			ShowPending(pend);
+			SubmissionId = pend.SubmissionId; _outcomeUnknown = false; OnPropertyChanged("SubmissionId");
+			Notice = $"Your save at {sentAt} was not stored (the server holds a different entry under its id). Its details are kept under a new id: tap Save entry to send them.";
 		}
 		else if (HasFormData && !SameDetails(pend))
 		{
@@ -519,7 +589,18 @@ public sealed class EntryFormViewModel : BaseViewModel
 	}
 
 	/// <summary>Puts back an entry that was being saved when the session expired, keeping its submission id.</summary>
-	private void Restore(EntryDraft d) => Internally(() => RestoreCore(d));
+	private void Restore(EntryDraft d)
+	{
+		// Astra eleventh recheck (simulator): a kept entry is never put back OVER what the inspector has typed in the meantime (for
+		// example while the phenomenon list was failing). Equal details would silently merge a genuinely new rejection into the kept
+		// one; other details would be lost. The kept entry stays on the phone and comes back once this form is saved or cleared.
+		if (HasFormData && SubmissionId != d.SubmissionId)
+		{
+			Notice = "An entry kept for you on this machine is still on the phone. It is shown again after this entry is saved or cleared.";
+			return;
+		}
+		Internally(() => RestoreCore(d));
+	}
 	private void RestoreCore(EntryDraft d)
 	{
 		var freshId = false;
@@ -538,6 +619,13 @@ public sealed class EntryFormViewModel : BaseViewModel
 		QuantityText = d.QuantityText;
 		Remarks = d.Remarks;
 		SubmissionId = freshId ? Guid.NewGuid() : d.SubmissionId;
+		// Astra eleventh recheck (simulator): restored under a fresh id, the kept record moves with it, so it is never restored again
+		// (and sent a second time) under its old id.
+		if (freshId)
+		{
+			_drafts.MoveKeptCopy(d.SubmissionId, SubmissionId, EntryDraftStore.Hash(new PendingSubmission(d.UserId, d.Shop.Id, d.Stage.Id, d.Machine.Id, d.SubmissionId, d.PhenomenonId, d.QuantityText, d.Remarks)));
+			_restored = d with { SubmissionId = SubmissionId };
+		}
 		_outcomeUnknown = !freshId && _drafts.IsPending(d.SubmissionId);   // Clear keeps a pending id
 		OnPropertyChanged("SubmissionId");
 		ErrorMessage = d.Interrupted
@@ -620,9 +708,14 @@ public sealed class EntryFormViewModel : BaseViewModel
 	private void ResetCore()
 	{
 		ExpireOutcomeIfStale();
-		// Astra tenth recheck: clearing the form (Clear, discard, saved, start new) also drops the copy kept for it on the phone.
+		// Astra tenth + eleventh recheck: clearing the form (Clear, discard, saved, start new) drops the copy kept for exactly what it
+		// shows: its id (or the restored copy's id) with these details. Another entry with equal details is another rejection.
 		if (HasFormData && !_foreignSave && _shop is not null && _stage is not null && _machine is not null && _openedUser is int owner)
-			_drafts.DropKeptCopy(new PendingSubmission(owner, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? "", Server: _openedServer ?? ""));
+		{
+			var h = EntryDraftStore.Hash(new PendingSubmission(owner, _shop.Id, _stage.Id, _machine.Id, SubmissionId, _selected?.Id, QuantityText, Remarks ?? ""));
+			_drafts.DropKeptCopy(SubmissionId, h);
+			if (_restored is { } rc && rc.SubmissionId != SubmissionId) _drafts.DropKeptCopy(rc.SubmissionId, h);
+		}
 		SelectedPhenomenon = null;
 		Remarks = "";
 		SearchText = "";
@@ -722,6 +815,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		}
 		_submitting = true;
 		SubmitCommand.RaiseCanExecuteChanged();
+		ErrorMessage = null;   // each press of Save shows its own outcome (a repeated failure is shown again, not left over)
 		var userId = _session.User?.UserId;   // captured now: an expired session clears it
 		// Astra fifth + sixth recheck: another unsettled save of this machine (e.g. the saved state became readable while this
 		// form was open) is settled with the inspector BEFORE anything is sent. The check and the recording of the outgoing save
@@ -743,7 +837,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				var probe = new PendingSubmission(cu, _shop!.Id, _stage!.Id, _machine!.Id, SubmissionId, _selected!.Id, QuantityText.Trim(), Remarks ?? "", Server: startServer);
 				if ((SubmissionId == _settledId && EntryDraftStore.Hash(probe with { Server = "" }) != _settledHash) || _drafts.KeptWithOtherDetails(probe))
 				{
-					SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId");
+					RotateId(probe);
 					continue;
 				}
 				var begun = _drafts.BeginSend(probe, out var other, out var receipt);
@@ -752,7 +846,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				// written to the phone NOW, before any lookup or question, so a restart or interruption cannot lose them.
 				if ((begun == BeginSendResult.OtherReceipt || (begun == BeginSendResult.OtherPending && other is not null && other.SubmissionId != SubmissionId))
 					&& _shop is not null && _stage is not null && _machine is not null
-					&& !_drafts.Save(new EntryDraft(cu, _shop, _stage, _machine, probe.PhenomenonId, probe.QuantityText, probe.Remarks, probe.SubmissionId, startServer, Interrupted: true)))
+					&& !_drafts.Save(new EntryDraft(cu, _shop, _stage, _machine, probe.PhenomenonId, probe.QuantityText, probe.Remarks, probe.SubmissionId, startServer, Interrupted: true, Pressed: true)))
 				{
 					// It could not be written: nothing is asked or sent, and the inspector is told (the details stay on the form).
 					EndSubmitting();
@@ -779,7 +873,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				{
 					// Fable review: the form's own id is an unsettled save of another (or an unconfirmed) server. This entry
 					// gets a fresh id; the earlier save is then asked about like any other.
-					SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId");
+					RotateId(probe);
 					continue;
 				}
 				SetRecovering(true);
@@ -829,6 +923,15 @@ public sealed class EntryFormViewModel : BaseViewModel
 				rekeyedTo = Guid.NewGuid();
 				rekeyStored = _drafts.SettleAndRekey(sent, rekeyedTo.Value);
 			}
+			else if (r.IsSuccess && sent is not null)
+			{
+				// Astra eleventh recheck: settled with the STORED details' fingerprint, its receipt (when wanted) and the owner's notice
+				// (when this visit cannot acknowledge it) in ONE write, so no restart can fall between them.
+				var e1 = r.Value!.Entry;
+				var lateText = $"Entry #{e1.Id}: {e1.PhenomenonName} × {e1.Quantity} on {e1.MachineCode} was saved.";
+				_drafts.SettleStored(sent, e1, receipt: wasUncertain || _drafts.WasContested(sentId) || !here, startServer,
+					!here && userId is int lateOwner ? new OwnerNotice(startServer, lateOwner, lateText, DateTimeOffset.UtcNow) : null);
+			}
 			else RememberOutcome(sent, sentId, r.IsSuccess || r.Error!.Code == "submission_payload_mismatch" ? AttemptOutcome.Stored
 				: r.Error!.OutcomeUnknown ? AttemptOutcome.Unknown
 				: entryAnswered && r.Error!.Code is not ("concurrent_edit" or "duplicate" or "busy") ? AttemptOutcome.Refused
@@ -837,35 +940,37 @@ public sealed class EntryFormViewModel : BaseViewModel
 			{
 				savedOk = true;
 				var e0 = r.Value!.Entry;
-				// Astra tenth recheck: when the visit that pressed Save cannot acknowledge the success (left, handed over, server
-				// changed), the receipt is ALWAYS kept, so a re-typed copy is asked about instead of being stored twice.
-				if (sent is not null && (wasUncertain || _drafts.WasContested(sentId) || !here)) _drafts.RecordReceipt(sent, e0.Id, e0.PhenomenonName, e0.Quantity, startServer);
 				if (!here)
 				{
-					// Nothing is navigated or alerted on another visit or for another inspector. The same inspector still looking at
-					// this form gets a notice on it; otherwise the receipt goes to its owner's Home.
-					var text = $"Entry #{e0.Id}: {e0.PhenomenonName} × {e0.Quantity} on {e0.MachineCode} was saved.";
-					if (_visible && !_foreignSave && signIn is not null && ReferenceEquals(_session.User, signIn) && _drafts.CurrentServer() == startServer)
-					{
-						if (sent is not null && SubmissionId == sentId && SameDetails(sent)) Reset();   // the saved entry is still on the form
-						Notice = text;
-					}
-					else if (userId is int owner) _drafts.AddNotice(owner, text, startServer);
-					// The stored id never stays on this form, whoever is on it (Reset keeps it while this save is still running): a
-					// rejection typed next, even with the same details, is a new save and is asked about through the receipt.
+					// Astra eleventh recheck: nothing on this form changes for a visit that cannot acknowledge the save; its receipt and
+					// its owner's Home notice were written with the settlement. Only the stored id leaves the form (an id never invisibly
+					// carries a stored rejection into the next one), so the same details typed again are asked about through the receipt.
 					if (SubmissionId == sentId) { SubmissionId = Guid.NewGuid(); if (!_foreignSave) _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); }
+					if (sent is null && userId is int owner) _drafts.AddNotice(owner, $"Entry #{e0.Id}: {e0.PhenomenonName} × {e0.Quantity} on {e0.MachineCode} was saved.", startServer);
 					return;
 				}
 				_submittedOk = true;
 				// Redesign (simulator): the id is now bound to the details it was stored with. Different details typed on this
 				// form (during or after the save) are another rejection and get a fresh id at Save; the same details keep it.
 				if (sent is not null) { _settledId = sentId; _settledHash = EntryDraftStore.Hash(sent with { Server = "" }); }
-				await _nav.GoToAsync("confirmation", new Dictionary<string, object>
+				try
 				{
-					["entry"] = r.Value.Entry,
-					["already"] = r.Value.AlreadySubmitted,
-					["shopName"] = ShopText   // app design round: the confirmation shows the shop name, not its code
-				});
+					await _nav.GoToAsync("confirmation", new Dictionary<string, object>
+					{
+						["entry"] = r.Value.Entry,
+						["already"] = r.Value.AlreadySubmitted,
+						["shopName"] = ShopText   // app design round: the confirmation shows the shop name, not its code
+					});
+				}
+				catch (Exception)
+				{
+					// Astra eleventh recheck: the confirmation page could not open. The stored id leaves the form and the receipt is
+					// kept, so the same details typed again are asked about (copy or a genuinely new rejection), never replayed.
+					_submittedOk = false;
+					if (sent is not null) _drafts.RecordReceipt(sent, e0, startServer);
+					if (SubmissionId == sentId) { SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); }
+					ErrorMessage = $"Your entry is saved as #{e0.Id}, but the confirmation could not be shown. Check My entries before entering it again.";
+				}
 				return;
 			}
 			if (!here && _session.User is not null && userId is int owner2)
@@ -874,7 +979,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				// kept on the phone (Astra tenth recheck); the form is not changed.
 				var what = sent is null ? $"An entry on {_machine?.MachineCode}"
 					: $"An entry on {_machine?.MachineCode} ({_all.FirstOrDefault(x => x.Id == sent.PhenomenonId)?.PhenomenonName ?? "rejection"} × {EntryDraftStore.PostedQuantity(sent.QuantityText)})";
-				var kept = _drafts.IsPending(sentId) || (rekeyedTo is Guid nk && _drafts.IsPending(nk));
+				var kept = _drafts.IsPending(sentId) || _drafts.HasKept(sentId) || (rekeyedTo is Guid nk && (_drafts.IsPending(nk) || _drafts.HasKept(nk)));
 				_drafts.AddNotice(owner2, kept
 					? $"{what} has not been saved yet: {r.Error!.Message} It is kept on this phone; open the machine to send it (no duplicate is created)."
 					: $"{what} was NOT saved: {r.Error!.Message} It was not kept; enter it again if it is still needed.", startServer);
@@ -890,7 +995,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				ErrorMessage = e.Message;
 				IsBusy = false;
 				await LoadPhenomenaAsync();
-				ErrorMessage = e.Message;
+				if (Valid()) ErrorMessage = e.Message;   // Astra eleventh recheck: not on a later visit or for another inspector
 				break;
 			case "machine_inactive":
 				// The machine was deactivated after the list was loaded: go back to a refreshed machine list (the form is not saved).
@@ -913,7 +1018,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 				{
 					// The app is about to return to sign-in; keep this entry so it can be resumed with the same submission id.
 					// Astra fourth recheck: bound to the server the request was SENT to (the answer may arrive after a server switch).
-					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, sent?.Server ?? ""));
+					_drafts.Save(new EntryDraft(uid, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, sent?.Server ?? "", Pressed: true));
 					ErrorMessage = e.Message;
 					break;
 				}
@@ -964,7 +1069,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			return;
 		}
 		var kept = _shop is not null && _stage is not null && _machine is not null
-			&& _drafts.Save(new EntryDraft(userId, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, server, Interrupted: true));
+			&& _drafts.Save(new EntryDraft(userId, _shop, _stage, _machine, _selected?.Id, QuantityText, Remarks ?? "", SubmissionId, server, Interrupted: true, Pressed: true));
 		ErrorMessage = kept
 			? "Not sent: the form was left, or the sign-in or server changed, while this entry was being checked. It is kept: open this machine again as the same inspector and tap Save entry."
 			: "Not sent: the form was left while this entry was being checked, and the app could not store this entry safely on the phone. Enter it again.";   // Astra tenth recheck: never claim it is kept
@@ -1004,8 +1109,12 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// discarded, nothing sent) or puts the earlier save back with its own id; "keep editing" (also a dismissed dialog) changes
 	/// nothing and sends nothing. True: send the form now.
 	/// </summary>
+	/// <summary>Diagnostics: the save the question on screen is about (the simulator's inspector answers by it; nothing reads it).</summary>
+	public Guid? AskingAbout { get; private set; }
+
 	private async Task<bool> SettleOtherBeforeSendAsync(PendingSubmission other, Func<bool> valid, PendingSubmission probe)
 	{
+		AskingAbout = other.SubmissionId;
 		_drafts.Contest(other.SubmissionId);   // simulator: seen by this form; its receipt is remembered however it is answered
 		// Astra eighth recheck: every dialog is asked, and every answer acted on, only while THIS Save is still valid (same open
 		// form, never left since, same sign-in, same server). A receipt is settled only on the inspector's explicit choice, so an
@@ -1043,10 +1152,18 @@ public sealed class EntryFormViewModel : BaseViewModel
 				return false;
 			}
 		}
+		if (found.IsSuccess && EntryDraftStore.HashOf(found.Value!) != EntryDraftStore.Hash(other))
+		{
+			// Astra eleventh recheck: the server holds a DIFFERENT entry under the earlier save's id, so the earlier save was never
+			// stored. Its details move to a new id (kept, asked about at the next Save); nothing is settled as stored.
+			if (!_drafts.SettleAndRekey(other, Guid.NewGuid())) { Notice = "An earlier save on this machine could not be checked safely yet. Nothing was sent; tap Save entry to try again."; return false; }
+			Notice = $"Your save at {sentAt} was not stored (the server holds a different entry under its id); it is kept on this phone. Tap Save entry again to choose.";
+			return false;
+		}
 		if (found.IsSuccess)
 		{
 			var e = found.Value!;
-			_drafts.RecordReceipt(other, e.Id, e.PhenomenonName, e.Quantity);   // other copies of it are asked about too, on any form
+			_drafts.RecordReceipt(other, e, server);   // other copies of it are asked about too, on any form
 			var different = await Ask("Earlier save was recorded",
 				$"Your save at {sentAt} was recorded as entry #{e.Id} ({e.PhenomenonName} × {e.Quantity}).\n\nIs the entry on this form a DIFFERENT rejection?",
 				"Different: save it", "No");
@@ -1054,7 +1171,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (different == true)
 			{
 				_drafts.AddDecision(probe.SubmissionId, probe, "r:" + e.Id);   // for THIS entry and these details only
-				_drafts.SettlePending(other.SubmissionId);   // the server has it; the form holds another rejection
+				_drafts.SettleStored(other, e, receipt: true, server);   // the server has it; the form holds another rejection
 				return true;
 			}
 			var discard = await Ask("Discard this form?",
@@ -1062,7 +1179,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 			if (discard is null) return false;
 			if (discard == true)
 			{
-				_drafts.SettlePending(other.SubmissionId);
+				_drafts.SettleStored(other, e, receipt: true, server);
 				_outcomeUnknown = false;
 				_submitting = false;
 				Reset();
@@ -1089,7 +1206,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 		if (useEarlier is null) return false;
 		if (useEarlier == true)
 		{
-			_drafts.DropKeptCopy(probe);   // the inspector said this form was a copy of the earlier save
+			_drafts.DropKeptCopy(probe.SubmissionId, EntryDraftStore.Hash(probe));   // the inspector said this form was a copy of the earlier save
 			ShowPending(other);
 			SubmissionId = other.SubmissionId; _outcomeUnknown = true; OnPropertyChanged("SubmissionId");
 			Notice = $"The earlier save from {sentAt} is shown again: tap Save entry to send it (no duplicate).";
@@ -1104,6 +1221,7 @@ public sealed class EntryFormViewModel : BaseViewModel
 	/// rejection is not sent again. Dismissed or interrupted: nothing changes and nothing is sent.</summary>
 	private async Task<bool> AskAboutReceiptAsync(ReceiptRecord receipt, PendingSubmission probe, Func<bool> valid)
 	{
+		AskingAbout = receipt.SubmissionId;
 		if (!valid()) return false;
 		var different = await _dialogs.ConfirmAsync("Already recorded",
 			$"A rejection with these details was recorded as entry #{receipt.EntryId} ({receipt.PhenomenonName} × {receipt.Quantity}) after an earlier save's answer was lost.\n\nIs the entry on this form a DIFFERENT rejection?",
@@ -1147,5 +1265,6 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// Astra fourth recheck: while the id may have been delivered by any attempt, the form keeps it (a refusal of one attempt
 		// does not prove another one stored nothing); only a receipt, a replay or the lookup resolves it.
 		if (outcome != AttemptOutcome.Stored && !_foreignSave) _outcomeUnknown = _drafts.IsPending(submissionId);
+		if (outcome != AttemptOutcome.Stored && !_foreignSave && SubmissionId == submissionId) RotateIfEditedAway();
 	}
 }

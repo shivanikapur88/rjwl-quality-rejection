@@ -25,8 +25,12 @@ public sealed partial class MobileViewModelTests
     private sealed class CountingStorage : IPendingSaveStorage
     {
         public string? Json; public int FailLoads, FailSaves;
+        /// <summary>Simulated process death: after this many more writes the file stops changing (the app thinks they succeeded);
+        /// -1 = off. The next restart then loads the file as it was at that moment.</summary>
+        public int FreezeAfter = -1;
+        public bool Frozen => FreezeAfter == 0;
         public string? Load() { if (FailLoads > 0) { FailLoads--; throw new IOException("unreadable"); } return Json; }
-        public void Save(string json) { if (FailSaves > 0) { FailSaves--; throw new IOException("disk full"); } Json = json; }
+        public void Save(string json) { if (FailSaves > 0) { FailSaves--; throw new IOException("disk full"); } if (FreezeAfter == 0) return; if (FreezeAfter > 0) FreezeAfter--; Json = json; }
     }
 
     private static int PostedQuantity(string body) => JsonDocument.Parse(body).RootElement.GetProperty("quantity").GetInt32();
@@ -44,7 +48,7 @@ public sealed partial class MobileViewModelTests
     public async Task A_read_failure_during_Save_stops_that_press_and_cannot_admit_a_fresh_id()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);                                // A committed, its answer lost
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };                                // A committed, its answer lost
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = server.Handle;
@@ -63,7 +67,7 @@ public sealed partial class MobileViewModelTests
     public async Task A_different_rejection_typed_on_the_form_is_kept_when_a_recorded_save_turns_up()
     {
         var a = Guid.NewGuid(); var server = new FakeServer();
-        server.Stored[a] = Saved(a);
+        server.Stored[a] = Saved(a) with { Remarks = "from A" };
         var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
         var drafts = new EntryDraftStore(storage);
         _http.Respond = server.Handle;
