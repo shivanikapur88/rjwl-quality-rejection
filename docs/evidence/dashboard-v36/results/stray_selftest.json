@@ -1,0 +1,57 @@
+{
+ "load": [],
+ "use": [
+  {
+   "page": 0,
+   "w": 1366,
+   "phase": "use",
+   "type": "attributes",
+   "attr": "data-control",
+   "target": "div.rj-tabs < nav.rj-nav < div.rj < div#dash-root",
+   "added": ""
+  },
+  {
+   "page": 0,
+   "w": 1366,
+   "phase": "use",
+   "type": "attributes",
+   "attr": "data-control",
+   "target": "div.rj-tabs < nav.rj-nav < div.rj < div#dash-root",
+   "added": ""
+  },
+  {
+   "page": 0,
+   "w": 390,
+   "phase": "use",
+   "type": "attributes",
+   "attr": "data-control",
+   "target": "div.rj-tabs < nav.rj-nav < div.rj < div#dash-root",
+   "added": ""
+  },
+  {
+   "page": 0,
+   "w": 390,
+   "phase": "use",
+   "type": "attributes",
+   "attr": "data-control",
+   "target": "div.rj-tabs < nav.rj-nav < div.rj < div#dash-root",
+   "added": ""
+  }
+ ],
+ "clicks": 123,
+ "keys": 127,
+ "errs": [],
+ "runs": [
+  {
+   "page": 0,
+   "w": 1366,
+   "delayed": false
+  },
+  {
+   "page": 0,
+   "w": 390,
+   "delayed": false
+  }
+ ],
+ "ok": false
+}
