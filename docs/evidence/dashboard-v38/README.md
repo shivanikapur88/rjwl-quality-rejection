@@ -38,6 +38,12 @@ Still different, and stated here: the preview inserts local files in a fixed ord
 
 **Still manual:** the populated dialog on a real iPhone and a real Android phone (only Chromium is available here).
 
+## Older tests whose expected text changed
+
+- **Reader W3 (`harness/v23reader.js`):** the upload preview now uses the dashboard's own wording for an incomplete month ("CR Incomplete: 5 Sep blank · matched days 3.10%", was "CR — (incomplete; matched days 3.10%)"). The assertion follows the new wording. The figures are unchanged.
+- **Replace R1, R4, R5 and R9 (`harness/v23replace.js`, compared with the v25 record):** only the `message` field differs. It is now the historical receipt ("Published 1–30 September 2026 from base.xlsx at … (publication …). … At publication: …"), where it used to be "Updated. The dashboard now shows … for everyone". Every other field (phase, verification, tables switched, record) is unchanged.
+- **U15 (`harness/v37upload.js`):** a later confirmed visit sees the receipt; the assertion accepts "The dashboard shows this publication for everyone now".
+
 ## Synthetic workbooks for this round
 
 Made with `docs/evidence/dashboard-v23/tools/make_synthetic_workbook.py` from the synthetic page tables (no plant data):
