@@ -1,12 +1,12 @@
 # Test evidence
 
-> **Round 2 (corrections, shifts, reports, QR, dashboard): see section 6.** Sections 1-5 are the round-1 evidence (commit `3313612`).
+> **Fourth full review (Sonnet 5.5): see section 12. UI/UX review and redesign: see section 11. Complete Fable review and iOS parts: see section 10. Third full review and phone layout: see section 9. Second full review (Sonnet 5.5) fixes: see section 8. Round 3 (dashboard drill-down, comparison, Pareto, rejection rate): see section 7. Round 2 (corrections, shifts, reports, QR, dashboard): see section 6.** Sections 1-5 are the round-1 evidence (commit `3313612`).
 
 Every result below was produced from a **fresh clone** of this repository at the stated commit, with no build output from the supplied package. Raw outputs are in [`docs/evidence/`](evidence/). Counts from the supplied documents (22/23/30/62) are **not** inherited ([SPECIFICATION.md §1](SPECIFICATION.md)).
 
 | | |
 |---|---|
-| Source commit | `3313612a00a13179f572afd3e8b3d4cd590d522c` (later commits change only documentation and evidence files) |
+| Source commit | `3313612a00a13179f572afd3e8b3d4cd590d522c` (round-1 evidence; later rounds have their own sections below) |
 | Date | 2026-11-26 (UTC) |
 | Environment | Linux container (cloud session), .NET SDK 10.0.404, MAUI Android workload 10.0.110, Android SDK platform 36 / build-tools 36.0.0, JDK 21 |
 | Database | **Real SQL Server**: Microsoft SQL Server 2022 (RTM-CU28) 16.0.4325.4, Linux container image `mcr.microsoft.com/mssql/server:2022-latest` |
@@ -121,3 +121,502 @@ Fresh clone of branch `claude/corrections-shifts-dashboard-qr` at `13d6d8c30afcb
 **Independent review:** a separate reviewer (Claude Fable) read the round-2 diff without seeing my conclusions. Its findings and their fixes are in [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#round-2-independent-review).
 
 **Still not tested in round 2:** camera scanning on a real device (no emulator here); the scan screen's logic is unit-tested and the APK builds with the ZXing camera view. Not yet run either: printing labels on real label stock, and the dashboard against RJWL's server, certificate and data.
+
+## 7. Round 3 evidence (commit `d4acbe0`)
+
+Fresh clone of branch `claude/dashboard-insights-rejection-rate` at `d4acbe0c328b250e7e77d65cb06f76146537bd71`, 26 Nov 2026, same environment as above. The later commit `36a5f25` changes only two dashboard styling/tooltip lines, checked in the browser. Raw output: [`docs/evidence/round3/`](evidence/round3/).
+
+| Suite | Result |
+|---|---|
+| Build, all projects incl. Android | **0 errors**, 135 warnings (all in the decompiled `Quality.Mobile.Core`; new code has none) |
+| Debug APK | SHA-256 `2ada84f2…0a7c` (`evidence/round3/apk.txt`) |
+| Unit tests | **84 passed** |
+| Integration, SQL Server, RCSI ON / OFF | **54 passed** each (was 49 in round 2) |
+| `sqlcmd` fresh install incl. 13 + idempotent re-run | OK (`fresh_install_sqlcmd.txt`) |
+| Upgrade path | OK (`upgrade_path.txt`) |
+| Seed check | OK |
+
+**New integration tests:**
+* comparison with the previous period, and drill-down by machine and phenomenon, with exact numbers and scope;
+* production-count upload: all-or-nothing validation listed by row, dry run, upsert, audit, and exact rate and coverage (including the shift filter and partial coverage);
+* a shop readable in only one period is left out of both. This test fails without the fix;
+* limits: report dates before 2000, more than 5,000 rows, dates more than 400 days ago, and 403 for another shop's entries.
+
+**Browser checks (Playwright, demo database, `visual_checks.txt`):**
+* clicking a bar filters to that day, and removing the chip restores the earlier range;
+* keyboard drill-down with Enter, with focus moving to the chips and the result announced;
+* a pasted link with a wrong label is corrected from the report;
+* CSV errors are reported by file line, with a blank line skipped;
+* no page errors. Screenshots are in the same folder.
+
+**Independent review:** Claude Fable reviewed round 3 without seeing my conclusions; findings and fixes are in [FINDINGS_CLOSURE.md](FINDINGS_CLOSURE.md#round-3-independent-review-claude-fable).
+
+**Not tested in round 3:**
+* automated JavaScript unit tests;
+* concurrent uploads, or an upload racing a feed (the lock design is described in the code);
+* a real production-count feed (db/14 is a template);
+* the dashboard on RJWL's server and browsers.
+
+## 8. Second full review evidence (commit `a9fe6f8`)
+
+Fresh clone of branch `claude/dashboard-insights-rejection-rate` at `a9fe6f8892c133f71c96e4b426f5bcc8cab8243c`, 26 Nov 2026, same environment. Raw output: [`docs/evidence/review2/`](evidence/review2/). The next commit only passes the test cancellation token in two new unit tests (removing two analyzer warnings); unit tests re-run: 97 passed.
+
+| Suite | Result |
+|---|---|
+| Build, all projects incl. Android | **0 errors**. 141 warnings in the evidence run, 139 after that commit. All are nullable-annotation warnings in the recovered `Quality.Mobile.Core`; 4 more than before, from review fixes made in that recovered code. None are in the server, database or test code. |
+| Debug APK | SHA-256 `256246d7…6f87` (`evidence/review2/apk.txt`) |
+| Unit tests | **97 passed** (was 84): app fixes (9), throttle on a shared plant address, accent variants, 413 mapping |
+| Integration, SQL Server, RCSI ON / OFF | **55 passed** each (was 54) |
+| `sqlcmd` fresh install + idempotent re-run (entry databases too) | OK, but see the **correction** below |
+| Upgrade path, now including 11, 12 (backfill of an old entry) and 13, with failing checks | OK, but see the **correction** below |
+| `db/15` via `sqlcmd`, twice, in all three databases | OK; GDC/CNC show only the entries table with SELECT, INSERT and UPDATE of the two reversal columns |
+| Seed check | OK |
+
+**The API now runs as a least-privilege login in every integration test.** The fixture creates a temporary login, applies `db/15_api_permissions.sql` in the three databases, and the API connects with that login (the tests' own SQL checks use the administrator login). With the runbook's old GDC/CNC grants, 6 correction tests fail; with 15, all pass.
+
+**New or extended integration tests:** the seed re-run after an administrator renamed a seeded phenomenon; a machine with production counts cannot be deleted (409); a shift with 0 produced stays outside the rate; the db/12 backfill at 05:59:59.700 stays in shift C; the readiness warning (fresh instance; no counts or file names).
+
+**Browser checks (`visual_checks.txt`):**
+* the Pareto shows the shop when several shops are in view;
+* two quick "Show" clicks on the labels page show one shop only;
+* a forced 40% coverage shows the partial-coverage warning;
+* no page errors.
+
+**Correction (found on 27 Nov 2026):** the two `sqlcmd` files in `evidence/review2/` (`fresh_install_sqlcmd.txt`, `upgrade_path.txt`) were produced from a **stale copy of `db/` and `tools/`** inside the SQL container. My verification script could not delete the previous copy (a file-permission problem), so `docker cp` nested the new copy beside it. The scripts of `a9fe6f8` were checked by hand the same day (fresh install, upgrade path including 11–13, db/15 twice: all OK, as stated in the review closure), but those two files are not evidence of it. The verification script now uses a fresh directory per run; section 9 re-runs both on the final scripts.
+
+## 9. Third full review and phone layout (commit `be27305`)
+
+Fresh clone of branch `claude/dashboard-insights-rejection-rate` at `be27305fab7e496dcd6109acfee8ffe460f7887a`, 27 Nov 2026, same environment. Raw output: [`docs/evidence/review3/`](evidence/review3/).
+
+| Suite | Result |
+|---|---|
+| Build, all projects incl. Android | **0 errors**, 138 warnings: all nullable annotations in the recovered `Quality.Mobile.Core`; none in the server, database or test code |
+| Debug APK | SHA-256 `6fa1ae5d…58eb` (`evidence/review3/apk.txt`) |
+| Unit tests | **127 passed**. Includes 10 app fixes, 4 throttle/readiness tests, and a per-script check that every SQL script sets `QUOTED_IDENTIFIER ON` (one test case per script). |
+| Integration, SQL Server, RCSI ON / OFF | **55 passed** each; the API runs as the least-privilege login from db/15 |
+| `sqlcmd` fresh install + idempotent re-run of the master and entry scripts | OK (29 script runs) — run from a fresh copy of the final scripts |
+| Upgrade path (`tools/test-upgrade-path.sh`, 10 steps) | OK: collision refusal (50080); 11, 12 and 13 run twice; 05:59:59.700 backfilled as shift C of the previous day; 12 refuses mismatching shift times (50013); db/15 run twice over the old schema-wide grants (grants removed, audit log append-only) |
+| Seed check | OK |
+
+**Browser checks (`visual_checks.txt`, Pixel 7 emulation and desktop):**
+* no horizontal scrolling at phone width;
+* the chart redraws when the width changes (1280 → 700 px);
+* the entries table keeps its table role in the card layout;
+* a link with an unknown machine shows `#id`, not the link's label;
+* the nav is hidden on the sign-in screen;
+* no page errors.
+
+Phone screenshots are in the same folder.
+
+**Not tested:**
+* the Android app on a device (all app fixes are unit-tested through the real API client);
+* screen readers on the phone card layout;
+* concurrent uploads.
+
+## 10. Complete Fable review and iOS parts (commit `6808bdd`)
+
+Fresh clone of branch `claude/dashboard-insights-rejection-rate` at `6808bdd0778f556c307a767502b81954eeccf847`, 27 Nov 2026, same environment. Raw output: [`docs/evidence/fable/`](evidence/fable/).
+
+| Suite | Result |
+|---|---|
+| Build, all projects incl. Android | **0 errors**, 135 warnings (all nullable annotations in the recovered `Quality.Mobile.Core`) |
+| Debug APK | SHA-256 `f1cf8281…e0d2` (`evidence/fable/apk.txt`) |
+| Unit tests | **148 passed**. Includes 12 app fixes, throttle key folding, eviction and restart tests, and 3 static iOS configuration checks. |
+| Integration, SQL Server, RCSI ON / OFF | **56 passed** each; the API runs as the least-privilege login |
+| `sqlcmd` fresh install + idempotent re-run (now with db/16) | OK (31 script runs), from a fresh copy of the scripts |
+| Upgrade path (10 steps, now including db/16) | OK |
+| db/15 via sqlcmd | OK in all three databases; refuses the `master` database (50153) |
+| Browser checks | A failed load (more than 92 days) restores the previous selection, and the message says so; no horizontal scrolling at phone width; no page errors |
+
+**Found during verification:** the first clean run (commit `518a164`) had one failure in the RCSI OFF mode: a `GET` of the machine list was a deadlock victim against a machine delete in another test (409). GET requests are now retried on a deadlock. This run, and two runs before it in that mode, passed, but none hit a deadlock, so the retry path has **not** been exercised by a test. The failed run's output is in `evidence/fable/first_run_518a164_integration_OFF_FAILED.txt`; the closure record describes it.
+
+**iOS:**
+* **Not built.** Apple allows iOS builds only on macOS, and this environment is Linux.
+* The Android build is unchanged by the iOS parts: same warnings, 0 errors.
+* The iOS settings are checked statically by the unit tests: camera reason, no App Transport Security exceptions, Keychain group equal to the application id, and the iOS target being opt-in.
+
+## 11. UI/UX review and redesign (commit `84567bc`)
+
+Fresh clone of `84567bc588c788d6f755b820fd64075fdb063bfd`, 27 Nov 2026, same environment. Raw output: [`docs/evidence/design/`](evidence/design/).
+
+| Suite | Result |
+|---|---|
+| Build incl. Android | **0 errors**, 135 warnings (all in the recovered `Quality.Mobile.Core`) |
+| Debug APK | SHA-256 `a06bfcff…1a33` |
+| Unit tests | **166 passed** (18 new for the app design: two-step entry form, summary navigation and plurals, status tones, reject prompt, confirmation details) |
+| Integration RCSI ON / OFF | **56 passed** each (includes the new phenomenon-rate assertion) |
+| sqlcmd fresh install, upgrade path, seed check | OK |
+| Browser checks (`visual_checks.txt`) | no horizontal scroll at 1440, 900, 412 (Pixel 7) and 360 px; Top machines fits on the tablet layout; Back undoes a drill-down; no page errors |
+
+The Fable UI reviewer recomputed **2,416 displayed numbers** against the API with **0 mismatches**.
+
+**Images:**
+* before/after comparisons for the dashboard: `compare-desktop.png`, `compare-phone.png`;
+* the dashboard in dark mode;
+* the redesigned app screens as mock-ups drawn from the new XAML (`app-*-mockups.png`). These are **not device screenshots**: the app has not been run on a device or emulator.
+
+## 12. Fourth full review (commit `49ef2d2`)
+
+Fresh clone of `49ef2d2e806931b8438c92fea82f8dae43816813`, 28 Nov 2026, same environment. Raw output: [`docs/evidence/review4/`](evidence/review4/).
+
+| Suite | Result |
+|---|---|
+| Build incl. Android | **0 errors**, 135 warnings (all in the recovered `Quality.Mobile.Core`) |
+| Debug APK | SHA-256 `14bdb04f…d363` |
+| Unit tests | **166 passed**. The draft-restore test now checks what the Save button reads on each change notification; it fails without the fix. |
+| Integration RCSI ON / OFF | **56 passed** each. The phenomenon-rate test uses a real GDC phenomenon: GDC production only, 0% with no rejections. |
+| sqlcmd fresh install, upgrade path (stricter assertions), seed check | OK |
+| Browser checks (`visual_checks.txt`) | no horizontal scroll at any tested width; no touch target under 44 px; Back undoes a drill-down; a failed load keeps the previous selection; no page errors |
+
+**First run of this round:** the integration suite failed once, in both modes, because the test still used a made-up phenomenon id. With the stage-mapping fix, a made-up id has no shops. The test was corrected; the code was right.
+
+## 13. Dashboard desktop app (commit `31e6ef8`)
+
+Clean clone of `31e6ef8`, fresh databases, script `verify3.sh` (output in `docs/evidence/desktop/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core, unchanged) |
+| Unit tests | 166 / 166 passed |
+| Integration tests, RCSI ON | 57 / 57 passed (new: `Desktop_app_manifest_icons_and_service_worker_are_served`) |
+| Integration tests, RCSI OFF | 57 / 57 passed |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `9725fe0c…5787` |
+
+Browser check in Chromium (`docs/evidence/desktop/pwa.js`, result `installability.json`):
+* `Page.getInstallabilityErrors`: **none**; manifest parsed with no errors.
+* Service worker active with scope `/dashboard/` and controlling the page after reload.
+* Saved files: the 13 dashboard files (pages, CSS, JS, manifest, icons). **`/api` responses saved: 0.**
+* "Install app" shown when the browser offers installation (simulated, since headless Chromium does not fire the prompt); phone width 390 px still has no sideways scroll.
+
+Not tested: installing on a real Windows PC in Edge over the plant HTTPS certificate, and the `WebAppInstallForceList` policy.
+
+## 14. Fifth full review (commit `f6055c3`)
+
+Clean clone of `f6055c3`, fresh databases, script `verify3.sh` (output in `docs/evidence/review5/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 137 warnings: 133 in the recovered Mobile.Core and 4 nullable warnings in the new test file, removed in the next commit (test-only annotation; those 3 tests re-run and pass) |
+| Unit tests | 171 / 171 passed (5 new) |
+| Integration tests, RCSI ON / OFF | 60 / 60 passed each (3 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `555de1ee…9741` |
+
+**Mutation check:** the new tests fail on the code before the fixes. That is 3 of the 5 unit tests (the summary and reopened-form tests; the other two test the new per-machine, expiring save memory) and all 3 integration tests.
+
+**Browser checks** (`docs/evidence/review5/fix5.js`, result `browser_checks.json`):
+* the badge reads "… fewer vs …";
+* on an 89-day range the last two axis labels are at least 48 px apart;
+* focus moves to the first new row after "Show all"/"Show more";
+* a clicked machine keeps its code in the chip on an empty range;
+* a 503 for `labels.html?x=1` is answered from the saved copy;
+* saved keys have no query strings, and 0 `/api` responses are saved;
+* no console errors.
+
+## 15. Complete Fable review after the fifth Sonnet review (commit `1ce130d`)
+
+Clean clone of `1ce130d`, fresh databases, script `verify3.sh` (output in `docs/evidence/fable2/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 137 warnings (all in the recovered Mobile.Core). The 2 added by this round's edits are removed in the next commit (back to 135). That commit only adds null annotations; after it, the 178 unit tests re-run and pass. |
+| Unit tests | 178 / 178 passed (7 new) |
+| Integration tests, RCSI ON / OFF | 61 / 61 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `0f3386a0…c31c` |
+
+**First verification run (commit `9a4a41c`), recorded as it happened.** With READ_COMMITTED_SNAPSHOT OFF, 1 of 61 tests failed: the production-count upload test (`docs/evidence/fable2/verify-first-run/`).
+- **Cause:** the new refused-delete test also uploaded production counts, in parallel with that test. The two uploads deadlocked, and the API answered the victim with 409 "Someone else was changing the same data at the same moment. Please try again." That answer is correct behaviour, but it made the other test fail.
+- **Fix (`1ce130d`):** the new test now makes the machine "in use" with a saved entry instead.
+- **Re-check:** the RCSI-OFF suite was run 3 times locally (61/61 each), then the clean-clone run above. The new test still fails on the code before the fix.
+
+**Mutation check:**
+- 4 of the new unit tests are the reviewer's probe tests, which failed on the code before the fixes.
+- The integration test `A_refused_delete_…` fails on the code before the fix.
+
+**Browser checks** (`docs/evidence/fable2/fable6.js`, result `browser_checks.json`):
+- a failed start shows "Try again" and recovers; "Numbers as of" is shown;
+- a calendar served one day later moves To and its limit;
+- a future "To" in a link is clamped;
+- the quick-range focus ring is drawn inside (offset −3 px);
+- an entries-list error is an alert;
+- after a 401 the message "Your session has expired" shows and focus is on the username;
+- a 26-day range on a 360 px phone shows the newest day;
+- at 1024 px the filter bar is one row (90 px, was 140);
+- the dark `theme-color` is set; installability errors: none; console errors: none.
+
+## 16. Sixth full review (commit `d780eda`)
+
+Clean clone of `d780eda`, fresh databases, script `verify3.sh` (output in `docs/evidence/review7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; same as before this round) |
+| Unit tests | 180 / 180 passed (2 new) |
+| Integration tests, RCSI ON / OFF | 62 / 62 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `51eaaaa2…4ab0` |
+
+**Mutation check:**
+* the 2 new unit tests (the first is the reviewer's probe) and the new integration test fail on the code before the fixes;
+* `A_reopened_form_shows_…` also failed on the old code, but only because the notice text was changed on purpose.
+
+**Database outage, live** (`docs/evidence/review7/outage_recovery.sh`): SQL Server was stopped under the running demo API while it received traffic, then started. With the fix, `/api/health/ready` was "ok" again within **10 s** of the databases being online, without restarting the API. Before the fix it was still "unavailable" after more than 30 s, and the API was then restarted, so recovery without a restart was not measured.
+
+**Browser checks** (`docs/evidence/review7/sonnet7.js`, `browser_checks.json`):
+* a picked day stays when "today" moves on, and a 7-day range follows;
+* "Show" after a failed start retries, and focus goes to the shop field after "Try again";
+* a failed first load offers "Try again" and recovers;
+* the kept-selection message has a full stop;
+* the labels page shows "Your session has expired";
+* no console errors.
+
+## 17. Fixes after the independent Astra (Codex) review (commit `918600a`)
+
+Clean clone of `918600a`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 184 / 184 passed (3 new acceptance tests; 3 tests rewritten for the new "settle with the server" rule) |
+| Integration tests, RCSI ON / OFF | 64 / 64 passed each (2 new; the shifts test now also covers an empty table) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `820e268e…f865` |
+
+**Acceptance (Astra's wording):** "one stored entry after a lost acknowledgement, a shift break, and an app restart". The test `Lost_answer_then_shift_break_and_app_restart_leaves_exactly_one_stored_entry` runs against a fake server that stores entries by submission id: the answer is lost, 45 minutes pass, the app restarts (a new store from the same device storage), and the reopened form shows "recorded as entry #1" with one stored entry. A save that never arrived is sent exactly once after a restart.
+
+**Mutation check:**
+- The report test fails on the old report code (breakdown 100 instead of 200).
+- The shifts test fails on the old guard (empty table accepted).
+- The new mobile tests use APIs that did not exist before (device storage, the lookup, Start a new rejection), so they cannot run on the old code. The behaviour they replace is recorded in Astra's report.
+
+**Browser checks** (`docs/evidence/astra/astra.js`, `browser_checks.json`):
+* a clean selection shows 0.00% with "no rejected parts", and no missing warning;
+* incomplete counts show "⚠ Counts received for 40 of 63";
+* a CSV with `1,200` is refused at line 2 before anything is sent, and Save stays disabled;
+* a link to a retired shift keeps it (an inactive shift D was added to the demo database);
+* the entries list leaves out a shop that the totals leave out;
+* no console errors.
+
+## 18. Fixes after the Astra recheck (commits `a7d2cec`, `c97df79`)
+
+Clean clone and fresh databases for each commit, script `verify3.sh`:
+
+| Check | `a7d2cec` (`docs/evidence/astra-recheck/verify/`) | `c97df79` (`docs/evidence/astra-recheck/verify-c97df79/`) |
+|---|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings | 0 errors, 135 warnings |
+| Unit tests | 189 / 189 | 190 / 190 |
+| Integration tests, RCSI ON / OFF | 66 / 66 each | 66 / 66 each |
+| Fresh install, upgrade path, import check | exit 0 | exit 0 |
+| Debug APK SHA-256 | `5fcb1af9…9a0a` | `da30f186…b76` |
+
+`c97df79` keeps pending saves written by the previous version (no server recorded); the new unit test fails without that fix.
+
+**Guard checks:** the new mobile tests use store features that did not exist before, so each guard was disabled in turn instead:
+* reviving answered or abandoned ids;
+* the server namespace;
+* durable storage before sending;
+* the old-format migration.
+
+Each time, the matching test failed. The integration test for historical completeness fails when the roster rule is set back to today's machine list.
+
+**Browser checks** (`docs/evidence/astra-recheck/astra2.js`, `browser_checks.json`):
+* when the totals leave GDC out, the entries are asked again with `excludeShops=GDC`; the list has no GDC rows and is not empty;
+* a `shift=N-1` link is kept and sent (an inactive shift `N-1` was added to the demo data);
+* with the rate undefined, the note still shows "⚠ Counts received for 1 of 2";
+* no console errors.
+
+## 19. Fixes after Astra's second recheck (commit `2be0c24`)
+
+Clean clone of `2be0c24`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck2/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 195 / 195 passed (6 new) |
+| Integration tests, RCSI ON / OFF | 68 / 68 passed each (2 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `81505ce3…d685` |
+
+**Two earlier clean-clone runs failed, recorded as they happened** (`docs/evidence/astra-recheck2/verify-first-run/`). Both failed 1 test with READ_COMMITTED_SNAPSHOT OFF:
+* **`bfb834b`:** a production-count upload deadlocked with a machine deletion, a real cycle between two administrator actions. Fixed in `1091590` with an application lock. The new 10-round concurrency test fails in round 1 without the lock (3 of 3 runs).
+* **`1091590`:** the upload's validation read, which ran before the lock, deadlocked with a deletion. Fixed in `0389103`: the whole upload runs inside the locked transaction.
+
+After each fix, the suite was run 3 times with RCSI OFF and once with RCSI ON (68/68 each), followed by the clean-clone run above.
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* a send recorded even when the id was marked answered;
+* old-format origin not assumed;
+* path case kept;
+* roster at the exact day-start instant;
+* created-inactive machines not expected;
+* deleted machines kept;
+* completeness without counts.
+
+**Loader:** `db/10` dry run on SQL Server 2022. `OldValue {"IsActive":true}` is recorded, hyphenated codes such as `NEWM-1` are accepted, and the dry run rolls back.
+
+**Browser checks** (`docs/evidence/astra-recheck2/astra3.js`, `browser_checks.json`):
+* a date edited during a load does not reach that load's second entries request (both requests used 2026-11-27);
+* "No production counts received yet. ⚠ Counts received for 0 of 2";
+* no console errors.
+
+## 20. Fixes after Astra's third recheck (commit `fc01691`)
+
+Clean clone of `fc01691`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck3/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (all in the recovered Mobile.Core; unchanged) |
+| Unit tests | 202 / 202 passed (7 new) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each (1 new) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `de87653c…c5f` |
+
+**Guard checks:** each guard was disabled in turn and the matching test failed:
+* overlapping attempts;
+* the draft bound to its server;
+* the old-format origin;
+* the uncertain roster guess.
+
+**Not tested here:** durable storage on a phone. The fsync'd file replaces Android Preferences (`apply()`), and the unit tests cover a failed write; a release-signed Android device check is in the pilot gate.
+
+**Browser checks** (`docs/evidence/astra-recheck3/astra4.js`, `browser_checks.json`):
+* an explicit 0 today shows "Production counts show 0 produced", not "no counts received";
+* after a failed refresh, the controls and the link return to the dates actually shown (2026-11-27);
+* no console errors.
+
+## 21. Fixes after Astra's fourth recheck (commits `d7d7dba`, `a771f9d`)
+
+Clean clone of `a771f9d`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck4/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 207 / 207 passed (5 new; 3 older tests updated to the stricter "only stored settles" rule) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `3a2d8e98…32bc9` |
+
+**First clean-clone run (`d7d7dba`), recorded as it happened** (`docs/evidence/astra-recheck4/verify-first-run/`): 1 failure with RCSI OFF, plus 1 extra warning.
+* The failing test (seed re-run) compared the re-seeded code with the highest FINAL code *after* the seed, and a parallel concurrency test can raise that code. In `a771f9d` the test requires a new code above every code that existed before the seed.
+* The warning came from an unused field, now removed.
+* The RCSI-OFF suite was then run twice locally (69/69 each), followed by the run above.
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* stored-only settlement;
+* "may have been delivered" after a restart;
+* the in-memory outcome kept when its write fails;
+* the draft taking its request's server;
+* an unreadable file blocking sends.
+
+**Durable write** (`docs/evidence/astra-recheck4/strace_durable_write.txt`, Linux): file `fsync` → `rename` → directory `open` → directory `fsync`. Power loss and a phone are **not tested**.
+
+**Browser checks** (`docs/evidence/astra-recheck4/astra5.js`, `browser_checks.json`):
+* with the calendar refresh held open, a date typed after Show did not reach the request or the link (both kept 2026-11-27);
+* a 7-day range still follows "today";
+* the third-recheck checks still pass;
+* no console errors.
+
+## 22. Fixes after Astra's fifth recheck (commit `1008720`)
+
+Clean clone of `1008720`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck5/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 214 / 214 passed (7 new; 2 older tests updated to format 4) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `a50fd179…ae483` |
+
+**Guard checks** (each disabled in turn; the matching tests fail):
+* settling another unsettled save before sending;
+* opening the file directly (with `File.Exists` restored, the unreachable-path test fails);
+* trusting format 3;
+* claiming the origin before handling a receipt.
+
+**Browser check** (`docs/evidence/astra-recheck5/astra6.js`, `browser_checks.json`):
+* two Show presses whose calendar refreshes finished in reverse order: the latest selection (2026-11-25) reached the totals, the entries, the controls and the link;
+* the third- and fourth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 23. Fixes after Astra's sixth recheck (commit `8920da6`)
+
+Clean clone of `8920da6`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck6/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 135 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 219 / 219 passed (5 new; 1 updated to the inspector's choice) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `2df300d0…d9495` |
+
+**Guard checks** (each disabled in turn; the matching test fails):
+* a read failure in `BeginSend` stopping that Save;
+* a declined origin being remembered.
+
+**Browser check** (`docs/evidence/astra-recheck6/astra7.js`, `browser_checks.json`):
+* the older click's calendar answer (29 Nov, shift C) arrived after the newer one's (30 Nov, shift A);
+* the status line and the date limit stayed at 30 Nov / A, and the latest selection reached the link;
+* on `0ba2094` the same check rolls back to 29 Nov / C;
+* the fourth- and fifth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 24. Fixes after Astra's seventh recheck (commit `43a37cc`)
+
+Clean clone of `43a37cc`, fresh databases, script `verify3.sh` (output in `docs/evidence/astra-recheck7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 134 warnings (one fewer than before; all in the recovered Mobile.Core) |
+| Unit tests | 223 / 223 passed (4 new; 3 updated for the two-step "another server" answer) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `890acfc2…845ff7` |
+
+**Guard checks** (each disabled in turn; the matching test fails):
+* a dismissed origin question counted as "another server";
+* the inspector/server/form check;
+* the request built from the stored payload;
+* "different rejection" decisions scoped to one entry.
+
+**Browser check** (`docs/evidence/astra-recheck7/astra8.js`, `browser_checks.json`):
+* a "7 days" click whose calendar read was held, then Show for 23–27 Nov: the controls, link and report stayed at 23–27 Nov;
+* on `7eb28a5` the older click replaced them with 23–29 Nov;
+* the fourth- to sixth-recheck checks still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers.
+
+## 25. Fixes after Astra's eighth recheck and the complete Fable review (commits `1f6ddd6`, `5845964`)
+
+Clean clone of `5845964`, fresh databases, script `verify3.sh` (output in `docs/evidence/fable-review7/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 134 warnings (unchanged; all in the recovered Mobile.Core) |
+| Unit tests | 233 / 233 passed (10 new: 5 for the eighth recheck, 4 Fable probes, 1 Home notice; 4 older tests updated) |
+| Integration tests, RCSI ON / OFF | 69 / 69 passed each |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `506acb59…c3276b` |
+
+**Guard checks for the eighth recheck** (each disabled in turn; the matching tests fail):
+* a receipt settled before the answer;
+* no operation token or sign-in check;
+* a lookup that erases other inspectors' drafts;
+* a decision bound to the id only.
+
+**Fable review:** its four probe tests (originals in `docs/evidence/fable-review7/Probe*.cs.txt`) failed on `1f6ddd6`. They pass on `5845964` as `FableReview7Tests.cs`. One probe's final assertion assumed a blank form; the earlier unsettled save is correctly shown instead, and the test asserts that.
+
+**Browser checks:**
+* `docs/evidence/astra-recheck8/astra9.js`: a day picked in the trend table wins over an older quick range. On `3126764` it was replaced by 23–29 Nov.
+* `astra4.js` to `astra8.js` still pass;
+* no console errors.
+
+**Not tested:** a release-signed Android device, power loss, the iOS build, RJWL servers. The server and dashboard parts of the Fable review were by reading.

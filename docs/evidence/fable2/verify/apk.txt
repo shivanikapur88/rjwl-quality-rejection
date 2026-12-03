@@ -1,0 +1,3 @@
+src/Quality.Mobile/bin/Debug/net10.0-android/com.yourcompany.qualityrejection-Signed.apk
+0f3386a01bbb552ceef363b3af127785ffd4bf5e1182908d0435e521d695c31c  src/Quality.Mobile/bin/Debug/net10.0-android/com.yourcompany.qualityrejection-Signed.apk
+-rw-r--r-- 1 root root 16403832 Nov 29 13:29 src/Quality.Mobile/bin/Debug/net10.0-android/com.yourcompany.qualityrejection-Signed.apk

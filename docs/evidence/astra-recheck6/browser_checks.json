@@ -1,0 +1,13 @@
+{
+  "calendarReads": 2,
+  "status": "Today's production date: Mon, Nov 30, 2026, current shift A (Asia/Kolkata). Numbers as of 05:40 PM.",
+  "maxDate": "2026-11-30",
+  "controls": {
+    "from": "2026-11-25",
+    "to": "2026-11-25"
+  },
+  "hash": "#from=2026-11-25&to=2026-11-25",
+  "newestCalendarWins": true,
+  "latestSelectionWins": true,
+  "consoleErrors": []
+}

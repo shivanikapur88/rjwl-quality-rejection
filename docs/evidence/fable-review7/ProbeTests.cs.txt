@@ -1,0 +1,78 @@
+using System.Net;
+using System.Text.Json;
+using Quality.Core.Dtos;
+using Quality.Mobile.Core.Infrastructure;
+using Quality.Mobile.Core.Services;
+using Quality.Mobile.Core.ViewModels;
+
+namespace Quality.Tests.Unit;
+
+public sealed partial class MobileViewModelTests
+{
+    [Fact]
+    public async Task Probe_A_sign_out_of_one_inspector_erases_another_inspectors_kept_draft()
+    {
+        var drafts = new EntryDraftStore();
+        drafts.Save(new EntryDraft(42, Shop, Stage, Machine, Phen.Id, "17", "rejection B", Guid.NewGuid()));   // inspector 42's interrupted entry
+        await SignInAs(4);                                                                                    // inspector 4 uses the handset
+        await new SettingsViewModel(_api, new Settings(), _session, _nav, _dialogs, drafts).LogoutAsync();   // ... and signs out
+        Assert.Single(drafts.AllDrafts);                                                                      // 42's entry must still be kept
+    }
+
+    [Fact]
+    public async Task Probe_B_kept_copy_survives_a_successful_save_and_swallows_the_next_rejection()
+    {
+        var a = Guid.NewGuid(); var server = new FakeServer();      // A not recorded, unsettled
+        var storage = new CountingStorage { FailLoads = 100, Json = PendingJson(a, "", 4) };
+        var drafts = new EntryDraftStore(storage);
+        _http.Respond = server.Handle;
+        var dialogs = new GateDialogs();
+        var vm = await FormWithB(drafts, dialogs);                  // inspector typed B (17)
+        var formId = vm.SubmissionId;
+        storage.FailLoads = 0;
+        var saving = vm.SubmitAsync();
+        await Until(() => dialogs.Confirms.Count == 1);             // "Earlier save on this machine" is open
+        vm.OnDisappearing(); await vm.OnAppearingAsync();           // form left and shown again (same form)
+        dialogs.Hold.TrySetResult(true);
+        await saving;
+        Assert.Contains("Not sent", vm.ErrorMessage);               // kept "for later" although the form is still open
+        dialogs.Then.Enqueue(true);                                 // Save again on the same form: "Different: save it"
+        await vm.SubmitAsync();
+        Assert.True(server.Stored.ContainsKey(formId));             // B is stored
+        var storedBefore = server.Stored.Count;
+        // The kept copy of B is still in the store although B is saved:
+        var stale = drafts.AllDrafts.ToList();
+        // Later the inspector opens the machine again for a NEW rejection:
+        var again = await OpenAs(drafts, new QueueDialogs(true, true, true));
+        var msg = again.ErrorMessage; var qty = again.QuantityText; var id = again.SubmissionId;
+        await again.SubmitAsync();                                  // identical details (a common case): tap Save
+        Assert.True(stale.Count == 0 && qty == "1" && id != formId && server.Stored.Count == storedBefore + 0,
+            $"stale drafts={stale.Count}; reopened qty={qty}; reopened id is the stored one={id == formId}; message={msg}; stored before={storedBefore} after={server.Stored.Count}; nav={_nav.Calls.Last().Route} already={(_nav.Calls.Last().Args?["already"])}");
+    }
+
+    [Fact]
+    public async Task Probe_C_interrupted_origin_question_leaves_the_unconfirmed_id_on_the_form()
+    {
+        var a = Guid.NewGuid(); var server = new FakeServer();      // A: saved by an older app version, origin unknown, not on this server
+        var storage = new MemoryStorage { Json = PendingJson(a, "", 3) };
+        var drafts = new EntryDraftStore(storage) { CurrentServer = () => "https://qr.test" };
+        _http.Respond = server.Handle;
+        await SignInAs(42);
+        var dialogs = new GateDialogs();
+        var vm = new EntryFormViewModel(_api, _nav, _session, drafts, dialogs);
+        var opening = vm.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
+        await Until(() => dialogs.Confirms.Count == 1);             // "Earlier save from before the app update ... this server?"
+        vm.OnDisappearing(); await vm.OnAppearingAsync();           // form left and shown again
+        dialogs.Hold.TrySetResult(false);
+        await opening;
+        Assert.Equal(EntryDraftStore.UnknownOrigin, drafts.AllPending.Single().Server);   // nothing was decided
+        var idOnForm = vm.SubmissionId;
+        vm.SelectedPhenomenon = vm.Phenomena.Single(); vm.QuantityText = "5"; vm.Remarks = "new rejection";
+        _http.Calls.Clear();
+        await vm.SubmitAsync();
+        var posts = _http.Calls.Where(c => c.Method == HttpMethod.Post).ToList();
+        var p = drafts.AllPending.ToList();
+        Assert.True(idOnForm != a && !server.Stored.ContainsKey(a),
+            $"form carries the unconfirmed id={idOnForm == a}; confirms asked={string.Join("|", dialogs.Confirms)}; posts={posts.Count}; new rejection stored under the old id={server.Stored.ContainsKey(a)}; pending left={p.Count}; notice={vm.Notice}");
+    }
+}

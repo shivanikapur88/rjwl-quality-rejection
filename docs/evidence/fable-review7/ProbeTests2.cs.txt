@@ -1,0 +1,30 @@
+using System.Net;
+using Quality.Core.Dtos;
+using Quality.Mobile.Core.Infrastructure;
+using Quality.Mobile.Core.Services;
+using Quality.Mobile.Core.ViewModels;
+
+namespace Quality.Tests.Unit;
+
+public sealed partial class MobileViewModelTests
+{
+    [Fact]
+    public async Task Probe_D_start_new_question_answered_after_another_inspector_took_over_abandons_the_first_inspectors_save()
+    {
+        var a = Guid.NewGuid(); var server = new FakeServer();      // A: unanswered save of inspector 42, NOT on the server
+        var storage = new MemoryStorage { Json = PendingJson(a, "", 4) };
+        var drafts = new EntryDraftStore(storage);
+        _http.Respond = server.Handle;
+        await SignInAs(42);
+        var dialogs = new GateDialogs();
+        var vm = await OpenAs(drafts, dialogs);                     // "not recorded (yet)": A is shown again, Start a new rejection offered
+        Assert.True(vm.CanStartNew);
+        var asking = vm.StartNewAsync();                            // "Start a new rejection?" is open
+        await Until(() => dialogs.Confirms.Count == 1);
+        vm.OnDisappearing();                                        // session ends, the app goes to sign-in ...
+        await SignInAs(4);                                          // ... another inspector signs in
+        dialogs.Hold.TrySetResult(true);                            // and taps "New rejection" on the dialog still on screen
+        await asking;
+        Assert.True(drafts.IsPending(a), "inspector 42's unanswered save was abandoned by a tap made under inspector 4's sign-in");
+    }
+}

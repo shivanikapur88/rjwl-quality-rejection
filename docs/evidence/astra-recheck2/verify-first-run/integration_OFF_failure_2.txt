@@ -1,0 +1,8 @@
+Running tests from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify19/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+failed Quality.Tests.Integration.Round3Tests.Production_counts_upload_is_validated_all_or_nothing_and_drives_the_rate (3s 644ms)
+  from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify19/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+  Assert.Equal() Failure: Values differ
+  Expected: Tuple (False, 3, 3)
+  Actual:   Tuple (False, 0, 0)
+    at Quality.Tests.Integration.Round3Tests.Production_counts_upload_is_validated_all_or_nothing_and_drives_the_rate() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify19/src/Quality.Tests.Integration/Round3Tests.cs:107
+    --- End of stack trace from previous location ---

@@ -29,7 +29,8 @@ public static class MauiProgram
         s.AddSingleton(_ => new HttpClient(CreateHandler()));
         s.AddSingleton<IApiClient, ApiClient>();
         s.AddSingleton<SessionExpiryHandler>();
-        s.AddSingleton<EntryDraftStore>();   // keeps an entry interrupted by session expiry (in memory)
+        s.AddSingleton<IPendingSaveStorage, Quality.Mobile.Platform.PendingSaveStorage>();   // unanswered saves survive an app restart (Astra review)
+        s.AddSingleton<EntryDraftStore>();   // session-expiry draft (in memory) and unanswered saves (persisted)
 
         s.AddTransient<LoginViewModel>(); s.AddTransient<LoginPage>();
         s.AddTransient<HomeViewModel>(); s.AddTransient<HomePage>();
@@ -58,7 +59,8 @@ public static class MauiProgram
     private static HttpMessageHandler CreateHandler()
     {
 #if DEBUG
-        // Development only: accept the ASP.NET Core dev certificate, and ONLY for the emulator host alias / localhost.
+        // Development only: accept the ASP.NET Core dev certificate, and ONLY for the Android emulator host alias (10.0.2.2) /
+        // localhost (the iOS simulator reaches the Mac's API as localhost). Release builds on both platforms validate normally.
         return new HttpClientHandler
         {
             ServerCertificateCustomValidationCallback = (msg, _, _, errors) =>

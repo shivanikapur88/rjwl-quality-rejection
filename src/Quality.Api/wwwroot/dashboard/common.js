@@ -5,7 +5,15 @@ const QR = (() => {
   const session = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } };
   const save = s => { try { sessionStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: session lasts this page only */ } };
   const clear = () => { try { sessionStorage.removeItem(KEY); } catch { } };
-  const valid = s => s && s.token && new Date(s.expiresAtUtc) > new Date();
+  // No expiry check against this PC's clock (it may be wrong by hours): the server decides; a 401 clears the session.
+  const valid = s => !!(s && s.token);
+
+  /** Session over (401): sign-in form after a reload, with "Your session has expired" (Fable review; used by every page). */
+  function expire() {
+    clear();
+    try { sessionStorage.setItem(KEY + '.expired', '1'); } catch { }
+    location.reload();
+  }
 
   async function api(path, opts = {}) {
     const s = session();
@@ -15,7 +23,7 @@ const QR = (() => {
     let r;
     try { r = await fetch(path, Object.assign({}, opts, { headers, cache: 'no-store' })); }
     catch { throw new Error('Cannot reach the server. Check the network and try again.'); }
-    if (r.status === 401 && s) { clear(); location.reload(); throw new Error('Your session has expired.'); }
+    if (r.status === 401 && s) { expire(); throw new Error('Your session has expired.'); }
     if (!r.ok) {
       let msg = 'The server had a problem (' + r.status + '). Please try again.';
       try { const p = await r.json(); if (p && p.title) msg = p.title; } catch { }
@@ -43,13 +51,33 @@ const QR = (() => {
     if (valid(s)) { el('nav').hidden = false; text(el('who'), s.displayName + ' (' + s.role + ')'); if (s.role === 'Administrator' && el('labelsLink')) el('labelsLink').hidden = false; onReady(s); return; }
     clear();
     el('login').hidden = false;
+    let expired = false;
+    try { expired = sessionStorage.getItem(KEY + '.expired') === '1'; sessionStorage.removeItem(KEY + '.expired'); } catch { }
+    if (expired) { text(el('loginError'), 'Your session has expired. Please sign in again.'); el('loginError').hidden = false; }
+    el('user').focus();
     el('loginForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       el('loginError').hidden = true;
       try { await login(el('user').value.trim(), el('pass').value); location.reload(); }
-      catch (e) { text(el('loginError'), e.message); el('loginError').hidden = false; }
+      catch (e) { text(el('loginError'), e.message); el('loginError').hidden = false; el('pass').focus(); el('pass').select(); }
     });
   }
 
-  return { api, session, wireLogin, el, fmt, text, make };
+  // ---- desktop app (installable web app) ----
+  // The service worker keeps only the dashboard's own files (see sw.js); report data always comes from the server.
+  if ('serviceWorker' in navigator && window.isSecureContext)
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* still works as a web page */ }); });
+  // Edge and Chrome offer installation; show an "Install app" button where they do (hidden once installed).
+  let installPrompt = null;
+  window.addEventListener('beforeinstallprompt', ev => {
+    ev.preventDefault(); installPrompt = ev;
+    const b = document.getElementById('install'); if (b) b.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => { const b = document.getElementById('install'); if (b) b.hidden = true; installPrompt = null; });
+  document.addEventListener('DOMContentLoaded', () => {
+    const b = document.getElementById('install');
+    if (b) b.addEventListener('click', async () => { if (!installPrompt) return; installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; b.hidden = true; });
+  });
+
+  return { api, session, clear, expire, wireLogin, el, fmt, text, make };
 })();

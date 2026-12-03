@@ -1,0 +1,15 @@
+{
+  "secondRequestExcludesGdc": true,
+  "listHasNoGdc": true,
+  "listNotEmpty": true,
+  "entriesNote": "Newest 100 loaded (more exist: narrow the selection) · not available: GDC",
+  "retiredN1": {
+    "selected": "N-1",
+    "sent": "N-1",
+    "error": null
+  },
+  "retiredN1Kept": true,
+  "undefinedRateNote": "Production counts show 0 produced. ⚠ Counts received for 1 of 2 machine-shifts (completed days).",
+  "undefinedRateShowsCompleteness": true,
+  "consoleErrors": []
+}
