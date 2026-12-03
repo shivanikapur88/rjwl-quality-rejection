@@ -1,0 +1,120 @@
+{
+ "errs": [],
+ "U17": {
+  "phase": "done",
+  "store": {
+   "pointing": [
+    "daily",
+    "model_stage",
+    "model_defect",
+    "model_daily",
+    "rework_daily",
+    "defect_daily"
+   ],
+   "complete": true,
+   "pub": "mx7gfgi4gkriht"
+  },
+  "failed": {
+   "phase": "error",
+   "status": "Not read: Your edit permission could not be confirmed, so the workbook was discarded. Nothing was published. Nothing was changed."
+  },
+  "later": {
+   "phase": "idle",
+   "status": ""
+  },
+  "ok": false
+ },
+ "U18": {
+  "phase": "done",
+  "sept": "1–30 September 2026",
+  "status": "Updated. The dashboard now shows 1–30 September 2026 for everyone. Every file, record and the title were read back and match; the check is recorded for readers.",
+  "ok": false
+ },
+ "U19": {
+  "disabled": [
+   false,
+   true,
+   true
+  ],
+  "phase": "differs",
+  "ok": false
+ },
+ "U20": {
+  "phase": "differs",
+  "reds": [
+   "SPAN.fail:the register left 87 setting rejects out",
+   "SPAN.fail:differs by −2",
+   "SPAN.fail:15 days differ: 14 Sep, 15 Sep, 16 Sep, ",
+   "SPAN.fail:1 day differs: 22 Sep",
+   "P.rj-up-msg bad:4 checks differ (shown above). Publish o"
+  ],
+  "diffs": [
+   [
+    "the register left 87 setting rejects out of CR; 1 day matche",
+    "rgb(192, 38, 45)"
+   ],
+   [
+    "differs by −2",
+    "rgb(192, 38, 45)"
+   ],
+   [
+    "15 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 Sep, 19 S",
+    "rgb(192, 38, 45)"
+   ],
+   [
+    "1 day differs: 22 Sep",
+    "rgb(192, 38, 45)"
+   ]
+  ],
+  "warn": "#b45309",
+  "ok": false
+ },
+ "U21": {
+  "end": {
+   "phase": "differs",
+   "first": "2026-09-01",
+   "last": "2026-09-29",
+   "pct": 0.07135674578329254,
+   "inc": "",
+   "status": "end30.xlsx: September 2026, days 1–29: 27 with production, 1 with rejects but no production; 5 models.GDC production52,707CR3.07%MR0.35%CRAM4.15%Overall7.14%Rework operations855GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)the register left 79 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsdiffers by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)14 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 Sep,"
+  },
+  "start": {
+   "phase": "differs",
+   "first": "2026-09-02",
+   "last": "2026-09-30",
+   "pct": 0.07296035918946063,
+   "inc": "",
+   "status": "start01.xlsx: September 2026, days 2–30: 27 with production, 1 with rejects but no production; 5 models.GDC production50,781CR3.09%MR0.35%CRAM4.18%Overall7.30%Rework operations876GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)the register left 87 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsdiffers by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)15 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 Se"
+  },
+  "interim": {
+   "phase": "differs",
+   "first": "2026-09-01",
+   "last": "2026-09-29",
+   "pct": 0.07135674578329254,
+   "inc": "",
+   "status": "interim30.xlsx: September 2026, days 1–29: 27 with production, 1 with rejects but no production; 5 models.GDC production52,707CR3.07%MR0.35%CRAM4.15%Overall7.14%Rework operations836GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)the register left 79 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsdiffers by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)14 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 "
+  },
+  "ok": false
+ },
+ "U22": {
+  "phase": "differs",
+  "grid": {
+   "GDC production": "0",
+   "CR": "— (incomplete; matched days 0.00%)",
+   "MR": "0.35%",
+   "CRAM": "— (incomplete; matched days 4.13%)",
+   "Overall": "— (incomplete; matched days 0.00%)",
+   "Rework operations": "876"
+  },
+  "ok": false
+ },
+ "ok": {
+  "U17": false,
+  "U18": false,
+  "U19": false,
+  "U20": false,
+  "U21": false,
+  "U22": false
+ },
+ "all": false
+}

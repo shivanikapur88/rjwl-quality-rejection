@@ -1,0 +1,256 @@
+{
+ "L1": {
+  "warn": null,
+  "role": null,
+  "visible": false,
+  "ratio": null,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L2": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-3. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L3": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: the stylesheet (css-1). Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 2297,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L4": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-1, and the parts after it that need it (rj-3, rj-4, rj-5). Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-2:91e0c87e"
+  ],
+  "dieRows": 0,
+  "errs": [
+   "RJ is not defined",
+   "RJ is not defined",
+   "RJ is not defined",
+   "RJ is not defined"
+  ]
+ },
+ "L5": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-3. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 360,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "errs": []
+ },
+ "L7": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-5. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0"
+  ],
+  "dieRows": 0,
+  "errs": [
+   "Failed to execute 'append' on 'Element': missing ) after argument list"
+  ]
+ },
+ "L8": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-3. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:00000000",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L10": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: the stylesheet (css-1). Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L11": {
+  "warn": "Parts of this dashboard ran in the wrong order (rj-2, rj-1, rj-3, rj-4, rj-5), so figures below may be wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-2:91e0c87e",
+   "rj-1:858d9ac7",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L13": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-1, and the parts after it that need it (rj-3, rj-4, rj-5). Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-2:91e0c87e"
+  ],
+  "dieRows": 0,
+  "errs": [
+   "RJ is not defined",
+   "RJ is not defined",
+   "RJ is not defined",
+   "RJ is not defined"
+  ]
+ },
+ "L14": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-5. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.",
+  "role": "alert",
+  "visible": true,
+  "ratio": 9.057587790206885,
+  "sw": 1366,
+  "parts": [
+   "rj-1:858d9ac7",
+   "rj-2:91e0c87e",
+   "rj-3:bc483012",
+   "rj-4:254fe6f0",
+   "rj-5:c45c04af"
+  ],
+  "dieRows": 7,
+  "errs": []
+ },
+ "L9": {
+  "before": true,
+  "after": false
+ },
+ "L12": {
+  "before": true,
+  "after": false
+ },
+ "L15": {
+  "shown": false,
+  "errs": [],
+  "regs": 5
+ },
+ "L16": {
+  "warn": "Part of this dashboard did not load or did not run completely, or is not the published version: part rj-3. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor."
+ },
+ "L17": {
+  "sel": "#l17-note",
+  "open": true
+ },
+ "L6": [
+  {
+   "f": "rj-1.320c309a.js",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  },
+  {
+   "f": "rj-2.3b2fe68f.js",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  },
+  {
+   "f": "rj-3.827880ec.js",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  },
+  {
+   "f": "rj-4.b16328df.js",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  },
+  {
+   "f": "rj-5.2879db2a.js",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  },
+  {
+   "f": "rj.db1d39fa.css",
+   "named": true,
+   "hashOk": true,
+   "manifest": true
+  }
+ ],
+ "ok": {
+  "L1": true,
+  "L2": true,
+  "L3": true,
+  "L4": true,
+  "L5": true,
+  "L6": true,
+  "L7": true,
+  "L8": true,
+  "L9": true,
+  "L10": true,
+  "L11": true,
+  "L12": true,
+  "L13": true,
+  "L14": true,
+  "L15": true,
+  "L16": true,
+  "L17": true
+ },
+ "all": true
+}

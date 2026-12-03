@@ -54,3 +54,19 @@ Made with `docs/evidence/dashboard-v23/tools/make_synthetic_workbook.py` from th
 | `start01.xlsx` | `--blank gdc_production:1,cr:1,warm_up:1,machine_setting:1 --clear-stage-day 1 --cells "Rej. Trends!G41=0;Rej. Trends!H41=0;Rej. Trends!K41=0"` |
 | `interim30.xlsx` | `--blank all:30 --clear-stage-day 30 --cells "Detailed Rework Data!C35=;Detailed Rework Data!D35=;Detailed Rework Data!E35=;Detailed Rework Data!F35="` |
 | `nogdc.xlsx` | `--blank cram:5` and, for every register row 41–70, B, C, R and S set to 0 |
+
+## Checks (basic suite)
+
+| Suite | Result |
+|---|---|
+| Overview O1–O38, upload U1–U13, U14–U16 and U17–U22, die card G1–G49, load L1–L17 | pass |
+| The new tests on the v37 build (its own tables folder and harness) | O35, O36, O37, O38, U17, U18, U19, U20, U21, U22 fail |
+| Die importer (41), WIP importer (38), builder B1–B18, verifier (9) | pass; the build reproduces byte for byte |
+| Contrast | 0 of 17,382 below the minimums |
+| Phone and tablet, 10 profiles | pass |
+| One-writer, design, labels, leak, reader, Replace | pass (reader W3 and Replace R1, R4, R5, R9 with the changed text above) |
+| Mutation | not run (owner, 3 Dec: basic tests only) |
+
+## Publication
+
+Page only, as store version 46 (`publication_record.json`): four new parts and `index.html` pinned to version 45, in one atomic batch, then read back equal to `build/`. The die datasets are unchanged at version 7.
