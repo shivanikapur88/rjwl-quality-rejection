@@ -1,0 +1,1 @@
+i18n check: 364 screen sentences and 61 server refusals, every one has Hindi.

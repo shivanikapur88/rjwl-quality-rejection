@@ -1,0 +1,78 @@
+{
+ "errs": [],
+ "ok": {
+  "read_without_error": true,
+  "daily_figures_match_register": true,
+  "publish_completes": true,
+  "no_page_errors": true
+ },
+ "read": {
+  "phase": "checked",
+  "error": null,
+  "status": "export_unit.xlsx: May 2031, days 1–2: 2 with production; 2 models.Reported through 2 May · Rej. Trends dated through 31 May · last activity 2 May.Rej. Trends is dated through 31 May; its rows after 2 May have nothing entered and are not included.GDC production160CR5.63%MR0.67%CRAM3.33%Overall9.38%Rework operations11GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)✓ agreesMR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)✓ agreesDay by day: MR rejects✓ agreesDay by day: CRAM✓ agreesEvery check agrees with the register",
+  "checks": [
+   "GDC production✓ agrees",
+   "CR = warm-up + casting defects + all machine setting (plant rule)✓ agrees",
+   "MR rejects✓ agrees",
+   "Net machining = received - setting✓ agrees",
+   "CRAM = machining + PT + final✓ agrees",
+   "CRAM defects add up to CRAM✓ agrees",
+   "MR defects add up to MR rejects✓ agrees",
+   "Machine-setting rejects✓ agrees",
+   "Warm-up shots✓ agrees",
+   "Day by day: GDC production✓ agrees",
+   "Day by day: CR (setting included)✓ agrees",
+   "Day by day: MR rejects✓ agrees",
+   "Day by day: CRAM✓ agrees"
+  ],
+  "tables": {
+   "daily": 2,
+   "model_stage": 9,
+   "model_defect": 6,
+   "model_daily": 11,
+   "rework_daily": 5,
+   "defect_daily": 7,
+   "problems": 0,
+   "prefilled": 0,
+   "emptyAfter": 29
+  }
+ },
+ "daily_rows": 2,
+ "daily_sample": [
+  {
+   "date": "2031-05-01",
+   "gdc_production": 160,
+   "cr": 9,
+   "mshop_production": 130,
+   "mr": 1,
+   "cram": 4,
+   "dispatch": 0,
+   "warm_up": 4,
+   "machine_setting": 2
+  },
+  {
+   "date": "2031-05-02",
+   "gdc_production": 0,
+   "cr": 0,
+   "mshop_production": 20,
+   "mr": 0,
+   "cram": 1,
+   "dispatch": 0,
+   "warm_up": 0,
+   "machine_setting": 0
+  }
+ ],
+ "mismatches": [],
+ "publish": {
+  "phase": "done"
+ },
+ "datasets": [
+  "datasets/daily",
+  "datasets/defect_daily",
+  "datasets/model_daily",
+  "datasets/model_defect",
+  "datasets/model_stage",
+  "datasets/rework_daily"
+ ],
+ "all": true
+}
