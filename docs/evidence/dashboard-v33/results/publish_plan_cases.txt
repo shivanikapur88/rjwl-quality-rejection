@@ -1,0 +1,10 @@
+PASS  plan_empty
+PASS  verify_ok
+PASS  omitted
+PASS  extra
+PASS  checker
+PASS  noloadcheck
+PASS  clobber
+PASS  missing
+PASS  stale_index
+{"cases": {"plan_empty": true, "verify_ok": true, "omitted": true, "extra": true, "checker": true, "noloadcheck": true, "clobber": true, "missing": true, "stale_index": true}, "all": true}
