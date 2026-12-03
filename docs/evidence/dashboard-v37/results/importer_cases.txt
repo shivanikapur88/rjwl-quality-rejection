@@ -1,0 +1,39 @@
+PASS  good         accepted, 144 rows
+PASS  partial      accepted, 144 rows
+PASS  xldate       accepted, 144 rows
+PASS  newgroup     accepted, 146 rows
+PASS  emptysheet   accepted, 144 rows
+PASS  ht           refused: DISAGREES: {'check': '2026-09-15 grand total, shot blasting OK', 'sheet_total': 7526, 'detail_sum': 7519, 'ok': False}
+PASS  mc           refused: DISAGREES: {'check': '2026-09-23 machining TOTAL, M/C', 'sheet_total': 1164, 'detail_sum': 1159, 'ok': False}
+PASS  dupe         refused: REFUSED: 15.09.26 (2): a second count of "Before machining" for 2026-09-15 (first in 15.09.26); one count per side and date
+PASS  swap         refused: REFUSED: unfamiliar or missing stage heading: 15.09.26!C3 ("SHOT BLASTING OK"), 15.09.26!D3 (" BEFORE Shot Blasting")
+PASS  rename       refused: REFUSED: Sheet1!F2: stage headings for 2026-09-15 are ['M/C', 'R/W', 'RUNOUT', 'R/CUT'], expected ['M/C', 'R/W', 'R/O', 'R/CUT']
+PASS  subtotal     refused: DISAGREES: {'check': '2026-09-23 23.09.26 row 10 TOTAL, before shot blasting', 'sheet_total': 1440, 'detail_sum': 1431, 'ok': False}
+PASS  subsum       refused: DISAGREES: {'check': '2026-09-11 11.09.26 row 11 SUB TOTAL, shot blasting OK', 'sheet_total': 4859, 'detail_sum': 4855, 'ok': False}
+PASS  nogrand      refused: REFUSED: 27.09.26: no grand total (G.total) row
+PASS  half         refused: REFUSED: Sheet1!J3: not a whole, non-negative number of wheels (235.5)
+PASS  baddate      refused: REFUSED: Sheet1!J1: not a real calendar date ('31.09.2026  M/C WIP')
+PASS  secondsheet  refused: REFUSED: Sheet2: a second populated sheet in the machining workbook; only one sheet is read
+PASS  onhold       refused: REFUSED: unfamiliar or missing stage heading: 11.09.26!C3 ("Before Shot Blasting – on hold only")
+PASS  nosub        refused: REFUSED: 23.09.26: no SUB TOTAL row; the recognized layout has one on every sheet
+PASS  blanktotal   refused: REFUSED: Sheet1!Q8: total cell is blank
+PASS  rowtotal     refused: REFUSED: 27.09.26!E12: row total 200 differs from its known parts (300) and a stage cell is blank
+PASS  losthead     refused: REFUSED: Sheet1!N1: a populated column outside any dated M/C, R/W, R/O, R/CUT block
+PASS  footer       refused: REFUSED: Sheet1!B11: a figure below the machining totals; it would not be read
+PASS  onlytotal    refused: REFUSED: 11.09.26!E8: row total 2066 differs from its known parts (0) and a stage cell is blank
+PASS  bigtotal     refused: REFUSED: 11.09.26!E8: row total 1194 differs from its known parts (447) and a stage cell is blank
+PASS  htdupmodel   refused: REFUSED: 15.09.26!B9: "ALPHA FR" appears twice in this count (first at row 8)
+PASS  mcdupmodel   refused: REFUSED: Sheet1!A8: "SPL FR LW" appears twice (first at row 3)
+PASS  blankname    refused: REFUSED: 15.09.26!B9: quantities in a row with no model name
+PASS  extracol     refused: REFUSED: 15.09.26!F8: a filled cell right of the TOTAL column; it would not be read
+PASS  afterG       refused: REFUSED: 23.09.26!D20: a figure more than one row below G.total (row 17); it would not be read
+PASS  secondtable  refused: REFUSED: Sheet1!G12: a figure below the machining totals; it would not be read
+PASS  longdate     refused: REFUSED: Sheet1!J1: not a real calendar date ('123.09.2026  M/C WIP')
+PASS  year2062     refused: REFUSED: Sheet1!J1: not a real calendar date ('23.09.2062  M/C WIP')
+PASS  totalrow     refused: DISAGREES: {'check': '2026-09-23 23.09.26 row 13 TOTAL: total = before + OK', 'sheet_total': 927, 'detail_sum': 921, 'ok': False}
+PASS  older        refused: REFUSED: the latest count in this import (2026-08-27) is earlier than the current import's (2026-09-27); pass --allow-older to replace it | with --allow-older: accepted
+PASS  future       refused: REFUSED: the latest count in this import (2027-09-27) is after today (2026-12-03); a count cannot be dated in the future
+PASS  failsecond   the import failed after writing its table: CURRENT still names the earlier import, whose table and report agree; the reader warns; the next import clears the partial folder
+PASS  lock         while A holds the lock B is refused and A's staging folder stays; A then completes; a lock file nobody holds blocks nothing
+PASS  unreadable   CURRENT names a run whose table is gone: an older import is refused and CURRENT kept; with --allow-older it replaces it
+{"cases": {"good": true, "partial": true, "xldate": true, "newgroup": true, "emptysheet": true, "ht": true, "mc": true, "dupe": true, "swap": true, "rename": true, "subtotal": true, "subsum": true, "nogrand": true, "half": true, "baddate": true, "secondsheet": true, "onhold": true, "nosub": true, "blanktotal": true, "rowtotal": true, "losthead": true, "footer": true, "onlytotal": true, "bigtotal": true, "htdupmodel": true, "mcdupmodel": true, "blankname": true, "extracol": true, "afterG": true, "secondtable": true, "longdate": true, "year2062": true, "totalrow": true, "older": true, "future": true, "failsecond": true, "lock": true, "unreadable": true}, "all": true}

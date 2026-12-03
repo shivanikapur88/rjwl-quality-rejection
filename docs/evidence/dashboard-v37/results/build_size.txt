@@ -1,0 +1,9 @@
+source document 360,916 bytes; built into 7 documents (removed 374 script comment lines, 96 end-of-line comments, 8,878 bytes of indentation, 3,129 bytes of CSS comments, 16 HTML comments; 6 scripts' syntax trees, the stylesheet and the HTML tree unchanged)
+  index.html                  48,406 bytes; headroom 213,738
+  rj.fdf1c11b.css             34,919 bytes; headroom 227,225
+  rj-1.320c309a.js            25,547 bytes; headroom 236,597
+  rj-2.966a6cf4.js            20,441 bytes; headroom 241,703
+  rj-3.48c760fd.js            49,607 bytes; headroom 212,537
+  rj-4.b16328df.js             3,245 bytes; headroom 258,899
+  rj-5.7cceff54.js           122,178 bytes; headroom 139,966
+  total 304,343 bytes; limit 262,144 per document

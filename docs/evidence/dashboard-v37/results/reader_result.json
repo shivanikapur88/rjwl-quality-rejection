@@ -1,0 +1,111 @@
+{
+ "W1_base": {
+  "phase": "differs",
+  "error": null,
+  "differing": [
+   "CR = warm-up + casting defects + all machine setting (plant rule)",
+   "MR rejects",
+   "Day by day: CR (setting included)",
+   "Day by day: MR rejects"
+  ]
+ },
+ "W2_missingRegisterDay": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: GDC Stage, Machine shop MR, Machine shop CRAM, PT, FI have entries on 2 Sep but Rej. Trends has no row for that day.",
+  "differing": []
+ },
+ "W4a_noModelQuantities": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: PT has entries on 2 Sep but Rej. Trends has no row for that day (quantities with no model: PT!E44).",
+  "differing": []
+ },
+ "W4b_totalOnlyOnMissingDay": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: GDC Stage has entries on 2 Sep but Rej. Trends has no row for that day.",
+  "differing": []
+ },
+ "W4c_noteOutsideQuantityColumns": {
+  "phase": "differs",
+  "error": null,
+  "differing": [
+   "CR = warm-up + casting defects + all machine setting (plant rule)",
+   "MR rejects",
+   "Day by day: CR (setting included)",
+   "Day by day: MR rejects"
+  ]
+ },
+ "W4d_totalOnlyOnRegisterDay": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: GDC Stage!AE44: Rej. Qty 7 is not its defects + warm-up (0).",
+  "differing": []
+ },
+ "W3_W6_blank": {
+  "preview": [
+   "CR— (incomplete; matched days 3.10%)",
+   "MR0.35%",
+   "CR",
+   "Overall— (incomplete; matched days 7.45%)",
+   "CR = warm-up + casting defects + all machine setting (plant ru",
+   "CR; 1 day matches neither booking (17 ",
+   "MR rejectsdiffers by −2",
+   "CR",
+   "CR",
+   "CR",
+   "MR defects add up to ",
+   "MR rejects✓ agrees",
+   "CR (setting included)15 days differ: 14 ",
+   "MR rejects1 day differs: 22 ",
+   "CR"
+  ],
+  "sep5_overall": "missing (GDC production blank)",
+  "sep8_cram": "missing (CRAM rejects blank)",
+  "mtd": {
+   "Overall": {
+    "pct": null,
+    "partial": 0.07453712342684166,
+    "incomplete": "2026-09-05 2026-09-08",
+    "omittedRejects": 204,
+    "omittedProduced": 2432
+   },
+   "CR": {
+    "pct": null,
+    "partial": 0.03102856127746087,
+    "incomplete": "2026-09-05",
+    "omittedRejects": 56,
+    "omittedProduced": 0
+   },
+   "MR": {
+    "pct": 0.003516260162601626,
+    "partial": 0.003516260162601626,
+    "incomplete": "",
+    "omittedRejects": 0,
+    "omittedProduced": 0
+   },
+   "CRAM": {
+    "pct": null,
+    "partial": 0.04211103148842895,
+    "incomplete": "2026-09-08",
+    "omittedRejects": 0,
+    "omittedProduced": 1754
+   }
+  },
+  "pillOverall": "Incomplete: 5, 8 Sep blank · matched days 7.45%",
+  "pillMR": "Above 0.3%",
+  "kpiOverall": "—"
+ },
+ "W5_blankWarmUpAndRow": {
+  "sep16_cr": "unresolved",
+  "sep16_added": 0,
+  "sep21_overall": "missing (register row blank)",
+  "mtdOverallPct": null
+ },
+ "W5b_exactOnAssumedZero": {
+  "status": "unresolved",
+  "added": 0,
+  "setting": 2,
+  "crRegister": 36,
+  "crPlantRule": 36
+ },
+ "ok": true,
+ "pageErrors": []
+}

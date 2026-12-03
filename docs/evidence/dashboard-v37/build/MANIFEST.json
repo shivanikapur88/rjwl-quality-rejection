@@ -1,0 +1,48 @@
+{
+ "load_check": true,
+ "load_check_sha256": "1a66c65a4393857c7aa1c78a3eac46a00dbd7c295bc6ecdcaf133319250755b9",
+ "files": [
+  {
+   "name": "index.html",
+   "sha256": "2bbdc56532111290d7c30b59391f15a6109a2dec29a167cf5fe4ba4c02491b2a",
+   "file_bytes": 45251,
+   "stored_bytes": 48406
+  },
+  {
+   "name": "rj.fdf1c11b.css",
+   "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+   "file_bytes": 34536,
+   "stored_bytes": 34919
+  },
+  {
+   "name": "rj-1.320c309a.js",
+   "sha256": "320c309a379fdc076c006f796fb3ab5a048f6588891411997bda5e4ad561b8c9",
+   "file_bytes": 25226,
+   "stored_bytes": 25547
+  },
+  {
+   "name": "rj-2.966a6cf4.js",
+   "sha256": "966a6cf49c8a08bc79b46747a8c778fc6f071b85481a85f79d31a7b11fd14a0e",
+   "file_bytes": 20239,
+   "stored_bytes": 20441
+  },
+  {
+   "name": "rj-3.48c760fd.js",
+   "sha256": "48c760fd8ee4298703ae3e821983bf57867d3d17dc861fc96a5e86205bcf778c",
+   "file_bytes": 49024,
+   "stored_bytes": 49607
+  },
+  {
+   "name": "rj-4.b16328df.js",
+   "sha256": "b16328df3d54ff9d1180e4ef2fb8df4ad6b0df9281e121fce639ffab720bb841",
+   "file_bytes": 3192,
+   "stored_bytes": 3245
+  },
+  {
+   "name": "rj-5.7cceff54.js",
+   "sha256": "7cceff5424820685319cd3b7ba3ae6844c1282710454f3c757e8fda2ab903e98",
+   "file_bytes": 120479,
+   "stored_bytes": 122178
+  }
+ ]
+}

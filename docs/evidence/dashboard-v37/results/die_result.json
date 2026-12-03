@@ -1,0 +1,673 @@
+{
+ "G5": [
+  [
+   "ALPHA FR",
+   "ALPHA FR · Bajaj"
+  ],
+  [
+   "BETA 17",
+   "BETA 17 · Bajaj"
+  ],
+  [
+   "ABVA RR",
+   "ABVA RR · Hero"
+  ],
+  [
+   "HF FRONT",
+   "HF FRONT · Hero"
+  ]
+ ],
+ "G1": [],
+ "G2": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total.",
+ "G3": {
+  "rows": [
+   [
+    "S1",
+    "Not recorded",
+    "4",
+    "6",
+    "—",
+    "5",
+    "No production",
+    "No production",
+    "No production",
+    "Withheld"
+   ],
+   [
+    "S2",
+    "0",
+    "1",
+    "2",
+    "—",
+    "3",
+    "Production 0",
+    "Production 0",
+    "Production 0",
+    "Withheld"
+   ],
+   [
+    "All dies",
+    "0 counted1 die blank",
+    "5",
+    "8",
+    "—",
+    "8",
+    "—",
+    "—",
+    "—",
+    ""
+   ]
+  ],
+  "foot": "\"All dies\" counts every recorded value (\"counted · dies blank\" where some dies have none). Its rates are rejects ÷ wheels cast over the dies with production and the stage reported. Rejects left out of the rates: CR leaves out 13 on 2 dies without production; CRAM leaves out 8 on 2 dies without production; Total leaves out 21 on 2 dies without production."
+ },
+ "G4": {
+  "rows": [
+   [
+    "S1",
+    "100",
+    "Not reported",
+    "Not reported",
+    "—",
+    "3",
+    "Not reported",
+    "3.00% · 3/100",
+    "Not reported",
+    "Withheld"
+   ],
+   [
+    "S2",
+    "200",
+    "2",
+    "4",
+    "—",
+    "6",
+    "3.00% · 6/200",
+    "3.00% · 6/200",
+    "6.00% · 12/200",
+    "Withheld"
+   ],
+   [
+    "All dies",
+    "300",
+    "2 counted1 die blank",
+    "4 counted1 die blank",
+    "—",
+    "9",
+    "3.00% · 6/200",
+    "3.00% · 9/300",
+    "6.00% · 12/200",
+    ""
+   ]
+  ],
+  "bars": [
+   [
+    "S2",
+    "6.0% · 12/200 · Low volume"
+   ]
+  ],
+  "theta": {
+   "chart": "No die of this model has production and both stages reported.",
+   "label": "Dies of the selected model: No die of this model has production and both stages reported."
+  },
+  "alphaLabel": "Dies of the selected model: S6 13.4% · 155/1,157 ▲ · Low volume; S3 6.5% · 244/3,727 ▲; S1 6.0% · 282/4,731 ▲; S2 4.0% · 203/5,094; S5 3.9% · 225/5,754; S4 3.6% · 137/3,854",
+  "parts": {
+   "rows": [
+    true,
+    true,
+    true
+   ],
+   "s1": true,
+   "bars": true,
+   "chart": true,
+   "label": true
+  }
+ },
+ "G8": {
+  "none": [
+   "No die-wise summary published.",
+   0
+  ],
+  "error": [
+   "The die-wise summary could not be loaded.",
+   0
+  ]
+ },
+ "G10": {
+  "notLoaded": [
+   "Not loaded",
+   "Not loaded",
+   "Not loaded",
+   "Not loaded",
+   "Not loaded",
+   "Not loaded",
+   ""
+  ],
+  "otherTop": [
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   ""
+  ],
+  "otherFlag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list is from a different import (OTHER-IMPORT) than these totals (20261202T153233137426Z-f8cad1ad99c2), so \"Top defects\" is withheld.",
+  "mixedNote": "The die-wise table holds more than one import or month, so it is not shown.",
+  "mixedRows": 0
+ },
+ "G11": {
+  "empty": [
+   [
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    ""
+   ],
+   "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list has 0 rows but the import wrote 72, so \"Top defects\" is withheld."
+  ],
+  "one": [
+   [
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    "Withheld",
+    ""
+   ],
+   "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list has 1 row but the import wrote 72, so \"Top defects\" is withheld."
+  ]
+ },
+ "G12": {
+  "rows": [
+   "Withheld",
+   "PAINT PEEL OFF 51 · Crack 30 · AIR LEAKAGE 29",
+   "POROSITY 59 · NON FILLING 30 · C.I. RING UNCLEAN 20",
+   "NON FILLING 54 · B.H ON RIM 15 · PIN DEEP 13",
+   "C.I. RING UNCLEAN 52 · NON FILLING 46 · OTHERS 21",
+   "C.I. RING UNCLEAN 34 · Gas Block 24 · AIR LEAKAGE 24",
+   ""
+  ],
+  "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. On 1 die the defect detail does not add up to the casting defects or CRAM, so those dies' top defects are withheld.",
+  "victim": "S1"
+ },
+ "G13": {
+  "iota": [
+   "All dies",
+   "Not reported",
+   "3",
+   "3",
+   "—",
+   "Not reported",
+   "—",
+   "—",
+   "—",
+   ""
+  ],
+  "kappa": [
+   "All dies",
+   "500 counted1 die blank",
+   "2",
+   "2",
+   "—",
+   "4",
+   "0.40% · 2/500",
+   "0.40% · 2/500",
+   "0.80% · 4/500",
+   ""
+  ]
+ },
+ "G16": [],
+ "G17": {
+  "cells": [
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   "Withheld",
+   ""
+  ],
+  "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list is missing from this publication, so \"Top defects\" is withheld."
+ },
+ "G18": "\"All dies\" counts every recorded value (\"counted · dies blank\" where some dies have none). Its rates are rejects ÷ wheels cast over the dies with production and the stage reported. Rejects left out of the rates: CR leaves out 9 on 2 dies without production; CRAM leaves out 8 on 2 dies without production; Total leaves out 17 on 3 dies without production.",
+ "G19": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The totals disagree on how many defect rows the import wrote, so \"Top defects\" is withheld.",
+ "G20": [
+  "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld.",
+  "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds a quantity that is not a whole number of wheels, so \"Top defects\" is withheld."
+ ],
+ "G21": [],
+ "G22": {
+  "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 1 Bajaj, 1 other). Every % is per wheel cast on that die: CR includes warm-up; CRAM here is per wheel cast, not the register's CRAM per machined wheel; Total % has no MR part and is not comparable with the plant's overall target. For investigation, not a ranking: each % shows its rejects and wheels cast. Air leakage by casting date. Not reconciled to the daily register.",
+  "month": "September 2026"
+ },
+ "G24": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds rows for October 2026, but these totals are for September 2026, so \"Top defects\" is withheld.",
+ "G25": "The die-wise table holds more than one import or month, so it is not shown.",
+ "G26": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list did not load, so \"Top defects\" is not shown.",
+ "G27": "sheet Total 41; warm-up + defect columns 54",
+ "G28": {
+  "clamp": "none",
+  "display": "block",
+  "fits": true,
+  "len": 180
+ },
+ "G29": {
+  "cell": "Withheld",
+  "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. On 1 die the defect detail does not add up to the casting defects or CRAM, so those dies' top defects are withheld."
+ },
+ "G30": {
+  "r1366": {
+   "table": 1204,
+   "wrap": 1204,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  },
+  "r1024": {
+   "table": 1140,
+   "wrap": 927,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  },
+  "r768": {
+   "table": 1140,
+   "wrap": 686,
+   "tab": "0",
+   "role": "region",
+   "label": "Die-wise table; scroll sideways when it does not fit",
+   "cue": true,
+   "overflow": "auto"
+  }
+ },
+ "G31": "The die-wise table has 10 rows but the import wrote 11, so it is not shown.",
+ "G32": "The die-wise table lists ALPHA FR S1 2 times, so it is not shown.",
+ "G33": "The die-wise table's wheels cast or rejects do not add up to the import's controls, so it is not shown.",
+ "G34": "The die-wise table does not carry the import's controls (its row count, wheels cast, rejects and content digests), so it is not shown.",
+ "G35": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds ALPHA FR S1 CRAM PIN DEEP 2 times, so \"Top defects\" is withheld.",
+ "G36": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list holds rows for NOT A MODEL S99, which is not in these totals, so \"Top defects\" is withheld.",
+ "G37": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect quantities do not add up to the import's total, so \"Top defects\" is withheld.",
+ "G38": {
+  "withDiff": {
+   "title": "Plant workbook Casting total under review",
+   "dieline": "Rates use wheels cast on each die. Casting rejection includes warm-up.",
+   "tabText": "Dies, machines & shifts, the plant's die-wise workbook and sample studies, each card labelled",
+   "studies": [
+    "Sample breakdown",
+    "Sample breakdown",
+    "Sample breakdown"
+   ],
+   "tabTitle": "The plant's die-wise workbook, and sample machine and shift studies; each card says which",
+   "tabVh": ", the plant's die-wise workbook and sample studies, each card labelled",
+   "dot": false
+  },
+  "noDiff": {
+   "title": "Plant workbook ",
+   "dieline": "Rates use wheels cast on each die. Casting rejection includes warm-up.",
+   "tabText": "Dies, machines & shifts, the plant's die-wise workbook and sample studies, each card labelled",
+   "studies": [
+    "Sample breakdown",
+    "Sample breakdown",
+    "Sample breakdown"
+   ],
+   "tabTitle": "The plant's die-wise workbook, and sample machine and shift studies; each card says which",
+   "tabVh": ", the plant's die-wise workbook and sample studies, each card labelled",
+   "dot": false
+  }
+ },
+ "G39": {
+  "clamp": "none",
+  "display": "block",
+  "fits": true,
+  "len": 418
+ },
+ "G40": [],
+ "G42": {
+  "a": {
+   "sel": "S1",
+   "head": "S1 · its defects (wheels · share of the die's defect rejects; its 45 warm-up rejects are not a defect and not shown)",
+   "die": [
+    [
+     "POROSITY (CRAM)",
+     "55 · 23%"
+    ],
+    [
+     "PIN DEEP (CRAM)",
+     "50 · 21%"
+    ],
+    [
+     "BORE SHIFT (CRAM)",
+     "43 · 18%"
+    ],
+    [
+     "B.H ON RIM (CRAM)",
+     "40 · 17%"
+    ],
+    [
+     "PAINT PEEL OFF (CRAM)",
+     "40 · 17%"
+    ],
+    [
+     "Crack",
+     "9 · 4%"
+    ]
+   ],
+   "mix": [
+    [
+     "NON FILLING (CRAM)",
+     "16%"
+    ],
+    [
+     "POROSITY (CRAM)",
+     "13%"
+    ],
+    [
+     "PAINT PEEL OFF (CRAM)",
+     "11%"
+    ],
+    [
+     "C.I. RING UNCLEAN (CRAM)",
+     "11%"
+    ],
+    [
+     "PIN DEEP (CRAM)",
+     "10%"
+    ],
+    [
+     "B.H ON RIM (CRAM)",
+     "6%"
+    ],
+    [
+     "BORE SHIFT (CRAM)",
+     "6%"
+    ],
+    [
+     "AIR LEAKAGE (CRAM)",
+     "5%"
+    ],
+    [
+     "Gas Block",
+     "5%"
+    ],
+    [
+     "Crack",
+     "5%"
+    ]
+   ],
+   "msg": ""
+  },
+  "b": {
+   "sel": "S2",
+   "head": "S2 · its defects (wheels · share of the die's defect rejects; its 28 warm-up rejects are not a defect and not shown)",
+   "die": [
+    [
+     "PAINT PEEL OFF (CRAM)",
+     "51 · 29%"
+    ],
+    [
+     "Crack",
+     "30 · 17%"
+    ],
+    [
+     "AIR LEAKAGE (CRAM)",
+     "29 · 17%"
+    ],
+    [
+     "Gas Block",
+     "25 · 14%"
+    ],
+    [
+     "NON FILLING (CRAM)",
+     "23 · 13%"
+    ],
+    [
+     "OTHERS (CRAM)",
+     "12 · 7%"
+    ],
+    [
+     "BORE SHIFT (CRAM)",
+     "5 · 3%"
+    ]
+   ],
+   "mix": [
+    [
+     "NON FILLING (CRAM)",
+     "16%"
+    ],
+    [
+     "POROSITY (CRAM)",
+     "13%"
+    ],
+    [
+     "PAINT PEEL OFF (CRAM)",
+     "11%"
+    ],
+    [
+     "C.I. RING UNCLEAN (CRAM)",
+     "11%"
+    ],
+    [
+     "PIN DEEP (CRAM)",
+     "10%"
+    ],
+    [
+     "B.H ON RIM (CRAM)",
+     "6%"
+    ],
+    [
+     "BORE SHIFT (CRAM)",
+     "6%"
+    ],
+    [
+     "AIR LEAKAGE (CRAM)",
+     "5%"
+    ],
+    [
+     "Gas Block",
+     "5%"
+    ],
+    [
+     "Crack",
+     "5%"
+    ]
+   ],
+   "msg": ""
+  },
+  "c": {
+   "sel": "S1",
+   "head": "S1 · its defects (wheels · share of the die's defect rejects; its 45 warm-up rejects are not a defect and not shown)",
+   "die": [],
+   "mix": [
+    [
+     "NON FILLING (CRAM)",
+     "21%"
+    ],
+    [
+     "C.I. RING UNCLEAN (CRAM)",
+     "15%"
+    ],
+    [
+     "PAINT PEEL OFF (CRAM)",
+     "9%"
+    ],
+    [
+     "POROSITY (CRAM)",
+     "9%"
+    ],
+    [
+     "AIR LEAKAGE (CRAM)",
+     "7%"
+    ],
+    [
+     "Gas Block",
+     "7%"
+    ],
+    [
+     "PIN DEEP (CRAM)",
+     "7%"
+    ],
+    [
+     "OTHERS (CRAM)",
+     "6%"
+    ],
+    [
+     "Crack",
+     "5%"
+    ],
+    [
+     "Cold Shot",
+     "3%"
+    ]
+   ],
+   "msg": "Withheld: S1's defect detail does not add up to its totals."
+  },
+  "wantTop": "S1"
+ },
+ "G43": [
+  [
+   "count",
+   "false"
+  ],
+  [
+   "rate",
+   "true"
+  ]
+ ],
+ "G44": "The die-wise table does not match what the import wrote (a die, model or figure was changed after the import, even where the totals still add up), so it is not shown.",
+ "G45": {
+  "flag": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list does not match what the import wrote (a defect name, die or quantity was changed after the import), so \"Top defects\" is withheld.",
+  "pareto": "The defect list is withheld; the note above says why."
+ },
+ "G46": {
+  "hf": {
+   "sel": "S24",
+   "head": "S24 · its defects (wheels · share of the die's defect rejects; its 17 warm-up rejects are not a defect and not shown)",
+   "pareto": "Withheld: S24's defect detail does not add up to its totals.",
+   "mixHead": "HF FRONT · the model's defect mix (share of its defects; 0 of 2 dies reconciled)",
+   "mix": "Model mix withheld · 0 of 2 dies reconciled."
+  },
+  "al": {
+   "sel": "S3",
+   "head": "S3 · its defects (wheels · share of the die's defect rejects; its 76 warm-up rejects are not a defect and not shown)",
+   "pareto": "POROSITY (CRAM)59 · 35%NON FILLING (CRAM)30 · 18%C.I. RING UNCLEAN (CRAM)20 · 12%PIN DEEP (CRAM)20 · 12%Cold Shot16 · 10%RUN OUT (CRAM)14 · 8%Crack7 · 4%Bore B/H2 · 1%",
+   "mixHead": "ALPHA FR · the model's defect mix (share of its defects; 4 of 6 dies reconciled)",
+   "mix": "NON FILLING (CRAM)23%C.I. RING UNCLEAN (CRAM)19%POROSITY (CRAM)12%PIN DEEP (CRAM)9%OTHERS (CRAM)5%AIR LEAKAGE (CRAM)4%Gas Block4%Cold Shot4%Others3%PAINT PEEL OFF (CRAM)3%"
+  }
+ },
+ "G47": {
+  "a1": "S2",
+  "gamma": [
+   "S8",
+   "S8 · its defects (wheels · share of the die's defect rejects; its 300 warm-up rejects are not a defect and not shown)"
+  ],
+  "back": "S2"
+ },
+ "G48": {
+  "node": true,
+  "sameLen": true,
+  "note": "Plant summary: 11 dies with entries, 4 models (2 Hero, 2 Bajaj). Every % is per ",
+  "flag": "",
+  "rows": 7,
+  "pareto": "POROSITY (CRAM)55 · 23%PIN DEEP (CRAM)50",
+  "rowsB": 3
+ },
+ "G49": {
+  "before": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total.",
+  "pinned": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total.",
+  "after": "The sheet's casting Total differs from warm-up + defect columns on 2 of 11 dies (◆, \"Sheet casting Total\" column). The rates use warm-up + defect columns; the plant is rechecking the Total. The defect list does not match what the import wrote (a defect name, die or quantity was changed after the import), so \"Top defects\" is withheld."
+ },
+ "G15": {
+  "stroke": "rgb(91, 97, 112)",
+  "muted": "#5b6170",
+  "label": "Model average 5.1%"
+ },
+ "G9": {
+  "360": {
+   "sw": 360,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "390": {
+   "sw": 390,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  },
+  "768": {
+   "sw": 768,
+   "vis": [
+    true,
+    true,
+    true,
+    true
+   ]
+  }
+ },
+ "ok": {
+  "G1": true,
+  "G2": true,
+  "G3": true,
+  "G4": true,
+  "G5": true,
+  "G6": true,
+  "G7": true,
+  "G8": true,
+  "G9": true,
+  "G10": true,
+  "G11": true,
+  "G12": true,
+  "G13": true,
+  "G14": true,
+  "G15": true,
+  "G16": true,
+  "G17": true,
+  "G18": true,
+  "G19": true,
+  "G20": true,
+  "G21": true,
+  "G22": true,
+  "G23": true,
+  "G24": true,
+  "G25": true,
+  "G26": true,
+  "G27": true,
+  "G28": true,
+  "G29": true,
+  "G30": true,
+  "G31": true,
+  "G32": true,
+  "G33": true,
+  "G34": true,
+  "G35": true,
+  "G36": true,
+  "G37": true,
+  "G38": true,
+  "G39": true,
+  "G40": true,
+  "G41": true,
+  "G42": true,
+  "G43": true,
+  "G44": true,
+  "G45": true,
+  "G46": true,
+  "G47": true,
+  "G48": true,
+  "G49": true
+ },
+ "all": true,
+ "pageErrors": []
+}
