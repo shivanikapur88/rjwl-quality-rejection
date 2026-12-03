@@ -1099,3 +1099,18 @@ Base: `claude/dashboard-v26` (`55b0fae`). Page, tools and two new datasets; page
 
 **Open:** the plant's recheck of the sheet's casting Total; the WIP answers; the November Replace; the leak-test reply.
 
+## 44. Shared dashboard v28: Astra's review of v27 and a colour-contrast audit (branch `claude/dashboard-v28`)
+
+Base: `claude/dashboard-v27` (`1cf5b9a`). Page, tools and the two die datasets republished; page published as store version 30 and read back identical. Synthetic data only in Git.
+
+| Check | Result |
+|---|---|
+| Die card G1–G10 | every count includes all recorded rejects; one eligibility rule for rates, bars and the average; the empty chart's label reset; a defect list from another import withheld |
+| Contrast audit | every tab, light and dark, 360/390/768/1366 px, gradients at their worst stop: 0 of 11,282 text measurements below WCAG minimums (v27: the hero "Above" badges at 1.04:1) |
+| Die importer, 22 cases; WIP importer, 36 cases | lost or renamed columns refused against a reviewed layout (with the override too); wrong %; totals without detail; imports serialized |
+| Builder B1–B10 | scripts found by an HTML parser; text in `<textarea>`, `<title>` and comments untouched |
+| Mutation | 50 / 50 detected |
+| v26 and v23 suites | pass; Replace output identical to v25 |
+
+**Open:** the plant's recheck of the casting Total; a minimum volume for any die ranking; the WIP answers; the November Replace; the leak-test reply.
+
