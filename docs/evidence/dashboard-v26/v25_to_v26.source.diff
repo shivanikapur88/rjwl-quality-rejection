@@ -1,0 +1,198 @@
+--- analysis-dashboard-page-v25.source.html
++++ analysis-dashboard-page-v26.source.html
+@@ -8,7 +8,7 @@
+   /* Automotive status colours: red = reject (NG), amber = rework, green = OK / within target, grey = neutral.
+      Shades of red separate stages; darker = found later (more cost already added). */
+   .rj { --rj-rej: var(--color-bad); --rj-rej-2: var(--color-bad); --rj-rej-dark: color-mix(in srgb, var(--color-bad) 52%, var(--color-fg));
+-    --rj-rej-3: color-mix(in srgb, var(--color-bad) 70%, var(--color-panel)); --rj-rej-4: color-mix(in srgb, var(--color-bad) 55%, var(--color-panel));
++    --rj-rej-3: color-mix(in srgb, var(--color-bad) 85%, var(--color-panel)); --rj-rej-4: color-mix(in srgb, var(--color-bad) 72%, var(--color-panel));   /* v26 (Fable): lightest bars ≥ 3:1 */
+     --rj-rw: var(--color-warn); --rj-rw-2: color-mix(in srgb, var(--color-warn) 80%, var(--color-panel)); --rj-ok: var(--color-ok); --rj-neutral: var(--color-fg-muted); }
+   .rj h1, .rj h2, .rj h3, .rj h4, .rj p { margin: 0; }
+   /* Brand band: fixed corporate navy with its own light text, so it reads the same in the light and dark themes. */
+@@ -80,6 +80,7 @@
+   .rj-pubwarn.on { display: block; margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(192, 38, 45, 0.18); color: inherit; font-weight: var(--cds-font-weight-medium); }
+   .rj-recon-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+   .rj-pill { font-size: var(--cds-font-size-caption); padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; display: inline-block; line-height: 1.5; }
++  .rj-kpis .rj-pill.rj-bad, .rj-table .rj-pill.rj-bad { color: var(--rj-rej-dark); }   /* v26 (Fable): "Above" pill text at ≥ 4.5:1 */
+   .rj-bad { color: var(--color-bad); } .rj-ok { color: var(--color-ok); } .rj-warn { color: var(--color-warn); }
+ 
+   .rj-callouts { display: grid; gap: var(--cds-gap-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+@@ -105,7 +106,7 @@
+   .rj-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover);
+     border-radius: var(--cds-radius); padding: 8px 12px; font-size: var(--cds-font-size-caption); white-space: normal; max-width: min(320px, 100%); z-index: 3; color: var(--color-fg); }
+ 
+-  .rj-tablewrap { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
++  .rj-tablewrap { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); position: relative; }   /* v26 (Fable): keeps .rj-vh inside the scroller (768 px overflow) */
+   .rj-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); }
+   .rj-table th, .rj-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+   .rj-table thead th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); background: var(--color-panel); }
+@@ -142,7 +143,11 @@
+     .rj-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+   }
+   #rj-model { min-height: 36px; }
+-  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; } }
++  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; }
++    /* v26 (Fable): every other control reaches 44 px on touch screens */
++    .rj .dash-select, .rj .rj-chip, .rj .rj-calnav button, .rj .rj-cal thead th button, .rj .rj-cal td button { min-height: 44px; }
++    .rj .rj-link { display: inline-block; padding: 14px 0; margin: -14px 0; }
++    .rj .rj-dheat td, .rj .rj-dheat th { min-width: 44px; height: 44px; } }
+   .rj b, .rj strong { font-weight: 600; }
+   #models-table tbody tr.rj-sel td:first-child, #models-table tbody tr.rj-click:hover td:first-child { background: var(--color-panel); }
+   #models-table tbody tr.rj-sel td:first-child { box-shadow: inset 3px 0 0 var(--color-fg), 1px 0 0 var(--color-border-line); }
+@@ -173,6 +178,9 @@
+     #models-table tbody tr.rj-sel { border-color: var(--color-fg); box-shadow: inset 3px 0 0 var(--color-fg); }
+     #models-table td:first-child { position: static; box-shadow: none !important; border: 0; }
+     .rj-controls, .rj-control { min-width: 0; max-width: 100%; }
++    /* v26 (Astra): a long option (the stage picker) must not widen the page; the select shrinks to its container */
++    .rj-control .dash-select { min-width: 0; max-width: 100%; flex: 1 1 auto; text-overflow: ellipsis; }
++    .rj-control label { flex: none; }
+     .rj-seg { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+     .rj-seg::-webkit-scrollbar { display: none; }
+     .rj-seg button { flex: none; white-space: nowrap; }
+@@ -219,8 +227,9 @@
+   .rj-btn-ghost { background: transparent; color: var(--color-fg); border: 1px solid var(--color-border-line); }
+   /* v18, minimal text on phones: notes, subtitles and KPI sub-lines show two lines; a tap shows the rest. */
+   @media (max-width: 520px) {
+-    .rj-card .rj-sub, .rj-kpi-foot, .rj-foot, .rj-section-head p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
+-    .rj-card .rj-sub.rj-open, .rj-kpi-foot.rj-open, .rj-foot.rj-open, .rj-section-head p.rj-open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
++    .rj-card .rj-sub, .rj-foot, .rj-section-head p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; cursor: pointer; }
++    .rj-card .rj-sub.rj-open, .rj-foot.rj-open, .rj-section-head p.rj-open { display: block; -webkit-line-clamp: unset; line-clamp: none; }
++    /* v26 (Fable): KPI tile footers are short and never clamped, so the status pill keeps its gap to the date */
+   }
+   /* v19: chart labels (titles with their denominator, values written on the chart) */
+   .rj-ptitle { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+@@ -246,7 +255,7 @@
+   .rj-calbar-t i.above { background: var(--rj-rej); } .rj-calbar-t i.within { background: var(--rj-ok); }
+   .rj-calbar-t i.tick { width: 2px; left: 0; top: -3px; bottom: -3px; border-radius: 1px; background: var(--color-fg); }
+   .rj-calbar-x { grid-row: 1; grid-column: 2; }
+-  .rj-wip th small { font-weight: 400; color: var(--color-fg-muted); }
++  .rj-wip th small { font-weight: 400; color: var(--color-fg-muted); font-size: 12px; }
+   .rj-wip td.rj-nocount { background: color-mix(in srgb, var(--color-panel) 60%, transparent); color: var(--color-fg-muted); font-style: italic; }
+   .rj-wip td.rj-partial { color: var(--color-warn); }
+   .rj-wipflag:empty { display: none; }
+@@ -266,10 +275,10 @@
+   .rj-cs.diff::after { border-color: transparent var(--color-fg) transparent transparent; }
+   .rj-calkey i.rj-cs.adj::after, .rj-calkey i.rj-cs.diff::after { border-width: 0 6px 6px 0; }
+   .rj-calwrap { overflow: hidden; }
+-  .rj-cal { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; font-size: 11px; }
++  .rj-cal { width: 100%; border-collapse: separate; border-spacing: 2px; table-layout: fixed; font-size: 12px; }   /* v26 (Fable): no text under 12 px */
+   .rj-cal th { font-weight: 400; color: var(--color-fg-muted); padding: 0; }
+   .rj-cal thead th button { appearance: none; border: 0; background: none; font: inherit; color: inherit; width: 100%; padding: 2px 0 4px; cursor: pointer; display: grid; line-height: 1.2; border-radius: 4px; }
+-  .rj-cal thead th button small { font-size: 10px; opacity: .8; }
++  .rj-cal thead th button small { font-size: 12px; }
+   .rj-cal thead th.sel button { color: var(--color-fg); font-weight: 600; background: var(--color-panel); }
+   .rj-cal thead th button:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+   .rj-cal-corner { width: 64px; }
+@@ -285,14 +294,15 @@
+   .rj-colsel { fill: none; stroke: var(--color-fg); stroke-width: 1.5; rx: 3; }
+   .rj-leakgrid { display: grid; grid-template-columns: minmax(0, 3fr) minmax(220px, 1fr); gap: 16px 24px; align-items: start; }
+   @media (max-width: 900px) { .rj-leakgrid { grid-template-columns: minmax(0, 1fr); } }
+-  .rj-dheat th, .rj-dheat td { padding: 4px 3px; min-width: 24px; font-size: 11px; text-align: center; }
++  .rj-dheat th, .rj-dheat td { padding: 4px 3px; min-width: 24px; font-size: 12px; text-align: center; }
+   .rj-dheat th.l, .rj-dheat td.l { text-align: left; padding-left: 8px; position: sticky; left: 0; background: var(--color-bg); z-index: 1; min-width: 72px; }
+   .rj-dheat thead th.l { background: var(--color-panel); }
+   .rj-dheat .rj-out { color: var(--color-fg-muted); font-style: italic; }
+   .rj-dheat .rj-coverrow th { font-weight: 600; padding: 2px 3px; }
+   .rj-dheat .rj-cov.gap { background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--color-fg) 14%, transparent) 4px 5px); }
+   .rj-dheat .rj-cov.nolag { color: var(--color-fg-muted); }
+-  .rj-dheat .rj-cov.awaiting { background-color: color-mix(in srgb, var(--color-panel) 70%, transparent); color: var(--color-fg-muted); }
++  .rj-dheat .rj-cov.awaiting { background-color: color-mix(in srgb, var(--color-panel) 70%, transparent); color: var(--color-fg); }
++  .rj-dheat .rj-cov.gap { color: var(--color-fg); }   /* v26 (Fable): the "?" and "…" marks at full text contrast */
+   .rj-dheat td[data-k] { cursor: pointer; }
+   .rj-dheat td.sel { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+   .rj-dheat td:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+@@ -316,7 +326,7 @@
+         <span class="rj-kpi-foot"><span data-draw="pill" data-dept="Overall">—</span><span data-draw="lastPct" data-dept="Overall" data-source="lastday" data-field="overall_pct" data-row="0">—</span></span></div>
+       <div class="rj-kpi"><span class="rj-kpi-label" title="Plant-rule CR, includes machine setting">CR · plant rule, incl. setting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CR" data-source="mtd" data-field="pct" data-where="dept=CR">—</span>
+         <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CR">—</span><span data-draw="lastPct" data-dept="CR" data-source="lastday" data-field="cr_pct" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label">CR without warm-up</span><span class="rj-kpi-value" data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</span>
++      <div class="rj-kpi"><span class="rj-kpi-label" title="Casting rejects without warm-up shots and machine setting">CR without warm-up and setting</span><span class="rj-kpi-value" data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</span>
+         <span class="rj-kpi-foot">Excludes <span data-draw="crxWarm" data-source="crsplit" data-field="warm_up" data-row="0">—</span></span></div>
+       <div class="rj-kpi"><span class="rj-kpi-label">Warm-up · last casting day</span><span class="rj-kpi-value" data-draw="warmKpi" data-source="warmup" data-field="warm_up" data-row="0">—</span>
+         <span class="rj-kpi-foot"><span data-draw="warmPill">—</span><span data-draw="warmFoot" data-source="warmup" data-field="warm_pct" data-row="0">—</span></span></div>
+@@ -532,7 +542,7 @@
+     <div class="rj-section-head"><h2>Rework and recovery</h2>
+       <p>Rework counts operations, not unique wheels: a wheel can go to welding and runout and is counted in each (plant rule, 30 Nov)</p></div>
+     <div class="rj-kpis k4">
+-      <div class="rj-kpi"><span class="rj-kpi-label">Rework operations</span><span class="rj-kpi-value" data-draw="rwk" data-k="total" data-source="reworkSum">—</span><span class="rj-kpi-foot"><span data-draw="period" data-k="short" data-source="period">—</span>, five categories</span></div>
++      <div class="rj-kpi"><span class="rj-kpi-label">Rework operations</span><span class="rj-kpi-value" data-draw="rwk" data-k="total" data-source="reworkSum">—</span><span class="rj-kpi-foot"><span data-draw="period" data-k="short" data-source="period">—</span>, all rework categories</span></div>
+       <div class="rj-kpi"><span class="rj-kpi-label">PT runout share</span><span class="rj-kpi-value" data-draw="rwk" data-k="runout_share" data-source="reworkSum">—</span><span class="rj-kpi-foot" data-draw="rwk" data-k="runout_pct">—</span></div>
+       <div class="rj-kpi"><span class="rj-kpi-label">Casting rework without a cause</span><span class="rj-kpi-value" data-draw="rwk" data-k="other_share" data-source="reworkSum">—</span><span class="rj-kpi-foot">Booked as "Other"</span></div>
+       <div class="rj-kpi sample"><span class="rj-kpi-label">Minutes per recovered wheel · runout</span><span class="rj-kpi-value" data-draw="rwk" data-k="mins" data-source="sample_rework">—</span><span class="rj-kpi-foot">Sample</span></div>
+@@ -1577,7 +1587,7 @@
+   dash.draw('ovModels', (el) => { const s = dash.data('models'); if (s.status !== 'ok' || !s.data.some((r) => r.cram > 0)) return RJ.empty(el, s);
+     RJ.hbar(el, [...s.data].sort((a, b) => b.cram - a.cram).slice(0, 6).map((r) => ({ label: r.model, value: r.cram,
+       text: `${RJ.int(r.cram)} · ${RJ.pct(r.cram_pct)}${r.cram_pct > RJ.TARGETS.CRAM ? ' ▲' : ''}`, color: RJ.P.rej }))); });
+-  dash.draw('ovModelsNote', (el) => { const s = dash.data('models'); el.textContent = s.status === 'ok' ? `Top 6 of ${s.data.filter((r) => r.cram > 0).length} models with CRAM · parts · CRAM % · ▲ above the ${RJ.pct(RJ.TARGETS.CRAM, 1)} target` : '—'; });
++  dash.draw('ovModelsNote', (el) => { const s = dash.data('models'); el.textContent = s.status === 'ok' ? `Top ${Math.min(6, s.data.filter((r) => r.cram > 0).length)} of ${s.data.filter((r) => r.cram > 0).length} models with CRAM · parts · CRAM % · ▲ above the ${RJ.pct(RJ.TARGETS.CRAM, 1)} target` : '—'; });
+   dash.draw('ovStages', (el) => { const s = dash.data('models'); if (s.status !== 'ok') return RJ.empty(el, s); const c = [RJ.P.rej3, RJ.P.rej, RJ.P.dark];
+     const mc = d3.sum(s.data, (r) => r.cram_mc), pt = d3.sum(s.data, (r) => r.cram_pt), fi = d3.sum(s.data, (r) => r.cram_fi), t = mc + pt + fi;
+     RJ.hbar(el, [{ label: 'Machining', value: mc, text: `${RJ.int(mc)} · ${RJ.pct(mc / t, 1)}`, color: c[0] }, { label: 'PT', value: pt, text: `${RJ.int(pt)} · ${RJ.pct(pt / t, 1)}`, color: c[1] },
+@@ -1754,7 +1764,7 @@
+     const dies = [...new Set([...dies0.map((r) => r.die), ...byDie.keys()])].map((die) => ({ die, n: byDie.get(die) || 0, machines: mach[die] }));
+     const tot = d3.sum(dies, (r) => r.n) || 1;
+     RJ.hbar(el, dies.map((r) => ({ label: r.die ? 'Die ' + r.die : 'No die recorded', value: r.n, color: r.die ? RJ.P.rej3 : RJ.P.neutral,
+-      text: `${RJ.int(r.n)} · ${RJ.pct(r.n / tot, 0)}`, title: `${r.die ? 'Die ' + r.die : 'No die recorded'}: ${RJ.int(r.n)} failures of wheels cast in ${leakMonth() ? RJ.monthName(leakMonth()) : 'the month'} (${RJ.pct(+r.rejects_nov_cast / tot, 0)} of the model's); GDC machines ${r.machines || '—'}` }))
++      text: `${RJ.int(r.n)} · ${RJ.pct(r.n / tot, 0)}`, title: `${r.die ? 'Die ' + r.die : 'No die recorded'}: ${RJ.int(r.n)} failures of wheels cast in ${leakMonth() ? RJ.monthName(leakMonth()) : 'the month'} (${RJ.pct(r.n / tot, 0)} of the model's); GDC machines ${r.machines || '—'}` }))
+       .sort((a, b) => b.value - a.value), { bh: 22 }); });
+   dash.draw('leakMfg', (el) => { const rows = leakSel('leak_mfg'), cover = leakCover(); if (!rows) return RJ.empty(el, dash.data('leak_mfg'));
+     const c0 = RJ.leakCov(); if (!c0) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No leak tests recorded for this model yet: no casting-date rates.' })); return; }   // Fable check (r3)
+@@ -1830,6 +1840,8 @@
+   // v25 (Astra): a stage total with blank model cells says so ("5 counted · 1 model blank"); blank and zero models stay in the detail;
+   // two counts of one side on one date are never added (each keeps its own time); "Not counted" and "Cell blank" are written in the
+   // cell (phones hide empty cells); a table that fails to load says so, not "none published".
++  // v26 (Astra): the summary says "Side not counted" for a side with no count on a date; in the model table, a model with no row in a
++  // count that exists says "Model not listed" ("Cell blank" stays for a listed model left blank).
+   const WIP_STAGES = [['Before machining', 'Before shot blasting'], ['Before machining', 'Shot blasting OK'], ['After machining, before paint', 'M/C'], ['After machining, before paint', 'R/W'], ['After machining, before paint', 'R/O'], ['After machining, before paint', 'R/CUT']];
+   const wipData = () => { const s = dash.data('wip_snapshots'); return s.status === 'ok' && s.data.length ? s.data : null; };
+   const wipTime = (rows, side, d) => [...new Set(rows.filter((x) => x.date === d && x.side === side).map((x) => x.count_time))];
+@@ -1837,12 +1849,16 @@
+     head.forEach((x, i) => { const th = document.createElement('th'); th.className = i ? '' : 'l'; if (typeof x === 'string') th.textContent = x; else { th.append(x.t); if (x.s) { const s = document.createElement('small'); s.textContent = x.s; th.append(Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: ' · ' }), document.createElement('br'), s); } } tr.append(th); });
+     const tb = t.createTBody(); for (const cells of body) RJ.row(tb, cells); host.replaceChildren(t); };
+   // One cell: the rows of one side/stage on one date (and one count time, and one model, when given).
+-  const wipCell = (own) => {
+-    if (!own.length) return { t: 'Not counted', c: 'rj-nocount', title: 'this side was not counted on this date' };
++  const WIP_NOSIDE = { t: 'Side not counted', c: 'rj-nocount', title: 'this side was not counted on this date' };
++  const WIP_NOMODEL = { t: 'Model not listed', c: 'rj-nocount', title: 'this model is not in this count of the plant sheet' };
++  const wipCell = (own, none = WIP_NOSIDE) => {
++    if (!own.length) return none;
+     const times = [...new Set(own.map((x) => x.count_time))];
+     if (times.length > 1) return { t: `${times.length} counts`, c: 'rj-nocount', title: `separate counts at ${times.join(', ')}: see the model table` };   // never added
++    const keys = own.map((x) => x.customer_group + '|' + x.model);   // v26 (Fable): two counts at the same time are never added either
++    if (new Set(keys).size < keys.length) return { t: 'Counted twice', c: 'rj-nocount', title: 'a model appears twice in this count; the importer refuses this, so the table was not made by it' };
+     const known = own.filter((x) => x.qty !== '' && x.qty != null), blank = own.length - known.length, sum = d3.sum(known, (x) => +x.qty);
+-    if (!known.length) return { t: own.length > 1 ? 'All blank' : 'Cell blank', c: 'rj-nocount', title: 'left blank in the plant sheet' };
++    if (!known.length) return { t: own.length > 1 ? 'All models blank' : 'Cell blank', c: 'rj-nocount', title: 'left blank in the plant sheet' };
+     if (!blank) return { t: RJ.int(sum) };
+     return { t: `${RJ.int(sum)} counted · ${blank} model${blank > 1 ? 's' : ''} blank`, c: 'rj-partial', title: `the total of the models counted; ${blank} model${blank > 1 ? 's were' : ' was'} left blank` }; };
+   dash.draw('wipNote', (el) => { const s = dash.data('wip_snapshots'), rows = wipData();
+@@ -1854,17 +1870,18 @@
+     const label = (sd) => (sd === 'Before machining' ? 'HT ' : 'M/C '), head = ['Stage', ...dates.map((d) => ({ t: RJ.day(d), s: ['Before machining', 'After machining, before paint'].map((sd) => wipTime(rows, sd, d).map((t) => label(sd) + t).join(' / ')).filter(Boolean).join(' · ') }))];
+     wipTable(host, head, WIP_STAGES.filter(([sd, st]) => rows.some((x) => x.side === sd && x.stage === st)).map(([sd, st]) => [{ t: `${sd === 'Before machining' ? 'Before machining' : 'After machining'} · ${st}`, c: 'l' },
+       ...dates.map((d) => wipCell(rows.filter((x) => x.date === d && x.side === sd && x.stage === st)))])); });
+-  dash.draw('wipPick', (sel) => { const rows = wipData(); sel.disabled = !rows; if (!rows) { sel.replaceChildren(new Option('—', '')); return; }
++  const wipMin = (t) => { const m = /(\d{1,2})[:.](\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : -1; };   // v26 (Fable): 9:30 before 17:00; "opening" first
++  dash.draw('wipPick', (sel) => { const rows = wipData(); sel.disabled = !rows; const box = sel.closest('.rj-controls'); if (box) box.style.display = rows ? '' : 'none'; if (!rows) { sel.replaceChildren(new Option('—', '')); return; }
+     const opts = WIP_STAGES.filter(([sd, st]) => rows.some((x) => x.side === sd && x.stage === st)); if (!opts.some(([, st]) => st === RJ.state.wipStage)) RJ.state.wipStage = 'Shot blasting OK';
+     sel.replaceChildren(...opts.map(([sd, st]) => new Option(`${sd === 'Before machining' ? 'Before machining' : 'After machining'} · ${st}`, st))); sel.value = RJ.state.wipStage;
+     sel.onchange = () => { RJ.state.wipStage = sel.value; dash.draw('wipModels'); }; });
+   dash.draw('wipModels', (host) => { const rows = wipData(); if (!rows) { host.replaceChildren(); return; } const st = RJ.state.wipStage || 'Shot blasting OK', sd = (WIP_STAGES.find((x) => x[1] === st) || WIP_STAGES[1])[0];
+     const mine = rows.filter((x) => x.side === sd && x.stage === st);
+-    const cols = [...new Map(mine.map((x) => [x.date + '|' + x.count_time, { d: x.date, t: x.count_time }])).values()].sort((a, b) => (a.d + a.t < b.d + b.t ? -1 : 1));   // one column per count
++    const cols = [...new Map(mine.map((x) => [x.date + '|' + x.count_time, { d: x.date, t: x.count_time }])).values()].sort((a, b) => (a.d !== b.d ? (a.d < b.d ? -1 : 1) : wipMin(a.t) - wipMin(b.t)));   // one column per count
+     const models = [...new Map(mine.map((x) => [x.customer_group + '|' + x.model, x])).values()];   // every model in the sheet, blank and zero included
+     if (!models.length) { host.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'Nothing counted at this stage.' })); return; }
+     wipTable(host, ['Model', ...cols.map((c) => ({ t: RJ.day(c.d), s: c.t }))],
+-      models.map((m) => [{ t: (m.customer_group ? m.customer_group + ' · ' : '') + m.model, c: 'l' }, ...cols.map((c) => wipCell(mine.filter((x) => x.date === c.d && x.count_time === c.t && x.model === m.model && x.customer_group === m.customer_group)))])); });
++      models.map((m) => [{ t: (m.customer_group ? m.customer_group + ' · ' : '') + m.model, c: 'l' }, ...cols.map((c) => wipCell(mine.filter((x) => x.date === c.d && x.count_time === c.t && x.model === m.model && x.customer_group === m.customer_group), WIP_NOMODEL))])); });   // each column is a count that exists
+ 
+   // ---------- Data & KPIs ----------
+   dash.draw('pubVerify', (el) => { const rev = RJ.revOf('daily'); el.textContent = rev ? `Publication ${rev}: checking…` : 'These tables carry no publication id.';
+@@ -2131,6 +2148,6 @@
+ 
+ 
+   // v18: on phones a clamped note opens on tap.
+-  document.addEventListener('click', (e) => { const n = e.target.closest && e.target.closest('.rj-card .rj-sub, .rj-kpi-foot, .rj-foot, .rj-section-head p');
++  document.addEventListener('click', (e) => { const n = e.target.closest && e.target.closest('.rj-card .rj-sub, .rj-foot, .rj-section-head p');
+     if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });
+ </script>

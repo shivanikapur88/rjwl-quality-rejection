@@ -1,0 +1,17 @@
+{
+ "what": "Shared dashboard page v26: Astra's review of v25 and a complete Fable check",
+ "page": {
+  "store_version_before": 27,
+  "store_version_after": 28,
+  "written": "files/index.html, pinned to version 27 (read first: equal to the v25 build)",
+  "published_sha256": "1a3b1f3bfc77f16ca774f29ce0c939146a9ce50e3ef54fc82660d96d99440a3c",
+  "source_sha256": "b4c299b08bcc4cf1f02ba7a7a09da3a7eb41dc27ebeda34617bce87d1273a652",
+  "stored_bytes_conservative": 239175,
+  "limit": 262144,
+  "read_back": "equal to analysis-dashboard-page-v26.html; tools/build_page.js rebuilds it byte for byte from the source"
+ },
+ "data": {
+  "changed": "none: the plant's WIP files pass the v26 importer (264 checks agree) and give a table identical to the published wip_snapshots.csv"
+ },
+ "plant_data": "none in this folder"
+}
