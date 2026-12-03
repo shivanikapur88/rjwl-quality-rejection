@@ -1,0 +1,91 @@
+{
+ "what": "Shared dashboard page v30: Astra's review of v29 (totals integrity, code integrity, builder and verifier, importer guards, provenance labels) and the first release of the owner's morning-meeting redesign (card-level source labels, the two Overview charts, the die chart's count/rate switch with a defect drill-down)",
+ "order": [
+  "1. die tables uploaded as new assets (die_rejects.csv sha256 845876f0..., die_defects.csv sha256 59ef99ed...)",
+  "2. one atomic batch: datasets/die_rejects and datasets/die_defects updated, each pinned to version 3 (now 4), and the six new parts under files/ (none of whose names existed before)",
+  "3. parts read back and compared by full SHA-256: all equal to build/",
+  "4. files/index.html last, pinned to version 32 (read first: the v29 page, SHA-256 e38e0808103f156cc896116b05fb8081b994c0a9237b668c9ecdd9ab56e5bc00); read back equal to build/index.html"
+ ],
+ "planned_and_verified_with": "tools/check_publish_plan.py (plan: six parts to write, index.html last; verify: all 7 files of build/ in the store with their SHA-256)",
+ "page": {
+  "store_version_before": 32,
+  "store_version_after": 33,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "0290e27214d302f32317d14f9bb41486b944c23d07ea1f3808a436782fdf20d6",
+    "stored_bytes": 44739
+   },
+   {
+    "name": "rj.14e0b81e.css",
+    "sha256": "14e0b81efc50186e51a3511678ca7c94123bbed3bef1f4cc4c5e9e046a377a11",
+    "stored_bytes": 30351
+   },
+   {
+    "name": "rj-1.f700a1ad.js",
+    "sha256": "f700a1ad38734ef10d28ecc6494ce8c38edb4fab4144605916552c440f5a6ca5",
+    "stored_bytes": 22053
+   },
+   {
+    "name": "rj-2.6c4814ec.js",
+    "sha256": "6c4814eca721b6db7abd361a69067fd2dd3d0e250d61aa0e2ae2aca4389cdce8",
+    "stored_bytes": 18900
+   },
+   {
+    "name": "rj-3.2f0b3c64.js",
+    "sha256": "2f0b3c6450df9cd1ecccb9922a81aa48bed5aa714aa9be643655e813dae79966",
+    "stored_bytes": 43511
+   },
+   {
+    "name": "rj-4.4019b14a.js",
+    "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+    "stored_bytes": 3179
+   },
+   {
+    "name": "rj-5.f3e15367.js",
+    "sha256": "f3e15367376e6b04eed24ba9996c81c8fb5bda72d8f5a478a7ab9c31a9405051",
+    "stored_bytes": 100184
+   }
+  ],
+  "total_stored_bytes": 262917,
+  "limit_per_document": 262144,
+  "load_check_sha256": "1a66c65a4393857c7aa1c78a3eac46a00dbd7c295bc6ecdcaf133319250755b9",
+  "source_sha256_note": "build/ is rebuilt byte for byte by tools/build_page.js from analysis-dashboard-page-v30.source.html"
+ },
+ "rollback": "the v29 page: files/index.html written back with the v29 index.html (SHA-256 e38e0808..., ../dashboard-v29/build/index.html); every v29 part (rj.7046b085.css, rj-1.e9b0b412.js ... rj-5.5356bbc3.js) is still in the store, and the die datasets' v29 sources are still stored as assets",
+ "clean_up_policy": "keep the parts of the current and the previous build; delete only files named by neither MANIFEST. Nothing was deleted in this publication.",
+ "data": {
+  "changed": [
+   "datasets/die_rejects (version 3 -> 4)",
+   "datasets/die_defects (version 3 -> 4)"
+  ],
+  "from": "the plant's die-wise sheet for November 2026, imported locally with tools/parse_die.py v30 --layout <approved layout> --casting-from-columns: the same figures as the v29 import (249 checks agree), plus the import's table controls on every row (table_rows, table_production, table_rejects, defect_qty)",
+  "unchanged": "every other dataset"
+ },
+ "live_test_first": {
+  "dashboard": "a separate private dashboard made for these tests, holding only synthetic tables",
+  "found": [
+   "the dashboard re-mounts the page in the same window when its files change, so registrations kept on window survived into the next mount: the published v29 page could show a false 'wrong order' load warning after an update"
+  ],
+  "after_fix": "the v30 loading (registrations on the mount's own #rj-parts) re-mounted three times on the test dashboard with no warning and no page error; a deliberately wrong part hash did raise the warning",
+  "redesign_build": "the final redesign build was written to the test dashboard and re-mounted three times, but no viewer had it open, so the type did not run it there. Its inline load check and the wrapper of every part are byte for byte those of the build proved live; the page-level listener replacement on re-mount (RJ.on) came after the live proof and is proved locally only (L17)"
+ },
+ "plant_data": "none in this folder",
+ "live_check_after": "pending: the type checks the published page only while someone views it",
+ "data_update_2_dec": {
+  "what": "the plant's corrected die-wise sheet for November 2026",
+  "import": "tools/parse_die.py --layout <approved layout v2> --blank-as-zero <two rows confirmed by the owner>, strict (no --casting-from-columns): 66 dies, 253 checks agree, the casting Total differs on 0 dies, 1,689 defect rows",
+  "layout_v2": "v1's heading lists with one casting heading re-typed with a line break (whitespace only, checked column by column); file SHA-256 78fb18dd59c6075af61fe4e4545e1f0a4f5aaab2835e6d88913e7e423d80fa7f added to tools/approved_layouts.json",
+  "tables": {
+   "die_rejects.csv": "sha256 b329c550eedff859dd316db1c273cdf05c5b1198967239b39f74e469dfe4df0a",
+   "die_defects.csv": "sha256 4c0d1ceeb5169cd432067d73a49501ca040bb50a03fd1ec53045fe1568c6ab6d"
+  },
+  "written": [
+   "both tables uploaded as new assets",
+   "datasets/die_rejects and datasets/die_defects updated in one batch, each pinned to version 4 (now 5), read back"
+  ],
+  "page": "unchanged (store version 33)",
+  "checked_first": "locally, the published build with the new tables: the card shows (controls agree), no differing Total, no review label, no page error",
+  "rollback": "the version-4 sources stay stored as assets (/_blob/d5a91a48..., /_blob/b8911d4d...)"
+ }
+}
