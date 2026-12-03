@@ -128,7 +128,7 @@ public sealed partial class MobileViewModelTests
         // Fourth Sonnet review (high): Save must be usable right after the restore (it was left disabled).
         Assert.True(vm.CanSubmit);
         Assert.True(vm.SubmitCommand.CanExecute(null));
-        Assert.Null(_drafts.Peek(42));             // restored: removed from the store
+        Assert.Equal(draft, _drafts.Peek(42));     // Astra tenth recheck: restored AND still kept until it is sent or cleared
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public sealed partial class MobileViewModelTests
         var vm = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
         await vm.OnNavigatedToAsync(args);
         Assert.Equal((draft.SubmissionId, Phen), (vm.SubmissionId, vm.SelectedPhenomenon));
-        Assert.Null(_drafts.Peek(42));
+        Assert.Equal(draft, _drafts.Peek(42));     // Astra tenth recheck: still kept (a restart must not lose it) until sent or cleared
     }
 
     [Fact]

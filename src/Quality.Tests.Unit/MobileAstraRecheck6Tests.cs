@@ -24,9 +24,9 @@ public sealed partial class MobileViewModelTests
     /// <summary>Reads fail while <see cref="FailLoads"/> is above zero (one fewer each time).</summary>
     private sealed class CountingStorage : IPendingSaveStorage
     {
-        public string? Json; public int FailLoads;
+        public string? Json; public int FailLoads, FailSaves;
         public string? Load() { if (FailLoads > 0) { FailLoads--; throw new IOException("unreadable"); } return Json; }
-        public void Save(string json) => Json = json;
+        public void Save(string json) { if (FailSaves > 0) { FailSaves--; throw new IOException("disk full"); } Json = json; }
     }
 
     private static int PostedQuantity(string body) => JsonDocument.Parse(body).RootElement.GetProperty("quantity").GetInt32();

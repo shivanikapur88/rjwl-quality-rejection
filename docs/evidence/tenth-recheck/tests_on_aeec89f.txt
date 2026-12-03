@@ -1,0 +1,15 @@
+Each Astra tenth-recheck regression test, built against the app code of aeec89f (Quality.Mobile.Core and Quality.Core from aeec89f, test files from this commit):
+Z1_:  failed: 1 succeeded: 0 
+Z2_:  failed: 1 succeeded: 0 
+Z3_a_copy:  failed: 1 succeeded: 0 
+Z3_a_receipt:  failed: 1 succeeded: 0 
+Z5_:  failed: 1 succeeded: 0 
+Z6_Home:  failed: 1 succeeded: 0 
+Z6_B1:  failed: 1 succeeded: 0 
+B2_:  failed: 1 succeeded: 0 
+B3_a_payload:  failed: 1 succeeded: 0 
+B3_a_change:  failed: 1 succeeded: 0 
+B4_:  failed: 1 succeeded: 0 
+B5_a_save:  failed: 1 succeeded: 0 
+B5_a_shop:  failed: 1 succeeded: 0 
+B6_:  failed: 1 succeeded: 0 

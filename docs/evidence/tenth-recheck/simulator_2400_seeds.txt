@@ -1,0 +1,5 @@
+app code: as committed in the next commit after 29daee2 (stored id leaves the form on every late success; kept receipts always match)
+command (three parallel batches): RJ_SIM_FIRST=1|801|1601 RJ_SIM_RUNS=800 dotnet test --project src/Quality.Tests.Unit --no-build -- --filter-method "*Random_interleavings*"
+batch 0: first 1 07:11:19.739, last 800 07:21:23.102 (seed, UTC start)  failed: 0 succeeded: 1 
+batch 1: first 801 07:11:19.771, last 1600 07:21:26.650 (seed, UTC start)  failed: 0 succeeded: 1 
+batch 2: first 1601 07:11:19.753, last 2400 07:21:20.502 (seed, UTC start)  failed: 0 succeeded: 1 

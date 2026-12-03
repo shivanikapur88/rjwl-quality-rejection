@@ -205,6 +205,17 @@ A randomized interleaving simulator found eight further defects, all fixed. Seed
 * a genuinely different rejection with the same details: two entries;
 * a typed copy: one entry.
 
+Astra's tenth recheck at `aeec89f` reproduced a duplicate, a rejection lost after Save, and one inspector's details shown to the next, using probes that the tests and simulator missed. All are fixed, each with a regression test that fails on `aeec89f`:
+* the gate is owned by the check that set it;
+* kept entries are written to the phone at Save;
+* details are compared as the server compares them;
+* receipts protect every copy;
+* late work never acts on another visit;
+* Start new keeps the earlier save;
+* Settings and Home prompts are bound to their visit.
+
+The simulator was rebuilt along Astra's analysis (identities, twins, Save presses, full payloads, failed writes, what each inspector sees) and found three more defects, all fixed. **Live capture on shared handsets stays on hold** until the release test pair passes on a release-signed handset.
+
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app) and whether machine-setting rejections belong in CR.
 
 Its pilot gate adds:

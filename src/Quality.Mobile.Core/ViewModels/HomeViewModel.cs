@@ -122,8 +122,22 @@ public sealed class HomeViewModel : BaseViewModel
 		CorrectionsCommand = new AsyncCommand(() => _nav.GoToAsync(Routes.Corrections));
 	}
 
+	/// <summary>Astra tenth recheck: late answers (stage list, shop list) act only for the Home visit and sign-in that asked.</summary>
+	private int _visit;
+	private bool _shown = true;
+	private object? _noticeOwner;
+	public override void OnDisappearing() { _shown = false; _visit++; }
+	private Func<bool> Bind(bool sameVisit)
+	{
+		var visit = _visit; var signIn = _session.User;
+		return () => signIn is not null && ReferenceEquals(_session.User, signIn) && (!sameVisit || (visit == _visit && _shown));
+	}
+
 	public override async Task OnAppearingAsync()
 	{
+		_shown = true; _visit++;
+		// A notice belongs to the inspector it was shown to: it is cleared whenever another sign-in is current.
+		if (!ReferenceEquals(_noticeOwner, _session.User)) { OwnerNotice = null; _noticeOwner = _session.User; }
 		if (_session.User is not null && !_session.IsAuthenticated)
 		{
 			// Review fix: the token ran out while the app was open (no request has failed yet). Without this, Home shows a
@@ -156,7 +170,9 @@ public sealed class HomeViewModel : BaseViewModel
 	{
 		return RunBusyAsync(async () =>
 		{
+			var still = Bind(sameVisit: true);
 			ApiResult<List<StageDto>> r = await _api.GetStagesAsync(shop.Id);
+			if (!still()) return;   // Home was left or another inspector signed in: no navigation for them
 			if (!r.IsSuccess)
 			{
 				ErrorMessage = r.Error.Message;
@@ -188,7 +204,9 @@ public sealed class HomeViewModel : BaseViewModel
 	{
 		return RunBusyAsync(async () =>
 		{
+			var still = Bind(sameVisit: false);
 			ApiResult<List<ShopDto>> r = await _api.GetShopsAsync();
+			if (!still()) return;   // another inspector's shop list is never shown
 			if (!r.IsSuccess)
 			{
 				ErrorMessage = r.Error.Message;

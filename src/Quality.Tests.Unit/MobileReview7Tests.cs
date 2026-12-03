@@ -16,10 +16,11 @@ public sealed partial class MobileViewModelTests
         var gate = new TaskCompletionSource<HttpResponseMessage>();
         _http.Respond = PhenomenaThen(_ => gate.Task);
         var saving = a.SubmitAsync();
+        var idA = a.SubmissionId;                          // A's form gives up this id once it is stored (Astra tenth recheck)
         a.OnDisappearing();
         var b = new EntryFormViewModel(_api, _nav, _session, _drafts, _dialogs);
         await b.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
-        Assert.Equal(a.SubmissionId, b.SubmissionId);
+        Assert.Equal(idA, b.SubmissionId);
         Assert.Contains("may still be on its way", b.Notice);
         gate.SetResult(Json(HttpStatusCode.Created, new CreateEntryResult(Saved(a.SubmissionId), false)));
         await saving;                                      // A's entry is saved on the server
@@ -27,7 +28,7 @@ public sealed partial class MobileViewModelTests
         _http.Calls.Clear();
         _http.Respond = PhenomenaThen(_ => Task.FromResult(Json(HttpStatusCode.OK, new CreateEntryResult(Saved(b.SubmissionId), true))));
         await b.SubmitAsync();
-        Assert.Equal(a.SubmissionId, PostedSubmissionId(_http.Calls.Single(c => c.Method == HttpMethod.Post).Body!));   // replayed, not a 2nd entry
+        Assert.Equal(idA, PostedSubmissionId(_http.Calls.Single(c => c.Method == HttpMethod.Post).Body!));   // replayed, not a 2nd entry
         Assert.True((bool)_nav.Calls.Last().Args!["already"]);
     }
 

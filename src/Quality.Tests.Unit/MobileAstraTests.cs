@@ -100,7 +100,7 @@ public sealed partial class MobileViewModelTests
     }
 
     [Fact]
-    public async Task Start_a_new_rejection_gives_a_new_id_and_lets_the_earlier_unknown_save_go()
+    public async Task Start_a_new_rejection_gives_a_new_id_and_keeps_the_earlier_unknown_save()
     {
         var vm = await FormAsync();
         _http.Respond = PhenomenaThen(_ => throw new TaskCanceledException("timeout"), _ => throw new HttpRequestException("offline"));
@@ -111,6 +111,6 @@ public sealed partial class MobileViewModelTests
         Assert.NotEqual(id, vm.SubmissionId);
         Assert.Null(vm.SelectedPhenomenon);
         Assert.False(vm.CanStartNew);
-        Assert.Null(_drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));
+        Assert.Equal(id, _drafts.PendingFor(42, Shop.Id, Stage.Id, Machine.Id));   // Astra tenth recheck: never dropped by Start new
     }
 }

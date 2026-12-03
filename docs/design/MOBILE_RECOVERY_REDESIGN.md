@@ -145,4 +145,12 @@ under a different submission id. Supervisors review the log. The rates of confir
 - **The server log is computed, not written.** Possible duplicates are found when the report is read. That gives the same list as `qa.PossibleDuplicates` without a new table in three entry databases, and without an extra write on the save path.
 - **The simulator runs 40-step sequences.** By default 60 seeds run in the unit suite; 2,400 seeds were run for this round. Storage write failures are covered by the existing unit tests, not by the simulator.
 - **One form per machine** is enforced in effect, not by navigation. A second form shows the same unsettled save (its opening check), and receipts and decisions are shared through the store.
+- **Astra tenth recheck.**
+  - Kept copies (*Draft*) are written to the phone with the other records. A Save-pressed copy is written **before** any lookup or question.
+  - A copy is keyed by save id and is never overwritten or removed by other details.
+  - Details are compared as the server compares them (integer quantity; trimmed, case-sensitive remarks).
+  - The read-only gate is a count owned by the checks that set it.
+  - Settings and Home bind their prompts and late answers to the visit.
+  - "Start a new rejection" keeps the earlier save (there is no discard of a confirmed save on the phone; a mistaken one is sent and then corrected through a correction request).
+  - The possible-duplicates report anchors each pair on its later entry.
 
