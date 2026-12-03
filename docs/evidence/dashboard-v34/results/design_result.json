@@ -1,0 +1,19 @@
+{
+ "D1": [],
+ "D2": [],
+ "D3": [],
+ "errors": [],
+ "coarse": true,
+ "D4": {
+  "clamped": 0,
+  "gap": 8,
+  "sameLine": true
+ },
+ "ok": {
+  "D1": true,
+  "D2": true,
+  "D3": true,
+  "D4": true
+ },
+ "all": true
+}

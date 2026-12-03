@@ -1245,3 +1245,21 @@ Base: `claude/dashboard-v32` (`bab8ffc`). Astra's verdict on v32: use it for a f
 - the WIP answers;
 - the November Replace;
 - the leak-test reply.
+
+## 50. Shared dashboard v34: the owner's redesign of the header and charts (branch `claude/dashboard-v34`)
+
+Base: `claude/dashboard-v33` (`97b7739`). The owner reviewed the charts and the header and approved the redesign. It changes how figures are drawn, not the figures. One colour meaning holds on every chart:
+- red is only the loss above a target;
+- CR, MR and CRAM are dark grey, mid grey and blue;
+- the CRAM stages are three blues.
+
+Published as store version 39, page only, then version 40: the dashboard's own check of the live page flagged a drawn heading that started with text (new test O17).
+
+| Check | Result |
+|---|---|
+| Overview O1–O17 | O2 (one bar per department, largest first; CR's parts), O3 (neutral dots, worst day emphasised, CR, MR and CRAM per day, month in the key) and O4, O7, O9, O15 read the new layout; new O16: each header bar against its rate and target |
+| Die card G1–G49 | G40: each die bar split casting / CRAM in the ratio of the die's own counts, with its key |
+| Upload U1–U9, load L1–L17, importers (41 + 38), builder, verifier | pass; build reproduced byte for byte |
+| Contrast, phone and tablet, design, labels, leak, reader, Replace | 0 of 17,372 below the minimums; 10 device profiles pass; the rest pass |
+| Mutation | Interrupted by a worker restart after 54 of 205, all detected (`results/mutation_result.json`). v34 was superseded live by v35, whose build contains all of v34; the complete run is on v35 (`../dashboard-v35/results/mutation_result.json`). |
+| Live | store versions 39 and 40 read back equal to their builds |

@@ -1,0 +1,591 @@
+--- v33/analysis-dashboard-page.source.html
++++ v34/analysis-dashboard-page.source.html
+@@ -9,7 +9,23 @@
+      Shades of red separate stages; darker = found later (more cost already added). */
+   .rj { --rj-rej: var(--color-bad); --rj-rej-2: var(--color-bad); --rj-rej-dark: color-mix(in srgb, var(--color-bad) 52%, var(--color-fg));
+     --rj-rej-3: color-mix(in srgb, var(--color-bad) 85%, var(--color-panel)); --rj-rej-4: color-mix(in srgb, var(--color-bad) 72%, var(--color-panel));   /* v26 (Fable): lightest bars ≥ 3:1 */
+-    --rj-rw: var(--color-warn); --rj-rw-2: color-mix(in srgb, var(--color-warn) 80%, var(--color-panel)); --rj-ok: var(--color-ok); --rj-neutral: var(--color-fg-muted); }
++    --rj-rw: var(--color-warn); --rj-rw-2: color-mix(in srgb, var(--color-warn) 80%, var(--color-panel)); --rj-ok: var(--color-ok); --rj-neutral: var(--color-fg-muted);
++    --rj-dept-cr: var(--color-fg); --rj-dept-mr: var(--color-fg-muted); --rj-blue: #3b7dd8; --rj-dept-cram: var(--rj-blue);   /* v34 (design): blue = CRAM, on every chart */
++    --rj-st-mc: var(--rj-blue); --rj-st-pt: color-mix(in srgb, var(--rj-blue) 72%, var(--color-fg)); --rj-st-fi: color-mix(in srgb, var(--rj-blue) 45%, var(--color-fg));   /* CRAM stages: machining, PT, final; the latest catch strongest */
++    --rj-cr-2: color-mix(in srgb, var(--color-fg) 72%, var(--color-panel)); --rj-cr-3: color-mix(in srgb, var(--color-fg) 50%, var(--color-panel)); }
++  .rj-bk { display: flex; flex-direction: column; gap: 16px; margin-top: 8px; }
++  .rj-bk-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
++  .rj-bk-name { font-weight: 600; } .rj-bk-val { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
++  .rj-bk-bar { display: flex; gap: 2px; height: 18px; margin-top: 6px; min-width: 6px; }
++  .rj-bk-seg { display: block; flex-basis: 0; min-width: 2px; height: 100%; }
++  .rj-bk-bar > .rj-bk-seg:last-child { border-radius: 0 4px 4px 0; }
++  .rj-bk-open { background: repeating-linear-gradient(135deg, var(--rj-dept-cr) 0 3px, transparent 3px 6px) !important; box-shadow: inset 0 0 0 1px var(--rj-dept-cr); }
++  .rj-bk-parts { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption, 12px); }
++  .rj-bk-parts li { white-space: nowrap; } .rj-bk-parts .rj-bk-val { color: var(--color-fg); font-weight: 600; }
++  .rj-bk-parts i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
++  .rj-legend i.rj-lineswatch { background: none; height: 0; border-top: 2.5px solid; border-radius: 0; width: 16px; vertical-align: middle; } .rj-legend i.rj-dashswatch { border-top-style: dashed; }
++  .rj-chart text.rj-endlabel { fill: var(--color-fg); font-weight: 400; }
++  .rj-legend i.rj-dotline { background: none; height: 0; border-top: 2px dotted var(--color-fg); border-radius: 0; width: 16px; vertical-align: middle; }
+   .rj h1, .rj h2, .rj h3, .rj h4, .rj p { margin: 0; }
+   /* Brand band: fixed corporate navy with its own light text, so it reads the same in the light and dark themes. */
+   .rj-hero { --hero-fg: #ffffff; --hero-muted: rgba(255,255,255,.82); --hero-line: rgba(255,255,255,.16); --hero-tile: rgba(255,255,255,.07);
+@@ -34,6 +50,25 @@
+   .rj-hero .rj-kpi-value { color: var(--hero-fg); font-size: var(--cds-font-size-title); }
+   .rj-hero .rj-kpi.rj-lead { background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.3); }
+   .rj-hero .rj-bad { color: var(--hero-bad); } .rj-hero .rj-ok { color: var(--hero-ok); } .rj-hero .rj-warn { color: #fde68a; }
++  /* v34 (design, owner): the header's figures: one large Overall figure with its target bar, the departments as compact tiles beside it */
++  .rj-herogrid { display: grid; gap: 16px; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); align-items: stretch; position: relative; z-index: 1; }
++  @media (max-width: 900px) { .rj-herogrid { grid-template-columns: 1fr; } }
++  .rj-overall { display: flex; flex-direction: column; gap: 8px; padding: 18px; border-radius: var(--cds-radius); background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.26); }
++  .rj-overall .rj-kpi-label { color: var(--hero-muted); }
++  .rj-bignum { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
++  .rj-bignum > b { font-size: 44px; line-height: 1.05; font-weight: 600; letter-spacing: -.02em; color: var(--hero-fg); font-variant-numeric: tabular-nums; }
++  .rj-lastday { font-size: var(--cds-font-size-caption); color: var(--hero-muted); margin-top: auto; padding-top: 8px; border-top: 1px solid var(--hero-line); }
++  .rj-hero .rj-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
++  @media (max-width: 420px) { .rj-hero .rj-kpis { grid-template-columns: 1fr; } }
++  .rj-hero .rj-kpi { display: grid; gap: 6px; align-content: start; }
++  .rj-kpi-sub { font-size: var(--cds-font-size-caption); color: var(--hero-muted); line-height: 1.45; }
++  .rj-kpi-sub b { color: var(--hero-fg); }
++  .rj-bullet { position: relative; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); margin: 2px 0; }
++  .rj-bullet-lg { height: 10px; border-radius: 5px; }
++  .rj-bullet > i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--hero-bad); }
++  .rj-bullet > i.ok { background: var(--hero-ok); }
++  .rj-bullet > s { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--hero-fg); text-decoration: none; }
++  .rj-brandrow .rj-upbtn { margin-left: auto; }
+   .rj-key { display: inline-flex; align-items: center; gap: 8px; }
+   .rj-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+   .rj-dot.real { background: #86efac; }
+@@ -345,24 +380,36 @@
+        so it shows even when the stylesheet is the part that failed -->
+   <div id="rj-loadfail" data-draw="rjLoad" role="alert" style="display:none;border:2px solid #b42318;background:#fef3f2;color:#7a271a;padding:12px 16px;border-radius:8px;margin:0 0 16px;font:14px/1.5 system-ui,sans-serif"></div>
+   <div class="rj-hero" id="top">
++    <!-- v34 (design, owner, "upgrade the header design"): the month's Overall is ONE large figure with its target bar (it was shown twice, in
++         the line under the title and in the first tile); CR, MR, CRAM and warm-up are compact tiles beside it, each with a bar against its own
++         target; CR without warm-up and setting sits inside the CR tile; Upload sheets is beside the brand, not under the figures -->
+     <header class="rj-head">
+-      <div class="rj-brandrow"><img class="rj-logo" src="/_blob/ebde4e9448bdd1780cba70fe37058b9d" alt="RICO" width="108" height="20"><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span></div>
++      <div class="rj-brandrow"><img class="rj-logo" src="/_blob/ebde4e9448bdd1780cba70fe37058b9d" alt="RICO" width="108" height="20"><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span>
++        <button type="button" class="rj-upbtn" id="upload-sheets" hidden aria-haspopup="dialog"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload sheets</button></div>
+       <h1 class="rj-title">Rejection Analysis</h1>
+-      <p class="rj-lede">Overall rejection <b data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</b> · target <b data-draw="targetText">—</b> · <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="rejected" data-where="dept=Overall">—</b> rejected of <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="produced" data-where="dept=Overall">—</b> cast · <span data-draw="period" data-k="long" data-source="period">—</span></p>
+     </header>
+-    <div class="rj-kpis" id="kpis" role="group" aria-label="Month-to-date rejection by department">
+-      <div class="rj-kpi rj-lead"><span class="rj-kpi-label">Overall rejection</span><span class="rj-kpi-value" data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</span>
+-        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="Overall">—</span><span data-draw="lastPct" data-dept="Overall" data-source="lastday" data-field="overall_pct" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label" title="Plant-rule CR, includes machine setting">CR · plant rule, incl. setting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CR" data-source="mtd" data-field="pct" data-where="dept=CR">—</span>
+-        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CR">—</span><span data-draw="lastPct" data-dept="CR" data-source="lastday" data-field="cr_pct" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label" title="Casting rejects without warm-up shots and machine setting">CR without warm-up and setting</span><span class="rj-kpi-value" data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</span>
+-        <span class="rj-kpi-foot">Excludes <span data-draw="crxWarm" data-source="crsplit" data-field="warm_up" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label">Warm-up · last casting day</span><span class="rj-kpi-value" data-draw="warmKpi" data-source="warmup" data-field="warm_up" data-row="0">—</span>
+-        <span class="rj-kpi-foot"><span data-draw="warmPill">—</span><span data-draw="warmFoot" data-source="warmup" data-field="warm_pct" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label">MR · machining</span><span class="rj-kpi-value" data-draw="kpi" data-dept="MR" data-source="mtd" data-field="pct" data-where="dept=MR">—</span>
+-        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="MR">—</span><span data-draw="lastPct" data-dept="MR" data-source="lastday" data-field="mr_pct" data-row="0">—</span></span></div>
+-      <div class="rj-kpi"><span class="rj-kpi-label">CRAM · found after casting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CRAM" data-source="mtd" data-field="pct" data-where="dept=CRAM">—</span>
+-        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CRAM">—</span><span data-draw="lastPct" data-dept="CRAM" data-source="lastday" data-field="cram_pct" data-row="0">—</span></span></div>
++    <div class="rj-herogrid" id="kpis" role="group" aria-label="Month-to-date rejection, overall and by department">
++      <section class="rj-overall">
++        <span class="rj-kpi-label">Overall rejection · month to date</span>
++        <div class="rj-bignum"><b data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</b><span data-draw="pill" data-dept="Overall">—</span></div>
++        <div class="rj-bullet rj-bullet-lg" data-draw="kpiBullet" data-dept="Overall" data-source="mtd" aria-hidden="true"></div>
++        <p class="rj-lede">Target <b data-draw="targetText">—</b> · <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="rejected" data-where="dept=Overall">—</b> rejected of <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="produced" data-where="dept=Overall">—</b> cast · <span data-draw="period" data-k="long" data-source="period">—</span></p>
++        <p class="rj-lastday">Last day · <span data-draw="lastPct" data-dept="Overall" data-source="lastday" data-field="overall_pct" data-row="0">—</span></p>
++      </section>
++      <div class="rj-kpis">
++        <div class="rj-kpi"><span class="rj-kpi-label" title="Plant-rule CR, includes machine setting">CR · casting, incl. setting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CR" data-source="mtd" data-field="pct" data-where="dept=CR">—</span>
++          <div class="rj-bullet" data-draw="kpiBullet" data-dept="CR" data-source="mtd" aria-hidden="true"></div>
++          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CR">—</span><span data-draw="lastPct" data-dept="CR" data-source="lastday" data-field="cr_pct" data-row="0">—</span></span>
++          <span class="rj-kpi-sub" title="Casting rejects without warm-up shots and machine setting">Without warm-up and setting <b data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</b> · excludes <span data-draw="crxWarm" data-source="crsplit" data-field="warm_up" data-row="0">—</span></span></div>
++        <div class="rj-kpi"><span class="rj-kpi-label">MR · machining</span><span class="rj-kpi-value" data-draw="kpi" data-dept="MR" data-source="mtd" data-field="pct" data-where="dept=MR">—</span>
++          <div class="rj-bullet" data-draw="kpiBullet" data-dept="MR" data-source="mtd" aria-hidden="true"></div>
++          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="MR">—</span><span data-draw="lastPct" data-dept="MR" data-source="lastday" data-field="mr_pct" data-row="0">—</span></span></div>
++        <div class="rj-kpi"><span class="rj-kpi-label">CRAM · found after casting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CRAM" data-source="mtd" data-field="pct" data-where="dept=CRAM">—</span>
++          <div class="rj-bullet" data-draw="kpiBullet" data-dept="CRAM" data-source="mtd" aria-hidden="true"></div>
++          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CRAM">—</span><span data-draw="lastPct" data-dept="CRAM" data-source="lastday" data-field="cram_pct" data-row="0">—</span></span></div>
++        <div class="rj-kpi"><span class="rj-kpi-label">Warm-up · last casting day</span><span class="rj-kpi-value" data-draw="warmKpi" data-source="warmup" data-field="warm_up" data-row="0">—</span>
++          <span class="rj-kpi-foot"><span data-draw="warmPill">—</span><span data-draw="warmFoot" data-source="warmup" data-field="warm_pct" data-row="0">—</span></span></div>
++      </div>
+     </div>
+ 
+     <p class="rj-pubwarn" data-draw="pubCheck" data-source="daily" role="status"></p>
+@@ -370,7 +417,6 @@
+       <span class="rj-key"><i class="rj-dot real"></i>Plant workbook figures</span>
+       <span class="rj-key"><i class="rj-dot sample"></i>Sample data, shown until plant records arrive</span>
+       <span>Source: plant Daily Production Rejection Report, <span data-draw="period" data-k="month" data-source="period">—</span></span>
+-      <button type="button" class="rj-upbtn" id="upload-sheets" hidden aria-haspopup="dialog"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload sheets</button>
+     </div>
+   </div>
+ 
+@@ -404,11 +450,11 @@
+     <div class="rj-grid-2" id="ov-loss">
+       <div class="rj-card" id="ov-daily"><h3>Daily overall rejection · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+         <p class="rj-sub rj-noclamp" data-draw="ovDailyHead" data-source="days">—</p>
+-        <div class="rj-chart" data-draw="ovDaily" data-source="days" role="img" aria-label="Daily overall rejection rate and wheels cast"></div>
++        <div class="rj-chart" data-draw="ovDaily" data-source="days mtd" role="img" aria-label="Daily overall rejection rate and rejected wheels by department"></div>
+         <p class="rj-foot rj-noclamp" data-draw="ovDailyNote" data-source="days"></p></div>
+       <div class="rj-card" id="ov-booked"><h3>Where the month's rejected wheels were booked</h3>
+         <p class="rj-sub rj-noclamp" data-draw="ovBookedHead" data-source="booked">—</p>
+-        <div class="rj-chart" data-draw="ovBooked" data-source="booked" role="img" aria-label="Rejected wheels by where they were booked"></div>
++        <div class="rj-chart rj-bkchart" data-draw="ovBooked" data-source="booked" role="img" aria-label="Rejected wheels by where they were booked"></div>
+         <p class="rj-foot rj-noclamp" data-draw="ovBookedNote" data-source="booked"></p></div>
+     </div>
+     <div class="rj-card" id="drivers">
+@@ -484,7 +530,7 @@
+       </div>
+       <div class="rj-grid-2">
+         <div><h4 class="rj-sub">Top 4 defects at each stage (GDC, machining, CRAM)</h4><div class="rj-chart" data-draw="modelDefects" data-source="model_defect" role="img" aria-label="Top defects of the selected model"></div></div>
+-        <div><h4 class="rj-sub">Where its CRAM was found</h4><div class="rj-chart" data-draw="modelStages" data-source="models" role="img" aria-label="Where the selected model's CRAM rejects were found"></div>
++        <div><h4 class="rj-sub" data-draw="modelStagesHead" data-source="models">—</h4><div class="rj-chart" data-draw="modelStages" data-source="models" role="img" aria-label="Where the selected model's CRAM rejects were found"></div>
+           <h4 class="rj-sub" style="margin-top:16px" data-draw="modelTrendHead" data-source="model_daily">—</h4><div class="rj-chart" data-draw="modelTrend" data-label="Daily CRAM rate of the selected model" data-source="model_daily" role="img" aria-label="Daily CRAM rate of the selected model"></div></div>
+       </div>
+     </div>
+@@ -504,7 +550,7 @@
+       <div class="rj-card" id="pareto"><h3>Pareto, month to date</h3><p class="rj-sub" data-draw="paretoNote" data-source="model_defect">—</p>
+         <div class="rj-chart" data-draw="pareto" data-source="model_defect" role="img" aria-label="Defect Pareto for the selected department"></div></div>
+       <div class="rj-card" id="detection"><h3>CRAM defects by the stage that found them</h3><p class="rj-sub" data-draw="stageNote" data-source="defectStage">—</p>
+-        <div class="rj-legend"><span><i style="background:var(--rj-rej-3)"></i>Machining</span><span><i style="background:var(--rj-rej)"></i>PT</span><span><i style="background:var(--rj-rej-dark)"></i>Final</span></div>
++        <div class="rj-legend"><span><i style="background:var(--rj-st-mc)"></i>Machining</span><span><i style="background:var(--rj-st-pt)"></i>PT</span><span><i style="background:var(--rj-st-fi)"></i>Final</span></div>
+         <div class="rj-chart" data-draw="stageDefects" data-source="defectStage" role="img" aria-label="Top CRAM defects split by detection stage"></div></div>
+     </div>
+     <div class="rj-card" id="defect-day">
+@@ -545,7 +591,7 @@
+           <h4 class="rj-sub" style="margin-top:14px">Days from casting to the leak test</h4>
+           <div class="rj-chart" data-draw="leakLag" data-source="leak_tests" role="img" aria-label="Days from casting to the leak test"></div></div>
+       </div></div>
+-    <div class="rj-card" id="heatmap"><h3>Model × defect</h3><p class="rj-sub">Top 8 models × top 8 defects · parts rejected · darker = more</p>
++    <div class="rj-card" id="heatmap"><h3>Model × defect</h3><p class="rj-sub">Top 8 models × top 8 defects · parts rejected · darker = more, from the smallest count shown to the largest</p>
+       <div class="rj-tablewrap"><table class="rj-table rj-heat" data-source="model_defect"><thead data-draw="heatHead"></thead><tbody data-draw="heatRows"></tbody></table></div></div>
+   </section>
+ 
+@@ -612,7 +658,7 @@
+       <div class="rj-card" id="rework-pareto"><h3>Rework by category and cause</h3><p class="rj-sub">Quantity · % of machining production</p>
+         <div class="rj-chart" data-draw="reworkPareto" data-source="reworkSum" role="img" aria-label="Rework quantity by category and cause"></div></div>
+       <div class="rj-card" id="rework-trend"><h3>Daily rework % of machining production</h3>
+-        <div class="rj-legend"><span><i style="background:var(--rj-rw)"></i>PT runout</span><span><i style="background:var(--rj-rw-2)"></i>Casting rework</span><span><i style="background:var(--rj-neutral)"></i>PT welding</span></div>
++        <div class="rj-legend"><span><i class="rj-lineswatch" style="border-color:var(--rj-rw)"></i>PT runout</span><span><i class="rj-lineswatch" style="border-color:var(--color-fg)"></i>Casting rework</span><span><i class="rj-lineswatch rj-dashswatch" style="border-color:var(--color-fg-muted)"></i>PT welding</span></div>
+         <div class="rj-chart" data-draw="reworkTrend" data-label="Daily rework rates" data-source="rework_daily days" role="img" aria-label="Daily rework rates"></div></div>
+     </div>
+     <div class="rj-card sample" id="recovery"><h3>Recovery outcome</h3><p class="rj-sub"><b class="rj-warn">Sample values</b> · what a rework log would show</p>
+@@ -630,7 +676,7 @@
+       <div class="rj-kpi sample"><span class="rj-kpi-label">Top model</span><span class="rj-kpi-value" data-draw="ck" data-k="top" data-source="copq">—</span><span class="rj-kpi-foot" data-draw="ck" data-k="topFoot">—</span></div>
+     </div>
+     <div class="rj-card sample" id="copq"><h3>Estimated cost by model and stage found</h3>
+-      <div class="rj-legend"><span><i style="background:var(--rj-rej-4)"></i>Casting</span><span><i style="background:var(--rj-rej-3)"></i>Machining (MR + CRAM)</span><span><i style="background:var(--rj-rej)"></i>PT</span><span><i style="background:var(--rj-rej-dark)"></i>Final</span></div>
++      <div class="rj-legend"><span><i style="background:var(--rj-dept-cr)"></i>Casting</span><span><i style="background:var(--rj-st-mc)"></i>Machining (MR + CRAM)</span><span><i style="background:var(--rj-st-pt)"></i>PT</span><span><i style="background:var(--rj-st-fi)"></i>Final</span></div>
+       <p class="rj-sub">11 costed models · rejects on other models, warm-up and setting are not priced</p>
+       <div class="rj-chart" data-draw="copqChart" data-source="copq" role="img" aria-label="Estimated cost of rejects by model (sample costs)"></div></div>
+   </section>
+@@ -719,7 +765,7 @@
+ 
+   /** Horizontal bars. rows: {label, value, text, color, title}. opts: {max, ref, refLabel, fmt}. */
+   RJ.hbar = (el, rows, opts = {}) => {
+-    const W = el.clientWidth || 260, m = { t: opts.refLabel ? 20 : 4, r: 12, b: 4 };   // v29 (Fable): the chart's own width, so 12 px text is never scaled down
++    const W = Math.min(el.clientWidth || 260, opts.maxW || Infinity), m = { t: opts.refLabel ? 20 : 4, r: 12, b: 4 };   // v29 (Fable): the chart's own width, so 12 px text is never scaled down; v34: opts.maxW caps it on wide screens
+     el.dataset.base = el.dataset.base || el.getAttribute('aria-label') || '';
+     el.setAttribute('aria-label', el.dataset.base + ': ' + rows.map((r) => `${r.label} ${r.text || r.value}`).join('; '));
+     const svg = d3.create('svg').attr('aria-hidden', 'true');
+@@ -742,6 +788,9 @@
+     // v32 (design): a part row (r.sub) has a thinner bar in the same colour under its department row (r.group, bold label)
+     g.append('rect').attr('x', lw).attr('y', (r) => y0 + (r.sub ? 8 : 5)).attr('height', (r) => bh - y0 - (r.sub ? 16 : 10)).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.value) - lw)).style('fill', (r) => r.color || RJ.P.rej)
+       .style('fill-opacity', (r) => (r.fade ? 0.65 : 1));   // context bars: the series colour, lighter, still 3:1 against the card
++    // v34 (design, owner): a row may be split into parts (r.parts: [{value, color}]), drawn over its bar left to right with a 2 px gap
++    g.each(function (r) { if (!r.parts) return; let at = lw; const gr = d3.select(this), yy = y0 + 5, hh = bh - y0 - 10;
++      r.parts.forEach((q, i) => { const w = Math.max(0, x(q.value) - x(0)); if (w <= 0) return; gr.append('rect').attr('class', 'rj-hbpart').attr('x', at + (i ? 1 : 0)).attr('y', yy).attr('height', hh).attr('width', Math.max(1, w - (i ? 1 : 0))).style('fill', q.color).style('stroke', 'var(--color-panel)').style('stroke-width', i ? 1 : 0); at += w; }); });
+     g.append('text').attr('class', 'rj-val').attr('x', (r) => (opts.ref != null ? W - m.r : x(r.value) + 6)).attr('text-anchor', opts.ref != null ? 'end' : 'start')   // with an average line: values in their own column
+       .attr('y', y0 + (bh - y0) / 2).attr('dy', '0.35em').text((r) => r.text || '');
+     const tip = RJ.tip(el);
+@@ -805,13 +854,15 @@
+     // so "No casting" on the last day never runs past the edge; on a narrow chart the margin is capped and the label shortened.
+     const lastLines = lastA ? [val(lastA), RJ.day(lastA.date)].concat(peakA && peakA === lastA ? ['Highest'] : []) : [];
+     let mr = 14; if (lastLines.length) mr = Math.max(...lastLines.map((t, i) => RJ.textW(t, i ? 400 : 600))) + 12;
++    // v34 (design, owner): several series can be named at their line ends (with the legend kept), so the reader need not match colours
++    if (opts.endLabels && series.length > 1) mr = Math.max(mr, ...series.map((s) => RJ.textW(s.name, 400) + 22));
+     if (mr > W * 0.26 && lastA && lastA.nocast) { lastLines[0] = '0 cast'; mr = Math.max(...lastLines.map((t, i) => RJ.textW(t, i ? 400 : 600))) + 12; }
+     const m = { t: opts.annotate ? 26 : 12, r: Math.min(mr, Math.round(W * 0.3)), b: 22, l: 44 };
+     const dates = series.flatMap((s) => s.points.map((p) => new Date(p.date + 'T00:00:00Z')));
+     const first = d3.min(dates) || new Date(), lastD = d3.max(dates) || first, x = d3.scaleUtc().domain([d3.utcMonth.floor(first), lastD]).range([m.l, W - m.r]);
+     const all = series.flatMap((s) => s.points.map((p) => p.v)).filter((v) => v != null);
+     const refs = opts.refs || (opts.ref != null ? [opts.ref] : []);
+-    const y = d3.scaleLinear().domain([0, Math.max(d3.max(refs) || 0, d3.max(all) || 0) * 1.12 || 1]).nice(4).range([H - m.b, m.t]);
++    const top = Math.max(d3.max(refs) || 0, opts.avg || 0, d3.max(all) || 0) * 1.12 || 1, y = opts.fit ? d3.scaleLinear().domain([0, top]).range([H - m.b, m.t]) : d3.scaleLinear().domain([0, top]).nice(4).range([H - m.b, m.t]);   // v34: fit = the axis ends just above the data
+     const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('aria-hidden', 'true');
+     for (const g of opts.gaps || []) { const x0 = Math.max(m.l, x(new Date(g.from + 'T00:00:00Z')) - 5), x1 = Math.min(W - m.r, x(new Date(g.to + 'T00:00:00Z')) + 5);
+       svg.append('rect').attr('class', 'rj-gapband').attr('x', x0).attr('y', m.t).attr('width', Math.max(4, x1 - x0)).attr('height', H - m.t - m.b);
+@@ -826,16 +877,25 @@
+     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(dec) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
+       .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+     for (const v of refs) svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', RJ.P.neutral).attr('stroke-dasharray', '5 4');
++    // v34 (design, owner): a chart with no target can show the period's own average as a dotted reference, named in the key
++    if (opts.avg != null) svg.append('line').attr('class', 'rj-monthline').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(opts.avg)).attr('y2', y(opts.avg)).style('stroke', 'var(--color-fg)').style('stroke-width', 1).attr('stroke-dasharray', '1 3');
+     if (opts.yLabel) { svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', 0).attr('y', 13).text(opts.yLabel); }
+     const polys = [];
++    const ends = [];
+     for (const s of series) {
+       const pts = s.points.map((p) => ({ ...p, d: new Date(p.date + 'T00:00:00Z') }));
+-      svg.append('path').datum(pts).attr('fill', 'none').style('stroke', s.color).attr('stroke-width', 2).attr('d', d3.line().defined((p) => p.v != null).x((p) => x(p.d)).y((p) => y(p.v)));
++      svg.append('path').datum(pts).attr('fill', 'none').style('stroke', s.color).attr('stroke-width', 2).attr('stroke-dasharray', s.dash || null).attr('d', d3.line().defined((p) => p.v != null).x((p) => x(p.d)).y((p) => y(p.v)));
+       polys.push(pts.filter((p) => p.v != null).map((p) => [x(p.d), y(p.v)]));
+-      svg.append('g').selectAll('circle').data(pts.filter((p) => p.v != null)).join('circle').attr('cx', (p) => x(p.d)).attr('cy', (p) => y(p.v)).attr('r', 3.5)
++      svg.append('g').selectAll('circle').data(pts.filter((p) => p.v != null)).join('circle').attr('cx', (p) => x(p.d)).attr('cy', (p) => y(p.v)).attr('r', series.length > 1 ? 2.5 : 3.5)
+         .style('fill', (p) => (p.nocast ? 'var(--color-bg)' : !refs.length ? s.color : p.v > d3.max(refs) ? RJ.P.rej : p.v > d3.min(refs) ? RJ.P.rw : RJ.P.ok))   // red above target, green within
+         .style('stroke', (p) => (p.nocast ? RJ.P.neutral : null)).style('stroke-width', (p) => (p.nocast ? 1.5 : null));   // hollow: no casting that day (shown as 0, plant rule)
+     }
++    if (opts.endLabels && series.length > 1) {   // v34: each series named beside its last value, pushed apart to at least one line height
++      const lab = series.map((s) => { const q = s.points.filter((p) => p.v != null); const l = q[q.length - 1]; return l ? { s, y: y(l.v), x: x(new Date(l.date + 'T00:00:00Z')) } : null; }).filter(Boolean).sort((a, b) => a.y - b.y);
++      for (let i = 1; i < lab.length; i++) lab[i].y = Math.max(lab[i].y, lab[i - 1].y + 15);
++      const over = lab.length ? lab[lab.length - 1].y - (H - m.b - 4) : 0; if (over > 0) lab.forEach((l) => { l.y -= over; });
++      for (const l of lab) { const x0 = W - m.r + 6; svg.append('line').attr('x1', x0).attr('x2', x0 + 10).attr('y1', l.y - 4).attr('y2', l.y - 4).style('stroke', l.s.color).attr('stroke-width', 2).attr('stroke-dasharray', l.s.dash ? '3 2' : null);
++        svg.append('text').attr('class', 'rj-anno rj-endlabel').attr('x', x0 + 14).attr('y', l.y).text(l.s.name); } }
+     // Labels: every label is placed at the first candidate position that stays inside the plot, does not touch another label and
+     // does not cross a data line (v21, Astra: near-target peaks, last-day peaks, single days). A target label with no free place is
+     // left to the key under the chart, which always names the target.
+@@ -882,6 +942,7 @@
+     const key = document.createElement('div'); key.className = 'rj-legend';
+     key.textContent = 'Production day, ' + lastD.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }) + (refs.length ? ' · dashed line: target ' + refs.map((v) => RJ.pct(v, 1)).join(' / ') + (refs.length > 1 ? ' (to confirm)' : '') : '')
+       + (opts.keyNote ? ' · ' + opts.keyNote : '');
++    if (opts.avg != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(' · ', i, opts.avgLabel || `average ${RJ.pct(opts.avg, 1)}`); key.append(s); }
+     el.replaceChildren(svg.node(), tip, key);
+   };
+ 
+@@ -1705,6 +1766,11 @@
+     if (r && r.pct == null && r.incomplete_days) { el.textContent = RJ.incompleteText(r); el.className = 'rj-pill rj-warnpill'; el.title = RJ.incompleteTitle(r); return; }
+     if (!r || !isFinite(r.pct)) { el.textContent = '—'; el.className = ''; return; }
+     const over = r.pct > t; el.textContent = (over ? 'Above ' : 'Within ') + RJ.pct(t, d === 'Overall' ? 0 : 1); el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
++  // v34 (design, owner): a bar per header figure: the month-to-date rate (pink above target, green within) and a tick at its target, on a
++  // scale that ends 35% beyond the larger of the two. The figure and its pill carry the values; the bar is decoration for the eye (aria-hidden)
++  dash.draw('kpiBullet', (el) => { const r = mtdRow(el.dataset.dept), t = RJ.TARGETS[el.dataset.dept]; el.replaceChildren(); if (!r || r.pct == null || !isFinite(r.pct)) return;
++    const mx = Math.max(r.pct, t) * 1.35 || 1, f = document.createElement('i'), k = document.createElement('s'); f.style.width = `${(r.pct / mx) * 100}%`; if (r.pct <= t) f.className = 'ok';
++    k.style.left = `${(t / mx) * 100}%`; el.append(f, k); });
+   dash.draw('lastPct', (el) => { const s = dash.data('lastday'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.day(r.date) + ': ' + RJ.pct(r[RJ.FIELD[el.dataset.dept]]) : '—'; });
+   dash.draw('warmKpi', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.int(r.warm_up) + ' shots' : '—'; });
+   dash.draw('warmPill', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; if (!r || r.warm_up == null) { el.textContent = '—'; el.className = ''; return; }
+@@ -1718,55 +1784,73 @@
+   // v30 (owner): the daily overall rejection on the Overview: the rate line against the 5% target, above the wheels cast that day, on one
+   // date axis (each day a band). A confirmed no-casting day is a hollow diamond ("No casting · rejects included in month", never a good
+   // day); a day with a blank input is a gap.
+-  RJ.dailyLoss = (el, days, target) => {
+-    // v32 (design, owner): the loss above target is ONE shaded band between the line and the target, instead of colour on every point;
+-    // the worst day is labelled; the axis fits the data; a no-casting day is a hollow diamond where its wheels-cast bar would be, in the
+-    // strip below. Red still marks only days above the approved target (their dots and the band).
+-    const W = Math.max(260, el.clientWidth), m = { l: 44, r: 12, t: 22, b: 24 }, H1 = 150, gap = 14, H2 = 56, H = m.t + H1 + gap + H2 + m.b;
++  RJ.dailyLoss = (el, days, target, month) => {
++    // v32 (design, owner): the loss above target is ONE shaded band between the line and the target; the worst day is labelled; the axis
++    // fits the data. Red marks only the loss above the approved target (the band).
++    // v34 (design, owner, "can we represent this chart better"): with every day above target, a red dot on every day said nothing, the
++    // spike on a low-volume day read as a quality event, and the wheels-cast strip's axis ran into the rate's "0%". Now:
++    //   - the line and its dots are neutral; the worst day's dot is emphasised; the month's own Overall is a reference line beside the target;
++    //   - the worst-day label gives that day's wheels cast when the day cast less than half the median casting day ("low volume");
++    //   - the lower panel is the day's rejected wheels split by department (CR, MR, CRAM), on its own titled scale, so the rate and the
++    //     rejects behind it read together; the wheels cast is in each day's tooltip and in the worst-day label when it explains the spike;
++    //   - a no-casting day (◇) and a day with rejects booked but no production (□) are marked on the rate's baseline, where the line breaks,
++    //     and their rejects stand in the lower panel like any other day's.
++    const W = Math.max(260, el.clientWidth), m = { l: 44, r: 12, t: 22, b: 24 }, H1 = 150, gap = 34, H2 = 64, H = m.t + H1 + gap + H2 + m.b;
+     const dates = []; for (let d = days[0].date.slice(0, 8) + '01'; d <= days[days.length - 1].date; d = RJ.addDays(d, 1)) dates.push(d);
+     const by = Object.fromEntries(days.map((r) => [r.date, r])), x = d3.scaleBand().domain(dates).range([m.l, W - m.r]).paddingInner(0.25), cx = (d) => x(d) + x.bandwidth() / 2;
+     const rateOf = (r) => (r && !r.no_gdc && r.overall_pct != null ? r.overall_pct : null), rej = (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0);
+-    const top = Math.max(target, d3.max(days, (r) => rateOf(r) || 0)) * 1.12, y = d3.scaleLinear().domain([0, top]).range([m.t + H1, m.t]);
+-    const y2 = d3.scaleLinear().domain([0, d3.max(days, (r) => r.gdc_production || 0) || 1]).range([m.t + H1 + gap + H2, m.t + H1 + gap]);
++    const top = Math.max(target, month || 0, d3.max(days, (r) => rateOf(r) || 0)) * 1.12, y = d3.scaleLinear().domain([0, top]).range([m.t + H1, m.t]);
++    const y2top = m.t + H1 + gap, y2 = d3.scaleLinear().domain([0, d3.max(days, rej) || 1]).nice(2).range([y2top + H2, y2top]);
+     const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('aria-hidden', 'true');
+     svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(top < 0.05 ? 1 : 0) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
+       .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+     const pts = dates.map((d) => ({ d, r: by[d], v: rateOf(by[d]) }));
+-    // the loss above target: the area between the line and the target where the day is above it (the line and dots carry the values)
+-    // (the area between the line and the target, clipped to the part above the target, so it follows the line to each crossing)
+     const clip = `rj-above-${Math.random().toString(36).slice(2, 8)}`;
+     svg.append('clipPath').attr('id', clip).append('rect').attr('x', 0).attr('y', 0).attr('width', W).attr('height', y(target));
+     svg.append('path').datum(pts).attr('class', 'rj-lossband').attr('clip-path', `url(#${clip})`).attr('d', d3.area().defined((q) => q.v != null).x((q) => cx(q.d)).y0(y(target)).y1((q) => y(q.v)));
+     svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(target)).attr('y2', y(target)).style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5).attr('stroke-dasharray', '5 4');
+     svg.append('text').attr('class', 'rj-ref').attr('x', m.l + 4).attr('y', y(target) + 13).text(`Target ${RJ.pct(target, 0)}`);
++    if (month != null) { svg.append('line').attr('class', 'rj-monthline').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(month)).attr('y2', y(month)).style('stroke', 'var(--color-fg)').style('stroke-width', 1).attr('stroke-dasharray', '1 3'); }
+     // v31 (Astra): every calendar date is passed to the line, so a date without a register row breaks it (never a straight line across)
+     svg.append('path').datum(pts).attr('fill', 'none').style('stroke', 'var(--color-fg-muted)').attr('stroke-width', 2)
+       .attr('d', d3.line().defined((q) => q.v != null).x((q) => cx(q.d)).y((q) => y(q.v)));
+-    for (const q of pts) if (q.v != null) svg.append('circle').attr('cx', cx(q.d)).attr('cy', y(q.v)).attr('r', 2.5).style('fill', q.v > target ? 'var(--color-bad)' : 'var(--color-fg-muted)');
+     const real = pts.filter((q) => q.v != null), over = real.filter((q) => q.v > target), hi = real.length ? d3.greatest(real, (q) => q.v) : null;
+-    if (hi) svg.append('text').attr('class', 'rj-anno rj-hilabel').attr('x', cx(hi.d)).attr('y', y(hi.v) - 7).attr('text-anchor', cx(hi.d) > W - 80 ? 'end' : cx(hi.d) < m.l + 60 ? 'start' : 'middle').text(`${RJ.pct(hi.v, 1)} · ${RJ.day(hi.d)}`);
+-    svg.append('text').attr('class', 'rj-anno rj-anno-ref').attr('x', m.l).attr('y', m.t + H1 + gap - 3).text('Wheels cast');
+-    for (const q of pts) if (q.r && q.r.gdc_production > 0) svg.append('rect').attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y2(q.r.gdc_production)).attr('height', y2(0) - y2(q.r.gdc_production)).attr('rx', 1).style('fill', 'var(--color-fg-muted)');
+-    for (const q of pts) if (q.r && q.r.idle_rejects) svg.append('rect').attr('class', 'rj-idlemark').attr('x', cx(q.d) - 4).attr('y', y2(0) - 10).attr('width', 8).attr('height', 8).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+-    for (const q of pts) if (q.r && q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y2(0) - 6})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
+-    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(2).tickFormat((v) => (v >= 1000 ? Math.round(v / 1000) + 'k' : v)).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').remove());
++    for (const q of real) svg.append('circle').attr('class', q === hi ? 'rj-hidot' : null).attr('cx', cx(q.d)).attr('cy', y(q.v)).attr('r', q === hi ? 4 : 2.5).style('fill', q === hi ? 'var(--color-fg)' : 'var(--color-fg-muted)');
++    const castDays = days.filter((r) => r.gdc_production > 0), med = castDays.length ? d3.median(castDays, (r) => r.gdc_production) : 0;
++    const low = (r) => r && r.gdc_production > 0 && med > 0 && r.gdc_production < med / 2;
++    if (hi) svg.append('text').attr('class', 'rj-anno rj-hilabel').attr('x', cx(hi.d)).attr('y', y(hi.v) - 8).attr('text-anchor', cx(hi.d) > W - 90 ? 'end' : cx(hi.d) < m.l + 70 ? 'start' : 'middle')
++      .text(`${RJ.pct(hi.v, 1)} · ${RJ.day(hi.d)}` + (low(hi.r) ? ` · only ${RJ.int(hi.r.gdc_production)} cast` : ''));
++    for (const q of pts) if (q.r && q.r.no_gdc) svg.append('path').attr('class', 'rj-nocastmark').attr('d', d3.symbol(d3.symbolDiamond, 46)()).attr('transform', `translate(${cx(q.d)},${y(0) - 6})`).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
++    for (const q of pts) if (q.r && q.r.idle_rejects) svg.append('rect').attr('class', 'rj-idlemark').attr('x', cx(q.d) - 4).attr('y', y(0) - 10).attr('width', 8).attr('height', 8).style('fill', 'none').style('stroke', 'var(--color-fg)').style('stroke-width', 1.5);
++    // the lower panel: rejected wheels by department, stacked CR (bottom), MR, CRAM, with a 2 px panel-coloured gap between parts
++    svg.append('text').attr('class', 'rj-anno rj-anno-ref rj-paneltitle').attr('x', m.l).attr('y', y2top - 10).text('Rejected wheels by department');
++    const DEPTS = [['cr', 'CR', 'var(--rj-dept-cr)'], ['mr', 'MR', 'var(--rj-dept-mr)'], ['cram', 'CRAM', 'var(--rj-dept-cram)']];   // greys: red stays for the loss above target
++    for (const q of pts) { if (!q.r) continue; let base = 0;
++      for (const [k, , c] of DEPTS) { const v = q.r[k] || 0; if (v <= 0) continue; const y0 = y2(base), y1 = y2(base + v); base += v;
++        svg.append('rect').attr('class', 'rj-rejbar').attr('data-dept', k).attr('x', x(q.d)).attr('width', x.bandwidth()).attr('y', y1).attr("height", Math.max(0.5, y0 - y1))
++          .style('fill', c).style('stroke', 'var(--color-panel)').style('stroke-width', 1); } }
++    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y2).ticks(2).tickFormat((v) => (v >= 1000 ? (v / 1000) + 'k' : v)).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').remove());
+     const step = W < 420 ? 7 : 4, ticks = dates.filter((d, i) => i % step === 0);
+     svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickValues(ticks).tickFormat((d) => String(+d.slice(8))).tickSize(0).tickPadding(6)).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+-    el.replaceChildren(svg.node()); const tip = RJ.tip(el);
++    const key = document.createElement('div'); key.className = 'rj-legend rj-deptkey';
++    for (const [, n, c] of DEPTS) { const s = document.createElement('span'), i = document.createElement('i'); i.style.background = c; s.append(i, n); key.append(s); }
++    if (month != null) { const s = document.createElement('span'), i = document.createElement('i'); s.className = 'rj-monthkey'; i.className = 'rj-dotline'; s.append(i, `Month ${RJ.pct(month, 1)}`); key.append(s); }
++    el.replaceChildren(svg.node(), key); const tip = RJ.tip(el);
++    const parts = (r) => `CR ${RJ.int(r.cr || 0)} · MR ${r.mr == null ? 'blank' : RJ.int(r.mr)} · CRAM ${r.cram == null ? 'blank' : RJ.int(r.cram)}`;
+     const say = (q) => { const r = q.r, day = RJ.day(q.d); if (!r) return `${day}: no register row`;
+-      if (r.no_gdc) return r.in_month ? `${day}: No casting · ${RJ.int(rej(r))} rejects included in the month` : `${day}: No casting · ${RJ.int(rej(r))} rejects recorded, not in the month's total (a register input is blank)`;
+-      if (r.idle_rejects) return `${day}: ${RJ.int(rej(r))} rejects booked · no production · ${r.in_month ? 'included in the month' : "not in the month's total (a register input is blank)"}`;
+-      if (r.overall_pct == null) return r.blank ? `${day}: no rate (a register input is blank)` : `${day}: no production`;
+-      return `${day}: ${RJ.pct(r.overall_pct)} overall (${RJ.int(rej(r))} rejected of ${RJ.int(r.gdc_production)} cast)${r.overall_pct > target ? ' · above the 5% target' : ''}`; };
++      if (r.no_gdc) return (r.in_month ? `${day}: No casting · ${RJ.int(rej(r))} rejects included in the month` : `${day}: No casting · ${RJ.int(rej(r))} rejects recorded, not in the month's total (a register input is blank)`) + ` (${parts(r)})`;
++      if (r.idle_rejects) return `${day}: ${RJ.int(rej(r))} rejects booked · no production · ${r.in_month ? 'included in the month' : "not in the month's total (a register input is blank)"} (${parts(r)})`;
++      if (r.overall_pct == null) return r.blank ? `${day}: no rate (a register input is blank) · ${parts(r)}` : `${day}: no production`;
++      return `${day}: ${RJ.pct(r.overall_pct)} overall (${RJ.int(rej(r))} rejected of ${RJ.int(r.gdc_production)} cast${low(r) ? ', a low-volume day' : ''}: ${parts(r)})${r.overall_pct > target ? ' · above the 5% target' : ''}`; };
+     for (const q of pts) d3.select(svg.node()).append('rect').attr('x', x(q.d) - x.step() * x.paddingInner() / 2).attr('width', x.step()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+       .on('pointerenter pointermove', (ev) => tip.show(ev, say(q))).on('pointerleave', () => tip.hide());
+-    el.setAttribute('aria-label', `Daily overall rejection, ${RJ.day(dates[0])} to ${RJ.day(dates[dates.length - 1])}: ${over.length} of ${real.length} days with a rate above the 5% target` + (hi ? `; highest ${RJ.pct(hi.v)} on ${RJ.day(hi.d)}` : '')
+-      + `; ${pts.filter((q) => q.r && q.r.no_gdc).length} no-casting days; ${pts.filter((q) => q.r && q.r.idle_rejects).length} days with rejects booked and no production; ${pts.filter((q) => q.r && q.r.overall_pct == null && q.r.blank).length} days with a blank input; ${pts.filter((q) => !q.r).length} dates without a register row.`);
+-    // v33 (Astra): the worst-day label and "Target 5%" never overlap: measured once drawn, the target label moves to the other end of its
+-    // line, and if they still meet the worst-day label moves below its point
+-    const tl = el.querySelector('svg .rj-ref'), hl = el.querySelector('svg .rj-hilabel'), meet = (a, b) => { const p = a.getBBox(), q = b.getBBox(); return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height; };
+-    if (tl && hl && tl.getBBox && meet(tl, hl)) { tl.setAttribute('x', W - m.r - 4); tl.setAttribute('text-anchor', 'end');
+-      if (meet(tl, hl)) hl.setAttribute('y', +hl.getAttribute('y') + 22); } };
++    el.setAttribute('aria-label', `Daily overall rejection, ${RJ.day(dates[0])} to ${RJ.day(dates[dates.length - 1])}: ${over.length} of ${real.length} days with a rate above the 5% target` + (hi ? `; highest ${RJ.pct(hi.v)} on ${RJ.day(hi.d)}${low(hi.r) ? ` (${RJ.int(hi.r.gdc_production)} cast, under half the median day)` : ''}` : '')
++      + (month != null ? `; the month ${RJ.pct(month)}` : '') + `; ${pts.filter((q) => q.r && q.r.no_gdc).length} no-casting days; ${pts.filter((q) => q.r && q.r.idle_rejects).length} days with rejects booked and no production; ${pts.filter((q) => q.r && q.r.overall_pct == null && q.r.blank).length} days with a blank input; ${pts.filter((q) => !q.r).length} dates without a register row. Below: rejected wheels per day by department.`);
++    // v33 (Astra): the worst-day label and "Target 5%" never overlap (v34: the month's figure is in the key below the chart, not on its line).
++    // Measured once drawn: the target label moves to the other end of its line, and if the worst-day label still meets one it moves below its point
++    const tl = el.querySelector('svg .rj-ref'), hl = el.querySelector('svg .rj-hilabel'), meet = (a, b) => { if (!a || !b || !a.getBBox) return false; const p = a.getBBox(), q = b.getBBox(); return p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height; };
++    if (meet(tl, hl)) { tl.setAttribute('x', W - m.r - 4); tl.setAttribute('text-anchor', 'end'); }
++    if (meet(tl, hl)) hl.setAttribute('y', +hl.getAttribute('y') + 24); };
+   // v32 (design, owner): each card's subtitle states its finding, from the data
+   // v33 (Astra, review of v32): a headline never reads "every casting day" unless every casting day has a complete rate; an incomplete day
+   // that is already above the target from its recorded rejects alone is named, with that lower bound
+@@ -1788,12 +1872,12 @@
+     const nd = r0.incomplete ? r0.omitted_dates.split(' ').filter(Boolean).length : 0;
+     el.textContent = r0.incomplete ? `${RJ.int(r0.total)} rejects on complete dates (${sh}) · ${RJ.int(r0.omitted)} more recorded on ${nd === 1 ? 'an incomplete date' : nd + ' incomplete dates'}.`
+       : `${RJ.int(r0.total)} rejected wheels in the month: ${sh}.`; });
+-  dash.draw('ovDaily', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s); RJ.dailyLoss(el, s.data, RJ.OVERALL[0]); });
++  dash.draw('ovDaily', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s); const mt = dash.data('mtd'), ov = mt.status === 'ok' ? mt.data.find((r) => r.dept === 'Overall') : null; RJ.dailyLoss(el, s.data, RJ.OVERALL[0], ov && ov.pct != null ? ov.pct : null); });
+   dash.draw('ovDailyNote', (el) => { const s = dash.data('days'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
+     const real = s.data.filter((r) => !r.no_gdc && r.overall_pct != null), over = real.filter((r) => r.overall_pct > RJ.OVERALL[0]), nc = s.data.filter((r) => r.no_gdc && r.in_month), ncOut = s.data.filter((r) => r.no_gdc && !r.in_month), bl = s.data.filter((r) => r.overall_pct == null && r.blank);
+     // v31 (Astra): dates without a register row are named too (the line breaks there)
+     const have = new Set(s.data.map((r) => r.date)), miss = []; for (let d = s.data[0].date.slice(0, 8) + '01'; d <= s.data[s.data.length - 1].date; d = RJ.addDays(d, 1)) if (!have.has(d)) miss.push(d);
+-    el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded and red where above the 5% target.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
++    el.textContent = 'Daily rate = (CR + MR + CRAM) ÷ wheels cast (GDC); shaded red where above the 5% target; the dotted line is the month\'s Overall (in the key). Below: each day\'s rejected wheels by department.' + (nc.length ? ` ◇ No casting · rejects included in month (${RJ.range(nc.map((r) => r.date))}).` : '')
+       + (ncOut.length ? ` ◇ No casting, and a register input blank, so its rejects are not in the month's total (${RJ.range(ncOut.map((r) => r.date))}).` : '')
+       + (bl.some((r) => !r.no_gdc) ? ` A gap is a day with a blank register input (${RJ.range(bl.filter((r) => !r.no_gdc).map((r) => r.date))}).` : '')
+       + (s.data.some((r) => r.idle_rejects) ? ` □ Rejects booked with no production (${RJ.range(s.data.filter((r) => r.idle_rejects).map((r) => r.date))}); included in the month.` : '')
+@@ -1801,22 +1885,40 @@
+   // v30 (owner): one count scale; each bar names its department and part, its wheels and its share of all rejects
+   dash.draw('ovBooked', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) return RJ.empty(el, s);
+     if (s.data[0].eligible === 0) return RJ.empty(el, { status: 'ok', data: [] }, 'Overall unavailable · no complete register dates');   // v32 (Astra): never a measured 0
+-    // v32 (design, owner): grouped by department, CR's total first with its parts beneath it (thinner bars, muted labels), then MR and CRAM
++    // v34 (design, owner, "also improve this"): CR's parts were bars of their own on the departments' scale, so the bars seemed to add up
++    // to more than the month, and the order (CR, MR, CRAM) differed from the headline's. Now one bar per department, largest first as in
++    // the headline, in the departments' greys of the daily chart; CR's bar is divided into its parts (casting defects, warm-up, machine
++    // setting, and the CR kept whole on unreconciled dates, striped), named with their wheels and shares beneath it.
+     const sub = { 'Casting defects': 'casting defects', 'Warm-up': 'warm-up', 'Machine setting': 'machine setting', 'CR not reconciled by date': 'split not reconciled' }, r0 = s.data[0], tot = r0.total;
+-    const share = (v) => (v > 0 && v / tot < 0.005 ? '<1%' : RJ.pct(v / tot, 0)), cr = d3.sum(s.data.filter((r) => r.dept === 'CR'), (r) => r.wheels);
+-    const row = (label, v, o) => ({ label, value: v, text: `${RJ.int(v)} · ${share(v)}`, color: RJ.P.neutral, title: `${label}: ${RJ.int(v)} of ${RJ.int(tot)} rejected wheels`, ...o });
+-    const rows = [row('CR · casting rejection', cr, { group: true }), ...s.data.filter((r) => r.dept === 'CR' && r.wheels > 0).map((r) => row(sub[r.category] || r.category, r.wheels, { sub: true })),
+-      ...s.data.filter((r) => r.dept !== 'CR' && r.wheels > 0).map((r) => row(r.dept === 'MR' ? 'MR · machining' : 'CRAM · found after casting', r.wheels, { group: true }))];
+-    RJ.hbar(el, rows, { bh: 22 }); });
++    const share = (v) => (v > 0 && v / tot < 0.005 ? '<1%' : RJ.pct(v / tot, 0)), NAME = { CR: 'CR · casting rejection', MR: 'MR · machining', CRAM: 'CRAM · found after casting' };
++    const COLOR = { CR: 'var(--rj-dept-cr)', MR: 'var(--rj-dept-mr)', CRAM: 'var(--rj-dept-cram)' }, SHADE = ['var(--rj-dept-cr)', 'var(--rj-cr-2)', 'var(--rj-cr-3)'];
++    const depts = ['CR', 'MR', 'CRAM'].map((d) => ({ d, v: d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels) })).filter((x) => x.v > 0).sort((a, b) => b.v - a.v), max = d3.max(depts, (x) => x.v) || 1;
++    const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
++    const box = mk('div', 'rj-bk');
++    for (const { d, v } of depts) { const row = mk('div', 'rj-bk-row'); row.dataset.dept = d; row.dataset.label = NAME[d];
++      const head = mk('div', 'rj-bk-head'); head.append(mk('span', 'rj-bk-name', NAME[d]), mk('span', 'rj-bk-val', `${RJ.int(v)} · ${share(v)}`));
++      const bar = mk('div', 'rj-bk-bar'); bar.style.width = `${(v / max) * 100}%`; bar.title = `${NAME[d]}: ${RJ.int(v)} of ${RJ.int(tot)} rejected wheels`;
++      row.append(head, bar);
++      if (d === 'CR') { const parts = s.data.filter((r) => r.dept === 'CR' && r.wheels > 0), list = mk('ul', 'rj-bk-parts');
++        parts.forEach((r, i) => { const open = r.category === 'CR not reconciled by date', c = open ? '' : SHADE[Math.min(i, SHADE.length - 1)], seg = mk('i', 'rj-bk-seg' + (open ? ' rj-bk-open' : ''));
++          seg.style.flexGrow = r.wheels; if (c) seg.style.background = c; seg.title = `${sub[r.category] || r.category}: ${RJ.int(r.wheels)} · ${share(r.wheels)} of all rejected wheels`; bar.append(seg);
++          const li = mk('li'); li.dataset.label = sub[r.category] || r.category; const sw = mk('i', open ? 'rj-bk-open' : ''); if (c) sw.style.background = c;
++          li.append(sw, mk('span', null, `${sub[r.category] || r.category} `), mk('b', 'rj-bk-val', `${RJ.int(r.wheels)} · ${share(r.wheels)}`)); list.append(li); });
++        row.append(list); }
++      else { const seg = mk('i', 'rj-bk-seg'); seg.style.flexGrow = 1; seg.style.background = COLOR[d]; bar.append(seg); }
++      box.append(row); }
++    el.replaceChildren(box);
++    el.setAttribute('aria-label', `Rejected wheels by where they were booked, ${RJ.int(tot)} in all: ` + depts.map(({ d, v }) => `${NAME[d]} ${RJ.int(v)} (${share(v)})`).join(', ')
++      + '; CR\'s parts: ' + s.data.filter((r) => r.dept === 'CR' && r.wheels > 0).map((r) => `${sub[r.category] || r.category} ${RJ.int(r.wheels)}`).join(', ') + '.'); });
+   dash.draw('ovBookedNote', (el) => { const s = dash.data('booked'); if (s.status !== 'ok' || !s.data.length) { el.textContent = ''; return; }
+     const g = (d) => d3.sum(s.data.filter((r) => r.dept === d), (r) => r.wheels), r0 = s.data[0], tot = r0.total;
+     const left = r0.incomplete ? ` Not in this total: ${RJ.int(r0.omitted)} rejects recorded on ${RJ.range(r0.omitted_dates.split(' '))}, where a register input is blank.` : '';
+     // v32 (Astra): no complete date: the figure is unavailable, and the recorded rejects are said apart, never a "0 rejected wheels" month
+     if (r0.eligible === 0) { el.textContent = `Overall unavailable · no complete register dates.${r0.incomplete ? ` Recorded rejects on dates with a blank register input: ${RJ.int(r0.omitted)} (${RJ.range(r0.omitted_dates.split(' '))}).` : ''}`; return; }
+     const open = (r0.open_detail || '').split('\u001e').filter(Boolean).map((x) => { const [d, why] = x.split('|'); return `${RJ.day(d)} (${why})`; });
+-    el.textContent = `The total is the month's Overall figure (CR ${RJ.int(g('CR'))}, MR ${RJ.int(g('MR'))}, CRAM ${RJ.int(g('CRAM'))}); machine setting is counted once, under CR.`
+-      + (open.length ? ` CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on ${open.length === 1 ? 'one date' : open.length + ' dates'} its ${RJ.int(r0.open)} stay whole: ${open.join('; ')}.` : ' On every date CR equals its casting defects, warm-up and machine setting.')
+-      + left + ' Casting defects come from the GDC stage sheet; warm-up, machine setting, MR and CRAM from the register.'; });
++    el.textContent = `The total is the month's Overall figure; machine setting is counted once, under CR.`
++      + (open.length ? ` CR is split into casting defects, warm-up and machine setting only on the dates where those parts equal the date's CR; on ${open.length === 1 ? 'one date' : open.length + ' dates'} its ${RJ.int(r0.open)} stay whole (striped): ${open.join('; ')}.` : ' On every date CR equals its parts.')
++      + left + ' Sources: casting defects, the GDC stage sheet; the rest, the register.'; });
+ 
+   dash.draw('trend', (el) => { const s = dash.data('days'); if (s.status !== 'ok') return RJ.empty(el, s);
+     // v22: a day with activity but a blank input is a GAP in the line (no value), not a dropped or zero point.
+@@ -1827,12 +1929,12 @@
+ 
+   dash.draw('ovModels', (el) => { const s = dash.data('models'); if (s.status !== 'ok' || !s.data.some((r) => r.cram > 0)) return RJ.empty(el, s);
+     RJ.hbar(el, [...s.data].sort((a, b) => b.cram - a.cram).slice(0, 6).map((r) => ({ label: r.model, value: r.cram,
+-      text: `${RJ.int(r.cram)} · ${RJ.pct(r.cram_pct)}${r.cram_pct > RJ.TARGETS.CRAM ? ' ▲' : ''}`, color: RJ.P.rej }))); });
++      text: `${RJ.int(r.cram)} · ${RJ.pct(r.cram_pct)}${r.cram_pct > RJ.TARGETS.CRAM ? ' ▲' : ''}`, color: 'var(--rj-dept-cram)' }))); });   // v34 (design): CRAM's colour, not red on every model; ▲ marks a rate above target
+   dash.draw('ovModelsNote', (el) => { const s = dash.data('models'); el.textContent = s.status === 'ok' ? `Top ${Math.min(6, s.data.filter((r) => r.cram > 0).length)} of ${s.data.filter((r) => r.cram > 0).length} models with CRAM · parts · CRAM % · ▲ above the ${RJ.pct(RJ.TARGETS.CRAM, 1)} target` : '—'; });
+-  dash.draw('ovStages', (el) => { const s = dash.data('models'); if (s.status !== 'ok') return RJ.empty(el, s); const c = [RJ.P.rej3, RJ.P.rej, RJ.P.dark];
++  dash.draw('ovStages', (el) => { const s = dash.data('models'); if (s.status !== 'ok') return RJ.empty(el, s); const c = ['var(--rj-st-mc)', 'var(--rj-st-pt)', 'var(--rj-st-fi)'];   // v34: the CRAM stage blues, not reds
+     const mc = d3.sum(s.data, (r) => r.cram_mc), pt = d3.sum(s.data, (r) => r.cram_pt), fi = d3.sum(s.data, (r) => r.cram_fi), t = mc + pt + fi;
+-    RJ.hbar(el, [{ label: 'Machining', value: mc, text: `${RJ.int(mc)} · ${RJ.pct(mc / t, 1)}`, color: c[0] }, { label: 'PT', value: pt, text: `${RJ.int(pt)} · ${RJ.pct(pt / t, 1)}`, color: c[1] },
+-      { label: 'Final', value: fi, text: `${RJ.int(fi)} · ${RJ.pct(fi / t, 1)}`, color: c[2] }], { bh: 34 }); });
++    RJ.hbar(el, [{ label: 'Machining', value: mc, text: `${RJ.int(mc)} · ${RJ.pct(mc / t, 0)}`, color: c[0] }, { label: 'PT', value: pt, text: `${RJ.int(pt)} · ${RJ.pct(pt / t, 0)}`, color: c[1] },
++      { label: 'Final', value: fi, text: `${RJ.int(fi)} · ${RJ.pct(fi / t, 0)}`, color: c[2] }], { bh: 34 }); });
+ 
+   // ---------- Models ----------
+   const modelList = () => { const s = dash.data('models'); return s.status === 'ok' ? s.data : []; };
+@@ -1864,13 +1966,19 @@
+   dash.draw('modelDefects', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') return RJ.empty(el, s);
+     const groups = [['GDC (CR)', ['GDC (CR)']], ['Machining (MR)', ['Machining (MR)']], ['CRAM', RJ.CRAM_STAGES]]; const rows = [];
+     groups.forEach(([name, stages], gi) => { const by = {}; for (const r of s.data) if (r.model === RJ.state.model && stages.includes(r.stage)) by[r.defect] = (by[r.defect] || 0) + +r.qty;
+-      Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([d, q]) => rows.push({ label: name.split(' ')[0] + ' · ' + RJ.defect(d), value: q, text: RJ.int(q), color: RJ.P.rej })); });
++      // v34 (design, owner): each stage's bars in its department's colour (GDC dark grey, machining mid grey, CRAM blue), not all red
++      const col = ['var(--rj-dept-cr)', 'var(--rj-dept-mr)', 'var(--rj-dept-cram)'][gi];
++      Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([d, q]) => rows.push({ label: name.split(' ')[0] + ' · ' + RJ.defect(d), value: q, text: RJ.int(q), color: col })); });
+     if (!rows.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No defects recorded for this model.' })); return; }
+     RJ.hbar(el, rows); });
+-  dash.draw('modelStages', (el) => { const m = curModel(); if (!m) return RJ.empty(el, dash.data('models')); const c = [RJ.P.rej3, RJ.P.rej, RJ.P.dark]; const t = m.cram || 1;
+-    RJ.hbar(el, [{ label: 'At machining', value: m.cram_mc, text: `${RJ.int(m.cram_mc)} · ${RJ.pct(m.cram_mc / t, 1)}`, color: c[0] },
+-      { label: 'At PT', value: m.cram_pt, text: `${RJ.int(m.cram_pt)} · ${RJ.pct(m.cram_pt / t, 1)}`, color: c[1] },
+-      { label: 'At final', value: m.cram_fi, text: `${RJ.int(m.cram_fi)} · ${RJ.pct(m.cram_fi / t, 1)}`, color: c[2] }]); });
++  // v34 (design, owner): the stages are a sequence (machining, then PT, then final), not a severity scale, so one neutral colour in process
++  // order, shares in whole percent like the Overview, and a subtitle stating how much reached the last check
++  dash.draw('modelStages', (el) => { const m = curModel(); if (!m) return RJ.empty(el, dash.data('models')); const t = m.cram || 1, sh = (v) => (v > 0 && v / t < 0.005 ? '<1%' : RJ.pct(v / t, 0));
++    RJ.hbar(el, [{ label: 'At machining', value: m.cram_mc, text: `${RJ.int(m.cram_mc)} · ${sh(m.cram_mc)}`, color: 'var(--rj-st-mc)' },
++      { label: 'At PT', value: m.cram_pt, text: `${RJ.int(m.cram_pt)} · ${sh(m.cram_pt)}`, color: 'var(--rj-st-pt)' },
++      { label: 'At final', value: m.cram_fi, text: `${RJ.int(m.cram_fi)} · ${sh(m.cram_fi)}`, color: 'var(--rj-st-fi)' }]); });
++  dash.draw('modelStagesHead', (el) => { const m = curModel(); if (!m || !m.cram) { el.textContent = 'Where its CRAM was found'; return; }
++    el.textContent = `Where its CRAM was found: ${RJ.pct(m.cram_mc / m.cram, 0)} at machining · ${RJ.pct(m.cram_fi / m.cram, 0)} only at final`; });
+   // v21 (Astra): the CRAM target is on NET machining (received − setting). Tables published from v21 carry setting per day and model
+   // ("Machine setting" rows), so the daily rate is net and the target applies; older tables have only pieces received: the rate is
+   // gross and no target line is drawn (a gross rate against a net target would mislead).
+@@ -1882,20 +1990,24 @@
+     const den = (o) => (net ? o.rec - o.setting : o.rec);
+     const pts = Object.entries(by).filter(([, o]) => den(o) > 0).sort().map(([date, o]) => ({ date, v: o.cram / den(o), text: `${RJ.pct(o.cram / den(o))} (${RJ.int(o.cram)} of ${RJ.int(den(o))}${net ? ' net' : ' received'})` }));
+     if (!pts.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No machining recorded for this model.' })); return; }
+-    RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: pts }], net ? { ref: RJ.TARGETS.CRAM, h: 150 } : { h: 150, keyNote: 'pieces received' }); });
++    // v34 (design, owner): a day without machining breaks the line (it was drawn straight across), and the model's own month rate is a dotted
++    // reference: pieces-weighted over the days shown, so it is the month's figure for this model, not an average of daily rates
++    const have = new Set(pts.map((q) => q.date)), all = []; for (let d = pts[0].date.slice(0, 8) + '01'; d <= pts[pts.length - 1].date; d = RJ.addDays(d, 1)) all.push(have.has(d) ? pts.find((q) => q.date === d) : { date: d, v: null, text: 'no machining recorded' });
++    const kept = Object.values(by).filter((o) => den(o) > 0), avg = d3.sum(kept, (o) => o.cram) / d3.sum(kept, den);
++    RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: all }], { ...(net ? { ref: RJ.TARGETS.CRAM } : {}), h: 150, avg, avgLabel: `this model's month ${RJ.pct(avg, 1)}` }); });
+ 
+   // ---------- Defects ----------
+   const deptStages = () => RJ.state.dept === 'CRAM' ? RJ.CRAM_STAGES : [RJ.state.dept];
+   dash.draw('pareto', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') return RJ.empty(el, s);
+     const st = deptStages(), by = {}; for (const r of s.data) if (st.includes(r.stage)) by[r.defect] = (by[r.defect] || 0) + +r.qty;
+     const all = Object.entries(by).sort((a, b) => b[1] - a[1]), tot = d3.sum(all, (a) => a[1]); let cum = 0;
+-    RJ.hbar(el, all.slice(0, 12).map(([d, q], i) => { cum += q; return { label: RJ.defect(d), value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 1)} · cum. ${RJ.pct(cum / tot, 0)}`, color: RJ.P.rej, fade: i >= 3 }; })); });
++    RJ.hbar(el, all.slice(0, 12).map(([d, q], i) => { cum += q; return { label: RJ.defect(d), value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 1)} · cum. ${RJ.pct(cum / tot, 0)}`, color: { 'GDC (CR)': 'var(--rj-dept-cr)', 'Machining (MR)': 'var(--rj-dept-mr)', CRAM: 'var(--rj-dept-cram)' }[RJ.state.dept] || RJ.P.neutral }; })); });   // v34 (design): the selected department's colour (red is kept for a missed target)
+   dash.draw('paretoNote', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') { el.textContent = '—'; return; } const st = deptStages();
+     const n = new Set(s.data.filter((r) => st.includes(r.stage)).map((r) => RJ.defect(r.defect))).size;
+-    el.textContent = `Top ${Math.min(12, n)} of ${n} defects · parts · share · cumulative share · top 3 highlighted`; });
++    el.textContent = `Top ${Math.min(12, n)} of ${n} defects · parts · share · cumulative share`; });
+   dash.draw('stageNote', (el) => { const s = dash.data('defectStage'); el.textContent = s.status === 'ok' ? `Top ${Math.min(10, s.data.length)} of ${s.data.length} CRAM defects · found at PT or final = machined before it was caught` : '—'; });
+   dash.draw('stageDefects', (el) => { const s = dash.data('defectStage'); if (s.status !== 'ok') return RJ.empty(el, s);
+-    RJ.stack(el, s.data.slice(0, 10).map((r) => ({ label: RJ.defect(r.defect), parts: [r.at_machining, r.at_pt, r.at_final] })), ['Machining', 'PT', 'Final'], [RJ.P.rej3, RJ.P.rej, RJ.P.dark], RJ.int); });
++    RJ.stack(el, s.data.slice(0, 10).map((r) => ({ label: RJ.defect(r.defect), parts: [r.at_machining, r.at_pt, r.at_final] })), ['Machining', 'PT', 'Final'], ['var(--rj-st-mc)', 'var(--rj-st-pt)', 'var(--rj-st-fi)'], RJ.int); });
+   const heat = () => { const s = dash.data('model_defect'); if (s.status !== 'ok') return null; const st = deptStages();
+     const rows = s.data.filter((r) => st.includes(r.stage)); const byD = {}, byM = {};
+     for (const r of rows) { byD[r.defect] = (byD[r.defect] || 0) + +r.qty; byM[r.model] = (byM[r.model] || 0) + +r.qty; }
+@@ -1905,10 +2017,13 @@
+     const a = document.createElement('th'); a.className = 'l'; a.textContent = 'Model'; tr.append(a);
+     for (const d of h.defects) { const x = document.createElement('th'); x.textContent = RJ.defect(d); x.style.whiteSpace = 'normal'; x.style.minWidth = '72px'; tr.append(x); } });
+   dash.draw('heatRows', (tb) => { const h = heat(); tb.replaceChildren(); if (!h) return; const max = d3.max(Object.values(h.cell)) || 1;
++    // v34 (design, owner): the shading spans the smallest to the largest count shown (from 0 every cell looked alike when the counts are
++    // close), in a single blue (a count, not a status); the largest counts are bold
++    const vals = Object.values(h.cell).filter((v) => v > 0), min = d3.min(vals) || 0, span = max - min || 1;
+     for (const m of h.models) { const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = m;
+       for (const d of h.defects) { const v = h.cell[m + '|' + d] || 0, td = tr.insertCell(); td.textContent = v ? RJ.int(v) : '·';
+-        if (v) { const a = 0.06 + 0.39 * Math.sqrt(v / max); td.style.background = `color-mix(in srgb, var(--color-bad) ${Math.round(a * 100)}%, transparent)`;
+-          if (v >= max * 0.5) td.style.fontWeight = '600'; } } } });
++        if (v) { const a = 0.08 + 0.42 * ((v - min) / span); td.style.background = `color-mix(in srgb, var(--rj-blue) ${Math.round(a * 100)}%, transparent)`;
++          if (v >= min + span * 0.75) td.style.fontWeight = '600'; } } } });
+ 
+   // ---------- Machines (SAMPLE) ----------
+   const study = () => { const s = dash.data('sample_cells'); if (s.status !== 'ok') return null; const [name, model] = RJ.state.study.split('|');
+@@ -1950,10 +2065,14 @@
+       value: r.qty, text: `${RJ.int(r.qty)} · ${RJ.pct(r.pct_of_mc, 1)}`, color: color[r.category] || c[0], fade: !!fade[r.category] }))); });
+   dash.draw('reworkTrend', (el) => { const rw = dash.data('rework_daily'), dy = dash.data('days'); if (rw.status !== 'ok' || dy.status !== 'ok') return RJ.empty(el, rw.status !== 'ok' ? rw : dy);
+     const mc = {}; for (const r of dy.data) mc[r.date] = r.mshop_production;
+-    const series = [['Runout', 'PT runout', RJ.P.rw], ['Casting Rework', 'Casting rework', RJ.P.rw2], ['Welding', 'PT welding', RJ.P.neutral]].map(([cat, name, color]) => {
++    // v34 (design, owner): two browns were hard to tell apart and the lines ran straight across days without machining. Now amber, dark
++    // and dashed grey, each named at its line end as well as in the legend; every calendar day is passed, so a day without machining
++    // production breaks the lines; the axis ends just above the highest rate
++    const dates = dy.data.map((r) => r.date).sort();
++    const series = [['Runout', 'PT runout', 'var(--rj-rw)', null], ['Casting Rework', 'Casting rework', 'var(--color-fg)', null], ['Welding', 'PT welding', 'var(--color-fg-muted)', '5 3']].map(([cat, name, color, dash]) => {
+       const by = {}; for (const r of rw.data) if (r.category === cat) by[r.date] = (by[r.date] || 0) + +r.qty;
+-      return { name, color, points: Object.entries(by).filter(([d]) => mc[d] > 0).sort().map(([date, q]) => ({ date, v: q / mc[date], text: RJ.pct(q / mc[date], 1) })) }; });
+-    RJ.lines(el, series, { h: 220 }); });
++      return { name, color, dash, points: dates.map((date) => (mc[date] > 0 && by[date] != null ? { date, v: by[date] / mc[date], text: RJ.pct(by[date] / mc[date], 1) } : { date, v: null, text: mc[date] > 0 ? 'none recorded' : 'no machining production' })) }; });
++    RJ.lines(el, series, { h: 220, endLabels: true, fit: true }); });
+   dash.draw('recoveryRows', (tb) => { const s = dash.data('sample_rework'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 10);
+     for (const r of s.data) { const q = +r.reported_qty, u = +r.unique_wheels, rec = +r.recovered, sc = +r.scrapped;
+       RJ.row(tb, [{ t: r.stage, c: 'l' }, { t: r.category, c: 'l' }, RJ.int(q), RJ.int(u), (q / u).toFixed(2), { t: RJ.int(rec), c: 'rj-ok' }, { t: RJ.int(sc), c: 'rj-bad' }, RJ.int(u - rec - sc), { t: RJ.pct(rec / u, 1), c: 'rj-ok' }, (q * +r.minutes_per_attempt / rec).toFixed(1)]); } });
+@@ -1963,7 +2082,7 @@
+     if (k === 'total') el.textContent = RJ.inr(tot); else if (k === 'late_share') el.textContent = RJ.pct(d3.sum(rows, (r) => r.at_pt + r.at_fi) / tot, 0);
+     else if (k === 'top') el.textContent = rows[0] ? rows[0].model : '—'; else if (k === 'topFoot') el.textContent = rows[0] ? RJ.inr(rows[0].total) + ' · ' + RJ.pct(rows[0].total / tot, 0) + ' of total' : '—'; });
+   dash.draw('copqChart', (el) => { const s = dash.data('copq'); if (s.status !== 'ok') return RJ.empty(el, s);
+-    RJ.stack(el, s.data.map((r) => ({ label: r.model, parts: [r.at_cast, r.at_mc, r.at_pt, r.at_fi] })), ['Casting', 'Machining', 'PT', 'Final'], [RJ.P.rej4, RJ.P.rej3, RJ.P.rej, RJ.P.dark], RJ.inr); });
++    RJ.stack(el, s.data.map((r) => ({ label: r.model, parts: [r.at_cast, r.at_mc, r.at_pt, r.at_fi] })), ['Casting', 'Machining', 'PT', 'Final'], ['var(--rj-dept-cr)', 'var(--rj-st-mc)', 'var(--rj-st-pt)', 'var(--rj-st-fi)'], RJ.inr); });
+ 
+   // ---------- Actions (SAMPLE) ----------
+   dash.draw('actionKpis', (host) => { const s = dash.data('sample_actions'); host.replaceChildren(); if (s.status !== 'ok') return;
+@@ -2253,7 +2372,7 @@
+   dash.draw('dieChartNote', (el) => { if (!dieData()) { el.textContent = '—'; return; }
+     el.textContent = (RJ.state.dieMode === 'rate'
+       ? 'Total rejection rate per die: rejects ÷ wheels cast, highest first, for the dies with production and both stages reported. The dashed line is the model\'s average, a reference rather than a target; ▲ marks a die above it.'
+-      : 'Rejected wheels per die, largest first: casting (warm-up included) and CRAM, each where the die reported that stage, with the wheels it cast.')
++      : 'Rejected wheels per die, largest first, split into casting (warm-up included) and CRAM where the die reported that stage; in brackets, the share of the wheels it cast.')
+       + ` "Low volume": under ${RJ.int(DIE_LOWVOL)} wheels cast, a proposed threshold not yet approved by RJWL. Not a ranking.`; });
+   dash.draw('dieRate', (el) => { const base = el.dataset.base || el.getAttribute('aria-label') || ''; el.dataset.base = base; const mine = dieMine();
+     const empty = (msg) => { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: msg })); el.setAttribute('aria-label', `${base}: ${msg}`); };
+@@ -2262,14 +2381,21 @@
+     if (RJ.state.dieMode !== 'rate') {
+       const rows = mine.filter((r) => dieRep.cr(r) || dieRep.cram(r)); if (!rows.length) return empty('No die of this model has a stage reported.');
+       const cast = (r) => (+r.production > 0 ? `${RJ.int(+r.production)} cast` : r.production === '' ? 'no production recorded' : '0 cast');
+-      RJ.hbar(el, rows.map((r) => ({ label: r.die, value: dieRec(r), text: `${RJ.int(dieRec(r))} rejected · ${cast(r)}${lowTxt(r)}`, color: RJ.P.neutral,
+-        title: `${r.die}: ${RJ.int(dieRec(r))} rejected wheels recorded · ${cast(r)}` })).sort((a, b) => b.value - a.value || dieNum(a.label) - dieNum(b.label)), { bh: 22 });
++      // v34 (design, owner): each die's bar is split into casting (warm-up included) and CRAM, in the departments' greys of the Overview,
++      // with a key; the label gives the count and its share of the die's wheels cast; the chart is capped at a readable width
++      const rt = (r) => (+r.production > 0 ? ` (${RJ.pct(dieRec(r) / +r.production, 1)})` : '');
++      RJ.hbar(el, rows.map((r) => { const c = dieRep.cr(r) ? dieCR(r) : 0, k = dieRep.cram(r) ? +r.cram || 0 : 0;
++        return { label: r.die, value: dieRec(r), text: `${RJ.int(dieRec(r))}${rt(r)} · ${cast(r)}${lowTxt(r)}`, color: 'var(--rj-dept-cr)', parts: [{ value: c, color: 'var(--rj-dept-cr)' }, { value: k, color: 'var(--rj-dept-cram)' }],
++          title: `${r.die}: ${RJ.int(dieRec(r))} rejected wheels recorded (casting ${dieRep.cr(r) ? RJ.int(c) : 'not reported'} · CRAM ${dieRep.cram(r) ? RJ.int(k) : 'not reported'}) · ${cast(r)}` }; })
++        .sort((a, b) => b.value - a.value || dieNum(a.label) - dieNum(b.label)), { bh: 22, maxW: 860 });
++      const key = document.createElement('div'); key.className = 'rj-legend rj-diekey'; for (const [n, c] of [['Casting (warm-up included)', 'var(--rj-dept-cr)'], ['CRAM', 'var(--rj-dept-cram)']]) { const sp = document.createElement('span'), i = document.createElement('i'); i.style.background = c; sp.append(i, n); key.append(sp); }
++      el.append(key);
+       return; }
+     const ok = mine.filter((r) => dieElig(r, 'total')); if (!ok.length) return empty('No die of this model has production and both stages reported.');
+     const avg = dieRate(ok, 'total').v;
+     RJ.hbar(el, ok.map((r) => { const x = { v: dieN.total(r) / +r.production, n: dieN.total(r), P: +r.production };
+       return { label: r.die, value: x.v, text: `${RJ.pct(x.v, 1)} · ${RJ.int(x.n)}/${RJ.int(x.P)}${x.v > avg ? ' ▲' : ''}${lowTxt(r)}`, color: RJ.P.neutral, title: `${r.die}: ${RJ.int(x.n)} rejected of ${RJ.int(x.P)} cast` }; })
+-      .sort((a, b) => b.value - a.value), { ref: avg, refLabel: `Model average ${RJ.pct(avg, 1)}`, bh: 22 }); });
++      .sort((a, b) => b.value - a.value), { ref: avg, refLabel: `Model average ${RJ.pct(avg, 1)}`, bh: 22, maxW: 860 }); });
+   // v30 (owner): the defect Pareto of one die, beside the defect mix of its model (the dies whose detail adds up). The die picker lists the
+   // model's dies by rejected wheels; the first is the default.
+   const dieDefDies = () => { const mine = dieMine(); return mine ? mine.filter((r) => dieRep.cr(r) || dieRep.cram(r)).sort((a, b) => dieRec(b) - dieRec(a) || dieNum(a.die) - dieNum(b.die)) : null; };
+@@ -2456,7 +2582,9 @@
+       RJ.row(tb, [{ t: RJ.day(r.date), c: 'l' }, RJ.int(r.cr_register), RJ.int(r.setting), RJ.int(r.cr_plant_rule), { c: 'l', node: pill }]); } });
+ 
+   // ---------- defect by day (Defects) ----------
+-  const DD = [['GDC (CR)', 'GDC', RJ.P.rej4], ['Machining (MR)', 'Machining (MR)', RJ.P.neutral], ['CRAM found at machining', 'CRAM at machining', RJ.P.rej3], ['CRAM found at PT', 'CRAM at PT', RJ.P.rej], ['CRAM found at final', 'CRAM at final', RJ.P.dark]];
++  // v34 (design, owner): GDC and "CRAM at machining" were two near-identical reds; now the departments' colours (CR dark grey, MR mid grey)
++  // and the three CRAM stage blues, so every part of a day's bar can be told apart
++  const DD = [['GDC (CR)', 'GDC', 'var(--rj-dept-cr)'], ['Machining (MR)', 'Machining (MR)', 'var(--rj-dept-mr)'], ['CRAM found at machining', 'CRAM at machining', 'var(--rj-st-mc)'], ['CRAM found at PT', 'CRAM at PT', 'var(--rj-st-pt)'], ['CRAM found at final', 'CRAM at final', 'var(--rj-st-fi)']];
+   const defData = () => { const s = dash.data('defect_daily'); if (s.status !== 'ok' || !s.data.length) return null; const tot = {}; for (const r of s.data) tot[r.defect] = (tot[r.defect] || 0) + +r.qty;
+     const list = Object.entries(tot).sort((a, b) => b[1] - a[1]); if (!tot[RJ.state.defect]) RJ.state.defect = list[0][0];
+     return { all: s.data, list, rows: s.data.filter((r) => r.defect === RJ.state.defect) }; };
+@@ -2489,7 +2617,7 @@
+     el.textContent = `${RJ.day(RJ.state.defDay)}: ${RJ.int(tot)} parts · ` + sum('model').map(([m, q]) => `${m} ${RJ.int(q)}`).join(', ') + ' · found at ' + sum('stage').map(([s, q]) => `${st(s)} ${RJ.int(q)}`).join(', '); });
+   dash.draw('defectModelsHead', (el) => { const d = defData(); const n = d ? new Set(d.rows.map((r) => r.model)).size : 0; el.textContent = n > 8 ? `Top 8 of ${n} models · parts · share` : 'Models · parts · share'; });
+   dash.draw('defectModels', (el) => { const d = defData(); if (!d) { el.replaceChildren(); return; } const tot = d3.sum(d.rows, (r) => +r.qty);
+-    RJ.hbar(el, d3.rollups(d.rows, (v) => d3.sum(v, (r) => +r.qty), (r) => r.model).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([m, q]) => ({ label: m, value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 0)}`, color: RJ.P.rej3 })), { bh: 22 }); });
++    RJ.hbar(el, d3.rollups(d.rows, (v) => d3.sum(v, (r) => +r.qty), (r) => r.model).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([m, q]) => ({ label: m, value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 0)}`, color: RJ.P.neutral })), { bh: 22 }); });   // v34 (design): a count by model, not a status: neutral
+   // PT and final: quantity and share only (no inspection volumes yet, so no rate).
+   dash.draw('defectStages', (el) => { const d = defData(); if (!d) { el.replaceChildren(); return; } const tot = d3.sum(d.rows, (r) => +r.qty);
+     RJ.hbar(el, DD.map(([s, n, c]) => { const q = d3.sum(d.rows.filter((r) => r.stage === s), (r) => +r.qty); return { label: n, value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 0)}`, color: c }; }).filter((r) => r.value > 0), { bh: 22 }); });
