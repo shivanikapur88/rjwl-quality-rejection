@@ -1,0 +1,202 @@
+{
+ "K1": {
+  "head": [
+   "Stage",
+   "10 Sep · M/C opening",
+   "11 Sep · HT 13:30–15:00",
+   "15 Sep · HT 13:00–15:30 · M/C opening",
+   "23 Sep · HT 9:30 · M/C opening",
+   "27 Sep · HT 7:30 · M/C opening"
+  ],
+  "body": [
+   [
+    "Before machining · Before shot blasting",
+    "Side not counted",
+    "5,899",
+    "7,680 counted · 1 model blank",
+    "7,701",
+    "11,650"
+   ],
+   [
+    "Before machining · Shot blasting OK",
+    "Side not counted",
+    "8,688",
+    "7,519 counted · 1 model blank",
+    "5,671",
+    "4,970"
+   ],
+   [
+    "After machining · M/C",
+    "1,790",
+    "Side not counted",
+    "740",
+    "1,159",
+    "1,149"
+   ],
+   [
+    "After machining · R/W",
+    "833",
+    "Side not counted",
+    "370",
+    "463",
+    "810"
+   ],
+   [
+    "After machining · R/O",
+    "281",
+    "Side not counted",
+    "709",
+    "118",
+    "638"
+   ],
+   [
+    "After machining · R/CUT",
+    "272",
+    "Side not counted",
+    "277",
+    "240",
+    "222"
+   ]
+  ]
+ },
+ "K2": [
+  "MIX REWORK"
+ ],
+ "K4": [
+  "Mix casting",
+  "SAMPLE X1",
+  "BAJAJ · ALPHA FR",
+  "BAJAJ · ALPHA RR",
+  "HERO · HF FRONT",
+  "HERO · SPL FR LW",
+  "HERO · SPL RR LW",
+  "HONDA · BETA 17"
+ ],
+ "K3": true,
+ "K6": {
+  "summarySB": [
+   "Before machining · Shot blasting OK",
+   "Side not counted",
+   "8,291 counted · 1 model blank",
+   "7,519 counted · 1 model blank",
+   "0 counted · 1 model blank",
+   "4,565 counted · 1 model blank"
+  ],
+  "hfRow": [
+   "HERO · HF FRONT",
+   "Cell blank",
+   "Cell blank",
+   "Cell blank",
+   "Cell blank"
+  ],
+  "zeroDay": [
+   "0",
+   "0",
+   "0",
+   "0",
+   "Cell blank",
+   "0",
+   "0",
+   "0"
+  ]
+ },
+ "K7": {
+  "summary15": "2 counts",
+  "modelHead": [
+   "Model",
+   "11 Sep · 13:30–15:00",
+   "15 Sep · 13:00–15:30",
+   "15 Sep · 17:00",
+   "23 Sep · 9:30",
+   "27 Sep · 7:30"
+  ]
+ },
+ "K10": {
+  "rrRow": [
+   "HERO · SPL RR LW",
+   "Model not listed",
+   "57",
+   "1,110",
+   "1,151"
+  ],
+  "hfRow": [
+   "HERO · HF FRONT",
+   "397",
+   "Cell blank",
+   "1,353",
+   "405"
+  ],
+  "summary11": "8,241",
+  "lines": 2
+ },
+ "K8": {
+  "360": {
+   "notCounted": 6,
+   "notCountedVisible": 6,
+   "flag": true,
+   "flagText": "Separate stock counts at the times shown, not a balance: a wheel can be in more than one count.",
+   "sw": 360,
+   "selRight": 331,
+   "cellBlankVisible": 4,
+   "swPartial": 360
+  },
+  "390": {
+   "notCounted": 6,
+   "notCountedVisible": 6,
+   "flag": true,
+   "flagText": "Separate stock counts at the times shown, not a balance: a wheel can be in more than one count.",
+   "sw": 390,
+   "selRight": 361,
+   "cellBlankVisible": 4,
+   "swPartial": 390
+  },
+  "768": {
+   "notCounted": 6,
+   "notCountedVisible": 6,
+   "flag": true,
+   "flagText": "Separate stock counts at the times shown, not a balance: a wheel can be in more than one count.",
+   "sw": 768,
+   "selRight": 452,
+   "cellBlankVisible": 4,
+   "swPartial": 768
+  },
+  "1024": {
+   "notCounted": 6,
+   "notCountedVisible": 6,
+   "flag": true,
+   "flagText": "Separate stock counts at the times shown, not a balance: a wheel can be in more than one count.",
+   "sw": 1024,
+   "selRight": 460,
+   "cellBlankVisible": 4,
+   "swPartial": 1024
+  }
+ },
+ "K11": "Counted twice",
+ "K12": [
+  "15 Sep · 9:30",
+  "15 Sep · 13:00–15:30"
+ ],
+ "K5": "No stock counts published.",
+ "K13": {
+  "nowip": 0,
+  "error": 0
+ },
+ "K9": "Stock counts could not be loaded.",
+ "ok": {
+  "K1": true,
+  "K2": true,
+  "K3": true,
+  "K4": true,
+  "K5": true,
+  "K6": true,
+  "K7": true,
+  "K8": true,
+  "K9": true,
+  "K10": true,
+  "K11": true,
+  "K12": true,
+  "K13": true
+ },
+ "all": true,
+ "pageErrors": []
+}

@@ -1,0 +1,118 @@
+{
+ "what": "Shared dashboard page v35: Astra's review of v33 (visit-scoped identity check, fail-closed Replace authorization, unknown casting production, stopped-day classification, lower bound in counts, populated dialog on phones)",
+ "authorized": "the owner's standing authorization to publish fix rounds",
+ "datasets": "unchanged (die tables at version 7)",
+ "publications": [
+  {
+   "order": [
+    "1. four new parts (rj.fdf1c11b.css, rj-2.fadfa3b2.js, rj-3.053d54ce.js, rj-5.2c5c0239.js)",
+    "2. files/index.html pinned to version 40, now 41; in one atomic batch",
+    "3. read back: all 7 files of build/ in the store with their SHA-256"
+   ],
+   "page": {
+    "store_version_before": 40,
+    "store_version_after": 41,
+    "documents": [
+     {
+      "name": "index.html",
+      "sha256": "b39e8ddcaf6f0e3de4812234919fdf4dcf5277e9ebda79ecf592009a5ffc6c89",
+      "stored_bytes": 45096,
+      "written": true
+     },
+     {
+      "name": "rj.fdf1c11b.css",
+      "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+      "stored_bytes": 34536,
+      "written": true
+     },
+     {
+      "name": "rj-1.f3b5122e.js",
+      "sha256": "f3b5122eabd1f75e006a3cc64da553fd154f6ea41ce544e96577538eab2674f5",
+      "stored_bytes": 24667,
+      "written": false
+     },
+     {
+      "name": "rj-2.fadfa3b2.js",
+      "sha256": "fadfa3b2524152cab4f77e35eb653f38226ba2b5df1e4e0bf327077f2895127d",
+      "stored_bytes": 20382,
+      "written": true
+     },
+     {
+      "name": "rj-3.053d54ce.js",
+      "sha256": "053d54ce03948d151fb8aaecb7b2dfa2029dacedd896def02341e96adfa1edd3",
+      "stored_bytes": 46339,
+      "written": true
+     },
+     {
+      "name": "rj-4.4019b14a.js",
+      "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+      "stored_bytes": 3179,
+      "written": false
+     },
+     {
+      "name": "rj-5.2c5c0239.js",
+      "sha256": "2c5c0239f3fd8f90db31bc39ff7ad80d9fd1f4cefd329a733ef4da35e3ea4251",
+      "stored_bytes": 117424,
+      "written": true
+     }
+    ]
+   },
+   "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+  },
+  {
+   "order": [
+    "1. one new part (rj-5.790b2d53.js) and files/index.html pinned to version 41, now 42, in one atomic batch: the daily chart's month key with two decimals, as in the header",
+    "2. read back: all 7 files of build/ in the store with their SHA-256"
+   ],
+   "page": {
+    "store_version_before": 41,
+    "store_version_after": 42,
+    "documents": [
+     {
+      "name": "index.html",
+      "sha256": "e95ba76b93ac796ee08b754a9a9d23c081dc52da73c1f1732fd320ac1f471e40",
+      "stored_bytes": 45096,
+      "written": true
+     },
+     {
+      "name": "rj.fdf1c11b.css",
+      "sha256": "fdf1c11b0d4ea6576830be53f3aba5805bcbb49a01851bf21fe1ef3631efbec0",
+      "stored_bytes": 34536,
+      "written": false
+     },
+     {
+      "name": "rj-1.f3b5122e.js",
+      "sha256": "f3b5122eabd1f75e006a3cc64da553fd154f6ea41ce544e96577538eab2674f5",
+      "stored_bytes": 24667,
+      "written": false
+     },
+     {
+      "name": "rj-2.fadfa3b2.js",
+      "sha256": "fadfa3b2524152cab4f77e35eb653f38226ba2b5df1e4e0bf327077f2895127d",
+      "stored_bytes": 20382,
+      "written": false
+     },
+     {
+      "name": "rj-3.053d54ce.js",
+      "sha256": "053d54ce03948d151fb8aaecb7b2dfa2029dacedd896def02341e96adfa1edd3",
+      "stored_bytes": 46339,
+      "written": false
+     },
+     {
+      "name": "rj-4.4019b14a.js",
+      "sha256": "4019b14aedb0c8711e21f049c1b94c79c0b964f0b754b4ea4cda498ebbfed83e",
+      "stored_bytes": 3179,
+      "written": false
+     },
+     {
+      "name": "rj-5.790b2d53.js",
+      "sha256": "790b2d53fd2bf0d81495f27728e9a4112e746c3e2aac22d08d8de6bcdc7ce0e0",
+      "stored_bytes": 117418,
+      "written": true
+     }
+    ]
+   },
+   "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+  }
+ ]
+}

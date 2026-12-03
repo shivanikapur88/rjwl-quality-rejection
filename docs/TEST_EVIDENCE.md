@@ -1263,3 +1263,21 @@ Published as store version 39, page only, then version 40: the dashboard's own c
 | Contrast, phone and tablet, design, labels, leak, reader, Replace | 0 of 17,372 below the minimums; 10 device profiles pass; the rest pass |
 | Mutation | Interrupted by a worker restart after 54 of 205, all detected (`results/mutation_result.json`). v34 was superseded live by v35, whose build contains all of v34; the complete run is on v35 (`../dashboard-v35/results/mutation_result.json`). |
 | Live | store versions 39 and 40 read back equal to their builds |
+
+## 51. Shared dashboard v35: Astra's review of v33 (branch `claude/dashboard-v35`)
+
+Base: `claude/dashboard-v34`. Astra's verdict on v33:
+- use it for supervised November die reviews;
+- use the Overview with a register cross-check on incomplete dates;
+- hold routine use of Upload sheets.
+
+v35 fixes her three High and two Medium findings and closes the mobile audit's populated-dialog blind spot. Every new test fails on the v34 build. Published as store version 41, page only.
+
+| Check | Result |
+|---|---|
+| Upload U1–U11 | U10: each opening runs its own identity check; a first visit's late answer never restores a second. U11: Replace's authorization masks the workbook; a permission service failure discards it, nothing uploaded. |
+| Overview O1–O20 | O18: missing casting production named with its rejects, no all-clear; O19: stopped day needs both productions 0, note follows the in-month flag; O20: lower bound in counts, compared unrounded; O13 updated |
+| Phone and tablet M1–M8 | M8: a populated dialog (13 checks) on 10 profiles; confirmation and footer reachable by scroll and keyboard, including after rotation. It found the footer 22 px below the dialog's edge and a 24–42 px confirmation row; both fixed. |
+| Die card, load, importers, builder, verifier, contrast, design, reader, Replace | pass |
+| Mutation | not run each round (owner, 3 Dec); 58 of the v35 run's mutants, all detected, before it was stopped |
+| Live | store versions 41 and 42 (month key with two decimals) read back equal to their builds |
