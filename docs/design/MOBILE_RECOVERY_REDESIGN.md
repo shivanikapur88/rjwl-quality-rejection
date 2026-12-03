@@ -162,4 +162,12 @@ under a different submission id. Supervisors review the log. The rates of confir
   - A form reused through a new query releases its previous binding first.
   - Editing away from a save the server certainly never stored gives the form a fresh id; a save that may have reached the server keeps its id (a retype is a retry; a new wheel uses **Start a new rejection**).
   - Correction replacements are not listed as possible duplicates.
+- **Astra twelfth recheck.**
+  - Every successful save writes its receipt with its settlement, **before** the confirmation opens. An ordinary receipt is dropped once the confirmation is on screen for the same visit.
+  - Kept entries from a file older than the Pressed flag count as pressed.
+  - An edit made while a save is on its way is remembered; a definite "not stored" then gives a fresh id.
+  - A failed re-key rolls back completely.
+  - Outcomes no visit can show, even with nobody signed in, go to the owner's Home in the same write.
+  - Phenomenon-list answers are bound to their request.
+  - Receipts are trimmed (by age and by count) only at start-up, keeping those still needed.
 

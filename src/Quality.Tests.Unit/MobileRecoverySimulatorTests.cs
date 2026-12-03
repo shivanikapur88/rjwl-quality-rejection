@@ -94,7 +94,7 @@ public sealed partial class MobileViewModelTests
         var idOf = new Dictionary<Guid, string>();                  // submission id -> identity
         var confirmed = new HashSet<string>();                      // identities whose Save was pressed
         var exempt = new HashSet<string>();                         // the app said it could not store them (failed phone write)
-        var storeMsg = new HashSet<EntryFormViewModel>();
+        var storeMsg = new HashSet<string>();   // identities whose LATEST press was answered "could not store", captured at that moment
         var pendingIds = new HashSet<Guid>();
         var snaps = new List<(Guid Id, string Remarks, string? Ident)>();
         var tagOfIdent = new Dictionary<string, string>();
@@ -130,7 +130,7 @@ public sealed partial class MobileViewModelTests
             var tok = r.Headers.Authorization?.Parameter ?? ""; var reqUser = tok.StartsWith("tok") && int.TryParse(tok[3..], out var tu) ? tu : 0;
             if (path.Contains("/by-submission/"))
             {
-                var q = new SimRequest { Kind = "lookup", Id = Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), Server = reqServer, Vm = asker };
+                var q = new SimRequest { Kind = "lookup", Id = Guid.Parse(path[(path.LastIndexOf('/') + 1)..]), Server = reqServer, User = reqUser, Vm = asker };
                 requests.Add(q); return q.Tcs.Task;
             }
             if (r.Method == HttpMethod.Post && path == "/api/rejection-entries")
@@ -164,7 +164,8 @@ public sealed partial class MobileViewModelTests
             }
             if (q.Kind == "lookup")
             {
-                var row = rows[q.Server].FirstOrDefault(x => x.Id == q.Id);
+                // As the real service: an inspector finds only their OWN entries (Astra twelfth recheck).
+                var row = rows[q.Server].FirstOrDefault(x => x.Id == q.Id && x.User == q.User);
                 if (outcome == "fail") q.Tcs.TrySetResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
                 else q.Tcs.TrySetResult(row is null ? Problem(HttpStatusCode.NotFound, "entry_not_found", "No entry.") : Json(HttpStatusCode.OK, Dto(row)));
                 return;
@@ -245,7 +246,7 @@ public sealed partial class MobileViewModelTests
             MapIds(); pendingIds = drafts.AllPending.Select(p => p.SubmissionId).ToHashSet();
             // A failed phone write exempts a rejection only when the app NEWLY tells the inspector so (after its latest Save press).
             // (Each time the message is SET, even to the same text as before: Save clears it first.)
-            foreach (var vm in storeMsg) if (IdentOfForm(vm) is { } x) exempt.Add(x);
+            foreach (var x in storeMsg) exempt.Add(x);
             storeMsg.Clear();
             foreach (var g in rows.Values.SelectMany(r => r).GroupBy(r => r.Ident)) if (g.Count() > 1) return $"I1 duplicate {g.Key} ({g.First().Tag}) x{g.Count()}";
             foreach (var (srv, list) in rows) foreach (var row in list)
@@ -283,13 +284,16 @@ public sealed partial class MobileViewModelTests
         }
 
         void Snapshot() { snaps.Clear(); foreach (var f in forms) snaps.Add((f.SubmissionId, f.Remarks, IdentOfForm(f))); }
-        var navSeen = _nav.Calls.Count;
+        var navSeen = _nav.Calls.Count; TaskCompletionSource? held = null; var heldFailed = false;
         async Task FollowNavigation()
         {
             // A save confirmed on its own visit opens the confirmation page; the inspector then comes back to the form ("Record
             // another"), which the app clears. The fake navigator only records the call, so the sim plays that step.
             while (navSeen < _nav.Calls.Count)
             {
+                if (navSeen == _nav.HeldCall && held is { Task.IsCompleted: false }) break;   // still opening
+                if (navSeen == _nav.HeldCall && heldFailed) { navSeen++; continue; }          // it never opened
+                if (navSeen > _nav.HeldCall && _nav.HeldCall >= 0 && held is { Task.IsCompleted: true }) { held = null; _nav.HeldCall = -1; }
                 var (route, args) = _nav.Calls[navSeen++];
                 if (route != "confirmation" || args?["entry"] is not EntryDto e) continue;
                 var vm = forms.FirstOrDefault(f => f.SubmissionId == e.SubmissionId && shown.Contains(f));
@@ -310,7 +314,8 @@ public sealed partial class MobileViewModelTests
             vm.PropertyChanged += (_, e) =>
             {
                 if (e.PropertyName == nameof(EntryFormViewModel.ErrorMessage) && vm.ErrorMessage is { } m
-                    && (m.Contains("could not store this entry safely") || m.Contains("could not be stored on the phone"))) storeMsg.Add(vm);
+                    && (m.Contains("could not store this entry safely") || m.Contains("could not be stored on the phone"))
+                    && pressIdent.TryGetValue(vm, out var pressed) && IdentOfForm(vm) == pressed) storeMsg.Add(pressed);
             };
             if (_session.User?.UserId is int u) seenBy[vm] = u;
             _ = vm.OnNavigatedToAsync(new Dictionary<string, object> { ["shop"] = Shop, ["stage"] = Stage, ["machine"] = Machine });
@@ -363,7 +368,10 @@ public sealed partial class MobileViewModelTests
                 twins = twins.Where(t => !(form.Remarks == t.Tag && EntryDraftStore.PostedQuantity(form.QuantityText) == t.Qty)).ToList();
                 // A form that still holds a save which MAY have reached the server takes a genuinely new wheel through "Start a new
                 // rejection" (the app's explicit control); typing a twin straight over it is treated as a retry by design.
-                if (drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId && (p.MaybeDelivered || drafts.IsInFlight(p.SubmissionId)))) twins.Clear();
+                // Astra twelfth recheck: only while that save MAY have been delivered (lost answer); a save merely on its way is not
+                // excluded (edit away and back during the attempt, then a definite refusal, must not merge the twin). If such an
+                // attempt then becomes uncertain, the inspector of a twin uses "Start a new rejection" before Save (below).
+                if (drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId && p.MaybeDelivered)) twins.Clear();
                 if (twins.Count > 0)
                 {
                     var r0 = twins[rnd.Next(twins.Count)]; var ident = $"R{++counter}";
@@ -374,6 +382,15 @@ public sealed partial class MobileViewModelTests
             else if (pick < 34 && form is not null)
             {
                 // A Save press is recorded on its own (it must not depend on the app having recorded it).
+                // A different rejection on a form that still carries an uncertain earlier save: the inspector follows the app and taps
+                // "Start a new rejection" first, then types it again (the app's explicit control for a genuine twin).
+                if (form.CanStartNew && form.CanEdit && formIdent.TryGetValue(form, out var fi) && TagText(fi) == form.Remarks
+                    && idOf.TryGetValue(form.SubmissionId, out var held0) && held0 != fi)
+                {
+                    var (ft, fq) = (form.Remarks, form.QuantityText); asker = form; _ = form.StartNewAsync(); await Quiet();
+                    if (dialogs.Open.FirstOrDefault(x => x.Vm == form && x.Title.StartsWith("Start a new")) is { } sd) { dialogs.Open.Remove(sd); sd.Tcs.TrySetResult(true); }
+                    await Quiet(); Type(form, fi, ft, fq, "start new, retype");
+                }
                 if (form.CanEdit && form.CanSubmit && IdentOfForm(form) is { } pi && intended[pi].User == me) { confirmed.Add(pi); pressIdent[form] = pi; exempt.Remove(pi); }
                 asker = form; _ = form.SubmitAsync(); log.Add(verbose ? $"save {form.SubmissionId.ToString()[..4]} {form.Remarks} press={pressIdent.GetValueOrDefault(form)}" : "save");
             }
@@ -405,6 +422,13 @@ public sealed partial class MobileViewModelTests
                 _ = st.LogoutAsync(); log.Add("sign out asked");
             }
             else if (pick < 95) { _nav.FailNext = true; log.Add("the next page fails to open"); }
+            else if (pick == 97 && held is null) { held = new TaskCompletionSource(); heldFailed = false; _nav.HoldNext = held; log.Add("the next page opens slowly"); }
+            else if (pick >= 98 && held is { Task.IsCompleted: false } && _nav.HoldNext is null)
+            {
+                // The confirmation page that was opening finishes opening, or fails (Astra twelfth recheck).
+                heldFailed = rnd.Next(3) == 0; if (heldFailed) held.SetException(new InvalidOperationException("navigation failed")); else held.SetResult();
+                log.Add(heldFailed ? "the slow page fails" : "the slow page opens");
+            }
             else if (pick < 97 || storage.Frozen)
             {
                 // Process kill: forms and open requests die; a request in flight may or may not have reached the server.
@@ -413,6 +437,7 @@ public sealed partial class MobileViewModelTests
                 if (rnd.Next(3) == 0) storage.FailLoads = 1;
                 storage.FailSaves = 0; storage.FreezeAfter = -1;
                 drafts = new EntryDraftStore(storage) { CurrentServer = () => server };
+                held = null; _nav.HoldNext = null; _nav.HeldCall = -1; navSeen = _nav.Calls.Count;   // a page still opening died with the app
                 log.Add("restart"); await Open(me);
             }
             await Quiet(); await FollowNavigation();
@@ -426,7 +451,8 @@ public sealed partial class MobileViewModelTests
         }
 
         // Healing: network up, every dialog answered truthfully, each saved record finished by its owner on its server.
-        heal = true; storage.FailSaves = 0; storage.FreezeAfter = -1; _nav.FailNext = false;
+        heal = true; storage.FailSaves = 0; storage.FreezeAfter = -1; _nav.FailNext = false; _nav.HoldNext = null;
+        if (held is { Task.IsCompleted: false }) held.SetResult();
         for (var round = 0; round < 25; round++)
         {
             for (var k = 0; k < 20 && (requests.Count > 0 || dialogs.Open.Count > 0); k++)

@@ -124,12 +124,15 @@ public sealed class Round3Tests(SqlFixture f) : SqlTest(f)
         var b = (await sup.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day.AddDays(1):yyyy-MM-dd}&shopId={gdc.Id}&shiftCode=B"))!;
         Assert.Equal((800, 2), (b.Total.Rate!.Produced, b.Total.Rate.RejectedWithProduction));
 
-        // Partial coverage: m2 produced 0 on that shift -> its 4 rejected parts are outside the rate (they would otherwise
-        // raise it with nothing added below the line) and coverage drops.
+        // m2 is re-counted as 0 produced on that shift. Plant decision 30 Nov 2026 (decision 13): its 4 rejected parts STILL count
+        // in the period rate (booked on a shift with no production; that machine alone has no rate). Nothing is left out.
         Assert.True((await (await admin.PostAsJsonAsync("/api/admin/production-counts", new ProductionCountUpload(new[] { Row(m2, day.AddDays(1), "A", 0) }, DryRun: false))).Content.ReadFromJsonAsync<ProductionCountResult>())!.Applied);
         var partial = (await sup.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day.AddDays(1):yyyy-MM-dd}&shopId={gdc.Id}"))!;
-        Assert.Equal((1800, 8), (partial.Total.Rate!.Produced, partial.Total.Rate.RejectedWithProduction));
-        Assert.Equal(Math.Round(8m / 12, 6), partial.Total.Rate.Coverage);
+        Assert.Equal((1800, 8, 4, 12), (partial.Total.Rate!.Produced, partial.Total.Rate.RejectedWithProduction, partial.Total.Rate.RejectedOnZeroCount, partial.Total.Rate.RejectedInRate));
+        Assert.Equal(Math.Round(12m / 1800, 6), partial.Total.Rate.Rate);
+        Assert.Equal(1m, partial.Total.Rate.Coverage);
+        var m2Rate = partial.TopMachines.Single(m => m.MachineId == m2).Rate!;
+        Assert.Null(m2Rate.Rate);                                            // "No production" for that machine on its own
 
         // UI review F1: with a phenomenon selected, only the shops where it occurs count production. A CNC machine's
         // production on the same day must not dilute the rate of a GDC phenomenon (7001 occurs only on GDC here).

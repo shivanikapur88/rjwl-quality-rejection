@@ -89,17 +89,18 @@ public sealed record ReportQuery(DateOnly? FromDate, DateOnly? ToDate, int? Shop
 
 /// <summary>
 /// Rate fields (round 3, #8). Produced = parts produced according to qa.ProductionCounts for the machines/days/shifts in scope.
-/// RejectedWithProduction = rejected parts whose machine+day+shift has a production count. Rate = RejectedWithProduction / Produced
-/// (null when nothing was produced per the counts). Coverage = RejectedWithProduction / Quantity: the share of rejected parts the
-/// rate is based on (null when nothing was rejected: a clean selection, NOT missing counts).
+/// RejectedWithProduction = rejected parts whose machine+day+shift produced something (count above 0). RejectedInRate = those plus
+/// RejectedOnZeroCount (plant decision 30 Nov 2026: rejections on a machine-shift with an explicit count of 0 count in the period).
+/// Rate = RejectedInRate / Produced (null when nothing was produced in the whole selection: undefined, not 0%). Coverage =
+/// RejectedInRate / RejectedTotal: the share of rejected parts the rate is based on (null when nothing was rejected).
 /// Astra review: coverage says nothing about counts of machines that rejected nothing, so completeness is reported separately.
-/// RejectedWithoutCount / RejectedOnZeroCount split the uncovered rejected parts: no count at all for their machine-shift, or an
-/// explicit count of 0 produced. CountSlots / ExpectedSlots: machine-shifts with a production count (including explicit zeros)
+/// RejectedWithoutCount = rejected parts on machine-shifts with NO count (left out of the rate); RejectedOnZeroCount = rejected
+/// parts on machine-shifts counted as 0 produced (in the rate). RejectedTotal = every rejected part in the selection. CountSlots / ExpectedSlots: machine-shifts with a production count (including explicit zeros)
 /// out of every active machine in scope × shift × COMPLETED production day of the selection (today is not expected yet).
 /// </summary>
 public sealed record RateDto(long Produced, int RejectedWithProduction, decimal? Rate, decimal? Coverage,
     int RejectedWithoutCount = 0, int RejectedOnZeroCount = 0, int CountSlots = 0, int ExpectedSlots = 0,
-    int CountRows = 0, bool RosterUncertain = false);
+    int CountRows = 0, bool RosterUncertain = false, int RejectedInRate = 0, int RejectedTotal = 0);
 
 public sealed record ReportTotal(int Quantity, int Entries, int? PreviousQuantity = null, int? PreviousEntries = null, RateDto? Rate = null);
 public sealed record ShopTotalDto(int ShopId, string ShopCode, string ShopName, int Quantity, int Entries, RateDto? Rate = null);

@@ -1,0 +1,68 @@
+{
+ "buttonForEditor": true,
+ "A_read": {
+  "phase": "checked",
+  "error": null,
+  "applyDisabled": false
+ },
+ "A_dates": {
+  "first": "2026-11-01",
+  "last": "2026-11-27",
+  "outsideNov": 0
+ },
+ "A_apply": {
+  "phase": "done",
+  "switched": 5
+ },
+ "B_failedWrite": {
+  "phase": "failed",
+  "stillPublished": 5,
+  "applyEnabled": true
+ },
+ "B_retry": {
+  "phase": "done",
+  "switched": 5
+ },
+ "C_damagedSheet": {
+  "phase": "error",
+  "error": "The workbook is damaged (the \"GDC Stage\" sheet cannot be read).",
+  "applyDisabled": true,
+  "seconds": 0,
+  "stillPublished": 5
+ },
+ "D_zipBomb": {
+  "phase": "error",
+  "error": "A sheet in the workbook unpacks to more than 120 MB; it was not read.",
+  "applyDisabled": true,
+  "seconds": 0,
+  "stillPublished": 5
+ },
+ "E_textCount": {
+  "phase": "error",
+  "error": "The workbook does not rebuild into sound tables: daily: \"gdc_production\" is not a count (n/a).",
+  "applyDisabled": true,
+  "seconds": 2,
+  "stillPublished": 5
+ },
+ "F_tooLarge": {
+  "phase": "error",
+  "error": "The workbook is larger than 40 MB.",
+  "applyDisabled": true,
+  "seconds": 0,
+  "stillPublished": 5
+ },
+ "G_date1904": {
+  "rows": 50,
+  "same": true,
+  "first": "2026-11-01"
+ },
+ "H_nonEditor": {
+  "buttonVisible": false,
+  "apply": {
+   "phase": "failed",
+   "error": "Only editors of this dashboard can upload sheets."
+  },
+  "stillPublished": 5
+ },
+ "pageErrors": []
+}

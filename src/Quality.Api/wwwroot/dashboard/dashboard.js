@@ -381,14 +381,19 @@
   const floorPct = x => Math.floor(x * 100) + '%';
 
   // Astra review: "coverage" is the share of REJECTED parts the rate covers. It is null when nothing was rejected (a clean
-  // selection: the rate is a real 0%, nothing is missing). The uncovered part is split into machine-shifts with no count at all
-  // and machine-shifts counted as 0 produced; completeness of the counts themselves is shown separately (counts received).
+  // selection: the rate is a real 0%, nothing is missing). Plant decision 30 Nov 2026: rejections on machine-shifts counted as
+  // 0 produced are IN the rate; only machine-shifts with no count at all are left out. Completeness is shown separately.
   const covered = rate => rate.coverage === null || rate.coverage === undefined ? 1 : rate.coverage;
+  const inRate = rate => rate.rejectedInRate ?? (rate.rejectedWithProduction + (rate.rejectedOnZeroCount || 0));
   function uncoveredWhy(rate) {
-    const parts = [];
-    if (rate.rejectedWithoutCount) parts.push(`${fmt(rate.rejectedWithoutCount)} on machine-shifts without a production count`);
-    if (rate.rejectedOnZeroCount) parts.push(`${fmt(rate.rejectedOnZeroCount)} on machine-shifts counted as 0 produced`);
-    return parts.length ? ` (${parts.join('; ')})` : '';
+    return rate.rejectedWithoutCount ? ` (${fmt(rate.rejectedWithoutCount)} on machine-shifts without a production count)` : '';
+  }
+  /** "9 rejected · 3 on shifts with no production · 4 left out (no count)": every rejected part is accounted for. */
+  function rejectedLine(rate) {
+    const parts = [`${fmt(inRate(rate))} rejected of ${fmt(rate.produced)} produced`];
+    if (rate.rejectedOnZeroCount) parts.push(`incl. ${fmt(rate.rejectedOnZeroCount)} on shifts with no production`);
+    if (rate.rejectedWithoutCount) parts.push(`${fmt(rate.rejectedWithoutCount)} left out (no production count)`);
+    return parts.join(' · ');
   }
   const countsLine = rate => rate.expectedSlots > 0
     ? `Counts received for ${fmt(rate.countSlots)} of ${fmt(rate.expectedSlots)} machine-shifts (completed days)` + (rate.rosterUncertain ? ' (machine list partly uncertain: older bulk-load history)' : '') + '.'
@@ -396,6 +401,8 @@
 
   /** Rate cell for machine/shop rows: "⚠" marks a rate based on less than 80% of that row's rejected parts (see the note). */
   function rowRate(rate) {
+    if (rate && (rate.rate === null || rate.rate === undefined) && rate.countRows && !rate.produced && inRate(rate) > 0)
+      return { text: 'No production', title: `${fmt(inRate(rate))} rejected parts booked on machine-shifts counted as 0 produced: no rate for this row; they count in the period total.` };
     if (!rate || rate.rate === null || rate.rate === undefined) return '–';
     // The rate stays right-aligned with the others; the coverage mark goes on its own line underneath.
     const cov = covered(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
@@ -410,16 +417,17 @@
       // Astra recheck: completeness is shown even when the rate is undefined (e.g. one machine counted 0, another missing).
       const counts = countsLine(rate), missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
       const none = !rate.countRows;   // no count row at all in the selection (Astra third recheck: an explicit 0 today is a count)
-      return { value: '–', warn: missing, note: (none ? 'No production counts received yet.' : 'Production counts show 0 produced.') + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
+      const booked = !none && inRate(rate) > 0 ? ` ${fmt(inRate(rate))} rejected parts are booked on shifts with no production; with nothing produced in the selection there is no rate.` : '';
+      return { value: none ? '–' : 'No production', warn: missing, note: (none ? 'No production counts received yet.' : 'Production counts show 0 produced.') + booked + (counts ? ' ' + (missing ? '⚠ ' : '') + counts : '') };
     }
     const cov = covered(rate);
     const missing = rate.expectedSlots > 0 && rate.countSlots < rate.expectedSlots;
     // Below 80% coverage the rate describes only part of the selection: say so plainly, not in small grey text only.
-    const warn = cov < 0.8 ? `⚠ Partial: based on only ${floorPct(cov)} of rejected parts${uncoveredWhy(rate)}. ` : '';
+    const warn = cov < 0.8 ? `⚠ Partial: based on only ${floorPct(cov)} of rejected parts. ` : '';   // the left-out part is named in rejectedLine
     const based = rate.coverage === null || rate.coverage === undefined ? ' · no rejected parts' : ` · based on ${floorPct(cov)} of rejected parts`;
     const counts = countsLine(rate);
     return { value: pct(rate.rate, 2), warn: !!warn || missing,
-      note: warn + `${fmt(rate.rejectedWithProduction)} rejected of ${fmt(rate.produced)} produced` + (warn ? '' : based) + (counts ? ' · ' + (missing ? '⚠ ' : '') + counts : '') };
+      note: warn + rejectedLine(rate) + (warn ? '' : based) + (counts ? ' · ' + (missing ? '⚠ ' : '') + counts : '') };
   }
 
   function render(r) {

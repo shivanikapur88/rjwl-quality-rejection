@@ -701,3 +701,37 @@ It also exposed four faults of its own, fixed in the simulator:
 * a "dead" app (frozen storage) that kept taking inspector actions;
 * an id first seen as an unpressed kept copy (or a save let go) was credited to that rejection after another rejection with the same details was pressed under it;
 * a repeated "could not store" message after a new press was not recognised (it now watches the message being set, not its text changing).
+
+### Astra twelfth recheck at `b6b5e48` (PR #6) and `cbc8691` (PR #7)
+
+Astra confirmed the original reproductions now produce their intended results. It passed 287 unit tests, seeds 1–2,550 and the three Chromium checks, then reproduced five high and three medium defects in adjacent sequences with 29 synthetic probes. Each now has a regression test in `MobileTwelfthRecheckTests.cs`. Each test **fails when its guard is disabled** (`docs/evidence/twelfth-recheck/mutation_check.txt`).
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | A normal successful save: if the app died while the confirmation page was opening, a re-entry created a second row without a question (no receipt in the file). | Every successful save writes its receipt **in the same write** as its settlement, before the confirmation opens. Once the confirmation is on screen for the same visit, an ordinary receipt is dropped again, so an identical new wheel after a visible confirmation is not questioned. Receipts for uncertain or contested saves stay. | `T1_a_process_death_before_the_confirmation_appears_cannot_let_a_re_entry_duplicate` (retyped A: one row, asked; genuine B: two rows, asked), `T1_after_the_confirmation_is_on_screen_an_identical_new_wheel_is_not_questioned` |
+| 2 | **High** | A recovery file written by PR #5 has no `Pressed` field: a Save-pressed kept entry read as unpressed, did not count for the server-change rule, and was deleted at sign-out. | The file records a draft format (`DraftFormat = 2`). Kept entries from an older file are treated as **pressed** until their owner resolves them. | `T2_a_kept_entry_from_before_the_Pressed_flag_survives_sign_out_and_counts_as_unresolved` |
+| 3 | **High** | Edit away from A and back **before** a 429 arrived: the identical second wheel reused A's id; one row, nothing pending. | An edit made while the save is on its way is remembered. A definite "not stored" then gives the form a fresh id even if the details are equal again. An uncertain outcome keeps the retry id. | `T3_an_edit_away_and_back_while_the_save_is_on_its_way_never_merges_a_genuine_twin` |
+| 4 | **High** | A failed re-key write left the new id in memory. An unrelated later write stored **two pending records for one rejection**, which no answer could finish. | A failed re-key now rolls back **everything** in memory. The old id stays pending with the details and the form keeps it, so the next Save (or the opening lookup) meets the mismatch again and repeats the step. | `T4_a_failed_rekey_write_followed_by_an_unrelated_write_leaves_one_record_for_one_rejection` |
+| 5 | **High** | A permanent refusal answered while **nobody was signed in** (after a Settings sign-out) released the save with no Home notice; the hidden form got the error. | An outcome no visit can show goes to its owner's Home **in the same write** as the outcome. The notice is built from what is still kept, and the form is not touched. A session that expired on that request keeps its own path (the entry is kept for its sign-in). | `T5_a_refusal_answered_while_nobody_is_signed_in_tells_its_owner` |
+| 6 | Medium | An old phenomenon-list answer replaced a newer stage's list on a reused form. | Each list request is bound to its server, shop and stage, and only the **latest** request's answer or error is applied. | `T6_a_late_phenomenon_list_never_replaces_the_current_stages_list` |
+| 7 | Medium | A confirmation that failed **after a hand-over** showed "Your entry is saved as #…" to the next inspector. | After the navigation finishes or fails, the visit is checked again. Another visit gets nothing; the owner gets a Home notice, and the receipt stays. | `T7_a_confirmation_that_fails_after_a_hand_over_tells_the_owner_not_the_next_inspector` |
+| 8 | Medium | At 2,000 receipts, adding one evicted the receipt an open copy relied on, and the copy posted a second row. | Receipts are no longer trimmed by count while the app runs. Both limits are applied at start-up, and receipts a kept entry or unsettled save needs are kept. | `T8_the_receipt_limit_never_drops_the_receipt_an_open_copy_relies_on` |
+
+**Decision 13 built (owner's instruction).** Rejections on a machine-shift with an explicit count of **0** now count in the period rate; such a row shows **"No production"** with no rate; machine-shifts with **no** count stay out. The API returns `rejectedInRate` and `rejectedTotal` beside the existing split. The web dashboard says, for example, "5 rejected of 100 produced · incl. 3 on shifts with no production · 4 left out (no production count)". Covered by:
+* the SQL integration test `Rejects_on_a_confirmed_zero_shift_count_in_the_rate_and_missing_counts_stay_out` (Astra's worked example: 5 ÷ 100 = 5%; 9 / 5 / 3 / 4);
+* the updated `Clean_shifts_count_in_the_rate…`, including a selection with only a zero shift (no rate);
+* the browser check `zero_count_rate.js`.
+
+**Simulator, along Astra's three limits:**
+* **Twins:** a twin is suppressed only while the form's save **may have been delivered**, not merely while it is in flight. If such an attempt becomes uncertain, the simulated inspector of a twin taps **Start a new rejection** first, as the app instructs.
+* **Confirmation page:** it can be **held** (open slowly), then open or fail, and the app can be killed while it is held.
+* **Storage errors:** the exemption is captured at the error **event**, for the identity of the latest press only.
+* **Lookups:** the fake lookup enforces inspector ownership, as the real service does.
+
+**Shared analysis dashboard (page version 8).** The Upload sheets reader is hardened:
+* size limits: 40 MB per workbook; unpacking stops at 120 MB per sheet (zip bombs);
+* damaged XML is refused;
+* a structural validation refuses non-count values, duplicate dates, dates outside the month and empty stage data;
+* a failed switch of any source puts back the ones already switched (all or nothing).
+
+The acceptance run, including a non-editor and a 1904-date workbook, is in `docs/evidence/twelfth-recheck/dashboard/`. A non-editor's write was refused by the live store.

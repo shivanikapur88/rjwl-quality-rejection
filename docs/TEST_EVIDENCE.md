@@ -724,3 +724,42 @@ Clean clone of `7ba085a`, fresh databases, script `verify3.sh` (output in `docs/
 * power loss;
 * the iOS build;
 * RJWL servers.
+
+## 29. Astra's twelfth recheck and decision 13 (branch `claude/twelfth-recheck-zero-count`)
+
+Clean clone of `41b8a06`, fresh databases, script `verify3.sh` (output in `docs/evidence/twelfth-recheck/verify/`):
+
+| Check | Result |
+|---|---|
+| Build (.NET 10, all projects, incl. Android) | 0 errors, 133 warnings (all in the recovered Mobile.Core) |
+| Unit tests | 296 / 296 passed (9 new in `MobileTwelfthRecheckTests.cs`) |
+| Integration tests, RCSI ON / OFF | 72 / 72 passed each (1 new: the zero-count rule with Astra's worked example; 2 updated to the new rule) |
+| Fresh install, upgrade path, import check | exit 0 |
+| Debug APK | built, SHA-256 `fb2263e7…29f3` |
+
+**First clean clone, of `673f275`** (`verify-673f275-first-run/`): **71 / 72** in both RCSI modes. The failing test was `Production_counts_upload_is_validated_all_or_nothing_and_drives_the_rate`, an older test that still asserted the old rule: coverage 8/12, with rejects on a 0-produced shift left out. Before that commit only the two rate tests had been run. The test was updated to decision 13 (12 / 1800, coverage 1, that machine alone has no rate) in `41b8a06`. This is a rule change recorded in the test, not a timing failure.
+
+**Guard checks:** 10 / 10 (`mutation_check.txt`). Each new guard was disabled in turn in a copy of the code, and its test fails. This covers the 9 mobile guards and the zero-count rule, which was run against SQL Server.
+
+**Simulator** (60 seeds in the normal suite):
+* **Seeds 1–2,550 pass** on the final app code (`simulator_2550_seeds.txt`).
+* It was upgraded along Astra's limits:
+  * twins are suppressed only while the save may have been delivered, with Start new otherwise;
+  * confirmation pages can be held, opened, failed, or killed while held;
+  * the storage-error identity is captured at the event;
+  * lookups enforce ownership.
+
+**Browser checks** (final code):
+* `zero_count_rate.js` passes: "5.00%", "5 rejected of 100 produced · incl. 3 on shifts with no production · 4 left out (no production count)", and one "No production" row.
+* `astra10.js`, `astra11.js` and `astra12.js` still pass (`rerun_*.json`).
+
+**Shared analysis dashboard (page version 8):** the upload acceptance run and the live access check are in `dashboard/README.md`.
+
+**Not tested:**
+* a release-signed Android device;
+* a real installed-version upgrade on a handset (the PR #5 file in T2 is produced by the current writer with the flag removed);
+* power loss;
+* the iOS build;
+* RJWL servers;
+* the final 1–30 November workbook.
+
