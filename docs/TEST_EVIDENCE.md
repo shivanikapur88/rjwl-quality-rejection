@@ -1034,3 +1034,18 @@ round r3 clean-clone results (section 36) stand. Synthetic data only (September 
 November figures: **13 checks, 11 agree, 2 differ** (an earlier review prompt said "12 of 14"; corrected in
 `analysis-release-r3/dashboard-v19/publication_record.json`). **Not done:** publishing the new `defect_daily` table (needs an editor's
 Upload sheets → Replace under the page's lease); the plant's reply on leak testing for 7–9 and 24–30 Nov.
+
+## 38. Shared dashboard v22: Astra's review of v21 (branch `claude/dashboard-v22`)
+
+Base: `claude/dashboard-v21` (`74111bc`). Page only; published as store version 24 and read back identical. Synthetic data only.
+Each of Astra's reproductions is a test.
+
+| Check | Result |
+|---|---|
+| Replace R0–R10 | a retry after another editor's publication stops without writing (R8); a stored audit with wrong counts is not verified (R9); declared-but-unavailable or inconsistent publications show a banner (R10) |
+| Reader W1–W3 | stage activity on a day missing from the register refuses the workbook; blank register cells stay blank and show as unknown in the calendar |
+| Leak L1–L10 | the cohort month stays fixed when a later test arrives; days before the first record count; clean runs without failures are shown |
+| Labels | 35 renders × 4 fonts, strict overlap test: 0 fails |
+| Mutation check | 21 / 21 detected |
+
+**Not done:** publishing the November tables through Replace (editor), and the plant's leak-test reply.

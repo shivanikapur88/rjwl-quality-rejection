@@ -1,0 +1,47 @@
+{
+ "W1_base": {
+  "phase": "differs",
+  "error": null,
+  "differing": [
+   "CR = warm-up + casting defects + all machine setting (plant rule)",
+   "MR rejects",
+   "Day by day: CR (setting included)",
+   "Day by day: MR rejects"
+  ]
+ },
+ "W2_missingRegisterDay": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: GDC Stage, Machine shop MR, Machine shop CRAM, PT, FI have entries on 2 Sep but Rej. Trends has no row for that day.",
+  "differing": []
+ },
+ "W3_blankCells": {
+  "phase": "differs",
+  "error": null,
+  "differing": [
+   "GDC production",
+   "CR = warm-up + casting defects + all machine setting (plant rule)",
+   "MR rejects",
+   "CRAM = machining + PT + final",
+   "CRAM defects add up to CRAM",
+   "Day by day: GDC production",
+   "Day by day: CR (setting included)",
+   "Day by day: MR rejects",
+   "Day by day: CRAM"
+  ],
+  "readerKeepsBlank": true
+ },
+ "W3_calendar": {
+  "sep5_overall": "missing (GDC production blank)",
+  "sep5_cr": "missing (GDC production blank)",
+  "sep5_mr": "within",
+  "sep8_cram": "missing (CRAM rejects blank)",
+  "sep8_overall": "missing (CRAM rejects blank)",
+  "sep8_mr": "within",
+  "trend_sep5_overall": null,
+  "trend_sep5_cr": null,
+  "trend_sep8_cram": null,
+  "detailNamesBlank": true
+ },
+ "ok": true,
+ "pageErrors": []
+}
