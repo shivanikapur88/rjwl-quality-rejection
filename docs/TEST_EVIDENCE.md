@@ -1114,3 +1114,21 @@ Base: `claude/dashboard-v27` (`1cf5b9a`). Page, tools and the two die datasets r
 
 **Open:** the plant's recheck of the casting Total; a minimum volume for any die ranking; the WIP answers; the November Replace; the leak-test reply.
 
+
+## 45. Shared dashboard v29: the page split into store documents, Astra's review of v28 and a complete Fable check (branch `claude/dashboard-v29`)
+
+Base: `claude/dashboard-v28` (`535249b`). The page is trimmed and stored as seven documents named by SHA-256. It was published as store version 31 in this order: tables, then parts (each read back), then `index.html` (pinned and read back). A Fable check ran before publishing, and a private test dashboard with synthetic data proved the split loading on the live dashboard type first. A second complete Fable check, on the published page, found nothing High and four Medium; all were fixed and republished as store version 32 (`tools/check_publish_plan.py` planned the write and verified all seven files). Synthetic data only in Git.
+
+| Check | Result |
+|---|---|
+| Builder B1–B17 | trimming proved by syntax trees, the generated stylesheet and the HTML tree; registration on each script's last line with its hash; refusals (`defer`/`async`/`integrity`/`nomodule`, a script in `<template>` or `<svg>`, a `<style>` in `<template>` or with `media="print"`, keep-inline placement, no load check, `@charset`, an unclosed `url(`, a foreign output folder); a comment's line kept; only files an earlier MANIFEST names are replaced; the build is byte-for-byte reproducible |
+| Load check L1–L13 | a missing, cut-short or stale part (script or stylesheet) is named, the first missing script as the cause; parts run out of order are reported; a late part (even after 14 s) clears the warning; the warning is a drawing stored empty, visible, role="alert", ≥ 4.5:1, and fits at 360 px |
+| Die card G1–G30 | `defect_rows` reconciliation (empty, short, missing or unloaded defect table withheld; totals disagreeing on the count, or a quantity that is not a whole number, withheld); "All dies" "Not reported" / "N counted" + "M dies blank"; Total's left-out rejects include one-stage dies; the table fits at 1366 in every state and shows that it scrolls at 768/1024; labelled reference line; and, against the suite's own computation, the weighted model average, its label and the bar colours, the note's counts, the month heading, another month's defect table, two months in the totals, a failed defect table, the ◆ tooltip, the foot line at 360, defect rows under an unreported stage |
+| Contrast audit | every tab, light and dark, 360/390/768/1024/1366 px, gradients sampled, strokes, phone labels and aria-hidden text measured: 0 of 16,184 below the minimums; self-test X0–X3 passes |
+| One-writer check (`harness/v29stray.js`) | no DOM write outside a drawing while the page loads or during 121 clicks and selections at 1366 and 390 px (the live type had flagged the tab rail's `data-` attribute; fixed) |
+| Die importer, 31 cases; WIP importer, 37 cases | OS lock; candidate/approved layouts pinned by file hash in the repository list only (forged, re-hashed, unlisted, `--approved-list` refused; the list used recorded); % controls; older and future months (die and WIP); case-insensitive duplicate dies and models |
+| Mutation | **105 / 105 detected** after the second Fable check (75 earlier mutants with updated anchors plus 30 for its fixes): 104 on the first run; G-aa (Hero and Bajaj counts swapped) survived only because the synthetic tables hold 2 of each, and G22 now uses an uneven mix; every unmutated baseline passes first (`results/mutation_result.json`). Before the second check: 75 / 75 after six tests were strengthened |
+| Design D1–D4, WIP K1–K13, v23 suites | pass; Replace output identical to v25 |
+| Live | test dashboard (synthetic): no fault after the two fixes; real dashboard: tables version 3, parts and page (store version 32) read back equal to `build/`; the dashboard type's own check of the published page: **passed**, nothing in `runs` (v28's had failed on three headings) |
+
+**Open:** the plant's recheck of the casting Total (the layout approval is interim); a minimum volume for die rankings (Astra: 2,000 wheels, for RJWL); Sam's AA recheck; the WIP answers; the November Replace; the leak-test reply.

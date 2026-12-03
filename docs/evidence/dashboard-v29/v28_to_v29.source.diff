@@ -1,0 +1,107 @@
+--- analysis-dashboard-page-v28.source.html
++++ analysis-dashboard-page-v29.source.html
+@@ -664,9 +664,9 @@
+       const x = Math.max(0, Math.min(ev.clientX - b.left + 12, host.clientWidth - t.offsetWidth)); t.style.left = x + 'px'; t.style.top = Math.max(0, ev.clientY - b.top - t.offsetHeight - 8) + 'px'; },
+       hide() { t.hidden = true; } }; };
+ 
+-  /** Horizontal bars. rows: {label, value, text, color, title}. opts: {max, ref, fmt}. */
++  /** Horizontal bars. rows: {label, value, text, color, title}. opts: {max, ref, refLabel, fmt}. */
+   RJ.hbar = (el, rows, opts = {}) => {
+-    const W = Math.max(260, el.clientWidth), m = { t: 4, r: 12, b: 4 };
++    const W = Math.max(260, el.clientWidth), m = { t: opts.refLabel ? 20 : 4, r: 12, b: 4 };
+     el.dataset.base = el.dataset.base || el.getAttribute('aria-label') || '';
+     el.setAttribute('aria-label', el.dataset.base + ': ' + rows.map((r) => `${r.label} ${r.text || r.value}`).join('; '));
+     const svg = d3.create('svg').attr('aria-hidden', 'true');
+@@ -680,7 +680,9 @@
+     const H = m.t + m.b + rows.length * bh; svg.attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+     const ext = opts.ref != null ? Math.max(opts.ref, d3.max(rows, (r) => r.value) || 0) : 0;
+     const x = d3.scaleLinear().domain([0, opts.max || ext || d3.max(rows, (r) => r.value) || 1]).range([lw, Math.max(lw + 20, W - m.r - tw - (opts.ref != null ? 12 : 0))]);
+-    if (opts.ref != null) svg.append('line').attr('x1', x(opts.ref)).attr('x2', x(opts.ref)).attr('y1', 0).attr('y2', H).style('stroke', 'var(--cds-chart-reference)').attr('stroke-dasharray', '4 3');   // behind the bars
++    // v29 (Astra): the reference line in the muted text colour (≥ 3:1 against the card), with its label when given
++    if (opts.ref != null) svg.append('line').attr('class', 'rj-refline').attr('x1', x(opts.ref)).attr('x2', x(opts.ref)).attr('y1', opts.refLabel ? 14 : 0).attr('y2', H).style('stroke', 'var(--color-fg-muted)').style('stroke-width', 1.5).attr('stroke-dasharray', '4 3');
++    if (opts.ref != null && opts.refLabel) svg.append('text').attr('class', 'rj-ref').attr('x', x(opts.ref)).attr('y', 10).attr('text-anchor', x(opts.ref) > W / 2 ? 'end' : 'start').attr('dx', x(opts.ref) > W / 2 ? -4 : 4).text(opts.refLabel);
+     const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${m.t + i * bh})`);
+     if (compact) g.append('text').attr('class', 'rj-label').attr('x', 0).attr('y', 11).text((r) => r.label);
+     else g.append('text').attr('class', 'rj-label').attr('x', lw - 8).attr('y', bh / 2).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.label);
+@@ -1907,7 +1909,12 @@
+   const dieDefs = () => { const d = dieSets(), s = dash.data('die_defects'); if (!d) return { ok: false, why: '' };
+     if (s.status === 'error') return { ok: false, why: 'Not loaded' }; if (s.status !== 'ok') return { ok: false, why: '—' };
+     const bad = s.data.find((x) => x.import_id !== d.id || x.month !== d.month);
+-    return bad ? { ok: false, why: 'Withheld', other: bad.import_id || 'none' } : { ok: true, rows: s.data }; };
++    if (bad) return { ok: false, why: 'Withheld', other: bad.import_id || 'none' };
++    // v29 (Astra): the import says how many defect rows it wrote; an empty or cut-short table is never read as "no defects"
++    const want = d.rows[0].defect_rows; if (want === undefined || want === '' || +want !== s.data.length) return { ok: false, why: 'Withheld', count: s.data.length, want: want ?? 'not stated' };
++    const sums = d3.rollup(s.data, (v) => d3.sum(v, (x) => +x.qty), (x) => `${x.model}|${x.die}|${x.stage}`), q = (r, st) => sums.get(`${r.model}|${r.die}|${st}`) || 0;
++    const off = new Set(d.rows.filter((r) => (r.casting_reported === '1' && q(r, 'Casting') !== (+r.casting_defects || 0)) || (r.cram_reported === '1' && q(r, 'CRAM') !== (+r.cram || 0))).map((r) => `${r.model}|${r.die}`));
++    return { ok: true, rows: s.data, off }; };   // off: dies whose detail does not add up to their totals
+   const dieNum = (d) => { const m = /(\d+)/.exec(d); return m ? +m[1] : 0; };
+   const dieCR = (r) => (+r.warm_up || 0) + (+r.casting_defects || 0);
+   const dieN = { cr: dieCR, cram: (r) => +r.cram || 0, total: (r) => dieCR(r) + (+r.cram || 0) };
+@@ -1924,7 +1931,9 @@
+     el.textContent = `Plant summary: ${rows.length} dies with entries, ${ms.length} models (${hero} Hero, ${ms.length - hero} Bajaj). Every % is per wheel cast on that die: CR includes warm-up; CRAM here is per wheel cast, not the register's CRAM per machined wheel; Total % has no MR part and is not comparable with the plant's overall target. For investigation, not a ranking: each % shows its rejects and wheels cast. Air leakage by casting date. Not reconciled to the daily register.`; });
+   dash.draw('dieFlag', (el) => { const rows = dieData(), df = dieDefs(); if (!rows) { el.textContent = ''; return; } const n = rows.filter(dieDiff).length, parts = [];
+     if (n) parts.push(`The sheet's casting Total differs from warm-up + defect columns on ${n} of ${rows.filter((r) => r.casting_reported === '1').length} dies (◆, "Sheet casting Total" column). The rates use warm-up + defect columns; the plant is rechecking the Total.`);
+-    if (df.why === 'Withheld') parts.push(`The defect list is from a different import (${df.other}) than these totals (${rows[0].import_id}), so "Top defects" is withheld.`);
++    if (df.why === 'Withheld' && df.other) parts.push(`The defect list is from a different import (${df.other}) than these totals (${rows[0].import_id}), so "Top defects" is withheld.`);
++    if (df.why === 'Withheld' && df.want !== undefined) parts.push(`The defect list has ${df.count} row${df.count === 1 ? '' : 's'} but the import wrote ${df.want}, so "Top defects" is withheld.`);
++    if (df.ok && df.off.size) parts.push(`On ${df.off.size} die${df.off.size > 1 ? 's' : ''} the defect detail does not add up to the casting defects or CRAM, so those dies' top defects are withheld.`);
+     el.textContent = parts.join(' '); });
+   dash.draw('diePick', (sel) => { const rows = dieData(); sel.disabled = !rows; const box = sel.closest('.rj-controls'); if (box) box.style.display = rows ? '' : 'none';
+     if (!rows) { sel.replaceChildren(new Option('—', '')); return; } const ms = dieModels(rows);
+@@ -1940,22 +1949,30 @@
+     const avg = dieRate(ok, 'total').v;
+     RJ.hbar(el, ok.map((r) => { const x = { v: dieN.total(r) / +r.production, n: dieN.total(r), P: +r.production };
+       return { label: r.die, value: x.v, text: `${RJ.pct(x.v, 1)} · ${RJ.int(x.n)}/${RJ.int(x.P)}`, color: x.v > avg ? RJ.P.rej3 : RJ.P.neutral, title: `${r.die}: ${RJ.int(x.n)} rejected of ${RJ.int(x.P)} cast` }; })
+-      .sort((a, b) => b.value - a.value), { ref: avg, bh: 22 }); });
++      .sort((a, b) => b.value - a.value), { ref: avg, refLabel: `Model average ${RJ.pct(avg, 1)}`, bh: 22 }); });
+   dash.draw('dieRows', (tb) => { tb.replaceChildren(); const mine = dieMine(); if (!mine) return RJ.failRow(tb, dash.data('die_rejects'), 10);
+     const df = dieDefs();
+-    const top = (die) => (df.ok ? df.rows.filter((x) => x.model === RJ.state.dieModel && x.die === die).sort((a, b) => b.qty - a.qty).slice(0, 3).map((x) => `${x.defect} ${RJ.int(+x.qty)}`).join(' · ') || '—' : df.why);
++    const top = (die) => (!df.ok ? df.why : df.off.has(`${RJ.state.dieModel}|${die}`) ? 'Withheld' : df.rows.filter((x) => x.model === RJ.state.dieModel && x.die === die).sort((a, b) => b.qty - a.qty).slice(0, 3).map((x) => `${x.defect} ${RJ.int(+x.qty)}`).join(' · ') || '—');
+     const no = (r, k) => (!dieRep[k](r) ? { t: 'Not reported', c: 'rj-nocount' } : r.production === '' ? { t: 'No production recorded', c: 'rj-nocount' } : { t: 'Production 0', c: 'rj-nocount' });
+     const rate = (r, k) => (dieElig(r, k) ? { t: dieTxt({ v: dieN[k](r) / +r.production, n: dieN[k](r), P: +r.production }) } : no(r, k));
+     const cnt = (r, k, v) => (dieRep[k](r) ? RJ.int(v) : { t: 'Not reported', c: 'rj-nocount' });
+     for (const r of mine) RJ.row(tb, [{ t: r.die, c: 'l' }, r.production === '' ? { t: 'Not recorded', c: 'rj-nocount' } : RJ.int(+r.production), cnt(r, 'cr', +r.warm_up), cnt(r, 'cr', +r.casting_defects),
+       r.plant_casting_total === '' ? '—' : { t: RJ.int(+r.plant_casting_total) + (dieDiff(r) ? ' ◆' : ''), title: dieDiff(r) ? `sheet Total ${RJ.int(+r.plant_casting_total)}; warm-up + defect columns ${RJ.int(dieCR(r))}` : '' },
+       cnt(r, 'cram', +r.cram), rate(r, 'cr'), rate(r, 'cram'), rate(r, 'total'), { t: top(r.die), c: 'l wrap' }]);
+-    if (mine.length > 1) { const sum = (k, f) => d3.sum(mine.filter(f), (r) => +r[k] || 0), rr = (k) => { const x = dieRate(mine, k); return x ? dieTxt(x) : { t: '—', c: 'rj-nocount' }; };
+-      RJ.row(tb, [{ t: 'All dies', c: 'l' }, RJ.int(sum('production', () => true)), RJ.int(sum('warm_up', dieRep.cr)), RJ.int(sum('casting_defects', dieRep.cr)), RJ.int(sum('plant_casting_total', (r) => r.plant_casting_total !== '')),
+-        RJ.int(sum('cram', dieRep.cram)), rr('cr'), rr('cram'), rr('total'), ''], 'rj-total'); } });
++    if (mine.length > 1) { const rr = (k) => { const x = dieRate(mine, k); return x ? dieTxt(x) : { t: '—', c: 'rj-nocount' }; };
++      // v29 (Astra): a column with no recorded value says so; one with some blanks says how many dies it counts
++      const agg = (k, has) => { const rs = mine.filter(has), blank = mine.length - rs.length; if (!rs.length) return { t: 'Not reported', c: 'rj-nocount' };
++        const v = RJ.int(d3.sum(rs, (r) => +r[k] || 0)); return blank ? { t: `${v} counted · ${blank} die${blank > 1 ? 's' : ''} blank` } : v; };
++      RJ.row(tb, [{ t: 'All dies', c: 'l' }, agg('production', (r) => r.production !== ''), agg('warm_up', dieRep.cr), agg('casting_defects', dieRep.cr), agg('plant_casting_total', (r) => r.plant_casting_total !== ''),
++        agg('cram', dieRep.cram), rr('cr'), rr('cram'), rr('total'), ''], 'rj-total'); } });
+   dash.draw('dieFoot', (el) => { const mine = dieMine(); if (!mine || mine.length < 2) { el.textContent = ''; return; }
+-    const leftN = d3.sum(mine.filter((r) => !(+r.production > 0)), dieN.total), leftD = mine.filter((r) => !(+r.production > 0)).length, nrep = mine.filter((r) => !dieRep.total(r)).length;
+-    el.textContent = `"All dies" counts include every recorded reject. Its rates are rejects ÷ wheels cast over the dies with production and the stage reported` + (leftD ? `; left out of the rates: ${RJ.int(leftN)} rejects on ${leftD} die${leftD > 1 ? 's' : ''} without production` : '') + (nrep ? `; ${nrep} die${nrep > 1 ? 's' : ''} with a stage not reported` : '') + '.'; });
++    // v29 (Astra): for each rate, the recorded rejects it leaves out and why
++    const s = (n, d) => `${RJ.int(n)} on ${d} die${d > 1 ? 's' : ''}`, out = [];
++    for (const [k, name] of [['cr', 'CR'], ['cram', 'CRAM'], ['total', 'Total']]) {
++      const noP = mine.filter((r) => dieRep[k](r) && !(+r.production > 0)), part = k === 'total' ? mine.filter((r) => +r.production > 0 && !dieRep.total(r) && (dieRep.cr(r) || dieRep.cram(r))) : [];
++      const bits = []; if (noP.length) bits.push(`${s(d3.sum(noP, dieN[k]), noP.length)} without production`); if (part.length) bits.push(`${s(d3.sum(part, (r) => (dieRep.cr(r) ? dieCR(r) : 0) + (dieRep.cram(r) ? +r.cram || 0 : 0)), part.length)} with a stage not reported`);
++      if (bits.length) out.push(`${name} leaves out ${bits.join(' and ')}`); }
++    el.textContent = `"All dies" counts every recorded value ("counted · dies blank" where some dies have none). Its rates are rejects ÷ wheels cast over the dies with production and the stage reported` + (out.length ? `. Rejects left out of the rates: ${out.join('; ')}.` : '.'); });
+ 
+   // ---------- Data & KPIs ----------
+   dash.draw('pubVerify', (el) => { const rev = RJ.revOf('daily'); el.textContent = rev ? `Publication ${rev}: checking…` : 'These tables carry no publication id.';
+@@ -2225,3 +2242,18 @@
+   document.addEventListener('click', (e) => { const n = e.target.closest && e.target.closest('.rj-card .rj-sub, .rj-foot, .rj-section-head p');
+     if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });
+ </script>
++<!-- v29: the page's code and style are stored as separate files (see build_page.js). This script stays inline: it checks that every part
++     arrived and, if one did not, says so at the top of the dashboard instead of leaving it blank or half drawn. -->
++<script data-keep-inline>
++  (() => {
++    const box = document.getElementById('rj-parts'); if (!box) return;
++    const want = (box.dataset.parts || '').split(' ').filter(Boolean), got = window.RJ_PARTS || [];
++    const missing = want.filter((p) => (p.startsWith('css') ? getComputedStyle(box).getPropertyValue('--rj-css-part').trim() !== '1' : !got.includes(p)));
++    if (!missing.length) return;
++    const host = document.querySelector('.rj') || document.getElementById('dash-root') || document.body;
++    const note = document.createElement('div'); note.id = 'rj-loadfail'; note.setAttribute('role', 'alert');
++    note.style.cssText = 'border:2px solid #b42318;background:#fef3f2;color:#7a271a;padding:12px 16px;border-radius:8px;margin:0 0 16px;font:14px/1.5 system-ui,sans-serif';
++    note.textContent = `Part of this dashboard did not load (${missing.join(', ')}). Reload the page. If this stays, tell the dashboard's editor: the published files are incomplete.`;
++    host.prepend(note);
++  })();
++</script>

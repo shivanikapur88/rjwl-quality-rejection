@@ -1,0 +1,127 @@
+{
+ "what": "Shared dashboard page v29: the page split into several store documents (trimmed and hashed), Astra's review of v28, and the fixes from a complete Fable check",
+ "order": [
+  "1. tables: datasets/die_rejects and datasets/die_defects, each pinned to version 2 (now 3)",
+  "2. parts: six new documents under files/, none of whose names existed before (listed first); each read back and compared by full SHA-256",
+  "3. files/index.html last, pinned to version 30 (read first: the v28 page, SHA-256 627e4ddf...); read back equal to build/index.html"
+ ],
+ "page": {
+  "store_version_before": 30,
+  "store_version_after": 31,
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "2f078146de8675920c50c665461c06d66f6161f55c808c659a8dddb6937749cc",
+    "stored_bytes": 40968
+   },
+   {
+    "name": "rj.004d3c69.css",
+    "sha256": "004d3c695ea76d7c0881d44f33caa71c43c780ec5c4faa612401401d4a9461cf",
+    "stored_bytes": 28752
+   },
+   {
+    "name": "rj-1.e9b0b412.js",
+    "sha256": "e9b0b4126c05235e7de964dcd399a6d3008add814fc647b5e79a1a3511e53ea4",
+    "stored_bytes": 22039
+   },
+   {
+    "name": "rj-2.912cc979.js",
+    "sha256": "912cc9790fd975f251d48529955a0f62c8c5825002f941e7997362a2bd41ce48",
+    "stored_bytes": 17546
+   },
+   {
+    "name": "rj-3.7183ef62.js",
+    "sha256": "7183ef629621ec29cdf1ca3c1368e34bf68adecfcf8e16bbbd74dc88406550de",
+    "stored_bytes": 43908
+   },
+   {
+    "name": "rj-4.6d3885f3.js",
+    "sha256": "6d3885f3e7fba18083488b2f668e0617a13d7e7b3228e992c5dd41721e4093c6",
+    "stored_bytes": 3099
+   },
+   {
+    "name": "rj-5.b559bc4d.js",
+    "sha256": "b559bc4d312aea82d2faa358fb0c723a734e0333cf14a87d72e0c942ef55c0f3",
+    "stored_bytes": 85623
+   }
+  ],
+  "total_stored_bytes": 241935,
+  "limit_per_document": 262144,
+  "source_sha256_note": "build/ is rebuilt byte for byte by tools/build_page.js from analysis-dashboard-page-v29.source.html"
+ },
+ "rollback": "the v28 single-file page (store version 30, SHA-256 627e4ddfa6554c2f2a7b670af89ef25a0b359dffbd0d9343646a967565fc9f12; ../dashboard-v28/analysis-dashboard-page-v28.html) written back to files/index.html; v28 names no part files, so the v29 parts are then simply unused",
+ "clean_up_policy": "keep the parts of the current and the previous build; delete only files named by neither MANIFEST. Nothing was deleted in this publication.",
+ "data": {
+  "changed": [
+   "datasets/die_rejects (version 2 -> 3)",
+   "datasets/die_defects (version 2 -> 3)"
+  ],
+  "from": "the plant's die-wise sheet for November 2026, imported locally with tools/parse_die.py v29 --layout <approved layout, listed in tools/approved_layouts.json> --casting-from-columns: 64 dies, 249 checks agree, defect_rows 1646 on every row, one import_id in both tables; the same figures as the v28 import",
+  "unchanged": "every other dataset"
+ },
+ "live_test_first": {
+  "dashboard": "a separate private dashboard made for this test, holding only synthetic die tables",
+  "found": [
+   "a write outside a drawing (the tab rail's data- attribute)",
+   "three drawn headings stored with words (already on the live v28 page)"
+  ],
+  "after_fixes": "the type's check reports no fault in the page; only the calcs whose tables the test leaves out fail, by design"
+ },
+ "plant_data": "none in this folder",
+ "live_check_after": {
+  "at": "2026-12-01T20:15:13Z",
+  "status": "passed",
+  "runs": "none (the type keeps runs only while something is wrong)",
+  "before": "the v28 page's check had failed: three drawn headings stored with words (not_empty)"
+ },
+ "second_publication": {
+  "what": "the fixes from the second Fable check",
+  "store_version_before": 31,
+  "store_version_after": 32,
+  "written": [
+   "files/rj.7046b085.css",
+   "files/rj-5.5356bbc3.js",
+   "then files/index.html pinned to version 31"
+  ],
+  "planned_and_verified_with": "tools/check_publish_plan.py (plan: only the two changed parts to write; verify: all 7 files of build/ in the store with their SHA-256)",
+  "documents": [
+   {
+    "name": "index.html",
+    "sha256": "e38e0808103f156cc896116b05fb8081b994c0a9237b668c9ecdd9ab56e5bc00",
+    "stored_bytes": 42054
+   },
+   {
+    "name": "rj.7046b085.css",
+    "sha256": "7046b08572980dbb4e1ceed7fb281bcfd4ccf4b09c101b53bbe937f609b2e065",
+    "stored_bytes": 29562
+   },
+   {
+    "name": "rj-1.e9b0b412.js",
+    "sha256": "e9b0b4126c05235e7de964dcd399a6d3008add814fc647b5e79a1a3511e53ea4",
+    "stored_bytes": 22039
+   },
+   {
+    "name": "rj-2.912cc979.js",
+    "sha256": "912cc9790fd975f251d48529955a0f62c8c5825002f941e7997362a2bd41ce48",
+    "stored_bytes": 17546
+   },
+   {
+    "name": "rj-3.7183ef62.js",
+    "sha256": "7183ef629621ec29cdf1ca3c1368e34bf68adecfcf8e16bbbd74dc88406550de",
+    "stored_bytes": 43908
+   },
+   {
+    "name": "rj-4.6d3885f3.js",
+    "sha256": "6d3885f3e7fba18083488b2f668e0617a13d7e7b3228e992c5dd41721e4093c6",
+    "stored_bytes": 3099
+   },
+   {
+    "name": "rj-5.5356bbc3.js",
+    "sha256": "5356bbc38f3aeee16f4d8856984ea96521d0f41effc4382676a720642e2d75c5",
+    "stored_bytes": 86105
+   }
+  ],
+  "kept": "the first v29 build's parts (rj.004d3c69.css, rj-5.b559bc4d.js) stay for at least 30 days; the v28 single-file page remains the rollback",
+  "data": "unchanged: the plant sheet re-imported with the updated importer gives the same tables (249 checks), so datasets stay at version 3"
+ }
+}
