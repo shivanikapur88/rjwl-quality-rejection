@@ -1,0 +1,1402 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<style>
+  /* Layout: a header band, a scrollable tab bar, then one section per tab. 8px spacing grid; cards only where a block is a unit. */
+  .rj { font-family: var(--font-anthropic-sans); color: var(--color-fg); display: grid; gap: var(--cds-gap-lg); font-variant-numeric: tabular-nums; }
+  .rj * { box-sizing: border-box; }
+  .rj [hidden] { display: none !important; }
+  /* Automotive status colours: red = reject (NG), amber = rework, green = OK / within target, grey = neutral.
+     Shades of red separate stages; darker = found later (more cost already added). */
+  .rj { --rj-rej: var(--color-bad); --rj-rej-2: var(--color-bad); --rj-rej-dark: color-mix(in srgb, var(--color-bad) 52%, var(--color-fg));
+    --rj-rej-3: color-mix(in srgb, var(--color-bad) 70%, var(--color-panel)); --rj-rej-4: color-mix(in srgb, var(--color-bad) 55%, var(--color-panel));
+    --rj-rw: var(--color-warn); --rj-rw-2: color-mix(in srgb, var(--color-warn) 80%, var(--color-panel)); --rj-ok: var(--color-ok); --rj-neutral: var(--color-fg-muted); }
+  .rj h1, .rj h2, .rj h3, .rj h4, .rj p { margin: 0; }
+  /* Brand band: fixed corporate navy with its own light text, so it reads the same in the light and dark themes. */
+  .rj-hero { --hero-fg: #ffffff; --hero-muted: rgba(255,255,255,.82); --hero-line: rgba(255,255,255,.16); --hero-tile: rgba(255,255,255,.07);
+    --hero-ok: #bbf7d0; --hero-bad: #fecdd3; --hero-accent: #7dd3fc;
+    background: linear-gradient(120deg, #0b2340 0%, #133a66 58%, #1b4f86 100%); color: var(--hero-fg);
+    border-radius: calc(var(--cds-radius) + 4px); padding: 24px; display: grid; gap: 16px; position: relative; overflow: hidden; }
+  .rj-hero::after { content: ""; position: absolute; right: -80px; top: -120px; width: 320px; height: 320px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(125,211,252,.18), rgba(125,211,252,0) 70%); pointer-events: none; }
+  .rj-head { display: grid; gap: 8px; position: relative; z-index: 1; }
+  .rj-brandrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .rj-mark { display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 7px; background: #ffffff; color: #0b2340; font-weight: 600; font-size: var(--cds-font-size-caption); letter-spacing: .02em; }
+  .rj-eyebrow { font-size: var(--cds-font-size-caption); letter-spacing: .08em; text-transform: uppercase; color: var(--hero-muted); font-weight: var(--cds-font-weight-medium); }
+  .rj-title { font-size: var(--cds-font-size-title); font-weight: 600; letter-spacing: -.015em; line-height: 1.15; text-wrap: balance; color: var(--hero-fg); }
+  .rj-lede { font-size: var(--cds-font-size-body); line-height: 1.55; max-width: 80ch; color: var(--hero-muted); }
+  .rj-lede b { color: var(--hero-fg); }
+  .rj-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: var(--cds-font-size-caption); color: var(--hero-muted); position: relative; z-index: 1; }
+  .rj-hero .rj-kpis { position: relative; z-index: 1; }
+  .rj-hero .rj-kpi { background: var(--hero-tile); border: 1px solid var(--hero-line); color: var(--hero-fg); padding: 16px; }
+  .rj-hero .rj-kpi-label, .rj-hero .rj-kpi-foot { color: var(--hero-muted); }
+  .rj-hero .rj-kpi-value { color: var(--hero-fg); font-size: var(--cds-font-size-title); }
+  .rj-hero .rj-kpi.rj-lead { background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.3); }
+  .rj-hero .rj-bad { color: var(--hero-bad); } .rj-hero .rj-ok { color: var(--hero-ok); } .rj-hero .rj-warn { color: #fde68a; }
+  .rj-key { display: inline-flex; align-items: center; gap: 8px; }
+  .rj-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  .rj-dot.real { background: #86efac; }
+  .rj-dot.sample { background: #fbbf24; }
+
+  /* Section navigation: a contained pill rail that stays at the top while a section scrolls. Plant-data sections first; the
+     sample-data sections after a divider, each marked with the same amber square as the header legend (no SAMPLE pills). */
+  .rj-nav { position: sticky; top: 0; z-index: 5; min-width: 0; background: var(--color-bg, #ffffff); padding: 8px 0; margin: -8px 0; }
+  .rj-tabs { display: flex; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 4px;
+    background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: 999px; }
+  .rj-tabs::-webkit-scrollbar { display: none; }
+  .rj-tab { appearance: none; background: transparent; border: 0; border-radius: 999px; padding: 8px 16px; font: inherit; font-size: var(--cds-font-size-body);
+    font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 8px;
+    flex: none; transition: background-color .15s ease, color .15s ease; }
+  .rj-tab:hover { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 7%, transparent); }
+  .rj-tab[aria-selected="true"] { background: #133a66; color: #ffffff; font-weight: 600; box-shadow: 0 1px 2px rgba(11, 35, 64, .28); }
+  .rj-tab:focus-visible { outline: 2px solid #1b4f86; outline-offset: 2px; }
+  .rj-tab { position: relative; }   /* keeps its screen-reader label inside the scrolling rail */
+  .rj-tab .rj-dot { flex: none; }
+  .rj-tabsep { flex: none; width: 1px; align-self: stretch; margin: 8px 6px; background: var(--color-border-line); }
+
+  .rj-section { display: grid; gap: var(--cds-gap-lg); min-width: 0; }
+  .rj-section-head { display: grid; gap: 4px; }
+  .rj-section-head h2 { font-size: var(--cds-font-size-heading); font-weight: 600; letter-spacing: -.01em; text-wrap: balance; }
+  .rj-section-head p { color: var(--color-fg-muted); max-width: 80ch; line-height: 1.5; }
+  .rj-banner { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: var(--cds-radius); border: 1px dashed var(--color-warn);
+    font-size: var(--cds-font-size-caption); line-height: 1.5; }
+  .rj-banner b { color: var(--color-warn); white-space: nowrap; }
+
+  .rj-grid { display: grid; gap: var(--cds-gap-lg) var(--cds-gap-xl); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (max-width: 720px) { .rj-grid { grid-template-columns: minmax(0, 1fr); } }
+  .rj-grid-2 { display: grid; gap: var(--cds-gap-md); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+  .rj-kpis { display: grid; gap: var(--cds-gap-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }
+  .rj-card { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: 8px; min-width: 0; align-content: start; }
+  .rj-card.sample { border-style: dashed; border-color: var(--color-warn); }
+  .rj-card h3 { font-size: var(--cds-font-size-body); font-weight: 600; }
+  .rj-card .rj-sub { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.45; }
+  .rj-kpi { background: var(--color-panel); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); padding: 12px 16px; display: grid; gap: 4px; min-width: 0; }
+  .rj-kpi.sample { border-style: dashed; border-color: var(--color-warn); }
+  .rj-kpi-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-weight: var(--cds-font-weight-medium); }
+  .rj-kpi-value { font-size: var(--cds-font-size-title); font-weight: 600; letter-spacing: -.01em; line-height: 1.15; }
+  .rj-kpi-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+  .rj-pubwarn { display: none; }
+  .rj-pubwarn.on { display: block; margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: rgba(192, 38, 45, 0.18); color: inherit; font-weight: var(--cds-font-weight-medium); }
+  .rj-recon-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .rj-pill { font-size: var(--cds-font-size-caption); padding: 0 8px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; display: inline-block; line-height: 1.5; }
+  .rj-bad { color: var(--color-bad); } .rj-ok { color: var(--color-ok); } .rj-warn { color: var(--color-warn); }
+
+  .rj-callouts { display: grid; gap: var(--cds-gap-sm); grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+  .rj-callout { border-left: 3px solid var(--color-fg); padding: 4px 0 4px 12px; display: grid; gap: 4px; }
+  .rj-callout b { font-size: var(--cds-font-size-title); font-weight: 600; letter-spacing: -.01em; }
+  .rj-callout span { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.45; }
+
+  .rj-controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  .rj-control { display: inline-flex; align-items: center; gap: 8px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .rj-seg { display: inline-flex; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); overflow: hidden; }
+  .rj-seg button { min-height: 32px; appearance: none; border: 0; background: none; font: inherit; font-size: var(--cds-font-size-caption); padding: 8px 12px; color: var(--color-fg-muted); cursor: pointer; }
+  .rj-seg button + button { border-left: 1px solid var(--color-border-line); }
+  .rj-seg button[aria-pressed="true"] { background: var(--color-fg); color: var(--color-bg); }
+
+  .rj-chart { position: relative; min-height: 120px; min-width: 0; }
+  .rj-chart svg { display: block; width: 100%; overflow: visible; }
+  .rj-chart text { fill: var(--cds-text-secondary); font-size: var(--cds-font-size-caption); font-family: var(--font-anthropic-sans); }
+  .rj-chart .rj-label { fill: var(--color-fg); }
+  .rj-chart text.rj-val, .rj-chart text.rj-ref { paint-order: stroke; stroke: var(--color-panel); stroke-width: 4px; stroke-linejoin: round; }
+  .rj-chart-sm { min-height: 60px; }
+  .rj-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .rj-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+  .rj-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover);
+    border-radius: var(--cds-radius); padding: 8px 12px; font-size: var(--cds-font-size-caption); white-space: normal; max-width: min(320px, 100%); z-index: 3; color: var(--color-fg); }
+
+  .rj-tablewrap { overflow-x: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+  .rj-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); }
+  .rj-table th, .rj-table td { padding: 8px 12px; text-align: right; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .rj-table thead th { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); background: var(--color-panel); }
+  #models-table th:first-child, #models-table td:first-child { position: sticky; left: 0; background: var(--color-bg); z-index: 1; box-shadow: 1px 0 0 var(--color-border-line); }
+  #models-table thead th:first-child { background: var(--color-panel); }
+  .rj-table .l { text-align: left; }
+  .rj-table .wrap { white-space: normal; min-width: 140px; }
+  .rj-table tbody tr:last-child td { border-bottom: 0; }
+  .rj-table tbody tr.rj-click { cursor: pointer; }
+  .rj-table tbody tr.rj-click:hover td { background: var(--color-panel); }
+  .rj-table tbody tr.rj-sel td { background: var(--color-panel); font-weight: var(--cds-font-weight-medium); }
+  .rj-table td.rj-bad { color: var(--color-bad); }
+  .rj-bar-cell { display: inline-block; height: 6px; border-radius: 3px; vertical-align: middle; margin-left: 6px; }
+  .rj-heat td { text-align: center; min-width: 52px; }
+  .rj-fail { color: var(--color-bad); font-size: var(--cds-font-size-caption); }
+  .rj-foot { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); line-height: 1.5; }
+  .rj-list { margin: 0; padding-left: 1.1em; display: grid; gap: 8px; line-height: 1.5; font-size: var(--cds-font-size-body); }
+  .rj-kpis.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  @media (max-width: 900px) { .rj-kpis.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .rj-kpi { align-content: start; }
+  @media (max-width: 900px) { .rj-tabs { -webkit-mask-image: linear-gradient(to right, #000 90%, transparent); mask-image: linear-gradient(to right, #000 90%, transparent); } }
+  @media (max-width: 900px) { .rj:not(.rj-on-overview) .rj-hero .rj-kpis, .rj:not(.rj-on-overview) .rj-hero .rj-meta { display: none; } }
+  @media (min-width: 521px) and (max-width: 1023px) {
+    .rj-hero .rj-kpis { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    .rj-hero .rj-kpis > :nth-child(-n+3) { grid-column: span 2; } .rj-hero .rj-kpis > :nth-child(n+4) { grid-column: span 2; }
+  }
+  @media (max-width: 520px) {
+    .rj-hero { padding: 16px; gap: 12px; }
+    .rj-title { font-size: var(--cds-font-size-title); }
+    .rj-kpi-value, .rj-hero .rj-kpi-value { font-size: var(--cds-font-size-heading); }
+    .rj-card { padding: var(--cds-pad-md); }
+    .rj-tab { padding: 10px 14px; }
+    .rj-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .rj-kpis > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  }
+  #rj-model { min-height: 36px; }
+  @media (pointer: coarse) { .rj .rj-seg button, .rj .rj-tab, .rj #rj-model { min-height: 44px; } .rj .rj-table tbody tr.rj-click td { padding-top: 14px; padding-bottom: 14px; } }
+  .rj b, .rj strong { font-weight: 600; }
+  #models-table tbody tr.rj-sel td:first-child, #models-table tbody tr.rj-click:hover td:first-child { background: var(--color-panel); }
+  #models-table tbody tr.rj-sel td:first-child { box-shadow: inset 3px 0 0 var(--color-fg), 1px 0 0 var(--color-border-line); }
+  .rj-table th.rj-sorted { color: var(--color-fg); font-weight: 600; }
+  .rj-kpis.k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 720px) { .rj-kpis.k3 { grid-template-columns: minmax(0, 1fr); } }
+  .rj-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .rj-dotkey i { width: 9px; height: 9px; border-radius: 50%; }
+
+  /* Phones: every table but the heatmap reads as stacked rows, each value beside its column's name (set when the row is drawn). */
+  @media (max-width: 560px) {
+    .rj-tablewrap:has(> .rj-table:not(.rj-heat)) { border: 0; border-radius: 0; overflow: visible; }
+    .rj-table:not(.rj-heat) thead { display: none; }
+    .rj-table:not(.rj-heat), .rj-table:not(.rj-heat) tbody { display: block; width: 100%; }
+    .rj-table:not(.rj-heat) tbody tr { display: block; padding: 12px 14px; margin-bottom: 8px; background: var(--color-bg, #fff);
+      border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+    .rj-table:not(.rj-heat) tbody tr:last-child { margin-bottom: 0; }
+    .rj-table:not(.rj-heat) td { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 3px 0; border: 0;
+      text-align: right; white-space: normal; min-width: 0; font-size: var(--cds-font-size-body); }
+    .rj-table:not(.rj-heat) td { justify-content: flex-end; }
+    .rj-table:not(.rj-heat) td::before { content: attr(data-label); flex: none; max-width: 48%; margin-right: auto; text-align: left; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+    .rj-table:not(.rj-heat) td:first-child { display: block; text-align: left; font-weight: 600; padding: 0 0 6px; }
+    .rj-table:not(.rj-heat) td:first-child::before, .rj-table:not(.rj-heat) td[colspan]::before, .rj-table:not(.rj-heat) td:not([data-label])::before { content: none; }
+    .rj-table:not(.rj-heat) td.wrap { display: block; text-align: left; }
+    .rj-table:not(.rj-heat) td.wrap::before { display: block; max-width: none; margin-bottom: 2px; }
+    .rj-table:not(.rj-heat) td:empty { display: none; }
+    #models-table tbody tr.rj-sel td:first-child, #models-table tbody tr.rj-click:hover td:first-child { background: none; box-shadow: none; }
+    #models-table tbody tr.rj-sel { border-color: var(--color-fg); box-shadow: inset 3px 0 0 var(--color-fg); }
+    #models-table td:first-child { position: static; box-shadow: none !important; border: 0; }
+    .rj-controls, .rj-control { min-width: 0; max-width: 100%; }
+    .rj-seg { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+    .rj-seg::-webkit-scrollbar { display: none; }
+    .rj-seg button { flex: none; white-space: nowrap; }
+  }
+
+  /* Upload sheets (editors): a quiet pill in the header and a dialog that checks the workbook before anything changes. */
+  .rj-upbtn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; appearance: none; cursor: pointer; font: inherit; font-size: var(--cds-font-size-caption);
+    font-weight: 600; color: var(--hero-fg); background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.35); border-radius: 999px; padding: 6px 14px; min-height: 32px; }
+  .rj-upbtn:hover { background: rgba(255,255,255,.2); }
+  .rj-upbtn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+  @media (max-width: 520px) { .rj-upbtn { margin-left: 0; } }
+  .rj-dialog { border: 0; padding: 0; border-radius: calc(var(--cds-radius) + 4px); width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+    color: var(--color-fg); background: var(--color-bg, #fff); box-shadow: 0 24px 60px rgba(11,35,64,.28); overflow: auto; overscroll-behavior: contain; }
+  .rj-dialog::backdrop { background: rgba(11,35,64,.45); }
+  .rj-dialog-body { display: grid; gap: 14px; padding: 22px; }
+  .rj-dialog h2 { font-size: var(--cds-font-size-heading); font-weight: 600; margin: 0; }
+  .rj-dialog-lead { color: var(--color-fg-muted); line-height: 1.5; margin: 0; }
+  .rj-file { display: grid; place-items: center; gap: 4px; text-align: center; padding: 18px; border: 1.5px dashed var(--color-border-line); border-radius: var(--cds-radius);
+    background: var(--color-panel); cursor: pointer; }
+  .rj-file:hover, .rj-file:focus-within { border-color: #1b4f86; }
+  .rj-file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+  .rj-file b { color: #133a66; }
+  .rj-file span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .rj-up { display: grid; gap: 10px; font-size: var(--cds-font-size-body); line-height: 1.5; }
+  .rj-up:empty { display: none; }
+  .rj-up-msg { padding: 10px 12px; border-radius: var(--cds-radius); background: var(--color-panel); }
+  .rj-up-msg.bad { background: color-mix(in srgb, var(--color-bad) 10%, var(--color-bg, #fff)); color: var(--color-bad); }
+  .rj-up-msg.ok { background: color-mix(in srgb, var(--color-ok) 12%, var(--color-bg, #fff)); }
+  .rj-up-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  @media (max-width: 520px) { .rj-up-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .rj-dialog-body { padding: 18px; } .rj-dialog-actions { margin: 0 -18px -18px; padding: 12px 18px 16px; bottom: -18px; } .rj-dialog-actions button { flex: 1; } }
+  .rj-up-grid div { padding: 10px 12px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); display: grid; gap: 2px; }
+  .rj-up-grid span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .rj-up-grid b { font-size: var(--cds-font-size-heading); }
+  .rj-up-checks { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: var(--cds-font-size-caption); }
+  .rj-up-checks li { display: flex; justify-content: space-between; gap: 12px; }
+  .rj-up-checks .pass { color: var(--color-ok); font-weight: 600; } .rj-up-checks .fail { color: var(--color-bad); font-weight: 600; }
+  .rj-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; position: sticky; bottom: -22px; margin: 0 -22px -22px; padding: 12px 22px 18px;
+    background: var(--color-bg, #fff); border-top: 1px solid var(--color-border-line); }
+  .rj-up-accept { display: flex; gap: var(--cds-gap-sm); align-items: flex-start; margin-top: var(--cds-gap-sm); font-size: var(--cds-font-size-body); cursor: pointer; }
+  .rj-up-accept input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+  .rj-btn, .rj-btn-ghost { appearance: none; font: inherit; font-weight: 600; border-radius: 999px; padding: 10px 18px; min-height: 40px; cursor: pointer; }
+  .rj-btn { background: #133a66; color: #ffffff; border: 1px solid #133a66; }
+  .rj-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .rj-btn-ghost { background: transparent; color: var(--color-fg); border: 1px solid var(--color-border-line); }
+</style>
+
+<div class="rj">
+  <div class="rj-hero" id="top">
+    <header class="rj-head">
+      <div class="rj-brandrow"><span class="rj-mark" aria-hidden="true">RJ</span><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span></div>
+      <h1 class="rj-title">Rejection and rework analysis</h1>
+      <p class="rj-lede">Overall rejection <b data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</b> · target <b data-draw="targetText">—</b> · <span data-draw="period" data-k="long" data-source="period">—</span></p>
+    </header>
+    <div class="rj-kpis" id="kpis" role="group" aria-label="Month-to-date rejection by department">
+      <div class="rj-kpi rj-lead"><span class="rj-kpi-label">Overall rejection</span><span class="rj-kpi-value" data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</span>
+        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="Overall">—</span><span data-draw="lastPct" data-dept="Overall" data-source="lastday" data-field="overall_pct" data-row="0">—</span></span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">CR · casting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CR" data-source="mtd" data-field="pct" data-where="dept=CR">—</span>
+        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CR">—</span><span data-draw="lastPct" data-dept="CR" data-source="lastday" data-field="cr_pct" data-row="0">—</span></span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">CR without warm-up</span><span class="rj-kpi-value" data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</span>
+        <span class="rj-kpi-foot">Excludes <span data-draw="crxWarm" data-source="crsplit" data-field="warm_up" data-row="0">—</span></span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">Warm-up · last casting day</span><span class="rj-kpi-value" data-draw="warmKpi" data-source="warmup" data-field="warm_up" data-row="0">—</span>
+        <span class="rj-kpi-foot"><span data-draw="warmPill">—</span><span data-draw="warmFoot" data-source="warmup" data-field="warm_pct" data-row="0">—</span></span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">MR · machining</span><span class="rj-kpi-value" data-draw="kpi" data-dept="MR" data-source="mtd" data-field="pct" data-where="dept=MR">—</span>
+        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="MR">—</span><span data-draw="lastPct" data-dept="MR" data-source="lastday" data-field="mr_pct" data-row="0">—</span></span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">CRAM · found after casting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CRAM" data-source="mtd" data-field="pct" data-where="dept=CRAM">—</span>
+        <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CRAM">—</span><span data-draw="lastPct" data-dept="CRAM" data-source="lastday" data-field="cram_pct" data-row="0">—</span></span></div>
+    </div>
+
+    <p class="rj-pubwarn" data-draw="pubCheck" data-source="daily" role="status"></p>
+    <div class="rj-meta">
+      <span class="rj-key"><i class="rj-dot real"></i>Plant workbook figures</span>
+      <span class="rj-key"><i class="rj-dot sample"></i>Sample data, shown until plant records arrive</span>
+      <span>Source: plant Daily Production Rejection Report, <span data-draw="period" data-k="month" data-source="period">—</span></span>
+      <button type="button" class="rj-upbtn" id="upload-sheets" hidden aria-haspopup="dialog"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload sheets</button>
+    </div>
+  </div>
+
+
+  <dialog class="rj-dialog" id="upload-dialog" aria-labelledby="upload-title">
+    <form method="dialog" class="rj-dialog-body">
+      <h2 id="upload-title">Upload the latest sheets</h2>
+      <p class="rj-dialog-lead">Choose the plant's Daily Production Rejection Report. It is read on this device, and you see the period, totals and checks before anything on the dashboard changes.</p>
+      <label class="rj-file"><input type="file" id="upload-file" accept=".xlsm,.xlsx"><b>Choose workbook</b><span>.xlsm or .xlsx · the Rej. Trends, stage and Detailed Rework Data sheets are read</span></label>
+      <div data-draw="uploadStatus" aria-live="polite"></div>
+      <div class="rj-dialog-actions"><button value="cancel" class="rj-btn-ghost">Close</button><button type="button" class="rj-btn" id="upload-apply" disabled>Replace the dashboard data</button></div>
+    </form>
+  </dialog>
+
+  <nav class="rj-nav" aria-label="Sections"><div class="rj-tabs" role="tablist" aria-label="Sections">
+    <button class="rj-tab" role="tab" id="tab-overview" aria-controls="overview" data-tab="overview" aria-selected="true">Overview</button>
+    <button class="rj-tab" role="tab" id="tab-models" aria-controls="models" data-tab="models" aria-selected="false">Models</button>
+    <button class="rj-tab" role="tab" id="tab-defects" aria-controls="defects" data-tab="defects" aria-selected="false">Defects &amp; detection</button>
+    <button class="rj-tab" role="tab" id="tab-rework" aria-controls="rework" data-tab="rework" aria-selected="false">Rework</button>
+    <button class="rj-tab" role="tab" id="tab-data" aria-controls="data" data-tab="data" aria-selected="false">Data &amp; KPIs</button>
+    <span class="rj-tabsep" aria-hidden="true"></span>
+    <button class="rj-tab" role="tab" id="tab-machines" aria-controls="machines" data-tab="machines" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Machine · shift · die<span class="rj-vh">, sample data</span></button>
+    <button class="rj-tab" role="tab" id="tab-cost" aria-controls="cost" data-tab="cost" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Cost<span class="rj-vh">, sample data</span></button>
+    <button class="rj-tab" role="tab" id="tab-actions" aria-controls="actions" data-tab="actions" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Actions<span class="rj-vh">, sample data</span></button>
+  </div></nav>
+
+  <!-- ============ OVERVIEW ============ -->
+  <section class="rj-section" id="overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+    <h2 class="rj-vh">Overview</h2>
+    <div class="rj-card" id="drivers">
+      <h3>What drives the losses</h3>
+      <div class="rj-callouts">
+        <div class="rj-callout"><b data-draw="drv" data-field="spl_share" data-source="drivers" data-row="0">—</b><span>of CRAM on SPL FR LW + SPL RR LW</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="air_share" data-source="drivers" data-row="0">—</b><span>of CRAM is air leakage · <span data-draw="drv" data-field="air_spl" data-source="drivers" data-row="0">—</span> on SPL</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="bb_share" data-source="drivers" data-row="0">—</b><span>of MR is bearing bore oversize</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="late_share" data-source="drivers" data-row="0">—</b><span>of CRAM found only at PT or final</span></div>
+      </div>
+    </div>
+
+    <div class="rj-grid-2" id="overview-figures">
+      <div class="rj-card" id="ov-models"><h3>CRAM by model</h3><p class="rj-sub" data-draw="ovModelsNote" data-source="models">—</p>
+        <div class="rj-chart" data-draw="ovModels" data-source="models" role="img" aria-label="CRAM rejects by model, top six"></div></div>
+      <div class="rj-card" id="ov-stages"><h3>Where CRAM is found</h3><p class="rj-sub">Parts · share of CRAM</p>
+        <div class="rj-chart" data-draw="ovStages" data-source="models" role="img" aria-label="CRAM rejects by the stage that found them"></div></div>
+    </div>
+
+    <div class="rj-card" id="trend">
+      <h3>Daily rejection rate against target</h3>
+      <div class="rj-legend rj-dotkey"><span><i style="background:var(--rj-rej)"></i>Above target</span><span><i style="background:var(--rj-ok)"></i>Within target</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--rj-neutral)"></i>No casting that day: shown as 0, rejects counted in the month</span></div>
+      <div class="rj-grid">
+        <div><h4 class="rj-sub">Overall</h4><div class="rj-chart" data-draw="trend" data-dept="Overall" data-label="Daily overall rejection rate" data-source="days" role="img" aria-label="Daily overall rejection rate with target"></div></div>
+        <div><h4 class="rj-sub">CR</h4><div class="rj-chart" data-draw="trend" data-dept="CR" data-label="Daily casting rejection rate" data-source="days" role="img" aria-label="Daily casting rejection rate with target"></div></div>
+        <div><h4 class="rj-sub">MR</h4><div class="rj-chart" data-draw="trend" data-dept="MR" data-label="Daily machining rejection rate" data-source="days" role="img" aria-label="Daily machining rejection rate with target"></div></div>
+        <div><h4 class="rj-sub">CRAM</h4><div class="rj-chart" data-draw="trend" data-dept="CRAM" data-label="Daily CRAM rejection rate" data-source="days" role="img" aria-label="Daily CRAM rejection rate with target"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MODELS ============ -->
+  <section class="rj-section" id="models" role="tabpanel" aria-labelledby="tab-models" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Rejection by model</h2>
+      <p>Click a model for its detail · CR on GDC production · MR and CRAM on net machining</p></div>
+    <div class="rj-controls">
+      <span class="rj-control">Sort by
+        <span class="rj-seg" id="modelSort" role="group" aria-label="Sort models by">
+          <button type="button" data-sort="cram" aria-pressed="true">CRAM parts</button>
+          <button type="button" data-sort="cram_pct" aria-pressed="false">CRAM %</button>
+          <button type="button" data-sort="cr" aria-pressed="false">Casting defects</button>
+          <button type="button" data-sort="mr" aria-pressed="false">MR parts</button>
+        </span></span>
+    </div>
+    <div class="rj-tablewrap" id="models-table">
+      <table class="rj-table" data-source="models" data-row-key="model">
+        <thead><tr>
+          <th class="l" data-field="model">Model</th><th data-field="cram">CRAM</th><th data-field="cram_pct">CRAM %</th><th data-field="cram_share">Share of CRAM</th>
+          <th data-field="net_mc">Net machining</th><th data-field="mr">MR</th><th data-field="mr_pct">MR %</th>
+          <th data-field="gdc_prod">GDC prod.</th><th data-field="cr">Casting defects</th><th data-field="cr_pct">Defect % (excl. warm-up)</th><th data-field="warm_up">Warm-up</th><th class="l" data-field="customer">Customer</th>
+        </tr></thead>
+        <tbody data-draw="modelRows"></tbody>
+      </table>
+    </div>
+
+    <div class="rj-card" id="model-detail">
+      <div class="rj-controls"><h3>Model detail</h3>
+        <span class="rj-control"><label for="rj-model">Model</label><select class="dash-select" id="rj-model" data-draw="modelPick" data-source="models" aria-label="Model"></select></span></div>
+      <div class="rj-kpis k4">
+        <div class="rj-kpi"><span class="rj-kpi-label">CR % (excl. warm-up)</span><span class="rj-kpi-value" data-draw="mk" data-k="cr_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="cr">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">MR %</span><span class="rj-kpi-value" data-draw="mk" data-k="mr_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="mr">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">CRAM %</span><span class="rj-kpi-value" data-draw="mk" data-k="cram_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="cram">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">Share of plant CRAM</span><span class="rj-kpi-value" data-draw="mk" data-k="cram_share" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="customer">—</span></div>
+      </div>
+      <div class="rj-grid-2">
+        <div><h4 class="rj-sub">Top 4 defects at each stage (GDC, machining, CRAM)</h4><div class="rj-chart" data-draw="modelDefects" data-source="model_defect" role="img" aria-label="Top defects of the selected model"></div></div>
+        <div><h4 class="rj-sub">Where its CRAM was found</h4><div class="rj-chart" data-draw="modelStages" data-source="models" role="img" aria-label="Where the selected model's CRAM rejects were found"></div>
+          <h4 class="rj-sub" style="margin-top:16px">Daily CRAM % of pieces received (before setting deduction)</h4><div class="rj-chart" data-draw="modelTrend" data-label="Daily CRAM rate of the selected model" data-source="model_daily" role="img" aria-label="Daily CRAM rate of the selected model"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DEFECTS ============ -->
+  <section class="rj-section" id="defects" role="tabpanel" aria-labelledby="tab-defects" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Defects and where they are found</h2>
+      <p>Warm-up shots are excluded from the GDC ranking</p></div>
+    <div class="rj-controls"><span class="rj-control">Department
+      <span class="rj-seg" id="deptSeg" role="group" aria-label="Department">
+        <button type="button" data-dept="CRAM" aria-pressed="true">CRAM</button>
+        <button type="button" data-dept="GDC (CR)" aria-pressed="false">GDC (CR)</button>
+        <button type="button" data-dept="Machining (MR)" aria-pressed="false">Machining (MR)</button>
+      </span></span></div>
+    <div class="rj-grid-2">
+      <div class="rj-card" id="pareto"><h3>Pareto, month to date</h3><p class="rj-sub" data-draw="paretoNote" data-source="model_defect">—</p>
+        <div class="rj-chart" data-draw="pareto" data-source="model_defect" role="img" aria-label="Defect Pareto for the selected department"></div></div>
+      <div class="rj-card" id="detection"><h3>CRAM defects by the stage that found them</h3><p class="rj-sub" data-draw="stageNote" data-source="defectStage">—</p>
+        <div class="rj-legend"><span><i style="background:var(--rj-rej-3)"></i>Machining</span><span><i style="background:var(--rj-rej)"></i>PT</span><span><i style="background:var(--rj-rej-dark)"></i>Final</span></div>
+        <div class="rj-chart" data-draw="stageDefects" data-source="defectStage" role="img" aria-label="Top CRAM defects split by detection stage"></div></div>
+    </div>
+    <div class="rj-card" id="leak"><h3>Air leakage by die · SPL light-weight wheels</h3>
+      <p class="rj-sub" data-draw="leakNote" data-source="leak_die">—</p>
+      <div class="rj-controls"><span class="rj-control">Model
+        <span class="rj-seg" id="leakSeg" role="group" aria-label="Leak-test model">
+          <button type="button" data-leak="SPL FR LW" aria-pressed="true">SPL FR LW</button>
+          <button type="button" data-leak="SPL RR LW" aria-pressed="false">SPL RR LW</button>
+        </span></span></div>
+      <div class="rj-grid-2">
+        <div><h4 class="rj-sub">Leak % by die · failures ÷ wheels cast on the die · - - model average</h4>
+          <div class="rj-chart" data-draw="leakDie" data-source="leak_die" role="img" aria-label="Leak failure rate by die"></div></div>
+        <div><h4 class="rj-sub">Leak % by casting date · wheels cast after about 20 Nov are mostly not tested yet</h4>
+          <div class="rj-chart" data-draw="leakMfg" data-source="leak_mfg" role="img" data-label="Leak % by casting date" aria-label="Leak failure rate by casting date"></div>
+          <h4 class="rj-sub" style="margin-top:14px">Days from casting to the leak test</h4>
+          <div class="rj-chart" data-draw="leakLag" data-source="leak_tests" role="img" aria-label="Days from casting to the leak test"></div>
+          <h4 class="rj-sub" style="margin-top:14px">Failures by GDC machine · through the die's machine on the casting day</h4>
+          <div class="rj-chart" data-draw="leakMachine" data-source="leak_machine" role="img" aria-label="Leak failures by GDC machine"></div></div>
+      </div></div>
+    <div class="rj-card" id="heatmap"><h3>Model × defect</h3><p class="rj-sub">Top 8 models × top 8 defects · parts rejected · darker = more</p>
+      <div class="rj-tablewrap"><table class="rj-table rj-heat" data-source="model_defect"><thead data-draw="heatHead"></thead><tbody data-draw="heatRows"></tbody></table></div></div>
+  </section>
+
+  <!-- ============ MACHINES (SAMPLE) ============ -->
+  <section class="rj-section" id="machines" role="tabpanel" aria-labelledby="tab-machines" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Machine, shift and die comparison</h2>
+      <p>Same model and defect, compared by die, machine and shift</p></div>
+    <div class="rj-banner"><b>SAMPLE DATA</b><span>Failure totals are November's real counts; the split by die, machine and shift is illustrative.</span></div>
+    <div class="rj-controls"><span class="rj-control">Study
+      <span class="rj-seg" id="studySeg" role="group" aria-label="Study">
+        <button type="button" data-study="Leak test|SPL RR LW" aria-pressed="true">Leak test · SPL RR LW</button>
+        <button type="button" data-study="Leak test|SPL FR LW" aria-pressed="false">Leak test · SPL FR LW</button>
+        <button type="button" data-study="Bearing bore O/S|All models" aria-pressed="false">Bearing bore O/S</button>
+      </span></span></div>
+    <div class="rj-kpis k4">
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Pieces checked (first test)</span><span class="rj-kpi-value" data-draw="sk" data-k="tested" data-source="sample_cells">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Failure rate</span><span class="rj-kpi-value" data-draw="sk" data-k="rate" data-source="sample_cells">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Highest die / tool</span><span class="rj-kpi-value" data-draw="sk" data-k="worst" data-source="sample_cells">—</span><span class="rj-kpi-foot" data-draw="sk" data-k="worstFoot">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Retests that failed again</span><span class="rj-kpi-value" data-draw="sk" data-k="retest" data-source="sample_cells">—</span></div>
+    </div>
+    <div class="rj-grid-2">
+      <div class="rj-card sample" id="by-die"><h3>Failure rate by die / tool</h3><p class="rj-sub">Failures of pieces tested · dashed line = average</p>
+        <div class="rj-chart" data-draw="dieChart" data-source="sample_cells" role="img" aria-label="Failure rate by die or tool (sample data)"></div></div>
+      <div class="rj-card sample" id="by-shift"><h3>Failure rate by shift and machine</h3>
+        <h4 class="rj-sub">By shift</h4><div class="rj-chart rj-chart-sm" data-draw="shiftChart" data-source="sample_cells" role="img" aria-label="Failure rate by shift (sample data)"></div>
+        <h4 class="rj-sub">By test station or machine</h4><div class="rj-chart rj-chart-sm" data-draw="machineChart" data-source="sample_cells" role="img" aria-label="Failure rate by machine (sample data)"></div></div>
+    </div>
+    <div class="rj-card sample" id="cells"><h3>Top 10 combinations by failure rate</h3><p class="rj-sub">At least 1,000 pieces tested · × = times the study average</p>
+      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Die / tool</th><th class="l">Machine</th><th class="l">Shift</th><th>Tested</th><th>Failed</th><th>Failure %</th><th>vs average</th></tr></thead><tbody data-draw="cellRows" data-source="sample_cells"></tbody></table></div></div>
+  </section>
+
+  <!-- ============ REWORK ============ -->
+  <section class="rj-section" id="rework" role="tabpanel" aria-labelledby="tab-rework" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Rework and recovery</h2>
+      <p>Rework counts operations, not unique wheels: a wheel can go to welding and runout and is counted in each (plant rule, 30 Nov)</p></div>
+    <div class="rj-kpis k4">
+      <div class="rj-kpi"><span class="rj-kpi-label">Rework operations</span><span class="rj-kpi-value" data-draw="rwk" data-k="total" data-source="reworkSum">—</span><span class="rj-kpi-foot"><span data-draw="period" data-k="short" data-source="period">—</span>, five categories</span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">PT runout share</span><span class="rj-kpi-value" data-draw="rwk" data-k="runout_share" data-source="reworkSum">—</span><span class="rj-kpi-foot" data-draw="rwk" data-k="runout_pct">—</span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">Casting rework without a cause</span><span class="rj-kpi-value" data-draw="rwk" data-k="other_share" data-source="reworkSum">—</span><span class="rj-kpi-foot">Booked as "Other"</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Minutes per recovered wheel · runout</span><span class="rj-kpi-value" data-draw="rwk" data-k="mins" data-source="sample_rework">—</span><span class="rj-kpi-foot">Sample</span></div>
+    </div>
+    <div class="rj-grid-2">
+      <div class="rj-card" id="rework-pareto"><h3>Rework by category and cause</h3><p class="rj-sub">Quantity · % of machining production</p>
+        <div class="rj-chart" data-draw="reworkPareto" data-source="reworkSum" role="img" aria-label="Rework quantity by category and cause"></div></div>
+      <div class="rj-card" id="rework-trend"><h3>Daily rework % of machining production</h3>
+        <div class="rj-legend"><span><i style="background:var(--rj-rw)"></i>PT runout</span><span><i style="background:var(--rj-rw-2)"></i>Casting rework</span><span><i style="background:var(--rj-neutral)"></i>PT welding</span></div>
+        <div class="rj-chart" data-draw="reworkTrend" data-label="Daily rework rates" data-source="rework_daily days" role="img" aria-label="Daily rework rates"></div></div>
+    </div>
+    <div class="rj-card sample" id="recovery"><h3>Recovery outcome</h3><p class="rj-sub"><b class="rj-warn">Sample values</b> · what a rework log would show</p>
+      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
+  </section>
+
+  <!-- ============ COST (SAMPLE) ============ -->
+  <section class="rj-section" id="cost" role="tabpanel" aria-labelledby="tab-cost" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Cost of poor quality</h2>
+      <p>Real reject counts × cost at the stage each part reached</p></div>
+    <div class="rj-banner"><b>SAMPLE COSTS</b><span>Rupee values per piece and scrap credit are placeholders.</span></div>
+    <div class="rj-kpis k3">
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Estimated cost, <span data-draw="period" data-k="short" data-source="period">—</span></span><span class="rj-kpi-value" data-draw="ck" data-k="total" data-source="copq">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Share found late (PT or final)</span><span class="rj-kpi-value" data-draw="ck" data-k="late_share" data-source="copq">—</span><span class="rj-kpi-foot">Share of estimated cost · Overview: <span data-draw="drv" data-field="late_share" data-source="drivers" data-row="0">—</span> of CRAM parts</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Top model</span><span class="rj-kpi-value" data-draw="ck" data-k="top" data-source="copq">—</span><span class="rj-kpi-foot" data-draw="ck" data-k="topFoot">—</span></div>
+    </div>
+    <div class="rj-card sample" id="copq"><h3>Estimated cost by model and stage found</h3>
+      <div class="rj-legend"><span><i style="background:var(--rj-rej-4)"></i>Casting</span><span><i style="background:var(--rj-rej-3)"></i>Machining (MR + CRAM)</span><span><i style="background:var(--rj-rej)"></i>PT</span><span><i style="background:var(--rj-rej-dark)"></i>Final</span></div>
+      <p class="rj-sub">11 costed models · rejects on other models, warm-up and setting are not priced</p>
+      <div class="rj-chart" data-draw="copqChart" data-source="copq" role="img" aria-label="Estimated cost of rejects by model (sample costs)"></div></div>
+  </section>
+
+  <!-- ============ ACTIONS (SAMPLE) ============ -->
+  <section class="rj-section" id="actions" role="tabpanel" aria-labelledby="tab-actions" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Corrective actions</h2></div>
+    <div class="rj-banner"><b>SAMPLE ACTIONS</b><span>Illustrative entries · owners shown by role.</span></div>
+    <div class="rj-kpis" data-draw="actionKpis" data-source="sample_actions"></div>
+    <div class="rj-tablewrap" id="actions-table"><table class="rj-table"><thead><tr><th class="l">Action</th><th class="l wrap">Issue</th><th class="l">Model</th><th class="l">Owner</th><th class="l">Due</th><th class="l">Status</th><th>Before</th><th>After</th><th class="l wrap">Verification</th></tr></thead><tbody data-draw="actionRows" data-source="sample_actions"></tbody></table></div>
+  </section>
+
+  <!-- ============ DATA & KPIs ============ -->
+  <section class="rj-section" id="data" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Data coverage and KPI definitions</h2>
+      <p>Workbook totals rebuilt from the stage sheets · KPI definitions to agree</p></div>
+    <div class="rj-card" id="recon"><h3>Reconciliation checks</h3>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="recon" data-row-key="check"><thead><tr><th class="l wrap" data-field="check">Check</th><th data-field="register">Register</th><th data-field="rebuilt">Rebuilt</th><th data-field="difference">Difference</th><th class="l">Result</th></tr></thead><tbody data-draw="reconRows"></tbody></table></div></div>
+    <div class="rj-card" id="kpi-register"><h3>KPI register</h3><p class="rj-sub">Decisions agreed with the plant on 30 Nov are marked Agreed</p>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="kpi_register" data-row-key="kpi"><thead><tr><th class="l" data-field="kpi">KPI</th><th class="l wrap" data-field="numerator">Numerator</th><th class="l wrap" data-field="denominator">Denominator</th><th class="l" data-field="source">Source</th><th class="l wrap" data-field="exclusions">Exclusions</th><th class="l" data-field="owner">Owner</th><th class="l" data-field="status" style="min-width:150px">Status</th></tr></thead><tbody data-draw="kpiRows"></tbody></table></div></div>
+    <div class="rj-card" id="issues"><h3>Workbook issues to resolve</h3>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="workbook_issues" data-row-key="issue"><thead><tr><th class="l wrap" data-field="issue">Issue</th><th class="l" data-field="where">Where</th><th class="l wrap" data-field="effect">Effect</th><th class="l wrap" data-field="ask">Ask</th></tr></thead><tbody data-draw="issueRows"></tbody></table></div></div>
+    <div class="rj-card" id="decisions"><h3>Plant decisions, 30 Nov</h3>
+      <ol class="rj-list">
+        <li><b>Defect-wise counts</b> come from the GDC Stage tab. Defect Sum's "Bore B/H" column is the warm-up column under the wrong heading; the final November sheet corrects it.</li>
+        <li><b>No casting that day</b> (Sunday or holiday machining): the day's CR and overall rates show 0; its rejects count in the month total.</li>
+        <li><b>Overall target is 5%</b>, warm-up included. The 8% in the mail summary is withdrawn.</li>
+        <li><b>Warm-up</b> is tracked both ways: shots per day against the phase-1 target of 60, and as a share of that day's casting.</li>
+        <li><b>Rework counts operations.</b> A wheel can go to welding and runout and counts in each. A wheel scrapped after rework is booked as non-filling (welding) or bend/sizing (runout).</li>
+        <li><b>November totals cover 1–30 Nov.</b> The 1 Dec row in Rej. Trends is not part of November.</li>
+        <li><b>Workbooks with differing checks</b> (owner, 30 Nov): the final November sheet may be published with its reconciliation differences shown, once the editor has reviewed them and ticked the confirmation. The differences stay visible under Data &amp; KPIs.</li>
+        <li><b>Machine-setting rejects</b> (plant, 30 Nov): setting wheels are casting rejections used in setting and are booked in <b>CR only</b>, every day. CR and the overall rate include all of them. The register booked them into CR on 1–13 Nov only; the dashboard adds the rest to CR, and the reconciliation shows the register's difference.</li>
+        <li><b>Leak test</b> (plant, 30 Nov): each wheel is tested <b>once</b>; a leaking wheel cannot be corrected, so a first-test failure is a final reject (no retests). The plant keeps a model-wise and die-wise leakage tracker; the full month's report is to follow.</li>
+      </ol></div>
+    <div class="rj-card" id="requests"><h3>Requests to the plant</h3>
+      <ol class="rj-list">
+        <li>Signed 27 Nov machine-by-shift register (346 CR + 85 MR + 313 CRAM = 744)</li>
+        <li>Leakage tracker, model-wise and die-wise, for the full month (promised by the plant, 30 Nov)</li>
+        <li>Opening WIP for 10, 15 and 22 Nov</li>
+        <li>PT runout rework log</li>
+        <li>Final November sheet, 1–30 Nov, with the Defect Sum heading corrected (promised for 1 Dec)</li>
+        <li>Decisions still open: LM block · "Other" casting-rework causes · point 2 of 30 Nov (the plant replies tomorrow)</li>
+      </ol></div>
+  </section>
+</div>
+
+<script>
+  // ---------- shared helpers and fixed references ----------
+  window.RJ = window.RJ || {};
+  RJ.TARGETS = { Overall: 0.05, CR: 0.02, MR: 0.003, CRAM: 0.027 };   // department targets; overall 5% agreed by the plant (30 Nov), warm-up included
+  RJ.OVERALL = [0.05];   // plant decision 30 Nov: the overall target is 5% only (the 8% in the mail summary is withdrawn)
+  RJ.WARM_TARGET = 60;   // warm-up shots per day (phase 1 target); warm-up also counts in the 5%
+  RJ.FIELD = { Overall: 'overall_pct', CR: 'cr_pct', MR: 'mr_pct', CRAM: 'cram_pct' };
+  RJ.CRAM_STAGES = ['CRAM found at machining', 'CRAM found at PT', 'CRAM found at final'];
+  RJ.state = { sort: 'cram', model: 'SPL RR LW', dept: 'CRAM', study: 'Leak test|SPL RR LW', leak: 'SPL FR LW' };
+  RJ.pct = (v, d = 2) => (v == null || !isFinite(v)) ? '—' : (v * 100).toFixed(d) + '%';
+  RJ.int = (v) => (v == null || !isFinite(v)) ? '—' : d3.format(',')(Math.round(v));
+  RJ.inr = (v) => (v == null || !isFinite(v)) ? '—' : '₹' + d3.format(',.1f')(v / 1e5) + ' L';   // one unit everywhere: lakh, one decimal
+  RJ.day = (s) => d3.utcFormat('%-d %b')(new Date(s + 'T00:00:00Z'));
+  RJ.defect = (s) => {   // "C.I. RING SHIFT" -> "C.I. ring shift" (codes like B/H, O/S, CI kept)
+    const t = String(s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/c\.i\.\s?/g, 'ci ').replace(/\bb\.\s?h\.?(?=\s|$)/g, 'b/h').replace(/\bspk\b/g, 'spoke').replace(/non filling/g, 'non-filling').replace(/\s+/g, ' ');
+    return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/\b(ci|b\/h|o\/s|u\/s|u\/c|n\/f|od|vmc|m\/c|m\/m|dft|pt|ng)\b/gi, (m) => m.toUpperCase());
+  };
+  RJ.colors = () => [dash.colors[0], dash.colors[1] || dash.colors[0], dash.colors[2] || dash.colors[0], dash.colors[3] || dash.colors[1] || dash.colors[0]];
+  RJ.P = { dark: 'var(--rj-rej-dark)', rej: 'var(--rj-rej)', rej2: 'var(--rj-rej-2)', rej3: 'var(--rj-rej-3)', rej4: 'var(--rj-rej-4)', rw: 'var(--rj-rw)', rw2: 'var(--rj-rw-2)', ok: 'var(--rj-ok)', neutral: 'var(--rj-neutral)' };
+  RJ.ok = (id) => dash.data(id).status === 'ok';
+  RJ.empty = (el, s) => { const err = s && s.status === 'error'; el.replaceChildren(Object.assign(document.createElement('p'), { className: err ? 'rj-fail' : 'rj-foot', textContent: err ? 'This data did not load.' : '—' })); };
+  RJ.tip = (host) => { const t = document.createElement('div'); t.className = 'rj-tip'; t.hidden = true; host.append(t);
+    return { show(ev, text) { t.textContent = text; t.hidden = false; const b = host.getBoundingClientRect();
+      clearTimeout(t._h); if (ev.pointerType && ev.pointerType !== 'mouse') t._h = setTimeout(() => { t.hidden = true; }, 3500);
+      const x = Math.max(0, Math.min(ev.clientX - b.left + 12, host.clientWidth - t.offsetWidth)); t.style.left = x + 'px'; t.style.top = Math.max(0, ev.clientY - b.top - t.offsetHeight - 8) + 'px'; },
+      hide() { t.hidden = true; } }; };
+
+  /** Horizontal bars. rows: {label, value, text, color, title}. opts: {max, ref, fmt}. */
+  RJ.hbar = (el, rows, opts = {}) => {
+    const W = Math.max(260, el.clientWidth), m = { t: 4, r: 12, b: 4 };
+    el.dataset.base = el.dataset.base || el.getAttribute('aria-label') || '';
+    el.setAttribute('aria-label', el.dataset.base + ': ' + rows.map((r) => `${r.label} ${r.text || r.value}`).join('; '));
+    const svg = d3.create('svg').attr('aria-hidden', 'true');
+    el.replaceChildren(svg.node());
+    const probe = svg.append('g').selectAll('text').data(rows).join('text').text((r) => r.label);
+    const need = (d3.max(probe.nodes(), (n) => n.getComputedTextLength()) || 80) + 12; probe.remove();
+    const compact = W < 480 || need > W * 0.42;   // phone width: each label sits above its bar instead of being cut off
+    const lw = compact ? 0 : need, bh = (opts.bh || 26) + (compact ? 14 : 0), y0 = compact ? 14 : 0;
+    const vprobe = svg.append('g').selectAll('text').data(rows).join('text').text((r) => r.text || '');
+    const tw = (d3.max(vprobe.nodes(), (n) => n.getComputedTextLength()) || 0) + 10; vprobe.remove();
+    const H = m.t + m.b + rows.length * bh; svg.attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+    const ext = opts.ref != null ? Math.max(opts.ref, d3.max(rows, (r) => r.value) || 0) : 0;
+    const x = d3.scaleLinear().domain([0, opts.max || ext || d3.max(rows, (r) => r.value) || 1]).range([lw, Math.max(lw + 20, W - m.r - tw - (opts.ref != null ? 12 : 0))]);
+    if (opts.ref != null) svg.append('line').attr('x1', x(opts.ref)).attr('x2', x(opts.ref)).attr('y1', 0).attr('y2', H).style('stroke', 'var(--cds-chart-reference)').attr('stroke-dasharray', '4 3');   // behind the bars
+    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${m.t + i * bh})`);
+    if (compact) g.append('text').attr('class', 'rj-label').attr('x', 0).attr('y', 11).text((r) => r.label);
+    else g.append('text').attr('class', 'rj-label').attr('x', lw - 8).attr('y', bh / 2).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.label);
+    g.append('rect').attr('x', lw).attr('y', y0 + 5).attr('height', bh - y0 - 10).attr('rx', 2).attr('width', (r) => Math.max(1, x(r.value) - lw)).style('fill', (r) => r.color || RJ.P.rej)
+      .style('fill-opacity', (r) => (r.fade ? 0.65 : 1));   // context bars: the series colour, lighter, still 3:1 against the card
+    g.append('text').attr('class', 'rj-val').attr('x', (r) => (opts.ref != null ? W - m.r : x(r.value) + 6)).attr('text-anchor', opts.ref != null ? 'end' : 'start')   // with an average line: values in their own column
+      .attr('y', y0 + (bh - y0) / 2).attr('dy', '0.35em').text((r) => r.text || '');
+    const tip = RJ.tip(el);
+    g.append('rect').attr('x', 0).attr('width', W).attr('height', bh).style('fill', 'transparent')
+      .on('pointermove pointerdown', (ev, r) => tip.show(ev, r.title || `${r.label}: ${r.text || r.value}`)).on('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hide(); });
+  };
+
+  /** Stacked horizontal bars. rows: {label, parts:[v...], title}. keys: names; colors. */
+  RJ.stack = (el, rows, keys, colors, fmt) => {
+    const W = Math.max(260, el.clientWidth), m = { t: 4, r: 12, b: 4 };
+    el.dataset.base = el.dataset.base || el.getAttribute('aria-label') || '';
+    el.setAttribute('aria-label', el.dataset.base + ': ' + rows.map((r) => r.label + ' ' + r.parts.map((v, k) => `${keys[k]} ${fmt(v)}`).join(', ')).join('; '));
+    const svg = d3.create('svg').attr('aria-hidden', 'true');
+    el.replaceChildren(svg.node());
+    const probe = svg.append('g').selectAll('text').data(rows).join('text').text((r) => r.label);
+    const need = (d3.max(probe.nodes(), (n) => n.getComputedTextLength()) || 80) + 12; probe.remove();
+    const compact = W < 480 || need > W * 0.42, lw = compact ? 0 : need, bh = compact ? 40 : 26, y0 = compact ? 14 : 0;
+    const tot = (r) => d3.sum(r.parts);
+    const vprobe = svg.append('g').selectAll('text').data(rows).join('text').text((r) => fmt(tot(r)));
+    const tw = (d3.max(vprobe.nodes(), (n) => n.getComputedTextLength()) || 0) + 10; vprobe.remove();
+    const H = m.t + m.b + rows.length * bh; svg.attr('viewBox', `0 0 ${W} ${H}`).attr('height', H);
+    const x = d3.scaleLinear().domain([0, d3.max(rows, tot) || 1]).range([lw, Math.max(lw + 20, W - m.r - tw)]);
+    const tip = RJ.tip(el);
+    const g = svg.append('g').selectAll('g').data(rows).join('g').attr('transform', (r, i) => `translate(0,${m.t + i * bh})`);
+    if (compact) g.append('text').attr('class', 'rj-label').attr('x', 0).attr('y', 11).text((r) => r.label);
+    else g.append('text').attr('class', 'rj-label').attr('x', lw - 8).attr('y', bh / 2).attr('dy', '0.35em').attr('text-anchor', 'end').text((r) => r.label);
+    g.each(function (r) {
+      let acc = 0; const gg = d3.select(this);
+      r.parts.forEach((v, k) => { if (!v) return; gg.append('rect').attr('x', x(acc)).attr('y', y0 + 5).attr('height', bh - y0 - 10).attr('width', Math.max(0.5, x(acc + v) - x(acc))).style('fill', colors[k]).style('stroke', 'var(--color-panel)').attr('stroke-width', 1); acc += v; });
+      gg.append('text').attr('class', 'rj-val').attr('x', x(acc) + 6).attr('y', y0 + (bh - y0) / 2).attr('dy', '0.35em').text(fmt(acc));
+      gg.append('rect').attr('x', 0).attr('width', W).attr('height', bh).style('fill', 'transparent')
+        .on('pointermove pointerdown', (ev) => tip.show(ev, r.label + ': ' + r.parts.map((v, k) => `${keys[k]} ${fmt(v)}`).join(' · '))).on('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hide(); });
+    });
+  };
+
+  /** Lines over the reporting days (from the data). series: {name, color, points:[{date, v, text}]}. */
+  RJ.lines = (el, series, opts = {}) => {
+    const W = Math.max(260, el.clientWidth), H = opts.h || 180, m = { t: 12, r: 14, b: 22, l: 44 };
+    const dates = series.flatMap((s) => s.points.map((p) => new Date(p.date + 'T00:00:00Z')));
+    const first = d3.min(dates) || new Date(), x = d3.scaleUtc().domain([d3.utcMonth.floor(first), d3.max(dates) || first]).range([m.l, W - m.r]);
+    const all = series.flatMap((s) => s.points.map((p) => p.v));
+    const refs = opts.refs || (opts.ref != null ? [opts.ref] : []);
+    const y = d3.scaleLinear().domain([0, Math.max(d3.max(refs) || 0, d3.max(all) || 0) * 1.12 || 1]).nice(4).range([H - m.b, m.t]);
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('aria-hidden', 'true');
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(d3.utcDay.every(W < 380 ? 7 : 4)).tickFormat(d3.utcFormat('%-d')).tickSize(0).tickPadding(6))
+      .call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+    const dec = y.domain()[1] < 0.05 ? 1 : 0;   // one decimal below 5%: half-percent ticks never repeat a label
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat((v) => (v * 100).toFixed(dec) + '%').tickSize(-(W - m.l - m.r)).tickPadding(6))
+      .call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+    for (const v of refs) svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', RJ.P.neutral).attr('stroke-dasharray', '5 4');
+    for (const s of series) {
+      const pts = s.points.map((p) => ({ ...p, d: new Date(p.date + 'T00:00:00Z') }));
+      svg.append('path').datum(pts).attr('fill', 'none').style('stroke', s.color).attr('stroke-width', 2).attr('d', d3.line().x((p) => x(p.d)).y((p) => y(p.v)));
+      svg.append('g').selectAll('circle').data(pts).join('circle').attr('cx', (p) => x(p.d)).attr('cy', (p) => y(p.v)).attr('r', 3.5)
+        .style('fill', (p) => (p.nocast ? 'var(--color-bg)' : !refs.length ? s.color : p.v > d3.max(refs) ? RJ.P.rej : p.v > d3.min(refs) ? RJ.P.rw : RJ.P.ok))   // red above target, green within
+        .style('stroke', (p) => (p.nocast ? RJ.P.neutral : null)).style('stroke-width', (p) => (p.nocast ? 1.5 : null));   // hollow: no casting that day (shown as 0, plant rule)
+    }
+    const tip = document.createElement('div'); tip.className = 'rj-tip'; tip.hidden = true;
+    const hit = svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent');
+    const show = (ev) => {
+      const k = svg.node().getBoundingClientRect().width / W, [mx] = d3.pointer(ev, svg.node());
+      const lines = series.map((s) => { const p = d3.least(s.points, (q) => Math.abs(x(new Date(q.date + 'T00:00:00Z')) - mx)); return p ? { s, p } : null; }).filter(Boolean);
+      if (!lines.length) return;
+      const st = (v) => (!refs.length || series.length > 1 ? '' : v > d3.max(refs) ? ' · above target' : v > d3.min(refs) ? ' · between the two targets' : ' · within target');
+      tip.textContent = RJ.day(lines[0].p.date) + ' · ' + lines.map(({ s, p }) => (series.length > 1 ? s.name + ' ' : '') + (p.text || RJ.pct(p.v)) + (p.nocast ? '' : st(p.v))).join(' · ');
+      clearTimeout(tip._h); if (ev.pointerType && ev.pointerType !== 'mouse') tip._h = setTimeout(() => { tip.hidden = true; }, 3500);
+      tip.hidden = false; const px = x(new Date(lines[0].p.date + 'T00:00:00Z')) * k;
+      tip.style.left = Math.max(0, Math.min(px - tip.offsetWidth / 2, el.clientWidth - tip.offsetWidth)) + 'px'; tip.style.top = '0px';
+    };
+    hit.on('pointermove', show).on('pointerdown', show).on('pointerleave', (ev) => { if (ev.pointerType === 'mouse') tip.hidden = true; });
+    const allPts = series.flatMap((s) => s.points); if (allPts.length) {
+      // No-casting days (shown as 0, plant rule) are not "lowest" or "within target"; screen readers hear them named separately.
+      const real = allPts.filter((p) => !p.nocast).length ? allPts.filter((p) => !p.nocast) : allPts, nocast = allPts.filter((p) => p.nocast);
+      const hi = d3.greatest(real, (p) => p.v), lo = d3.least(real, (p) => p.v), last = allPts[allPts.length - 1], above = refs.length ? real.filter((p) => p.v > d3.max(refs)).length : null;
+      el.setAttribute('aria-label', `${el.dataset.label || 'Daily rate'}: ${allPts.length} days, last ${RJ.day(last.date)} ${RJ.pct(last.v)}, highest ${RJ.pct(hi.v)} on ${RJ.day(hi.date)}, lowest ${RJ.pct(lo.v)} on ${RJ.day(lo.date)}`
+        + (refs.length > 1 ? `, ${above} days above ${RJ.pct(d3.max(refs), 0)}, ${real.filter((p) => p.v > d3.min(refs)).length} above ${RJ.pct(d3.min(refs), 0)}` : above != null ? `, ${above} days above target` : '')
+        + (nocast.length ? `; no casting on ${nocast.map((p) => RJ.day(p.date)).join(', ')} (shown as 0, rejects counted in the month)` : '')); }
+    const key = document.createElement('div'); key.className = 'rj-legend';
+    key.textContent = 'Day of ' + first.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }) + (refs.length ? ' · - - Target ' + refs.map((v) => RJ.pct(v, 1)).join(' / ') + (refs.length > 1 ? ' (to confirm)' : '') : '');
+    el.replaceChildren(svg.node(), tip, key);
+  };
+
+  RJ.failRow = (tb, s, cols) => { if (s && s.status === 'error') { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = cols; td.className = 'l rj-fail'; td.textContent = 'This data did not load.'; } };
+  RJ.row = (tb, cells, cls) => { const tr = tb.insertRow(); if (cls) tr.className = cls;
+    const heads = tb.closest('table')?.tHead?.rows[0]?.cells || [];   // phone layout: each cell carries its column's name
+    for (const c of cells) { const td = tr.insertCell(); if (c && typeof c === 'object' && !(c instanceof Node)) { td.textContent = c.t ?? ''; if (c.c) td.className = c.c; if (c.title) td.title = c.title; if (c.node) td.append(c.node); } else td.textContent = c ?? ''; }
+    [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i].textContent.trim(); });   // inside the drawing that builds the row
+    return tr; };
+</script>
+
+<script>
+  // ---------- calculations (readers see these in Sources) ----------
+  // Plant rule (Samarth, 30 Nov): machine-setting wheels are casting rejections used in setting, and they are booked in CR ONLY, every
+  // day. The register booked them into CR on some days only (1–13 Nov): on the other days that day's setting is added to its CR.
+  // Astra sixteenth recheck: a day is classified only on an EXACT match: register CR = warm-up + casting defects + setting (booked) or
+  // = warm-up + casting defects (left out: the setting is added). Any other value is UNRESOLVED: that day's CR stays as the register has
+  // it, and the day is named (an adjustment there would be a guess).
+  window.RJCRRULE = (daily, md) => { const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+    return daily.map((r) => { const base = Math.round((+r.warm_up || 0) + (gdcRej[r.date] || 0)), st = Math.round(+r.machine_setting || 0), reg = Math.round(+r.cr || 0);
+      const booked = st > 0 && reg === base + st, left = st > 0 && !booked && reg === base, unresolved = st > 0 && !booked && !left, added = left ? st : 0;
+      return { ...r, cr_register: reg, setting_added: added, setting_unresolved: unresolved, cr: reg + added }; }); };
+  dash.calc('days', { inputs: ['daily', 'model_daily'], title: 'Daily rates',
+    description: 'Each day: CR on GDC production, MR and CRAM on net machining production, overall (CR + MR + CRAM) on GDC production, as in the workbook. Plant rules (30 Nov): CR includes every machine-setting reject (the register\'s CR plus any setting it left out that day); on a day with machining but no GDC production (Sunday or holiday working), that day\'s CR and overall rates are shown as 0, and its rejects still count in the month total.',
+    fn: (daily0, md) => window.RJCRRULE(daily0, md).map((r) => { const g = +r.gdc_production, m = +r.mshop_production, cr = +r.cr, mr = +r.mr, cram = +r.cram, rate = (a, b) => (b > 0 ? a / b : null);
+      const noGdc = !(g > 0) && m > 0;   // machining ran, casting did not: 0 for the day, counted in the month
+      return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? 0 : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
+        overall_pct: noGdc ? 0 : rate(cr + mr + cram, g), no_gdc: noGdc, warm_up: +r.warm_up || 0, warm_pct: rate(+r.warm_up || 0, g) }; }) });
+
+  dash.calc('warmup', { inputs: ['days'], title: 'Warm-up shots', description: 'Warm-up shots on the last casting day against the 60-shot daily target, as a share of that day\'s GDC production (not the month\'s), and the casting days over 60 this month.',
+    fn: (days) => { const cast = days.filter((r) => r.gdc_production > 0); if (!cast.length) return []; const last = cast[cast.length - 1];
+      return [{ date: last.date, warm_up: last.warm_up, warm_pct: last.warm_pct, target: RJ.WARM_TARGET, over_days: cast.filter((r) => r.warm_up > RJ.WARM_TARGET).length, cast_days: cast.length,
+        month_warm: d3.sum(cast, (r) => r.warm_up) }]; } });
+
+  dash.calc('period', { inputs: ['daily'], title: 'Reporting period', description: 'The first and last production day in the register, and their month.',
+    fn: (daily) => { const d = daily.filter((r) => (+r.gdc_production || 0) + (+r.mshop_production || 0) > 0).map((r) => r.date).sort(); if (!d.length) return [];
+      const a = new Date(d[0] + 'T00:00:00Z'), b = new Date(d[d.length - 1] + 'T00:00:00Z'), month = a.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' });
+      return [{ first: d[0], last: d[d.length - 1], first_day: a.getUTCDate(), last_day: b.getUTCDate(), month, year: a.getUTCFullYear(), days: d.length }]; } });
+
+  dash.calc('mtd', { inputs: ['daily', 'model_daily'], title: 'Month to date by department', description: 'Parts rejected and produced over the reporting period, and the rejection rate. CR includes every machine-setting reject (plant rule, 30 Nov).',
+    fn: (daily0, md) => { const daily = window.RJCRRULE(daily0, md); const s = (k) => daily.reduce((t, r) => t + (+r[k] || 0), 0); const g = s('gdc_production'), m = s('mshop_production'), cr = s('cr'), mr = s('mr'), cram = s('cram');
+      return [{ dept: 'Overall', rejected: cr + mr + cram, produced: g, pct: (cr + mr + cram) / g }, { dept: 'CR', rejected: cr, produced: g, pct: cr / g },
+              { dept: 'MR', rejected: mr, produced: m, pct: mr / m }, { dept: 'CRAM', rejected: cram, produced: m, pct: cram / m }]; } });
+
+  dash.calc('lastday', { inputs: ['days'], title: 'Last production day', description: 'The latest day with both GDC and machining production.',
+    fn: (days) => days.filter((r) => r.gdc_production > 0 && r.mshop_production > 0).slice(-1) });
+
+  dash.calc('crsplit', { inputs: ['daily', 'model_stage', 'model_daily'], title: 'CR split', description: 'CR split into warm-up shots, casting defects and machine-setting rejects (all of them: plant rule, 30 Nov), with the setting the register left out of CR.',
+    fn: (daily, stage, md) => { const gdc = stage.filter((r) => r.stage === 'GDC (CR)'); const wu = gdc.reduce((t, r) => t + +r.warm_up, 0), cast = gdc.reduce((t, r) => t + +r.rejected, 0);
+      const prod = daily.reduce((t, r) => t + +r.gdc_production, 0), reg = daily.reduce((t, r) => t + +r.cr, 0);
+      const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+      const ruled = window.RJCRRULE(daily, md), setting = daily.reduce((t, r) => t + (+r.machine_setting || 0), 0);
+      const added = d3.sum(ruled, (r) => r.setting_added), open = ruled.filter((r) => r.setting_unresolved);
+      return [{ warm_up: wu, casting: cast, setting_in_cr: setting, setting_added: added, unresolved_days: open.length, unresolved_dates: open.map((r) => r.date).join(' '),
+        cr_register: reg, cr: reg + added, excl_pct: cast / prod, warm_pct: wu / prod, setting_pct: setting / prod }]; } });
+
+  dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
+    description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
+    fn: (stage) => {
+      const by = {}; const get = (m) => (by[m] = by[m] || { model: m, customer: '', gdc_prod: 0, cr: 0, warm_up: 0, received: 0, setting: 0, mr: 0, cram_mc: 0, cram_pt: 0, cram_fi: 0 });
+      for (const r of stage) { const o = get(r.model); if (r.customer) o.customer = r.customer;
+        if (r.stage === 'GDC (CR)') { o.gdc_prod += +r.processed; o.cr += +r.rejected; o.warm_up += +r.warm_up; }
+        else if (r.stage === 'Machining (MR)') { o.received += +r.processed; o.mr += +r.rejected; }
+        else if (r.stage === 'Machine setting') o.setting += +r.rejected;
+        else if (r.stage === 'CRAM found at machining') o.cram_mc += +r.rejected;
+        else if (r.stage === 'CRAM found at PT') o.cram_pt += +r.rejected;
+        else if (r.stage === 'CRAM found at final') o.cram_fi += +r.rejected; }
+      const list = Object.values(by); const allCram = list.reduce((t, o) => t + o.cram_mc + o.cram_pt + o.cram_fi, 0);
+      return list.map((o) => { const net = o.received - o.setting, cram = o.cram_mc + o.cram_pt + o.cram_fi;
+        return { model: o.model, customer: o.customer, gdc_prod: o.gdc_prod, cr: o.cr, cr_pct: o.gdc_prod > 0 ? o.cr / o.gdc_prod : null, warm_up: o.warm_up,
+          net_mc: net, mr: o.mr, mr_pct: net > 0 ? o.mr / net : null, cram, cram_mc: o.cram_mc, cram_pt: o.cram_pt, cram_fi: o.cram_fi,
+          cram_pct: net > 0 ? cram / net : null, cram_share: allCram ? cram / allCram : 0 }; })
+        .filter((o) => o.gdc_prod || o.net_mc || o.cram || o.cr || o.warm_up); } });
+
+  dash.calc('drivers', { inputs: ['models', 'model_defect'], title: 'Loss drivers', description: 'The four headline shares on the Overview.',
+    fn: (models, defects) => { const cramAll = models.reduce((t, o) => t + o.cram, 0), mrAll = models.reduce((t, o) => t + o.mr, 0);
+      const spl = models.filter((o) => o.model === 'SPL FR LW' || o.model === 'SPL RR LW');
+      const cramDefects = defects.filter((r) => r.stage.startsWith('CRAM'));
+      const air = cramDefects.filter((r) => r.defect === 'AIR LEAKAGE'), airAll = air.reduce((t, r) => t + +r.qty, 0);
+      const airSpl = air.filter((r) => r.model === 'SPL FR LW' || r.model === 'SPL RR LW').reduce((t, r) => t + +r.qty, 0);
+      const bb = defects.filter((r) => r.stage === 'Machining (MR)' && r.defect === 'BEARING BORE O/S').reduce((t, r) => t + +r.qty, 0);
+      const late = models.reduce((t, o) => t + o.cram_pt + o.cram_fi, 0); const rr = models.find((o) => o.model === 'SPL RR LW');
+      return [{ spl_share: spl.reduce((t, o) => t + o.cram, 0) / cramAll, spl_rr_pct: rr ? rr.cram_pct : null, air: airAll, air_share: airAll / cramAll, air_spl: airSpl,
+                bb, bb_share: bb / mrAll, late, late_share: late / cramAll }]; } });
+
+  dash.calc('defectStage', { inputs: ['model_defect'], title: 'CRAM defects by detection stage', description: 'Each CRAM defect split by the stage that found it.',
+    fn: (defects) => { const by = {};
+      for (const r of defects) { if (!r.stage.startsWith('CRAM')) continue; const o = (by[r.defect] = by[r.defect] || { defect: r.defect, at_machining: 0, at_pt: 0, at_final: 0, total: 0 });
+        const q = +r.qty; o.total += q; if (r.stage === 'CRAM found at machining') o.at_machining += q; else if (r.stage === 'CRAM found at PT') o.at_pt += q; else o.at_final += q; }
+      return Object.values(by).sort((a, b) => b.total - a.total); } });
+
+  dash.calc('reworkSum', { inputs: ['rework_daily', 'daily'], title: 'Rework by category and cause', description: 'Reported rework quantity over the reporting period, and its share of machining production.',
+    fn: (rw, daily) => { const mc = daily.reduce((t, r) => t + +r.mshop_production, 0); const by = {};
+      for (const r of rw) { const key = r.category + '|' + r.subtype; const o = (by[key] = by[key] || { key, stage: r.stage, category: r.category, subtype: r.subtype, qty: 0 }); o.qty += +r.qty; }
+      const rows = Object.values(by); const total = rows.reduce((t, r) => t + r.qty, 0);
+      return rows.map((r) => ({ ...r, share: r.qty / total, pct_of_mc: r.qty / mc })).sort((a, b) => b.qty - a.qty); } });
+
+  dash.calc('copq', { inputs: ['models', 'sample_cost'], title: 'Estimated cost of rejects (SAMPLE costs)',
+    description: 'Real reject counts priced at the stage each part reached, using placeholder costs per piece minus a placeholder scrap credit.',
+    fn: (models, cost) => cost.map((c) => { const m = models.find((o) => o.model === c.model); if (!m) return null;
+      const cast = +c.cast_cost, mc = cast + +c.machining_add, pt = mc + +c.pt_add, fi = pt + +c.final_add, credit = +c.scrap_credit;
+      const at_cast = m.cr * Math.max(0, cast - credit), at_mc = (m.mr + m.cram_mc) * Math.max(0, mc - credit), at_pt = m.cram_pt * Math.max(0, pt - credit), at_fi = m.cram_fi * Math.max(0, fi - credit);
+      return { model: c.model, customer: c.customer, at_cast, at_mc, at_pt, at_fi, total: at_cast + at_mc + at_pt + at_fi }; }).filter(Boolean).sort((a, b) => b.total - a.total) });
+
+  // Astra fifteenth recheck: ONE set of reconciliation checks, used by the upload preview AND Data & KPIs (monthly totals and the
+  // day-by-day checks). A difference the editor accepted at publication is therefore recomputed from the published tables and stays
+  // visible after the dashboard is reopened.
+  window.RJRECON = (daily, stage, defects, md) => { const label = (d) => `${+d.slice(8)} ${new Date(d + 'T00:00:00Z').toLocaleString('en-GB', { month: 'short', timeZone: 'UTC' })}`;
+    const s = (k) => daily.reduce((t, r) => t + (+r[k] || 0), 0); const st = (name, k) => stage.filter((r) => r.stage === name).reduce((t, r) => t + +r[k], 0);
+    const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+    // A day's machine-setting rejects count in CR when the register's CR equals warm-up + casting defects + setting that day.
+    const ruledCr = window.RJCRRULE(daily, md), leftOut = d3.sum(ruledCr, (r) => r.setting_added), openDays = ruledCr.filter((r) => r.setting_unresolved);
+    const row = (check, register, rebuilt, note = null, days = null) => ({ check, register, rebuilt, difference: rebuilt - register, note, days });
+    const by = (stg, k) => { const m = {}; for (const r of md) if (stg(r.stage)) m[r.date] = (m[r.date] || 0) + +r[k]; return m; };
+    const gdcP = by((x) => x === 'GDC (CR)', 'processed'), mrD = by((x) => x === 'Machining (MR)', 'rejected'), cramD = by((x) => x.startsWith('CRAM'), 'rejected');
+    // Day by day: register = production days compared; rebuilt = days that agree; the note names the days that differ.
+    const day = (check, f) => { const bad = daily.filter((r) => !f(r)).map((r) => r.date);
+      return row(check, daily.length, daily.length - bad.length, bad.length ? `${bad.length} day${bad.length > 1 ? 's differ' : ' differs'}: ${bad.slice(0, 8).map(label).join(', ')}${bad.length > 8 ? ', …' : ''}` : null, bad); };
+    return [
+      row('GDC production', s('gdc_production'), st('GDC (CR)', 'processed')),
+      row('CR = warm-up + casting defects + all machine setting (plant rule)', s('cr'), st('GDC (CR)', 'warm_up') + st('GDC (CR)', 'rejected') + st('Machine setting', 'rejected'),
+        [leftOut ? `the register left ${leftOut} setting rejects out of CR` : '', openDays.length ? `${openDays.length} day${openDays.length > 1 ? 's' : ''} match neither booking (${openDays.slice(0, 6).map((r) => label(r.date)).join(', ')}${openDays.length > 6 ? ', …' : ''})` : ''].filter(Boolean).join('; ') || null),
+      row('MR rejects', s('mr'), st('Machining (MR)', 'rejected')),
+      row('Net machining = received - setting', s('mshop_production'), st('Machining (MR)', 'processed') - st('Machine setting', 'rejected')),
+      row('CRAM = machining + PT + final', s('cram'), RJ.CRAM_STAGES.reduce((t, n) => t + st(n, 'rejected'), 0)),
+      row('CRAM defects add up to CRAM', s('cram'), defects.filter((r) => r.stage.startsWith('CRAM')).reduce((t, r) => t + +r.qty, 0)),
+      // Astra sixteenth recheck: the MR defect breakdown must account for every MR reject (setting is its own stage).
+      row('MR defects add up to MR rejects', st('Machining (MR)', 'rejected'), defects.filter((r) => r.stage === 'Machining (MR)').reduce((t, r) => t + +r.qty, 0)),
+      row('Machine-setting rejects', s('machine_setting'), st('Machine setting', 'rejected')),
+      row('Warm-up shots', s('warm_up'), st('GDC (CR)', 'warm_up')),
+      day('Day by day: GDC production', (r) => Math.round(+r.gdc_production) === Math.round(gdcP[r.date] || 0)),
+      day('Day by day: CR (setting included)', (r) => Math.round(+r.cr) === Math.round((+r.warm_up || 0) + (gdcRej[r.date] || 0) + (+r.machine_setting || 0))),
+      day('Day by day: MR rejects', (r) => Math.round(+r.mr) === Math.round(mrD[r.date] || 0)),
+      day('Day by day: CRAM', (r) => Math.round(+r.cram) === Math.round(cramD[r.date] || 0)),
+    ]; };
+  dash.calc('recon', { inputs: ['daily', 'model_stage', 'model_defect', 'rework_daily', 'model_daily'], title: 'Reconciliation checks',
+    description: 'Totals in the register (Rej. Trends) against the same totals rebuilt from the stage sheets, for the month and day by day (day rows count production days that agree), and the MR defect breakdown against the MR reject total.',
+    fn: (daily, stage, defects, rw, md) => window.RJRECON(daily, stage, defects, md).map(({ days, ...r }) => r) });
+</script>
+
+<script>
+  // ---------- reporting period words (follow the data) ----------
+  dash.draw('period', (el) => { const p = dash.data('period'); const r = p.status === 'ok' && p.data && p.data[0];
+    if (!r) { el.textContent = '—'; return; } const mon = r.month.slice(0, 3);
+    el.textContent = { eyebrow: `${r.month} ${r.year} · Production days ${r.first_day}–${r.last_day}`, long: `${r.first_day}–${r.last_day} ${r.month}`,
+      short: `${r.first_day}–${r.last_day} ${mon}`, month: `${r.month} ${r.year}` }[el.dataset.k] || '—'; });
+
+  // ---------- Upload sheets (editors) ----------
+  // The plant's Daily Production Rejection Report (.xlsm / .xlsx) is read on this device: unzipped with the browser's own
+  // DecompressionStream, its sheets rebuilt into the dashboard's five tables exactly as the November load was, checked, and
+  // only after "Replace" uploaded as CSV files that the dashboard's sources then point to. Outside drawings this script only
+  // listens and sets hidden / disabled / open; every message is drawn by the 'uploadStatus' drawing from window.RJUP.
+  window.RJUP = window.RJUP || { phase: 'idle' };
+  const UP = window.RJUP;
+
+  // ----- a small XLSX reader: zip central directory + inflate + sheet XML -----
+  UP.LIMITS = { file: 40 * 1024 * 1024, part: 120 * 1024 * 1024, total: 400 * 1024 * 1024 };   // bytes: workbook, one unpacked sheet, all unpacked
+  UP.readZip = async (buf) => {
+    if (buf.byteLength > UP.LIMITS.file) throw new Error(`The workbook is larger than ${UP.LIMITS.file / 1048576} MB.`);
+    const u8 = new Uint8Array(buf), dv = new DataView(buf), dec = new TextDecoder(); let unpacked = 0;
+    let e = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw new Error('This file is not an Excel workbook (.xlsx or .xlsm).');
+    const n = dv.getUint16(e + 10, true); let off = dv.getUint32(e + 16, true); const entries = {};
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('The workbook file is damaged.');
+      const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true);
+      entries[dec.decode(u8.subarray(off + 46, off + 46 + nl))] = { method: dv.getUint16(off + 10, true), size: dv.getUint32(off + 20, true), full: dv.getUint32(off + 24, true), at: dv.getUint32(off + 42, true) };
+      if (off + 46 > u8.length) throw new Error('The workbook file is damaged.');
+      off += 46 + nl + xl + cl;
+    }
+    const text = async (name) => {
+      const z = entries[name]; if (!z) return null;
+      if (z.at + 30 > u8.length) throw new Error('The workbook file is damaged.');
+      const start = z.at + 30 + dv.getUint16(z.at + 26, true) + dv.getUint16(z.at + 28, true), data = u8.subarray(start, start + z.size);
+      if (start + z.size > u8.length) throw new Error('The workbook file is damaged.');
+      if (z.method === 0) { unpacked += data.length; if (data.length > UP.LIMITS.part || unpacked > UP.LIMITS.total) throw new Error('A sheet in the workbook is too large to read.'); return dec.decode(data); }
+      if (z.method !== 8) throw new Error('The workbook uses a compression this page cannot read.');
+      // Unpacked with a hard limit (a "zip bomb" declares little and expands to gigabytes): reading stops at the limit.
+      const cap = Math.min(UP.LIMITS.part, UP.LIMITS.total - unpacked), parts = []; let got = 0;
+      const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      for (;;) { const { done, value } = await reader.read(); if (done) break; got += value.length;
+        if (got > cap) { try { await reader.cancel(); } catch { /* stopped */ } throw new Error(`A sheet in the workbook unpacks to more than ${Math.round(cap / 1048576)} MB; it was not read.`); }
+        parts.push(value); }
+      unpacked += got; const out = new Uint8Array(got); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+      return dec.decode(out);
+    };
+    return { names: Object.keys(entries), text };
+  };
+  const xml = (t, what = 'a sheet') => { const d = new DOMParser().parseFromString(t, 'application/xml');
+    if (d.getElementsByTagName('parsererror').length) throw new Error(`The workbook is damaged (${what} cannot be read).`); return d; };
+  const colIndex = (ref) => { let c = 0; for (const ch of ref) { const v = ch.charCodeAt(0); if (v < 65 || v > 90) break; c = c * 26 + (v - 64); } return c - 1; };
+  UP.readWorkbook = async (buf) => {
+    const zip = await UP.readZip(buf);
+    const wbText = await zip.text('xl/workbook.xml'); if (!wbText) throw new Error('This file is not an Excel workbook (.xlsx or .xlsm).');
+    const wb = xml(wbText), rels = xml((await zip.text('xl/_rels/workbook.xml.rels')) || '<r/>');
+    const date1904 = [...wb.getElementsByTagName('workbookPr')].some((x) => /^(1|true)$/.test(x.getAttribute('date1904') || ''));
+    const target = {}; for (const r of rels.getElementsByTagName('Relationship')) target[r.getAttribute('Id')] = r.getAttribute('Target');
+    const sheets = {}; for (const sh of wb.getElementsByTagName('sheet')) {
+      const rid = sh.getAttribute('r:id') || [...sh.attributes].find((a) => a.name.endsWith(':id'))?.value; let t = target[rid] || '';
+      t = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''); sheets[sh.getAttribute('name')] = t; }
+    const sst = []; const ss = await zip.text('xl/sharedStrings.xml');
+    if (ss) for (const si of xml(ss, 'the shared text').getElementsByTagName('si')) sst.push([...si.getElementsByTagName('t')].filter((t) => t.parentNode.localName !== 'rPh').map((t) => t.textContent).join(''));
+    const cache = {};
+    const grid = async (name, maxRow = 1300, maxCol = 60) => {
+      if (cache[name]) return cache[name];
+      const path = sheets[name]; if (!path) throw new Error(`The workbook has no "${name}" sheet.`);
+      const raw = await zip.text(path); if (raw == null) throw new Error(`The "${name}" sheet is missing from the workbook file.`);
+      const doc = xml(raw, `the "${name}" sheet`); const rows = []; const seen = new Set(); rows.bad = [];
+      for (const row of doc.getElementsByTagName('row')) {
+        const ri = +row.getAttribute('r') - 1; if (!(ri >= 0) || ri >= maxRow) continue;   // rows are placed by coordinate, in any order
+        if (rows[ri]) rows.bad.push(`${name}!row ${ri + 1} appears twice`);
+        const out = (rows[ri] = rows[ri] || new Array(maxCol).fill(null));
+        for (const c of row.getElementsByTagName('c')) {
+          const ref = c.getAttribute('r') || '', ci = colIndex(ref); if (ci < 0 || ci >= maxCol) continue;
+          if (seen.has(ref)) rows.bad.push(`${name}!${ref} appears twice`); seen.add(ref);
+          const t = c.getAttribute('t'), v = c.getElementsByTagName('v')[0]?.textContent, f = c.getElementsByTagName('f').length > 0;
+          // Astra thirteenth recheck: a value that cannot be trusted is marked, so a count cell holding it refuses the workbook.
+          if (f && (v == null || v === '') && t !== 'str') { out[ci] = { bad: 'formula without a saved value (open and save the workbook in Excel)' }; continue; }
+          if (t === 's' && !(+v >= 0 && +v < sst.length)) { out[ci] = { bad: 'invalid text reference' }; continue; }
+          out[ci] = t === 's' ? sst[+v] : t === 'inlineStr' ? [...c.getElementsByTagName('t')].map((x) => x.textContent).join('')
+            : t === 'str' ? (v ?? '') : t === 'b' ? v === '1' : t === 'e' ? { bad: 'an Excel error value' } : v == null || v === '' ? null : +v;
+        }
+      }
+      for (let i = 0; i < maxRow; i++) if (!rows[i]) rows[i] = new Array(maxCol).fill(null);
+      rows.merges = [...doc.getElementsByTagName('mergeCell')].map((m) => { const [a, b] = (m.getAttribute('ref') || '').split(':'); const rc = (x) => [+(x.match(/\d+/) || [0])[0] - 1, colIndex(x)];
+        const [r1, c1] = rc(a), [r2, c2] = rc(b || a); return { ref: m.getAttribute('ref'), r1, c1, r2, c2 }; });
+      return (cache[name] = rows);
+    };
+    const isoOf = (serial) => new Date(Date.UTC(date1904 ? 1904 : 1899, date1904 ? 0 : 11, date1904 ? 1 : 30) + Math.round(serial) * 86400000).toISOString().slice(0, 10);
+    return { sheetNames: Object.keys(sheets), grid, isoOf };
+  };
+
+  // ----- the same extraction as the November load (Rej. Trends, stage sheets, Detailed Rework Data) -----
+  const colName = (j) => { let s = ''; for (j += 1; j > 0; j = Math.floor((j - 1) / 26)) s = String.fromCharCode(65 + ((j - 1) % 26)) + s; return s; };
+  UP.extract = async (book) => {
+    const isSerial = (v) => typeof v === 'number' && v > 36000 && v < 60000, problems = [];
+    // Astra thirteenth recheck: a cell that is COUNTED must be empty or a whole, non-negative number. Text, fractions, error values
+    // and formulas without a saved value refuse the workbook, naming the sheet and cell (they used to be read as 0).
+    const count = (v, sheet, ri, ci) => { if (v == null || v === '') return 0;
+      if (typeof v === 'number' && isFinite(v) && v >= 0 && Number.isInteger(Math.round(v * 1e9) / 1e9) && Math.abs(v - Math.round(v)) < 1e-9) return Math.round(v);
+      if (typeof v === 'string' && /^\s*(-+|—|–)?\s*$/.test(v)) return 0;   // a dash or blanks: nothing booked
+      const why = v && typeof v === 'object' && v.bad ? v.bad : typeof v === 'number' ? (v < 0 ? 'a negative number' : 'not a whole number') : `text "${String(v).slice(0, 20)}"`;
+      if (problems.length < 50) problems.push(`${sheet}!${colName(ci)}${ri + 1}: ${why}`); return 0; };
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : 0);
+    const ws = (v) => String(v).split(/\s+/).filter(Boolean).join(' ');
+    // daily register (Rej. Trends): one row per production day
+    // Every day of the month in the day table (rest days with no production too), up to the last day with production.
+    const tr = await book.grid('Rej. Trends', 600, 20); let daily = []; let month = null; const RT = 'Rej. Trends';
+    // Astra thirteenth recheck: a day counts when it has production OR anything booked (rejects, warm-up, setting): rejects booked on
+    // a day without production (month start or end) are never dropped.
+    const COL = { gdc_production: 1, cr: 2, mshop_production: 6, mr: 7, cram: 10, dispatch: 15, warm_up: 17, machine_setting: 18 };
+    for (let i = 40; i < 600; i++) { const r = tr[i]; if (!isSerial(r[0])) continue; const d = book.isoOf(r[0]);
+      const has = ['gdc_production', 'mshop_production', 'cr', 'mr', 'cram', 'warm_up', 'machine_setting'].some((k) => num(r[COL[k]]) > 0 || (r[COL[k]] != null && typeof r[COL[k]] !== 'number'));
+      if (!month) { if (!has) continue; month = d.slice(0, 7); } if (d.slice(0, 7) !== month) continue;
+      // Only the rows the dashboard uses are held to the count rule (other blocks on the sheet are not read); dispatch is shown,
+      // not counted, so it is taken as a number without the whole-count rule.
+      const v = {}; for (const [k, j] of Object.entries(COL)) v[k] = k === 'dispatch' ? num(r[j]) : count(r[j], RT, i, j);
+      daily.push({ date: d, ...v, _has: has }); }
+    const lastWith = daily.map((r) => r._has).lastIndexOf(true); daily = daily.slice(0, lastWith + 1).map(({ _has, ...r }) => r);
+    if (!daily.length) throw new Error('No production or rejection days were found in the "Rej. Trends" sheet.');
+    const days = daily.map((r) => +r.date.slice(8, 10));
+    // stage sheets: 39 rows per day, customer in column B, model in column C
+    const clean = (m) => ws(String(m).replace(/'/g, ''));
+    const blocks = async (name, hdrRow, countFrom = 3, countTo = 30) => { const rows = await book.grid(name, 5 + 39 * 31, 60); const hdr = rows[hdrRow - 1].map((v) => (v == null ? '' : ws(v))); const out = [];
+      // Astra fourteenth recheck: a merge across counted columns inside a day block would credit one defect with another's parts.
+      for (const g of rows.merges || []) if (g.r2 >= 4 && g.r1 < 4 + 39 * 31 && g.c2 > g.c1 && g.c2 >= countFrom && g.c1 < countTo && problems.length < 50) problems.push(`${name}!${g.ref}: merged cells over counted columns`);
+      for (const day of days) { let cust = null; const date = month + '-' + String(day).padStart(2, '0');
+        for (let i = 4 + 39 * (day - 1); i < 4 + 39 * (day - 1) + 39; i++) { const r = rows[i]; if (!r) break;
+          // Each row carries its own date in column A: it must be the date of the block it sits in (a row moved between days is refused).
+          if (isSerial(r[0]) && book.isoOf(r[0]) !== date && problems.length < 50) problems.push(`${name}!A${i + 1}: dated ${book.isoOf(r[0])} inside the ${date} block`);
+          if (r[1] !== null && r[1] !== '' && r[1] !== 0) cust = String(r[1]).trim();
+          const m = r[2]; if (m === null || m === '' || m === 0 || String(m).trim() === '---') {
+            // A row without a model may not carry counts or labels in the counted columns (a heading inserted mid-month, parts with no model).
+            for (let j = countFrom; j < countTo; j++) { const v = r[j]; if (v != null && v !== '' && v !== 0 && !(typeof v === 'string' && /^\s*(-+|—|–)?\s*$/.test(v)) && problems.length < 50) { problems.push(`${name}!${colName(j)}${i + 1}: content in a row with no model`); break; } }
+            continue; }
+          out.push({ date, cust: ({ KWSA: 'Honda', HMSI: 'Honda' })[cust] || cust, m: clean(m), r, h: hdr, i, sheet: name }); } }
+      return out; };
+    // Astra fifteenth recheck: the header rows are checked before anything is counted. A shifted column (production read as a defect
+    // named "RECEIVED", the rejected total read as a defect) is a STRUCTURAL problem: it refuses the workbook and is never offered
+    // for the editor's "publish with differences" confirmation.
+    const notDefect = /PRODUCTION|RECD|RECEIVED|REJ\.?\s*QTY|MODEL|PART\s*NAME|CUSTOMER|^DATE|TOTAL|^%$/i;
+    const headers = async (name, gdc) => { const rows = await book.grid(name, 5 + 39 * 31, 60); const H = (v) => (v == null ? '' : ws(v)); const h2 = rows[1].map(H), h3 = rows[2].map(H);
+      const at = (j) => h3[j] || h2[j] || '';
+      const need = (j, re, what) => { if (!re.test(at(j)) && problems.length < 50) problems.push(`${name}!${colName(j)}3: expected the ${what} column, found "${at(j).slice(0, 30) || 'nothing'}"`); };
+      need(2, /MODEL|PART/i, 'model'); need(3, /PRODUCTION|RECD|RECEIVED/i, 'production (received quantity)');
+      if (gdc) { need(4, /WARM/i, 'warm-up'); need(30, /REJ.*QTY/i, 'rejected quantity'); }
+      const rq = gdc ? 30 : h3.findIndex((x) => x.toUpperCase().includes('REJ') && x.toUpperCase().includes('QTY'));
+      for (let j = gdc ? 5 : 4; j < (rq < 0 ? 60 : rq); j++) if (h3[j] && notDefect.test(h3[j]) && problems.length < 50) problems.push(`${name}!${colName(j)}3: "${h3[j].slice(0, 30)}" is not a defect`); };
+    await headers('GDC Stage', true); for (const n of ['Machine shop MR', 'Machine shop CRAM', 'PT', 'FI']) await headers(n, false);
+    const vol = new Map(), defect = new Map(), dly = new Map(), custOf = {};
+    const add = (map, key, f) => { const k = JSON.stringify(key); map.set(k, f(map.get(k))); };
+    for (const { date, cust, m, r, h, i, sheet } of await blocks('GDC Stage', 3, 3, 30)) {
+      const c = (j) => count(r[j], sheet, i, j);
+      const p = c(3), wu = c(4); let rej = 0; for (let j = 5; j < 30; j++) { if (h[j]) rej += c(j);
+        else if (c(j) && problems.length < 50) problems.push(`${sheet}!${colName(j)}${i + 1}: a count in a column with no defect heading`); }   // Astra sixteenth recheck
+      add(vol, ['GDC (CR)', m], (v = [0, 0, 0]) => [v[0] + p, v[1] + rej, v[2] + wu]); custOf[m] = cust;
+      add(dly, [date, 'GDC (CR)', m], (v = [0, 0]) => [v[0] + p, v[1] + rej]);
+      for (let j = 5; j < 30; j++) if (h[j] && c(j)) add(defect, ['GDC (CR)', m, h[j]], (v = 0) => v + c(j)); }
+    const stage = async (name, label) => { for (const { date, cust, m, r, h, i, sheet } of await blocks(name, 3)) {
+      const c = (j) => count(r[j], sheet, i, j);
+      const rq = h.findIndex((x) => x.toUpperCase().includes('REJ') && x.toUpperCase().includes('QTY')); if (rq < 0) throw new Error(`No rejected-quantity column in "${name}".`);
+      const p = c(3), rej = c(rq); add(vol, [label, m], (v = [0, 0, 0]) => [v[0] + p, v[1] + rej, v[2]]); if (!(m in custOf)) custOf[m] = cust;
+      add(dly, [date, label, m], (v = [0, 0]) => [v[0] + p, v[1] + rej]);
+      for (let j = 4; j < rq; j++) { if (h[j] && h[j].toUpperCase() !== 'SETTING' && c(j)) add(defect, [label, m, h[j].toUpperCase()], (v = 0) => v + c(j));
+        else if (!h[j] && c(j) && problems.length < 50) problems.push(`${sheet}!${colName(j)}${i + 1}: a count in a column with no defect heading`); }   // Astra sixteenth recheck
+      if (label === 'Machining (MR)') { const sj = h.findIndex((x) => x.toUpperCase() === 'SETTING'); if (sj >= 0) add(vol, ['Machine setting', m], (v = [0, 0, 0]) => [v[0], v[1] + c(sj), v[2]]); } } };
+    await stage('Machine shop MR', 'Machining (MR)'); await stage('Machine shop CRAM', 'CRAM found at machining'); await stage('PT', 'CRAM found at PT'); await stage('FI', 'CRAM found at final');
+    const cmp = (a, b) => { for (let i = 0; i < a.length; i++) { if (a[i] < b[i]) return -1; if (a[i] > b[i]) return 1; } return 0; };
+    const sorted = (map) => [...map].map(([k, v]) => [JSON.parse(k), v]).sort((a, b) => cmp(a[0], b[0]));
+    const model_stage = sorted(vol).filter(([, v]) => v[0] || v[1] || v[2]).map(([[s, m], v]) => ({ stage: s, customer: custOf[m] ?? '', model: m, processed: v[0], rejected: v[1], warm_up: v[2] }));
+    const model_defect = sorted(defect).map(([[s, m, d], q]) => ({ stage: s, model: m, defect: d.toUpperCase(), qty: q }));
+    const model_daily = sorted(dly).filter(([, v]) => v[0] || v[1]).map(([[d, s, m], v]) => ({ date: d, stage: s, model: m, processed: v[0], rejected: v[1] }));
+    // rework (Detailed Rework Data): category in row 4, cause in row 5, one row per day
+    const rw = await book.grid('Detailed Rework Data', 40, 60); const dc = rw[5].findIndex(isSerial);
+    if (dc < 0) throw new Error('No dates were found in the "Detailed Rework Data" sheet.');
+    // Every in-month rework row counts (Astra thirteenth recheck: also after the last production day).
+    const dataRows = rw.slice(5, 36).map((r, k) => [r, k + 5]).filter(([r]) => isSerial(r[dc]) && book.isoOf(r[dc]).slice(0, 7) === month);
+    // A column counts when the sheet's month-total row (row 37) shows a positive WHOLE count (one operation included; Astra
+    // thirteenth recheck); a fraction there is a percentage column, not a count.
+    const totals = rw[36]; const cols = []; let cat = null;
+    for (let j = dc + 1; j < 60; j++) { if (rw[3][j]) cat = ws(rw[3][j]); const sub = rw[4][j] ? ws(rw[4][j]) : '';
+      const countable = sub && sub !== '%' && (((cat === 'Casting Rework' || cat === 'Paint Rework') && !sub.startsWith('Rework Qty')) || (sub.startsWith('Rework Qty') && ['Bearing Bore U/S', 'Welding', 'Runout'].includes(cat)));
+      // Astra fourteenth recheck: a month-total cell that cannot be read (a formula without a saved value, text) would silently drop its column.
+      if (countable && totals[j] != null && typeof totals[j] !== 'number' && problems.length < 50) problems.push(`Detailed Rework Data!${colName(j)}37: ${totals[j] && totals[j].bad ? totals[j].bad : 'the month total is not a number'}`);
+      const tot = num(totals[j]); if (!(tot >= 1 && Number.isInteger(tot))) continue;
+      if ((cat === 'Casting Rework' || cat === 'Paint Rework') && sub && sub !== '%' && !sub.startsWith('Rework Qty')) cols.push(['Final', cat, sub, j]);
+      else if (sub.startsWith('Rework Qty') && ['Bearing Bore U/S', 'Welding', 'Runout'].includes(cat)) cols.push([cat === 'Bearing Bore U/S' ? 'M/C shop' : 'PT', cat, cat, j]); }
+    const rework_daily = []; for (const [r, ri] of dataRows) for (const [st, ct, sb, j] of cols) { const q = count(r[j], 'Detailed Rework Data', ri, j); if (q) rework_daily.push({ date: book.isoOf(r[dc]), stage: st, category: ct, subtype: sb, qty: q }); }
+    // In-month register rows with anything booked that the day table left out (must be none).
+    let skipped = 0; for (let i = 40; i < 600; i++) { const r = tr[i]; if (!isSerial(r[0]) || book.isoOf(r[0]).slice(0, 7) !== month) continue;
+      if (!daily.some((d) => d.date === book.isoOf(r[0]))) skipped += num(r[2]) + num(r[7]) + num(r[10]); }
+    const bad = [...(tr.bad || []), ...((await book.grid('GDC Stage', 5 + 39 * 31, 60)).bad || []), ...(rw.bad || [])];
+    return { month, daily, model_stage, model_defect, model_daily, rework_daily, problems: [...bad, ...problems], skipped };
+  };
+
+  UP.csv = (rows, cols) => [cols.join(','), ...rows.map((r) => cols.map((c) => { const v = r[c] ?? ''; const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(','))].join('\n') + '\n';
+  UP.COLS = { daily: ['date', 'gdc_production', 'cr', 'mshop_production', 'mr', 'cram', 'warm_up', 'machine_setting', 'dispatch'],
+    model_stage: ['stage', 'customer', 'model', 'processed', 'rejected', 'warm_up'], model_defect: ['stage', 'model', 'defect', 'qty'],
+    model_daily: ['date', 'stage', 'model', 'processed', 'rejected'], rework_daily: ['date', 'stage', 'category', 'subtype', 'qty'] };
+
+  // ----- checks shown before anything changes (the same rules as Data & KPIs) -----
+  UP.checks = (x) => window.RJRECON(x.daily, x.model_stage, x.model_defect, x.model_daily).map((r) => ({ ...r, ok: r.difference === 0 }));
+
+  // ----- structural validation: a workbook that does not rebuild into sound tables is refused before anything can change -----
+  UP.validate = (x) => {
+    const problems = [...(x.problems || []).slice(0, 6)], days = x.daily.map((r) => r.date), month = x.month;
+    if (x.skipped) problems.push(`${x.skipped} rejects in Rej. Trends are on days the reader could not place`);
+    if (!x.daily.length) problems.push('no production days');
+    if (new Set(days).size !== days.length) problems.push('a date appears twice in Rej. Trends');
+    if (days.some((d) => d.slice(0, 7) !== month)) problems.push('Rej. Trends has dates outside ' + month);
+    const numeric = { daily: UP.COLS.daily.slice(1), model_stage: ['processed', 'rejected', 'warm_up'], model_defect: ['qty'], model_daily: ['processed', 'rejected'], rework_daily: ['qty'] };
+    for (const [id, cols] of Object.entries(numeric)) for (const r of x[id]) for (const c of cols) { const v = r[c];
+      if (v != null && v !== '' && (typeof v !== 'number' || !isFinite(v) || v < 0)) { problems.push(`${id}: "${c}" is not a count (${String(v).slice(0, 20)})`); break; } }
+    if (!x.model_stage.some((r) => r.stage === 'GDC (CR)')) problems.push('the GDC Stage sheet gave no models');
+    for (const id of ['model_daily', 'rework_daily']) if (x[id].some((r) => r.date.slice(0, 7) !== month)) problems.push(`${id} has dates outside ${month}`);
+    if (problems.length) throw new Error('The workbook cannot be used as it is: ' + [...new Set(problems)].slice(0, 6).join('; ') + (x.problems && x.problems.length > 6 ? `; and ${x.problems.length - 6} more` : '') + '.');
+    return x;
+  };
+
+  UP.redraw = () => { try { dash.draw('uploadStatus'); } catch { /* no status on the page */ } };
+  UP.set = (patch) => { Object.assign(UP, patch); UP.redraw();
+    document.querySelectorAll('#upload-apply').forEach((b) => { b.disabled = !!UP.applying || !(['checked', 'partial', 'failed'].includes(UP.phase) || (UP.phase === 'differs' && UP.acceptDiff))
+      || !!(UP.result && UP.result.otherMonth && !UP.acceptMonth); });
+    document.querySelectorAll('#upload-file').forEach((i) => { i.disabled = !!UP.applying; }); };
+
+  UP.read = async (file) => {
+    // Astra fifteenth recheck: no workbook can be chosen while Replace runs (the picker is disabled too); the running job keeps its own.
+    if (UP.applying) return;
+    // Astra fourteenth recheck: every selection starts afresh. Its parsed result, uploaded files and retry state belong to it alone;
+    // an earlier read that finishes later is ignored, and a retry can never publish another workbook's files.
+    const sel = UP.sel = (UP.sel || 0) + 1;
+    UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
+    UP.set({ phase: 'reading', fileName: file.name, error: null, result: null, checkResults: null });
+    try {
+      if (!/\.xls[xm]$/i.test(file.name)) throw new Error('Choose the .xlsm or .xlsx workbook (an older .xls file cannot be read here).');
+      if (file.size > UP.LIMITS.file) throw new Error(`The workbook is larger than ${UP.LIMITS.file / 1048576} MB.`);
+      const x = UP.validate(await UP.extract(await UP.readWorkbook(await file.arrayBuffer())));
+      if (sel !== UP.sel) return;   // another workbook was chosen meanwhile
+      x.fileName = file.name; x.sel = sel;
+      // Astra sixteenth recheck: a workbook for ANOTHER month than the one on the dashboard needs its own confirmation.
+      try { const pd = dash.data('period'); const shown = pd.status === 'ok' && pd.data[0] ? pd.data[0].first.slice(0, 7) : null; x.otherMonth = shown && shown !== x.month ? shown : null; } catch { x.otherMonth = null; }
+      const results = UP.checks(x);
+      UP.set({ phase: results.every((c) => c.ok) ? 'checked' : 'differs', result: x, checkResults: results });
+    } catch (e) { if (sel === UP.sel) UP.set({ phase: 'error', error: e.message || String(e) }); }
+  };
+
+  // ----- replace: upload the five tables, then point each source at its new file -----
+  UP.DESC = { daily: 'GDC and machine-shop production and rejections per day, from the Rej. Trends sheet.',
+    model_stage: 'Per model: pieces processed and rejected at GDC (warm-up separate), machining, machine setting and CRAM found at machining, PT and final, from the stage sheets.',
+    model_defect: 'Parts rejected per defect, model and stage, from the stage sheets (warm-up and machine setting excluded).',
+    model_daily: 'Pieces processed and rejected per day, model and stage, from the stage sheets.',
+    rework_daily: 'Reported rework quantity per day, from Detailed Rework Data (bearing bore, PT welding and runout, casting and paint rework by cause). Counts rework operations: a wheel can count in several categories.' };
+  UP.apply = async () => {
+    if (UP.applying) return;
+    const x = UP.result; if (!x) return;
+    // Astra fifteenth recheck: ONE frozen job per Replace. The workbook's tables, file name, checks, the editor's confirmation, the
+    // uploaded files and the rollback state are captured together when Replace is pressed, and nothing of a later selection can
+    // enter it (selection is disabled while it runs). A retry of the SAME selection reuses its uploaded files.
+    if (!UP.job || UP.job.sel !== x.sel) {
+      const checks = (UP.checkResults || []).map((c) => ({ ...c }));
+      UP.job = { sel: x.sel, x, fileName: x.fileName, checks, accepted: checks.filter((c) => !c.ok), files: {}, csv: {}, written: [], before: null };
+    }
+    const job = UP.job; job.acceptDiff = !!UP.acceptDiff; job.acceptMonth = !!UP.acceptMonth;
+    job.rev = job.rev || (Date.now().toString(36) + Math.random().toString(36).slice(2, 8));   // this publication's revision id (in every table)
+    const same = () => { if (UP.sel !== job.sel || UP.job !== job) throw new Error('another workbook was chosen during Replace'); };
+    UP.applying = true; UP.set({ phase: 'uploading', step: 0, error: null });
+    try {
+      const [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]);
+      if (!assets || !db || !user || !(await user.canEdit())) throw new Error('Only editors of this dashboard can upload sheets.');
+      same();
+      if (job.accepted.length && !job.acceptDiff) throw new Error('The checks differ; tick the confirmation to publish this workbook with them.');
+      if (job.x.otherMonth && !job.acceptMonth) throw new Error('This workbook is for another month than the dashboard shows; tick the confirmation to publish it.');
+      // Astra sixteenth recheck: ONE editor publishes at a time. A cooperative lease on dash/publish (every editor's page takes it) is
+      // held for the whole switch and renewed before every write; an editor that loses it stops at once and changes nothing more
+      // (no rollback over another editor's publication). Readers check that all five tables carry ONE revision id.
+      const lock = db.doc('dash/publish'), leased = typeof lock.acquire === 'function';
+      const lease = async () => !leased || !!(await lock.acquire({ holder: job.rev, ttlMs: 120000 })).acquired;
+      if (!(await lease())) throw new Error('another editor is publishing right now; nothing was changed. Try again in a minute');
+      const ids = Object.keys(UP.COLS);
+      for (const id of ids) { if (!job.files[id]) { const text = UP.csv(job.x[id].map((r) => ({ ...r, pub: job.rev })), [...UP.COLS[id], 'pub']); const blob = new Blob([text], { type: 'text/csv' }); const up = await assets.upload(blob, { type: 'text/csv' }); same();
+          if (up && up.sizeBytes != null && up.sizeBytes !== blob.size) throw new Error(`the store kept ${id}.csv at a different size`);   // the file stored is this workbook's
+          job.files[id] = up.id; job.csv[id] = text; } UP.set({ step: Object.keys(job.files).length }); }
+      const first = job.x.daily[0].date, last = job.x.daily[job.x.daily.length - 1].date, mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const period = `${+first.slice(8)}–${+last.slice(8)} ${mon}`, at = new Date().toISOString(), done = job.written, by = 'Upload sheets: ' + job.fileName;
+      // The checks the editor accepted, named in every description (Data & KPIs recomputes the same checks from the published tables).
+      const acc = job.accepted.length ? ` Published with ${job.accepted.length} differing check${job.accepted.length > 1 ? 's' : ''}, reviewed by the editor: `
+        + job.accepted.map((c) => `${c.check} (${c.note || 'differs by ' + (c.rebuilt - c.register)})`).join('; ') + '.' : '';
+      // All or nothing: the five sources are switched only after every file is uploaded; each source's previous pointer is read
+      // first, and if any switch fails the ones already switched are put back, so the dashboard never mixes two workbooks.
+      const before = job.before = job.before || {};
+      for (const id of ids) if (!(id in before)) { const snap = await db.doc('datasets/' + id).get(); const d = snap && (typeof snap.data === 'function' ? snap.data() : snap);
+        before[id] = d ? { source: d.source, description: d.description, updated: d.updated } : null; }
+      same();
+      // Astra thirteenth recheck: what the store holds is READ BACK, never assumed from replies (a write can commit and lose its
+      // reply). Astra fifteenth recheck: a source counts as this job's only when its file AND its metadata are this job's.
+      const current = async () => { const now = {}; for (const id of ids) { const snap = await db.doc('datasets/' + id).get(); const d = snap && (typeof snap.data === 'function' ? snap.data() : snap);
+        now[id] = d && d.source ? { url: d.source.url, by: d.updated && d.updated.by, description: d.description } : null; } return now; };
+      const pointsHere = (now, id) => !!now[id] && now[id].url === '/_blob/' + job.files[id];
+      const isNew = (now, id) => pointsHere(now, id) && now[id].by === by && String(now[id].description || '').includes(period);
+      const norm = (t) => String(t).replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\n+$/, '');
+      let lost = false; job.verified = 0;
+      try {
+        for (const id of ids) { if (done.includes(id)) continue;
+          if (!(await lease())) { lost = true; throw new Error('another editor took over publishing; this page stopped and changed nothing more'); }
+          await db.doc('datasets/' + id).update({ source: { kind: 'file', url: '/_blob/' + job.files[id], name: id + '.csv', format: 'csv' },
+            description: UP.DESC[id] + ' ' + period + '.' + acc, updated: { at, by } });
+          done.push(id); }
+        const now = await current(); if (!ids.every((id) => isNew(now, id))) throw new Error('the store did not confirm every table');
+        // The published files themselves are read back where the page can fetch them: each must hold exactly this job's table.
+        // Astra sixteenth recheck: a file the store says is MISSING (404/410) fails the publication; a file the page cannot read back
+        // at all (blocked, offline) leaves the publication unverified, and the message says so.
+        for (const id of ids) { let res = null; try { res = await fetch('/_blob/' + job.files[id]); } catch { res = null; }
+          if (res && (res.status === 404 || res.status === 410)) throw new Error(`the published ${id}.csv is missing from the store`);
+          if (res && res.ok) { if (norm(await res.text()) !== norm(job.csv[id])) throw new Error(`the published ${id}.csv is not this workbook's`); job.verified++; } }
+      } catch (e) {
+        // Another editor holds the publication now: nothing is rolled back over its work. A write of this page that was already on its
+        // way can still land after the other publication: the page reads the five sources back and says so if they now mix two.
+        if (lost || !(await lease().catch(() => false))) {
+          job.written.splice(0, job.written.length, ...done);
+          let mix = false; try { const now = await current(); mix = new Set(ids.map((id) => now[id] && now[id].by)).size > 1; } catch { mix = true; }
+          throw new Error(mix ? 'another editor took over publishing, and a write of this page landed after theirs: the dashboard now mixes two publications (a banner says so). Publish the workbook again'
+            : e.message);
+        }
+        let now = {}; try { now = await current(); } catch { now = Object.fromEntries(ids.map((id) => [id, undefined])); }
+        for (const id of ids) { if (!pointsHere(now, id)) continue; const b = before[id]; if (!b || !b.source) continue;
+          try { await db.doc('datasets/' + id).update(b); } catch { /* verified below */ } }
+        try { now = await current(); } catch { now = Object.fromEntries(ids.map((id) => [id, undefined])); }
+        job.written.splice(0, job.written.length, ...ids.filter((id) => now[id] === undefined || pointsHere(now, id)));
+        throw e;
+      }
+      try { await db.doc('dash/meta').update({ title: 'RJWL ' + mon + ' Rejections' }); } catch { /* the title stays */ }
+      UP.job = null; UP.published = { fileName: job.fileName, differing: job.accepted.length };
+      UP.applying = false; UP.set({ phase: 'done', period, checkResults: job.checks, verified: job.verified === ids.length });
+    } catch (e) {
+      const some = job.written.length; UP.applying = false; UP.set({ phase: some ? 'partial' : 'failed', error: (e && (e.message || e.code)) || String(e) });   // 'failed': every source is as before
+    } finally { if (UP.applying) { UP.applying = false; UP.set({}); } }
+  };
+
+  // ----- the status drawing (all words the upload shows) -----
+  dash.draw('uploadStatus', (el) => {
+    const fmt = d3.format(','), msg = (cls, text) => { const p = document.createElement('p'); p.className = 'rj-up-msg ' + cls; p.textContent = text; return p; };
+    const box = document.createElement('div'); box.className = 'rj-up';
+    if (UP.phase === 'reading') box.append(msg('', `Reading ${UP.fileName}… a large workbook takes a few seconds.`));
+    else if (UP.phase === 'error') box.append(msg('bad', 'Not read: ' + UP.error + ' Nothing was changed.'));
+    else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
+      const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
+      const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+      const ruled = window.RJCRRULE(x.daily, x.model_daily), s = (k) => ruled.reduce((t, r) => t + (+r[k] || 0), 0), g = s('gdc_production'), m = s('mshop_production');   // CR with all setting (plant rule)
+      const prod = (r) => +r.gdc_production > 0 || +r.mshop_production > 0, booked = (r) => ['cr', 'mr', 'cram', 'warm_up', 'machine_setting'].some((k) => +r[k] > 0);
+      const prodDays = x.daily.filter(prod).length, rejOnly = x.daily.filter((r) => !prod(r) && booked(r)).length;
+      box.append(msg('', `${UP.fileName}: ${mon}, days ${+first.slice(8)}–${+last.slice(8)}: ${prodDays} with production${rejOnly ? `, ${rejOnly} with rejects but no production` : ''}; ${fmt(x.model_stage.filter((r) => r.stage === 'GDC (CR)').length)} models.`));
+      const grid = document.createElement('div'); grid.className = 'rj-up-grid';
+      for (const [label, value] of [['GDC production', fmt(g)], ['CR', d3.format('.2%')(s('cr') / g)], ['MR', d3.format('.2%')(s('mr') / m)], ['CRAM', d3.format('.2%')(s('cram') / m)],
+        ['Overall', d3.format('.2%')((s('cr') + s('mr') + s('cram')) / g)], ['Rework operations', fmt(x.rework_daily.reduce((t, r) => t + +r.qty, 0))]]) {
+        const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = label; b.textContent = value; d.append(a, b); grid.append(d); }
+      box.append(grid);
+      const ul = document.createElement('ul'); ul.className = 'rj-up-checks';
+      for (const c of UP.checkResults || []) { const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+        a.textContent = c.check; b.className = c.ok ? 'pass' : 'fail'; b.textContent = c.ok ? '✓ agrees' : (c.note || `differs by ${fmt(c.rebuilt - c.register)}`); li.append(a, b); ul.append(li); }
+      box.append(ul);
+      const bad = (UP.checkResults || []).filter((c) => !c.ok).length;
+      box.append(msg(bad ? 'bad' : 'ok', bad ? `${bad} check${bad > 1 ? 's differ' : ' differs'} (shown above). Publish only if these differences are understood; they stay visible under Data & KPIs, and the published descriptions name them.`
+        : 'Every check agrees with the register. Replace to show this workbook on the dashboard for everyone.'));
+      if (bad && UP.phase === 'differs') { const lab = document.createElement('label'); lab.className = 'rj-up-accept'; const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'upload-accept-diff'; cb.checked = !!UP.acceptDiff;
+        const t = document.createElement('span'); t.textContent = `I have reviewed the ${bad} difference${bad > 1 ? 's' : ''}; publish this workbook with ${bad > 1 ? 'them' : 'it'}.`; lab.append(cb, t); box.append(lab); }
+      if (x.otherMonth && ['checked', 'differs', 'failed', 'partial'].includes(UP.phase)) {
+        const mn = (k) => new Date(k + '-01T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+        box.append(msg('bad', `This workbook is for ${mn(x.month)}; the dashboard now shows ${mn(x.otherMonth)}.`));
+        const lab = document.createElement('label'); lab.className = 'rj-up-accept'; const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = 'upload-accept-month'; cb.checked = !!UP.acceptMonth;
+        const t = document.createElement('span'); t.textContent = `Publish ${mn(x.month)} in place of ${mn(x.otherMonth)}.`; lab.append(cb, t); box.append(lab); }
+      if (UP.phase === 'uploading') box.append(msg('', `Uploading… ${UP.step || 0} of 5 tables.`));
+      if (UP.phase === 'failed') box.append(msg('bad', 'Not saved: ' + UP.error + '. The dashboard still shows the previous data. Press Replace to try again.'));
+      if (UP.phase === 'partial') box.append(msg('bad', `Partly saved (${((UP.job && UP.job.written) || []).join(', ')}): ${UP.error}. Press Replace again to finish; the uploaded files are reused.`));
+    } else if (UP.phase === 'done') box.append(msg('ok', `Updated. The dashboard now shows ${UP.period} for everyone. `
+      + (UP.verified ? 'Every published file was read back and matches this workbook.' : 'The store confirmed the five sources, but this page could not read the published files back to compare them.')));
+    el.replaceChildren(box);
+  });
+
+  // ----- controls (listen; set hidden / disabled / open only) -----
+  (async () => {
+    const show = async () => { try { const [user, assets] = await Promise.all([claude.use('user'), claude.use('assets')]); return !!(assets && user && (await user.canEdit())); } catch { return false; } };
+    if (window.claude?.use && (await show())) document.querySelectorAll('#upload-sheets').forEach((b) => { b.hidden = false; });
+  })();
+  document.querySelectorAll('#upload-sheets').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
+  // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
+  document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
+  document.querySelectorAll('#upload-apply').forEach((b) => b.addEventListener('click', () => UP.apply()));
+  document.addEventListener('change', (e) => { if (e.target && e.target.id === 'upload-accept-diff') UP.set({ acceptDiff: !!e.target.checked });
+    if (e.target && e.target.id === 'upload-accept-month') UP.set({ acceptMonth: !!e.target.checked }); });
+</script>
+
+<script>
+  // ---------- tabs (listens; only toggles hidden / aria / class) ----------
+  (function () {
+    const tabs = [...document.querySelectorAll('.rj-tab')], panels = [...document.querySelectorAll('.rj [role="tabpanel"]')];
+    const open = (id, focus) => {
+      if (!panels.some((p) => p.id === id)) id = 'overview';
+      for (const t of tabs) { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus();
+        if (on) { const r = t.parentElement; const l = t.offsetLeft - r.offsetLeft, rr = l + t.offsetWidth; if (l < r.scrollLeft || rr > r.scrollLeft + r.clientWidth) r.scrollLeft = Math.max(0, l - 24); } }   // the selected tab is always visible in the rail
+      for (const p of panels) p.hidden = p.id !== id;
+      dash.setLink(id);
+      const root = document.querySelector('.rj'); if (root) root.classList.toggle('rj-on-overview', id === 'overview');
+    };
+    for (const t of tabs) {
+      t.addEventListener('click', () => open(t.dataset.tab));
+      t.addEventListener('keydown', (ev) => { const i = tabs.indexOf(t); if (ev.key === 'Home' || ev.key === 'End') { ev.preventDefault(); open(tabs[ev.key === 'Home' ? 0 : tabs.length - 1].dataset.tab, true); return; }
+        if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') { ev.preventDefault();
+        open(tabs[(i + (ev.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.tab, true); } });
+    }
+    open((location.hash || '').slice(1));
+    window.addEventListener('hashchange', () => open((location.hash || '').slice(1)));
+    // segmented controls: set state, mark pressed, redraw what depends on it
+    const seg = (id, key, redraw) => { for (const group of document.querySelectorAll('#' + id)) for (const b of group.querySelectorAll('button')) b.addEventListener('click', () => {
+      RJ.state[key] = b.dataset[key === 'sort' ? 'sort' : key]; for (const o of group.querySelectorAll('button')) o.setAttribute('aria-pressed', String(o === b)); redraw.forEach((n) => dash.draw(n)); }); };
+    seg('modelSort', 'sort', ['modelRows']);
+    const markSort = () => { for (const th of document.querySelectorAll('#models-table thead th')) { const on = th.dataset.field === RJ.state.sort;
+      th.classList.toggle('rj-sorted', on); if (on) th.setAttribute('aria-sort', 'descending'); else th.removeAttribute('aria-sort'); } };
+    for (const b of document.querySelectorAll('#modelSort button')) b.addEventListener('click', markSort);
+    markSort();
+    seg('deptSeg', 'dept', ['pareto', 'paretoNote', 'heatHead', 'heatRows']);
+    seg('studySeg', 'study', ['sk', 'dieChart', 'shiftChart', 'machineChart', 'cellRows']);
+    seg('leakSeg', 'leak', ['leakNote', 'leakDie', 'leakMfg', 'leakLag', 'leakMachine']);
+  })();
+</script>
+
+<script>
+  // ---------- Overview ----------
+  const mtdRow = (dept) => { const s = dash.data('mtd'); return s.status === 'ok' ? s.data.find((r) => r.dept === dept) : null; };
+  dash.draw('kpi', (el) => { const r = mtdRow(el.dataset.dept); el.textContent = r ? RJ.pct(r.pct) : '—'; });
+  dash.draw('targetText', (el) => { el.textContent = RJ.pct(RJ.OVERALL[0], 0); });
+  dash.draw('pill', (el) => { const r = mtdRow(el.dataset.dept), d = el.dataset.dept, t = RJ.TARGETS[d];
+    if (!r || !isFinite(r.pct)) { el.textContent = '—'; el.className = ''; return; }
+    const over = r.pct > t; el.textContent = (over ? 'Above ' : 'Within ') + RJ.pct(t, d === 'Overall' ? 0 : 1); el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
+  dash.draw('lastPct', (el) => { const s = dash.data('lastday'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.day(r.date) + ': ' + RJ.pct(r[RJ.FIELD[el.dataset.dept]]) : '—'; });
+  dash.draw('warmKpi', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.int(r.warm_up) + ' shots' : '—'; });
+  dash.draw('warmPill', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; if (!r) { el.textContent = '—'; el.className = ''; return; }
+    const over = r.warm_up > r.target; el.textContent = (over ? 'Above ' : 'Within ') + r.target + ' shots'; el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
+  dash.draw('warmFoot', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null;
+    el.textContent = r ? `${RJ.day(r.date)}: ${RJ.pct(r.warm_pct)} of that day's casting · ${r.over_days} of ${r.cast_days} days over ${r.target}` : '—'; });
+  dash.draw('crx', (el) => { const s = dash.data('crsplit'); el.textContent = s.status === 'ok' ? RJ.pct(s.data[0].excl_pct) : '—'; });
+  dash.draw('crxWarm', (el) => { const s = dash.data('crsplit'); el.textContent = s.status === 'ok' ? `${RJ.pct(s.data[0].warm_pct)} warm-up · ${RJ.pct(s.data[0].setting_pct)} setting` + (s.data[0].unresolved_days ? ` · ${s.data[0].unresolved_days} day${s.data[0].unresolved_days > 1 ? 's' : ''} unresolved` : '') : '—'; });
+  dash.draw('drv', (el) => { const s = dash.data('drivers'); if (s.status !== 'ok') { el.textContent = '—'; return; } const v = s.data[0][el.dataset.field];
+    el.textContent = /share|pct/.test(el.dataset.field) ? RJ.pct(v, 1) : RJ.int(v); });
+  dash.draw('trend', (el) => { const s = dash.data('days'); if (s.status !== 'ok') return RJ.empty(el, s);
+    const f = RJ.FIELD[el.dataset.dept]; const pts = s.data.filter((r) => r[f] != null).map((r) => ({ date: r.date, v: r[f],
+      nocast: r.no_gdc && (f === 'overall_pct' || f === 'cr_pct'), text: r.no_gdc && (f === 'overall_pct' || f === 'cr_pct') ? `0% (no casting; ${RJ.int(f === 'cr_pct' ? r.cr : r.cr + r.mr + r.cram)} rejects counted in the month)` : undefined }));
+    const d = el.dataset.dept; RJ.lines(el, [{ name: d, color: RJ.P.neutral, points: pts }], d === 'Overall' ? { refs: RJ.OVERALL, h: 170 } : { ref: RJ.TARGETS[d], h: 170 }); });
+
+  dash.draw('ovModels', (el) => { const s = dash.data('models'); if (s.status !== 'ok' || !s.data.some((r) => r.cram > 0)) return RJ.empty(el, s);
+    RJ.hbar(el, [...s.data].sort((a, b) => b.cram - a.cram).slice(0, 6).map((r) => ({ label: r.model, value: r.cram,
+      text: `${RJ.int(r.cram)} · ${RJ.pct(r.cram_pct)}${r.cram_pct > RJ.TARGETS.CRAM ? ' ▲' : ''}`, color: RJ.P.rej }))); });
+  dash.draw('ovModelsNote', (el) => { const s = dash.data('models'); el.textContent = s.status === 'ok' ? `Top 6 of ${s.data.filter((r) => r.cram > 0).length} models with CRAM · parts · CRAM % · ▲ above the ${RJ.pct(RJ.TARGETS.CRAM, 1)} target` : '—'; });
+  dash.draw('ovStages', (el) => { const s = dash.data('models'); if (s.status !== 'ok') return RJ.empty(el, s); const c = [RJ.P.rej3, RJ.P.rej, RJ.P.dark];
+    const mc = d3.sum(s.data, (r) => r.cram_mc), pt = d3.sum(s.data, (r) => r.cram_pt), fi = d3.sum(s.data, (r) => r.cram_fi), t = mc + pt + fi;
+    RJ.hbar(el, [{ label: 'Machining', value: mc, text: `${RJ.int(mc)} · ${RJ.pct(mc / t, 1)}`, color: c[0] }, { label: 'PT', value: pt, text: `${RJ.int(pt)} · ${RJ.pct(pt / t, 1)}`, color: c[1] },
+      { label: 'Final', value: fi, text: `${RJ.int(fi)} · ${RJ.pct(fi / t, 1)}`, color: c[2] }], { bh: 34 }); });
+
+  // ---------- Models ----------
+  const modelList = () => { const s = dash.data('models'); return s.status === 'ok' ? s.data : []; };
+  dash.draw('modelRows', (tb) => { const s = dash.data('models'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 12);
+    if (!s.data.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 12; td.className = 'l rj-foot'; td.textContent = 'No data.'; return; }
+    const k = RJ.state.sort, rows = [...s.data].sort((a, b) => (b[k] ?? -1) - (a[k] ?? -1)); const maxShare = d3.max(rows, (r) => r.cram_share) || 1;
+    for (const r of rows) {
+      const bar = document.createElement('span'); bar.className = 'rj-bar-cell'; bar.style.width = Math.round(40 * r.cram_share / maxShare) + 'px'; bar.style.background = RJ.P.rej;
+      const tr = RJ.row(tb, [{ t: r.model, c: 'l' }, RJ.int(r.cram), { t: RJ.pct(r.cram_pct), c: r.cram_pct > RJ.TARGETS.CRAM ? 'rj-bad' : '' }, { t: RJ.pct(r.cram_share, 1), node: bar },
+        RJ.int(r.net_mc), RJ.int(r.mr), { t: RJ.pct(r.mr_pct), c: r.mr_pct > RJ.TARGETS.MR ? 'rj-bad' : '' },
+        RJ.int(r.gdc_prod), RJ.int(r.cr), RJ.pct(r.cr_pct), RJ.int(r.warm_up), { t: r.customer, c: 'l' }], 'rj-click' + (r.model === RJ.state.model ? ' rj-sel' : ''));
+      tr.dataset.key = r.model; tr.tabIndex = r.model === RJ.state.model ? 0 : -1; tr.setAttribute('aria-selected', String(r.model === RJ.state.model));   // one tab stop; arrows move
+      const pick = () => { RJ.state.model = r.model; const back = document.activeElement === tr; ['modelRows', 'modelPick', 'mk', 'mkf', 'modelDefects', 'modelStages', 'modelTrend'].forEach((n) => dash.draw(n));
+        if (back) for (const row of document.querySelectorAll('#models-table tbody tr')) if (row.dataset.key === r.model) row.focus();
+        const d = document.querySelector('#model-detail'); const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (d && d.scrollIntoView && !back) d.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'nearest' }); };
+      tr.onclick = pick; tr.onkeydown = (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); pick(); }
+        else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); const to = ev.key === 'ArrowDown' ? tr.nextElementSibling : tr.previousElementSibling; if (to) { tr.tabIndex = -1; to.tabIndex = 0; to.focus(); } } };
+    } });
+  dash.draw('modelPick', (sel) => { const rows = [...modelList()].sort((a, b) => b.cram - a.cram || b.cr - a.cr || a.model.localeCompare(b.model));
+    sel.replaceChildren(...rows.map((r) => new Option(r.model + (r.customer ? ' · ' + r.customer : ''), r.model)));
+    sel.value = RJ.state.model; sel.onchange = () => { RJ.state.model = sel.value; ['modelRows', 'mk', 'mkf', 'modelDefects', 'modelStages', 'modelTrend'].forEach((n) => dash.draw(n)); }; });
+  const curModel = () => modelList().find((r) => r.model === RJ.state.model);
+  dash.draw('mk', (el) => { const m = curModel(); el.textContent = m ? (el.dataset.k === 'cram_share' ? RJ.pct(m[el.dataset.k], 1) : RJ.pct(m[el.dataset.k])) : '—';
+  });
+  dash.draw('mkf', (el) => { const m = curModel(); if (!m) { el.textContent = '—'; return; } const k = el.dataset.k;
+    el.textContent = k === 'cr' ? (m.gdc_prod > 0 ? `${RJ.int(m.cr)} of ${RJ.int(m.gdc_prod)} cast · ${RJ.int(m.warm_up)} warm-up` : `${RJ.int(m.cr)} casting defects · no GDC production recorded`) : k === 'mr' ? (m.net_mc > 0 ? `${RJ.int(m.mr)} of ${RJ.int(m.net_mc)} machined` : `${RJ.int(m.mr)} · no machining recorded`)
+      : k === 'cram' ? (m.net_mc > 0 ? `${RJ.int(m.cram)} of ${RJ.int(m.net_mc)} machined` : `${RJ.int(m.cram)} · no machining recorded`) : (m.customer || '—'); });
+  dash.draw('modelDefects', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') return RJ.empty(el, s);
+    const groups = [['GDC (CR)', ['GDC (CR)']], ['Machining (MR)', ['Machining (MR)']], ['CRAM', RJ.CRAM_STAGES]]; const rows = [];
+    groups.forEach(([name, stages], gi) => { const by = {}; for (const r of s.data) if (r.model === RJ.state.model && stages.includes(r.stage)) by[r.defect] = (by[r.defect] || 0) + +r.qty;
+      Object.entries(by).sort((a, b) => b[1] - a[1]).slice(0, 4).forEach(([d, q]) => rows.push({ label: name.split(' ')[0] + ' · ' + RJ.defect(d), value: q, text: RJ.int(q), color: RJ.P.rej })); });
+    if (!rows.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No defects recorded for this model.' })); return; }
+    RJ.hbar(el, rows); });
+  dash.draw('modelStages', (el) => { const m = curModel(); if (!m) return RJ.empty(el, dash.data('models')); const c = [RJ.P.rej3, RJ.P.rej, RJ.P.dark]; const t = m.cram || 1;
+    RJ.hbar(el, [{ label: 'At machining', value: m.cram_mc, text: `${RJ.int(m.cram_mc)} · ${RJ.pct(m.cram_mc / t, 1)}`, color: c[0] },
+      { label: 'At PT', value: m.cram_pt, text: `${RJ.int(m.cram_pt)} · ${RJ.pct(m.cram_pt / t, 1)}`, color: c[1] },
+      { label: 'At final', value: m.cram_fi, text: `${RJ.int(m.cram_fi)} · ${RJ.pct(m.cram_fi / t, 1)}`, color: c[2] }]); });
+  dash.draw('modelTrend', (el) => { const s = dash.data('model_daily'); if (s.status !== 'ok') return RJ.empty(el, s);
+    const by = {}; for (const r of s.data) { if (r.model !== RJ.state.model) continue; const o = (by[r.date] = by[r.date] || { net: 0, setting: 0, cram: 0 });
+      if (r.stage === 'Machining (MR)') o.net += +r.processed; if (r.stage.startsWith('CRAM')) o.cram += +r.rejected; }
+    const pts = Object.entries(by).filter(([, o]) => o.net > 0).sort().map(([date, o]) => ({ date, v: o.cram / o.net, text: `${RJ.pct(o.cram / o.net)} (${RJ.int(o.cram)} of ${RJ.int(o.net)})` }));
+    if (!pts.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No machining recorded for this model.' })); return; }
+    RJ.lines(el, [{ name: 'CRAM', color: RJ.P.neutral, points: pts }], { ref: RJ.TARGETS.CRAM, h: 150 }); });
+
+  // ---------- Defects ----------
+  const deptStages = () => RJ.state.dept === 'CRAM' ? RJ.CRAM_STAGES : [RJ.state.dept];
+  dash.draw('pareto', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') return RJ.empty(el, s);
+    const st = deptStages(), by = {}; for (const r of s.data) if (st.includes(r.stage)) by[r.defect] = (by[r.defect] || 0) + +r.qty;
+    const all = Object.entries(by).sort((a, b) => b[1] - a[1]), tot = d3.sum(all, (a) => a[1]); let cum = 0;
+    RJ.hbar(el, all.slice(0, 12).map(([d, q], i) => { cum += q; return { label: RJ.defect(d), value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 1)} · cum. ${RJ.pct(cum / tot, 0)}`, color: RJ.P.rej, fade: i >= 3 }; })); });
+  dash.draw('paretoNote', (el) => { const s = dash.data('model_defect'); if (s.status !== 'ok') { el.textContent = '—'; return; } const st = deptStages();
+    const n = new Set(s.data.filter((r) => st.includes(r.stage)).map((r) => RJ.defect(r.defect))).size;
+    el.textContent = `Top ${Math.min(12, n)} of ${n} defects · parts · share · cumulative share · top 3 highlighted`; });
+  dash.draw('stageNote', (el) => { const s = dash.data('defectStage'); el.textContent = s.status === 'ok' ? `Top ${Math.min(10, s.data.length)} of ${s.data.length} CRAM defects · found at PT or final = machined before it was caught` : '—'; });
+  dash.draw('stageDefects', (el) => { const s = dash.data('defectStage'); if (s.status !== 'ok') return RJ.empty(el, s);
+    RJ.stack(el, s.data.slice(0, 10).map((r) => ({ label: RJ.defect(r.defect), parts: [r.at_machining, r.at_pt, r.at_final] })), ['Machining', 'PT', 'Final'], [RJ.P.rej3, RJ.P.rej, RJ.P.dark], RJ.int); });
+  const heat = () => { const s = dash.data('model_defect'); if (s.status !== 'ok') return null; const st = deptStages();
+    const rows = s.data.filter((r) => st.includes(r.stage)); const byD = {}, byM = {};
+    for (const r of rows) { byD[r.defect] = (byD[r.defect] || 0) + +r.qty; byM[r.model] = (byM[r.model] || 0) + +r.qty; }
+    const defects = Object.entries(byD).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]); const models = Object.entries(byM).sort((a, b) => b[1] - a[1]).slice(0, 8).map((a) => a[0]);
+    const cell = {}; for (const r of rows) cell[r.model + '|' + r.defect] = (cell[r.model + '|' + r.defect] || 0) + +r.qty; return { defects, models, cell }; };
+  dash.draw('heatHead', (th) => { const h = heat(); th.replaceChildren(); if (!h) return; const tr = th.insertRow();
+    const a = document.createElement('th'); a.className = 'l'; a.textContent = 'Model'; tr.append(a);
+    for (const d of h.defects) { const x = document.createElement('th'); x.textContent = RJ.defect(d); x.style.whiteSpace = 'normal'; x.style.minWidth = '72px'; tr.append(x); } });
+  dash.draw('heatRows', (tb) => { const h = heat(); tb.replaceChildren(); if (!h) return; const max = d3.max(Object.values(h.cell)) || 1;
+    for (const m of h.models) { const tr = tb.insertRow(); const td0 = tr.insertCell(); td0.className = 'l'; td0.textContent = m;
+      for (const d of h.defects) { const v = h.cell[m + '|' + d] || 0, td = tr.insertCell(); td.textContent = v ? RJ.int(v) : '·';
+        if (v) { const a = 0.06 + 0.39 * Math.sqrt(v / max); td.style.background = `color-mix(in srgb, var(--color-bad) ${Math.round(a * 100)}%, transparent)`;
+          if (v >= max * 0.5) td.style.fontWeight = '600'; } } } });
+
+  // ---------- Machines (SAMPLE) ----------
+  const study = () => { const s = dash.data('sample_cells'); if (s.status !== 'ok') return null; const [name, model] = RJ.state.study.split('|');
+    const rows = s.data.filter((r) => r.study === name && r.model === model); const first = rows.filter((r) => r.test !== 'Retest'); const re = rows.filter((r) => r.test === 'Retest');
+    const agg = (key) => { const by = {}; for (const r of first) { const o = (by[r[key]] = by[r[key]] || { key: r[key], t: 0, f: 0 }); o.t += +r.processed; o.f += +r.rejected; } return Object.values(by).map((o) => ({ ...o, rate: o.t ? o.f / o.t : 0 })); };
+    const t = d3.sum(first, (r) => +r.processed), f = d3.sum(first, (r) => +r.rejected); return { name, model, first, re, agg, t, f, rate: t ? f / t : 0 }; };
+  dash.draw('sk', (el) => { const s = study(); if (!s) { el.textContent = '—'; return; } const k = el.dataset.k; const dies = s.agg('die_tool').sort((a, b) => b.rate - a.rate);
+    if (k === 'tested') el.textContent = RJ.int(s.t); else if (k === 'rate') el.textContent = RJ.pct(s.rate);
+    else if (k === 'worst') el.textContent = dies[0] ? dies[0].key : '—';
+    else if (k === 'worstFoot') el.textContent = dies[0] && s.rate > 0 ? `${RJ.pct(dies[0].rate)} · ${(dies[0].rate / s.rate).toFixed(1)}× average` : '—';
+    else if (k === 'retest') { const rt = d3.sum(s.re, (r) => +r.processed), rf = d3.sum(s.re, (r) => +r.rejected); el.textContent = rt ? `${RJ.pct(rf / rt, 0)}` : 'No retests'; } });
+  dash.draw('dieChart', (el) => { const s = study(); if (!s) return RJ.empty(el, dash.data('sample_cells'));
+    const rows = s.agg('die_tool').sort((a, b) => b.rate - a.rate).map((o) => ({ label: o.key, value: o.rate, text: `${RJ.pct(o.rate)} · ${RJ.int(o.f)} of ${RJ.int(o.t)}`,
+      color: o.rate > s.rate * 1.5 ? RJ.P.rej : RJ.P.rej3 }));
+    RJ.hbar(el, rows, { ref: s.rate }); });
+  dash.draw('shiftChart', (el) => { const s = study(); if (!s) return RJ.empty(el, dash.data('sample_cells'));
+    RJ.hbar(el, s.agg('shift').sort((a, b) => a.key.localeCompare(b.key)).map((o) => ({ label: o.key, value: o.rate, text: `${RJ.pct(o.rate)} · ${RJ.int(o.f)} of ${RJ.int(o.t)}`, color: RJ.P.rej3 })), { ref: s.rate }); });
+  dash.draw('machineChart', (el) => { const s = study(); if (!s) return RJ.empty(el, dash.data('sample_cells'));
+    RJ.hbar(el, s.agg('machine').sort((a, b) => b.rate - a.rate).map((o) => ({ label: o.key, value: o.rate, text: `${RJ.pct(o.rate)} · ${RJ.int(o.t)} tested`, color: RJ.P.rej3 })), { ref: s.rate, bh: 22 }); });
+  dash.draw('cellRows', (tb) => { const s = study(); tb.replaceChildren(); if (!s) return RJ.failRow(tb, dash.data("sample_cells"), 7);
+    const rows = s.first.filter((r) => +r.processed >= 1000).map((r) => ({ ...r, rate: +r.rejected / +r.processed })).sort((a, b) => b.rate - a.rate).slice(0, 10);
+    for (const r of rows) RJ.row(tb, [{ t: r.die_tool, c: 'l' }, { t: r.machine, c: 'l' }, { t: r.shift, c: 'l' }, RJ.int(+r.processed), RJ.int(+r.rejected),
+      { t: RJ.pct(r.rate), c: r.rate > s.rate * 1.5 ? 'rj-bad' : '' }, s.rate > 0 ? (r.rate / s.rate).toFixed(1) + '×' : '—']); });
+
+  // ---------- Rework ----------
+  dash.draw('rwk', (el) => { const k = el.dataset.k;
+    if (k === 'mins') { const s = dash.data('sample_rework'); const r = s.status === 'ok' ? s.data.find((x) => x.category === 'Runout') : null;
+      el.textContent = r ? (+r.reported_qty * +r.minutes_per_attempt / +r.recovered).toFixed(1) : '—'; return; }
+    const s = dash.data('reworkSum'); if (s.status !== 'ok') { el.textContent = '—'; return; } const rows = s.data, total = d3.sum(rows, (r) => r.qty);
+    const runout = rows.find((r) => r.category === 'Runout') || { qty: 0, pct_of_mc: 0 }, cast = rows.filter((r) => r.category === 'Casting Rework'), other = cast.find((r) => r.subtype === 'Other') || { qty: 0 };
+    if (k === 'total') el.textContent = RJ.int(total); else if (k === 'runout_share') el.textContent = RJ.pct(runout.qty / total, 1);
+    else if (k === 'runout_pct') el.textContent = RJ.int(runout.qty) + ' · ' + RJ.pct(runout.pct_of_mc, 2) + ' of machining';
+    else if (k === 'other_share') el.textContent = RJ.pct(other.qty / d3.sum(cast, (r) => r.qty), 0); });
+  dash.draw('reworkPareto', (el) => { const s = dash.data('reworkSum'); if (s.status !== 'ok') return RJ.empty(el, s); const c = [RJ.P.rw];
+    const color = {};   // one rework colour (amber) for the ranking; categories are named on each bar
+    const fade = {};
+    const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1); const tidy = (t) => cap(t.replace(/^Paint /i, '').replace(/Fuem/i, 'fume').replace(/over flow/i, 'overflow').replace(/non filling/i, 'non-filling'));
+    RJ.hbar(el, s.data.map((r) => ({ label: r.subtype && r.subtype !== r.category ? r.category.replace(' Rework', '') + ' · ' + tidy(r.subtype) : r.category,
+      value: r.qty, text: `${RJ.int(r.qty)} · ${RJ.pct(r.pct_of_mc, 1)}`, color: color[r.category] || c[0], fade: !!fade[r.category] }))); });
+  dash.draw('reworkTrend', (el) => { const rw = dash.data('rework_daily'), dy = dash.data('days'); if (rw.status !== 'ok' || dy.status !== 'ok') return RJ.empty(el, rw.status !== 'ok' ? rw : dy);
+    const mc = {}; for (const r of dy.data) mc[r.date] = r.mshop_production;
+    const series = [['Runout', 'PT runout', RJ.P.rw], ['Casting Rework', 'Casting rework', RJ.P.rw2], ['Welding', 'PT welding', RJ.P.neutral]].map(([cat, name, color]) => {
+      const by = {}; for (const r of rw.data) if (r.category === cat) by[r.date] = (by[r.date] || 0) + +r.qty;
+      return { name, color, points: Object.entries(by).filter(([d]) => mc[d] > 0).sort().map(([date, q]) => ({ date, v: q / mc[date], text: RJ.pct(q / mc[date], 1) })) }; });
+    RJ.lines(el, series, { h: 220 }); });
+  dash.draw('recoveryRows', (tb) => { const s = dash.data('sample_rework'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 10);
+    for (const r of s.data) { const q = +r.reported_qty, u = +r.unique_wheels, rec = +r.recovered, sc = +r.scrapped;
+      RJ.row(tb, [{ t: r.stage, c: 'l' }, { t: r.category, c: 'l' }, RJ.int(q), RJ.int(u), (q / u).toFixed(2), { t: RJ.int(rec), c: 'rj-ok' }, { t: RJ.int(sc), c: 'rj-bad' }, RJ.int(u - rec - sc), { t: RJ.pct(rec / u, 1), c: 'rj-ok' }, (q * +r.minutes_per_attempt / rec).toFixed(1)]); } });
+
+  // ---------- Cost (SAMPLE) ----------
+  dash.draw('ck', (el) => { const s = dash.data('copq'); if (s.status !== 'ok') { el.textContent = '—'; return; } const rows = s.data, tot = d3.sum(rows, (r) => r.total), k = el.dataset.k;
+    if (k === 'total') el.textContent = RJ.inr(tot); else if (k === 'late_share') el.textContent = RJ.pct(d3.sum(rows, (r) => r.at_pt + r.at_fi) / tot, 0);
+    else if (k === 'top') el.textContent = rows[0] ? rows[0].model : '—'; else if (k === 'topFoot') el.textContent = rows[0] ? RJ.inr(rows[0].total) + ' · ' + RJ.pct(rows[0].total / tot, 0) + ' of total' : '—'; });
+  dash.draw('copqChart', (el) => { const s = dash.data('copq'); if (s.status !== 'ok') return RJ.empty(el, s);
+    RJ.stack(el, s.data.map((r) => ({ label: r.model, parts: [r.at_cast, r.at_mc, r.at_pt, r.at_fi] })), ['Casting', 'Machining', 'PT', 'Final'], [RJ.P.rej4, RJ.P.rej3, RJ.P.rej, RJ.P.dark], RJ.inr); });
+
+  // ---------- Actions (SAMPLE) ----------
+  dash.draw('actionKpis', (host) => { const s = dash.data('sample_actions'); host.replaceChildren(); if (s.status !== 'ok') return;
+    for (const st of ['Open', 'In progress', 'Verifying', 'Closed']) { const n = s.data.filter((r) => r.status === st).length;
+      const box = document.createElement('div'); box.className = 'rj-kpi sample';
+      box.append(Object.assign(document.createElement('span'), { className: 'rj-kpi-label', textContent: st }), Object.assign(document.createElement('span'), { className: 'rj-kpi-value', textContent: String(n) }));
+      host.append(box); } });
+  dash.draw('actionRows', (tb) => { const s = dash.data('sample_actions'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 9);
+    const tone = { 'Open': '', 'In progress': 'rj-warn', 'Verifying': 'rj-warn', 'Closed': 'rj-ok' };
+    for (const r of s.data) { const pill = Object.assign(document.createElement('span'), { className: 'rj-pill ' + (tone[r.status] || ''), textContent: r.status });
+      const before = r.rate_before === '' ? '—' : RJ.pct(+r.rate_before), after = r.rate_after === '' ? '—' : RJ.pct(+r.rate_after);
+      RJ.row(tb, [{ t: r.action_id, c: 'l' }, { t: r.issue, c: 'l wrap' }, { t: r.model, c: 'l' }, { t: r.owner_role, c: 'l' }, { t: RJ.day(r.due), c: 'l' }, { c: 'l', node: pill }, before,
+        { t: after, c: r.rate_after !== '' && +r.rate_after < +r.rate_before ? 'rj-ok' : '' }, { t: r.verification, c: 'l wrap' }]); } });
+
+  // ---------- air leakage (plant tracker "Die Vs Mfg. date matrix", leak tests 1–23 Nov) ----------
+  // Each wheel is leak-tested once (plant, 30 Nov). Failures by die and casting date come from the tracker's Consolidate sheet (equal to
+  // the sum of its daily test sheets); wheels cast per die and per date are the tracker's own counts. Machines come from the tracker's
+  // die × date machine matrix (November casting only).
+  const leakSel = (id) => { const d = dash.data(id); return d.status === 'ok' ? d.data.filter((r) => r.model === RJ.state.leak) : null; };
+  dash.draw('leakNote', (el) => { const dies = leakSel('leak_die'), t = dash.data('leak_tests'); if (!dies) { el.textContent = '—'; return; }
+    const rej = d3.sum(dies, (r) => +r.rejects), cast = d3.sum(dies, (r) => +r.cast), last = t.status === 'ok' ? d3.max(t.data, (r) => r.test_date) : null;
+    el.textContent = `${RJ.state.leak}: ${RJ.int(rej)} leak failures in ${RJ.int(cast)} wheels cast (${RJ.pct(rej / cast)}), leak tests to ${last ? RJ.day(last) : '—'} · each wheel is tested once · plant tracker, not reconciled to the CRAM register`; });
+  dash.draw('leakDie', (el) => { const dies = leakSel('leak_die'); if (!dies || !dies.length) return RJ.empty(el, dash.data('leak_die'));
+    const avg = d3.sum(dies, (r) => +r.rejects) / d3.sum(dies, (r) => +r.cast);
+    RJ.hbar(el, dies.map((r) => ({ label: 'Die ' + r.die, value: +r.rejects / +r.cast, color: +r.rejects / +r.cast > avg * 1.25 ? RJ.P.rej : RJ.P.rej3,
+      text: `${RJ.pct(+r.rejects / +r.cast)} · ${RJ.int(+r.rejects)}`, title: `Die ${r.die}: ${RJ.int(+r.rejects)} failures in ${RJ.int(+r.cast)} wheels cast (${RJ.pct(+r.rejects / +r.cast)}); GDC machines ${r.machines || '—'}` }))
+      .sort((a, b) => b.value - a.value), { ref: avg, bh: 22 }); });
+  dash.draw('leakMfg', (el) => { const rows = leakSel('leak_mfg'); if (!rows) return RJ.empty(el, dash.data('leak_mfg'));
+    const pts = rows.filter((r) => r.mfg_date.slice(0, 7) === '2026-11' && +r.cast > 0).map((r) => ({ date: r.mfg_date, v: +r.rejects / +r.cast, text: `${RJ.pct(+r.rejects / +r.cast)} (${RJ.int(+r.rejects)} of ${RJ.int(+r.cast)})` }));
+    if (!pts.length) return RJ.empty(el, null); RJ.lines(el, [{ name: RJ.state.leak, color: RJ.P.rej, points: pts }], { h: 160 }); });
+  dash.draw('leakLag', (el) => { const rows = leakSel('leak_tests'); if (!rows) return RJ.empty(el, dash.data('leak_tests'));
+    const b = [['Same or next day', 0, 1], ['2–3 days', 2, 3], ['4–7 days', 4, 7], ['8–14 days', 8, 14], ['15 days or more', 15, 999]], tot = d3.sum(rows, (r) => +r.qty);
+    RJ.hbar(el, b.map(([label, lo, hi]) => { const q = d3.sum(rows.filter((r) => { const d = (new Date(r.test_date) - new Date(r.mfg_date)) / 864e5; return d >= lo && d <= hi; }), (r) => +r.qty);
+      return { label, value: q, text: `${RJ.int(q)} · ${RJ.pct(q / tot, 0)}`, color: RJ.P.rej3 }; }), { bh: 22 }); });
+  dash.draw('leakMachine', (el) => { const rows = leakSel('leak_machine'); if (!rows || !rows.length) return RJ.empty(el, dash.data('leak_machine'));
+    const top = [...rows].sort((a, b) => +b.rejects - +a.rejects).slice(0, 8);
+    RJ.hbar(el, top.map((r) => ({ label: 'GDC ' + r.machine, value: +r.rejects, text: RJ.int(+r.rejects), color: RJ.P.rej3 })), { bh: 22 }); });
+
+  // ---------- one publication (Astra sixteenth recheck) ----------
+  // Every table published by Upload sheets carries its publication's revision id ("pub"). Tables from two publications (one did not
+  // finish) are flagged on every tab: figures may mix two workbooks. Tables without the column (published before) are one set.
+  dash.draw('pubCheck', (el) => { const ids = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_daily'];
+    const revs = ids.map((id) => { const d = dash.data(id); return d.status === 'ok' && d.data.length ? (d.data[0].pub || '') : null; }).filter((v) => v !== null);
+    const mixed = new Set(revs).size > 1; el.classList.toggle('on', mixed);
+    el.textContent = mixed ? 'These tables come from different publications: a publication did not finish, so figures may mix two workbooks. An editor should publish the workbook again.' : ''; });
+
+  // ---------- Data & KPIs ----------
+  dash.draw('reconRows', (tb) => { const s = dash.data('recon'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 5);
+    for (const r of s.data) { const none = !r.register && !r.rebuilt, ok = r.difference === 0; const pill = Object.assign(document.createElement('span'), { className: 'rj-pill ' + (none ? '' : ok ? 'rj-ok' : 'rj-bad'), textContent: none ? 'No data' : ok ? 'Matches' : 'Differs' });
+      const cell = document.createElement('span'); cell.append(pill); if (!ok && r.note) { const n = document.createElement('span'); n.className = 'rj-recon-note'; n.textContent = ' ' + r.note; cell.append(n); }
+      const tr = RJ.row(tb, [{ t: r.check, c: 'l wrap' }, RJ.int(r.register), RJ.int(r.rebuilt), RJ.int(r.difference), { c: 'l wrap', node: cell }]); tr.dataset.key = r.check; } });
+  dash.draw('kpiRows', (tb) => { const s = dash.data('kpi_register'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 7);
+    for (const r of s.data) { const tone = /^agreed/i.test(r.status) ? 'rj-ok' : /^needs/i.test(r.status) ? 'rj-bad' : 'rj-warn';
+      RJ.row(tb, [{ t: r.kpi, c: 'l' }, { t: r.numerator, c: 'l wrap' }, { t: r.denominator, c: 'l wrap' }, { t: r.source, c: 'l' }, { t: r.exclusions, c: 'l wrap' }, { t: r.owner, c: 'l' },
+        { c: 'l', node: Object.assign(document.createElement('span'), { className: 'rj-pill ' + tone, textContent: r.status }) }]); } });
+  dash.draw('issueRows', (tb) => { const s = dash.data('workbook_issues'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 4);
+    for (const r of s.data) RJ.row(tb, [{ t: r.issue, c: 'l wrap' }, { t: r.where, c: 'l' }, { t: r.effect, c: 'l wrap' }, { t: r.ask, c: 'l wrap' }]); });
+
+  // chart colour tokens for legends (style only)
+
+</script>

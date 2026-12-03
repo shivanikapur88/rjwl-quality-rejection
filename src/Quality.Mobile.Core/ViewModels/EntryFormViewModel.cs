@@ -228,6 +228,15 @@ public sealed class EntryFormViewModel : BaseViewModel
 				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
 				return;
 			}
+			// Astra sixteenth recheck: the form's id is a save its owner DISCARDED from Home (watched, possibly delivered). An unchanged
+			// retry keeps the id (a delayed commit is replayed); edited away from it, the form is no longer that save: a fresh id, and
+			// equal details typed again are asked about through the watch.
+			if (_drafts.WatchedSave(SubmissionId) is { } watched && !SameDetails(watched))
+			{
+				LeaveRestored();
+				SubmissionId = Guid.NewGuid(); _outcomeUnknown = false; OnPropertyChanged("SubmissionId"); OnPropertyChanged(nameof(CanStartNew));
+				return;
+			}
 			// Simulator seed 2022 (S21): the form's id is STORED on the server (settled elsewhere, e.g. found recorded from Home). Edited away
 			// from the stored details, the form is no longer that entry: it takes a fresh id, so equal details typed again later meet the
 			// receipt and are asked about instead of being replayed into the stored row.
@@ -1261,7 +1270,9 @@ public sealed class EntryFormViewModel : BaseViewModel
 		// Astra eighth recheck: every dialog is asked, and every answer acted on, only while THIS Save is still valid (same open
 		// form, never left since, same sign-in, same server). A receipt is settled only on the inspector's explicit choice, so an
 		// interrupted question leaves it pending and the next Save asks again.
-		var sentAt = other.SentAt.ToLocalTime().ToString("HH:mm", CultureInfo.CurrentCulture);
+		// Astra sixteenth recheck: a save from another day (a discarded save is watched for 14 days) is named with its date.
+		var sentLocal = other.SentAt.ToLocalTime();
+		var sentAt = sentLocal.Date == DateTimeOffset.Now.Date ? sentLocal.ToString("HH:mm", CultureInfo.CurrentCulture) : sentLocal.ToString("dd MMM HH:mm", CultureInfo.CurrentCulture);
 		var details = $"{(other.PhenomenonId is int pid ? _all.FirstOrDefault(p => p.Id == pid)?.PhenomenonName : null) ?? "unknown phenomenon"} × {other.QuantityText}"
 			+ (string.IsNullOrEmpty(other.Remarks) ? "" : $", \"{other.Remarks}\"");
 		async Task<bool?> Ask(string title, string message, string accept, string cancel)

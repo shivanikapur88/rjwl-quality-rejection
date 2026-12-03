@@ -269,6 +269,17 @@ Astra's fifteenth recheck at `eb39bc3` found two release blockers, three medium 
 * shifted stage-sheet columns accepted as differences (header problems now refuse the workbook);
 * receipts kept for another server's copy, and dismissed confirmation pages kept alive.
 
+Astra's sixteenth recheck at `6dad19a` found three release blockers and four medium findings, all fixed (`MobileSixteenthRecheckTests.cs`, dashboard acceptance AE–AL):
+* a twin on the original form after a Home discard;
+* a refused retry that released an uncertain id;
+* two editors leaving a mixed dashboard;
+* the ambiguous setting day;
+* a blank defect heading;
+* a missing published file;
+* a declined server for older saves.
+
+The plant's machine-setting rule is now applied in the app's reports.
+
 **Live capture on shared handsets and production workbook replacement stay on hold.** Astra's gate before live capture: the release-signed handset pair (a retyped copy leaves one row; a genuine identical second wheel leaves two rows with separate ids and the right owners), repeated with Home recovery open and the app backgrounded, after a lost reply, a hand-over and a process death.
 
 Before RJWL's numbers are compared, the plant must agree the overall-rate denominator (GDC production alone, as in the workbook, or all shops, as in the app). Machine-setting rejections belong in CR only (plant, 30 Nov; applied in the shared dashboard, not yet in the app's reports: see BUSINESS_DECISIONS). On 30 Nov the plant set the overall target at **5%** (warm-up included), asked for defect counts from the GDC Stage tab, and ruled that rejects on a day with no casting count in the month while that day shows 0 ([BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md#plant-answers-on-the-november-workbook-30-nov-2026)); whether that last rule also applies to the app's machine-shift rate is to confirm.

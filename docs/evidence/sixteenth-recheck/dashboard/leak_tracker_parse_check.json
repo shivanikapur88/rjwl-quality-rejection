@@ -1,0 +1,53 @@
+{
+ "problems": [],
+ "tested_days": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23
+ ],
+ "dies": 28,
+ "mfg_rows": 70,
+ "test_rows": 654,
+ "totals": {
+  "SPL FR LW": 581,
+  "SPL RR LW": 576
+ },
+ "nov_cast": {
+  "SPL FR LW": 529,
+  "SPL RR LW": 521
+ },
+ "cast_die_sum": {
+  "SPL FR LW": 58562,
+  "SPL RR LW": 58085
+ },
+ "cast_date_sum": {
+  "SPL FR LW": 57710,
+  "SPL RR LW": 58759
+ },
+ "no_machine": [],
+ "unattributed_nov_cast": {
+  "SPL FR LW": 153,
+  "SPL RR LW": 111
+ },
+ "attributed": {
+  "SPL FR LW": 376,
+  "SPL RR LW": 410
+ }
+}

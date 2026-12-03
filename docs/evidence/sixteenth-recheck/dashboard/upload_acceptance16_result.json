@@ -1,0 +1,84 @@
+{
+ "AE_twoEditors": {
+  "B": {
+   "phase": "failed",
+   "error": "another editor is publishing right now; nothing was changed. Try again in a minute"
+  },
+  "A": "done",
+  "oneRevision": true,
+  "by": [
+   "Upload sheets: november.xlsm"
+  ]
+ },
+ "AF_lostLease": {
+  "B": "done",
+  "A": {
+   "phase": "partial",
+   "error": "another editor took over publishing, and a write of this page landed after theirs: the dashboard now mixes two publications (a banner says so). Publish the workbook again"
+  },
+  "oneRevision": false,
+  "by": [
+   "Upload sheets: single-rework-op.xlsm",
+   "Upload sheets: november.xlsm"
+  ]
+ },
+ "AI_missingFile": {
+  "phase": "failed",
+  "error": "the published daily.csv is missing from the store",
+  "stillPublished": 5
+ },
+ "AJ_unverifiable": {
+  "phase": "done",
+  "verified": false,
+  "message": "Updated. The dashboard now shows 1–27 November 2026 for everyone. The store confirmed the five sources, but this page could not read the published files back to compare them."
+ },
+ "AK_otherMonth": {
+  "otherMonth": "2026-10",
+  "enabledBefore": false,
+  "enabledAfterTick": true,
+  "text": "This workbook is for November 2026; the dashboard now shows October 2026."
+ },
+ "AL_blankHeading": {
+  "phase": "error",
+  "error": "The workbook cannot be used as it is: Machine shop MR!F36: a count in a column with no defect heading; Machine shop MR!F74: a count in a column with no defect heading; Machine shop MR!F103: a count in a column with no defect heading; Machine shop MR!F113: a count in a column with no defect heading; Machine shop MR!F114: a count in a column with no defect heading; Machine shop MR!F152: a count in a column with no defect heading; and 26 more."
+ },
+ "AG_settingRule": [
+  {
+   "date": "2026-11-01",
+   "register": 6,
+   "cr": 6,
+   "added": 0,
+   "unresolved": false
+  },
+  {
+   "date": "2026-11-02",
+   "register": 2,
+   "cr": 6,
+   "added": 4,
+   "unresolved": false
+  },
+  {
+   "date": "2026-11-03",
+   "register": 4,
+   "cr": 4,
+   "added": 0,
+   "unresolved": true
+  },
+  {
+   "date": "2026-11-04",
+   "register": 5,
+   "cr": 5,
+   "added": 0,
+   "unresolved": true
+  }
+ ],
+ "AH_mixedFlagged": {
+  "shown": true,
+  "text": "These tables come from different publications: a publication did not finish, so figures may mix two workbooks. An editor should publish the workbook again."
+ },
+ "AH_oneNotFlagged": {
+  "shown": false,
+  "text": ""
+ },
+ "pageErrors": []
+}

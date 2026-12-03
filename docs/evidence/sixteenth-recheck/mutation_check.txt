@@ -1,0 +1,32 @@
+Guard checks, Astra sixteenth recheck: each guard removed in turn; its test must fail.
+
+Y1 a form edited away from a watched (discarded) save takes a fresh id
+  mutation: src/Quality.Mobile.Core/ViewModels/EntryFormViewModel.cs: removed/changed `if (_drafts.WatchedSave(SubmissionId) is { } watched && !SameDetails(watched))`
+  test: *X1_a_genuine_twin*
+  result: DETECTED (the named test fails) | failed: 1
+
+Y2 sending a watched save carries its delivery uncertainty
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `MaybeDelivered = pending.MaybeDelivered || (existing?.MaybeDelivered ?? false) || watches.Count > 0 };`
+  test: *X2_a_refused_retry*
+  result: DETECTED (the named test fails) | failed: 1
+
+Y3 a failed pre-send write restores the watch
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `_watched.AddRange(watches);
+            return false;`
+  test: *X2_a_failed_write*
+  result: DETECTED (the named test fails) | failed: 1
+
+Y4 a watch respects the servers its save was declined on
+  mutation: src/Quality.Mobile.Core/Services/EntryDraftStore.cs: removed/changed `(w.Save.Server == UnknownOrigin && !(w.Save.DeclinedServers?.Contains(server) ?? false))`
+  test: *X3_a_discarded_older*
+  result: DETECTED (the named test fails) | failed: 1
+
+Y5 'Keep' asks whether the save belongs to another server
+  mutation: src/Quality.Mobile.Core/ViewModels/HomeViewModel.cs: removed/changed `if (elsewhere == true) _drafts.DeclineOrigin(p.SubmissionId, server);`
+  test: *X3_an_older_version_save_kept_as_not_sure*
+  result: DETECTED (the named test fails) | failed: 1
+
+Unmutated control (the same copy, every guard restored): full unit suite without the long simulator test: total: 332 failed: 0 succeeded: 332
+
+Report rule (SQL integration test, run on the working tree with the file restored afterwards):
+Z1 setting transfer removed (IsSetting always false): SettingRuleTests ->  failed: 1  succeeded: 0 

@@ -36,16 +36,17 @@ public sealed partial class MobileViewModelTests
         public string Kind = "";   // "lookup" | "post" | "phen"
         public TaskCompletionSource<HttpResponseMessage> Tcs = new();
         public Guid Id; public string Server = ""; public int User; public string Tag = ""; public int Qty; public EntryFormViewModel? Vm;
+        public string? Ident;   // Astra sixteenth recheck: the rejection this POST carries, bound when it is SENT (a late commit keeps it)
     }
 
     private sealed class SimDialog { public string Title = ""; public string Message = ""; public TaskCompletionSource<bool> Tcs = new(); public EntryFormViewModel? Vm; public Guid? About; }
 
-    private sealed class SimDialogs(Func<EntryFormViewModel?> asker, Func<int?> user) : IDialogs
+    private sealed class SimDialogs(Func<EntryFormViewModel?> asker, Func<int?> user, Func<Guid?>? homeAbout = null) : IDialogs
     {
         public readonly List<SimDialog> Open = new();
         public readonly List<(int? User, string Title, string Message)> Alerts = new();
         public Task AlertAsync(string t, string m) { Alerts.Add((user(), t, m)); return Task.CompletedTask; }
-        public Task<bool> ConfirmAsync(string t, string m, string a, string c) { var vm = asker(); var d = new SimDialog { Title = t, Message = m, Vm = vm, About = vm?.AskingAbout }; Open.Add(d); return d.Tcs.Task; }
+        public Task<bool> ConfirmAsync(string t, string m, string a, string c) { var vm = asker(); var d = new SimDialog { Title = t, Message = m, Vm = vm, About = vm?.AskingAbout ?? homeAbout?.Invoke() }; Open.Add(d); return d.Tcs.Task; }
         public Task<string?> PromptAsync(string t, string m, string a, string c, string? p = null, int n = 500) => Task.FromResult<string?>(null);
     }
 
@@ -86,13 +87,13 @@ public sealed partial class MobileViewModelTests
         EntryDraftStore drafts = new(storage) { CurrentServer = () => server };
         var requests = new List<SimRequest>();
         var lateCommits = new List<SimRequest>();   // POSTs that reached the server but commit only later
-        HomeViewModel? homeVm = null; Task? homeTask = null;   // Home with its resolve flow on screen
         int statLate = 0, statHome = 0, statWatched = 0, statWatchedAsk = 0;   // RJ_SIM_STATS: how often the fifteenth-recheck paths ran
         var forms = new List<EntryFormViewModel>();
         var shown = new HashSet<EntryFormViewModel>();
         var seenBy = new Dictionary<EntryFormViewModel, int>();   // the inspector a form has been shown to since the last sign-in
         EntryFormViewModel? asker = null;
-        var dialogs = new SimDialogs(() => asker, () => _session.User?.UserId);
+        HomeViewModel? homeVm = null; Task? homeTask = null;   // Home with its resolve flow on screen
+        var dialogs = new SimDialogs(() => asker, () => _session.User?.UserId, () => asker is null ? homeVm?.AskingAbout : null);
         var counter = 0;
         // Identity of each rejection (independent of its details), the form it is on, and what was pressed.
         var intended = new Dictionary<string, (int User, string Server)>();
@@ -149,6 +150,8 @@ public sealed partial class MobileViewModelTests
                 var body = JsonDocument.Parse(r.Content!.ReadAsStringAsync().Result).RootElement;
                 var q = new SimRequest { Kind = "post", Id = body.GetProperty("submissionId").GetGuid(), Server = reqServer, User = reqUser,
                     Tag = body.TryGetProperty("remarks", out var rm) && rm.ValueKind == JsonValueKind.String ? rm.GetString()! : "", Qty = body.GetProperty("quantity").GetInt32(), Vm = asker };
+                q.Ident = forms.FirstOrDefault(f => f.SubmissionId == q.Id && pressIdent.ContainsKey(f) && TagText(pressIdent[f]) == q.Tag) is { } pf0 ? pressIdent[pf0]
+                    : idOf.TryGetValue(q.Id, out var known0) && TagText(known0) == q.Tag ? known0 : null;
                 requests.Add(q); return q.Tcs.Task;
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
@@ -160,7 +163,7 @@ public sealed partial class MobileViewModelTests
         {
             var list = rows[q.Server];
             if (list.Any(x => x.Id == q.Id)) return;
-            var ident = idOf.TryGetValue(q.Id, out var i) ? i : originalOfTag.GetValueOrDefault(q.Tag, "?" + q.Tag);
+            var ident = q.Ident ?? (idOf.TryGetValue(q.Id, out var i) ? i : originalOfTag.GetValueOrDefault(q.Tag, "?" + q.Tag));
             list.Add(new SimRow { Id = q.Id, Tag = q.Tag, User = q.User, EntryId = nextEntry++, Qty = q.Qty, Ident = ident });
         }
 
@@ -217,9 +220,9 @@ public sealed partial class MobileViewModelTests
             {
                 var discard = rnd.Next(2) == 0;
                 var q0 = d.Message.IndexOf('"'); var e0 = q0 >= 0 ? d.Message.IndexOf('"', q0 + 1) : -1;
-                // Twins share a tag, and the record's identity cannot be told from the question: every rejection carrying the discarded
-                // tag is exempt (simulator seed 36); a later Save press of any of them makes it count again.
-                if (discard && e0 > q0) { var tagGone = d.Message[(q0 + 1)..e0]; foreach (var gone in tagOfIdent.Where(kv => kv.Value == tagGone).Select(kv => kv.Key).ToList()) { exempt.Add(gone); ownerDiscarded.Add(gone); } }
+                // Astra sixteenth recheck: only the record the question is about (Home says which) is exempt, never its twins; a later
+                // Save press of it makes it count again.
+                if (discard && d.About is Guid gid && idOf.TryGetValue(gid, out var gone)) { exempt.Add(gone); ownerDiscarded.Add(gone); }
                 return discard;
             }
             var mine = IdentOfForm(d.Vm);
@@ -477,7 +480,8 @@ public sealed partial class MobileViewModelTests
                     // An id whose rejection the owner discarded from Home, and that nothing on the phone holds any more, now carries the
                     // rejection pressed on this form (simulator seeds 672 and 1992: the form kept the never-sent id).
                     if (idOf.TryGetValue(form.SubmissionId, out var was0) && was0 != pi && ownerDiscarded.Contains(was0)
-                        && !drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId) && !drafts.AllDrafts.Any(d => d.SubmissionId == form.SubmissionId))
+                        && !drafts.AllPending.Any(p => p.SubmissionId == form.SubmissionId) && !drafts.AllDrafts.Any(d => d.SubmissionId == form.SubmissionId)
+                        && !drafts.IsWatched(form.SubmissionId) && !requests.Any(r => r.Id == form.SubmissionId) && !lateCommits.Any(r => r.Id == form.SubmissionId))
                         idOf[form.SubmissionId] = pi;
                 }
                 asker = form; _ = form.SubmitAsync(); log.Add(verbose ? $"save {form.SubmissionId.ToString()[..4]} {form.Remarks} press={pressIdent.GetValueOrDefault(form)}" : "save");
