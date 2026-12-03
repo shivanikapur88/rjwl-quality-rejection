@@ -1261,7 +1261,7 @@ Published as store version 39, page only, then version 40: the dashboard's own c
 | Die card G1–G49 | G40: each die bar split casting / CRAM in the ratio of the die's own counts, with its key |
 | Upload U1–U9, load L1–L17, importers (41 + 38), builder, verifier | pass; build reproduced byte for byte |
 | Contrast, phone and tablet, design, labels, leak, reader, Replace | 0 of 17,372 below the minimums; 10 device profiles pass; the rest pass |
-| Mutation | 205 mutants: running on the published build (version 40); the result follows in a commit (`results/mutation_result.json`) |
+| Mutation | Interrupted by a worker restart after 54 of 205, all detected (`results/mutation_result.json`). v34 was superseded live by v35, whose build contains all of v34; the complete run is on v35 (`../dashboard-v35/results/mutation_result.json`). |
 | Live | store versions 39 and 40 read back equal to their builds |
 
 ## 51. Shared dashboard v35: Astra's review of v33 (branch `claude/dashboard-v35`)

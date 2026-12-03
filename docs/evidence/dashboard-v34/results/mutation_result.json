@@ -1,0 +1,316 @@
+{
+ "what": "tools/mutation_check_v29.py on the final v34 build (store version 40), three shards",
+ "status": "interrupted: the session's worker restarted during the run",
+ "mutants_planned": 205,
+ "run": 57,
+ "detected": 54,
+ "note": "v34 was superseded on the live dashboard by v35 (store version 41), which contains all of v34's code plus Astra's v33 fixes; the complete mutation run was made on the v35 build (see dashboard-v35/results/mutation_result.json). Every mutant run here was detected.",
+ "results": [
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-a the \u25c6 mark for a differing sheet Total removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-d the empty chart keeps the previous accessible label",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-g a rate shown without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-n counts no longer shown beside each %",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p3 (v29 Fable) a defect table that failed to load read as \"no defects\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-q (v29 H1) dies whose detail does not add up not withheld",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s2 (v29 Fable) the \"dies blank\" note back on the same line (the table no longer fits)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t2 (v29 Fable) Total leaves out only dies reporting both stages",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-v (v29 M6) the reference line's label removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-z (Fable 2) the note's die count off by one",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ac (Fable 2) the defect table's month not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-af (Fable 2) the \u25c6 tooltip figures swapped",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ai (Fable 2) the die table's narrower cells removed (overflow at 1366)",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-al (v30) a duplicated totals row not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ao (v30) a broken totals table still drawn",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ar (v30) defect quantities not checked against the import's total",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-au (v30) a sample study without its \"Sample breakdown\" label",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ay (owner) rejected wheels counted from stages not reported",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-b \"All dies\" counts leave out dies without production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-e the defect table's import id not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-h a stage not reported shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p (v29 H1) the defect table's row count not checked",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p4 (v29 Fable) totals that disagree on the defect row count accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-r (v29 M3) a column with no recorded value shown as 0",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s3 (v29 Fable) a sheet Total with no value shown as \"Not reported\" in the narrow column",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t3 (v29 Fable) Total's left-out rejects counted from unreported stages too",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-w (Fable 2) the model average unweighted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aa (Fable 2) Hero and Bajaj counts swapped",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ad (Fable 2) totals holding two months shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ag (Fable 2) the foot line clamped on phones again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aj (Fable 2) the scrolling table box not focusable or labelled",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-am (v30) altered totals figures not checked against the controls",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ap (v30) a defect listed twice for one die and stage accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-as (v30) \"Casting total under review\" shown even when no Total differs",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aw (v30) the die note clamped on phones again",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-az (owner) the low-volume threshold changed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "none",
+   "card": true,
+   "load": true,
+   "audit_selftest": true,
+   "builder": true,
+   "die_importer": true,
+   "wip_importer": true,
+   "verifier": true,
+   "overview": true,
+   "upload": true
+  },
+  {
+   "mutant": "G-c the chart takes any die with production",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-f a totals table holding two imports shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-i warm-up left out of CR",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p2 (v29 Fable) a publication with no defect table read as \"no defects\"",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-p5 (v29 Fable) a quantity that is not a whole number accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-s (v29 M3) a partly blank column not qualified",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-t (v29 M3) the rejects left out of the rates not named",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-u (v29 M6) the reference line back to the light colour",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-x (Fable 2) the average label 1.5 times the average",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ab (Fable 2) the heading one year late",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ae (Fable 2) no flag sentence for a defect table that failed to load",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ah (Fable 2) defect rows under a stage not reported shown",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ak (v30) a lost totals row not noticed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-an (v30) a totals table without controls accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-aq (v30) a defect row for a die not in the totals accepted",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-at (v30) the die card's \"Plant workbook\" label removed",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ax (owner) the die chart opens on the rate view",
+   "suite_passes": false,
+   "detected": true
+  },
+  {
+   "mutant": "G-ba (owner) the \u25b2 above-average mark removed",
+   "suite_passes": false,
+   "detected": true
+  }
+ ]
+}
