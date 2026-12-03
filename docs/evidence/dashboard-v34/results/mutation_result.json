@@ -2,7 +2,7 @@
  "what": "tools/mutation_check_v29.py on the final v34 build (store version 40), three shards",
  "status": "interrupted: the session's worker restarted during the run",
  "mutants_planned": 205,
- "run": 57,
+ "run": 54,
  "detected": 54,
  "note": "v34 was superseded on the live dashboard by v35 (store version 41), which contains all of v34's code plus Astra's v33 fixes; the complete mutation run was made on the v35 build (see dashboard-v35/results/mutation_result.json). Every mutant run here was detected.",
  "results": [
@@ -312,5 +312,7 @@
    "suite_passes": false,
    "detected": true
   }
- ]
+ ],
+ "baselines": 3,
+ "baselines_pass": true
 }
