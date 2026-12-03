@@ -85,8 +85,9 @@
     "note": null
    }
   ],
+  "checks_summary": "13 checks: 11 agree, 2 differ (the month CR check and the day-by-day CR check). Corrected in dashboard v21 (Astra): an earlier summary said \"12 of 14\".",
   "differences_reviewed": "From 14 Nov the register leaves machine-setting rejects out of CR; the plant rule (30 Nov) adds them: the month CR check and the day-by-day CR check (14–30 Nov) differ for that reason only. Published with both differences named in every table description (owner decision of 30 Nov).",
-  "publish_lock": "no dash/publish lease held at the time; title record unchanged before the write"
+  "publish_lock": "no dash/publish lease held at the time; title record unchanged before the write. Astra (v20 review): this direct publication path lacks the lease; from v21 every workbook publication goes through the page's own Upload sheets → Replace (lease held, every record read back, read-back recorded in dash/publication)."
  },
  "leak_tracker": {
   "result": "a fresh parse of the tracker received 30 Nov equals the four live leak tables exactly (leak_die, leak_machine, leak_mfg, leak_tests); no newer tracker exists",

@@ -1,0 +1,146 @@
+{
+ "ok": true,
+ "L1_noConfirmation": {
+  "last": "2026-09-23",
+  "p": 3,
+  "unknown": [
+   "2026-09-07",
+   "2026-09-08",
+   "2026-09-09"
+  ],
+  "conflicts": [],
+  "s02": "covered",
+  "s05": "gap",
+  "s08": "gap",
+  "s12": "covered",
+  "s21": "awaiting",
+  "gapBands": 1,
+  "await": "No rate for wheels cast 4–9 Sep: tests not on record 7–9 Sep. Awaiting tests: cast 21–26, 28–29 Sep (4,222 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–6, 10–23 Sep",
+   "No test record: 7–9 Sep · asked of the plant",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L2_confirmed": {
+  "last": "2026-09-23",
+  "p": 3,
+  "unknown": [],
+  "conflicts": [],
+  "s02": "covered",
+  "s05": "covered",
+  "s08": "covered",
+  "s12": "covered",
+  "s21": "awaiting",
+  "gapBands": 0,
+  "await": "Awaiting tests: cast 21–26, 28–29 Sep (4,222 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–7, 10–23 Sep",
+   "Confirmed not run: 8–9 Sep",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L3_notKnown": {
+  "last": "2026-09-23",
+  "p": 3,
+  "unknown": [
+   "2026-09-07"
+  ],
+  "conflicts": [],
+  "s02": "covered",
+  "s05": "gap",
+  "s08": "covered",
+  "s12": "covered",
+  "s21": "awaiting",
+  "gapBands": 1,
+  "await": "No rate for wheels cast 4–7 Sep: tests not on record 7 Sep. Awaiting tests: cast 21–26, 28–29 Sep (4,222 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–6, 10–23 Sep",
+   "No test record: 7 Sep · asked of the plant",
+   "Confirmed not run: 8–9 Sep",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L4_conflict": {
+  "last": "2026-09-23",
+  "p": 3,
+  "unknown": [
+   "2026-09-07",
+   "2026-09-08",
+   "2026-09-09"
+  ],
+  "conflicts": [
+   "2026-09-03"
+  ],
+  "s02": "covered",
+  "s05": "gap",
+  "s08": "gap",
+  "s12": "covered",
+  "s21": "awaiting",
+  "gapBands": 1,
+  "await": "No rate for wheels cast 4–9 Sep: tests not on record 7–9 Sep. Awaiting tests: cast 21–26, 28–29 Sep (4,222 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–6, 10–23 Sep",
+   "No test record: 7–9 Sep · asked of the plant",
+   "Confirmed not run: 3 Sep",
+   "Failures on a day confirmed not run: 3 Sep · to resolve",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L5_laterRuns": {
+  "last": "2026-09-26",
+  "p": 3,
+  "unknown": [
+   "2026-09-07",
+   "2026-09-08",
+   "2026-09-09"
+  ],
+  "conflicts": [],
+  "s02": "covered",
+  "s05": "gap",
+  "s08": "gap",
+  "s12": "covered",
+  "s21": "covered",
+  "gapBands": 1,
+  "await": "No rate for wheels cast 4–9 Sep: tests not on record 7–9 Sep. Awaiting tests: cast 24–26, 28–29 Sep (2,750 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–6, 10–26 Sep",
+   "No test record: 7–9 Sep · asked of the plant",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L6_otherModelOnly": {
+  "last": "2026-09-23",
+  "p": 3,
+  "unknown": [
+   "2026-09-07",
+   "2026-09-08",
+   "2026-09-09"
+  ],
+  "conflicts": [],
+  "s02": "covered",
+  "s05": "gap",
+  "s08": "gap",
+  "s12": "covered",
+  "s21": "awaiting",
+  "gapBands": 1,
+  "await": "No rate for wheels cast 4–9 Sep: tests not on record 7–9 Sep. Awaiting tests: cast 21–26, 28–29 Sep (4,222 wheels, within the 3-day 90% lag of the last test).",
+  "cover": [
+   "On record: 1–6, 10–23 Sep",
+   "No test record: 7–9 Sep · asked of the plant",
+   "90% of failures found within 3 days of casting",
+   "5 failures with no die recorded (shown as their own row)"
+  ]
+ },
+ "L7_redrawn": {
+  "await": "No rate for wheels cast 4–9 Sep: tests not on record 7–9 Sep. Awaiting tests: cast 21–26, 28–29 Sep (4,389 wheels, within the 3-day 90% lag of the last test).",
+  "gridModel": "SPL RR LW",
+  "state": "SPL RR LW"
+ },
+ "pageErrors": []
+}

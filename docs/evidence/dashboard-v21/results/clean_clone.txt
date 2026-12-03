@@ -1,0 +1,10 @@
+Clean clone of claude/dashboard-v21 at c5c1dc7 (fresh git clone, depth 1), 1 Dec 2026:
+- synthetic tables regenerated with tools/make_page_fixture.py: identical to the ones used for the results (daily.csv, leak_tests.csv compared)
+- synthetic workbook regenerated with tools/make_synthetic_workbook.py
+- page syntax check (harness/syntax_check.js): 5 scripts, 0 errors
+- analysis-dashboard-page-v21.html SHA-256 equals the page stored on the shared dashboard (files/index.html, version 23)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px
+- v21labels.js: 35 renders, 0 fails
+- v21leak.js: ok (L1-L7)
+- v21replace.js: R0 tables equal; R1 verified; R2/R3 failed and rolled back; R4/R5 published, not verified; R6 refused; R7a banner shown
+- page errors: none
