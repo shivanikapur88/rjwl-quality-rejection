@@ -1,0 +1,42 @@
+PASS  good         accepted, 11 dies (S24 no production, ABVA RR CRAM not reported, BETA 17 S9 listed without entries)
+PASS  plantaa      refused: REFUSED: the casting Total differs from its defect columns on 2 of 11 dies (first: {'model': 'ALPHA FR', 'die': 'S1', 'sheet_total': 41, 'columns': 54, 'columns_without_w | with --casting-from-columns: accepted, 2 dies keep a differing sheet Total
+PASS  crambad      refused: DISAGREES: {'check': 'ALPHA FR S2: CRAM Total = its defect columns', 'sheet_total': 125, 'detail_sum': 120, 'ok': False}
+PASS  overall      refused: DISAGREES: {'check': 'ALPHA FR S4: Overall Rejection = casting Total + CRAM Total', 'sheet_total': 141, 'detail_sum': 137, 'ok': False}
+PASS  totalrow     refused: DISAGREES: {'check': 'Total row, E (Bore B/H)', 'sheet_total': 60, 'detail_sum': 51, 'ok': False}
+PASS  dupdie       refused: REFUSED: Sheet1!A7: ALPHA FR S2 appears twice (first at row 5)
+PASS  half         refused: REFUSED: F5: not a whole number >= 0 (0.5)
+PASS  partial      refused: REFUSED: Sheet1!N6: the CRAM cells of ALPHA FR S3 are partly blank
+PASS  nowarmup     refused: REFUSED: Sheet1!D3: the first casting column is "Warmup shots", expected Warm-Up
+PASS  duphead      refused: REFUSED: Sheet1: casting defect headings repeated: ['BORE B/H']
+PASS  nototal      refused: REFUSED: Sheet1: headings do not show casting defects, Total, CRAM defects, Total, Overall Rejection, Overall Rejection %
+PASS  secondsheet  refused: REFUSED: 2 populated sheets; the die-wise summary has exactly one
+PASS  nomonth      refused: REFUSED: Sheet1!B1: no month next to "Month" in A1 (None)
+PASS  belowtotal   refused: REFUSED: Sheet1!C18: a figure below the Total row; it would not be read
+PASS  rightcol     refused: REFUSED: Sheet1!AB5: a filled cell right of Overall Rejection %; it would not be read
+PASS  lostcol      refused: REFUSED: casting headings differ from layout v1: missing ['CRACK'], added []; a changed layout needs its own review | with --casting-from-columns: refused
+PASS  renamedcol   refused: REFUSED: cram headings differ from layout v1: missing ['PIN DEEP'], added ['PIN DEEP / SHIFT']; a changed layout needs its own review | with --casting-from-columns: refused
+PASS  pctbad       refused: DISAGREES: {'check': 'ALPHA FR S2: Overall Rejection % = Overall Rejection ÷ Production', 'sheet_total': 0.049850805, 'detail_sum': 0.039850805, 'ok': False}
+PASS  pcttotal     refused: DISAGREES: {'check': 'Total row, Overall Rejection % = Overall Rejection ÷ Production', 'sheet_total': 0.054584427, 'detail_sum': 0.053584427, 'ok': False}
+PASS  emptyctrl    refused: REFUSED: Sheet1!A12: BETA 17 S9 has non-zero totals but no defect cells
+PASS  pcttext      refused: REFUSED: Sheet1!Z5: ALPHA FR S2 has production but its Overall Rejection % is '99%', not a number
+PASS  pctref       refused: REFUSED: Sheet1!Z5: ALPHA FR S2 has production but its Overall Rejection % is '#REF!', not a number
+PASS  pctblanktotal refused: REFUSED: Sheet1!Z16: the Total row's Overall Rejection % is None, not a number
+PASS  older        refused: REFUSED: this sheet is for 2026-08, earlier than the current import (2026-09); pass --allow-older to replace it | with --allow-older: accepted
+PASS  future       refused: REFUSED: this sheet is for 2027-02, after the current month
+PASS  dupcase      refused: REFUSED: Sheet1!A7: ALPHA FR s2 appears twice (first at row 5)
+PASS  modelcase    refused: REFUSED: Sheet1: model 'BETA 17' is spelled 2 ways ('BETA 17' at row 10, 'beta 17' at row 11); one model must have one name
+PASS  noverall     refused: REFUSED: Sheet1!Y5: ALPHA FR S2 reports a stage but its Overall Rejection is blank
+PASS  zeroref      refused: REFUSED: Sheet1!Z16: the Total row has no production but its Overall Rejection % is '#REF!'
+PASS  zerodiv      accepted, 11 dies (S24 no production, ABVA RR CRAM not reported, BETA 17 S9 listed without entries)
+PASS  zeroverall   refused: REFUSED: Sheet1!Y6: ALPHA FR S3 reports a stage but its Overall Rejection is blank
+PASS  unicode      accepted, 11 dies (S24 no production, ABVA RR CRAM not reported, BETA 17 S9 listed without entries)
+PASS  blankzero    S25 with zeros typed as blanks: refused without the option, with another row named, with a real figure missing, or with a malformed value; accepted when S25 is named, its CRAM equal to the full sheet's, the use recorded
+PASS  castmiss     a real casting figure blanked on a named row: refused with --blank-as-zero, and with --casting-from-columns as well; CURRENT kept
+PASS  failsecond   a failure after the tables leaves the earlier import current, with no visible run folder lacking its report
+PASS  lock         while A holds the lock B is refused and A's staging folder stays; A then completes; a lock file nobody holds blocks nothing
+PASS  list         --approved-list is refused; without the test variable only the repository list counts; the list used is recorded
+PASS  layout       a candidate never overwrites the approved file; a candidate is not accepted; an approved file edited later, or edited and re-hashed, is refused; a layout without lists is refused; approval never overwrites
+PASS  unreadable   CURRENT names a run whose table is gone: an older sheet is refused and CURRENT kept; with --allow-older it replaces it
+PASS  testlist     the test layout list, inherited by an import into a routine folder, is refused and nothing becomes current
+PASS  argorder     --layout between the workbook and the output folder: a routine folder is still refused, a test folder accepted
+{"cases": {"good": true, "plantaa": true, "crambad": true, "overall": true, "totalrow": true, "dupdie": true, "half": true, "partial": true, "nowarmup": true, "duphead": true, "nototal": true, "secondsheet": true, "nomonth": true, "belowtotal": true, "rightcol": true, "lostcol": true, "renamedcol": true, "pctbad": true, "pcttotal": true, "emptyctrl": true, "pcttext": true, "pctref": true, "pctblanktotal": true, "older": true, "future": true, "dupcase": true, "modelcase": true, "noverall": true, "zeroref": true, "zerodiv": true, "zeroverall": true, "unicode": true, "blankzero": true, "castmiss": true, "failsecond": true, "lock": true, "layout": true, "list": true, "unreadable": true, "testlist": true, "argorder": true}, "all": true}

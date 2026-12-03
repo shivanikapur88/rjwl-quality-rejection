@@ -1317,3 +1317,18 @@ v37 fixes her three High, four Medium and one Low point. Every new test fails on
 | Upload U1–U13, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, reader, Replace | pass |
 | Live | store version 45 read back equal to `build/` |
 
+## 54. Shared dashboard v38: Astra's review of v37 (branch `claude/dashboard-v38`)
+
+Base: `claude/dashboard-v37`. Astra's verdict on v37:
+- use for supervised November die reviews;
+- use in the morning meeting with a check on the last register date;
+- hold routine use of Upload sheets.
+
+v38 fixes her three High, four Medium and one Low point, and the preview harness's missing-table gap. Every new test fails on the v37 build, run with v37's own tables folder and harness. Basic suite only (owner, 3 Dec). Published as store version 46, page only. Details: `docs/evidence/dashboard-v38/README.md`.
+
+| Check | Result |
+|---|---|
+| Upload U17–U22 (new suite, mock store and synthetic workbooks) | U17: a Replace that finished while the dialog was closed keeps its receipt when the visit check fails, and is never reported as "Nothing was published"; U18: an old receipt is historical and says when a later publication replaced it; U19: the picker stays enabled after empty visits; U20: no red paint in the dialog, differences read "Differs" in amber; U21: a dated register row with a blank count at the end or start of the month is read and named incomplete; U22: no 0.00% for an undefined rate in the preview |
+| Overview O1–O38 | O26 stricter (own value, approved target, computed figure); O35 each header figure has its own last day; O36 a stopped day with CR blank is unknown and "Unconfirmed (register blank)", never rest or "Agrees"; O37 one rate wording on pills and month bars; O38 a missing required table makes its calculations an error |
+| Upload U1–U16, die card, load, importers, builder, verifier, contrast (0 of 17,382), phone and tablet (10 profiles), design, reader, Replace | pass (reader W3 and Replace R1, R4, R5, R9: message text only, as intended) |
+| Live | store version 46 read back equal to `build/` |

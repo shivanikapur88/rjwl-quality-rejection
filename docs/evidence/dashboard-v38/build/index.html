@@ -1,0 +1,411 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="dashboard">
+<link rel="stylesheet" href="rj.db1d39fa.css">
+
+<div class="rj">
+  
+  <div id="rj-loadfail" data-draw="rjLoad" role="alert" style="display:none;border:2px solid #b42318;background:#fef3f2;color:#7a271a;padding:12px 16px;border-radius:8px;margin:0 0 16px;font:14px/1.5 system-ui,sans-serif"></div>
+  <div class="rj-hero" id="top">
+    
+    <header class="rj-head">
+      <div class="rj-brandrow"><img class="rj-logo" src="/_blob/ebde4e9448bdd1780cba70fe37058b9d" alt="RICO" width="108" height="20"><span class="rj-eyebrow">RJWL Quality · <span data-draw="period" data-k="eyebrow" data-source="period">—</span></span>
+        <button type="button" class="rj-upbtn" id="upload-sheets" hidden aria-haspopup="dialog"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 10.5v3h11v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Upload sheets</button></div>
+      <h1 class="rj-title">Rejection Analysis</h1>
+    </header>
+    <div class="rj-herogrid" id="kpis" role="group" aria-label="Month-to-date rejection, overall and by department">
+      <section class="rj-overall">
+        <span class="rj-kpi-label">Overall rejection · month to date</span>
+        <div class="rj-bignum"><b data-draw="kpi" data-dept="Overall" data-source="mtd" data-field="pct" data-where="dept=Overall">—</b><span data-draw="pill" data-dept="Overall">—</span></div>
+        <div class="rj-bullet rj-bullet-lg" data-draw="kpiBullet" data-dept="Overall" data-source="mtd" aria-hidden="true"></div>
+        <p class="rj-lede">Target <b data-draw="targetText">—</b> · <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="rejected" data-where="dept=Overall">—</b> rejected of <b data-draw="mtdQty" data-dept="Overall" data-source="mtd" data-field="produced" data-where="dept=Overall">—</b> cast · <span data-draw="period" data-k="long" data-source="period">—</span></p>
+        <p class="rj-lastday">Last day · <span data-draw="lastPct" data-dept="Overall" data-source="lastday" data-field="pct" data-row="0">—</span></p>
+      </section>
+      <div class="rj-kpis">
+        <div class="rj-kpi"><span class="rj-kpi-label" title="Plant-rule CR, includes machine setting">CR · casting, incl. setting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CR" data-source="mtd" data-field="pct" data-where="dept=CR">—</span>
+          <div class="rj-bullet" data-draw="kpiBullet" data-dept="CR" data-source="mtd" aria-hidden="true"></div>
+          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CR">—</span><span data-draw="lastPct" data-dept="CR" data-source="lastday" data-field="pct" data-row="1">—</span></span>
+          <span class="rj-kpi-sub" title="Casting rejects without warm-up shots and machine setting">Without warm-up and setting <b data-draw="crx" data-field="excl_pct" data-source="crsplit" data-row="0">—</b> · excludes <span data-draw="crxWarm" data-source="crsplit" data-field="warm_up" data-row="0">—</span></span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">MR · machining</span><span class="rj-kpi-value" data-draw="kpi" data-dept="MR" data-source="mtd" data-field="pct" data-where="dept=MR">—</span>
+          <div class="rj-bullet" data-draw="kpiBullet" data-dept="MR" data-source="mtd" aria-hidden="true"></div>
+          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="MR">—</span><span data-draw="lastPct" data-dept="MR" data-source="lastday" data-field="pct" data-row="2">—</span></span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">CRAM · found after casting</span><span class="rj-kpi-value" data-draw="kpi" data-dept="CRAM" data-source="mtd" data-field="pct" data-where="dept=CRAM">—</span>
+          <div class="rj-bullet" data-draw="kpiBullet" data-dept="CRAM" data-source="mtd" aria-hidden="true"></div>
+          <span class="rj-kpi-foot"><span data-draw="pill" data-dept="CRAM">—</span><span data-draw="lastPct" data-dept="CRAM" data-source="lastday" data-field="pct" data-row="3">—</span></span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">Warm-up · last casting day</span><span class="rj-kpi-value" data-draw="warmKpi" data-source="warmup" data-field="warm_up" data-row="0">—</span>
+          <div class="rj-bullet" data-draw="warmBullet" data-source="warmup" aria-hidden="true"></div>
+          <span class="rj-kpi-foot"><span data-draw="warmPill">—</span><span data-draw="warmFoot" data-source="warmup" data-field="warm_pct" data-row="0">—</span></span></div>
+      </div>
+    </div>
+
+    <p class="rj-pubwarn" data-draw="pubCheck" data-source="daily" role="status"></p>
+    <div class="rj-meta">
+      <span class="rj-key"><i class="rj-dot real"></i>Plant workbook figures</span>
+      <span class="rj-key"><i class="rj-dot sample"></i>Sample data, shown until plant records arrive</span>
+      <span>Source: plant Daily Production Rejection Report, <span data-draw="period" data-k="month" data-source="period">—</span></span>
+    </div>
+  </div>
+
+
+  <dialog class="rj-dialog" id="upload-dialog" aria-labelledby="upload-title">
+    <form method="dialog" class="rj-dialog-body">
+      <h2 id="upload-title">Upload the latest sheets</h2>
+      <p class="rj-dialog-lead">Choose the plant's Daily Production Rejection Report. It is read on this device, and you see the period, totals and checks before anything on the dashboard changes.</p>
+      <label class="rj-file"><input type="file" id="upload-file" accept=".xlsm,.xlsx"><b>Choose workbook</b><span>.xlsm or .xlsx · the Rej. Trends, stage and Detailed Rework Data sheets are read</span></label>
+      <div data-draw="uploadStatus" aria-live="polite"></div>
+      <div class="rj-dialog-actions"><button value="cancel" class="rj-btn-ghost">Close</button><button type="button" class="rj-btn" id="upload-apply" disabled>Replace the dashboard data</button></div>
+    </form>
+  </dialog>
+
+  <nav class="rj-nav" aria-label="Sections"><div class="rj-tabs" role="tablist" aria-label="Sections">
+    <button class="rj-tab" role="tab" id="tab-overview" aria-controls="overview" data-tab="overview" aria-selected="true">Overview</button>
+    <button class="rj-tab" role="tab" id="tab-models" aria-controls="models" data-tab="models" aria-selected="false">Models</button>
+    <button class="rj-tab" role="tab" id="tab-defects" aria-controls="defects" data-tab="defects" aria-selected="false">Defects &amp; detection</button>
+    <button class="rj-tab" role="tab" id="tab-rework" aria-controls="rework" data-tab="rework" aria-selected="false">Rework</button>
+    <button class="rj-tab" role="tab" id="tab-data" aria-controls="data" data-tab="data" aria-selected="false">Data &amp; KPIs</button>
+    <span class="rj-tabsep" aria-hidden="true"></span>
+    <button class="rj-tab" role="tab" id="tab-machines" aria-controls="machines" data-tab="machines" aria-selected="false" title="The plant's die-wise workbook, and sample machine and shift studies; each card says which">Dies, machines &amp; shifts<span class="rj-vh">, the plant's die-wise workbook and sample studies, each card labelled</span></button>
+    <button class="rj-tab" role="tab" id="tab-cost" aria-controls="cost" data-tab="cost" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Cost<span class="rj-vh">, sample data</span></button>
+    <button class="rj-tab" role="tab" id="tab-actions" aria-controls="actions" data-tab="actions" aria-selected="false" title="Sample data"><i class="rj-dot sample" aria-hidden="true"></i>Actions<span class="rj-vh">, sample data</span></button>
+  </div></nav>
+
+  
+  <section class="rj-section" id="overview" role="tabpanel" aria-labelledby="tab-overview" tabindex="0">
+    <h2 class="rj-vh">Overview</h2>
+    
+    <div class="rj-grid-2" id="ov-loss">
+      <div class="rj-card" id="ov-daily"><h3>Daily overall rejection · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+        <p class="rj-sub rj-noclamp" data-draw="ovDailyHead" data-source="days">—</p>
+        <div class="rj-chart" data-draw="ovDaily" data-source="days mtd" role="img" aria-label="Daily overall rejection rate and rejected wheels by department"></div>
+        <p class="rj-foot rj-noclamp" data-draw="ovDailyNote" data-source="days"></p></div>
+      <div class="rj-card" id="ov-booked"><h3>Where the month's rejected wheels were booked</h3>
+        <p class="rj-sub rj-noclamp" data-draw="ovBookedHead" data-source="booked">—</p>
+        <div class="rj-chart rj-bkchart" data-draw="ovBooked" data-source="booked" role="img" aria-label="Rejected wheels by where they were booked"></div>
+        <p class="rj-foot rj-noclamp" data-draw="ovBookedNote" data-source="booked"></p></div>
+    </div>
+    <div class="rj-card" id="drivers">
+      <h3>What drives the losses</h3>
+      <div class="rj-callouts">
+        <div class="rj-callout"><b data-draw="drv" data-field="spl_share" data-source="drivers" data-row="0">—</b><span>of CRAM on SPL FR LW + SPL RR LW</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="air_share" data-source="drivers" data-row="0">—</b><span>of CRAM is air leakage · <span data-draw="drv" data-field="air_spl" data-source="drivers" data-row="0">—</span> on SPL</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="bb_share" data-source="drivers" data-row="0">—</b><span>of MR is bearing bore oversize</span></div>
+        <div class="rj-callout"><b data-draw="drv" data-field="late_share" data-source="drivers" data-row="0">—</b><span>of CRAM found only at PT or final</span></div>
+      </div>
+    </div>
+
+    <div class="rj-grid-2" id="overview-figures">
+      <div class="rj-card" id="ov-models"><h3>CRAM by model</h3><p class="rj-sub" data-draw="ovModelsNote" data-source="models">—</p>
+        <div class="rj-chart" data-draw="ovModels" data-source="models" role="img" aria-label="CRAM rejects by model, top six"></div></div>
+      <div class="rj-card" id="ov-stages"><h3>Where CRAM is found</h3><p class="rj-sub">Parts · share of CRAM</p>
+        <div class="rj-chart" data-draw="ovStages" data-source="models" role="img" aria-label="CRAM rejects by the stage that found them"></div></div>
+    </div>
+
+    <div class="rj-card" id="calendar">
+      <div class="rj-controls rj-calhead"><h3>Daily quality calendar · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+        <span class="rj-calnav" data-draw="calNav" data-source="calendar"></span></div>
+      <div class="rj-calbars" data-draw="calBars" data-source="mtd"></div>
+      <div class="rj-legend rj-calkey"><span><i class="rj-cs above" data-miss="key"></i>Above target</span><span><i class="rj-cs within"></i>Within target</span><span><i class="rj-cs nocast"></i>No casting (0)</span><span><i class="rj-cs missing"></i>Unknown (blank or missing input)</span><span><i class="rj-cs rest"></i>No production</span><span><i class="rj-cs within adj"></i>Setting added (exact)</span><span><i class="rj-cs within diff"></i>Check differs</span></div>
+      <div class="rj-calwrap" data-draw="calendar" data-source="calendar"></div>
+      <div class="rj-caldetail" data-draw="calDetail" data-source="calendar" aria-live="polite"></div>
+    </div>
+
+    <div class="rj-card" id="trend">
+      <h3>Daily rejection rate against target · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+      <div class="rj-legend rj-dotkey"><span><i style="background:var(--rj-rej)" data-miss="key"></i>Above target</span><span><i style="background:var(--rj-ok)"></i>Within target</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--rj-neutral)"></i>No casting that day: shown as 0, rejects counted in the month</span></div>
+      <div class="rj-grid">
+        <div><h4 class="rj-sub rj-ptitle"><b>Overall rejection</b> <span>(CR + MR + CRAM) ÷ GDC production</span></h4><div class="rj-chart" data-draw="trend" data-dept="Overall" data-label="Daily overall rejection rate" data-source="days" role="img" aria-label="Daily overall rejection rate with target"></div></div>
+        <div><h4 class="rj-sub rj-ptitle"><b>CR · plant-rule CR, includes machine setting</b> <span>casting rejects ÷ GDC production</span> <a class="rj-link" href="#data" data-goto="cr-days">Dated differences</a></h4><div class="rj-chart" data-draw="trend" data-dept="CR" data-label="Daily casting rejection rate" data-source="days" role="img" aria-label="Daily casting rejection rate with target"></div></div>
+        <div><h4 class="rj-sub rj-ptitle"><b>MR · machining rejection</b> <span>machining rejects ÷ net machining production</span></h4><div class="rj-chart" data-draw="trend" data-dept="MR" data-label="Daily machining rejection rate" data-source="days" role="img" aria-label="Daily machining rejection rate with target"></div></div>
+        <div><h4 class="rj-sub rj-ptitle"><b>CRAM · casting defects found after casting</b> <span>CRAM rejects ÷ net machining production</span></h4><div class="rj-chart" data-draw="trend" data-dept="CRAM" data-label="Daily CRAM rejection rate" data-source="days" role="img" aria-label="Daily CRAM rejection rate with target"></div></div>
+      </div>
+    </div>
+  </section>
+
+  
+  <section class="rj-section" id="models" role="tabpanel" aria-labelledby="tab-models" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Rejection by model</h2>
+      <p>Click a model for its detail · CR on GDC production · MR and CRAM on net machining</p></div>
+    <div class="rj-controls">
+      <span class="rj-control">Sort by
+        <span class="rj-seg" id="modelSort" role="group" aria-label="Sort models by">
+          <button type="button" data-sort="cram" aria-pressed="true">CRAM parts</button>
+          <button type="button" data-sort="cram_pct" aria-pressed="false">CRAM %</button>
+          <button type="button" data-sort="cr" aria-pressed="false">Casting defects</button>
+          <button type="button" data-sort="mr" aria-pressed="false">MR parts</button>
+        </span></span>
+    </div>
+    <div class="rj-tablewrap" id="models-table">
+      <table class="rj-table" data-source="models" data-row-key="model">
+        <thead><tr>
+          <th class="l" data-field="model">Model</th><th data-field="cram">CRAM</th><th data-field="cram_pct">CRAM %</th><th data-field="cram_share">Share of CRAM</th>
+          <th data-field="net_mc">Net machining</th><th data-field="mr">MR</th><th data-field="mr_pct">MR %</th>
+          <th data-field="gdc_prod">GDC prod.</th><th data-field="cr">Casting defects</th><th data-field="cr_pct">Defect % (excl. warm-up)</th><th data-field="warm_up">Warm-up</th><th class="l" data-field="customer">Customer</th>
+        </tr></thead>
+        <tbody data-draw="modelRows"></tbody>
+      </table>
+    </div>
+
+    <div class="rj-card" id="model-detail">
+      <div class="rj-controls"><h3>Model detail</h3>
+        <span class="rj-control"><label for="rj-model">Model</label><select class="dash-select" id="rj-model" data-draw="modelPick" data-source="models" aria-label="Model"></select></span></div>
+      <div class="rj-kpis k4">
+        <div class="rj-kpi"><span class="rj-kpi-label">CR % (excl. warm-up)</span><span class="rj-kpi-value" data-draw="mk" data-k="cr_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="cr">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">MR %</span><span class="rj-kpi-value" data-draw="mk" data-k="mr_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="mr">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">CRAM %</span><span class="rj-kpi-value" data-draw="mk" data-k="cram_pct" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="cram">—</span></div>
+        <div class="rj-kpi"><span class="rj-kpi-label">Share of plant CRAM</span><span class="rj-kpi-value" data-draw="mk" data-k="cram_share" data-source="models">—</span><span class="rj-kpi-foot" data-draw="mkf" data-k="customer">—</span></div>
+      </div>
+      <div class="rj-grid-2">
+        <div><h4 class="rj-sub">Top 4 defects at each stage (GDC, machining, CRAM)</h4><div class="rj-chart" data-draw="modelDefects" data-source="model_defect" role="img" aria-label="Top defects of the selected model"></div></div>
+        <div><h4 class="rj-sub" data-draw="modelStagesHead" data-source="models">—</h4><div class="rj-chart" data-draw="modelStages" data-source="models" role="img" aria-label="Where the selected model's CRAM rejects were found"></div>
+          <h4 class="rj-sub" style="margin-top:16px" data-draw="modelTrendHead" data-source="model_daily">—</h4><div class="rj-chart" data-draw="modelTrend" data-label="Daily CRAM rate of the selected model" data-source="model_daily" role="img" aria-label="Daily CRAM rate of the selected model"></div></div>
+      </div>
+    </div>
+  </section>
+
+  
+  <section class="rj-section" id="defects" role="tabpanel" aria-labelledby="tab-defects" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Defects and where they are found</h2>
+      <p>Warm-up shots are excluded from the GDC ranking</p></div>
+    <div class="rj-controls"><span class="rj-control">Department
+      <span class="rj-seg" id="deptSeg" role="group" aria-label="Department">
+        <button type="button" data-dept="CRAM" aria-pressed="true">CRAM</button>
+        <button type="button" data-dept="GDC (CR)" aria-pressed="false">GDC (CR)</button>
+        <button type="button" data-dept="Machining (MR)" aria-pressed="false">Machining (MR)</button>
+      </span></span></div>
+    <div class="rj-grid-2">
+      <div class="rj-card" id="pareto"><h3>Pareto, month to date</h3><p class="rj-sub" data-draw="paretoNote" data-source="model_defect">—</p>
+        <div class="rj-chart" data-draw="pareto" data-source="model_defect" role="img" aria-label="Defect Pareto for the selected department"></div></div>
+      <div class="rj-card" id="detection"><h3>CRAM defects by the stage that found them</h3><p class="rj-sub" data-draw="stageNote" data-source="defectStage">—</p>
+        <div class="rj-legend"><span><i style="background:var(--rj-st-mc)"></i>Machining</span><span><i style="background:var(--rj-st-pt)"></i>PT</span><span><i style="background:var(--rj-st-fi)"></i>Final</span></div>
+        <div class="rj-chart" data-draw="stageDefects" data-source="defectStage" role="img" aria-label="Top CRAM defects split by detection stage"></div></div>
+    </div>
+    <div class="rj-card" id="defect-day">
+      <div class="rj-controls"><h3>Defect by day</h3>
+        <span class="rj-control"><label for="rj-defect">Defect</label><select class="dash-select" id="rj-defect" data-draw="defectPick" data-source="defect_daily" aria-label="Defect"></select></span>
+        <button type="button" class="rj-chip" id="ci-ring" aria-pressed="false">CI ring unclean</button></div>
+      <p class="rj-sub" data-draw="defectDayNote" data-source="model_defect">—</p>
+      <div class="rj-legend" data-draw="defectKey"></div>
+      <div class="rj-chart" data-draw="defectDays" data-source="defect_daily" role="img" aria-label="Parts rejected per day for the selected defect, by the stage that found it"></div>
+      <p class="rj-foot" data-draw="defectDayPick" aria-live="polite"></p>
+      <div class="rj-grid-2">
+        <div><h4 class="rj-sub" data-draw="defectModelsHead">—</h4><div class="rj-chart" data-draw="defectModels" data-source="defect_daily" role="img" aria-label="Models with the selected defect"></div></div>
+        <div><h4 class="rj-sub">Stage that found it · parts · share</h4><div class="rj-chart" data-draw="defectStages" data-source="defect_daily" role="img" aria-label="Stages that found the selected defect"></div></div>
+      </div></div>
+    <div class="rj-card" id="leak"><h3>Air leakage by die · SPL light-weight wheels</h3>
+      <p class="rj-sub" data-draw="leakNote" data-source="leak_die">—</p>
+      <div class="rj-controls"><span class="rj-control">Model
+        <span class="rj-seg" id="leakSeg" role="group" aria-label="Leak-test model">
+          <button type="button" data-leak="SPL FR LW" aria-pressed="true">SPL FR LW</button>
+          <button type="button" data-leak="SPL RR LW" aria-pressed="false">SPL RR LW</button>
+        </span></span></div>
+      <div class="rj-grid-2">
+        <div><h4 class="rj-sub" data-draw="leakDieHead" data-source="leak_tests">—</h4>
+          <div class="rj-chart" data-draw="leakDie" data-source="leak_die" role="img" aria-label="Leak failures by die, wheels cast in the tracker's month"></div>
+          <p class="rj-foot">No rate by die yet: the tracker gives wheels cast per die for an unstated period, not wheels tested. Asked of the plant.</p></div>
+        <div><h4 class="rj-sub">Provisional leak failures per wheel cast, by casting date · casting dates with test activity on record only</h4>
+          <div class="rj-chart" data-draw="leakMfg" data-source="leak_mfg" role="img" data-label="Leak % by casting date" aria-label="Leak failure rate by casting date"></div>
+          <p class="rj-foot" data-draw="leakAwait" data-source="leak_mfg">—</p>
+          <h4 class="rj-sub" style="margin-top:14px">Failures by GDC machine · through the die's machine on the casting day · for investigation, not a ranking</h4>
+          <div class="rj-chart" data-draw="leakMachine" data-source="leak_machine" role="img" aria-label="Leak failures by GDC machine"></div></div>
+      </div></div>
+    <div class="rj-card" id="leak-grid"><h3>Leak failures by die and casting date · <span data-draw="leakModelName">—</span></h3>
+      <p class="rj-sub" data-draw="leakGridNote" data-source="leak_tests">—</p>
+      <div class="rj-leakgrid">
+        <div><div class="rj-tablewrap rj-dheatwrap"><table class="rj-table rj-heat rj-dheat" data-source="leak_tests"><thead data-draw="leakGridHead"></thead><tbody data-draw="leakGridRows"></tbody></table></div>
+          <p class="rj-foot" data-draw="leakCell" aria-live="polite"></p></div>
+        <div><h4 class="rj-sub">Test coverage</h4><ul class="rj-cover" data-draw="leakCoverList" data-source="leak_tests"></ul>
+          <h4 class="rj-sub" style="margin-top:14px">Days from casting to the leak test</h4>
+          <div class="rj-chart" data-draw="leakLag" data-source="leak_tests" role="img" aria-label="Days from casting to the leak test"></div></div>
+      </div></div>
+    <div class="rj-card" id="heatmap"><h3>Model × defect</h3><p class="rj-sub">Top 8 models × top 8 defects · parts rejected · darker = more · <span data-draw="heatScale" data-source="model_defect"></span></p>
+      <div class="rj-tablewrap"><table class="rj-table rj-heat" data-source="model_defect"><thead data-draw="heatHead"></thead><tbody data-draw="heatRows"></tbody></table></div></div>
+  </section>
+
+  
+  <section class="rj-section" id="machines" role="tabpanel" aria-labelledby="tab-machines" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Dies, machines and shifts</h2>
+      <p>The plant's die-wise workbook first, then sample studies by machine and shift; each card says where its figures come from</p></div>
+    
+    <div class="rj-card" id="diewise"><h3>Die-wise rejection · <span data-draw="dieMonth" data-source="die_rejects">—</span></h3>
+      
+      <p class="rj-provline"><span class="rj-prov real">Plant workbook</span> <span class="rj-prov review" data-draw="dieReview" data-source="die_rejects"></span></p>
+      <p class="rj-dieline">Rates use wheels cast on each die. Casting rejection includes warm-up.</p>
+      <p class="rj-sub rj-noclamp" data-draw="dieNote" data-source="die_rejects">—</p>
+      <p class="rj-wipflag" data-draw="dieFlag" data-source="die_rejects"></p>
+      <div class="rj-controls"><span class="rj-control"><label for="rj-diemodel">Model</label><select class="dash-select" id="rj-diemodel" data-draw="diePick" data-source="die_rejects" aria-label="Model"></select></span>
+        
+        <span class="rj-control">Chart <span class="rj-seg" id="dieMode" role="group" aria-label="The die chart shows"><button type="button" data-mode="count" aria-pressed="true">Rejected wheels</button><button type="button" data-mode="rate" aria-pressed="false">Rejection rate</button></span></span></div>
+      <p class="rj-sub rj-noclamp" data-draw="dieChartNote" data-source="die_rejects">—</p>
+      <div class="rj-chart" data-draw="dieRate" data-source="die_rejects" role="img" aria-label="Dies of the selected model"></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="Die-wise table; scroll sideways when it does not fit"><table class="rj-table" id="die-table"><thead><tr><th class="l">Die</th><th>Production</th><th>Warm-up</th><th>Casting defects</th><th>Sheet casting Total</th><th>CRAM</th><th>CR % · rejects/cast</th><th>CRAM per wheel cast %</th><th>Total % · rejects/cast</th><th class="l">Top defects</th></tr></thead><tbody data-draw="dieRows" data-source="die_rejects"></tbody></table></div>
+      <p class="rj-foot rj-noclamp" data-draw="dieFoot" data-source="die_rejects"></p>
+      
+      <div class="rj-dieparts" id="die-pareto">
+        <div class="rj-controls"><span class="rj-control"><label for="rj-diedef">Defects of die</label><select class="dash-select" id="rj-diedef" data-draw="dieDefPick" data-source="die_rejects die_defects" aria-label="Die whose defects are shown"></select></span></div>
+        <div class="rj-grid-2">
+          <div><h4 class="rj-sub rj-noclamp" data-draw="dieParetoHead" data-source="die_defects">—</h4><div class="rj-chart" data-draw="diePareto" data-source="die_defects" role="img" aria-label="Defects of the selected die"></div></div>
+          <div><h4 class="rj-sub rj-noclamp" data-draw="dieMixHead" data-source="die_defects">—</h4><div class="rj-chart" data-draw="dieMix" data-source="die_defects" role="img" aria-label="Defect mix of the selected model"></div></div>
+        </div></div></div>
+    <div class="rj-banner"><b>SAMPLE DATA</b><span>Failure totals are November's real counts; the split by die, machine and shift is illustrative.</span></div>
+    <div class="rj-controls"><span class="rj-control">Study
+      <span class="rj-seg" id="studySeg" role="group" aria-label="Study">
+        <button type="button" data-study="Leak test|SPL RR LW" aria-pressed="true">Leak test · SPL RR LW</button>
+        <button type="button" data-study="Leak test|SPL FR LW" aria-pressed="false">Leak test · SPL FR LW</button>
+        <button type="button" data-study="Bearing bore O/S|All models" aria-pressed="false">Bearing bore O/S</button>
+      </span></span></div>
+    <div class="rj-kpis k4">
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Pieces checked (first test)</span><span class="rj-kpi-value" data-draw="sk" data-k="tested" data-source="sample_cells">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Failure rate</span><span class="rj-kpi-value" data-draw="sk" data-k="rate" data-source="sample_cells">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Highest die / tool</span><span class="rj-kpi-value" data-draw="sk" data-k="worst" data-source="sample_cells">—</span><span class="rj-kpi-foot" data-draw="sk" data-k="worstFoot">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Retests that failed again</span><span class="rj-kpi-value" data-draw="sk" data-k="retest" data-source="sample_cells">—</span></div>
+    </div>
+    <div class="rj-grid-2">
+      <div class="rj-card sample" id="by-die"><h3>Failure rate by die / tool <span class="rj-prov sample">Sample breakdown</span></h3><p class="rj-sub">Failures of pieces tested · dashed line = average</p>
+        <div class="rj-chart" data-draw="dieChart" data-source="sample_cells" role="img" aria-label="Failure rate by die or tool (sample data)"></div></div>
+      <div class="rj-card sample" id="by-shift"><h3>Failure rate by shift and machine <span class="rj-prov sample">Sample breakdown</span></h3>
+        <h4 class="rj-sub">By shift</h4><div class="rj-chart rj-chart-sm" data-draw="shiftChart" data-source="sample_cells" role="img" aria-label="Failure rate by shift (sample data)"></div>
+        <h4 class="rj-sub">By test station or machine</h4><div class="rj-chart rj-chart-sm" data-draw="machineChart" data-source="sample_cells" role="img" aria-label="Failure rate by machine (sample data)"></div></div>
+    </div>
+    <div class="rj-card sample" id="cells"><h3>Top 10 combinations by failure rate <span class="rj-prov sample">Sample breakdown</span></h3><p class="rj-sub">At least 1,000 pieces tested · × = times the study average</p>
+      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Die / tool</th><th class="l">Machine</th><th class="l">Shift</th><th>Tested</th><th>Failed</th><th>Failure %</th><th>vs average</th></tr></thead><tbody data-draw="cellRows" data-source="sample_cells"></tbody></table></div></div>
+  </section>
+
+  
+  <section class="rj-section" id="rework" role="tabpanel" aria-labelledby="tab-rework" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Rework and recovery</h2>
+      <p>Rework counts operations, not unique wheels: a wheel can go to welding and runout and is counted in each (plant rule, 30 Nov)</p></div>
+    <div class="rj-kpis k4">
+      <div class="rj-kpi"><span class="rj-kpi-label">Rework operations</span><span class="rj-kpi-value" data-draw="rwk" data-k="total" data-source="reworkSum">—</span><span class="rj-kpi-foot"><span data-draw="period" data-k="short" data-source="period">—</span>, all rework categories</span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">PT runout share</span><span class="rj-kpi-value" data-draw="rwk" data-k="runout_share" data-source="reworkSum">—</span><span class="rj-kpi-foot" data-draw="rwk" data-k="runout_pct">—</span></div>
+      <div class="rj-kpi"><span class="rj-kpi-label">Casting rework without a cause</span><span class="rj-kpi-value" data-draw="rwk" data-k="other_share" data-source="reworkSum">—</span><span class="rj-kpi-foot">Booked as "Other"</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Minutes per recovered wheel · runout</span><span class="rj-kpi-value" data-draw="rwk" data-k="mins" data-source="sample_rework">—</span><span class="rj-kpi-foot">Sample</span></div>
+    </div>
+    <div class="rj-grid-2">
+      <div class="rj-card" id="rework-pareto"><h3>Rework by category and cause</h3><p class="rj-sub">Quantity · % of machining production</p>
+        <div class="rj-chart" data-draw="reworkPareto" data-source="reworkSum" role="img" aria-label="Rework quantity by category and cause"></div></div>
+      <div class="rj-card" id="rework-trend"><h3>Daily rework % of machining production</h3>
+        <div class="rj-legend"><span><i class="rj-lineswatch" style="border-color:var(--rj-rw)"></i>PT runout</span><span><i class="rj-lineswatch" style="border-color:var(--color-fg)"></i>Casting rework</span><span><i class="rj-lineswatch rj-dashswatch" style="border-color:var(--color-fg-muted)"></i>PT welding</span></div>
+        <div class="rj-chart" data-draw="reworkTrend" data-label="Daily rework rates" data-source="rework_daily days" role="img" aria-label="Daily rework rates"></div></div>
+    </div>
+    <div class="rj-card sample" id="recovery"><h3>Recovery outcome</h3><p class="rj-sub"><b class="rj-warn">Sample values</b> · what a rework log would show</p>
+      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
+  </section>
+
+  
+  <section class="rj-section" id="cost" role="tabpanel" aria-labelledby="tab-cost" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Cost of poor quality</h2>
+      <p>Real reject counts × cost at the stage each part reached</p></div>
+    <div class="rj-banner"><b>SAMPLE COSTS</b><span>Rupee values per piece and scrap credit are placeholders.</span></div>
+    <div class="rj-kpis k3">
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Estimated cost, <span data-draw="period" data-k="short" data-source="period">—</span></span><span class="rj-kpi-value" data-draw="ck" data-k="total" data-source="copq">—</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Share found late (PT or final)</span><span class="rj-kpi-value" data-draw="ck" data-k="late_share" data-source="copq">—</span><span class="rj-kpi-foot">Share of estimated cost · Overview: <span data-draw="drv" data-field="late_share" data-source="drivers" data-row="0">—</span> of CRAM parts</span></div>
+      <div class="rj-kpi sample"><span class="rj-kpi-label">Top model</span><span class="rj-kpi-value" data-draw="ck" data-k="top" data-source="copq">—</span><span class="rj-kpi-foot" data-draw="ck" data-k="topFoot">—</span></div>
+    </div>
+    <div class="rj-card sample" id="copq"><h3>Estimated cost by model and stage found</h3>
+      <div class="rj-legend"><span><i style="background:var(--rj-dept-cr)"></i>Casting</span><span><i style="background:var(--rj-st-mc)"></i>Machining (MR + CRAM)</span><span><i style="background:var(--rj-st-pt)"></i>PT</span><span><i style="background:var(--rj-st-fi)"></i>Final</span></div>
+      <p class="rj-sub">11 costed models · rejects on other models, warm-up and setting are not priced</p>
+      <div class="rj-chart" data-draw="copqChart" data-source="copq" role="img" aria-label="Estimated cost of rejects by model (sample costs)"></div></div>
+  </section>
+
+  
+  <section class="rj-section" id="actions" role="tabpanel" aria-labelledby="tab-actions" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Corrective actions</h2></div>
+    <div class="rj-banner"><b>SAMPLE ACTIONS</b><span>Illustrative entries · owners shown by role.</span></div>
+    <div class="rj-kpis" data-draw="actionKpis" data-source="sample_actions"></div>
+    <div class="rj-tablewrap" id="actions-table"><table class="rj-table"><thead><tr><th class="l">Action</th><th class="l wrap">Issue</th><th class="l">Model</th><th class="l">Owner</th><th class="l">Due</th><th class="l">Status</th><th>Before</th><th>After</th><th class="l wrap">Verification</th></tr></thead><tbody data-draw="actionRows" data-source="sample_actions"></tbody></table></div>
+  </section>
+
+  
+  <section class="rj-section" id="data" role="tabpanel" aria-labelledby="tab-data" tabindex="0" hidden>
+    <div class="rj-section-head"><h2>Data coverage and KPI definitions</h2>
+      <p>Workbook totals rebuilt from the stage sheets · KPI definitions to agree</p></div>
+    <div class="rj-card" id="recon"><h3>Reconciliation checks</h3>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="recon" data-row-key="check"><thead><tr><th class="l wrap" data-field="check">Check</th><th data-field="register">Register</th><th data-field="rebuilt">Rebuilt</th><th data-field="difference">Difference</th><th class="l">Result</th></tr></thead><tbody data-draw="reconRows"></tbody></table></div></div>
+    <div class="rj-card" id="wip"><h3>Stock between stages · plant estimates</h3>
+      <p class="rj-sub" data-draw="wipNote" data-source="wip_snapshots">—</p>
+      <p class="rj-wipflag" data-draw="wipFlag" data-source="wip_snapshots"></p>
+      <div class="rj-tablewrap" data-draw="wipSummary" data-source="wip_snapshots"></div>
+      <div class="rj-controls" style="margin-top:14px"><h4 class="rj-sub">By model</h4>
+        <span class="rj-control"><label for="rj-wipstage">Stage</label><select class="dash-select" id="rj-wipstage" data-draw="wipPick" data-source="wip_snapshots" aria-label="Stock stage"></select></span></div>
+      <div class="rj-tablewrap" data-draw="wipModels" data-source="wip_snapshots"></div></div>
+    <div class="rj-card" id="cr-days"><h3>Plant-rule CR by day</h3><p class="rj-sub">Days the plant-rule CR (includes machine setting) differs from the register, or could not be classified</p>
+      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Day</th><th>Register CR</th><th>Setting that day</th><th>Plant-rule CR</th><th class="l">Result</th></tr></thead><tbody data-draw="crDayRows" data-source="crdays"></tbody></table></div></div>
+    <div class="rj-card" id="publication"><h3>Publication read-back</h3><p class="rj-sub" data-draw="pubVerify" data-source="daily">—</p></div>
+    <div class="rj-card" id="kpi-register"><h3>KPI register</h3><p class="rj-sub">Decisions agreed with the plant on 30 Nov are marked Agreed</p>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="kpi_register" data-row-key="kpi"><thead><tr><th class="l" data-field="kpi">KPI</th><th class="l wrap" data-field="numerator">Numerator</th><th class="l wrap" data-field="denominator">Denominator</th><th class="l" data-field="source">Source</th><th class="l wrap" data-field="exclusions">Exclusions</th><th class="l" data-field="owner">Owner</th><th class="l" data-field="status" style="min-width:150px">Status</th></tr></thead><tbody data-draw="kpiRows"></tbody></table></div></div>
+    <div class="rj-card" id="issues"><h3>Workbook issues to resolve</h3>
+      <div class="rj-tablewrap"><table class="rj-table" data-source="workbook_issues" data-row-key="issue"><thead><tr><th class="l wrap" data-field="issue">Issue</th><th class="l" data-field="where">Where</th><th class="l wrap" data-field="effect">Effect</th><th class="l wrap" data-field="ask">Ask</th></tr></thead><tbody data-draw="issueRows"></tbody></table></div></div>
+    <div class="rj-card" id="decisions"><h3>Plant decisions, 30 Nov</h3>
+      <ol class="rj-list">
+        <li><b>Defect-wise counts</b> come from the GDC Stage tab. Defect Sum's "Bore B/H" column is the warm-up column under the wrong heading; the final November sheet corrects it.</li>
+        <li><b>No casting that day</b> (Sunday or holiday machining): the day's CR and overall rates show 0; its rejects count in the month total.</li>
+        <li><b>Overall target is 5%</b>, warm-up included. The 8% in the mail summary is withdrawn.</li>
+        <li><b>Warm-up</b> is tracked both ways: shots per day against the phase-1 target of 60, and as a share of that day's casting.</li>
+        <li><b>Rework counts operations.</b> A wheel can go to welding and runout and counts in each. A wheel scrapped after rework is booked as non-filling (welding) or bend/sizing (runout).</li>
+        <li><b>November totals cover 1–30 Nov.</b> The 1 Dec row in Rej. Trends is not part of November.</li>
+        <li><b>Workbooks with differing checks</b> (owner, 30 Nov): the final November sheet may be published with its reconciliation differences shown, once the editor has reviewed them and ticked the confirmation. The differences stay visible under Data &amp; KPIs.</li>
+        <li><b>Machine-setting rejects</b> (plant, 30 Nov): setting wheels are casting rejections used in setting and are booked in <b>CR only</b>, every day. CR and the overall rate include all of them. The register booked them into CR on 1–13 Nov only; the dashboard adds the rest to CR, and the reconciliation shows the register's difference.</li>
+        <li><b>Leak test</b> (plant, 30 Nov): each wheel is tested <b>once</b>; a leaking wheel cannot be corrected, so a first-test failure is a final reject (no retests). The plant keeps a model-wise and die-wise leakage tracker; the full month's report is to follow.</li>
+      </ol></div>
+    <div class="rj-card" id="requests"><h3>Requests to the plant</h3>
+      <ol class="rj-list">
+        <li>Signed 27 Nov machine-by-shift register (346 CR + 85 MR + 313 CRAM = 744)</li>
+        <li>Leakage tracker, model-wise and die-wise, for the full month (promised by the plant, 30 Nov)</li>
+        <li>Opening WIP for 10, 15 and 22 Nov</li>
+        <li>PT runout rework log</li>
+        <li>Final November sheet, 1–30 Nov, with the Defect Sum heading corrected (promised for 1 Dec)</li>
+        <li>Decisions still open: LM block · "Other" casting-rework causes · point 2 of 30 Nov (the plant replies tomorrow)</li>
+      </ol></div>
+  </section>
+</div>
+
+<script src="rj-1.320c309a.js"></script>
+
+<script src="rj-2.3b2fe68f.js"></script>
+
+<script src="rj-3.827880ec.js"></script>
+
+<script src="rj-4.b16328df.js"></script>
+
+<script src="rj-5.2879db2a.js"></script>
+
+<div hidden id="rj-parts" data-parts="css-1:21b15acd rj-1:858d9ac7 rj-2:91e0c87e rj-3:bc483012 rj-4:254fe6f0 rj-5:c45c04af" data-code="rj-1:858d9ac7e0a0aa013d887d640d7961087b1b556d2facf55e62e2256bddcbe0df rj-2:91e0c87e29e12508d092b90c4369ce36017eb9d1d2bfa02523d91a419daa4a97 rj-3:bc483012f47471152133b4b790e0668a5949078574bdbb2546e01c7c583ed575 rj-4:254fe6f08022a78211cf2e3031a17a91bd52cca0fd0d3a350c95e1f834b50e02 rj-5:c45c04af9cea30f269b00d7cc142b3a9f6a53d7834623c90103ddb5c7edbc632"></div>
+<script data-keep-inline>(() => {
+const box = document.getElementById('rj-parts'); if (!box) return;
+const want = (box.dataset.parts || '').split(' ').filter(Boolean), order = want.filter((p) => !p.startsWith('css')).map((p) => p.split(':')[0]);
+const code = Object.fromEntries((box.dataset.code || '').split(' ').filter(Boolean).map((p) => p.split(':')));
+const sha256 = (str) => {
+const K = [], H = [], prime = (n) => { for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
+for (let n = 2, i = 0; i < 64; n++) if (prime(n)) { if (i < 8) H[i] = (Math.sqrt(n) % 1) * 2 ** 32 >>> 0; K[i++] = (Math.cbrt(n) % 1) * 2 ** 32 >>> 0; }
+const b = new TextEncoder().encode(str), len = ((b.length + 9 + 63) >> 6) << 6, m = new Uint8Array(len); m.set(b); m[b.length] = 0x80;
+const dv = new DataView(m.buffer); dv.setUint32(len - 4, (b.length * 8) >>> 0); dv.setUint32(len - 8, Math.floor(b.length / 0x20000000));
+const w = new Uint32Array(64), r = (x, n) => (x >>> n) | (x << (32 - n));
+for (let o = 0; o < len; o += 64) {
+for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+for (let i = 16; i < 64; i++) w[i] = (w[i - 16] + (r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3)) + w[i - 7] + (r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10))) >>> 0;
+let [a, b2, c, d, e, f, g, h] = H;
+for (let i = 0; i < 64; i++) {
+const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) >>> 0, t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b2) ^ (a & c) ^ (b2 & c))) >>> 0;
+h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b2; b2 = a; a = (t1 + t2) >>> 0;
+}
+H.splice(0, 8, ...[a, b2, c, d, e, f, g, h].map((x, i) => (H[i] + x) >>> 0));
+}
+return H.map((x) => x.toString(16).padStart(8, '0')).join('');
+};
+const seen = {}, codeOk = (id) => { const fn = (box.rjFn || {})[id]; if (typeof fn !== 'function' || !code[id]) return false;
+if (!(id in seen)) seen[id] = sha256(Function.prototype.toString.call(fn)) === code[id]; return seen[id]; };
+const missing = () => { const got = box.rjParts || [];
+return want.filter((p) => { const [id, h] = p.split(':'); return id.startsWith('css') ? getComputedStyle(box).getPropertyValue('--rj-' + id).trim().replace(/["']/g, '') !== h : !got.includes(p) || !codeOk(id); }).map((p) => p.split(':')[0]); };
+const ran = () => (box.rjParts || []).map((p) => p.split(':')[0]).filter((id) => order.includes(id));
+const say = (el) => { const m = missing(), r = ran(), swapped = !m.length && r.some((id, i) => id !== order[i]);
+if (!m.length && !swapped) { el.textContent = ''; el.style.display = 'none'; return true; }
+const css = m.filter((id) => id.startsWith('css')), js = m.filter((id) => !id.startsWith('css'));
+const what = [css.length ? `the stylesheet (${css.join(', ')})` : '', js.length ? `part ${js[0]}` + (js.length > 1 ? `, and the parts after it that need it (${js.slice(1).join(', ')})` : '') : ''].filter(Boolean).join(' and ');
+el.textContent = swapped ? `Parts of this dashboard ran in the wrong order (${r.join(', ')}), so figures below may be wrong. Reload the page. If this stays, tell the dashboard's editor.`
+: `Part of this dashboard did not load or did not run completely, or is not the published version: ${what}. Figures below may be missing, incomplete or wrong. Reload the page. If this stays, tell the dashboard's editor.`;
+el.style.display = 'block'; return false; };
+const t0 = Date.now(); let timer = null, target = null;
+const tick = () => { timer = null; if (!box.isConnected || !target || say(target)) return; timer = setTimeout(tick, Date.now() - t0 < 12000 ? 1500 : 10000); };
+dash.draw('rjLoad', (el) => { if (!box.isConnected) return; target = el; if (!timer) timer = setTimeout(tick, Math.max(0, 1500 - (Date.now() - t0))); });
+setTimeout(() => { if (!target && box.isConnected) { target = document.getElementById('rj-loadfail'); if (target && !timer) tick(); } }, 1500);
+})();
+</script>

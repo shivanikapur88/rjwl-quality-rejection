@@ -1,0 +1,114 @@
+{
+ "errs": [],
+ "U17": {
+  "phase": "done",
+  "store": {
+   "pointing": [
+    "daily",
+    "model_stage",
+    "model_defect",
+    "model_daily",
+    "rework_daily",
+    "defect_daily"
+   ],
+   "complete": true,
+   "pub": "mx7gsfb0wkku46"
+  },
+  "failed": {
+   "phase": "done",
+   "status": "Your editor or edit permission could not be confirmed, so the outcome of this Replace is not shown here. A verified editor can check the publication outcome in Data & KPIs (Publication read-back)."
+  },
+  "later": {
+   "phase": "done",
+   "status": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 11:21 (publication mx7gsfb0wkku46). The dashboard shows this publication for everyone now.At publication: every file, record and the title were read back and matched; the check is recorded for readers."
+  },
+  "ok": true
+ },
+ "U18": {
+  "phase": "done",
+  "sept": "1–30 September 2026",
+  "status": "Published 1–30 September 2026 from synthetic_month.xlsx at 3 Dec, 11:21 (publication mx7gsigesbjv5i). A later publication has replaced it: the dashboard now shows 1–31 October 2026 (published 3 Dec, 11:21). Check Data & KPIs (Publication read-back) before publishing again.At publication: every file, record and the title were read back and matched; the check is recorded for readers.",
+  "ok": true
+ },
+ "U19": {
+  "disabled": [
+   false,
+   false,
+   false
+  ],
+  "phase": "differs",
+  "ok": true
+ },
+ "U20": {
+  "phase": "differs",
+  "reds": [],
+  "diffs": [
+   [
+    "Differs: the register left 87 setting rejects out of CR; 1 d",
+    "rgb(180, 83, 9)"
+   ],
+   [
+    "Differs: by −2",
+    "rgb(180, 83, 9)"
+   ],
+   [
+    "Differs: 15 days differ: 14 Sep, 15 Sep, 16 Sep, 17 Sep, 18 ",
+    "rgb(180, 83, 9)"
+   ],
+   [
+    "Differs: 1 day differs: 22 Sep",
+    "rgb(180, 83, 9)"
+   ]
+  ],
+  "warn": "#b45309",
+  "ok": true
+ },
+ "U21": {
+  "end": {
+   "phase": "differs",
+   "first": "2026-09-01",
+   "last": "2026-09-30",
+   "pct": null,
+   "inc": "2026-09-30",
+   "status": "end30.xlsx: September 2026, days 1–30: 27 with production, 1 with rejects but no production; 5 models.GDC production52,707CRIncomplete: 30 Sep blank · matched days 3.07%MR0.35%CRAM4.15%OverallIncomplete: 30 Sep blank · matched days 7.14%Rework operations855GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 79 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsDiffers: by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC productionUnconf"
+  },
+  "start": {
+   "phase": "differs",
+   "first": "2026-09-01",
+   "last": "2026-09-30",
+   "pct": null,
+   "inc": "2026-09-01",
+   "status": "start01.xlsx: September 2026, days 1–30: 27 with production, 1 with rejects but no production; 5 models.GDC production50,781CRIncomplete: 1 Sep blank · matched days 3.09%MR0.35%CRAM4.18%OverallIncomplete: 1 Sep blank · matched days 7.30%Rework operations876GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 87 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsDiffers: by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC productionUnconf"
+  },
+  "interim": {
+   "phase": "differs",
+   "first": "2026-09-01",
+   "last": "2026-09-29",
+   "pct": 0.07135674578329254,
+   "inc": "",
+   "status": "interim30.xlsx: September 2026, days 1–29: 27 with production, 1 with rejects but no production; 5 models.Rej. Trends is dated through 30 Sep; its rows after 29 Sep have nothing entered and are not included.GDC production52,707CR3.07%MR0.35%CRAM4.15%Overall7.14%Rework operations836GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)Differs: the register left 79 setting rejects out of CR; 1 day matches neither booking (17 Sep)MR rejectsDiffers: by −2Net machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by "
+  },
+  "ok": true
+ },
+ "U22": {
+  "phase": "differs",
+  "grid": {
+   "GDC production": "0",
+   "CR": "No production · target not assessed",
+   "MR": "0.35%",
+   "CRAM": "Incomplete: 5 Sep blank · matched days 4.13%",
+   "Overall": "Incomplete: 5 Sep blank · no production on the complete days",
+   "Rework operations": "876"
+  },
+  "ok": true
+ },
+ "ok": {
+  "U17": true,
+  "U18": true,
+  "U19": true,
+  "U20": true,
+  "U21": true,
+  "U22": true
+ },
+ "all": true
+}
