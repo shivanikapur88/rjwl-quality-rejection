@@ -59,6 +59,9 @@ public interface IRegisterStore
     Task<long> AddReconciliationAsync(ReconciliationRun run);
     Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit);
     Task<ReconciliationRun?> GetReconciliationAsync(long id);
+    /// <summary>B4 (Astra H9): a fingerprint of everything a period's figures and day eligibility are read from (entries, versions,
+    /// decisions, shift closes, attendance, the station-machine map). Equal before and after a set of reads: nothing changed between them.</summary>
+    Task<string> RegisterStampAsync(DateOnly from, DateOnly to);
 }
 
 public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic);
@@ -466,9 +469,17 @@ public sealed class RegisterService
             shop = sid; machines = [];
         }
         else return Fail<ShiftAttendance>(ErrorKind.Forbidden, "no_shift_role", "Your account does not start floor shifts.");
-        var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, Now, null);
-        await _store.StartAttendanceAsync(a);
-        return ServiceResult<ShiftAttendance>.Ok(a);
+        // B4 (Astra M4): a shift that is already final (closed, or confirmed as not worked) is not started again; the check and
+        // the start run under the shop-shift's lock, so a close cannot slip in between.
+        return await _store.InShiftLockAsync(shop, date, shift, async () =>
+        {
+            var close = await _store.GetShiftCloseAsync(shop, date, shift);
+            if (ShiftCloseStatus.IsFinal(close?.Status))
+                return Fail<ShiftAttendance>(ErrorKind.Conflict, "shift_final", close!.Status == ShiftCloseStatus.NotWorked ? "This shift was recorded as not worked. A late entry needs the plant Quality Manager to reopen it." : "This shift is already closed. A late entry needs the plant Quality Manager to reopen it.", close.Status);
+            var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, Now, null);
+            await _store.StartAttendanceAsync(a);
+            return ServiceResult<ShiftAttendance>.Ok(a);
+        });
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)
@@ -661,6 +672,16 @@ public sealed class RegisterService
     /// <summary>The figures of a period from the register (amended view, or the shift-close view when asOf is given).</summary>
     public async Task<(IReadOnlyList<PeriodRate> Rates, IReadOnlyList<PostedFact> Facts, IReadOnlyList<string> Missing)> PeriodAsync(IReadOnlyCollection<int>? shopIds, DateOnly from, DateOnly to, DateTime? asOf = null)
     {
+        var p = await PeriodFactsAsync(shopIds, from, to, asOf);
+        return (p.Rates, p.Booked, p.Missing);
+    }
+
+    /// <summary>B4 (Astra H4): a period's posted facts on both bases: Booked (every approved entry) and Kept (the rejection rate's
+    /// basis: rejects of a machine-shift with no production count left out, as the morning screen), with the rates and the notes.</summary>
+    public sealed record PeriodFacts(IReadOnlyList<PeriodRate> Rates, IReadOnlyList<PostedFact> Booked, IReadOnlyList<PostedFact> Kept, IReadOnlyList<string> Missing);
+
+    public async Task<PeriodFacts> PeriodFactsAsync(IReadOnlyCollection<int>? shopIds, DateOnly from, DateOnly to, DateTime? asOf = null)
+    {
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shopIds is null || shopIds.Contains(s.Id))).ToList();
         var all = await _store.ListAsync(new RegisterQuery(shops.Select(s => s.Id).ToList(), from, to, null, null, null, 0));
         var facts = PostedView.Resolve(all, asOf);
@@ -683,7 +704,7 @@ public sealed class RegisterService
         var (kept, excluded) = UncountedRejects.Exclude(facts, missingKeys);
         missing.AddRange(excluded);
         var rates = RegisterRates.Period(kept, shops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet(), shops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet(), missing);
-        return (rates, facts, missing);
+        return new PeriodFacts(rates, facts, kept, missing);
     }
 
     public string SourceFor(DateOnly from) => _options.Synthetic ? "Synthetic data (not plant figures)" : _options.Cutover is DateOnly c && from >= c ? $"Live approved register entries (cutover {c:d MMM yyyy})"

@@ -57,7 +57,7 @@ Stop the trial and write down what happened if an entry is lost, appears twice, 
 
 The plant's sheets stay in use. The register is checked against them:
 1. The plant QM confirms each shift that did not run (*Handover & close*, "not worked"), so the trial day is complete.
-2. In the register's **Sheets** tab, a Quality Manager uploads the plant's DPR workbook for the month and taps *Reconcile with the register*. The figures are compared day by day (Rej. Trends), model by model and defect by defect (stage sheets), and by rework operation (Detailed Rework Data). Only days on which every expected shift is final are compared.
+2. In the register's **Sheets** tab, the **plant QM** chooses the month, uploads the plant's DPR workbook for that month and taps *Reconcile with the register* (a workbook for another month is refused). The figures are compared day by day (Rej. Trends), model by model and defect by defect (stage sheets), and by rework operation (Detailed Rework Data). Every date of the month is listed with its coverage. While any date is not final in the register the result is an **Interim result**; only a month with every date final can be a complete monthly reconciliation, and any failed workbook check withholds the all-clear.
 3. Each run is kept: file name, SHA-256 fingerprint, the compared figures and who ran it. The workbook itself is not stored.
 4. The plant QM or Management can download the register month as a DPR workbook (*For the morning dashboard*). The morning dashboard's *Upload sheets* reads it unchanged. The administrator can also publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*), dry run first.
 

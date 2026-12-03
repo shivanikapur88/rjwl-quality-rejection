@@ -481,6 +481,15 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_RegisterReconciliations_Month' AND object_id = OBJECT_ID(N'qa.RegisterReconciliations'))
     CREATE INDEX IX_RegisterReconciliations_Month ON qa.RegisterReconciliations (Month, RunAt DESC);
 GO
+-- B4 (Astra H2/H5): each run's scope (always 'Plant': the plant's sheets cover every shop, so only plant roles run and read
+-- them), whether every date of the month was final in the register (a complete monthly reconciliation, not an interim one), and
+-- how many of the workbook's own checks failed. Added in place so an installed B3 database upgrades without losing runs.
+IF COL_LENGTH(N'qa.RegisterReconciliations', N'Scope') IS NULL
+    ALTER TABLE qa.RegisterReconciliations ADD
+        Scope         nvarchar(20) NOT NULL CONSTRAINT DF_RegisterReconciliations_Scope DEFAULT (N'Plant') CONSTRAINT CK_RegisterReconciliations_Scope CHECK (Scope = N'Plant'),
+        MonthComplete bit          NOT NULL CONSTRAINT DF_RegisterReconciliations_MonthComplete DEFAULT (0),
+        Controls      int          NOT NULL CONSTRAINT DF_RegisterReconciliations_Controls DEFAULT (0) CONSTRAINT CK_RegisterReconciliations_Controls CHECK (Controls >= 0);
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

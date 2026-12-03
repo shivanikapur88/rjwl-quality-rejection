@@ -34,6 +34,8 @@ public static class Xlsx
     {
         public string Name { get; } = name;
         public SortedDictionary<int, SortedDictionary<int, object>> Rows { get; } = new();
+        /// <summary>Merged ranges ("A5:C5"), written after the cells.</summary>
+        public List<string> Merges { get; } = [];
         public SheetBuilder Set(int row, int col, object? value)
         {
             if (value is null) return this;
@@ -43,8 +45,13 @@ public static class Xlsx
         }
     }
 
-    public static byte[] Write(IReadOnlyList<SheetBuilder> sheets)
+    /// <param name="sharedStrings">B4: text in a shared-strings part (as Excel saves it, compact XML) instead of inline strings.</param>
+    public static byte[] Write(IReadOnlyList<SheetBuilder> sheets, bool sharedStrings = false)
     {
+        var sst = new List<string>(); var sstIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (sharedStrings)
+            foreach (var v in sheets.SelectMany(sh => sh.Rows.Values.SelectMany(r => r.Values)).OfType<string>())
+                if (sstIndex.TryAdd(v, sst.Count)) sst.Add(v);
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
         {
@@ -67,6 +74,7 @@ public static class Xlsx
                 Over("/xl/workbook.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml");
                 Over("/xl/styles.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml");
                 for (var i = 0; i < sheets.Count; i++) Over($"/xl/worksheets/sheet{i + 1}.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml");
+                if (sharedStrings) Over("/xl/sharedStrings.xml", "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml");
                 w.WriteEndElement();
             });
             Part("_rels/.rels", w =>
@@ -94,6 +102,7 @@ public static class Xlsx
                 void Rel(string id, string type, string target) { w.WriteStartElement("Relationship", pr); w.WriteAttributeString("Id", id); w.WriteAttributeString("Type", RelNs + "/" + type); w.WriteAttributeString("Target", target); w.WriteEndElement(); }
                 for (var i = 0; i < sheets.Count; i++) Rel($"rId{i + 1}", "worksheet", $"worksheets/sheet{i + 1}.xml");
                 Rel($"rId{sheets.Count + 1}", "styles", "styles.xml");
+                if (sharedStrings) Rel($"rId{sheets.Count + 2}", "sharedStrings", "sharedStrings.xml");
                 w.WriteEndElement();
             });
             Part("xl/styles.xml", w => w.WriteRaw(
@@ -104,6 +113,19 @@ public static class Xlsx
                 "<cellXfs count=\"3\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"14\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyNumberFormat=\"1\"/>" +
                 "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs>" +
                 "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles></styleSheet>"), raw: true);
+            void Text(XmlWriter w, string s)
+            {
+                w.WriteStartElement("t", Main);
+                if (s.Length > 0 && (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1]))) w.WriteAttributeString("xml", "space", null, "preserve");
+                w.WriteString(s); w.WriteEndElement();
+            }
+            if (sharedStrings)
+                Part("xl/sharedStrings.xml", w =>
+                {
+                    w.WriteStartElement("sst", Main); w.WriteAttributeString("count", sst.Count.ToString(CultureInfo.InvariantCulture)); w.WriteAttributeString("uniqueCount", sst.Count.ToString(CultureInfo.InvariantCulture));
+                    foreach (var v in sst) { w.WriteStartElement("si", Main); Text(w, v); w.WriteEndElement(); }
+                    w.WriteEndElement();
+                });
             for (var i = 0; i < sheets.Count; i++)
             {
                 var sh = sheets[i];
@@ -118,10 +140,10 @@ public static class Xlsx
                             w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
                             switch (v)
                             {
+                                case string s when sharedStrings:
+                                    w.WriteAttributeString("t", "s"); w.WriteElementString("v", Main, sstIndex[s].ToString(CultureInfo.InvariantCulture)); break;
                                 case string s:
-                                    w.WriteAttributeString("t", "inlineStr"); w.WriteStartElement("is", Main); w.WriteStartElement("t", Main);
-                                    if (s.Length > 0 && (char.IsWhiteSpace(s[0]) || char.IsWhiteSpace(s[^1]))) w.WriteAttributeString("xml", "space", null, "preserve");
-                                    w.WriteString(s); w.WriteEndElement(); w.WriteEndElement(); break;
+                                    w.WriteAttributeString("t", "inlineStr"); w.WriteStartElement("is", Main); Text(w, s); w.WriteEndElement(); break;
                                 case DateOnly d:
                                     w.WriteAttributeString("s", "1"); w.WriteElementString("v", Main, Serial(d).ToString(CultureInfo.InvariantCulture)); break;
                                 case bool b:
@@ -133,7 +155,14 @@ public static class Xlsx
                         }
                         w.WriteEndElement();
                     }
-                    w.WriteEndElement(); w.WriteEndElement();
+                    w.WriteEndElement();
+                    if (sh.Merges.Count > 0)
+                    {
+                        w.WriteStartElement("mergeCells", Main); w.WriteAttributeString("count", sh.Merges.Count.ToString(CultureInfo.InvariantCulture));
+                        foreach (var m in sh.Merges) { w.WriteStartElement("mergeCell", Main); w.WriteAttributeString("ref", m); w.WriteEndElement(); }
+                        w.WriteEndElement();
+                    }
+                    w.WriteEndElement();
                 });
             }
         }
@@ -177,15 +206,23 @@ public static class Xlsx
                 if (!xr.IsEmptyElement)
                     using (var sub = xr.ReadSubtree())
                     {
-                        var inIs = false;
-                        while (sub.Read())
+                        // B4 (Astra H3): ReadElementContentAsString already moves past the element, so the loop must not Read()
+                        // again after it: on compact XML (no whitespace between elements, as Excel saves) that skipped the next node.
+                        var inIs = false; var rph = 0;
+                        sub.Read();
+                        while (!sub.EOF)
                         {
                             if (sub.NodeType == XmlNodeType.EndElement && sub.LocalName == "is") inIs = false;
-                            if (sub.NodeType != XmlNodeType.Element) continue;
-                            if (sub.LocalName == "f") hasF = true;
-                            else if (sub.LocalName == "is") inIs = !sub.IsEmptyElement;
-                            else if (sub.LocalName == "v") v = sub.ReadElementContentAsString();
-                            else if (sub.LocalName == "t" && inIs) inline.Append(sub.ReadElementContentAsString());
+                            else if (sub.NodeType == XmlNodeType.EndElement && sub.LocalName == "rPh") rph--;
+                            else if (sub.NodeType == XmlNodeType.Element)
+                            {
+                                if (sub.LocalName == "f") hasF = true;
+                                else if (sub.LocalName == "is") inIs = !sub.IsEmptyElement;
+                                else if (sub.LocalName == "rPh" && !sub.IsEmptyElement) rph++;
+                                else if (sub.LocalName == "v") { v = sub.ReadElementContentAsString(); continue; }
+                                else if (sub.LocalName == "t" && inIs && rph == 0) { inline.Append(sub.ReadElementContentAsString()); continue; }
+                            }
+                            sub.Read();
                         }
                     }
                 var letters = new string(cref.TakeWhile(char.IsLetter).ToArray());
@@ -220,6 +257,22 @@ public static class Xlsx
         public object? this[int row, int col] => Cells.TryGetValue((row, col), out var v) ? v : null;
         public string Text(int row, int col) => this[row, col] switch { null => "", string s => Ws(s), double d => d.ToString(CultureInfo.InvariantCulture), bool b => b ? "TRUE" : "FALSE", _ => "" };
         public int MaxRow => Cells.Count == 0 ? -1 : Cells.Keys.Max(k => k.Row);
+        /// <summary>Merged ranges as 0-based (top, left, bottom, right); a bad reference is skipped.</summary>
+        public IEnumerable<(string Ref, int Top, int Left, int Bottom, int Right)> MergeRanges()
+        {
+            foreach (var m in Merges)
+            {
+                var p = m.Split(':');
+                if (p.Length != 2 || !TryRef(p[0], out var a) || !TryRef(p[1], out var b)) continue;
+                yield return (m, Math.Min(a.Row, b.Row), Math.Min(a.Col, b.Col), Math.Max(a.Row, b.Row), Math.Max(a.Col, b.Col));
+            }
+        }
+        private static bool TryRef(string r, out (int Row, int Col) at)
+        {
+            var letters = new string(r.TakeWhile(char.IsLetter).ToArray());
+            at = (int.TryParse(r[letters.Length..], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) ? n - 1 : -1, ColIndex(letters));
+            return at.Row >= 0 && at.Col >= 0;
+        }
     }
 
     /// <summary>Whitespace runs collapsed to one space, trimmed (as the dashboard reads headings).</summary>
@@ -275,14 +328,18 @@ public static class Xlsx
         if (book.Parts.TryGetValue("xl/sharedStrings.xml", out var ss))
             using (var xr = XmlReader.Create(new MemoryStream(ss), Settings))
             {
+                // B4 (Astra H3): no Read() after ReadElementContentAsString (it is already past the element); on compact XML the
+                // old loop skipped the </si> that followed a <t>, so texts were lost and later shared-string numbers shifted.
                 StringBuilder? cur = null; var depthRph = 0;
-                while (xr.Read())
+                xr.Read();
+                while (!xr.EOF)
                 {
-                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "si") { cur = new StringBuilder(); if (xr.IsEmptyElement) { book.Shared.Add(""); cur = null; } }
+                    if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "si") { if (xr.IsEmptyElement) book.Shared.Add(""); else cur = new StringBuilder(); }
                     else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "rPh" && !xr.IsEmptyElement) depthRph++;
                     else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "rPh") depthRph--;
-                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && cur is not null && depthRph == 0) cur.Append(xr.ReadElementContentAsString());
+                    else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "t" && cur is not null && depthRph == 0) { cur.Append(xr.ReadElementContentAsString()); continue; }
                     else if (xr.NodeType == XmlNodeType.EndElement && xr.LocalName == "si" && cur is not null) { book.Shared.Add(cur.ToString()); cur = null; }
+                    xr.Read();
                 }
             }
         return book;

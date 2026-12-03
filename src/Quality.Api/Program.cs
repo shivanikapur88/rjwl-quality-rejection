@@ -59,6 +59,7 @@ builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase)));
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
+builder.Services.AddSingleton<Quality.Core.Register.RegisterReadHook>();   // B4 test seam: empty in production
 builder.Services.AddSingleton(new CorrectionOptions(cfg.GetValue("Corrections:MaxAgeDays", 30)));
 builder.Services.AddSingleton<IShiftCalendarProvider, ShiftCalendarProvider>();
 builder.Services.AddSingleton<IdentityPasswordVerifier>();

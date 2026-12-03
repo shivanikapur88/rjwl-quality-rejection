@@ -131,3 +131,9 @@ dialog::backdrop { background: rgba(10, 20, 30, .55); }
   .actions { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: no-preference) { .btn { transition: background-color .15s; } }
+/* B4 (Astra M7): long file names and texts wrap; only a table scrolls sideways, never the page */
+.wrap, .card h3, .note, .error { overflow-wrap: anywhere; }
+.card { min-width: 0; max-width: 100%; }
+input[type=file] { max-width: 100%; }
+.scroll { max-width: 100%; }
+.back-link { display: inline-block; margin-right: .6rem; font-weight: 600; }
