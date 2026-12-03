@@ -1,0 +1,184 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Quality.Core.Register;
+
+/// <summary>
+/// Paperless shop-floor register (db/19). A shop-floor fact (a rejection, a production count, a leak test, a rework operation,
+/// a transfer or return, a WIP count) is punched by an operator as a SUBMISSION with a durable id chosen on the device. A
+/// Quality Manager ratifies and approves one exact version of it, returns it for correction, or voids it as a duplicate. An
+/// approved submission is POSTED and never edited: a later change is a linked amendment or reversal, itself approved.
+/// </summary>
+public static class RegisterKinds
+{
+    public const string Rejection = "Rejection", Production = "Production", LeakTest = "LeakTest", Rework = "Rework", Transfer = "Transfer", WipCount = "WipCount";
+    public static readonly IReadOnlyList<string> All = [Rejection, Production, LeakTest, Rework, Transfer, WipCount];
+}
+
+/// <summary>Register roles. Existing accounts keep their role and id; the mapping is in <see cref="RegisterRoleMap"/>.</summary>
+public static class RegisterRoles
+{
+    public const string Operator = "Operator", QualityManager = "QualityManager", PlantQualityManager = "PlantQualityManager", Management = "Management", None = "None";
+}
+
+/// <summary>
+/// Existing role -> register role. QualityInspector punches as an Operator (station-filtered); Supervisor ratifies as a Quality
+/// Manager for the shops assigned to them, under their own name; PlantQualityManager (new, db/19) covers every shop, resolves,
+/// approves amendments and reopens closed shifts; Management (new, db/19) reads reports only. Administrator manages accounts
+/// and masters and has no register rights (separation of duties).
+/// </summary>
+public static class RegisterRoleMap
+{
+    public const string PlantQualityManagerRoleName = Common.RoleNames.PlantQualityManager, ManagementRoleName = Common.RoleNames.Management;
+    public static string For(string accountRole) => accountRole switch
+    {
+        Common.RoleNames.QualityInspector => RegisterRoles.Operator,
+        Common.RoleNames.Supervisor => RegisterRoles.QualityManager,
+        PlantQualityManagerRoleName => RegisterRoles.PlantQualityManager,
+        ManagementRoleName => RegisterRoles.Management,
+        _ => RegisterRoles.None,
+    };
+}
+
+public static class SubmissionStatus
+{
+    public const string Submitted = "Submitted", Returned = "Returned", Approved = "Approved", Voided = "Voided";
+}
+
+public static class Decisions { public const string Approve = "Approve", Return = "Return", Void = "Void"; }
+
+/// <summary>Reject categories. CR = warm-up + machine setting + casting defects (setting is booked ONCE, under CR, traced to its machine).</summary>
+public static class RejectCategory
+{
+    public const string WarmUp = "WarmUp", Setting = "Setting", Casting = "Casting", MR = "MR", CRAM = "CRAM";
+    public static readonly IReadOnlyList<string> All = [WarmUp, Setting, Casting, MR, CRAM];
+    public static bool IsCr(string? c) => c is WarmUp or Setting or Casting;
+}
+
+/// <summary>Where a defect was FOUND (detection stage) is kept apart from where it was MADE (source stage).</summary>
+public static class Stages
+{
+    public const string Gdc = "GDC", Machining = "MC", PreTreatment = "PT", Final = "FI", Leak = "LEAK", HeatTreatment = "HT";
+    /// <summary>Stages where rejects are punched (each has its own defect sheet in the DPR).</summary>
+    public static readonly IReadOnlyList<string> Detection = [Gdc, Machining, PreTreatment, Final];
+    public static readonly IReadOnlyList<string> Rework = [Gdc, Machining, PreTreatment, Final];
+    public static readonly IReadOnlyList<string> Source = [Gdc, Machining];
+    public static readonly IReadOnlyList<string> Locations = [Gdc, HeatTreatment, Machining, PreTreatment, Final, "STORE", "CUSTOMER"];
+}
+
+/// <summary>One punched fact. Which fields are required depends on the kind (<see cref="RegisterValidation"/>).</summary>
+public sealed record RegisterPayload
+{
+    public int? MachineId { get; init; }
+    /// <summary>The model (part) of this production or reject, from the model master.</summary>
+    public int? ModelId { get; init; }
+    /// <summary>The die (model + cavity no.) that cast the wheel: on casting production, warm-up, casting and CRAM rejects.</summary>
+    public int? DieId { get; init; }
+    public int? Quantity { get; init; }
+    public string? Category { get; init; }
+    public string? DetectionStage { get; init; }
+    public string? SourceStage { get; init; }
+    public string? Defect { get; init; }
+    /// <summary>Production: parts made this machine-shift. 0 is a CONFIRMED zero; a missing count is never a zero.</summary>
+    public int? Produced { get; init; }
+    /// <summary>Production: the operator confirms this machine-shift had no rejects (needed when it ran and nothing was punched).</summary>
+    public bool? NoRejectsConfirmed { get; init; }
+    public string? WheelId { get; init; }
+    public DateOnly? CastingDate { get; init; }
+    public string? LeakResult { get; init; }
+    /// <summary>Rework: the stage where it was done (GDC = RCM stage, MC, PT, FI), as in Detailed Rework Data.</summary>
+    public string? ReworkStage { get; init; }
+    public string? ReworkOperation { get; init; }
+    public int? Operations { get; init; }
+    public string? FromLocation { get; init; }
+    public string? ToLocation { get; init; }
+    public string? Direction { get; init; }
+    public string? WipLocation { get; init; }
+    public int? CountedQuantity { get; init; }
+    public string? Remarks { get; init; }
+
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+    public static RegisterPayload FromJson(string json) => JsonSerializer.Deserialize<RegisterPayload>(json, Json) ?? new();
+
+    /// <summary>Field-by-field differences between two versions (for the reviewer's "what changed").</summary>
+    public static IReadOnlyList<FieldChange> Diff(RegisterPayload a, RegisterPayload b)
+    {
+        var ja = JsonSerializer.SerializeToElement(a, Json); var jb = JsonSerializer.SerializeToElement(b, Json);
+        var names = ja.EnumerateObject().Select(p => p.Name).Union(jb.EnumerateObject().Select(p => p.Name)).OrderBy(n => n, StringComparer.Ordinal);
+        var list = new List<FieldChange>();
+        foreach (var n in names)
+        {
+            var va = ja.TryGetProperty(n, out var x) ? x.ToString() : null; var vb = jb.TryGetProperty(n, out var y) ? y.ToString() : null;
+            if (va != vb) list.Add(new FieldChange(n, va, vb));
+        }
+        return list;
+    }
+}
+
+/// <summary>The model master: a model and its dies (cavities), as the die-wise rejection workbook lists them.</summary>
+public sealed record DieInfo(int Id, int ModelId, string CavityNo, bool IsActive);
+public sealed record ModelInfo(int Id, string ModelName, bool IsActive, IReadOnlyList<DieInfo> Dies);
+public sealed record DieMasterRow(string Model, string Cavity);
+
+public sealed record FieldChange(string Field, string? Before, string? After);
+
+/// <summary>A station on the floor: its shop and the operator actions it offers.</summary>
+public sealed record Station(string Code, int ShopId, string Name, IReadOnlyList<string> Kinds, bool IsActive = true, string Stage = "");
+
+/// <summary>One option an operator may punch: a defect column of a DPR stage sheet (Category Casting / MR / Setting / CRAM), or a
+/// rework operation or cause of Detailed Rework Data. SourceSheet and SourceColumn say which workbook column it replaces.</summary>
+public sealed record DefectOption(int Id, string Stage, string Category, string? Operation, string Name, int SortOrder, string SourceSheet, string SourceColumn, bool RequiresRemark, int? PhenomenonId, bool IsActive = true);
+
+public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note);
+
+public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf);
+
+public sealed record Submission
+{
+    public Guid SubmissionId { get; init; }
+    public string Kind { get; init; } = "";
+    public string StationCode { get; init; } = "";
+    public int ShopId { get; init; }
+    public DateOnly ProductionDate { get; init; }
+    public string ShiftCode { get; init; } = "";
+    public int CreatedBy { get; init; }
+    public DateTime CreatedAt { get; init; }
+    public string Status { get; init; } = SubmissionStatus.Submitted;
+    public int CurrentVersion { get; init; } = 1;
+    public int? ApprovedVersion { get; init; }
+    public int? ApprovedBy { get; init; }
+    public DateTime? ApprovedAt { get; init; }
+    public string? Signature { get; init; }
+    public Guid? AmendsSubmissionId { get; init; }
+    public bool IsReversal { get; init; }
+    public string? Reason { get; init; }
+    public IReadOnlyList<SubmissionVersion> Versions { get; init; } = [];
+    public IReadOnlyList<SubmissionDecision> Decisions { get; init; } = [];
+    public RegisterPayload Current => Versions.First(v => v.VersionNo == CurrentVersion).Payload;
+    public RegisterPayload? ApprovedPayload => ApprovedVersion is int n ? Versions.First(v => v.VersionNo == n).Payload : null;
+}
+
+public static class ShiftCloseStatus
+{
+    public const string Open = "Open", ExceptionsOpen = "Shift ended — exceptions open", Closed = "Closed";
+}
+
+public sealed record ShiftClose(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int? ClosedBy, DateTime? ClosedAt, int? ReopenedBy, DateTime? ReopenedAt, string? ReopenReason, int Version);
+
+/// <summary>Who worked where: started when a person signs in and starts their shift (station and machines), ended at handover
+/// or "Close my shift". The basis for shift-wise attribution; a mid-shift swap starts a new record.</summary>
+public sealed record ShiftAttendance(Guid Id, int UserId, int ShopId, string? StationCode, DateOnly ProductionDate, string ShiftCode, IReadOnlyList<int> MachineIds, DateTime StartedAt, DateTime? EndedAt);
+
+public sealed record ShiftCover(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId, int AssignedBy, DateTime AssignedAt);
+
+/// <summary>The signature recorded with "Ratify &amp; approve": the exact version, payload, approver and time, hashed.</summary>
+public static class ApprovalSignature
+{
+    public static string Compute(Guid submissionId, int version, RegisterPayload payload, int approverId, DateTime at) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{submissionId:D}|{version}|{payload.ToJson()}|{approverId}|{at:O}")));
+
+    public static string PayloadHash(RegisterPayload p) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(p.ToJson())));
+}

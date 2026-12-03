@@ -52,6 +52,12 @@ builder.Services.AddScoped<MachineLookupService>();
 builder.Services.AddScoped<ProductionCountService>();   // round 3
 builder.Services.AddScoped<Quality.Core.Analysis.IAnalysisDatasetStore, Quality.Data.EfAnalysisDatasetStore>();   // analysis release (db/18)
 builder.Services.AddScoped<Quality.Core.Analysis.AnalysisService>();
+builder.Services.AddScoped<Quality.Data.EfRegisterStore>();   // db/19: shop-floor register
+builder.Services.AddScoped<Quality.Core.Register.IRegisterStore>(sp => sp.GetRequiredService<Quality.Data.EfRegisterStore>());
+builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
+    DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
+    string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase)));
+builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddSingleton(new CorrectionOptions(cfg.GetValue("Corrections:MaxAgeDays", 30)));
 builder.Services.AddSingleton<IShiftCalendarProvider, ShiftCalendarProvider>();
 builder.Services.AddSingleton<IdentityPasswordVerifier>();

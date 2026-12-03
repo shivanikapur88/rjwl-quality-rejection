@@ -424,3 +424,104 @@ public sealed class AdminAnalysisDatasetsController : ApiControllerBase
     public async Task<IActionResult> Publish([FromBody] Quality.Core.Analysis.AnalysisPublishRequest request, [FromServices] Quality.Core.Analysis.AnalysisService svc) =>
         Map(await svc.PublishAsync(Me, request));
 }
+
+/// <summary>
+/// db/19: the paperless shop-floor register. Every call is scoped on the server by the account's register role (Operator,
+/// Quality Manager, plant Quality Manager, Management) and its shops and stations; nothing relies on the screen hiding a button.
+/// </summary>
+[ApiController, Route("api/register"), Authorize]
+public sealed class RegisterController : ApiControllerBase
+{
+    private readonly Quality.Core.Register.RegisterService _svc;
+    private readonly Quality.Data.EfRegisterStore _store;
+    public RegisterController(Quality.Core.Register.RegisterService svc, Quality.Data.EfRegisterStore store) { _svc = svc; _store = store; }
+
+    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds);
+    public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0);
+    public sealed record ReopenBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string Reason);
+    public sealed record CoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId);
+
+    /// <summary>Who am I in the register: role, stations (operators) and the actions each offers.</summary>
+    [HttpGet("me")]
+    public async Task<IActionResult> MeInfo()
+    {
+        var role = Quality.Core.Register.RegisterService.RoleOf(Me);
+        var stations = role == Quality.Core.Register.RegisterRoles.Operator ? (await _svc.MyStationsAsync(Me)).Value : null;
+        return Ok(new { registerRole = role, stations });
+    }
+
+    /// <summary>The punch lists by station: the defect columns of each stage's DPR sheet, and the rework operations and causes.</summary>
+    [HttpGet("catalogue")]
+    public async Task<IActionResult> Catalogue() => Map(await _svc.CatalogueAsync(Me));
+
+    /// <summary>The model and die (cavity) master the operator chooses from.</summary>
+    [HttpGet("models")]
+    public async Task<IActionResult> Models() => Map(await _svc.ModelsAsync(Me));
+
+    /// <summary>Administrator: add models and dies (model + cavity no.), e.g. the output of tools/die_master_from_workbook.py.
+    /// Adds only what is missing; never renames, retires or deletes.</summary>
+    [HttpPost("admin/dies"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> AddDies([FromBody] List<Quality.Core.Register.DieMasterRow> rows) =>
+        Map(await _svc.AddDiesAsync(Me, rows), x => Ok(new { modelsAdded = x.Models, diesAdded = x.Dies }));
+
+    public sealed record DieActiveBody(bool IsActive);
+
+    [HttpPut("admin/dies/{id:int}/active"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> SetDieActive(int id, [FromBody] DieActiveBody b) =>
+        await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
+
+    [HttpPost("shift/start")]
+    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds));
+
+    [HttpPost("shift/end")]
+    public async Task<IActionResult> EndShift() => Map(await _svc.EndShiftAsync(Me));
+
+    /// <summary>201 for a new submission; 200 with alreadySubmitted when the same id and content arrive again (safe retry).</summary>
+    [HttpPost("submissions")]
+    public async Task<IActionResult> Submit([FromBody] Quality.Core.Register.SubmitRequest r) =>
+        Map(await _svc.SubmitAsync(Me, r), x => x.AlreadySubmitted ? Ok(x) : Created($"/api/register/submissions/{x.Submission.SubmissionId}", x));
+
+    [HttpGet("submissions/{id:guid}")]
+    public async Task<IActionResult> Get(Guid id) => Map(await _svc.GetAsync(Me, id));
+
+    [HttpGet("submissions")]
+    public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit) =>
+        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000))));
+
+    [HttpPost("submissions/{id:guid}/versions")]
+    public async Task<IActionResult> Correct(Guid id, [FromBody] Quality.Core.Register.CorrectRequest r) => Map(await _svc.CorrectAsync(Me, id, r));
+
+    /// <summary>Ratify &amp; approve, Return for correction, or Void as duplicate: always for the exact version reviewed.</summary>
+    [HttpPost("submissions/{id:guid}/decision")]
+    public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) => Map(await _svc.DecideAsync(Me, id, r));
+
+    [HttpGet("shifts/handover")]
+    public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>
+        Map(await _svc.HandoverAsync(Me, shopId, productionDate, shiftCode, unsyncedOnDevice));
+
+    [HttpPost("shifts/close")]
+    public async Task<IActionResult> Close([FromBody] ShiftBody b) => Map(await _svc.CloseShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UnsyncedOnDevice));
+
+    [HttpPost("shifts/reopen")]
+    public async Task<IActionResult> Reopen([FromBody] ReopenBody b) => Map(await _svc.ReopenShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.Reason));
+
+    [HttpPost("shifts/cover")]
+    public async Task<IActionResult> Cover([FromBody] CoverBody b) => Map(await _svc.AssignCoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UserId));
+
+    [HttpGet("reports/period")]
+    public async Task<IActionResult> Period([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] DateTime? asOf) =>
+        Map(await _svc.PeriodReportAsync(Me, from, to, asOf is DateTime a ? DateTime.SpecifyKind(a.Kind == DateTimeKind.Local ? a.ToUniversalTime() : a, DateTimeKind.Utc) : null));
+
+    [HttpGet("reports/morning")]
+    public async Task<IActionResult> Morning([FromQuery] DateOnly date) => Map(await _svc.MorningAsync(Me, date));
+
+    /// <summary>Administrator: the stations an operator may punch at (the operator must also be assigned to the station's shop).</summary>
+    [HttpPut("admin/users/{userId:int}/stations"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> SetStations(int userId, [FromBody] List<string> stationCodes)
+    {
+        var known = (await _store.GetStationsAsync()).Select(s => s.Code).ToHashSet();
+        if (stationCodes.Any(c => !known.Contains(c))) return ProblemFor(400, "station_not_found", "Unknown station.");
+        await _store.SetUserStationsAsync(userId, stationCodes);
+        return NoContent();
+    }
+}
