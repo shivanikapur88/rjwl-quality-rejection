@@ -1,0 +1,337 @@
+--- /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.v36final.source.html	2026-12-03 09:19:36.044716612 +0000
++++ /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.html	2026-12-03 09:24:40.819028987 +0000
+@@ -480,14 +480,14 @@
+       <div class="rj-controls rj-calhead"><h3>Daily quality calendar · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+         <span class="rj-calnav" data-draw="calNav" data-source="calendar"></span></div>
+       <div class="rj-calbars" data-draw="calBars" data-source="mtd"></div>
+-      <div class="rj-legend rj-calkey"><span><i class="rj-cs above"></i>Above target</span><span><i class="rj-cs within"></i>Within target</span><span><i class="rj-cs nocast"></i>No casting (0)</span><span><i class="rj-cs missing"></i>Unknown (blank or missing input)</span><span><i class="rj-cs rest"></i>No production</span><span><i class="rj-cs within adj"></i>Setting added (exact)</span><span><i class="rj-cs within diff"></i>Check differs</span></div>
++      <div class="rj-legend rj-calkey"><span><i class="rj-cs above" data-miss="key"></i>Above target</span><span><i class="rj-cs within"></i>Within target</span><span><i class="rj-cs nocast"></i>No casting (0)</span><span><i class="rj-cs missing"></i>Unknown (blank or missing input)</span><span><i class="rj-cs rest"></i>No production</span><span><i class="rj-cs within adj"></i>Setting added (exact)</span><span><i class="rj-cs within diff"></i>Check differs</span></div>
+       <div class="rj-calwrap" data-draw="calendar" data-source="calendar"></div>
+       <div class="rj-caldetail" data-draw="calDetail" data-source="calendar" aria-live="polite"></div>
+     </div>
+ 
+     <div class="rj-card" id="trend">
+       <h3>Daily rejection rate against target · <span data-draw="period" data-k="mon" data-source="period">—</span></h3>
+-      <div class="rj-legend rj-dotkey"><span><i style="background:var(--rj-rej)"></i>Above target</span><span><i style="background:var(--rj-ok)"></i>Within target</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--rj-neutral)"></i>No casting that day: shown as 0, rejects counted in the month</span></div>
++      <div class="rj-legend rj-dotkey"><span><i style="background:var(--rj-rej)" data-miss="key"></i>Above target</span><span><i style="background:var(--rj-ok)"></i>Within target</span><span><i style="background:transparent;box-shadow:inset 0 0 0 1.5px var(--rj-neutral)"></i>No casting that day: shown as 0, rejects counted in the month</span></div>
+       <div class="rj-grid">
+         <div><h4 class="rj-sub rj-ptitle"><b>Overall rejection</b> <span>(CR + MR + CRAM) ÷ GDC production</span></h4><div class="rj-chart" data-draw="trend" data-dept="Overall" data-label="Daily overall rejection rate" data-source="days" role="img" aria-label="Daily overall rejection rate with target"></div></div>
+         <div><h4 class="rj-sub rj-ptitle"><b>CR · plant-rule CR, includes machine setting</b> <span>casting rejects ÷ GDC production</span> <a class="rj-link" href="#data" data-goto="cr-days">Dated differences</a></h4><div class="rj-chart" data-draw="trend" data-dept="CR" data-label="Daily casting rejection rate" data-source="days" role="img" aria-label="Daily casting rejection rate with target"></div></div>
+@@ -758,7 +758,9 @@
+   RJ.colors = () => [dash.colors[0], dash.colors[1] || dash.colors[0], dash.colors[2] || dash.colors[0], dash.colors[3] || dash.colors[1] || dash.colors[0]];
+   RJ.P = { dark: 'var(--rj-rej-dark)', rej: 'var(--rj-rej)', rej2: 'var(--rj-rej-2)', rej3: 'var(--rj-rej-3)', rej4: 'var(--rj-rej-4)', rw: 'var(--rj-rw)', rw2: 'var(--rj-rw-2)', ok: 'var(--rj-ok)', neutral: 'var(--rj-neutral)' };
+   RJ.ok = (id) => dash.data(id).status === 'ok';
+-  RJ.empty = (el, s, msg) => { const err = s && s.status === 'error'; el.replaceChildren(Object.assign(document.createElement('p'), { className: err ? 'rj-fail' : 'rj-foot', textContent: err ? 'This data did not load.' : msg || '—' })); };
++  RJ.empty = (el, s, msg) => { const err = s && s.status === 'error', text = err ? 'This data did not load.' : msg || '—'; el.replaceChildren(Object.assign(document.createElement('p'), { className: err ? 'rj-fail' : 'rj-foot', textContent: text }));
++    // v37 (Astra, review of v36): a chart's accessible summary always describes what it shows now, never an earlier selection
++    if (el.getAttribute('role') === 'img') el.setAttribute('aria-label', `${el.dataset.label || el.dataset.base || 'Chart'}: ${text}`); };
+   RJ.tip = (host) => { const t = document.createElement('div'); t.className = 'rj-tip'; t.hidden = true; host.append(t);
+     return { show(ev, text) { t.textContent = text; t.hidden = false; const b = host.getBoundingClientRect();
+       clearTimeout(t._h); if (ev.pointerType && ev.pointerType !== 'mouse') t._h = setTimeout(() => { t.hidden = true; }, 3500);
+@@ -893,6 +895,7 @@
+       polys.push(pts.filter((p) => p.v != null).map((p) => [x(p.d), y(p.v)]));
+       svg.append('g').selectAll('circle').data(pts.filter((p) => p.v != null)).join('circle').attr('cx', (p) => x(p.d)).attr('cy', (p) => y(p.v)).attr('r', series.length > 1 ? 2.5 : 3.5)
+         .style('fill', (p) => (p.nocast ? 'var(--color-bg)' : !refs.length ? s.color : p.v > d3.max(refs) ? RJ.P.rej : p.v > d3.min(refs) ? RJ.P.rw : RJ.P.ok))   // red above target, green within
++        .attr('data-miss', (p) => (!p.nocast && refs.length && p.v > d3.max(refs) ? `${p.v}|${d3.max(refs)}` : null))   // v37: every red mark names its value and the target it misses (O26)
+         .style('stroke', (p) => (p.nocast ? RJ.P.neutral : null)).style('stroke-width', (p) => (p.nocast ? 1.5 : null));   // hollow: no casting that day (shown as 0, plant rule)
+     }
+     if (opts.endLabels && series.length > 1) {   // v34: each series named beside its last value, pushed apart to at least one line height
+@@ -943,7 +946,8 @@
+         + (refs.length > 1 ? `, ${above} day${above === 1 ? '' : 's'} above ${RJ.pct(d3.max(refs), 0)}` : above != null ? `, ${above} day${above === 1 ? '' : 's'} above target` : '')
+         + (nocast.length ? `; no casting on ${nocast.map((p) => RJ.day(p.date)).join(', ')} (shown as 0, rejects counted in the month)` : '')
+         + (gaps.length ? `; no value on ${gaps.length} day${gaps.length > 1 ? 's' : ''}` : ''); };
+-    if (series.some((s) => s.points.length)) el.setAttribute('aria-label', `${el.dataset.label || 'Daily rate'}: ` + series.map(sayOne).join('. ')
++    if (!series.some((s) => s.points.some((p) => p.v != null))) el.setAttribute('aria-label', `${el.dataset.label || 'Daily rate'}: no values`);   // v37: never an earlier selection's summary
++    else el.setAttribute('aria-label', `${el.dataset.label || 'Daily rate'}: ` + series.map(sayOne).join('. ')
+       + (opts.gaps && opts.gaps.length ? '. ' + opts.gaps.map((g) => `${g.label}: ${RJ.day(g.from)}${g.to !== g.from ? '–' + RJ.day(g.to) : ''}`).join('; ') : ''));
+     const key = document.createElement('div'); key.className = 'rj-legend';
+     key.textContent = 'Production day, ' + lastD.toLocaleString('en-GB', { month: 'long', timeZone: 'UTC' }) + (refs.length ? ' · dashed line: target ' + refs.map((v) => RJ.pct(v, 1)).join(' / ') + (refs.length > 1 ? ' (to confirm)' : '') : '')
+@@ -979,7 +983,7 @@
+   RJ.failRow = (tb, s, cols) => { if (s && s.status === 'error') { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = cols; td.className = 'l rj-fail'; td.textContent = 'This data did not load.'; } };
+   RJ.row = (tb, cells, cls) => { const tr = tb.insertRow(); if (cls) tr.className = cls;
+     const heads = tb.closest('table')?.tHead?.rows[0]?.cells || [];   // phone layout: each cell carries its column's name
+-    for (const c of cells) { const td = tr.insertCell(); if (c && typeof c === 'object' && !(c instanceof Node)) { td.textContent = c.t ?? ''; if (c.c) td.className = c.c; if (c.title) td.title = c.title; if (c.node) td.append(c.node); } else td.textContent = c ?? ''; }
++    for (const c of cells) { const td = tr.insertCell(); if (c && typeof c === 'object' && !(c instanceof Node)) { td.textContent = c.t ?? ''; if (c.c) td.className = c.c; if (c.miss) td.dataset.miss = c.miss; if (c.title) td.title = c.title; if (c.node) td.append(c.node); } else td.textContent = c ?? ''; }
+     [...tr.cells].forEach((td, i) => { if (heads[i]) td.dataset.label = heads[i].textContent.trim(); });   // inside the drawing that builds the row
+     return tr; };
+ </script>
+@@ -1013,7 +1017,9 @@
+       // v33 (Astra): no casting AND no machining, yet rejects booked (e.g. CRAM found on a stopped day): its own mark, never "no production"
+       // v35 (Astra, review of v33): both production counts must be an explicit 0; a blank machining count is unknown, not a stopped day
+       const idle = g === 0 && m === 0 && ((cr || 0) + (mr || 0) + (cram || 0)) > 0;
+-      const active = (g || 0) > 0 || (m || 0) > 0 || [cr, mr, cram].some((x) => (x || 0) > 0), blank = (active && [g, m, cr, mr, cram].some((x) => x == null)) || [g, m, cr, mr, cram].every((x) => x == null);   // v23: an all-blank row is unknown too
++      // v37 (Astra, review of v36): ANY blank among the five inputs leaves the day unresolved; explicit zeros elsewhere (no machining, no MR) never
++      // establish that casting was zero. (v23: an all-blank row is unknown too.)
++      const blank = [g, m, cr, mr, cram].some((x) => x == null);
+       return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? (cr == null ? null : 0) : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
+         overall_pct: noGdc ? (inMonth ? 0 : null) : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, idle_rejects: idle, in_month: inMonth, blank, warm_up: nb(r.warm_up), warm_pct: rate(nb(r.warm_up), g) }; }) });
+ 
+@@ -1439,14 +1445,21 @@
+   // v36 (Astra, review of v35): an earlier mount's late callback never touches this mount's dialog (its state object is no longer window.RJUP)
+   // and the workbook is shown, and Replace enabled, only to a visit whose editor and permission were confirmed (UP.shown)
+   UP.shown = () => UP.okVisit === UP.visit;
+-  UP.busy = () => !!(UP.result || UP.job || UP.applying || UP.phase === 'reading');
++  // v37 (Astra, review of v36): an outcome that landed while no confirmed visit was watching (a read error, a finished Replace) is UNSEEN:
++  // it is kept, and shown only to a later visit whose editor and permission are confirmed
++  UP.busy = () => !!(UP.result || UP.job || UP.applying || UP.phase === 'reading' || UP.unseen);
++  UP.land = () => { if (!UP.shown()) UP.unseen = true; };
++  // v37: the mask covers EVERY outcome derived from a workbook or a Replace (completed, failed, superseded, a validation error), not only
++  // work still running; only the page's own discard messages, which carry nothing of the workbook, are shown to an unconfirmed visit
++  UP.masked = () => !UP.shown() && UP.phase !== 'idle' && !UP.discarded;
++  UP.replaced = () => ['done', 'superseded', 'partial'].includes(UP.phase);   // a Replace ended after writing, or was overtaken
+   UP.redraw = () => { if (window.RJUP !== UP) return; const f = document.activeElement && document.activeElement.id;
+     try { dash.draw('uploadStatus'); } catch { /* no status on the page */ }
+     if (f && document.activeElement !== document.getElementById(f)) { const e = document.getElementById(f); if (e && !e.disabled) e.focus(); } };   // v36: a ticked confirmation keeps the keyboard focus
+   UP.set = (patch) => { Object.assign(UP, patch); if (window.RJUP !== UP) return; UP.redraw();
+     document.querySelectorAll('#upload-apply').forEach((b) => { b.disabled = !!UP.applying || !UP.shown() || !(['checked', 'partial', 'failed'].includes(UP.phase) || (UP.phase === 'differs' && UP.acceptDiff))
+       || !!(UP.result && UP.result.otherMonth && !UP.acceptMonth); });
+-    document.querySelectorAll('#upload-file').forEach((i) => { i.disabled = !!UP.applying; }); };
++    document.querySelectorAll('#upload-file').forEach((i) => { i.disabled = !!UP.applying || !UP.shown(); }); };   // v37 (Astra): no new workbook until this visit is confirmed
+ 
+   // v31 (Astra): who checked a workbook is recorded with it; Replace refuses when the editor is no longer the same (fresh confirmation needed)
+   UP.whoami = async () => { try { const u = window.claude?.use ? await claude.use('user') : null; return u && typeof u.id === 'function' ? await u.id() : null; } catch { return null; } };
+@@ -1455,16 +1468,18 @@
+   // only a message remains on screen, so no figure of one editor's unpublished workbook is ever shown to another.
+   // v33 (Astra, review of v32): edit permission is checked with the identity; both must hold before any workbook detail is shown
+   UP.mayEdit = async () => { try { const u = window.claude?.use ? await claude.use('user') : null; return !!(u && (await u.canEdit())); } catch { return false; } };
+-  UP.discard = (why) => { UP.sel = (UP.sel || 0) + 1; UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
+-    UP.set({ phase: 'error', error: why, result: null, checkResults: null, fileName: null, state: null }); };
++  // v37 (Astra, review of v36): a discard after an attempt that wrote tables says so (never "Nothing was changed")
++  UP.discard = (why, some = (UP.job && UP.job.written ? UP.job.written.length : 0)) => { UP.sel = (UP.sel || 0) + 1; UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false; UP.unseen = false;
++    UP.set({ phase: 'error', discarded: true, error: some ? why.replace('nothing was published', 'nothing more was published') : why, result: null, checkResults: null, fileName: null, state: null,
++      recovery: some ? `An earlier attempt left this publication partial (${some} of ${Object.keys(UP.COLS).length} tables written). A verified editor must check it under Data & KPIs (Publication read-back) and choose the workbook again to complete it.` : null }); };
+   UP.read = async (file) => {
+     // Astra fifteenth recheck: no workbook can be chosen while Replace runs (the picker is disabled too); the running job keeps its own.
+-    if (UP.applying) return;
++    if (UP.applying || !UP.shown()) return;   // v37: a workbook is chosen only by a confirmed visit
+     // Astra fourteenth recheck: every selection starts afresh. Its parsed result, uploaded files and retry state belong to it alone;
+     // an earlier read that finishes later is ignored, and a retry can never publish another workbook's files.
+     const sel = UP.sel = (UP.sel || 0) + 1;
+     UP.job = null; UP.acceptDiff = false; UP.acceptMonth = false;
+-    UP.set({ phase: 'reading', fileName: file.name, error: null, result: null, checkResults: null });
++    UP.set({ phase: 'reading', discarded: false, recovery: null, fileName: file.name, error: null, result: null, checkResults: null });
+     const who = await UP.whoami(); UP.readBy = who;
+     if (sel !== UP.sel) return;
+     if (!who) { UP.discard('Your editor identity could not be confirmed, so the workbook was not read.'); return; }
+@@ -1480,8 +1495,8 @@
+       // Astra seventeenth recheck: an unreadable month needs a confirmation too ('unknown').
+       try { const pd = dash.data('period'); const shown = pd.status === 'ok' && pd.data[0] ? pd.data[0].first.slice(0, 7) : null; x.otherMonth = shown === null ? 'unknown' : shown !== x.month ? shown : null; } catch { x.otherMonth = 'unknown'; }
+       const results = UP.checks(x);
+-      UP.set({ phase: results.every((c) => c.ok) ? 'checked' : 'differs', result: x, checkResults: results });
+-    } catch (e) { if (sel === UP.sel) UP.set({ phase: 'error', error: e.message || String(e) }); }
++      UP.land(); UP.set({ phase: results.every((c) => c.ok) ? 'checked' : 'differs', result: x, checkResults: results });
++    } catch (e) { if (sel === UP.sel) { UP.land(); UP.set({ phase: 'error', error: e.message || String(e) }); } }   // v37: a validation error is masked like the preview
+   };
+ 
+   // ----- replace: upload the five tables, then point each source at its new file -----
+@@ -1507,7 +1522,7 @@
+     const same = () => { if (UP.sel !== job.sel || UP.job !== job) throw new Error('another workbook was chosen during Replace'); };
+     // v35 (Astra, review of v33): authorization runs with the workbook masked ("Checking editor and permission…"); a permission check that
+     // fails or cannot answer discards the workbook like a refusal. Only failures AFTER authorization keep the preview for a retry.
+-    UP.applying = true; UP.set({ phase: 'authorizing', step: 0, error: null });
++    UP.applying = true; UP.set({ phase: 'authorizing', discarded: false, step: 0, error: null });
+     try {
+       let assets, db, user, may = null; try { [assets, db, user] = await Promise.all([claude.use('assets'), claude.use('db'), claude.use('user')]); may = !!(assets && db && user && (await user.canEdit())); } catch { may = null; }
+       if (may === null) throw Object.assign(new Error('Your edit permission could not be confirmed (the permission check did not answer), so the workbook was discarded and nothing was published. Choose it again to retry.'), { discard: true });
+@@ -1656,19 +1671,23 @@
+       const some = job.written.length; UP.applying = false;
+       // v36 (Astra, review of v35): an authorization failure clears the workbook EVEN after an earlier attempt wrote tables; a separate notice
+       // says that publication was left partial and must be checked by a verified editor
+-      if (e && e.discard) { UP.discard(some ? e.message.replace('nothing was published', 'nothing more was published') : e.message);
+-        if (some) UP.set({ recovery: `An earlier attempt left this publication partial (${some} of ${Object.keys(UP.COLS).length} tables written). A verified editor must check it under Data & KPIs (Publication read-back) and choose the workbook again to complete it.` }); return; }   // v32: nothing written; no preview of the workbook stays on screen
++      if (e && e.discard) { UP.discard(e.message, some); return; }   // v32: no preview of the workbook stays on screen; v37: the partial notice is part of the discard
+       UP.set({ phase: e && e.superseded ? 'superseded' : some ? 'partial' : 'failed', error: (e && (e.message || e.code)) || String(e), state: job.state || null });   // 'failed': every source read back as before
+-    } finally { if (UP.applying) { UP.applying = false; UP.set({}); } }
++    } finally { if (UP.applying) { UP.applying = false; UP.set({}); } UP.land(); UP.set({}); }   // v37: an outcome no confirmed visit saw is kept for one
+   };
+ 
+   // ----- the status drawing (all words the upload shows) -----
+   dash.draw('uploadStatus', (el) => {
+     const fmt = d3.format(','), msg = (cls, text) => { const p = document.createElement('p'); p.className = 'rj-up-msg ' + cls; p.textContent = text; return p; };
+     const box = document.createElement('div'); box.className = 'rj-up';
+-    if (UP.busy() && !UP.shown()) { box.append(msg('', UP.denied === UP.visit ? 'Your editor or edit permission could not be confirmed, so nothing of the workbook is shown. A Replace already running finishes on its own; open this dialog again to check.' : 'Checking editor…')); el.replaceChildren(box); return; }   // v36
++    // v36; v37 (Astra, review of v36): the mask covers every workbook or Replace outcome, and a visit that cannot be confirmed is never told
++    // what a Replace did (in particular never "Nothing was changed"): a verified editor checks the outcome under Data & KPIs
++    if (UP.masked()) { const see = 'A verified editor can check the publication outcome in Data & KPIs (Publication read-back).';
++      box.append(msg('', UP.denied !== UP.visit ? 'Checking editor…' : UP.applying ? 'Your editor or edit permission could not be confirmed, so nothing of the workbook is shown. A Replace already running continues; its outcome is not shown here. ' + see
++        : UP.replaced() ? 'Your editor or edit permission could not be confirmed, so the outcome of this Replace is not shown here. ' + see
++        : 'Your editor or edit permission could not be confirmed, so nothing of the workbook is shown. Open this dialog again to check.')); el.replaceChildren(box); return; }
+     if (UP.phase === 'reading') box.append(msg('', `Reading ${UP.fileName}… a large workbook takes a few seconds.`));
+-    else if (UP.phase === 'error') { box.append(msg('bad', 'Not read: ' + UP.error + ' Nothing was changed.')); if (UP.recovery) box.append(msg('warn', UP.recovery)); }
++    else if (UP.phase === 'error') { box.append(msg('bad', 'Not read: ' + UP.error + (UP.recovery ? '' : ' Nothing was changed.'))); if (UP.recovery) box.append(msg('warn', UP.recovery)); }   // v37: never "Nothing was changed" after writes
+     else if (UP.phase === 'verifying') box.append(msg('', 'Checking editor…'));   // v33
+     else if (UP.phase === 'authorizing') box.append(msg('', 'Checking editor and permission…'));   // v35 (Astra): nothing of the workbook while Replace is authorized   // v33 (Astra): nothing of the workbook until the editor is confirmed
+     else if (UP.phase === 'checked' || UP.phase === 'differs' || UP.phase === 'uploading' || UP.phase === 'partial' || UP.phase === 'failed') {
+@@ -1735,10 +1754,12 @@
+       Promise.all([UP.whoami(), UP.mayEdit()]).then(([now, ok]) => { if (UP.visit !== visit) return;
+         const by = UP.job ? UP.job.x.readBy : UP.readBy;
+         if (now && ok && (!by || now === by)) { UP.okVisit = visit; UP.set({}); return; }
+-        if (!UP.applying && UP.sel === sel) { UP.discard('Your editor or edit permission could not be confirmed, so the workbook was discarded. Choose it again.'); UP.okVisit = visit; return; }
++        // v37 (Astra, review of v36): a Replace that is running or has ended keeps its real outcome (never replaced by "discarded … Nothing was
++        // changed"); this visit is only told it cannot see it
++        if (!UP.applying && !UP.replaced() && UP.sel === sel) { UP.discard('Your editor or edit permission could not be confirmed, so the workbook was discarded. Choose it again.'); UP.okVisit = visit; return; }
+         UP.denied = visit; UP.set({}); }); }
+-    document.querySelectorAll('#upload-dialog').forEach((d) => { if (UP.phase === 'done' || UP.phase === 'error') UP.set({ phase: 'idle' }); d.showModal ? d.showModal() : (d.open = true); }); }));
+-  document.querySelectorAll('#upload-dialog').forEach((d) => d.addEventListener('close', () => { UP.visit = (UP.visit || 0) + 1; }));   // v35: closing ends the visit
++    document.querySelectorAll('#upload-dialog').forEach((d) => { if (!UP.unseen && (UP.phase === 'done' || UP.phase === 'error')) UP.set({ phase: 'idle', discarded: false, recovery: null }); d.showModal ? d.showModal() : (d.open = true); }); }));
++  document.querySelectorAll('#upload-dialog').forEach((d) => d.addEventListener('close', () => { if (UP.shown()) UP.unseen = false; UP.visit = (UP.visit || 0) + 1; UP.set({}); }));   // v35: closing ends the visit; v37: an outcome seen by a confirmed visit is no longer unseen
+   // The chosen file is read, then the picker is emptied, so the same workbook (or a corrected copy with the same name) can be chosen again.
+   document.querySelectorAll('#upload-file').forEach((inp) => inp.addEventListener('change', () => { const f = inp.files && inp.files[0]; if (f) { UP.read(f); inp.value = ''; } }));
+   document.querySelectorAll('#upload-apply').forEach((b) => b.addEventListener('click', () => UP.apply()));
+@@ -1777,7 +1798,7 @@
+       th.classList.toggle('rj-sorted', on); if (on) th.setAttribute('aria-sort', 'descending'); else th.removeAttribute('aria-sort'); } };
+     for (const b of document.querySelectorAll('#modelSort button')) b.addEventListener('click', markSort);
+     markSort();
+-    seg('deptSeg', 'dept', ['pareto', 'paretoNote', 'heatHead', 'heatRows']);
++    seg('deptSeg', 'dept', ['pareto', 'paretoNote', 'heatHead', 'heatRows', 'heatScale']);   // v37 (Astra): the caption follows the department
+     seg('studySeg', 'study', ['sk', 'dieChart', 'shiftChart', 'machineChart', 'cellRows']);
+     // v21 (Astra): the footnote and every leak view are redrawn with the model.
+     seg('leakSeg', 'leak', ['leakNote', 'leakDieHead', 'leakDie', 'leakMfg', 'leakAwait', 'leakLag', 'leakMachine', 'leakModelName', 'leakGridNote', 'leakGridHead', 'leakGridRows', 'leakCell', 'leakCoverList']);
+@@ -1801,16 +1822,16 @@
+     // v36 (Astra, review of v35): no rate (no production in the period) is never judged against the target: isFinite(null) is true, so a
+     // null rate used to read "Within"
+     if (!r || r.pct == null || !isFinite(r.pct)) { el.textContent = r && r.pct == null && !(r.produced > 0) ? 'No production · target not assessed' : '—'; el.className = r && r.pct == null ? 'rj-pill' : ''; el.title = ''; return; }
+-    const over = r.pct > t; el.textContent = (over ? 'Above ' : 'Within ') + RJ.pct(t, d === 'Overall' ? 0 : 1); el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
++    const over = r.pct > t; el.textContent = (over ? 'Above ' : 'Within ') + RJ.pct(t, d === 'Overall' ? 0 : 1); el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); if (over) el.dataset.miss = `${r.pct}|${t}`; else delete el.dataset.miss; });
+   // v34 (design, owner): a bar per header figure: the month-to-date rate (pink above target, green within) and a tick at its target, on a
+   // scale that ends 35% beyond the larger of the two. The figure and its pill carry the values; the bar is decoration for the eye (aria-hidden)
+   dash.draw('kpiBullet', (el) => { const r = mtdRow(el.dataset.dept), t = RJ.TARGETS[el.dataset.dept]; el.replaceChildren(); if (!r || r.pct == null || !isFinite(r.pct)) return;
+-    const mx = Math.max(r.pct, t) * 1.35 || 1, f = document.createElement('i'), k = document.createElement('s'); f.style.width = `${(r.pct / mx) * 100}%`; if (r.pct <= t) f.className = 'ok';
++    const mx = Math.max(r.pct, t) * 1.35 || 1, f = document.createElement('i'), k = document.createElement('s'); f.style.width = `${(r.pct / mx) * 100}%`; if (r.pct <= t) f.className = 'ok'; else f.dataset.miss = `${r.pct}|${t}`;
+     k.style.left = `${(t / mx) * 100}%`; el.append(f, k); });
+   dash.draw('lastPct', (el) => { const s = dash.data('lastday'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.day(r.date) + ': ' + RJ.pct(r[RJ.FIELD[el.dataset.dept]]) : '—'; });
+   dash.draw('warmKpi', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.int(r.warm_up) + ' shots' : '—'; });
+   dash.draw('warmPill', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; if (!r || r.warm_up == null) { el.textContent = '—'; el.className = ''; return; }
+-    const over = r.warm_up > r.target; el.textContent = (over ? 'Above ' : 'Within ') + r.target + ' shots'; el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
++    const over = r.warm_up > r.target; el.textContent = (over ? 'Above ' : 'Within ') + r.target + ' shots'; el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); if (over) el.dataset.miss = `${r.warm_up}|${r.target}`; else delete el.dataset.miss; });
+   // v36 (Astra, review of v35): the warm-up tile has its bar too: the last casting day's shots against the daily 60-shot reference
+   dash.draw('warmBullet', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; el.replaceChildren(); if (!r || r.warm_up == null || !(r.target > 0)) return;
+     const mx = Math.max(r.warm_up, r.target) * 1.35, f = document.createElement('i'), k = document.createElement('s'); f.style.width = `${(r.warm_up / mx) * 100}%`; if (r.warm_up <= r.target) f.className = 'ok';
+@@ -1903,7 +1924,10 @@
+     // v36 (Astra, review of v35): a blank casting count is named whenever the day shows any activity or is unresolved (blank reject counts
+     // included), not only when positive rejects are recorded; a blank reject count is said, never read as 0
+     const kn = (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0), unk = s.data.filter((r) => r.gdc_production == null && (r.blank || kn(r) > 0)), rejBlank = unk.some((r) => [r.cr, r.mr, r.cram].some((v) => v == null)), unkSum = d3.sum(unk, kn);
+-    const unkTxt = unk.length ? `Casting production is missing for ${RJ.range(unk.map((r) => r.date))}; ` + (!rejBlank ? `${RJ.int(unkSum)} rejects were recorded.` : unkSum > 0 ? `${RJ.int(unkSum)} rejects were recorded and some reject counts are blank.` : `${unk.length === 1 ? 'its' : 'their'} reject counts are blank too.`) : '';
++    const allBlank = unk.every((r) => [r.cr, r.mr, r.cram].every((v) => v == null)), which = ['CR', 'MR', 'CRAM'].filter((k) => unk.some((r) => r[k.toLowerCase()] == null));
++    // v37 (Astra, review of v36): the blank reject counts are named ("the CR count is blank"), so explicit zeros are not called blank
++    const unkTxt = unk.length ? `Casting production is missing for ${RJ.range(unk.map((r) => r.date))}; ` + (!rejBlank ? `${RJ.int(unkSum)} rejects were recorded.` : allBlank ? `${unk.length === 1 ? 'its' : 'their'} reject counts are blank too.`
++      : `${unkSum > 0 ? RJ.int(unkSum) + ' rejects were recorded' : 'no other rejects were recorded'} and the ${which.join(' and ')} count${which.length > 1 ? 's are' : ' is'} blank.`) : '';
+     if (!cast.length) { el.textContent = unkTxt || 'No casting day yet.'; return; }
+     const known = (r) => (r.cr || 0) + (r.mr || 0) + (r.cram || 0), lb = (r) => known(r) / r.gdc_production, already = part.filter((r) => lb(r) > T);
+     const worst = hi && hi.overall_pct > T ? `; the worst, ${RJ.day(hi.date)}, at ${RJ.pct(hi.overall_pct, 1)}` : '';
+@@ -1994,8 +2018,8 @@
+     const k = RJ.state.sort, rows = [...s.data].sort((a, b) => (b[k] ?? -1) - (a[k] ?? -1)); const maxShare = d3.max(rows, (r) => r.cram_share) || 1;
+     for (const r of rows) {
+       const bar = document.createElement('span'); bar.className = 'rj-bar-cell'; bar.style.width = Math.round(40 * r.cram_share / maxShare) + 'px'; bar.style.background = 'var(--rj-dept-cram)';   // v36: CRAM's colour (a share, not a target miss)
+-      const tr = RJ.row(tb, [{ t: r.model, c: 'l' }, RJ.int(r.cram), { t: RJ.pct(r.cram_pct), c: r.cram_pct > RJ.TARGETS.CRAM ? 'rj-bad' : '' }, { t: RJ.pct(r.cram_share, 1), node: bar },
+-        RJ.int(r.net_mc), RJ.int(r.mr), { t: RJ.pct(r.mr_pct), c: r.mr_pct > RJ.TARGETS.MR ? 'rj-bad' : '' },
++      const tr = RJ.row(tb, [{ t: r.model, c: 'l' }, RJ.int(r.cram), { t: RJ.pct(r.cram_pct), c: r.cram_pct > RJ.TARGETS.CRAM ? 'rj-bad' : '', miss: r.cram_pct > RJ.TARGETS.CRAM ? `${r.cram_pct}|${RJ.TARGETS.CRAM}` : null }, { t: RJ.pct(r.cram_share, 1), node: bar },
++        RJ.int(r.net_mc), RJ.int(r.mr), { t: RJ.pct(r.mr_pct), c: r.mr_pct > RJ.TARGETS.MR ? 'rj-bad' : '', miss: r.mr_pct > RJ.TARGETS.MR ? `${r.mr_pct}|${RJ.TARGETS.MR}` : null },
+         RJ.int(r.gdc_prod), RJ.int(r.cr), RJ.pct(r.cr_pct), RJ.int(r.warm_up), { t: r.customer, c: 'l' }], 'rj-click' + (r.model === RJ.state.model ? ' rj-sel' : ''));
+       tr.dataset.key = r.model; tr.tabIndex = r.model === RJ.state.model ? 0 : -1; tr.setAttribute('aria-selected', String(r.model === RJ.state.model));   // one tab stop; arrows move
+       const pick = () => { RJ.state.model = r.model; const back = document.activeElement === tr; ['modelRows', 'modelPick', 'mk', 'mkf', 'modelDefects', 'modelStages', 'modelTrendHead', 'modelTrend'].forEach((n) => dash.draw(n));
+@@ -2040,7 +2064,10 @@
+       if (r.stage === 'Machining (MR)') o.rec += +r.processed; if (r.stage === 'Machine setting') o.setting += +r.rejected; if (r.stage.startsWith('CRAM')) o.cram += +r.rejected; }
+     const den = (o) => (net ? o.rec - o.setting : o.rec);
+     const pts = Object.entries(by).filter(([, o]) => den(o) > 0).sort().map(([date, o]) => ({ date, v: o.cram / den(o), text: `${RJ.pct(o.cram / den(o))} (${RJ.int(o.cram)} of ${RJ.int(den(o))}${net ? ' net' : ' received'})` }));
+-    if (!pts.length) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No machining recorded for this model.' })); return; }
++    // v37 (Astra, review of v36): CRAM booked without machining is counted BEFORE the empty state, so a model with only late rejects says so
++    if (!pts.length) { const late = {}; for (const r of s.data) if (r.model === RJ.state.model && r.stage.startsWith('CRAM') && +r.rejected > 0) late[r.stage] = (late[r.stage] || 0) + +r.rejected;
++      const n = d3.sum(Object.values(late)), at = RJ.CRAM_STAGES.filter((k) => late[k]).map((k) => k.replace('CRAM found at ', '')).join(', ');
++      return RJ.empty(el, s, n ? `${RJ.int(n)} CRAM reject${n === 1 ? '' : 's'} booked at ${at}; no machining recorded for this model, so no rate.` : 'No machining recorded for this model.'); }
+     // v34 (design, owner): a day without machining breaks the line (it was drawn straight across), and the model's own month rate is a dotted
+     // reference: pieces-weighted over the days shown, so it is the month's figure for this model, not an average of daily rates
+     const have = new Set(pts.map((q) => q.date)), all = []; for (let d = pts[0].date.slice(0, 8) + '01'; d <= pts[pts.length - 1].date; d = RJ.addDays(d, 1)) all.push(have.has(d) ? pts.find((q) => q.date === d) : { date: d, v: null, text: 'no machining recorded' });
+@@ -2106,7 +2133,7 @@
+   dash.draw('cellRows', (tb) => { const s = study(); tb.replaceChildren(); if (!s) return RJ.failRow(tb, dash.data("sample_cells"), 7);
+     const rows = s.first.filter((r) => +r.processed >= 1000).map((r) => ({ ...r, rate: +r.rejected / +r.processed })).sort((a, b) => b.rate - a.rate).slice(0, 10);
+     for (const r of rows) RJ.row(tb, [{ t: r.die_tool, c: 'l' }, { t: r.machine, c: 'l' }, { t: r.shift, c: 'l' }, RJ.int(+r.processed), RJ.int(+r.rejected),
+-      { t: RJ.pct(r.rate), c: r.rate > s.rate * 1.5 ? 'rj-bad' : '' }, s.rate > 0 ? (r.rate / s.rate).toFixed(1) + '×' : '—']); });
++      RJ.pct(r.rate), s.rate > 0 ? (r.rate / s.rate).toFixed(1) + '×' + (r.rate > s.rate * 1.5 ? ' ▲ over 1.5×' : '') : '—']); });   // v37 (Astra): no approved target, so no red; ▲ marks over 1.5× the sample average
+ 
+   // ---------- Rework ----------
+   dash.draw('rwk', (el) => { const k = el.dataset.k;
+@@ -2136,7 +2163,7 @@
+     RJ.lines(el, series, { h: 220, endLabels: true, fit: true }); });
+   dash.draw('recoveryRows', (tb) => { const s = dash.data('sample_rework'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 10);
+     for (const r of s.data) { const q = +r.reported_qty, u = +r.unique_wheels, rec = +r.recovered, sc = +r.scrapped;
+-      RJ.row(tb, [{ t: r.stage, c: 'l' }, { t: r.category, c: 'l' }, RJ.int(q), RJ.int(u), (q / u).toFixed(2), { t: RJ.int(rec), c: 'rj-ok' }, { t: RJ.int(sc), c: 'rj-bad' }, RJ.int(u - rec - sc), { t: RJ.pct(rec / u, 1), c: 'rj-ok' }, (q * +r.minutes_per_attempt / rec).toFixed(1)]); } });
++      RJ.row(tb, [{ t: r.stage, c: 'l' }, { t: r.category, c: 'l' }, RJ.int(q), RJ.int(u), (q / u).toFixed(2), RJ.int(rec), RJ.int(sc), RJ.int(u - rec - sc), RJ.pct(rec / u, 1),   /* v37 (Astra): plain counts and an untargeted share, so no red or green */ (q * +r.minutes_per_attempt / rec).toFixed(1)]); } });
+ 
+   // ---------- Cost (SAMPLE) ----------
+   dash.draw('ck', (el) => { const s = dash.data('copq'); if (s.status !== 'ok') { el.textContent = '—'; return; } const rows = s.data, tot = d3.sum(rows, (r) => r.total), k = el.dataset.k;
+@@ -2526,11 +2553,11 @@
+         + ' Now: ' + (now.otherRev.length ? `${now.otherRev.join(', ')} come${now.otherRev.length === 1 ? 's' : ''} from another publication.` : now.unavailable.length ? `${now.unavailable.join(', ')} not available.` : `all ${now.tables.length} tables available.`)
+         + (rec.differing && rec.differing.length ? ` Published with ${rec.differing.length} differing check${rec.differing.length > 1 ? 's' : ''}.` : ''); })(); });
+   dash.draw('reconRows', (tb) => { const s = dash.data('recon'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 5);
+-    for (const r of s.data) { const none = !r.register && !r.rebuilt, ok = r.difference === 0; const pill = Object.assign(document.createElement('span'), { className: 'rj-pill ' + (none ? '' : ok ? 'rj-ok' : 'rj-bad'), textContent: none ? 'No data' : ok ? 'Matches' : 'Differs' });
++    for (const r of s.data) { const none = !r.register && !r.rebuilt, ok = r.difference === 0; const pill = Object.assign(document.createElement('span'), { className: 'rj-pill ' + (none ? '' : ok ? 'rj-ok' : 'rj-warn'), textContent: none ? 'No data' : ok ? 'Matches' : 'Differs' });
+       const cell = document.createElement('span'); cell.append(pill); if (!ok && r.note) { const n = document.createElement('span'); n.className = 'rj-recon-note'; n.textContent = ' ' + r.note; cell.append(n); }
+       const tr = RJ.row(tb, [{ t: r.check, c: 'l wrap' }, RJ.int(r.register), RJ.int(r.rebuilt), RJ.int(r.difference), { c: 'l wrap', node: cell }]); tr.dataset.key = r.check; } });
+   dash.draw('kpiRows', (tb) => { const s = dash.data('kpi_register'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 7);
+-    for (const r of s.data) { const tone = /^agreed/i.test(r.status) ? 'rj-ok' : /^needs/i.test(r.status) ? 'rj-bad' : 'rj-warn';
++    for (const r of s.data) { const tone = /^agreed/i.test(r.status) ? 'rj-ok' : 'rj-warn';   // v37: red only for a missed target; a check to do is amber
+       RJ.row(tb, [{ t: r.kpi, c: 'l' }, { t: r.numerator, c: 'l wrap' }, { t: r.denominator, c: 'l wrap' }, { t: r.source, c: 'l' }, { t: r.exclusions, c: 'l wrap' }, { t: r.owner, c: 'l' },
+         { c: 'l', node: Object.assign(document.createElement('span'), { className: 'rj-pill ' + tone, textContent: r.status }) }]); } });
+   dash.draw('issueRows', (tb) => { const s = dash.data('workbook_issues'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 4);
+@@ -2562,11 +2589,12 @@
+     const parts = dept === 'Overall' ? [['CR', r.cr], ['MR', r.mr], ['CRAM', r.cram]] : [[dept, { CR: r.cr, MR: r.mr, CRAM: r.cram }[dept]]];
+     const den = cast ? g : m, denName = cast ? 'GDC production' : 'machining production', blankNum = parts.filter(([, v]) => v == null).map(([k]) => k);
+     const rej = blankNum.length ? null : d3.sum(parts, ([, v]) => v), anyRej = parts.some(([, v]) => (v || 0) > 0);
+-    const active = (g || 0) > 0 || (m || 0) > 0 || [r.cr, r.mr, r.cram].some((x) => (x || 0) > 0);
+-    if (den == null) return active ? { state: 'missing', rej, den, why: `${denName} blank` } : { state: 'rest', rej, den };
++    // v37 (Astra, review of v36): a blank count on a register row is unknown, never a rest day (zeros elsewhere do not establish it)
++    if (den == null) return { state: 'missing', rej, den, why: `${denName} blank` };
+     if (den > 0) { if (blankNum.length) return { state: 'missing', rej, den, why: `${blankNum.join(', ')} rejects blank` };
+       const v = rej / den; return { state: v > RJ.TARGETS[dept] ? 'above' : 'within', v, rej, den }; }
+-    if (cast && (m || 0) > 0) return { state: 'nocast', v: 0, rej, den };   // plant rule: a CONFIRMED 0 casting that day shows 0; its rejects count in the month
++    // v37 (Astra): the no-casting 0 needs every reject count, as the month's Overall does (Overview and calendar give one result)
++    if (cast && (m || 0) > 0) return blankNum.length ? { state: 'missing', rej, den, why: `${blankNum.join(', ')} rejects blank` } : { state: 'nocast', v: 0, rej, den };   // plant rule: a CONFIRMED 0 casting that day shows 0; its rejects count in the month
+     if (anyRej) return { state: 'missing', rej, den, why: 'rejects booked without production' };
+     return { state: 'rest', rej, den }; };
+   RJ.calChecks = (r) => !r ? [] : [{ name: 'GDC production', reg: r.gdc_reg, reb: r.gdc_rebuilt, depts: ['Overall', 'CR'] },
+@@ -2582,11 +2610,13 @@
+     if (focus) { const b = document.querySelector(`#calendar button[data-date="${date}"]`); if (b) b.focus(); } };
+   dash.draw('calBars', (el) => { const s = dash.data('mtd'); el.replaceChildren(); if (s.status !== 'ok') return;
+     for (const dept of CAL) { const r = s.data.find((x) => x.dept === dept); if (!r) continue; const t = RJ.TARGETS[dept], max = Math.max(r.pct || r.partial_pct || 0, t) * 1.25 || 1, over = r.pct > t;
+-      if (r.pct == null) { const box = document.createElement('div'); box.className = 'rj-calbar'; box.textContent = `${dept} — incomplete month (blank input on ${RJ.range((r.incomplete_days || '').split(' ').filter(Boolean))})`; el.append(box); continue; }
++      if (r.pct == null) { const box = document.createElement('div'); box.className = 'rj-calbar'; const inc = (r.incomplete_days || '').split(' ').filter(Boolean);
++        // v37 (Astra, review of v36): a fully reported month without production is said as such, as the header's pill says it
++        box.textContent = inc.length ? `${dept} — incomplete month (blank input on ${RJ.range(inc)})` : `${dept} — no production · target not assessed`; el.append(box); continue; }
+       const box = document.createElement('div'); box.className = 'rj-calbar';
+       const lab = document.createElement('span'); lab.className = 'rj-calbar-l'; lab.innerHTML = ''; const b = document.createElement('b'); b.textContent = RJ.pct(r.pct); lab.append(dept + ' ', b);
+       const track = document.createElement('span'); track.className = 'rj-calbar-t'; track.setAttribute('aria-hidden', 'true');
+-      const fill = document.createElement('i'); fill.className = over ? 'above' : 'within'; fill.style.width = (100 * (r.pct || 0) / max).toFixed(1) + '%';
++      const fill = document.createElement('i'); fill.className = over ? 'above' : 'within'; if (over) fill.dataset.miss = `${r.pct}|${t}`; fill.style.width = (100 * (r.pct || 0) / max).toFixed(1) + '%';
+       const tick = document.createElement('i'); tick.className = 'tick'; tick.style.left = (100 * t / max).toFixed(1) + '%'; track.append(fill, tick);
+       const tt = document.createElement('span'); tt.className = 'rj-calbar-x'; tt.textContent = `target ${RJ.pct(t, 1)}`;
+       box.setAttribute('aria-label', `${dept} ${RJ.pct(r.pct)} month to date, target ${RJ.pct(t, 1)}, ${over ? 'above' : 'within'} target`); box.setAttribute('role', 'img');
+@@ -2609,7 +2639,7 @@
+     const tb = tbl.createTBody();
+     for (const dept of CAL) { const tr = tb.insertRow(); const th = document.createElement('th'); th.scope = 'row'; th.textContent = dept; tr.append(th);
+       for (const d of win) { if (d.out) { tr.insertCell().className = 'rj-cs out'; continue; } const c = RJ.calCell(d.r, dept), f = d.r ? RJ.calFlag(d.r, dept) : '', td = tr.insertCell(); td.dataset.date = d.date;
+-        td.className = `rj-cs ${c.state}${f ? ' ' + f : ''}${d.date === RJ.state.calDay ? ' sel' : ''}`;
++        td.className = `rj-cs ${c.state}${f ? ' ' + f : ''}${d.date === RJ.state.calDay ? ' sel' : ''}`; if (c.state === 'above') td.dataset.miss = `${c.v}|${RJ.TARGETS[dept]}`;
+         const words = { above: `${RJ.pct(c.v)}, above target`, within: `${RJ.pct(c.v)}, within target`, nocast: 'no casting, shown as 0', missing: `unknown: ${c.why}`, rest: dept === 'MR' || dept === 'CRAM' ? 'no machining' : 'no production' }[c.state];
+         const v = document.createElement('span'); v.setAttribute('aria-hidden', 'true'); v.textContent = showVal ? (c.state === 'above' || c.state === 'within' ? (c.v * 100).toFixed(c.v < 0.1 ? 1 : 0) : c.state === 'nocast' ? '0' : c.state === 'missing' ? '?' : '') : (c.state === 'missing' ? '?' : '');
+         const sr = document.createElement('span'); sr.className = 'rj-vh'; sr.textContent = words + (f === 'diff' ? '; a check differs' : f === 'adj' ? '; setting added by the plant rule' : ''); td.append(v, sr);
+@@ -2628,8 +2658,8 @@
+     for (const dept of CAL) { const c = RJ.calCell(r, dept), mine = checks.filter((k) => k.depts.includes(dept)), bad = mine.filter((k) => !k.ok);
+       const res = !bad.length ? 'Agrees' : bad.every((k) => k.exact) ? 'Setting added (exact)' : 'Differs';
+       RJ.row(tb, [{ t: dept === 'CR' ? 'CR (plant rule)' : dept, c: 'l' }, c.rej == null ? 'blank' : RJ.int(c.rej), c.den > 0 ? `${RJ.int(c.den)} ${den[dept]}` : c.state === 'nocast' ? 'no casting' : c.den == null && c.state === 'missing' ? 'blank' : '—',
+-        { t: c.state === 'above' || c.state === 'within' ? RJ.pct(c.v) : c.state === 'nocast' ? '0% (no casting)' : c.state === 'missing' ? `unknown (${c.why})` : '—', c: c.state === 'above' ? 'rj-bad' : '' },
+-        RJ.pct(RJ.TARGETS[dept], 1), { t: res, c: 'l ' + (res === 'Differs' ? 'rj-bad' : res === 'Agrees' ? '' : 'rj-warn') }]); }
++        { t: c.state === 'above' || c.state === 'within' ? RJ.pct(c.v) : c.state === 'nocast' ? '0% (no casting)' : c.state === 'missing' ? `unknown (${c.why})` : '—', c: c.state === 'above' ? 'rj-bad' : '', miss: c.state === 'above' ? `${c.v}|${RJ.TARGETS[dept]}` : null },
++        RJ.pct(RJ.TARGETS[dept], 1), { t: res, c: 'l ' + (res === 'Agrees' ? '' : 'rj-warn') }]); }
+     wrap.append(t); el.append(wrap);
+     const p = document.createElement('p'); p.className = 'rj-foot rj-calnote';
+     p.textContent = (r.cr_register == null ? 'CR: register cell blank. ' : '') + (r.cr_register != null && r.setting > 0 ? `CR: register ${RJ.int(r.cr_register)} · plant rule ${RJ.int(r.cr)} (${r.setting_added ? `${RJ.int(r.setting_added)} setting added: exact` : r.setting_unresolved ? 'unresolved: register kept' : 'setting already in CR'}). ` : r.cr_register != null ? `CR: register ${RJ.int(r.cr_register)}. ` : '')
+@@ -2640,7 +2670,7 @@
+   // ---------- Plant-rule CR by day (Data & KPIs) ----------
+   dash.draw('crDayRows', (tb) => { const s = dash.data('crdays'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 5);
+     if (!s.data.length) { const tr = tb.insertRow(), td = tr.insertCell(); td.colSpan = 5; td.className = 'l rj-foot'; td.textContent = 'None: the register\'s CR includes every day\'s setting.'; return; }
+-    for (const r of s.data) { const pill = Object.assign(document.createElement('span'), { className: 'rj-pill ' + (r.status === 'exact' ? 'rj-warn' : 'rj-bad'), textContent: r.status === 'exact' ? `${RJ.int(r.added)} added (exact)` : 'Unresolved: register kept' });
++    for (const r of s.data) { const pill = Object.assign(document.createElement('span'), { className: 'rj-pill rj-warn', textContent: r.status === 'exact' ? `${RJ.int(r.added)} added (exact)` : 'Unresolved: register kept' });
+       RJ.row(tb, [{ t: RJ.day(r.date), c: 'l' }, RJ.int(r.cr_register), RJ.int(r.setting), RJ.int(r.cr_plant_rule), { c: 'l', node: pill }]); } });
+ 
+   // ---------- defect by day (Defects) ----------
