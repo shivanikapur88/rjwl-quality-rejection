@@ -1,0 +1,203 @@
+[
+ {
+  "mutant": "none (v23 as published)",
+  "suites_pass": {
+   "leak": true,
+   "labels": true,
+   "replace": true,
+   "reader": true
+  }
+ },
+ {
+  "mutant": "M1 footnote and grid not redrawn with the model",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M2 unknown test days ignored (gap shows as a rate)",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M3 \"not known\" read as not run",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M4 verification ignores the revision",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M5 verification ignores the accepted-difference text",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M6 title not read back",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M7 created table not removed on rollback",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M8 labels may cross the data line",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M9 right margin not measured",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M10 one aria summary for all series",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M11 retry does not check for another publication",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M12 audit read-back compares only id and verdict",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M13 readers ignore declared tables that are unavailable",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M14 readers trust \"complete\" without its counts",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M15 days missing from the register not scanned",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M16 blank register cell read as 0",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M17 calendar: blank denominator treated as no casting",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M18 leak cohort taken from the last test month",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M19 days before the first record not checked",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M20 confirmed clean runs ignored without failure rows",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M21 fixed 14 px label spacing",
+  "suite": "labels",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M22 undo from one snapshot taken before it (v22 loop)",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M23 no table re-check after the file read-back",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M24 record written without checking tables and record first",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M25 month rate not withheld when inputs are blank",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M26 \"exact\" CR adjustment on an assumed 0 warm-up",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M27 rows without a model not scanned on missing days",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M28 fixed column range in the scan (no Rej. Qty, notes counted)",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M29 row total not checked against its defects",
+  "suite": "reader",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M30 leak cohort chosen by casting volume",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M31 disputed run counted as clean and settled",
+  "suite": "leak",
+  "suite_passes": false,
+  "detected": true
+ },
+ {
+  "mutant": "M32 readers accept a damaged table list",
+  "suite": "replace",
+  "suite_passes": false,
+  "detected": true
+ }
+]

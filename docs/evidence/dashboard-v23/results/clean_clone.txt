@@ -1,0 +1,8 @@
+Clean clone of claude/dashboard-v23 at 557b702 (fresh git clone, depth 1), 1 Dec 2026. The head after this file differs only by this file.
+- synthetic tables regenerated: identical to the ones used for the results; all synthetic workbook variants regenerated
+- page syntax check: 5 scripts, 0 errors; analysis-dashboard-page-v23.html equals the stored page (files/index.html, version 25)
+- v21quick.js: no page errors, no sideways scroll at 1366 and 390 px; v22labels.js (4 fonts): ok
+- v23leak.js L1-L12: ok; v23reader.js W1-W6 (with W5b): ok
+- v23replace.js: R0 all six tables equal; R1 verified; R8 superseded; R11 only the in-flight write landed (daily), reported;
+  R11b nothing landed; R12 superseded; R12b B's record kept; R10e banner
+- page errors: none

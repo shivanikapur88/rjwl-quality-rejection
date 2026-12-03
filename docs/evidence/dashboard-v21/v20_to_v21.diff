@@ -1,5 +1,5 @@
---- /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.v20.html	2026-12-01 09:27:36.313074368 +0000
-+++ /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.html	2026-12-01 09:46:57.560528474 +0000
+--- index.v20.html	2026-12-01 09:27:36.313074368 +0000
++++ index.html	2026-12-01 09:46:57.560528474 +0000
 @@ -228,6 +228,73 @@
    .rj-ptitle span { color: var(--color-fg-muted); font-weight: 400; }
    .rj-anno { font-size: 12px; fill: var(--color-fg); font-weight: 600; paint-order: stroke; stroke: var(--color-bg); stroke-width: 3px; stroke-linejoin: round; }

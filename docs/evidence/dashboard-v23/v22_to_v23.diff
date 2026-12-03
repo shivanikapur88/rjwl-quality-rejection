@@ -1,0 +1,424 @@
+--- index.v22.html	2026-12-01 10:27:03.150136121 +0000
++++ index.html	2026-12-01 11:38:47.436615503 +0000
+@@ -246,6 +246,7 @@
+   .rj-calbar-t i.above { background: var(--rj-rej); } .rj-calbar-t i.within { background: var(--rj-ok); }
+   .rj-calbar-t i.tick { width: 2px; left: 0; top: -3px; bottom: -3px; border-radius: 1px; background: var(--color-fg); }
+   .rj-calbar-x { grid-row: 1; grid-column: 2; }
++  .rj-warnpill { background: color-mix(in srgb, var(--color-warn) 18%, transparent); color: inherit; white-space: normal; border-radius: 6px; padding: 1px 6px; text-align: left; }
+   .rj-calkey { margin-bottom: 8px; }
+   .rj-calkey i.rj-cs { width: 12px; height: 12px; }
+   .rj-cs.above { background: color-mix(in srgb, var(--color-bad) 78%, var(--color-bg)); color: #fff; }
+@@ -834,6 +835,9 @@
+   window.RJNB = (v) => (v === '' || v == null ? null : +v);
+   window.RJCRRULE = (daily, md) => { const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+     return daily.map((r) => { if (window.RJNB(r.cr) == null) return { ...r, cr_register: null, setting_added: 0, setting_unresolved: (+r.machine_setting || 0) > 0, cr: null };   // blank CR: unknown
++      // v23 (Astra): an "exact" adjustment needs EVERY input it uses. A blank warm-up or setting cell leaves the day unresolved
++      // (the register's CR is kept, the day is named), never adjusted on an assumed 0.
++      if (window.RJNB(r.warm_up) == null || window.RJNB(r.machine_setting) == null) { const reg0 = Math.round(+r.cr); return { ...r, cr_register: reg0, setting_added: 0, setting_unresolved: true, cr: reg0 }; }
+       const base = Math.round((+r.warm_up || 0) + (gdcRej[r.date] || 0)), st = Math.round(+r.machine_setting || 0), reg = Math.round(+r.cr || 0);
+       const booked = st > 0 && reg === base + st, left = st > 0 && !booked && reg === base, unresolved = st > 0 && !booked && !left, added = left ? st : 0;
+       return { ...r, cr_register: reg, setting_added: added, setting_unresolved: unresolved, cr: reg + added }; }); };
+@@ -843,9 +847,9 @@
+       const rate = (a, b) => (a == null || b == null || !(b > 0) ? null : a / b);
+       // v22 (Astra): the no-casting convention needs a CONFIRMED 0 GDC production; a blank leaves the day's rate unknown.
+       const noGdc = g === 0 && m > 0;   // machining ran, casting did not: 0 for the day, counted in the month
+-      const active = (g || 0) > 0 || (m || 0) > 0 || [cr, mr, cram].some((x) => (x || 0) > 0), blank = active && [g, m, cr, mr, cram].some((x) => x == null);
++      const active = (g || 0) > 0 || (m || 0) > 0 || [cr, mr, cram].some((x) => (x || 0) > 0), blank = (active && [g, m, cr, mr, cram].some((x) => x == null)) || [g, m, cr, mr, cram].every((x) => x == null);   // v23: an all-blank row is unknown too
+       return { date: r.date, gdc_production: g, cr, cr_pct: noGdc ? 0 : rate(cr, g), mshop_production: m, mr, mr_pct: rate(mr, m), cram, cram_pct: rate(cram, m),
+-        overall_pct: noGdc ? 0 : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, blank, warm_up: +r.warm_up || 0, warm_pct: rate(+r.warm_up || 0, g) }; }) });
++        overall_pct: noGdc ? 0 : cr == null || mr == null || cram == null ? null : rate(cr + mr + cram, g), no_gdc: noGdc, blank, warm_up: nb(r.warm_up), warm_pct: rate(nb(r.warm_up), g) }; }) });
+ 
+   dash.calc('warmup', { inputs: ['days'], title: 'Warm-up shots', description: 'Warm-up shots on the last casting day against the 60-shot daily target, as a share of that day\'s GDC production (not the month\'s), and the casting days over 60 this month.',
+     fn: (days) => { const cast = days.filter((r) => r.gdc_production > 0); if (!cast.length) return []; const last = cast[cast.length - 1];
+@@ -858,9 +862,18 @@
+       return [{ first: d[0], last: d[d.length - 1], first_day: a.getUTCDate(), last_day: b.getUTCDate(), month, year: a.getUTCFullYear(), days: d.length }]; } });
+ 
+   dash.calc('mtd', { inputs: ['daily', 'model_daily'], title: 'Month to date by department', description: 'Parts rejected and produced over the reporting period, and the rejection rate. CR includes every machine-setting reject (plant rule, 30 Nov).',
+-    fn: (daily0, md) => { const daily = window.RJCRRULE(daily0, md); const s = (k) => daily.reduce((t, r) => t + (+r[k] || 0), 0); const g = s('gdc_production'), m = s('mshop_production'), cr = s('cr'), mr = s('mr'), cram = s('cram');
+-      return [{ dept: 'Overall', rejected: cr + mr + cram, produced: g, pct: (cr + mr + cram) / g }, { dept: 'CR', rejected: cr, produced: g, pct: cr / g },
+-              { dept: 'MR', rejected: mr, produced: m, pct: mr / m }, { dept: 'CRAM', rejected: cram, produced: m, pct: cram / m }]; } });
++    fn: (daily0, md) => window.RJMTD(daily0, md) });
++  // v23 (Astra): a period rate is OFFICIAL only when every day's required inputs are present. With any blank, the rate is withheld
++  // (pct null) and the matched-days rate is given separately (partial_pct) with the quantities it leaves out. Confirmed 0 casting
++  // (plant rule) is not a blank: that day's rejects count in the month. The upload preview uses this same calculation.
++  window.RJMTD = (daily0, md) => { const ruled = window.RJCRRULE(daily0, md), nb = window.RJNB;
++    const need = { Overall: ['gdc_production', 'cr', 'mr', 'cram'], CR: ['gdc_production', 'cr'], MR: ['mshop_production', 'mr'], CRAM: ['mshop_production', 'cram'] };
++    const den = { Overall: 'gdc_production', CR: 'gdc_production', MR: 'mshop_production', CRAM: 'mshop_production' };
++    return Object.keys(need).map((dept) => { const nums = need[dept].filter((k) => k !== den[dept]);
++      const ok = ruled.filter((r) => need[dept].every((k) => nb(r[k]) != null)), bad = ruled.filter((r) => !need[dept].every((k) => nb(r[k]) != null));
++      const rejected = d3.sum(ok, (r) => d3.sum(nums, (k) => nb(r[k]))), produced = d3.sum(ok, (r) => nb(r[den[dept]])), partial = produced > 0 ? rejected / produced : null;
++      return { dept, rejected, produced, pct: bad.length ? null : partial, partial_pct: partial, incomplete_days: bad.map((r) => r.date).join(' '),
++        omitted_rejects: d3.sum(bad, (r) => d3.sum(nums, (k) => nb(r[k]) || 0)), omitted_produced: d3.sum(bad, (r) => nb(r[den[dept]]) || 0) }; }); };
+ 
+   dash.calc('lastday', { inputs: ['days'], title: 'Last production day', description: 'The latest day with both GDC and machining production.',
+     fn: (days) => days.filter((r) => r.gdc_production > 0 && r.mshop_production > 0).slice(-1) });
+@@ -887,12 +900,12 @@
+ 
+   dash.calc('crsplit', { inputs: ['daily', 'model_stage', 'model_daily'], title: 'CR split', description: 'CR split into warm-up shots, casting defects and machine-setting rejects (all of them: plant rule, 30 Nov), with the setting the register left out of CR.',
+     fn: (daily, stage, md) => { const gdc = stage.filter((r) => r.stage === 'GDC (CR)'); const wu = gdc.reduce((t, r) => t + +r.warm_up, 0), cast = gdc.reduce((t, r) => t + +r.rejected, 0);
+-      const prod = daily.reduce((t, r) => t + +r.gdc_production, 0), reg = daily.reduce((t, r) => t + +r.cr, 0);
++      const prod = daily.reduce((t, r) => t + (+r.gdc_production || 0), 0), reg = daily.reduce((t, r) => t + (+r.cr || 0), 0), gdcBlank = daily.some((r) => window.RJNB(r.gdc_production) == null);   // v23: a blank production cell withholds these rates
+       const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;
+       const ruled = window.RJCRRULE(daily, md), setting = daily.reduce((t, r) => t + (+r.machine_setting || 0), 0);
+       const added = d3.sum(ruled, (r) => r.setting_added), open = ruled.filter((r) => r.setting_unresolved);
+       return [{ warm_up: wu, casting: cast, setting_in_cr: setting, setting_added: added, unresolved_days: open.length, unresolved_dates: open.map((r) => r.date).join(' '),
+-        cr_register: reg, cr: reg + added, excl_pct: cast / prod, warm_pct: wu / prod, setting_pct: setting / prod }]; } });
++        cr_register: reg, cr: reg + added, excl_pct: gdcBlank ? null : cast / prod, warm_pct: gdcBlank ? null : wu / prod, setting_pct: gdcBlank ? null : setting / prod }]; } });
+ 
+   dash.calc('models', { inputs: ['model_stage'], title: 'Rejection by model',
+     description: 'Per model: CR (casting defects, warm-up separate) on GDC production; MR and CRAM on net machining (received minus machine-setting rejects).',
+@@ -1111,11 +1124,17 @@
+     const blocks = async (name, hdrRow, countFrom = 3, countTo = 30) => { const rows = await book.grid(name, 5 + 39 * 31, 60); const hdr = rows[hdrRow - 1].map((v) => (v == null ? '' : ws(v))); const out = [];
+       // Astra fourteenth recheck: a merge across counted columns inside a day block would credit one defect with another's parts.
+       for (const g of rows.merges || []) if (g.r2 >= 4 && g.r1 < 4 + 39 * 31 && g.c2 > g.c1 && g.c2 >= countFrom && g.c1 < countTo && problems.length < 50) problems.push(`${name}!${g.ref}: merged cells over counted columns`);
++      // v23 (Astra): this sheet's REAL quantity columns: production (D), warm-up on GDC Stage, every column with a defect or SETTING
++      // heading, and the rejected-quantity total. Notes in other columns are not activity. Rows WITHOUT a model are scanned too, and
++      // their quantities are named as unmapped activity.
++      const rqH = hdr.findIndex((x) => /REJ/i.test(x) && /QTY/i.test(x)), scan = [3];
++      for (let j = 4; j < (rqH < 0 ? countTo : rqH); j++) if (hdr[j] || (name === 'GDC Stage' && j === 4)) scan.push(j);
++      if (rqH >= 0) scan.push(rqH);
+       for (let day = 1; day <= nDays; day++) { if (regDays.has(day)) continue; const date = month + '-' + String(day).padStart(2, '0');
+-        for (let i = 4 + 39 * (day - 1); i < 4 + 39 * day; i++) { const r = rows[i]; if (!r) break; const m = r[2];
+-          if (m === null || m === '' || m === 0 || String(m).trim() === '---') continue;
+-          let any = false; for (let j = countFrom; j < countTo; j++) if (filled(r[j])) { any = true; break; }
+-          if (any) { (stageOnly[date] = stageOnly[date] || new Set()).add(name); break; } } }
++        for (let i = 4 + 39 * (day - 1); i < 4 + 39 * day; i++) { const r = rows[i]; if (!r) break; const m = r[2], noModel = m === null || m === '' || m === 0 || String(m).trim() === '---';
++          const hit = scan.filter((j) => filled(r[j])); if (!hit.length) continue;
++          const o = (stageOnly[date] = stageOnly[date] || { sheets: new Set(), cells: [] }); o.sheets.add(name);
++          if (noModel && o.cells.length < 3) o.cells.push(`${name}!${colName(hit[0])}${i + 1}`); } }
+       for (const day of days) { let cust = null; const date = month + '-' + String(day).padStart(2, '0');
+         for (let i = 4 + 39 * (day - 1); i < 4 + 39 * (day - 1) + 39; i++) { const r = rows[i]; if (!r) break;
+           // Each row carries its own date in column A: it must be the date of the block it sits in (a row moved between days is refused).
+@@ -1123,7 +1142,7 @@
+           if (r[1] !== null && r[1] !== '' && r[1] !== 0) cust = String(r[1]).trim();
+           const m = r[2]; if (m === null || m === '' || m === 0 || String(m).trim() === '---') {
+             // A row without a model may not carry counts or labels in the counted columns (a heading inserted mid-month, parts with no model).
+-            for (let j = countFrom; j < countTo; j++) { const v = r[j]; if (v != null && v !== '' && v !== 0 && !(typeof v === 'string' && /^\s*(-+|—|–)?\s*$/.test(v)) && problems.length < 50) { problems.push(`${name}!${colName(j)}${i + 1}: content in a row with no model`); break; } }
++            for (const j of scan) { const v = r[j]; if (v != null && v !== '' && v !== 0 && !(typeof v === 'string' && /^\s*(-+|—|–)?\s*$/.test(v)) && problems.length < 50) { problems.push(`${name}!${colName(j)}${i + 1}: content in a row with no model`); break; } }
+             continue; }
+           out.push({ date, cust: ({ KWSA: 'Honda', HMSI: 'Honda' })[cust] || cust, m: clean(m), r, h: hdr, i, sheet: name }); } }
+       return out; };
+@@ -1145,6 +1164,9 @@
+       const c = (j) => count(r[j], sheet, i, j);
+       const p = c(3), wu = c(4); let rej = 0; for (let j = 5; j < 30; j++) { if (h[j]) rej += c(j);
+         else if (c(j) && problems.length < 50) problems.push(`${sheet}!${colName(j)}${i + 1}: a count in a column with no defect heading`); }   // Astra sixteenth recheck
++      // v23 (Astra): the row's Rej. Qty must equal its defects + warm-up (as on every row of the November workbook); a row with only
++      // its total filled in would otherwise be read as 0 rejects.
++      if (c(30) !== rej + wu && problems.length < 50) problems.push(`${sheet}!${colName(30)}${i + 1}: Rej. Qty ${c(30)} is not its defects + warm-up (${rej + wu})`);
+       add(vol, ['GDC (CR)', m], (v = [0, 0, 0]) => [v[0] + p, v[1] + rej, v[2] + wu]); custOf[m] = cust;
+       add(dly, [date, 'GDC (CR)', m], (v = [0, 0]) => [v[0] + p, v[1] + rej]);
+       for (let j = 5; j < 30; j++) if (h[j] && c(j)) { add(defect, ['GDC (CR)', m, h[j]], (v = 0) => v + c(j)); add(defDay, [date, 'GDC (CR)', m, h[j].toUpperCase()], (v = 0) => v + c(j)); } }
+@@ -1152,6 +1174,8 @@
+       const c = (j) => count(r[j], sheet, i, j);
+       const rq = h.findIndex((x) => x.toUpperCase().includes('REJ') && x.toUpperCase().includes('QTY')); if (rq < 0) throw new Error(`No rejected-quantity column in "${name}".`);
+       const p = c(3), rej = c(rq); add(vol, [label, m], (v = [0, 0, 0]) => [v[0] + p, v[1] + rej, v[2]]); if (!(m in custOf)) custOf[m] = cust;
++      { let sd = 0; for (let j = 4; j < rq; j++) if (h[j] && h[j].toUpperCase() !== 'SETTING') sd += c(j);   // v23 (Astra): the total must equal its defects
++        if (rej !== sd && problems.length < 50) problems.push(`${sheet}!${colName(rq)}${i + 1}: Rej. Qty ${rej} is not the sum of its defects (${sd})`); }
+       add(dly, [date, label, m], (v = [0, 0]) => [v[0] + p, v[1] + rej]);
+       for (let j = 4; j < rq; j++) { if (h[j] && h[j].toUpperCase() !== 'SETTING' && c(j)) { add(defect, [label, m, h[j].toUpperCase()], (v = 0) => v + c(j)); add(defDay, [date, label, m, h[j].toUpperCase()], (v = 0) => v + c(j)); }
+         else if (!h[j] && c(j) && problems.length < 50) problems.push(`${sheet}!${colName(j)}${i + 1}: a count in a column with no defect heading`); }   // Astra sixteenth recheck
+@@ -1183,7 +1207,8 @@
+     let skipped = 0; for (let i = 40; i < 600; i++) { const r = tr[i]; if (!isSerial(r[0]) || book.isoOf(r[0]).slice(0, 7) !== month) continue;
+       if (!daily.some((d) => d.date === book.isoOf(r[0]))) skipped += num(r[2]) + num(r[7]) + num(r[10]); }
+     const bad = [...(tr.bad || []), ...((await book.grid('GDC Stage', 5 + 39 * 31, 60)).bad || []), ...(rw.bad || [])];
+-    for (const [date, sheets] of Object.entries(stageOnly).sort()) problems.unshift(`${[...sheets].join(', ')} ha${sheets.size > 1 ? 've' : 's'} entries on ${d3.utcFormat('%-d %b')(new Date(date + 'T00:00:00Z'))} but Rej. Trends has no row for that day`);
++    for (const [date, o] of Object.entries(stageOnly).sort()) problems.unshift(`${[...o.sheets].join(', ')} ha${o.sheets.size > 1 ? 've' : 's'} entries on ${d3.utcFormat('%-d %b')(new Date(date + 'T00:00:00Z'))} but Rej. Trends has no row for that day`
++      + (o.cells.length ? ` (quantities with no model: ${o.cells.join(', ')})` : ''));
+     return { month, daily, model_stage, model_defect, model_daily, rework_daily, defect_daily, problems: [...bad, ...problems], skipped };
+   };
+ 
+@@ -1303,14 +1328,18 @@
+       const hadSnap = !!job.before, before = job.before = job.before || {};
+       for (const id of ids) if (!(id in before)) { const snap = await db.doc('datasets/' + id).get(); const d = snap && (typeof snap.data === 'function' ? snap.data() : snap);
+         before[id] = d ? { source: d.source, description: d.description, updated: d.updated } : null; }
++      // v23 (Astra): the publication record as it was at the snapshot; this job writes its own record only over THAT one.
++      const bodyOf = (s) => (s && (typeof s.data === 'function' ? s.data() : s)) || null;
++      if (job.auditBefore === undefined) job.auditBefore = JSON.stringify(bodyOf(await db.doc('dash/publication').get()));
+       // v21 (Astra): the exact record each table must carry afterwards: its file, publication id, editor note and the accepted
+       // differences. Verification compares ALL of it (a record with a missing revision or difference text is not this publication).
+       const want = Object.fromEntries(ids.map((id) => [id, { url: '/_blob/' + job.files[id], by, pub: job.rev, description: UP.DESC[id] + ' ' + period + '.' + acc }]));
+       same();
+       // Astra thirteenth recheck: what the store holds is READ BACK, never assumed from replies (a write can commit and lose its
+       // reply). Astra fifteenth recheck: a source counts as this job's only when its file AND its metadata are this job's.
+-      const current = async () => { const now = {}; for (const id of ids) { const snap = await db.doc('datasets/' + id).get(); const d = snap && (typeof snap.data === 'function' ? snap.data() : snap);
+-        now[id] = d && d.source ? { url: d.source.url, by: d.updated && d.updated.by, pub: d.updated && d.updated.pub, description: d.description, title: d.title } : null; } return now; };
++      const read1 = async (id) => { const d = bodyOf(await db.doc('datasets/' + id).get());
++        return d && d.source ? { url: d.source.url, by: d.updated && d.updated.by, pub: d.updated && d.updated.pub, description: d.description, title: d.title } : null; };
++      const current = async () => { const now = {}; for (const id of ids) now[id] = await read1(id); return now; };
+       const pointsHere = (now, id) => !!now[id] && now[id].url === '/_blob/' + job.files[id];
+       const isNew = (now, id) => pointsHere(now, id) && now[id].by === want[id].by && now[id].pub === want[id].pub && now[id].description === want[id].description
+         && (!UP.TITLE[id] || before[id] || now[id].title === UP.TITLE[id]);
+@@ -1327,6 +1356,9 @@
+       try {
+         for (const id of ids) { if (done.includes(id)) continue;
+           if (!(await lease())) { lost = true; throw new Error('another editor took over publishing; this page stopped and changed nothing more'); }
++          // v23 (Astra): the store has no conditional writes (last writer wins), so each table is read again right before it is written:
++          // it must still be as in the snapshot or this job's own. Anything else is another publication: stop, write nothing more.
++          { const n = await read1(id); if (!asBefore(n, before[id]) && !pointsHere({ [id]: n }, id)) { const err = new Error(`another publication was made while this page was publishing (${id} changed); it stopped and wrote nothing more`); err.superseded = true; err.stopAll = true; throw err; } }
+           const rec = { source: { kind: 'file', url: want[id].url, name: id + '.csv', format: 'csv' }, description: want[id].description, updated: { at, by, pub: job.rev } };
+           // v21: a table the dashboard does not have yet (defect_daily) is created with its title; every other one is updated in place.
+           if (before[id]) await db.doc('datasets/' + id).update(rec); else await db.doc('datasets/' + id).set({ title: UP.TITLE[id] || id, ...rec });
+@@ -1339,7 +1371,18 @@
+         for (const id of ids) { let res = null; try { res = await fetch('/_blob/' + job.files[id]); } catch { res = null; }
+           if (res && (res.status === 404 || res.status === 410)) throw new Error(`the published ${id}.csv is missing from the store`);
+           if (res && res.ok) { if (norm(await res.text()) !== norm(job.csv[id])) throw new Error(`the published ${id}.csv is not this workbook's`); job.verified++; } }
++        // v23 (Astra): reading the files back can take long; under a renewed lease every table must STILL be this publication's
++        // before anything is recorded. Otherwise another editor published meanwhile: nothing more is written, nothing is verified.
++        if (!(await lease())) { const err = new Error('another editor is publishing; this page stopped after reading its files back and records no verification'); err.superseded = true; err.stopAll = true; throw err; }
++        { const now2 = await current(), gone = ids.filter((id) => !isNew(now2, id));
++          if (gone.length) { const err = new Error(`another publication was made while this page was reading its files back (${gone.join(', ')} changed); it wrote nothing more and records no verification`); err.superseded = true; err.stopAll = true; throw err; } }
+       } catch (e) {
++        const stateNow = async () => { let now = {}; try { now = await current(); } catch { now = Object.fromEntries(ids.map((id) => [id, undefined])); }
++          return Object.fromEntries(ids.map((id) => [id, now[id] === undefined ? 'could not be read' : asBefore(now[id], before[id]) ? 'previous' : pointsHere(now, id) ? 'this workbook' : 'another publication'])); };
++        const ended = async (msg) => { job.state = await stateNow(); job.written.splice(0, job.written.length, ...ids.filter((id) => job.state[id] !== 'previous'));
++          const kinds = new Set(Object.values(job.state)); UP.job = null; UP.result = null; UP.checkResults = null;
++          const err = new Error(msg + (kinds.has('another publication') && kinds.size > 1 ? '. The dashboard now mixes two publications (a banner says so): publish the workbook again' : '')); err.superseded = true; return err; };
++        if (e && e.stopAll) throw await ended(e.message);
+         // Another editor holds the publication now: nothing is rolled back over its work. A write of this page that was already on its
+         // way can still land after the other publication: the page reads the five sources back and says so if they now mix two.
+         if (lost || !(await lease().catch(() => false))) {
+@@ -1348,14 +1391,23 @@
+           throw new Error(mix ? 'another editor took over publishing, and a write of this page landed after theirs: the dashboard now mixes two publications (a banner says so). Publish the workbook again'
+             : e.message);
+         }
+-        let now = {}; try { now = await current(); } catch { now = Object.fromEntries(ids.map((id) => [id, undefined])); }
+-        for (const id of ids) { if (!pointsHere(now, id)) continue; const b = before[id];
++        // v23 (Astra): every undo is fenced as far as this store allows: the lease is renewed and the table read again RIGHT BEFORE
++        // each restore or deletion, which happens only while the table is still this job's write. Another publication, or a lost
++        // lease, stops the undo at once. (A write already sent cannot be recalled; it is detected below and reported.)
++        let stop = null;
++        for (const id of ids) {
++          if (!(await lease().catch(() => false))) { stop = 'lease'; break; }
++          let n; try { n = await read1(id); } catch { stop = 'read'; break; }
++          if (!pointsHere({ [id]: n }, id)) { if (asBefore(n, before[id])) continue; stop = 'other'; break; }
++          const b = before[id];
+           if (!b) { try { await db.doc('datasets/' + id).delete(); } catch { /* verified below */ } continue; }   // a table this job created is removed again
+           if (!b.source) continue;
+           try { await db.doc('datasets/' + id).update(b); } catch { /* verified below */ } }
++        if (stop === 'other' || stop === 'lease') { const st0 = await stateNow(); if (stop === 'other' || Object.values(st0).includes('another publication'))
++          throw await ended('another publication was made while this page was undoing its writes, so it stopped: ' + ids.map((id) => `${id} (${st0[id]})`).join(', ')); }
+         // v22 (Astra): every restored record and every deletion is READ BACK before the page says what readers now see.
+-        try { now = await current(); } catch { now = Object.fromEntries(ids.map((id) => [id, undefined])); }
+-        job.state = Object.fromEntries(ids.map((id) => [id, now[id] === undefined ? 'could not be read' : asBefore(now[id], before[id]) ? 'previous' : pointsHere(now, id) ? 'this workbook' : 'another publication']));
++        job.state = await stateNow();
++        if (Object.values(job.state).includes('another publication')) throw await ended('another publication was made while this page was undoing its writes: ' + ids.map((id) => `${id} (${job.state[id]})`).join(', '));
+         job.written.splice(0, job.written.length, ...ids.filter((id) => job.state[id] !== 'previous'));
+         throw e;
+       }
+@@ -1366,11 +1418,18 @@
+         const t1 = await meta.get(), d1 = t1 && (typeof t1.data === 'function' ? t1.data() : t1); titleOk = !!d1 && d1.title === 'Rejection Analysis'; } catch { titleOk = false; }
+       const check = { files: job.verified === ids.length, records: true, title: titleOk, unread: ids.length - job.verified };
+       const complete = check.files && check.records && check.title;
+-      let recorded = false; try { if (await lease()) { const pubDoc = db.doc('dash/publication'), rec = { pub: job.rev, at, by, period, tables: ids, files_read_back: job.verified, tables_count: ids.length,
++      // v23 (Astra): the record is written only while every table is still this publication's AND the stored record is still the one
++      // seen at the snapshot (or this job's own). Afterwards the tables are read again: if another publication slipped in, this page
++      // reports "superseded", never "verified", and leaves the other publication's record alone where it can.
++      let recorded = false, overtaken = null; try { if (await lease()) { const pubDoc = db.doc('dash/publication'), rec = { pub: job.rev, at, by, period, tables: ids, files_read_back: job.verified, tables_count: ids.length,
+           records_read_back: true, title_read_back: titleOk, complete, differing: job.accepted.map((c) => c.check) };
+-        const s0 = await pubDoc.get(); if (s0 && (typeof s0.data === 'function' ? s0.data() : s0)) await pubDoc.update(rec); else await pubDoc.set(rec);
+-        // v22 (Astra): the WHOLE record is compared on read-back (tables, counts, title, differences), not only its id and verdict.
+-        const s1 = await pubDoc.get(), d1 = s1 && (typeof s1.data === 'function' ? s1.data() : s1); recorded = !!d1 && Object.keys(rec).every((k) => JSON.stringify(d1[k]) === JSON.stringify(rec[k])); } } catch { recorded = false; }
++        const d0 = bodyOf(await pubDoc.get()), nowA = await current(), goneA = ids.filter((id) => !isNew(nowA, id));
++        if (goneA.length) overtaken = goneA; else if (JSON.stringify(d0) !== job.auditBefore && !(d0 && d0.pub === job.rev)) overtaken = ['the publication record'];
++        else { if (d0) await pubDoc.update(rec); else await pubDoc.set(rec);
++          // v22 (Astra): the WHOLE record is compared on read-back (tables, counts, title, differences), not only its id and verdict.
++          const d1 = bodyOf(await pubDoc.get()); recorded = !!d1 && Object.keys(rec).every((k) => JSON.stringify(d1[k]) === JSON.stringify(rec[k]));
++          const nowB = await current(), goneB = ids.filter((id) => !isNew(nowB, id)); if (goneB.length) { overtaken = goneB; recorded = false; } } } else overtaken = ['the publishing lease']; } catch { recorded = false; }
++      if (overtaken) { UP.job = null; UP.applying = false; UP.set({ phase: 'superseded', error: `another publication was made before this page could record its check (${overtaken.join(', ')}); this publication is not verified` }); return; }
+       UP.job = null; UP.published = { fileName: job.fileName, differing: job.accepted.length };
+       UP.applying = false; UP.set({ phase: 'done', period, checkResults: job.checks, verified: complete && recorded, check: { ...check, recorded }, tables: ids.length });
+     } catch (e) {
+@@ -1389,12 +1448,13 @@
+       const x = UP.result, first = x.daily[0].date, last = x.daily[x.daily.length - 1].date;
+       const mon = new Date(first + 'T00:00:00Z').toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+       const ruled = window.RJCRRULE(x.daily, x.model_daily), s = (k) => ruled.reduce((t, r) => t + (+r[k] || 0), 0), g = s('gdc_production'), m = s('mshop_production');   // CR with all setting (plant rule)
++      const mtd = Object.fromEntries(window.RJMTD(x.daily, x.model_daily).map((r) => [r.dept, r])), rt = (d) => (mtd[d].pct == null ? `— (incomplete; matched days ${d3.format('.2%')(mtd[d].partial_pct || 0)})` : d3.format('.2%')(mtd[d].pct));   // v23
+       const prod = (r) => +r.gdc_production > 0 || +r.mshop_production > 0, booked = (r) => ['cr', 'mr', 'cram', 'warm_up', 'machine_setting'].some((k) => +r[k] > 0);
+       const prodDays = x.daily.filter(prod).length, rejOnly = x.daily.filter((r) => !prod(r) && booked(r)).length;
+       box.append(msg('', `${UP.fileName}: ${mon}, days ${+first.slice(8)}–${+last.slice(8)}: ${prodDays} with production${rejOnly ? `, ${rejOnly} with rejects but no production` : ''}; ${fmt(x.model_stage.filter((r) => r.stage === 'GDC (CR)').length)} models.`));
+       const grid = document.createElement('div'); grid.className = 'rj-up-grid';
+-      for (const [label, value] of [['GDC production', fmt(g)], ['CR', d3.format('.2%')(s('cr') / g)], ['MR', d3.format('.2%')(s('mr') / m)], ['CRAM', d3.format('.2%')(s('cram') / m)],
+-        ['Overall', d3.format('.2%')((s('cr') + s('mr') + s('cram')) / g)], ['Rework operations', fmt(x.rework_daily.reduce((t, r) => t + +r.qty, 0))]]) {
++      for (const [label, value] of [['GDC production', fmt(g)], ['CR', rt('CR')], ['MR', rt('MR')], ['CRAM', rt('CRAM')],
++        ['Overall', rt('Overall')], ['Rework operations', fmt(x.rework_daily.reduce((t, r) => t + +r.qty, 0))]]) {
+         const d = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = label; b.textContent = value; d.append(a, b); grid.append(d); }
+       box.append(grid);
+       const ul = document.createElement('ul'); ul.className = 'rj-up-checks';
+@@ -1477,17 +1537,22 @@
+   const mtdRow = (dept) => { const s = dash.data('mtd'); return s.status === 'ok' ? s.data.find((r) => r.dept === dept) : null; };
+   dash.draw('kpi', (el) => { const r = mtdRow(el.dataset.dept); el.textContent = r ? RJ.pct(r.pct) : '—'; });
+   dash.draw('targetText', (el) => { el.textContent = RJ.pct(RJ.OVERALL[0], 0); });
++  RJ.incompleteText = (r) => { const days = r.incomplete_days ? r.incomplete_days.split(' ') : [];
++    return `Incomplete: ${RJ.range(days)} blank · matched days ${RJ.pct(r.partial_pct)}`; };
++  RJ.incompleteTitle = (r) => `No official month rate: a register input is blank on ${RJ.range((r.incomplete_days || '').split(' ').filter(Boolean))}. Matched days only: ${RJ.pct(r.partial_pct)}`
++    + (r.omitted_rejects || r.omitted_produced ? `, leaving out ${RJ.int(r.omitted_rejects)} rejects and ${RJ.int(r.omitted_produced)} produced on those days.` : '.');
+   dash.draw('pill', (el) => { const r = mtdRow(el.dataset.dept), d = el.dataset.dept, t = RJ.TARGETS[d];
++    if (r && r.pct == null && r.incomplete_days) { el.textContent = RJ.incompleteText(r); el.className = 'rj-pill rj-warnpill'; el.title = RJ.incompleteTitle(r); return; }
+     if (!r || !isFinite(r.pct)) { el.textContent = '—'; el.className = ''; return; }
+     const over = r.pct > t; el.textContent = (over ? 'Above ' : 'Within ') + RJ.pct(t, d === 'Overall' ? 0 : 1); el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
+   dash.draw('lastPct', (el) => { const s = dash.data('lastday'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.day(r.date) + ': ' + RJ.pct(r[RJ.FIELD[el.dataset.dept]]) : '—'; });
+   dash.draw('warmKpi', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; el.textContent = r ? RJ.int(r.warm_up) + ' shots' : '—'; });
+-  dash.draw('warmPill', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; if (!r) { el.textContent = '—'; el.className = ''; return; }
++  dash.draw('warmPill', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null; if (!r || r.warm_up == null) { el.textContent = '—'; el.className = ''; return; }
+     const over = r.warm_up > r.target; el.textContent = (over ? 'Above ' : 'Within ') + r.target + ' shots'; el.className = 'rj-pill ' + (over ? 'rj-bad' : 'rj-ok'); });
+   dash.draw('warmFoot', (el) => { const s = dash.data('warmup'), r = s.status === 'ok' ? s.data[0] : null;
+     el.textContent = r ? `${RJ.day(r.date)}: ${RJ.pct(r.warm_pct)} of that day's casting · ${r.over_days} of ${r.cast_days} days over ${r.target}` : '—'; });
+   dash.draw('crx', (el) => { const s = dash.data('crsplit'); el.textContent = s.status === 'ok' ? RJ.pct(s.data[0].excl_pct) : '—'; });
+-  dash.draw('crxWarm', (el) => { const s = dash.data('crsplit'); el.textContent = s.status === 'ok' ? `${RJ.pct(s.data[0].warm_pct)} warm-up · ${RJ.pct(s.data[0].setting_pct)} setting` + (s.data[0].unresolved_days ? ` · ${s.data[0].unresolved_days} day${s.data[0].unresolved_days > 1 ? 's' : ''} unresolved` : '') : '—'; });
++  dash.draw('crxWarm', (el) => { const s = dash.data('crsplit'); if (s.status === 'ok' && s.data[0].excl_pct == null) { el.textContent = '— · GDC production blank on a day'; return; } el.textContent = s.status === 'ok' ? `${RJ.pct(s.data[0].warm_pct)} warm-up · ${RJ.pct(s.data[0].setting_pct)} setting` + (s.data[0].unresolved_days ? ` · ${s.data[0].unresolved_days} day${s.data[0].unresolved_days > 1 ? 's' : ''} unresolved` : '') : '—'; });
+   dash.draw('drv', (el) => { const s = dash.data('drivers'); if (s.status !== 'ok') { el.textContent = '—'; return; } const v = s.data[0][el.dataset.field];
+     el.textContent = /share|pct/.test(el.dataset.field) ? RJ.pct(v, 1) : RJ.int(v); });
+   dash.draw('trend', (el) => { const s = dash.data('days'); if (s.status !== 'ok') return RJ.empty(el, s);
+@@ -1666,29 +1731,33 @@
+   const leakCover = () => { const c = RJ.leakCov(); return c ? c.cover : null; };
+   const leakEarlyCast = () => { const t = leakSel('leak_tests'), m = leakMonth(); const e = t && t.length ? d3.min(t, (r) => r.mfg_date) : null; return e && m && e < m + '-01' ? e : null; };
+   dash.draw('leakNote', (el) => { const dies = leakSel('leak_die'); if (!dies) { el.textContent = '—'; return; }
+-    const all = d3.sum(dies, (r) => +r.rejects), nov = d3.sum(dies, (r) => +r.rejects_nov_cast), last = leakLast();
++    const all = d3.sum(leakSel('leak_tests') || [], (r) => +r.qty), nov = d3.sum(leakCohortFailures(), (r) => +r.qty), last = leakLast();   // v23: from the test rows, keyed to the cohort
+     const early = leakEarlyCast();
+     const m = leakMonth(), prev = m ? RJ.addDays(m + '-01', -1) : null;
+     el.textContent = `${RJ.state.leak}: ${RJ.int(nov)} leak failures among wheels cast in ${m ? RJ.monthName(m) : 'the month'} (${RJ.int(all)} in the tracker` + (early ? `, incl. wheels cast ${RJ.day(early)}–${RJ.day(prev)}` : '') + `), tested through ${last ? RJ.day(last) : '—'} · tested once · plant tracker`; });
+-  dash.draw('leakDie', (el) => { const dies = leakSel('leak_die'); if (!dies || !dies.length) return RJ.empty(el, dash.data('leak_die'));
+-    const tot = d3.sum(dies, (r) => +r.rejects_nov_cast);
+-    RJ.hbar(el, dies.map((r) => ({ label: 'Die ' + r.die, value: +r.rejects_nov_cast, color: RJ.P.rej3,
+-      text: `${RJ.int(+r.rejects_nov_cast)} · ${RJ.pct(+r.rejects_nov_cast / tot, 0)}`, title: `Die ${r.die}: ${RJ.int(+r.rejects_nov_cast)} failures of wheels cast in ${leakMonth() ? RJ.monthName(leakMonth()) : 'the month'} (${RJ.pct(+r.rejects_nov_cast / tot, 0)} of the model's); GDC machines ${r.machines || '—'}` }))
++  dash.draw('leakDie', (el) => { const dies0 = leakSel('leak_die'); if (!dies0 || !dies0.length) return RJ.empty(el, dash.data('leak_die'));
++    // v23 (Astra): die totals are counted from the cohort's own test rows (not a pre-aggregated month column); failures with no die
++    // recorded keep their own bar.
++    const byDie = d3.rollup(leakCohortFailures(), (v) => d3.sum(v, (r) => +r.qty), (r) => r.die || ''), mach = Object.fromEntries(dies0.map((r) => [r.die, r.machines]));
++    const dies = [...new Set([...dies0.map((r) => r.die), ...byDie.keys()])].map((die) => ({ die, n: byDie.get(die) || 0, machines: mach[die] }));
++    const tot = d3.sum(dies, (r) => r.n) || 1;
++    RJ.hbar(el, dies.map((r) => ({ label: r.die ? 'Die ' + r.die : 'No die recorded', value: r.n, color: r.die ? RJ.P.rej3 : RJ.P.neutral,
++      text: `${RJ.int(r.n)} · ${RJ.pct(r.n / tot, 0)}`, title: `${r.die ? 'Die ' + r.die : 'No die recorded'}: ${RJ.int(r.n)} failures of wheels cast in ${leakMonth() ? RJ.monthName(leakMonth()) : 'the month'} (${RJ.pct(+r.rejects_nov_cast / tot, 0)} of the model's); GDC machines ${r.machines || '—'}` }))
+       .sort((a, b) => b.value - a.value), { bh: 22 }); });
+   dash.draw('leakMfg', (el) => { const rows = leakSel('leak_mfg'), cover = leakCover(); if (!rows) return RJ.empty(el, dash.data('leak_mfg'));
+     const c0 = RJ.leakCov(); if (!c0) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No leak tests recorded for this model yet: no casting-date rates.' })); return; }   // Fable check (r3)
+-    if (!cover) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No failures recorded for this model, so the casting-to-test lag is not measured: no casting-date rate yet. Test activity is listed under the grid below.' })); return; }   // v22
++    if (!cover) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No failure records in the tracker for this model, so the casting-to-test lag cannot be measured from the tracker: no casting-date rate yet. Test activity is listed under the grid below.' })); return; }   // v22
+     // v21 (Astra): only casting dates with test evidence in their follow-up window have a rate; dates without it are a GAP in the
+     // line (shaded, "No test record"), never a 0; later dates await tests and are named in the footnote.
+     const c = RJ.leakCov(), m = leakMonth(), mine = rows.filter((r) => r.mfg_date.slice(0, 7) === m && +r.cast > 0 && c.status(r.mfg_date) !== 'awaiting');
+     const pts = mine.map((r) => c.status(r.mfg_date) === 'covered' ? { date: r.mfg_date, v: +r.rejects / +r.cast, text: `${RJ.pct(+r.rejects / +r.cast)} provisional (${RJ.int(+r.rejects)} failures per ${RJ.int(+r.cast)} wheels cast)` }
+-      : { date: r.mfg_date, v: null, text: 'no rate: tests not on record for its follow-up days' });
++      : { date: r.mfg_date, v: null, text: 'no rate: no settled test record for its follow-up days' });
+     if (!pts.some((p) => p.v != null)) return RJ.empty(el, null);
+-    const gaps = []; for (const p of pts) { if (p.v != null) continue; const g = gaps[gaps.length - 1]; if (g && RJ.addDays(g.to, 1) === p.date) g.to = p.date; else gaps.push({ from: p.date, to: p.date, label: 'No test record' }); }
++    const gaps = []; for (const p of pts) { if (p.v != null) continue; const g = gaps[gaps.length - 1]; if (g && RJ.addDays(g.to, 1) === p.date) g.to = p.date; else gaps.push({ from: p.date, to: p.date, label: 'No settled test record' }); }
+     RJ.lines(el, [{ name: RJ.state.leak, color: RJ.P.rej, points: pts }], { h: 160, gaps, keyNote: 'provisional: test activity on record, not every wheel confirmed tested' }); });
+   dash.draw('leakAwait', (el) => { const rows = leakSel('leak_mfg'), c = RJ.leakCov(); if (!rows || !c) { el.textContent = '—'; return; }
+     const m = leakMonth(), mine = rows.filter((r) => r.mfg_date.slice(0, 7) === m && +r.cast > 0), gap = mine.filter((r) => c.status(r.mfg_date) === 'gap'), later = mine.filter((r) => c.status(r.mfg_date) === 'awaiting');
+-    el.textContent = [gap.length ? `No rate for wheels cast ${RJ.range(gap.map((r) => r.mfg_date))}: tests not on record ${RJ.range(c.unknown)}.` : '',
++    el.textContent = [gap.length ? `No rate for wheels cast ${RJ.range(gap.map((r) => r.mfg_date))}: no settled test record for ${RJ.range(c.unknown)}.` : '',
+       later.length ? `Awaiting tests: cast ${RJ.range(later.map((r) => r.mfg_date))} (${RJ.int(d3.sum(later, (r) => +r.cast))} wheels, within the ${c.p}-day 90% lag of the last test).` : ''].filter(Boolean).join(' '); });
+   dash.draw('leakLag', (el) => { const rows = leakSel('leak_tests'); if (!rows) return RJ.empty(el, dash.data('leak_tests'));
+     if (!d3.sum(rows, (r) => +r.qty)) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'rj-foot', textContent: 'No failures recorded: lag not measured.' })); return; }   // v22
+@@ -1710,8 +1779,14 @@
+   // v22 (Astra): a recorded read-back counts as complete only when it is internally consistent (every declared table's file read
+   // back, title confirmed, the table list matching its count). The tables the publication DECLARED are checked now: each must be
+   // available and carry the publication's revision. Historical verification and current availability are reported separately.
+-  RJ.recOk = (rec) => !!rec && rec.complete === true && Array.isArray(rec.tables) && rec.tables.length === rec.tables_count && rec.files_read_back === rec.tables_count && rec.title_read_back === true;
+-  RJ.declaredNow = (rec) => { const tables = Array.isArray(rec && rec.tables) ? rec.tables : []; const unavailable = tables.filter((id) => dash.data(id).status !== 'ok');
++  // v23 (Astra): a v22+ record must name EXACTLY the publication's tables (distinct, none missing) and say its records were read back.
++  RJ.PUB_TABLES = () => Object.keys((window.RJUP && window.RJUP.COLS) || {});
++  RJ.recProblems = (rec) => { const want = RJ.PUB_TABLES(), t = Array.isArray(rec && rec.tables) ? rec.tables : [], out = [];
++    if (t.length !== new Set(t).size) out.push('a table listed twice'); const miss = want.filter((id) => !t.includes(id)); if (miss.length) out.push(`${miss.join(', ')} not listed`);
++    if (rec.tables_count !== want.length) out.push('wrong table count'); if (!(rec.files_read_back >= want.length)) out.push(`${Math.max(0, want.length - (+rec.files_read_back || 0))} of ${want.length} files not read back`);
++    if (rec.records_read_back !== true) out.push('records not read back'); if (rec.title_read_back !== true) out.push('title not confirmed'); if (rec.complete !== true) out.push('marked incomplete'); return out; };
++  RJ.recOk = (rec) => !!rec && RJ.recProblems(rec).length === 0;
++  RJ.declaredNow = (rec) => { const tables = [...new Set([...(Array.isArray(rec && rec.tables) ? rec.tables : []), ...RJ.PUB_TABLES()])]; const unavailable = tables.filter((id) => dash.data(id).status !== 'ok');
+     const otherRev = tables.filter((id) => dash.data(id).status === 'ok' && RJ.revOf(id) !== rec.pub); return { tables, unavailable, otherRev }; };
+   RJ.pubRecord = async () => { const db = await window.claude.use('db'); if (!db) return undefined; const s = await db.doc('dash/publication').get(); return s && (typeof s.data === 'function' ? s.data() : s) || null; };
+   dash.draw('pubCheck', (el) => { const ids = RJ.pubIds();
+@@ -1745,8 +1820,7 @@
+       const when = new Date(rec.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+       const now = RJ.declaredNow(rec), n = rec.tables_count;
+       el.textContent = `Publication ${rec.pub} · ${rec.period} · ${when}. When published: ` + (RJ.recOk(rec) ? `all ${n} files, their records and the title read back and matched.`
+-        : 'not fully verified (' + [!(rec.files_read_back >= n) ? `${Math.max(0, n - (+rec.files_read_back || 0))} of ${n} files not read back` : '', rec.title_read_back === true ? '' : 'title not confirmed',
+-          !(Array.isArray(rec.tables) && rec.tables.length === n) ? 'table list incomplete' : '', rec.complete === true ? '' : 'marked incomplete'].filter(Boolean).join('; ') + ').')
++        : 'not fully verified (' + RJ.recProblems(rec).join('; ') + ').')
+         + ' Now: ' + (now.otherRev.length ? `${now.otherRev.join(', ')} come${now.otherRev.length === 1 ? 's' : ''} from another publication.` : now.unavailable.length ? `${now.unavailable.join(', ')} not available.` : `all ${now.tables.length} tables available.`)
+         + (rec.differing && rec.differing.length ? ` Published with ${rec.differing.length} differing check${rec.differing.length > 1 ? 's' : ''}.` : ''); })(); });
+   dash.draw('reconRows', (tb) => { const s = dash.data('recon'); tb.replaceChildren(); if (s.status !== 'ok') return RJ.failRow(tb, s, 5);
+@@ -1781,6 +1855,7 @@
+     const first = s.data[0].date.slice(0, 8) + '01', last = s.data[s.data.length - 1].date, out = []; for (let d = first; d <= last; d = RJ.addDays(d, 1)) out.push({ date: d, r: by[d] || null }); return out; };
+   // v22 (Astra): an unknown input never becomes a zero or a target judgment. Blank numerator or denominator cells are named.
+   RJ.calCell = (r, dept) => { if (!r) return { state: 'missing', why: 'not in the register' };
++    if ([r.gdc_production, r.mshop_production, r.cr, r.mr, r.cram].every((x) => x == null)) return { state: 'missing', why: 'register row blank' };   // v23 (Astra)
+     const g = r.gdc_production, m = r.mshop_production, cast = dept === 'Overall' || dept === 'CR';
+     const parts = dept === 'Overall' ? [['CR', r.cr], ['MR', r.mr], ['CRAM', r.cram]] : [[dept, { CR: r.cr, MR: r.mr, CRAM: r.cram }[dept]]];
+     const den = cast ? g : m, denName = cast ? 'GDC production' : 'machining production', blankNum = parts.filter(([, v]) => v == null).map(([k]) => k);
+@@ -1804,7 +1879,8 @@
+   const calPick = (date, focus) => { RJ.state.calDay = date; ['calendar', 'calNav', 'calDetail'].forEach((n) => dash.draw(n));
+     if (focus) { const b = document.querySelector(`#calendar button[data-date="${date}"]`); if (b) b.focus(); } };
+   dash.draw('calBars', (el) => { const s = dash.data('mtd'); el.replaceChildren(); if (s.status !== 'ok') return;
+-    for (const dept of CAL) { const r = s.data.find((x) => x.dept === dept); if (!r) continue; const t = RJ.TARGETS[dept], max = Math.max(r.pct || 0, t) * 1.25 || 1, over = r.pct > t;
++    for (const dept of CAL) { const r = s.data.find((x) => x.dept === dept); if (!r) continue; const t = RJ.TARGETS[dept], max = Math.max(r.pct || r.partial_pct || 0, t) * 1.25 || 1, over = r.pct > t;
++      if (r.pct == null) { const box = document.createElement('div'); box.className = 'rj-calbar'; box.textContent = `${dept} — incomplete month (blank input on ${RJ.range((r.incomplete_days || '').split(' ').filter(Boolean))})`; el.append(box); continue; }
+       const box = document.createElement('div'); box.className = 'rj-calbar';
+       const lab = document.createElement('span'); lab.className = 'rj-calbar-l'; lab.innerHTML = ''; const b = document.createElement('b'); b.textContent = RJ.pct(r.pct); lab.append(dept + ' ', b);
+       const track = document.createElement('span'); track.className = 'rj-calbar-t'; track.setAttribute('aria-hidden', 'true');
+@@ -1912,8 +1988,14 @@
+   const leakRuns = () => { const d = dash.data('leak_runs'); return d.status === 'ok' ? d.data.filter((r) => r.model === RJ.state.leak) : []; };
+   // v22 (Astra): the CASTING COHORT month is the month whose wheels the tracker counts (most wheels cast in leak_mfg), kept apart from
+   // the last test date: a test in the following month extends "tested through", never the cohort.
+-  const leakCohort = () => { const mf = (leakSel('leak_mfg') || []).filter((r) => +r.cast > 0); if (mf.length) return d3.greatest(d3.rollups(mf, (v) => d3.sum(v, (r) => +r.cast), (r) => r.mfg_date.slice(0, 7)), (x) => x[1])[0];
+-    const t = (leakSel('leak_tests') || []).filter((r) => +r.qty > 0); return t.length ? d3.greatest(d3.rollups(t, (v) => d3.sum(v, (r) => +r.qty), (r) => r.mfg_date.slice(0, 7)), (x) => x[1])[0] : null; };
++  // v23 (Astra): the cohort is SELECTED, not inferred from volume: the dashboard's own month (the register period) whenever the tracker
++  // has wheels cast in it; only without that, the month with the most recorded failures. Failures, die totals and casting denominators
++  // are all keyed to that month, so another month's volume can never relabel or move it.
++  const leakCohort = () => { const t = (leakSel('leak_tests') || []).filter((r) => +r.qty > 0), mf = leakSel('leak_mfg') || [];
++    let pm = null; try { const pd = dash.data('period'); pm = pd.status === 'ok' && pd.data[0] ? pd.data[0].first.slice(0, 7) : null; } catch { pm = null; }
++    if (pm && (mf.some((r) => r.mfg_date.slice(0, 7) === pm && +r.cast > 0) || t.some((r) => r.mfg_date.slice(0, 7) === pm))) return pm;
++    return t.length ? d3.greatest(d3.rollups(t, (v) => d3.sum(v, (r) => +r.qty), (r) => r.mfg_date.slice(0, 7)), (x) => x[1])[0] : pm; };
++  const leakCohortFailures = () => { const m = leakMonth(), t = leakSel('leak_tests') || []; return t.filter((r) => r.mfg_date.slice(0, 7) === m); };
+   RJ.leakCov = () => { const t = leakSel('leak_tests') || [];
+     const fail = new Set(t.filter((r) => +r.qty > 0).map((r) => r.test_date)), ran = new Set(), notRun = new Set(), unconf = new Set(), runRows = {};
+     for (const r of leakRuns()) { const st = String(r.status || '').trim().toLowerCase(); runRows[r.test_date] = r;
+@@ -1921,19 +2003,25 @@
+       if (!st || /not known|unknown|unconfirmed|^\?$/.test(st)) unconf.add(r.test_date); else if (/not run|did not|^no$|^n$/.test(st)) notRun.add(r.test_date);
+       else if (/^(ran|run|yes|y|tested)$/.test(st) || /^ran\b|^tested\b/.test(st)) ran.add(r.test_date); else unconf.add(r.test_date); }
+     const conflicts = [...notRun].filter((d) => fail.has(d)).sort(), evid = new Set([...fail, ...ran]), all = [...evid].sort();
+-    if (!all.length) return null; const first = all[0], last = all[all.length - 1], cohort = leakCohort() || last.slice(0, 7);
++    if (!all.length) return null; const first = all[0], last = all[all.length - 1], cohort = leakCohort() || last.slice(0, 7), disputedSet = new Set();
++    const tq = {}; for (const r of t) tq[r.test_date] = (tq[r.test_date] || 0) + +r.qty;
++    for (const r of leakRuns()) { const st = String(r.status || '').trim().toLowerCase(); if (/^(ran|run|yes|y|tested)$/.test(st) || /^ran\b|^tested\b/.test(st))
++      if (r.failures !== '' && r.failures != null && +r.failures !== (tq[r.test_date] || 0)) disputedSet.add(r.test_date); }
+     // v22 (Astra): EVERY day of a follow-up window counts, also days before the first record (no record there is unknown too).
+     // Without any failure the lag is not measured (no window): casting-date rates stay unavailable and the page says so.
+     const p = leakP90(), cover = p == null ? null : RJ.addDays(last, -p);
+-    const unknownDay = (d) => d <= last && !evid.has(d) && !notRun.has(d);
++    const unknownDay = (d) => d <= last && ((!evid.has(d) && !notRun.has(d)) || disputedSet.has(d));
+     const from = [first, cohort + '-01'].sort()[0], unknown = []; for (let d = from; d <= last; d = RJ.addDays(d, 1)) if (unknownDay(d)) unknown.push(d);
+     const status = (d) => { if (p == null) return 'nolag'; if (d > cover) return 'awaiting'; let any = false;
+       for (let i = 0; i <= p; i++) { const x = RJ.addDays(d, i); if (x > last) break; if (unknownDay(x)) return 'gap'; if (evid.has(x)) any = true; } return any ? 'covered' : 'gap'; };
+     // A confirmed run with a plant failure count that differs from the tracker's is named (the tracker is not changed).
+-    const tq = {}; for (const r of t) tq[r.test_date] = (tq[r.test_date] || 0) + +r.qty;
+-    const countDiff = [...ran].filter((d) => runRows[d] && runRows[d].failures !== '' && runRows[d].failures != null && +runRows[d].failures !== (tq[d] || 0)).sort();
+-    const clean = [...ran].filter((d) => !fail.has(d)).sort(), wheels = d3.sum([...ran], (d) => +(runRows[d] && runRows[d].wheels_tested) || 0);
+-    return { first, last, p, cover, cohort, fail, ran, clean, wheels, notRun: [...notRun].sort(), unconf: [...unconf].sort(), conflicts, countDiff, unknown, status }; };
++    // v23 (Astra): "clean" only for an EXPLICIT 0 that agrees with the tracker. A plant count that differs from the tracker is a dispute:
++    // the run is confirmed but its failures are unresolved, so that test day counts as unknown (no rate for casting dates it serves).
++    const given = (d) => runRows[d] && runRows[d].failures !== '' && runRows[d].failures != null;
++    const countDiff = [...ran].filter((d) => given(d) && +runRows[d].failures !== (tq[d] || 0)).sort(), disputed = new Set(countDiff);
++    const clean = [...ran].filter((d) => !fail.has(d) && given(d) && +runRows[d].failures === 0).sort(), noCount = [...ran].filter((d) => !fail.has(d) && !given(d)).sort();
++    const wheels = d3.sum([...ran], (d) => +(runRows[d] && runRows[d].wheels_tested) || 0);
++    return { first, last, p, cover, cohort, fail, ran, clean, noCount, wheels, notRun: [...notRun].sort(), unconf: [...unconf].sort(), conflicts, countDiff, unknown, status }; };
+   const leakMonth = () => { const c = RJ.leakCov(); return c ? c.cohort : leakCohort(); };   // v22: the casting cohort, not the month of the last test
+   dash.draw('leakModelName', (el) => { el.textContent = RJ.state.leak; });
+   dash.draw('leakDieHead', (el) => { const c = RJ.leakCov(); el.textContent = c ? `Failures by die · wheels cast in ${RJ.monthName(c.cohort)} · tested through ${RJ.day(c.last)}` : 'Failures by die'; });
+@@ -1941,11 +2029,12 @@
+     const li = (cls, txt) => el.append(Object.assign(document.createElement('li'), { className: cls, textContent: txt }));
+     if (c.fail.size) li('ok', `Failures recorded: ${RJ.range([...c.fail])}`);
+     if (c.clean.length) li('ok', `Confirmed runs with no failure: ${RJ.range(c.clean)}` + (c.wheels ? ` · ${RJ.int(c.wheels)} wheels tested on confirmed runs` : ''));
+-    if (c.countDiff.length) li('gap', `Plant failure count differs from the tracker: ${RJ.range(c.countDiff)}`);
+-    if (c.unknown.length) li('gap', `No test record: ${RJ.range(c.unknown)} · asked of the plant`);
++    if (c.noCount.length) li('', `Runs confirmed, failure count not given: ${RJ.range(c.noCount)}`);
++    if (c.countDiff.length) li('gap', `Run confirmed, failures unresolved (plant count differs from the tracker): ${RJ.range(c.countDiff)} · no rate for casting dates these tests serve`);
++    const noRec = c.unknown.filter((d) => !c.countDiff.includes(d)); if (noRec.length) li('gap', `No test record: ${RJ.range(noRec)} · asked of the plant`);
+     if (c.notRun.length) li('', `Confirmed not run: ${RJ.range(c.notRun)}`);
+     if (c.conflicts.length) li('gap', `Failures on a day confirmed not run: ${RJ.range(c.conflicts)} · to resolve`);
+-    li(c.p == null ? 'gap' : '', c.p == null ? 'No failures recorded, so the casting-to-test lag is not measured: no casting-date rate yet' : `90% of failures found within ${c.p} day${c.p === 1 ? '' : 's'} of casting`);
++    li(c.p == null ? 'gap' : '', c.p == null ? 'No failure records in the tracker, so the casting-to-test lag cannot be measured from the tracker: no casting-date rate yet' : `90% of failures found within ${c.p} day${c.p === 1 ? '' : 's'} of casting`);
+     li('', `Tested through ${RJ.day(c.last)} · cohort: wheels cast in ${RJ.monthName(c.cohort)}`);
+     const t = leakSel('leak_tests') || [], none = d3.sum(t.filter((r) => !r.die || /^not/i.test(r.die)), (r) => +r.qty); if (none) li('gap', `${RJ.int(none)} failures with no die recorded (shown as their own row)`); });
+   const leakGrid = () => { const t = leakSel('leak_tests'), c = RJ.leakCov(); if (!t || !t.length || !c) return null;

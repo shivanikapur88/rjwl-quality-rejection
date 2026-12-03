@@ -1,0 +1,16 @@
+{
+ "what": "Shared claude.ai dashboard page v23: Astra's review of v22 (PR #17 head 1229c9a) fixed",
+ "page": {
+  "store_version_before": 24,
+  "store_version_after": 25,
+  "written": "files/index.html, pinned to version 24",
+  "sha256": "21e44cbf452713b7331d2551814e11591e15cb7bb26f2c4bc2b7f4fe8be5d4cf",
+  "read_back": "the stored page was read back and equals analysis-dashboard-page-v23.html byte for byte"
+ },
+ "data": {
+  "changed": "none. The November tables stay as published on 1 Dec (no read-back on record); an editor's Upload sheets → Replace is still needed.",
+  "november_workbook_local": "the v23 reader on the November workbook (run locally, not in Git): accepted; every stage row's Rej. Qty equals its defects (GDC Stage: defects + warm-up); 13 checks, 2 differing (CR month, CR by day); no blank counted cell; leak die totals counted from the test rows equal the tracker's November totals for every die"
+ },
+ "store_limit": "the store has no conditional writes or transactions (last writer wins); a write already sent before another editor begins cannot be recalled. v23 fences every write with a renewed lease and a fresh read, detects a late write and reports it (R11).",
+ "plant_data": "none in this folder: synthetic September 2026 tables and synthetic workbooks in the plant layout"
+}

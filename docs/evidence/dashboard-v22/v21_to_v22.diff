@@ -1,5 +1,5 @@
---- /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.v21.html	2026-12-01 10:08:25.893982098 +0000
-+++ /tmp/claude-0/-home-user/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/nov2/index.html	2026-12-01 10:12:19.474205999 +0000
+--- index.v21.html	2026-12-01 10:08:25.893982098 +0000
++++ index.html	2026-12-01 10:12:19.474205999 +0000
 @@ -285,6 +285,7 @@
    .rj-dheat .rj-out { color: var(--color-fg-muted); font-style: italic; }
    .rj-dheat .rj-coverrow th { font-weight: 600; padding: 2px 3px; }
