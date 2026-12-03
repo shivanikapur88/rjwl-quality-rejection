@@ -88,18 +88,7 @@ public sealed class ReportService
         // stable reporting class MachineSetting, db/17) count in CR (the casting shop) ONLY. Astra seventeenth recheck: recognised by that
         // class, never by the display name (a rename must not rewrite history).
         var phenAll = await _master.GetPhenomenaAsync(null, null, null);
-        var settingIds = phenAll.Where(p => p.ReportClass == MachineSettingClass).Select(p => p.Id).ToHashSet();
-        var settingFilter = q.PhenomenonId is int pf && settingIds.Contains(pf);
-        // Astra seventeenth recheck: a view that includes the casting shop but not the machining shops (its drill-down from the all-shop
-        // table) still counts their setting rejections in CR, from the shops this viewer may access, so the GDC row keeps the quantity and
-        // rate it has in the all-shop view. Shops the viewer cannot access are named as a coverage limit.
-        var settingSources = new List<Shop>(); var settingSourcesHidden = false;
-        if (shops.Any(s => s.ShopCode == CastingShopCode) && q.MachineId is null && settingIds.Count > 0 && (q.PhenomenonId is null || settingFilter))
-        {
-            var accessible = await _guard.AccessibleShopsAsync(user);
-            settingSources = accessible.Where(s => s.ShopCode != CastingShopCode && shops.All(v => v.Id != s.Id)).ToList();
-            settingSourcesHidden = (await _master.GetAllShopsAsync()).Any(s => s.IsActive && s.ShopCode != CastingShopCode && accessible.All(a => a.Id != s.Id));
-        }
+        var (settingIds, settingFilter, settingSources, settingSourcesHidden) = await SettingScopeAsync(user, shops, q, phenAll);
         var settingSourcesUnavailable = new List<string>();
         async Task<(List<(Shop Shop, EntryAggregateRow Row)> Rows, List<string> Unavailable)> LoadView(DateOnly f, DateOnly t)
         {
@@ -266,6 +255,28 @@ public sealed class ReportService
             prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId, settingTransfer));
     }
 
+    /// <summary>
+    /// Astra seventeenth recheck: a view that includes the casting shop but not the machining shops (its drill-down from the all-shop
+    /// table) still counts their setting rejections in CR, from the shops this viewer may access, so the GDC row keeps the quantity and
+    /// rate it has in the all-shop view. Shops the viewer cannot access are named as a coverage limit. Shared by the totals and the
+    /// entries behind them (Astra, PR #13), so the list explains every reject of the headline.
+    /// </summary>
+    private async Task<(HashSet<int> SettingIds, bool SettingFilter, List<Shop> Sources, bool Hidden)> SettingScopeAsync(CurrentUser user, IReadOnlyList<Shop> shops, ReportQuery q,
+        IReadOnlyList<RejectionPhenomenon>? phenAll = null)
+    {
+        phenAll ??= await _master.GetPhenomenaAsync(null, null, null);
+        var settingIds = phenAll.Where(p => p.ReportClass == MachineSettingClass).Select(p => p.Id).ToHashSet();
+        var settingFilter = q.PhenomenonId is int pf && settingIds.Contains(pf);
+        var sources = new List<Shop>(); var hidden = false;
+        if (shops.Any(s => s.ShopCode == CastingShopCode) && q.MachineId is null && settingIds.Count > 0 && (q.PhenomenonId is null || settingFilter))
+        {
+            var accessible = await _guard.AccessibleShopsAsync(user);
+            sources = accessible.Where(s => s.ShopCode != CastingShopCode && shops.All(v => v.Id != s.Id)).ToList();
+            hidden = (await _master.GetAllShopsAsync()).Any(s => s.IsActive && s.ShopCode != CastingShopCode && accessible.All(a => a.Id != s.Id));
+        }
+        return (settingIds, settingFilter, sources, hidden);
+    }
+
     /// <summary>The shop whose rejections are CR (casting); machine-setting rejections count here (plant rule, 30 Nov 2026).</summary>
     public const string CastingShopCode = "GDC";
     /// <summary>The reporting class of machine-setting phenomena (db/17): counted in CR, the casting shop.</summary>
@@ -287,6 +298,18 @@ public sealed class ReportService
             if (excluded.Contains(s.ShopCode)) { unavailable.Add(s.ShopCode); continue; }
             try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, max + 1)); }
             catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex))   /* a deadlock goes to the GET retry */ { DbErrors.LogShopUnavailable(_log, s.ShopCode, "report entries", ex); unavailable.Add(s.ShopCode); }
+        }
+        // Astra, PR #13: the setting rejections counted in CR in this view (booked in machining shops the viewer may access) are listed
+        // too, before the newest-first limit; each keeps its booking shop.
+        var (settingIds, _, sources, _) = await SettingScopeAsync(user, scope.Shops, q);
+        foreach (var s in sources)
+        {
+            if (excluded.Contains(s.ShopCode)) continue;
+            foreach (var pid in settingIds.Where(id => q.PhenomenonId is null || q.PhenomenonId == id))
+            {
+                try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, null, pid, max + 1)); }
+                catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex)) { DbErrors.LogShopUnavailable(_log, s.ShopCode, "report entries (setting)", ex); if (!unavailable.Contains(s.ShopCode)) unavailable.Add(s.ShopCode); }
+            }
         }
         var ordered = all.OrderByDescending(e => e.ServerCreatedAt).ThenByDescending(e => e.ShopId).ThenByDescending(e => e.Id).ToList();
         return ServiceResult<ReportEntriesDto>.Ok(new ReportEntriesDto(ordered.Take(max).Select(Mapping.ToDto).ToList(), ordered.Count > max, unavailable));

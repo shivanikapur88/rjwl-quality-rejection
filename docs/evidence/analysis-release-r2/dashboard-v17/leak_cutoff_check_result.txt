@@ -1,0 +1,9 @@
+Dashboard v17 leak card, local preview (390 px), page errors: none in either preview.
+Plant figures removed from this copy (the shared dashboard holds plant data; this repository does not).
+
+preview.html  (both models have leak tests)          SPL FR LW: casting-date chart drawn; cutoff = that model's last test
+preview.html  (both models have leak tests)          SPL RR LW: casting-date chart drawn; cutoff = that model's last test
+previewv.html (tests removed for SPL RR LW only)     SPL FR LW: casting-date chart drawn (unchanged)
+previewv.html (tests removed for SPL RR LW only)     SPL RR LW: "No leak tests recorded for this model yet: no casting-date rates."; note reads "leak tests to —"
+                                                     (v16 used the other model's last test date and plotted rates)
+Published to the shared dashboard 30 Nov 2026 as store version 19 (was 18 = page v16; read back equal to v16 before the write).

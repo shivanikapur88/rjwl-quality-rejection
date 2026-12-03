@@ -52,6 +52,12 @@ public sealed class SettingRuleTests(SqlFixture f) : SqlTest(f)
         var g1 = Assert.Single(gOnly.Shops);
         Assert.Equal((gRow.Quantity, gRow.SettingMovedIn, gRow.Rate!.Rate, gRow.Rate.Produced), (g1.Quantity, g1.SettingMovedIn, g1.Rate!.Rate, g1.Rate.Produced));
         Assert.Equal(g1.Quantity, gOnly.Total.Quantity);
+        // Astra, PR #13: the entries behind the GDC-only view explain every reject of its headline, including the setting entry booked
+        // in CNC (its booking shop kept).
+        var gEntries = (await admin.GetFromJsonAsync<ReportEntriesDto>($"/api/reports/entries?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A&shopId={gdc.Id}&limit=200"))!;
+        Assert.False(gEntries.HasMore);
+        Assert.Equal(gOnly.Total.Quantity, gEntries.Items.Sum(e => e.Quantity));
+        Assert.Contains(gEntries.Items, e => e.ShopCode == "CNC" && e.MachineCode == "SC-" + tag && e.Quantity == 3);
         Assert.True(gOnly.SettingTransfer!.ToShopInView);
         var cOnly = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&shiftCode=A&shopId={cnc.Id}"))!;
         // A single-shop view: the machining shop still excludes setting (MR), and says where it went.

@@ -77,7 +77,7 @@ public static class AnalysisValidator
             if (!InPeriod(r.Date)) Bad("register", n, "Date outside the period.");
             if (!seen.Add(r.Date)) Bad("register", n, "The same date appears twice.");
             foreach (var (v, f) in new[] { (r.GdcProduction, "gdcProduction"), (r.WarmUp, "warmUp"), (r.CastingDefects, "castingDefects"), (r.MachineSetting, "machineSetting"),
-                (r.CrRegister, "crRegister"), (r.MachiningProduction, "machiningProduction"), (r.MrRegister, "mrRegister"), (r.CramPt, "cramPt"), (r.CramFinal, "cramFinal") }) Qty("register", n, v, f);
+                (r.CrRegister, "crRegister"), (r.MachiningProduction, "machiningProduction"), (r.MrRegister, "mrRegister"), (r.CramMachining, "cramMachining"), (r.CramPt, "cramPt"), (r.CramFinal, "cramFinal") }) Qty("register", n, v, f);
             if (r.OverallRegister is < 0 or > 1) Bad("register", n, "overallRegister is a fraction from 0 to 1.");
             if (r.NoCastingConfirmed && r.GdcProduction != 0) Bad("register", n, "A confirmed no-casting day has gdcProduction 0.");
             if (r.Date > b.DataThrough && InPeriod(r.Date)) Bad("register", n, "Date after dataThrough: the register covers days up to dataThrough.");
@@ -90,7 +90,7 @@ public static class AnalysisValidator
             if (!AnalysisStages.All.Contains(r.Stage)) Bad("stageDefects", n, $"Unknown stage '{r.Stage}' ({string.Join(", ", AnalysisStages.All)}).");
             if (!DefectClasses.All.Contains(r.DefectClass)) Bad("stageDefects", n, $"Unknown defectClass '{r.DefectClass}'.");
             if (r.DefectClass == DefectClasses.CastingDefect && r.Stage != AnalysisStages.Gdc) Bad("stageDefects", n, "Casting defects are read from the GDC Stage sheet (stage GDC).");
-            if (r.DefectClass == DefectClasses.Cram && r.Stage is not (AnalysisStages.Pt or AnalysisStages.Final)) Bad("stageDefects", n, "CRAM rows are found at PT or FINAL.");
+            if (r.DefectClass == DefectClasses.Cram && r.Stage == AnalysisStages.Gdc) Bad("stageDefects", n, "CRAM rows are found after casting: at MACHINING, PT or FINAL.");
             Text("stageDefects", n, r.Defect, "defect"); Text("stageDefects", n, r.Sheet, "sheet"); Text("stageDefects", n, r.Model, "model", false);
             Qty("stageDefects", n, r.Quantity, "quantity");
         }
@@ -111,6 +111,7 @@ public static class AnalysisValidator
             if (r is null) { Bad("rework", n, "Empty row."); continue; }
             if (!InPeriod(r.Date)) Bad("rework", n, "Date outside the period.");
             Text("rework", n, r.Cause, "cause"); Text("rework", n, r.Model, "model", false); Qty("rework", n, r.Operations, "operations"); Qty("rework", n, r.Minutes, "minutes");
+            if (r.Operations == 0) Bad("rework", n, "operations must be at least 1 (a row records rework that took place).");
             if (r.Attempt is < 1 or > 100) Bad("rework", n, "attempt is 1 to 100.");
         }
         var wipSeen = new HashSet<(DateOnly, string)>();

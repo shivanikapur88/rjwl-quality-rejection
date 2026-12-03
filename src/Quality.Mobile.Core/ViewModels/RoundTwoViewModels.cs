@@ -322,10 +322,13 @@ public sealed class SummaryViewModel : BaseViewModel
         foreach (var x in d.Rows)
             RegisterLines.Add(new SummaryLine(x.Measure, x.Status + (x.Difference is decimal diff && diff != 0 ? $" ({(x.IsRate ? (diff * 100).ToString("+0.00;-0.00", CultureInfo.CurrentCulture) + " pts" : diff.ToString("+#,0;-#,0", CultureInfo.CurrentCulture))})" : ""),
                 $"{N(x.Register, x.IsRate)} / {N(x.Calculated, x.IsRate)}"));
-        var differs = d.Rows.Count(x => x.Status == "Differs");
+        // Astra, PR #13: say how many measures matched, differed or could not be compared ("No differences" only when all matched).
+        var differs = d.Rows.Count(x => x.Status == "Differs"); var matched = d.Rows.Count(x => x.Status == "Matched");
+        var other = d.Rows.Count - differs - matched;
         RegisterStatus = d.DayLabel;
         RegisterNote = $"Register / calculated · {d.Header.Source}, data through {d.Header.DataThrough.ToString("d MMM", CultureInfo.CurrentCulture)}. "
-            + (differs == 0 ? "No differences." : $"{differs} measure{(differs == 1 ? "" : "s")} differ: open the full reconciliation to see the rows behind them. ") + d.ShiftNote;
+            + (differs == 0 && other == 0 ? "All measures match. " : $"{matched} matched, {differs} differ, {other} could not be compared. ")
+            + (differs > 0 ? "Open the full reconciliation to see the rows behind them. " : "") + d.ShiftNote;
     }
 
     /// <summary>The day shown is before today: "›" can move on.</summary>

@@ -9,9 +9,9 @@ public sealed record AnalysisHeaderDto(string Source, Guid Revision, DateOnly Pe
 // ---------------- Model & Defect ----------------
 public sealed record ModelDefectRowDto(string? Model, string Stage, string StageLabel, string Defect, int Rejected, double ShareOfRejects,
     long? Denominator, string DenominatorBasis, string DenominatorLabel, double? Rate, string RateLabel, string? RateUnavailable, bool LowVolume,
-    string? ConfirmedCause);
+    string? ConfirmedCause, int RateNumerator, int ExcludedFromRate);
 public sealed record ModelTotalDto(string? Model, int Rejected, double ShareOfRejects, IReadOnlyDictionary<string, int> ByStage, long? Cast, long? MachiningPieces,
-    int GdcRejected, double? GdcRate, int LaterRejected, double? LaterPerMachiningPiece);
+    int GdcRejected, double? GdcRate, int LaterRejected, double? LaterPerMachiningPiece, int GdcInRate = 0, int LaterInRate = 0, bool GdcLowVolume = false, bool LaterLowVolume = false);
 public sealed record SummaryCheckDto(string Sheet, string Heading, int SummaryQuantity, int GdcStageQuantity, int WarmUpTotal, bool EqualsWarmUp, string Explanation);
 public sealed record ModelDefectDto(AnalysisHeaderDto Header, string Mode, string? Stage, string? Model, int TotalRejects, int ExcludedWarmUp, int ExcludedSetting,
     IReadOnlyList<ModelDefectRowDto> Rows, IReadOnlyList<ModelTotalDto> Models, IReadOnlyList<SummaryCheckDto> SummaryChecks, IReadOnlyList<string> AvailableModels,
@@ -37,7 +37,7 @@ public sealed record AirLeakageDto(AnalysisHeaderDto Header, IReadOnlyList<strin
     double? LeakTestRate, string LeakTestRateNote,
     LeakTestPeriodDto TestPeriod, IReadOnlyList<LeakDieDto> Dies, IReadOnlyList<LeakCastingDateDto> CastingDates, IReadOnlyList<LeakTestDayDto> TestDays,
     LeakLagDto Lag, IReadOnlyList<LeakMachineDto> Machines, LeakAttributionDto Attribution, IReadOnlyList<LeakCastComparisonDto> CastComparison,
-    LeakReconciliationDto Reconciliation);
+    LeakReconciliationDto Reconciliation, double? AllDiesPer100 = null, int? AllDiesCast = null);
 
 // ---------------- Daily reconciliation ----------------
 public sealed record ReconContributorDto(string Sheet, DateOnly Date, string? Model, string Item, int Quantity);
@@ -46,7 +46,7 @@ public sealed record ReconRowDto(string Key, string Measure, decimal? Register, 
 public sealed record ReconDayDto(DateOnly Date, string Status, string Label, int? GdcProduction, int Rejects, double? DisplayRate, string Tone);
 public sealed record ReconPeriodDto(DateOnly From, DateOnly To, long CastingRejects, long MachiningRejects, long Cram, long GdcProduction, double? OverallRate,
     int DaysWithRegister, int NoCastingDays, int NoCastingRejects, IReadOnlyList<DateOnly> AwaitingRegister, IReadOnlyList<ReconDayDto> Days, int UnresolvedCrDays,
-    int MissingCountRejects, IReadOnlyList<DateOnly> MissingCountDays);
+    int MissingCountRejects, IReadOnlyList<DateOnly> MissingCountDays, IReadOnlyList<DateOnly> MissingRejectionDays, long MissingRejectionDaysGdc);
 public sealed record ReconciliationDto(AnalysisHeaderDto Header, DateOnly Date, string? Shift, string ShiftNote, string DayStatus, string DayLabel,
     IReadOnlyList<ReconRowDto> Rows, ReconPeriodDto Period);
 
@@ -55,7 +55,8 @@ public sealed record CastingLossDayDto(DateOnly Date, int? GdcProduction, int Wa
     double? WarmUpShare, bool OverWarmUpTarget, bool NoCasting);
 public sealed record CastingLossDto(AnalysisHeaderDto Header, int WarmUp, int CastingDefects, int Setting, int Cr, int CrRegister, int SettingAdded,
     int UnresolvedDays, long GdcProduction, double? CrRate, double? OverallRate, double OverallTarget, int WarmUpTarget, int DaysOverWarmUpTarget,
-    IReadOnlyList<CastingLossDayDto> Days, int UnresolvedAdjustment, int CrInRate, IReadOnlyList<DateOnly> MissingCountDays, long OverallRejectsInRate);
+    IReadOnlyList<CastingLossDayDto> Days, int UnresolvedAdjustment, int CrInRate, IReadOnlyList<DateOnly> MissingCountDays, long OverallRejectsInRate,
+    long OverallGdcInRate, IReadOnlyList<DateOnly> MissingRejectionDays, long CrGdcInRate = 0, IReadOnlyList<DateOnly>? MissingCrDays = null);
 
 // ---------------- Rework ----------------
 public sealed record ReworkCauseDto(string Cause, int Operations, double Share);
@@ -68,7 +69,7 @@ public sealed record ReworkDto(AnalysisHeaderDto Header, string? Cause, int Tota
 
 // ---------------- Casting WIP & late detection ----------------
 public sealed record WipStockDto(DateOnly Date, string Model, int? Opening, int? Cast, int? Transferred, int? Adjustments, int? ClosingReported, int? ClosingCalculated,
-    int? Unexplained, string Status, string Note);
+    int? Unexplained, string Status, string Note, bool AdjustmentAssumed = false);
 public sealed record LateDetectionDto(DateOnly Date, string? Model, string Stage, string Defect, int Quantity, string Link);
 public sealed record WipDto(AnalysisHeaderDto Header, bool StockAvailable, string StockNote, IReadOnlyList<WipStockDto> Stock, bool LateAvailable, string LateNote,
     IReadOnlyList<LateDetectionDto> Late, IReadOnlyDictionary<string, int> LateByStage, IReadOnlyList<string> AvailableModels);

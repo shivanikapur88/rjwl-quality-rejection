@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 const { seed, call, login, PW } = require('./seed');
 const [, , BASE = 'http://127.0.0.1:5090', FIX, OUT] = process.argv;
 const expected = JSON.parse(fs.readFileSync(path.join(FIX, 'expected.json'), 'utf8'));
+const bundle0 = () => JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic-bundle.json'), 'utf8'));
 const results = []; let failures = 0;
 function check(name, cond, detail) { results.push({ name, pass: !!cond, detail }); if (!cond) failures++; console.log((cond ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail) : '')); }
 const fmt = n => new Intl.NumberFormat('en-US').format(n);
@@ -44,6 +45,8 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   const gdcView = { gdc: await shopRow(p, 'GDC Shop'), tile: await rateTile(p), note: await p.evaluate(() => document.querySelector('#shops p.muted')?.textContent || '') };
   check('1d GDC drill-down: same 8 ÷ 100 = 8.00% (setting from CNC counted in CR)', gdcView.gdc && gdcView.gdc[1] === '8' && gdcView.gdc[3] === '8 ÷ 100' && gdcView.gdc[4] === '8.00%' && gdcView.tile.value === '8.00%', gdcView);
   check('1e GDC drill-down names the transferred setting and its source shop', /3 rejected parts booked in CNC count in CR/.test(gdcView.note), gdcView.note);
+  const gdcEntries = await p.evaluate(() => [...document.querySelectorAll('#entries tbody tr')].map(r => [...r.children].map(c => c.textContent.trim())));
+  check('A6 the entries behind the GDC view explain all 8 rejects, incl. the setting entry booked in CNC', gdcEntries.length === 2 && gdcEntries.some(r => r.includes('CNC') && r.includes('SETTING') && r.includes('3')), gdcEntries);
   await p.screenshot({ path: path.join(OUT, 'e2e-1b-overview-gdc.png'), fullPage: true });
   await p.click('.prow:has-text("SETTING")'); await settle(p);
   const setView = { gdc: await shopRow(p, 'GDC Shop'), tile: await rateTile(p) };
@@ -74,6 +77,8 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   await view(p, '#view=recon&date=2026-11-27');
   const mrRow = await p.evaluate(() => [...document.querySelectorAll('#anaView table.recon tbody tr')].find(r => r.textContent.startsWith('MR'))?.innerText);
   const e27 = expected.day27;
+  const cmRow = await p.evaluate(() => [...document.querySelectorAll('#anaView table.recon tbody tr')].find(r => r.textContent.startsWith('CRAM found at machining'))?.innerText);
+  check('A1 CRAM found at machining is reconciled (register vs Machine shop CRAM sheet)', cmRow && cmRow.includes(String(e27.mcram)) && /Matched/.test(cmRow), cmRow);
   check('5a 27 Nov MR: register 26, calculated 28, +2 Differs', mrRow && mrRow.includes(String(e27.mr_reg)) && mrRow.includes(String(e27.mr_calc)) && mrRow.includes('+2') && mrRow.includes('Differs'), mrRow);
   await p.click('#anaView table.recon tr:has-text("MR (machining") .rowsbtn'); await p.waitForSelector('#anaView .drill'); await p.waitForTimeout(300);
   const drill = await p.evaluate(() => ({ hash: location.hash, title: document.querySelector('#anaView section.drill h2').textContent, total: [...document.querySelectorAll('#anaView section.drill p')].map(x => x.textContent).find(t => t.startsWith('Total')),
@@ -97,7 +102,7 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   // ---------------- 3 + 4. Air leakage ----------------
   await view(p, '#view=leak&model=SPL+FR+LW');
   const leak = await p.evaluate(() => ({ warn: document.querySelector('#anaView p.warning')?.textContent, tiles: [...document.querySelectorAll('#anaView .ana-tiles .tile')].map(t => t.innerText),
-    mism: [...document.querySelectorAll('#anaView table')].find(t => t.innerText.includes('Consolidate'))?.innerText,
+    mism: [...document.querySelectorAll('#anaView table')].find(t => /consolidate/i.test(t.innerText) && /daily sheets/i.test(t.innerText))?.innerText,
     s3: [...document.querySelectorAll('#anaView .hbar')].find(x => x.textContent.startsWith('Die S3'))?.textContent,
     machines: [...document.querySelectorAll('#anaView .hbar')].filter(x => /dies /.test(x.textContent)).map(x => x.textContent),
     nov24: [...document.querySelectorAll('#anaView table tbody tr')].find(r => r.children[0].textContent === 'Nov 24')?.innerText,
@@ -114,12 +119,37 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   await p.click('#anaView .hbar:has-text("Die S3")'); await p.waitForTimeout(900);
   const dieView = await p.evaluate(() => ({ hash: location.hash, heads: [...document.querySelectorAll('#anaView h2')].map(h => h.textContent), chip: document.querySelector('#anaView .chip')?.textContent }));
   check('H2 a die opens its casting dates and machines (filter kept in the address)', /die=S3/.test(dieView.hash) && dieView.heads.some(h => /Casting dates · die S3/.test(h)) && /Die: S3/.test(dieView.chip || ''), dieView);
-  await p.focus('#anaView .cols .col[data-key="col:2026-11-06"]');
+  await p.mouse.move(0, 0); await p.focus('#anaView .cols .col[data-key="col:2026-11-06"]');
   const readout = await p.evaluate(() => document.querySelector('#anaView .col-readout')?.textContent);
   check('H1 focusing a column shows its value in the readout', /Fri, Nov 6, 2026/.test(readout || '') && /known failures/.test(readout || ''), readout);
   await p.goBack(); await p.waitForTimeout(900);
   const backDie = await p.evaluate(() => ({ hash: location.hash, focus: document.activeElement?.dataset?.key }));
   check('M5 Back returns to all dies with focus on the die that was opened', !/die=/.test(backDie.hash) && backDie.focus === 'bar:die:S3', backDie);
+
+  // ---------------- Astra H3: a check that finishes after another file was chosen is never published ----------------
+  {
+    const a = await b.newPage({ viewport: { width: 1366, height: 900 } });
+    await a.goto(BASE + '/dashboard/'); await a.fill('#user', 'admin'); await a.fill('#pass', 'Synthetic-Admin-2026!'); await a.click('#loginForm button[type=submit]');
+    await a.waitForSelector('#anaCard:not([hidden])'); await a.waitForTimeout(800);
+    const bundleA = { ...bundle0(), source: 'SYNTHETIC file A' }, bundleB = { ...bundle0(), source: 'SYNTHETIC file B' };
+    fs.writeFileSync(path.join(OUT, 'A.json'), JSON.stringify(bundleA)); fs.writeFileSync(path.join(OUT, 'B.json'), JSON.stringify(bundleB));
+    let release; const held = new Promise(r => { release = r; }); let first = true; const sent = [];
+    await a.route('**/api/admin/analysis-datasets', async route => {
+      const body = JSON.parse(route.request().postData()); sent.push({ dry: body.dryRun, source: body.bundle.source });
+      if (body.dryRun && first) { first = false; await held; return route.continue(); }
+      if (!body.dryRun) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ published: true, revision: '00000000-0000-0000-0000-000000000000', tableRows: {}, problems: [] }) });
+      return route.continue();
+    });
+    await a.setInputFiles('#anaFile', path.join(OUT, 'A.json')); await a.click('#anaCheck'); await a.waitForTimeout(400);
+    await a.setInputFiles('#anaFile', path.join(OUT, 'B.json')); release(); await a.waitForTimeout(1200);
+    const afterStale = await a.evaluate(() => ({ disabled: document.querySelector('#anaApply').disabled, label: document.querySelector('#anaApply').textContent }));
+    await a.click('#anaCheck'); await a.waitForFunction(() => !document.querySelector('#anaApply').disabled, null, { timeout: 30000 });
+    const label = await a.evaluate(() => document.querySelector('#anaApply').textContent);
+    await a.click('#anaApply'); await a.waitForTimeout(800);
+    const published = sent.filter(x => !x.dry);
+    check('H3 a stale check never enables Publish; the button names the checked file and publishes it', afterStale.disabled && label === 'Publish B.json' && published.length === 1 && published[0].source === 'SYNTHETIC file B', { afterStale, label, published });
+    await a.close();
+  }
 
   // ---------------- 6. A partial dataset remains honest ----------------
   const bundle = JSON.parse(fs.readFileSync(path.join(FIX, 'synthetic-bundle.json'), 'utf8'));

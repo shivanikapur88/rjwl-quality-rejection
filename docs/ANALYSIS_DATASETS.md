@@ -50,7 +50,7 @@ then **Publish dataset**. API: `POST /api/admin/analysis-datasets` with `{ bundl
   "shopCodes": ["GDC", "CNC", "PRE", "FINAL"],                      // a supervisor needs all of them
   "inventoryStatus": "provisional" | "corrected" | null,
   "register":     [ { date, gdcProduction?, warmUp?, castingDefects?, machineSetting?, crRegister?, machiningProduction?,
-                      mrRegister?, cramPt?, cramFinal?, overallRegister? (fraction), noCastingConfirmed, sheet } ],
+                      mrRegister?, cramMachining?, cramPt?, cramFinal?, overallRegister? (fraction), noCastingConfirmed, sheet } ],
   "stageDefects": [ { date, model?, stage: GDC|MACHINING|PT|FINAL, defect, defectClass: CastingDefect|WarmUp|MachineSetting|
                       MachiningDefect|Cram, quantity, sheet, confirmedCause?, lot? } ],
   "volumes":      [ { date, model?, basis: Cast|MachiningProcessed|PtTested|FinalInspected, quantity, sheet } ],
@@ -71,10 +71,10 @@ then **Publish dataset**. API: `POST /api/admin/analysis-datasets` with `{ bundl
 ```
 
 A **null** value means "not recorded", never 0. Validation refuses: dates outside the period (leak casting dates may be up to 62
-days earlier), negative or huge quantities, unknown stages, classes or bases, casting defects outside GDC Stage, CRAM outside PT
-or final, a confirmed no-casting day whose GDC production is not 0, duplicate keys (register date, volume date + model + basis,
+days earlier), negative or huge quantities, unknown stages, classes or bases, casting defects outside GDC Stage, CRAM outside
+machining, PT or final (or found at GDC), a confirmed no-casting day whose GDC production is not 0, duplicate keys (register date, volume date + model + basis,
 WIP date + model, die matrix model + die + period, cast-by-date model + date, die machine model + die + date), and more than
-50,000 rows in a table. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
+50,000 rows in a table, a rework row with fewer than 1 operation, an unknown shop code, a die or model not in the tracker. `tools/analysis/make_synthetic_bundle.py` writes a complete synthetic example.
 
 **Live app records versus workbook fields.** Live entries record shop, inspection stage, machine, phenomenon, quantity,
 production date and shift. They do **not** record model, die, lot, casting date or tested quantity; warm-up is not a live
@@ -89,7 +89,7 @@ phenomenon. Those come only from the workbooks, and the screens say so where a f
 | Casting defects | GDC Stage sheet only; the old "Bore B/H" summary heading reads warm-up and is shown as a check | `stageDefects` class CastingDefect | — (plant answer 30 Nov) |
 | CR | warm-up + casting defects + machine setting; register days: setting added only when register = warm-up + defects, kept when = base + setting, otherwise **unresolved** (original shown) | `register`, `stageDefects` | — (plant rule 30 Nov) |
 | Machine setting | casting rejection booked to CR **once**; machine rows keep the booking machine; class `MachineSetting` (db/17), never the display name | live entries, `register` | Machining production gross or net of setting (used as uploaded, no second deduction) |
-| Overall (period) | Σ(CR + MR + CRAM) ÷ Σ GDC production over register days; no-casting days in the numerator; days with a **missing** GDC count left out of both sides and reported | `register` | — |
+| Overall (period) | Σ(CR + MR + CRAM) ÷ Σ GDC production over register days; CRAM = found at machining + PT + final; no-casting days in the numerator; days with a **missing** GDC count, or with CR, MR or CRAM unrecorded, left out of both sides and reported | `register`, stage sheets | Stage-sheet coverage: a covered date with no rows is a zero (A11) |
 | Overall (day, no casting) | "No casting", plant display 0%, neutral; rejects counted in the month | `register.noCastingConfirmed` | — (plant answer 30 Nov) |
 | Warm-up share | warm-up ÷ **that day's** GDC production; undefined on a no-casting day; target 60 shots/day; overall target 5% incl. warm-up | `register` | — |
 | Difference | calculated − register; "Matched" only when both exist and agree | register vs stage sheets / model-wise production | — |
@@ -111,3 +111,19 @@ phenomenon. Those come only from the workbooks, and the screens say so where a f
   inspector and out-of-scope supervisor 403), plus the existing `SettingRuleTests` (GDC drill-down keeps setting).
 * End to end: `tools/analysis/e2e/run.sh` creates fresh synthetic databases, seeds through the API (GDC 100 / 5 rejects,
   CNC 200 / 3 setting + 2) and checks the brief's six outcomes in Chromium, with desktop and phone screenshots.
+
+## Changes in the Astra review round (PR #13 follow-up)
+
+* **CRAM** = found at machining ("Machine shop CRAM", `register.cramMachining`, stage MACHINING class Cram) + PT + final.
+* **Rejection data completeness:** a day's CR, MR and CRAM each need a source: the register value, or a stage sheet that **covers**
+  the date (its first to last dated row; a covered date with no rows is a recorded zero). A day missing any of them shows
+  "Rejection data missing (…)", has no daily rate and is left out of both sides of the period, overall and CR rates, and named.
+* **Rates on matching dates:** a rate's numerator uses only rejects on dates that have the denominator's quantity for that model and
+  basis; the rest are shown as excluded beside the rate.
+* **Leak test evidence:** a casting date has evidence when a test run, or a failure of that model, is recorded on a test date within
+  [casting date, + p90 lag]. Only evidenced dates enter the headline; no evidence → no rate (model and dies). The die view never
+  borrows the model's tested count. A reference bar shows the model on the dies' own (die-matrix) basis.
+* **Rework:** zero-operation rows are refused; minutes per recovered wheel sum every attempt on wheels eventually recovered, across
+  causes, and are withheld when any attempt lacks minutes; repeats are per wheel and cause.
+* **WIP:** a null adjustment is an assumption (0 assumed, flagged), never a verified match.
+* **Entries behind a GDC view** include the machine-setting entries counted in CR (each with its booking shop).

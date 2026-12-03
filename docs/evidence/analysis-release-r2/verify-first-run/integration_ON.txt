@@ -1,0 +1,20 @@
+Running tests from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify39/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+failed Quality.Tests.Integration.AnalysisDatasetTests.Publication_is_whole_atomic_and_refuses_a_stale_or_concurrent_publisher (3s 225ms)
+  from /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify39/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
+  Assert.Equal() Failure: Strings differ
+             ↓ (pos 0)
+  Expected: "Production day"
+  Actual:   "Rejection data missing (CRAM)"
+             ↑ (pos 0)
+    at Quality.Tests.Integration.AnalysisDatasetTests.Publication_is_whole_atomic_and_refuses_a_stale_or_concurrent_publisher() in /tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify39/src/Quality.Tests.Integration/AnalysisDatasetTests.cs:56
+    --- End of stack trace from previous location ---
+/tmp/claude-0/-home-user-mirahbelle/6a0dccf8-a11e-5c3c-9107-aa8f36d4cac3/scratchpad/verify39/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) failed with 1 error(s) (29s 492ms)
+Exit code: 2
+[… EF Core and host log lines removed …]
+Test run summary: Failed!
+  total: 74
+  failed: 1
+  succeeded: 73
+  skipped: 0
+  duration: 29s 800ms
+exit 2

@@ -1,0 +1,40 @@
+360 overview {"out":["sr-only 193>1 hidden \"Casting loss breakdown\"","THEAD 139>1 hidden \"By shop\"","THEAD 28>1 hidden \"Entries in this selection\""],"cols":["4:67px"]}
+360 #view=model {"out":["THEAD 13>1 hidden \"Models\"","THEAD 12>1 hidden \"All rows\""],"cols":["4:0px"]}
+360 #view=leak {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:8px","30:8px"]}
+360 #view=leak&die=S3 {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:8px","30:8px"]}
+360 #view=rework {"out":["THEAD 13>1 hidden \"Measures that need more fields\""],"cols":["4:0px","27:9px"]}
+360 #view=wip {"out":["THEAD 12>1 hidden \"Stock movement (table)\"","THEAD 12>1 hidden \"Late detection (table)\""],"cols":["4:0px","8:33px","8:33px","30:8px"]}
+360 #view=recon&date=2026-11-27&open=mr {"out":["THEAD 13>1 hidden \"Fri, Nov 27, 2026 · Production\"","THEAD 12>1 hidden \"Rows behind “MR (machining rej\""],"cols":["4:0px","30:8px"]}
+360 #view=recon&date=2026-11-10 {"out":["THEAD 13>1 hidden \"Tue, Nov 10, 2026 · No casting\""],"cols":["4:0px","30:8px"]}
+390 overview {"out":["sr-only 193>1 hidden \"Casting loss breakdown\"","THEAD 139>1 hidden \"By shop\"","THEAD 28>1 hidden \"Entries in this selection\""],"cols":["4:74px"]}
+390 #view=model {"out":["THEAD 13>1 hidden \"Models\"","THEAD 12>1 hidden \"All rows\""],"cols":["4:0px"]}
+390 #view=leak {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:9px","30:9px"]}
+390 #view=leak&die=S3 {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:9px","30:9px"]}
+390 #view=rework {"out":["THEAD 13>1 hidden \"Measures that need more fields\""],"cols":["4:0px","27:10px"]}
+390 #view=wip {"out":["THEAD 12>1 hidden \"Stock movement (table)\"","THEAD 12>1 hidden \"Late detection (table)\""],"cols":["4:0px","8:37px","8:37px","30:9px"]}
+390 #view=recon&date=2026-11-27&open=mr {"out":["THEAD 13>1 hidden \"Fri, Nov 27, 2026 · Production\"","THEAD 12>1 hidden \"Rows behind “MR (machining rej\""],"cols":["4:0px","30:9px"]}
+390 #view=recon&date=2026-11-10 {"out":["THEAD 13>1 hidden \"Tue, Nov 10, 2026 · No casting\""],"cols":["4:0px","30:9px"]}
+768 overview {"out":["sr-only 193>1 hidden \"Casting loss breakdown\""],"cols":["4:157px"]}
+768 #view=model {"out":["THEAD 13>1 hidden \"Models\"","THEAD 12>1 hidden \"All rows\""],"cols":["4:0px"]}
+768 #view=leak {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:18px","30:18px"]}
+768 #view=leak&die=S3 {"out":["THEAD 13>1 hidden \"Dies (table)\"","THEAD 12>1 hidden \"Wheels cast by die vs by casti\"","THEAD 12>1 hidden \"Tracker reconciliation · Conso\"","THEAD 13>1 hidden \"Casting dates (table)\""],"cols":["4:0px","30:18px","30:18px"]}
+768 #view=rework {"out":[],"cols":["4:0px","27:21px"]}
+768 #view=wip {"out":["THEAD 12>1 hidden \"Stock movement (table)\"","THEAD 12>1 hidden \"Late detection (table)\""],"cols":["4:0px","8:77px","8:77px","30:18px"]}
+768 #view=recon&date=2026-11-27&open=mr {"out":["THEAD 13>1 hidden \"Fri, Nov 27, 2026 · Production\"","THEAD 12>1 hidden \"Rows behind “MR (machining rej\""],"cols":["4:0px","30:18px"]}
+768 #view=recon&date=2026-11-10 {"out":["THEAD 13>1 hidden \"Tue, Nov 10, 2026 · No casting\""],"cols":["4:0px","30:18px"]}
+1024 overview {"out":["sr-only 193>1 hidden \"Casting loss breakdown\""],"cols":["4:221px"]}
+1024 #view=model {"out":["THEAD 12>1 hidden \"All rows\""],"cols":["4:0px"]}
+1024 #view=leak {"out":["THEAD 13>1 hidden \"Dies (table)\""],"cols":["4:0px","30:27px","30:27px"]}
+1024 #view=leak&die=S3 {"out":["THEAD 13>1 hidden \"Dies (table)\""],"cols":["4:0px","30:27px","30:27px"]}
+1024 #view=rework {"out":[],"cols":["4:0px","27:30px"]}
+1024 #view=wip {"out":["THEAD 12>1 hidden \"Stock movement (table)\""],"cols":["4:0px","8:109px","8:109px","30:27px"]}
+1024 #view=recon&date=2026-11-27&open=mr {"out":[],"cols":["4:0px","30:27px"]}
+1024 #view=recon&date=2026-11-10 {"out":[],"cols":["4:0px","30:27px"]}
+1366 overview {"out":["sr-only 193>1 hidden \"Casting loss breakdown\""],"cols":["4:285px"]}
+1366 #view=model {"out":[],"cols":["4:0px"]}
+1366 #view=leak {"out":[],"cols":["4:0px","30:35px","30:35px"]}
+1366 #view=leak&die=S3 {"out":[],"cols":["4:0px","30:35px","30:35px"]}
+1366 #view=rework {"out":[],"cols":["4:0px","27:40px"]}
+1366 #view=wip {"out":[],"cols":["4:0px","8:141px","8:141px","30:35px"]}
+1366 #view=recon&date=2026-11-27&open=mr {"out":[],"cols":["4:0px","30:35px"]}
+1366 #view=recon&date=2026-11-10 {"out":[],"cols":["4:0px","30:35px"]}

@@ -488,7 +488,7 @@
           fmt(s.quantity), fmt(s.entries), s.rate ? `${fmt(inRate(s.rate))} ÷ ${fmt(s.rate.produced)}` : '–', rowRate(s.rate)],
         label: `Show only ${s.shopName}`,
         onClick: () => { el('shop').value = String(s.shopId); load(true); },
-      })), 'No shops.', 1, 4, { phoneHide: [2] });
+      })), 'No shops.', 1, 4, { phoneHide: [2], stack: true });   // phones: one card per shop (no clipped Rate column)
     const st = r.settingTransfer;
     if (st) el('shops').append(make('p', 'muted small', (st.quantity ? `Machine setting: ${fmt(st.quantity)} rejected parts booked in ${st.fromShops.join(', ')} count in CR (${st.toShopCode}), not in machining (plant rule, 30 Nov).` : 'Machine setting counts in CR (plant rule, 30 Nov).')
       + (st.toShopInView ? '' : ` ${st.toShopCode} is not in this view, so the shops here add up to less than the total.`)

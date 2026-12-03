@@ -386,7 +386,7 @@ public sealed class AnalysisReleaseTests
         var r = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", null, null);
         Assert.Equal(I(e, "castByDateToLastTest"), r.CohortCast);                                 // wheels cast 1–23 Nov, by casting date
         Assert.Equal(100.0 * I(e, "cohortFailures") / I(e, "castByDateToLastTest"), r.CohortPer100!.Value, 10);
-        Assert.Equal(D(23), r.RateCastTo); Assert.Contains("cast 1 Nov–23 Nov", r.MeasureLabel);
+        Assert.Equal(D(23), r.RateCastTo); Assert.Contains("test evidence 1 Nov–23 Nov", r.MeasureLabel);
         Assert.Equal(e.GetProperty("untestedShareOfDieCast").GetDouble(), r.UntestedShareOfDieCast, 10);
         Assert.Contains("provisional", r.Dies[0].CastNote);
         var narrow = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", D(1), D(19));
@@ -447,6 +447,199 @@ public sealed class AnalysisReleaseTests
         Assert.Equal("model_unknown", (await svc.AirLeakageAsync(Admin, "SPL XX", null, null)).Error!.Code);
         Assert.Equal("die_unknown", (await svc.AirLeakageAsync(Admin, "SPL FR LW", null, null, "S99")).Error!.Code);
         Assert.Equal("S2", (await svc.AirLeakageAsync(Admin, "SPL FR LW", null, null, "s2")).Value!.Die);
+    }
+
+    // ---------------- Astra review of PR #13 ----------------
+    [Fact]
+    public void CRAM_found_at_machining_counts_with_PT_and_final()
+    {
+        // Astra: three machining + two PT + one final CRAM must give six CRAM, with MR unchanged.
+        StageDefectRow Cram(string stage, int q) => new() { Date = D(2), Model = "AX-14", Stage = stage, Defect = "Blow hole", DefectClass = "Cram", Quantity = q, Sheet = stage + " sheet" };
+        var b = Small() with
+        {
+            Register = [new RegisterDay { Date = D(2), GdcProduction = 500, WarmUp = 10, CastingDefects = 20, MachineSetting = 4, CrRegister = 34, MrRegister = 6 }],
+            StageDefects = [.. Small().StageDefects, Cram("MACHINING", 3), Cram("PT", 2), Cram("FINAL", 1)],
+        };
+        Assert.Empty(AnalysisValidator.Validate(b));
+        var p = AnalysisCalculator.Period(b, D(1), D(30));
+        Assert.Equal(6, p.Cram); Assert.Equal(6, p.MachiningRejects);
+        var r = AnalysisCalculator.Reconciliation(Ds(b), D(2), null);
+        var cm = r.Rows.Single(x => x.Key == "cram_machining");
+        Assert.Equal(3m, cm.Calculated); Assert.Equal("Machine shop CRAM sheet", cm.CalculatedSource);
+        Assert.Contains(AnalysisValidator.Validate(b with { StageDefects = [Cram("GDC", 1)] }), x => x.Message.Contains("after casting"));
+        var e = Expected().GetProperty("period");
+        Assert.Equal(I(e, "numerator"), AnalysisCalculator.Period(Bundle(), D(1), D(30)) is var pp ? (int)(pp.CastingRejects + pp.MachiningRejects + pp.Cram) : 0);   // fixture includes machining CRAM
+    }
+
+    [Fact]
+    public void A_day_without_rejection_data_is_never_a_green_zero()
+    {
+        // Astra: 100 GDC pieces, no rejection quantities and empty stage sheets.
+        var b = Small() with { Register = [new RegisterDay { Date = D(2), GdcProduction = 100 }], StageDefects = [] };
+        var p = AnalysisCalculator.Period(b, D(1), D(30));
+        var day = p.Days.Single(x => x.Date == D(2));
+        Assert.Equal("MissingRejectionData", day.Status); Assert.Null(day.DisplayRate); Assert.Equal("missing", day.Tone);
+        Assert.Null(p.OverallRate); Assert.Equal([D(2)], p.MissingRejectionDays); Assert.Equal(100, p.MissingRejectionDaysGdc);
+        var r = AnalysisCalculator.Reconciliation(Ds(b), D(2), null);
+        Assert.Equal("MissingRejectionData", r.DayStatus); Assert.Contains("CR, MR, CRAM", r.DayLabel);
+        var overall = r.Rows.Single(x => x.Key == "overall");
+        Assert.Equal("Rejection data missing", overall.Status); Assert.Null(overall.Calculated);
+        var loss = AnalysisCalculator.CastingLoss(Ds(b), D(1), D(30));
+        Assert.Null(loss.OverallRate); Assert.Equal([D(2)], loss.MissingRejectionDays);
+    }
+
+    private static AnalysisBundle LeakSmall(LeakTracker t) => Small() with { Leak = t };
+
+    [Fact]
+    public void A_die_never_borrows_the_model_s_tested_count()
+    {
+        // Astra: 100 model wheels tested, 2 failures on D1 and 8 on D2: the model 10/100; D1 has no tested count.
+        var t = new LeakTracker
+        {
+            Models = ["M"],
+            Daily = [new LeakDailyRow { TestDate = D(3), Model = "M", Die = "D1", CastingDate = D(2), Failures = 2 }, new LeakDailyRow { TestDate = D(3), Model = "M", Die = "D2", CastingDate = D(2), Failures = 8 }],
+            CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 20 }],
+            CastByDie = [new LeakCastByDieRow { Model = "M", Die = "D1", Cast = 10, From = D(1), To = D(30) }, new LeakCastByDieRow { Model = "M", Die = "D2", Cast = 10, From = D(1), To = D(30) }],
+            Tested = [new LeakTestedRow { Model = "M", CastingFrom = D(1), CastingTo = D(30), Tested = 100, TestedThrough = D(30) }],
+        };
+        var model = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", null, null);
+        Assert.Equal(0.10, model.LeakTestRate!.Value, 10);
+        var d1 = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", null, null, "D1");
+        Assert.Null(d1.LeakTestRate); Assert.Contains("not the die", d1.LeakTestRateNote);
+        Assert.Equal(20.0, d1.CohortPer100!.Value, 10);                                         // 2 known failures per 10 wheels cast: valid
+    }
+
+    [Fact]
+    public void Without_test_evidence_there_is_no_rate_and_no_date_shows_as_tested()
+    {
+        // Astra: 100 wheels cast, no test records: no headline rate (not 0 per 100).
+        var none = new LeakTracker { Models = ["M"], CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 100 }] };
+        var r = AnalysisCalculator.AirLeakage(Ds(LeakSmall(none)), "M", null, null);
+        Assert.Null(r.CohortPer100); Assert.Null(r.CohortCast); Assert.Contains("no test evidence", r.MeasureLabel);
+        Assert.Equal("AwaitingTests", r.CastingDates.Single(x => x.Date == D(2)).Status);
+        // Astra: an unrelated LATER failure must not make an older casting date "Tested".
+        var later = new LeakTracker
+        {
+            Models = ["M"],
+            CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 100 }, new LeakCastByDateRow { Model = "M", CastingDate = D(20), Cast = 100 }],
+            Daily = [new LeakDailyRow { TestDate = D(22), Model = "M", Die = "S1", CastingDate = D(20), Failures = 1 }],
+        };
+        var r2 = AnalysisCalculator.AirLeakage(Ds(LeakSmall(later)), "M", null, null);
+        Assert.Equal("NoTestEvidence", r2.CastingDates.Single(x => x.Date == D(2)).Status);
+        Assert.Null(r2.CastingDates.Single(x => x.Date == D(2)).Per100);
+        Assert.Equal(100, r2.CohortCast);                                                       // only the evidenced date is in the headline
+        // A recorded test run inside the window is evidence for a clean cohort.
+        var run = later with { TestDays = [new LeakTestDayRow { TestDate = D(3), Status = "Run" }] };
+        Assert.NotEqual("NoTestEvidence", AnalysisCalculator.AirLeakage(Ds(LeakSmall(run)), "M", null, null).CastingDates.Single(x => x.Date == D(2)).Status);
+    }
+
+    [Fact]
+    public void A_partial_denominator_covers_only_its_own_dates()
+    {
+        // Astra: one PT reject on day 1 and four on day 2; ten wheels tested on day 1 only → 1/10, four excluded (not 5/10).
+        var b = Small() with
+        {
+            StageDefects = [new StageDefectRow { Date = D(1), Model = "M", Stage = "PT", Defect = "Air leakage", DefectClass = "Cram", Quantity = 1, Sheet = "PT" },
+                            new StageDefectRow { Date = D(2), Model = "M", Stage = "PT", Defect = "Air leakage", DefectClass = "Cram", Quantity = 4, Sheet = "PT" }],
+            Volumes = [new VolumeRow { Date = D(1), Model = "M", Basis = "PtTested", Quantity = 10, Sheet = "PT" }],
+        };
+        var row = AnalysisCalculator.ModelDefect(Ds(b), D(1), D(30), null, null, "rate").Rows.Single();
+        Assert.Equal(0.10, row.Rate!.Value, 10); Assert.Equal(1, row.RateNumerator); Assert.Equal(4, row.ExcludedFromRate); Assert.Equal(5, row.Rejected);
+    }
+
+    [Fact]
+    public void Rework_never_divides_by_zero_and_counts_every_attempt_of_a_recovered_wheel()
+    {
+        var zero = Small() with { Rework = [new ReworkRow { Date = D(2), Cause = "Welding", Operations = 0, Recovered = true }] };
+        Assert.Contains(AnalysisValidator.Validate(zero), x => x.Table == "rework" && x.Message.Contains("at least 1"));
+        var y = AnalysisCalculator.Rework(Ds(zero), D(1), D(30), null);                          // even if it got through: no 500
+        Assert.False(y.Measures.Single(m => m.Name == "Recovery yield").Available);
+        var w = Small() with { Rework = [new ReworkRow { Date = D(2), Cause = "Welding", Operations = 1, WheelId = "W1", Recovered = false, Minutes = 15, Attempt = 1 },
+                                         new ReworkRow { Date = D(3), Cause = "Welding", Operations = 1, WheelId = "W1", Recovered = true, Minutes = 5, Attempt = 2 }] };
+        var m = AnalysisCalculator.Rework(Ds(w), D(1), D(30), null).Measures.Single(x => x.Name == "Minutes per recovered wheel");
+        Assert.True(m.Available); Assert.Equal(20.0, m.Value!.Value, 10);
+        var gap = w with { Rework = [w.Rework[0] with { Minutes = null }, w.Rework[1]] };
+        Assert.False(AnalysisCalculator.Rework(Ds(gap), D(1), D(30), null).Measures.Single(x => x.Name == "Minutes per recovered wheel").Available);
+    }
+
+    [Fact]
+    public void Wip_with_an_unrecorded_adjustment_is_never_a_verified_match()
+    {
+        // Astra: opening 10, cast 0, transferred 3, adjustment null, reported 7.
+        var b = Small() with { Wip = [new WipRow { Date = D(2), Model = "AX-14", Opening = 10, Cast = 0, Transferred = 3, Adjustments = null, ClosingReported = 7 }] };
+        var s = AnalysisCalculator.Wip(Ds(b), D(1), D(30), null).Stock.Single();
+        Assert.True(s.AdjustmentAssumed); Assert.DoesNotContain("Movements reconcile", s.Note); Assert.Contains("no adjustment", s.Note);
+        var z = b with { Wip = [b.Wip[0] with { Adjustments = 0 }] };
+        Assert.Contains("Movements reconcile", AnalysisCalculator.Wip(Ds(z), D(1), D(30), null).Stock.Single().Note);
+    }
+
+    // ---------------- Fable check r3 ----------------
+    [Fact]
+    public void A_die_without_test_evidence_has_no_rate()
+    {
+        var t = new LeakTracker
+        {
+            Models = ["M"],
+            CastByDate = [new LeakCastByDateRow { Model = "M", CastingDate = D(1), Cast = 25 }, new LeakCastByDateRow { Model = "M", CastingDate = D(2), Cast = 25 }],
+            CastByDie = [new LeakCastByDieRow { Model = "M", Die = "D1", Cast = 50, From = D(1), To = D(30) }],
+            Daily = [new LeakDailyRow { TestDate = D(20), Model = "M", Die = "D1", CastingDate = new DateOnly(2026, 10, 28), Failures = 1 }],
+        };
+        var r = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", null, null);
+        Assert.Null(r.CohortPer100); Assert.Null(Assert.Single(r.Dies).Per100); Assert.Contains("No test evidence", r.Dies[0].CastNote);
+        Assert.Null(r.AllDiesPer100);
+        var d = AnalysisCalculator.AirLeakage(Ds(LeakSmall(t)), "M", null, null, "D1");
+        Assert.Null(d.CohortPer100);
+    }
+
+    [Fact]
+    public void The_dies_have_a_model_reference_on_their_own_basis()
+    {
+        var e = Expected().GetProperty("leakFR");
+        var r = AnalysisCalculator.AirLeakage(Ds(Bundle()), "SPL FR LW", null, null);
+        Assert.Equal(I(e, "castByDie"), r.AllDiesCast);
+        Assert.Equal(100.0 * I(e, "cohortFailures") / I(e, "castByDie"), r.AllDiesPer100!.Value, 10);
+    }
+
+    [Fact]
+    public void Casting_loss_leaves_a_day_without_CR_data_out_of_the_CR_rate()
+    {
+        // Fable: a register day with a GDC count but no CR source must not enter the CR rate as CR 0.
+        var b = Small() with { Register = [.. Small().Register, new RegisterDay { Date = D(3), GdcProduction = 500, MrRegister = 5, CramPt = 0 }] };
+        var c = AnalysisCalculator.CastingLoss(Ds(b), D(1), D(30));
+        Assert.Equal(34.0 / 500, c.CrRate!.Value, 10);                                         // 2 Nov only
+        Assert.Null(c.Days.Single(x => x.Date == D(3)).WarmUpShare);
+    }
+
+    [Fact]
+    public void A_no_casting_day_without_rejection_data_is_named_missing_and_CR_is_built_from_the_sheets()
+    {
+        var b = Small() with { Register = [new RegisterDay { Date = D(2), GdcProduction = 0, NoCastingConfirmed = true }], StageDefects = [] };
+        var r = AnalysisCalculator.Reconciliation(Ds(b), D(2), null);
+        Assert.Equal("MissingRejectionData", r.DayStatus);
+        Assert.Equal("Rejection data missing", r.Rows.Single(x => x.Key == "overall").Status);
+        var nc = AnalysisCalculator.Reconciliation(Ds(Bundle()), D(10), null);                  // fixture no-casting day: sheets cover it with no rows
+        Assert.Equal(0m, nc.Rows.Single(x => x.Key == "cr").Calculated); Assert.Equal("Matched", nc.Rows.Single(x => x.Key == "cr").Status);
+    }
+
+    [Fact]
+    public void Rework_repeats_are_per_wheel_and_cause_and_minutes_ignore_the_cause_filter()
+    {
+        var w = Small() with { Rework = [
+            new ReworkRow { Date = D(2), Cause = "Welding", Operations = 1, WheelId = "W1", Recovered = false, Minutes = 15 },
+            new ReworkRow { Date = D(3), Cause = "Runout", Operations = 1, WheelId = "W1", Recovered = true, Minutes = 5 },
+            new ReworkRow { Date = D(3), Cause = "Runout", Operations = 0, WheelId = "W9" }] };
+        var all = AnalysisCalculator.Rework(Ds(w), D(1), D(30), null).Measures;
+        Assert.Equal(1.0, all.Single(m => m.Name == "Unique wheels reworked").Value!.Value);      // the zero-operation row is not a wheel reworked
+        Assert.Equal(0.0, all.Single(m => m.Name == "Repeat attempts").Value!.Value);            // welding then runout: two causes, not a repeat
+        var run = AnalysisCalculator.Rework(Ds(w), D(1), D(30), "Runout").Measures.Single(m => m.Name == "Minutes per recovered wheel");
+        Assert.Equal(20.0, run.Value!.Value, 10);
+    }
+
+    [Fact]
+    public void Model_totals_flag_low_volume()
+    {
+        var cq = AnalysisCalculator.ModelDefect(Ds(Bundle()), D(1), D(30), null, null, "count").Models.Single(m => m.Model == "CQ-7");
+        Assert.True(cq.GdcLowVolume);
     }
 
     // ---------------- helpers ----------------

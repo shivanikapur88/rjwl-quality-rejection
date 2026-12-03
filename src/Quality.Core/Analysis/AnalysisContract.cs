@@ -32,7 +32,8 @@ public static class DefectClasses
     public const string MachineSetting = "MachineSetting";
     /// <summary>Machining rejections (MR).</summary>
     public const string MachiningDefect = "MachiningDefect";
-    /// <summary>Rejections found at PT or final inspection (CRAM).</summary>
+    /// <summary>Casting rejections found after machining (CRAM): at machining, PT or final inspection (Astra, PR #13: the November
+    /// workbook's "Machine shop CRAM" is CRAM found at machining).</summary>
     public const string Cram = "Cram";
     public static readonly string[] All = [CastingDefect, WarmUp, MachineSetting, MachiningDefect, Cram];
 }
@@ -81,6 +82,8 @@ public sealed record RegisterDay
     public int? CrRegister { get; init; }
     public int? MachiningProduction { get; init; }
     public int? MrRegister { get; init; }
+    /// <summary>CRAM found at machining ("Machine shop CRAM").</summary>
+    public int? CramMachining { get; init; }
     public int? CramPt { get; init; }
     public int? CramFinal { get; init; }
     /// <summary>The plant's own daily overall rejection %, as a fraction (0.064 = 6.4%).</summary>

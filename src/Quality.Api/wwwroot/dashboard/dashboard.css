@@ -341,7 +341,7 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
   .seg { align-self: stretch; } .seg button { flex: 1; }
   table.recon td:nth-child(7) { min-width: 180px; }
   /* Tables keep readable columns and scroll sideways inside their card (the page itself never scrolls sideways). */
-  #anaView .table-wrap table:not(.stack):not(.narrow), #lossCard .table-wrap table:not(.stack):not(.narrow) { min-width: 560px; }
+  #anaView .table-wrap table:not(.stack):not(.tbl-narrow), #lossCard .table-wrap table:not(.stack):not(.tbl-narrow) { min-width: 560px; }
   #analysis table.stack .phone-hide, #lossCard table.stack .phone-hide { display: none; }
   /* Stacked tables (one card per row): label above each value, the row's buttons full width. */
   #analysis table.stack tr, #lossCard table.stack tr { grid-template-columns: 1fr 1fr; }
@@ -351,3 +351,215 @@ button.col { cursor: pointer; } .col:hover { background: var(--row-hover); }
   #anaView .table-wrap tbody th { min-width: 96px; }
 }
 @media (pointer: coarse) { #tabs a { padding: 12px 14px; } .hbar { min-height: 44px; } .col { width: 32px; } .rowsbtn { min-height: 44px; padding: 8px 14px; } }
+
+/* ======================= design pass (Astra review round): readable scale, aligned tables, calmer blocks ======================= */
+/* Column charts: a left gutter with a light scale; columns share the width (never thinner than 24 px). */
+.cols.has-axis { padding-left: 44px; }
+.cols-grid { position: absolute; left: 44px; right: 0; height: 0; border-top: 1px solid var(--grid); pointer-events: none; }
+.cols-grid-label { position: absolute; left: -44px; width: 40px; top: -8px; text-align: right; font-size: 0.75rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.cols-ref { left: 44px; border-top-width: 2px; }
+.cols .col { flex: 1 1 24px; min-width: 24px; max-width: 44px; width: auto; }
+.col-stack { width: 60%; min-width: 12px; max-width: 26px; }
+.col-label { font-size: 0.75rem; }
+.col-mark { font-size: 0.75rem; color: var(--text-primary) !important; }
+.col-readout { font-size: 0.875rem; }
+/* Tables: zebra rows on wide screens, a steady first column, numbers aligned on their digits. */
+@media (min-width: 601px) {
+  #analysis table:not(.stack) tbody tr:nth-child(even) > *, #lossCard table:not(.stack) tbody tr:nth-child(even) > * { background: var(--surface-2); }
+  #analysis table tbody th { min-width: 120px; }
+  #analysis .rowbtn, #dash .rowbtn { min-height: 24px; display: inline-flex; align-items: center; }
+  .prow { min-height: 28px; }
+}
+#analysis table td.num, #analysis table th.num { font-variant-numeric: tabular-nums; }
+table.recon td:nth-child(7) { min-width: 280px; }
+.expl { display: block; }
+.srcline { display: block; margin-top: 4px; font-size: 0.75rem; color: var(--text-secondary); }
+/* Blocks: one card rhythm (16 px inside, 16 px between), headings with a little air, subdued source panel. */
+#anaView .card > h2 { margin-bottom: 6px; }
+#anaView .card > h2 + p.muted { margin-top: 0; margin-bottom: 8px; }
+#anaView .card > p + .hbars, #anaView .card > p + .cols-wrap { margin-top: 4px; }
+.source { box-shadow: var(--shadow); }
+.source details.missing summary { font-size: 0.875rem; }
+.tile-label { line-height: 1.3; }
+.ana-tiles .tile { justify-content: flex-start; }
+@media (max-width: 600px) {
+  .cols.has-axis { padding-left: 36px; }
+  .cols-grid { left: 36px; } .cols-grid-label { left: -36px; width: 32px; } .cols-ref { left: 36px; }
+  .cols .col { flex: 0 0 24px; }
+  #anaView .rowbtn { min-width: 24px; }
+  table.recon td:nth-child(7) { min-width: 0; }
+}
+.cols-ref { margin-bottom: 0; }
+
+/* ======================= chart scale gutter (fixed beside the scrolling columns) ======================= */
+.cols-frame { display: flex; align-items: flex-start; gap: 6px; }
+.cols-gutter { position: relative; flex: 0 0 40px; }
+.cols-grid-label { position: absolute; right: 0; left: auto; width: auto; top: auto; transform: translateY(50%); text-align: right; font-size: 0.75rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cols-scroll { flex: 1 1 auto; min-width: 0; }
+.cols.has-axis { padding-left: 0; }
+.cols-grid, .cols-ref { left: 0; }
+@media (max-width: 600px) { .cols.has-axis { padding-left: 0; } .cols-grid, .cols-ref { left: 0; } .cols-gutter { flex-basis: 34px; } }
+
+/* ======================= Theme: professional automotive dashboard =======================
+   Deep navy chrome with a thin accent rule, cool neutral page, crisp 8 px cards with divided headers, underlined tabs, KPI tiles
+   with an accent bar and small-caps labels, compact uppercase table headers, square status chips, tabular figures throughout.
+   Text colours keep WCAG AA (4.5:1) on their surfaces in light and dark; accents are decorative only. */
+:root {
+  --page: #eef1f5; --surface-1: #ffffff; --surface-2: #f6f8fa; --border: #d9dee5; --border-strong: #7e8a98;
+  --text-primary: #111827; --text-secondary: #4b5563;
+  --brand: #0b1f3a; --brand-2: #1d4e89; --brand-soft: #e7eef8; --focus: #1d5fd1;
+  --accent: #00a3e0; --grid: #e5e9ef; --row-hover: #eef3f9;
+  --radius: 8px; --radius-sm: 6px;
+  --shadow: 0 1px 2px rgba(16, 24, 40, .05);
+  /* chart series: steel blue, burnt orange, teal, amber - each at least 3:1 on white (graphics) */
+  --series-1: #1f6fd1; --series-2: #c75a16; --series-3: #00806f; --series-4: #a87200; --bar: #1f6fd1; --a-s2: #c75a16; --a-s3: #00806f; --warn-bar: #a87200;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    --page: #0b1220; --surface-1: #121a2b; --surface-2: #172135; --border: #26324a; --border-strong: #7b8aa3;
+    --text-primary: #e8edf5; --text-secondary: #a9b4c6; --brand: #08152a; --brand-2: #5b8fd6; --brand-soft: #1a2a44; --focus: #8ab4f8;
+    --accent: #22b8ef; --grid: #223049; --row-hover: #1a2540; --shadow: 0 1px 2px rgba(0, 0, 0, .5);
+  }
+}
+:root[data-theme="dark"] {
+  --page: #0b1220; --surface-1: #121a2b; --surface-2: #172135; --border: #26324a; --border-strong: #7b8aa3;
+  --text-primary: #e8edf5; --text-secondary: #a9b4c6; --brand: #08152a; --brand-2: #5b8fd6; --brand-soft: #1a2a44; --focus: #8ab4f8;
+  --accent: #22b8ef; --grid: #223049; --row-hover: #1a2540; --shadow: 0 1px 2px rgba(0, 0, 0, .5);
+}
+body { font-family: "Segoe UI", system-ui, -apple-system, Roboto, "Noto Sans", Arial, sans-serif; font-feature-settings: "tnum" 1, "lnum" 1; letter-spacing: 0.005em; }
+h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1rem; font-weight: 650; letter-spacing: 0; }
+/* chrome */
+.top { background: linear-gradient(90deg, var(--brand) 0%, #10294d 100%); box-shadow: inset 0 -3px 0 var(--accent); padding-top: 12px; padding-bottom: 13px; }
+.brand { letter-spacing: 0.01em; }
+.brand::before { border-radius: 6px; background: linear-gradient(135deg, var(--accent), #1d4e89); }
+#tabs { background: var(--surface-1); border-bottom: 1px solid var(--border); padding: 0 24px; gap: 2px; box-shadow: var(--shadow); }
+#tabs a { border: 0; border-radius: 0; padding: 14px 14px 12px; color: var(--text-secondary); font-weight: 600; box-shadow: inset 0 -3px 0 transparent; }
+#tabs a:hover { background: var(--row-hover); color: var(--text-primary); }
+#tabs a[aria-current="page"] { background: none; color: var(--text-primary); box-shadow: inset 0 -3px 0 var(--brand-2); }
+.tab-group { font-size: 0.6875rem; letter-spacing: 0.08em; padding: 0 6px 0 18px; }
+/* blocks */
+.card, .tile, .filters, .source { border-radius: var(--radius); border-color: var(--border); box-shadow: var(--shadow); }
+.card > h2, #lossCard > h2 { padding-bottom: 10px; margin-bottom: 12px; border-bottom: 1px solid var(--grid); }
+#anaView .card > h2 { margin-bottom: 12px; }
+.view-title { font-size: 1.625rem; }
+.crumb { text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.6875rem !important; font-weight: 700; }
+.source { border-left: 3px solid var(--accent); }
+/* KPI tiles */
+.tile { position: relative; overflow: hidden; padding-top: 16px; }
+.tile::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 3px; background: var(--brand-2); opacity: .9; }
+.tile.hero::before { background: var(--accent); }
+.tile-label { text-transform: uppercase; letter-spacing: 0.06em; font-size: 0.6875rem; font-weight: 700; color: var(--text-secondary); }
+.tile-value { font-weight: 700; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
+/* tables */
+thead th { text-transform: uppercase; letter-spacing: 0.05em; font-size: 0.6875rem; font-weight: 700; color: var(--text-secondary); background: var(--surface-2); border-bottom: 1px solid var(--border); }
+th, td { border-bottom-color: var(--grid); }
+tbody th { font-weight: 600; }
+/* chips, pills, buttons */
+.pill, .badge { border-radius: 4px; letter-spacing: 0.02em; }
+.chip { border-radius: 6px; }
+button, input, select { border-radius: var(--radius-sm); }
+button.primary { background: var(--brand-2); border-color: var(--brand-2); }
+.seg, .quick { border-radius: var(--radius-sm); }
+.seg button[aria-pressed="true"], .quick button[aria-pressed="true"] { box-shadow: inset 0 -3px 0 var(--accent); }
+/* charts */
+.hbar-track { border-radius: 2px; } .hbar-fill { border-radius: 2px; }
+.col-seg:last-child { border-radius: 2px 2px 0 0; }
+.legend { color: var(--text-secondary); }
+.col-readout { border-left: 3px solid var(--brand-2); }
+@media (max-width: 600px) { #tabs { padding: 0 8px; } #tabs a { padding: 12px 12px 10px; } .view-title { font-size: 1.375rem; } }
+
+@media (max-width: 600px) { .ana-tiles .tile.hero ~ .tile:last-child:nth-child(even) { grid-column: 1 / -1; } }
+
+/* ======================= Fable check (r3): fit, legibility, contrast, touch ======================= */
+/* Columns always fit the card (no hidden days); sparse labels when there are many; a stepper with 44 px targets. */
+#analysis .cols .col, #lossCard .cols .col { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+#analysis .col-stack, #lossCard .col-stack { width: 62%; min-width: 4px; max-width: 28px; }
+.col-label.thin { visibility: hidden; }
+.col.stepped .col-stack { outline: 2px solid var(--brand-2); outline-offset: 1px; }
+.col-step { display: flex; gap: 8px; align-items: stretch; margin-top: 6px; }
+.col-step .col-readout { flex: 1 1 auto; margin: 0; min-height: 44px; display: flex; align-items: center; }
+.stepbtn { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: 1.125rem; line-height: 1; }
+.stepbtn.open { font-size: 0.875rem; }
+@media (pointer: fine) { .stepbtn { min-width: 36px; min-height: 36px; } .col-step .col-readout { min-height: 36px; } }
+/* Text never below 12 px. */
+thead th, .tile-label, .tab-group, .crumb, .prow.phead, .hbar-sub, .srcline, .cov { font-size: 0.75rem !important; }
+#analysis .col-label, #lossCard .col-label, #analysis .col-mark, #lossCard .col-mark { font-size: 0.75rem; }
+.prow.phead { text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; }
+/* Series that must be told apart: warm-up over 60 and provisional are hatched; stacked segments have a 2 px gap. */
+.col-seg.t-s4, .sw.t-s4 { background: repeating-linear-gradient(135deg, var(--series-1) 0 3px, var(--surface-1) 3px 5px); box-shadow: inset 0 0 0 1px var(--series-1); }
+.col-seg.t-prov, .sw.t-prov { background: repeating-linear-gradient(135deg, var(--good) 0 3px, var(--surface-1) 3px 5px); box-shadow: inset 0 0 0 1px var(--good); }
+.col-seg + .col-seg { border-top: 2px solid var(--surface-1); }
+/* Dark mode: primary buttons and bar tracks with enough contrast. */
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) button.primary { background: #2f6fc4; border-color: #2f6fc4; color: #fff; }
+  :root:where(:not([data-theme="light"])) .hbar-track { background: rgba(255, 255, 255, .05); }
+}
+:root[data-theme="dark"] button.primary { background: #2f6fc4; border-color: #2f6fc4; color: #fff; }
+:root[data-theme="dark"] .hbar-track { background: rgba(255, 255, 255, .05); }
+/* Touch: table row buttons keep 44 px (the 24 px rule is for mouse only). */
+@media (pointer: coarse) { #analysis .rowbtn, #dash .rowbtn { min-height: 44px; } }
+/* Side-by-side short tables on wide screens. */
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+/* Wide screens keep codes on one line. */
+@media (min-width: 901px) { #analysis table:not(.stack) tbody th, #analysis table.stack tbody th { white-space: nowrap; } }
+/* Tablets: wide analysis tables become cards up to 900 px; the reconciliation table up to 1100 px. */
+@media (max-width: 900px) {
+  #analysis table.stack:not(.tbl-narrow) thead, #lossCard table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #analysis table.stack:not(.tbl-narrow), #analysis table.stack:not(.tbl-narrow) tbody, #lossCard table.stack, #lossCard table.stack tbody { display: block; min-width: 0 !important; }
+  #analysis table.stack:not(.tbl-narrow) tr, #lossCard table.stack tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+  #analysis table.stack:not(.tbl-narrow) th, #analysis table.stack:not(.tbl-narrow) td, #lossCard table.stack th, #lossCard table.stack td { display: block; border: 0; padding: 0; text-align: left; min-width: 0; background: none !important; }
+  #analysis table.stack:not(.tbl-narrow) th[data-label]::before, #analysis table.stack:not(.tbl-narrow) td[data-label]::before, #lossCard table.stack th[data-label]::before, #lossCard table.stack td[data-label]::before {
+    content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+  #analysis table.stack:not(.tbl-narrow) th { grid-column: 1 / -1; }
+}
+@media (max-width: 1100px) {
+  #analysis table.stack-wide thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #analysis table.stack-wide, #analysis table.stack-wide tbody { display: block; }
+  #analysis table.stack-wide tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px 14px; padding: 12px 0; border-bottom: 1px solid var(--grid); }
+  #analysis table.stack-wide th, #analysis table.stack-wide td { display: block; border: 0; padding: 0; text-align: left; background: none !important; min-width: 0 !important; }
+  #analysis table.stack-wide th[data-label]::before, #analysis table.stack-wide td[data-label]::before { content: attr(data-label); display: block; font-size: 0.75rem; font-weight: 600; color: var(--text-secondary); text-transform: uppercase; letter-spacing: .04em; }
+  #analysis table.stack-wide th, #analysis table.stack-wide td:last-child { grid-column: 1 / -1; }
+  #analysis table.stack-wide tr.differs { padding: 12px 10px; border-radius: 6px; }
+}
+/* Overview: an odd last tile spans the row on phones. */
+@media (max-width: 600px) { .tiles .tile.hero ~ .tile:last-child:nth-child(even) { grid-column: 1 / -1; } }
+.top { background-color: var(--brand); } @media (min-width: 601px) { #analysis .rowbtn { min-width: 24px; } }
+
+/* ======================= Fable re-check: phone month charts fit, cards never overflow, contrast, targets ======================= */
+#analysis .cols, #lossCard .cols { min-width: 0 !important; }
+#analysis .cols .col, #lossCard .cols .col { min-width: 0 !important; width: auto !important; flex: 1 1 0 !important; }
+#analysis .cols-scroll, #lossCard .cols-scroll { overflow-x: hidden; }
+/* stacked cards: cells shrink and wrap instead of widening the card */
+#analysis table.stack tr, #lossCard table.stack tr, #dash table.stack tr { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)) !important; }
+#analysis table.stack td, #analysis table.stack th, #lossCard table.stack td, #dash table.stack td { overflow-wrap: anywhere; white-space: normal !important; min-width: 0 !important; }
+#analysis table.stack td[data-label]::before, #analysis table.stack th[data-label]::before { white-space: normal; }
+#analysis table.stack .pill, #analysis table.recon .pill { white-space: normal; }
+@media (min-width: 901px) { #analysis table.stack:not(.stack-wide) tbody td { white-space: normal; } #analysis table.recon td:nth-child(7) { min-width: 200px; } }
+#analysis table.recon .pill { white-space: nowrap; }
+/* contrast: neutral reference bars and the Overview Pareto bars on their tracks */
+.hbar-fill.t-none { background: #6b7280; }
+@media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) .hbar-fill.t-none { background: #9aa4b2; } :root:where(:not([data-theme="light"])) .bartrack { background: rgba(255, 255, 255, .05); } }
+:root[data-theme="dark"] .hbar-fill.t-none { background: #9aa4b2; } :root[data-theme="dark"] .bartrack { background: rgba(255, 255, 255, .05); }
+/* touch: a row's first-cell button spans the cell */
+@media (pointer: coarse) { #analysis tbody th .rowbtn { display: flex; width: 100%; min-width: 44px; } }
+code { font-size: 0.8125rem; }
+@media (max-width: 600px) { #analysis .cols, #lossCard .cols { gap: 1px; } }
+
+/* ======================= Design check (r2): words never break inside table headers on wide screens; tab strip edge cue ======================= */
+@media (min-width: 901px) {
+  #analysis table.stack:not(.stack-wide) th, #analysis table.stack:not(.stack-wide) td, #lossCard table.stack th, #lossCard table.stack td, #dash table.stack th, #dash table.stack td { overflow-wrap: normal; }
+}
+@media (min-width: 1101px) {
+  #analysis table.stack-wide th, #analysis table.stack-wide td { overflow-wrap: normal; }
+  #analysis table.stack-wide tbody th:first-child, #analysis table.stack-wide tbody td:first-child, #analysis table.stack-wide tbody th:first-child .rowbtn,
+  #analysis table.stack-wide tbody td.num { white-space: nowrap !important; }
+}
+#tabs.more-right { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 40px), transparent); }
+#tabs.more-left { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent); }
+#tabs.more-left.more-right { -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 40px), transparent); }
+/* the first and last day labels stay inside a narrow chart (a centred "27" or "…" is wider than a 9 px column) */
+#analysis .cols .col, #lossCard .cols .col { overflow: visible; }
+#analysis .cols .col:first-child :is(.col-label, .col-mark), #lossCard .cols .col:first-child :is(.col-label, .col-mark) { align-self: flex-start; }
+#analysis .cols .col:last-child :is(.col-label, .col-mark), #lossCard .cols .col:last-child :is(.col-label, .col-mark) { align-self: flex-end; }

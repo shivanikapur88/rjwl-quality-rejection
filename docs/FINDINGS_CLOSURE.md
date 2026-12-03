@@ -882,3 +882,41 @@ Fixed in `16dac59` (branch `claude/seventeenth-recheck`), the base of the analys
 | 8 | Medium | The 14-day protection ended early at 2,001 watches. | Watches are trimmed by age only. | `Y2_…` |
 
 **Also:** the leak card uses failures and volumes from the same cohort and labels the test cutoff; late casting dates show "awaiting test coverage"; the 264 unattributed failures stay visible; machine rankings are deferred ("for investigation, not a ranking"). The 14-day window still needs RJWL's acceptance. Seeds 1–2,550 pass on this code.
+
+### Astra review of PR #13 at `5267344` (analysis release)
+
+| # | Severity | Finding | Fix | Test |
+|---|---|---|---|---|
+| 1 | **High** | CRAM found at machining (the workbook's "Machine shop CRAM") was refused; the period added only PT and final CRAM. | `CramMachining` in the register; CRAM rows accepted at MACHINING, PT or FINAL; period, register comparison ("CRAM found at machining" row) and drill-down include it. | `CRAM_found_at_machining_counts_with_PT_and_final` (3 + 2 + 1 = 6, MR unchanged); E2E `A1` |
+| 2 | **High** | A register day with no rejection data showed as a green 0%; the app summary said "No differences" when nothing could be compared. | A day's rejects are known only when CR, MR and CRAM each have a source (register value, or a stage sheet that covers the date). Otherwise "Rejection data missing (…)", no daily rate, left out of both sides of the period and casting-loss rates, and named. The app shows matched / differ / could not be compared. | `A_day_without_rejection_data_is_never_a_green_zero`, `Summary_never_says_no_differences_when_nothing_could_be_compared` |
+| 3 | **High** | An administrator could select B and publish A (a slow check finishing after the file changed). | Each check is bound to a selection number and the File; a stale check is discarded; Publish names the checked file and refuses if the picker holds another. | E2E `H3` (held check, intercepted publish) |
+| 4 | **High** | The die drill-down showed a leak-test failure rate on the model's tested count. | Withheld for a die (tested count is model-level), with the reason. | `A_die_never_borrows_the_model_s_tested_count` |
+| 5 | **High** | Test coverage overstated: no test records gave 0 per 100; an unrelated later failure marked an older date "Tested"; the shared dashboard's cutoff used another model's tests. | A casting date has test evidence only with a run or a failure of that model inside [casting date, + p90 lag]; otherwise "No test evidence" (no rate). The headline covers evidenced dates only; with none, no rate. Labels say "Test evidence". Shared dashboard v17: cutoff per selected model. | `Without_test_evidence_there_is_no_rate_and_no_date_shows_as_tested` |
+| 6 | Medium | The GDC view's entries omitted the setting entry booked in CNC (8 in totals, 5 in entries). | The entries list uses the same setting scope as the totals, before its limit; each entry keeps its booking shop. | `SettingRuleTests` (entries sum = GDC headline, CNC setting entry listed); E2E `A6` |
+| 7 | Medium | A PT rate mixed a two-day numerator with a one-day tested count (5/10). | Numerator and denominator cover the same model and dates; excluded rejects are shown beside the rate (1/10, 4 excluded). | `A_partial_denominator_covers_only_its_own_dates` |
+| 8 | Medium | A zero-operation rework row gave a 500; minutes per recovered wheel counted only the last attempt. | Zero-operation rows are refused at validation and never divide; minutes sum every attempt on recovered wheels and are withheld when any attempt lacks minutes. | `Rework_never_divides_by_zero_and_counts_every_attempt_of_a_recovered_wheel` |
+| 9 | Medium | WIP said "Movements reconcile" with an unrecorded adjustment. | A null adjustment is an assumption: "Matches only if there was no adjustment (provisional)", flagged in the table. | `Wip_with_an_unrecorded_adjustment_is_never_a_verified_match` |
+
+**Also:** a stage sheet's absent row on a date inside the sheet's span is a recorded zero (sheets list non-zero defects only); outside its span the sheet gives no figure. Design pass: professional automotive theme (navy chrome with accent rule, underlined tabs, KPI tiles with accent bars, divided card headers, compact uppercase table headers, chart scales pinned beside scrolling columns, clean scale steps), contrast and size audit at 390 and 1366 px in light and dark.
+
+**Complete Fable check of this round (before commit), and its re-check.** Every API figure matched an independent recomputation
+from the fixture (0 mismatches). Fixed after it:
+* dies show no rate without test evidence;
+* a day without CR data is left out of the CR rate (the card names it and prints the divisor used);
+* an "All dies (same basis)" reference bar;
+* the shared page shows no casting-date rates for a model without tests;
+* low-volume flags in the Models table;
+* charts fit the card at every width, with a ‹ › / Open stepper for touch;
+* wide tables become cards on tablets and phones;
+* Rework layout (a CSS class clash);
+* text ≥ 12 px; hatched series that must be told apart; dark-mode button and bar contrast; 44 px touch rows;
+* the tracker check scoped to the selected model; WIP marks; Model & Defect KPI tiles; short status badges.
+
+**Design check after the clean-clone run (own check, `6a9ab5a`).** Wide-table headers broke inside words at 1366 px ("REJECTE D");
+the first and last day labels of month charts were clipped by 3–6 px on phones; the tab strip hid its last tabs on tablets with no
+cue. All fixed; an overflow check at 360, 390, 768, 1024 and 1366 px finds no page scroll, no table wider than its container and no
+clipped chart (`docs/evidence/analysis-release-r2/design_check/`).
+
+**Guard check.** The earlier guard "leak headline leaves out wheels cast after the last test" mutated a line that, after this
+round's test-evidence rule, only sets the caption; removing it changes no figure, so no test failed. The rule now lives in the
+evidenced-dates filter, and the replacement guard (G11b) is detected by three tests.
