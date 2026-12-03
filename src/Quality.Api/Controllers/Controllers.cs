@@ -440,6 +440,8 @@ public sealed class RegisterController : ApiControllerBase
     public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0);
     public sealed record ReopenBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string Reason);
     public sealed record CoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId);
+    public sealed record ConfirmHandoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, Guid AttendanceId, string? Reason);
+    public sealed record NotWorkedBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string? Note);
 
     /// <summary>Who am I in the register: role, stations (operators) and the actions each offers.</summary>
     [HttpGet("me")]
@@ -493,9 +495,16 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("submissions/{id:guid}")]
     public async Task<IActionResult> Get(Guid id) => Map(await _svc.GetAsync(Me, id));
 
+    /// <summary>Filters apply before the limit; order=oldest lists the oldest first (the review queue). With the counts below, a
+    /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
-    public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit) =>
-        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000))));
+    public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order) =>
+        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest")));
+
+    /// <summary>Complete counts by shop, day, shift and status (counted in SQL).</summary>
+    [HttpGet("submissions/counts")]
+    public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status) =>
+        Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0)));
 
     [HttpPost("submissions/{id:guid}/versions")]
     public async Task<IActionResult> Correct(Guid id, [FromBody] Quality.Core.Register.CorrectRequest r) => Map(await _svc.CorrectAsync(Me, id, r));
@@ -510,6 +519,14 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpPost("shifts/close")]
     public async Task<IActionResult> Close([FromBody] ShiftBody b) => Map(await _svc.CloseShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UnsyncedOnDevice));
+
+    /// <summary>A Quality Manager confirms an operator's handover, with how it was checked (B3, Astra H4).</summary>
+    [HttpPost("shifts/handover/confirm")]
+    public async Task<IActionResult> ConfirmHandover([FromBody] ConfirmHandoverBody b) => Map(await _svc.ConfirmHandoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.AttendanceId, b.Reason));
+
+    /// <summary>A Quality Manager records that a shop-shift was not worked (no entries, nobody started it) (B3, Astra M2).</summary>
+    [HttpPost("shifts/not-worked")]
+    public async Task<IActionResult> NotWorked([FromBody] NotWorkedBody b) => Map(await _svc.MarkNotWorkedAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.Note));
 
     [HttpPost("shifts/reopen")]
     public async Task<IActionResult> Reopen([FromBody] ReopenBody b) => Map(await _svc.ReopenShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.Reason));
@@ -527,7 +544,7 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>Administrator: the machines that work at a station (several GDC casting machines at GDC-CAST, machining machines at
     /// MC-LINE, leak testers at LEAK). Replaces the station's list; a machine listed here leaves any earlier station.</summary>
     [HttpPut("admin/stations/{code}/machines"), Authorize(Roles = RoleNames.Administrator)]
-    public async Task<IActionResult> SetStationMachines(string code, [FromBody] List<int> machineIds, [FromServices] Quality.Core.Abstractions.IMasterData master)
+    public async Task<IActionResult> SetStationMachines(string code, [FromBody] List<int> machineIds, [FromServices] Quality.Core.Abstractions.IMasterData master, [FromServices] TimeProvider time)
     {
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == code);
         if (station is null) return ProblemFor(404, "station_not_found", "Unknown station.");
@@ -535,9 +552,13 @@ public sealed class RegisterController : ApiControllerBase
         foreach (var id in machineIds.Distinct())
             if (await master.GetMachineAsync(id) is not { } m || m.ShopId != station.ShopId)
                 return ProblemFor(400, "machine_not_in_shop", "Every machine must belong to the station's shop.");
-        await _store.SetStationMachinesAsync(code, machineIds);
+        await _store.SetStationMachinesAsync(code, machineIds, Me.Id, time.GetUtcNow().UtcDateTime);   // each change kept with who and when (Astra M1)
         return NoContent();
     }
+
+    /// <summary>Administrator: the recorded changes of the station-machine map (machine, new and earlier station, from when, by whom).</summary>
+    [HttpGet("admin/stations/history"), Authorize(Roles = RoleNames.Administrator)]
+    public async Task<IActionResult> StationHistory() => Ok(await _store.GetStationMapChangesAsync());
 
     /// <summary>Administrator: the stations an operator may punch at (the operator must also be assigned to the station's shop).</summary>
     [HttpPut("admin/users/{userId:int}/stations"), Authorize(Roles = RoleNames.Administrator)]

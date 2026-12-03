@@ -415,6 +415,72 @@ CREATE TABLE qa.RegisterStationMachines (
     StationCode nvarchar(30) NOT NULL CONSTRAINT FK_RegisterStationMachines_Stations REFERENCES qa.RegisterStations(StationCode)
 );
 GO
+-- ===== Stage B3 (Astra's B2 review) =====
+-- H4: the handover acknowledgement. An operator's stint is handed over when their tablet reported nothing of the shift left
+-- on it ("Close my shift"), or a Quality Manager confirmed it with a reason. A shop-shift closes only when every operator
+-- stint in it is handed over.
+IF COL_LENGTH(N'qa.ShiftAttendance', N'HandoverAt') IS NULL
+    ALTER TABLE qa.ShiftAttendance ADD HandoverAt datetime2(3) NULL,
+        HandoverBy int NULL CONSTRAINT FK_ShiftAttendance_HandoverBy REFERENCES qa.Users(Id),
+        HandoverNote nvarchar(400) NULL;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ShiftAttendance_Handover')
+    ALTER TABLE qa.ShiftAttendance ADD CONSTRAINT CK_ShiftAttendance_Handover CHECK ((HandoverAt IS NULL AND HandoverBy IS NULL) OR (HandoverAt IS NOT NULL AND HandoverBy IS NOT NULL));
+GO
+-- M2: a shop-shift a Quality Manager confirmed as not worked (no entries, nobody started it), with the note why.
+IF COL_LENGTH(N'qa.ShiftCloses', N'Note') IS NULL
+    ALTER TABLE qa.ShiftCloses ADD Note nvarchar(400) NULL;
+GO
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ShiftCloses_Status' AND definition NOT LIKE N'%Not worked%')
+    ALTER TABLE qa.ShiftCloses DROP CONSTRAINT CK_ShiftCloses_Status;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ShiftCloses_Status')
+    ALTER TABLE qa.ShiftCloses ADD CONSTRAINT CK_ShiftCloses_Status CHECK (Status IN (N'Open', N'Shift ended — exceptions open', N'Closed', N'Not worked'));
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_ShiftCloses_NotWorked')
+    ALTER TABLE qa.ShiftCloses ADD CONSTRAINT CK_ShiftCloses_NotWorked CHECK (Status <> N'Not worked' OR (ClosedBy IS NOT NULL AND ClosedAt IS NOT NULL AND Note IS NOT NULL));
+GO
+-- M1: every change of the station-machine map, with the earlier station, from when it applies and who made it. The station
+-- a machine worked at on a past day is read from these rows, so moving a machine today leaves yesterday's roster unchanged.
+IF OBJECT_ID(N'qa.RegisterStationMachineHistory', N'U') IS NULL
+CREATE TABLE qa.RegisterStationMachineHistory (
+    Id              bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_RegisterStationMachineHistory PRIMARY KEY,
+    MachineId       int          NOT NULL CONSTRAINT FK_RegisterStationMachineHistory_Machines REFERENCES qa.Machines(Id),
+    StationCode     nvarchar(30) NULL CONSTRAINT FK_RegisterStationMachineHistory_Station REFERENCES qa.RegisterStations(StationCode),
+    PreviousStation nvarchar(30) NULL CONSTRAINT FK_RegisterStationMachineHistory_Previous REFERENCES qa.RegisterStations(StationCode),
+    EffectiveFrom   datetime2(3) NOT NULL,
+    ChangedBy       int          NOT NULL CONSTRAINT FK_RegisterStationMachineHistory_Users REFERENCES qa.Users(Id),
+    ChangedAt       datetime2(3) NOT NULL,
+    CONSTRAINT CK_RegisterStationMachineHistory_Change CHECK (ISNULL(StationCode, N'') <> ISNULL(PreviousStation, N''))
+);
+GO
+IF OBJECT_ID(N'qa.TR_RegisterStationMachineHistory_AppendOnly', N'TR') IS NULL
+    EXEC (N'CREATE TRIGGER qa.TR_RegisterStationMachineHistory_AppendOnly ON qa.RegisterStationMachineHistory AFTER UPDATE, DELETE AS
+BEGIN SET NOCOUNT ON; THROW 50091, N''The station-machine history is append-only.'', 1; END');
+GO
+-- B3: reconciliation of the register with the plant's own DPR workbook. One row per run: the month, who ran it, the file's
+-- name and SHA-256, the totals by outcome and the line-by-line result (JSON). The workbook itself is not kept. These rows
+-- hold plant figures: they stay in this database and are never exported to Git, test logs or screenshots.
+IF OBJECT_ID(N'qa.RegisterReconciliations', N'U') IS NULL
+CREATE TABLE qa.RegisterReconciliations (
+    Id           bigint IDENTITY(1,1) NOT NULL CONSTRAINT PK_RegisterReconciliations PRIMARY KEY,
+    Month        char(7)        NOT NULL CONSTRAINT CK_RegisterReconciliations_Month CHECK (Month LIKE N'[12][0-9][0-9][0-9]-[01][0-9]'),
+    RunBy        int            NOT NULL CONSTRAINT FK_RegisterReconciliations_Users REFERENCES qa.Users(Id),
+    RunAt        datetime2(3)   NOT NULL,
+    FileName     nvarchar(200)  NOT NULL,
+    FileSha256   char(64)       NOT NULL,
+    Source       nvarchar(200)  NOT NULL,
+    Agree        int            NOT NULL,
+    Differs      int            NOT NULL,
+    RegisterOnly int            NOT NULL,
+    SheetOnly    int            NOT NULL,
+    Verdict      nvarchar(400)  NOT NULL,
+    Lines        nvarchar(max)  NOT NULL CONSTRAINT CK_RegisterReconciliations_Lines CHECK (ISJSON(Lines) = 1)
+);
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_RegisterReconciliations_Month' AND object_id = OBJECT_ID(N'qa.RegisterReconciliations'))
+    CREATE INDEX IX_RegisterReconciliations_Month ON qa.RegisterReconciliations (Month, RunAt DESC);
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

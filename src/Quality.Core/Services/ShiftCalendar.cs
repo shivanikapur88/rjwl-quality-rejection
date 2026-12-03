@@ -56,6 +56,25 @@ public sealed class ShiftCalendar
     }
 
     public bool IsKnownShift(string? code) => code is not null && AllCodes.Contains(code);
+
+    /// <summary>The UTC instant at which plant-local <paramref name="local"/> falls (B3, Astra M1).</summary>
+    public DateTime ToUtc(DateTime local) => TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(local, DateTimeKind.Unspecified), _zone);
+
+    /// <summary>The production day <paramref name="d"/> in UTC: from the first shift's start that day to its start the next day.</summary>
+    public (DateTime FromUtc, DateTime ToUtc) DayWindow(DateOnly d) => (ToUtc(d.ToDateTime(DayStart)), ToUtc(d.AddDays(1).ToDateTime(DayStart)));
+
+    /// <summary>One shift of production day <paramref name="d"/> in UTC: from its start to the next shift's start. A shift that
+    /// starts before the day's first shift by the clock (none with the default calendar) runs on the next calendar date.</summary>
+    public (DateTime FromUtc, DateTime ToUtc) ShiftWindow(DateOnly d, string code)
+    {
+        var i = Array.FindIndex(_byStart, x => x.Code == code);
+        if (i < 0) return DayWindow(d);
+        static DateTime At(DateOnly day, TimeOnly t, TimeOnly dayStart) => (t < dayStart ? day.AddDays(1) : day).ToDateTime(t);
+        var start = At(d, _byStart[i].Start, DayStart);
+        var next = _byStart[(i + 1) % _byStart.Length].Start;
+        var end = next == DayStart ? d.AddDays(1).ToDateTime(DayStart) : At(d, next, DayStart);
+        return (ToUtc(start), ToUtc(end));
+    }
 }
 
 /// <summary>Supplies the current calendar (shift definitions are read from the master database and cached).</summary>

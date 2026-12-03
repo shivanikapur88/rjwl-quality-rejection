@@ -353,6 +353,35 @@ public sealed class RegisterRuleTests
         Assert.Equal([41, 42], StationMachines.Producing(3, [unmapped], [41, 42]));
     }
 
+    /// <summary>B3 (Astra M1): the map as it stood in a past window; a machine's first placement reaches back to before set-up.</summary>
+    [Fact]
+    public void Station_map_history_gives_each_window_the_stations_it_had()
+    {
+        var setUp = new DateTime(2031, 4, 7, 9, 0, 0, DateTimeKind.Utc);        // plant set-up maps the machines
+        var moved = new DateTime(2031, 4, 9, 3, 0, 0, DateTimeKind.Utc);        // 32 moves from LEAK to MC-LINE during day 9 shift A
+        StationMapChange C(int m, string? st, string? prev, DateTime at) => new(m, st, prev, at, 1, at);
+        IReadOnlyList<StationMapChange> changes = [C(21, "MC-LINE", null, setUp), C(22, "MC-LINE", null, setUp), C(31, "LEAK", null, setUp), C(32, "LEAK", null, setUp), C(32, "MC-LINE", "LEAK", moved)];
+        var now = new List<Station> { McLine with { MachineIds = [21, 22, 32] }, Leak with { MachineIds = [31] }, McWip };
+        IReadOnlyList<int> roster = [21, 22, 31, 32];
+        (DateTime, DateTime) Day(int d) => (new DateTime(2031, 4, d, 0, 30, 0, DateTimeKind.Utc), new DateTime(2031, 4, d + 1, 0, 30, 0, DateTimeKind.Utc));
+
+        var (f1, t1) = Day(1);                                                      // a week before set-up: the first placement reaches back
+        var before = StationMachines.During(now, changes, f1, t1);
+        Assert.Equal([21, 22], StationMachines.Producing(Cnc, before, roster));    // leak testers are never "count missing"
+        Assert.Equal([31, 32], StationMachines.AtStation(before.Single(s => s.Code == "LEAK"), before, roster));
+        var (f8, t8) = Day(8);
+        Assert.Equal([21, 22], StationMachines.Producing(Cnc, StationMachines.During(now, changes, f8, t8), roster));
+        var (f9, t9) = Day(9);                                                      // moved mid-day: at both stations that day
+        var day9 = StationMachines.During(now, changes, f9, t9);
+        Assert.Equal([31, 32], StationMachines.AtStation(day9.Single(s => s.Code == "LEAK"), day9, roster));
+        Assert.Equal([21, 22, 32], StationMachines.AtStation(day9.Single(s => s.Code == "MC-LINE"), day9, roster));
+        var (f10, t10) = Day(10);
+        var day10 = StationMachines.During(now, changes, f10, t10);
+        Assert.Equal([31], StationMachines.AtStation(day10.Single(s => s.Code == "LEAK"), day10, roster));
+        Assert.Equal([21, 22, 32], StationMachines.Producing(Cnc, day10, roster));
+        Assert.Same(now, StationMachines.During(now, [], f1, t1));                 // no history: today's map
+    }
+
     [Theory]
     [InlineData(RegisterKinds.Production, true)]
     [InlineData(RegisterKinds.Rejection, true)]

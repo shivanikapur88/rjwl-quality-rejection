@@ -355,9 +355,12 @@ async function main() {
     await reject(mp, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 1, model: 'SYN-MODEL-A' });
     for (let i = 0; i < 150 && dropped === 0; i++) await mp.waitForTimeout(100);   // the server has stored it; its answer is dropped
     await settle(mp);
-    await mp.waitForFunction(() => /1 entry on this tablet not yet confirmed/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
-    check('failure: after a lost answer the tablet keeps the entry as not yet confirmed (it is resent with the same id)', dropped === 1 && /not yet confirmed by the server/.test(await mp.locator('#outboxCount').innerText()));
-    await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet keeps its copy as not yet confirmed and sends the same id again; the server answers "already received".');
+    // B3 (Astra H7): the tablet looks the entry up by its id; the server holds exactly this entry, so the tablet copy is removed
+    // and the server's copy is shown once. The operator is never left with a "not yet confirmed" copy of a stored entry.
+    await mp.waitForFunction(() => /Every entry has reached the server/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
+    t = await text(mp);
+    check('failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy', dropped === 1 && (t.match(/CHATTERING/g) || []).length === 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
+    await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet looks the entry up by its id, finds it stored, removes its own copy and shows the server copy once.');
     await mp.unroute('**/api/register/submissions');
     await sent(mp);
     let ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });

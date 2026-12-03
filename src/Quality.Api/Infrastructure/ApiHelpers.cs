@@ -26,7 +26,9 @@ public abstract class ApiControllerBase : ControllerBase
             ErrorKind.Validation => 400, ErrorKind.Unauthorized => 401, ErrorKind.Forbidden => 403,
             ErrorKind.NotFound => 404, ErrorKind.Conflict => 409, ErrorKind.Unavailable => 503, _ => 500,
         };
-        return ProblemFor(status, e.Code, e.Message);
+        var problem = ProblemFor(status, e.Code, e.Message);
+        if (e.Args is { Count: > 0 } a && problem.Value is ProblemDetails pd) pd.Extensions["args"] = a;
+        return problem;
     }
 }
 
@@ -60,6 +62,7 @@ public static class ErrorHandling
             ConcurrencyConflictException or DbUpdateConcurrencyException => (409, "concurrent_edit", "This record was changed by someone else. Refresh and try again."),
             UniqueViolationException => (409, "duplicate", "A record with the same unique value already exists."),
             AdminWriteBusyException => (409, "busy", "Another administrator is uploading production counts or deleting a machine right now. Please try again in a moment."),
+            Quality.Core.Register.RegisterShiftBusyException => (409, "shift_busy", "Another entry for this shift is being saved. Try again in a moment."),
             BadHttpRequestException { StatusCode: 413 } => (413, "request_too_large", "The request is too large."),
             BadHttpRequestException bre => (bre.StatusCode is >= 400 and < 500 ? bre.StatusCode : 400, "bad_request", "The request was not valid."),
             OperationCanceledException when ex is not TimeoutException => (499, "cancelled", "The request was cancelled."),

@@ -98,6 +98,13 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
     }
 
     // ---------- API helpers ----------
+    /// <summary>Test databases only: the stations are shared by every test of a run, and a machine's first placement reaches back
+    /// to before it was made, so a test that maps machines removes its map history afterwards (the append-only trigger is lifted
+    /// for that one statement; the plant database never does this).</summary>
+    private Task<int> ForgetStationMapAsync() => SqlFixture.Scalar<int>(F.MasterCs,
+        "DISABLE TRIGGER qa.TR_RegisterStationMachineHistory_AppendOnly ON qa.RegisterStationMachineHistory; DELETE qa.RegisterStationMachineHistory; " +
+        "ENABLE TRIGGER qa.TR_RegisterStationMachineHistory_AppendOnly ON qa.RegisterStationMachineHistory; SELECT 1");
+
     private static async Task<Res> Start(HttpClient c, string? station, DateOnly d, string shift, params int[] machines) =>
         await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { stationCode = station, productionDate = d, shiftCode = shift, machineIds = machines }));
 
@@ -208,9 +215,16 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
 
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D1, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D1, "A");
+        // B3 (Astra H4): each operator hands over from a tablet with nothing waiting, then the Quality Manager closes
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D1, "A")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D1, "A")).Status);
         var closeG = await Close(fl.SupA, fl.Gdc, D1, "A"); var closeM = await Close(fl.SupA, fl.Cnc, D1, "A");
         Assert.True(closeG.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, closeG.ToString());
         Assert.True(closeM.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, closeM.ToString());
+        // B3 (Astra M2): shifts B and C did not run; the Quality Manager says so, and the morning screen stops waiting for them
+        foreach (var shop in new[] { fl.Gdc, fl.Cnc })
+            foreach (var sh in new[] { "B", "C" })
+                Assert.Equal(HttpStatusCode.OK, (await Post(fl.SupA, "/api/register/shifts/not-worked", new { shopId = shop, productionDate = D1, shiftCode = sh, note = "Synthetic walkthrough: one shift only." })).Status);
 
         var morning1 = await Get(fl.Mgmt, $"/api/register/reports/morning?date={D1:yyyy-MM-dd}");
         Assert.Equal("Synthetic data (not plant figures)", morning1.Body.GetProperty("source").GetString());
@@ -235,6 +249,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Punch(fl.OpM, "MC-LINE", D2, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, "POROSITY", model: fl.Model, die: fl.Die1));
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupB, fl.Gdc, D2, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupB, fl.Cnc, D2, "A");
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D2, "A")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D2, "A")).Status);
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupB, fl.Gdc, D2, "A")).Body.GetProperty("status").GetString());
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupB, fl.Cnc, D2, "A")).Body.GetProperty("status").GetString());
 
@@ -364,6 +380,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         {
             // stations are shared by the other tests: put the shops back to "nothing mapped"
             foreach (var s in new[] { "GDC-CAST", "MC-LINE", "LEAK" }) Assert.Equal(HttpStatusCode.NoContent, await Map(s));
+            await ForgetStationMapAsync();
         }
     }
 
@@ -546,6 +563,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var confirm = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 70, fl.Model, fl.Die1) with { NoRejectsConfirmed = true }, amends: prod, reason: "operator confirms no rejects");
         var ratified = await Decide(fl.Pqm, confirm.Id, 1, Decisions.Approve);
         Assert.True(ratified.Status == HttpStatusCode.OK, ratified.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A")).Status);
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
 
         Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1))).Code);
@@ -570,15 +588,23 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var returned = await Punch(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 4, "Dent", model: fl.Model, die: fl.Die1));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, returned, 1, Decisions.Return, "which machine?")).Status);
 
-        // the operator closes their shift with 2 punches still on the phone: their stint ends, the shift has exceptions open
-        var mine = await Close(fl.OpG, fl.Gdc, D, "B", unsynced: 2);
+        // B3 (Astra H4): with 2 punches still on the tablet the operator cannot hand over; the stint stays open
+        var refused = await Close(fl.OpG, fl.Gdc, D, "B", unsynced: 2);
+        Assert.Equal((HttpStatusCode.Conflict, "entries_on_tablet"), (refused.Status, refused.Code));
+        Assert.Equal("2", refused.Body.GetProperty("args")[0].GetString());
+        var still = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=B&unsyncedOnDevice=2");
+        Assert.Equal(JsonValueKind.Null, Assert.Single(still.Body.GetProperty("attendance").EnumerateArray(), a => a.GetProperty("userId").GetInt32() == fl.OpGId).GetProperty("endedAt").ValueKind);
+        Assert.Contains("2 saved on a device and not yet confirmed by the server", still.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
+        // once they are sent, the operator closes: their stint ends with the handover recorded; the shift has exceptions open
+        var mine = await Close(fl.OpG, fl.Gdc, D, "B");
         Assert.Equal(ShiftCloseStatus.ExceptionsOpen, mine.Body.GetProperty("status").GetString());
         var ex = mine.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()!).ToList();
         Assert.Contains("1 awaiting approval", ex); Assert.Contains("1 returned for correction", ex);
-        Assert.Contains("2 saved on a device and not yet confirmed by the server", ex);
         Assert.Contains(ex, e => e.EndsWith("without a production count"));
+        Assert.DoesNotContain(ex, e => e.StartsWith("Handover not confirmed"));
         var stint = Assert.Single(mine.Body.GetProperty("attendance").EnumerateArray(), a => a.GetProperty("userId").GetInt32() == fl.OpGId);
         Assert.NotEqual(JsonValueKind.Null, stint.GetProperty("endedAt").ValueKind);
+        Assert.Equal(fl.OpGId, stint.GetProperty("handoverBy").GetInt32());
         Assert.NotEqual(JsonValueKind.Null, mine.Body.GetProperty("lastSync").ValueKind);
 
         // the alternate (a PRE supervisor) cannot review GDC until a GDC supervisor hands this shift over
@@ -643,6 +669,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var warm = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 2, model: fl.Model, die: fl.Die1));
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
         fl.Clock.Now = fl.Clock.Now.AddHours(8);
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A")).Status);
         Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
         var closedAt = fl.Clock.Now.UtcDateTime;
 
@@ -663,5 +690,221 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT ApprovedVersion FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", cast)));
         Assert.Equal("Approved", await SqlFixture.Scalar<string>(F.MasterCs, "SELECT Status FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", warm)));
         await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.RegisterVersions SET Note = 'x' WHERE SubmissionId = @id; SELECT 1", ("@id", cast)));
+    }
+
+    // ================= Stage B3: Astra's B2 review =================
+
+    private static async Task<Res> Post(HttpClient c, string url, object body) => await Read(await c.PostAsJsonAsync(url, body));
+
+    /// <summary>H4: the Quality Manager cannot close over an operator whose tablet has not reported that nothing is left on it.</summary>
+    [Fact]
+    public async Task B3_H4_a_shift_closes_only_after_every_operator_hands_over_or_a_QM_confirms_it_with_a_reason()
+    {
+        var D = new DateOnly(2031, 4, 1);
+        await using var fl = await FloorAsync(D, "HO");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
+        await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
+
+        // the operator left without "Close my shift" (an entry may still be on the tablet): the close is refused
+        var open = await Close(fl.SupA, fl.Gdc, D, "A");
+        Assert.Equal(ShiftCloseStatus.ExceptionsOpen, open.Body.GetProperty("status").GetString());
+        Assert.Contains(open.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()!), e => e.StartsWith("Handover not confirmed: ") && e.EndsWith(" at GDC-CAST"));
+        var pending = Assert.Single(open.Body.GetProperty("handovers").EnumerateArray());
+        Assert.Equal(fl.OpGId, pending.GetProperty("userId").GetInt32());
+        var stint = pending.GetProperty("attendanceId").GetGuid();
+
+        // only a reviewer of the shift confirms, and only with how it was checked
+        var body = new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", attendanceId = stint, reason = "Tablet checked with the operator: nothing waiting." };
+        Assert.Equal("not_reviewer", (await Post(fl.OpG, "/api/register/shifts/handover/confirm", body)).Code);
+        Assert.Equal("reason_required", (await Post(fl.SupA, "/api/register/shifts/handover/confirm", body with { reason = " " })).Code);
+        Assert.Equal("attendance_not_found", (await Post(fl.SupA, "/api/register/shifts/handover/confirm", body with { attendanceId = Guid.NewGuid() })).Code);
+        var confirmed = await Post(fl.SupA, "/api/register/shifts/handover/confirm", body);
+        Assert.True(confirmed.Status == HttpStatusCode.OK, confirmed.ToString());
+        Assert.Empty(confirmed.Body.GetProperty("handovers").EnumerateArray());
+        Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
+        Assert.Equal("Tablet checked with the operator: nothing waiting.", await SqlFixture.Scalar<string>(F.MasterCs, "SELECT HandoverNote FROM qa.ShiftAttendance WHERE Id = @id", ("@id", stint)));
+        Assert.Equal(fl.SupAId, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT HandoverBy FROM qa.ShiftAttendance WHERE Id = @id", ("@id", stint)));
+        // the entry that was still on the tablet is refused after the close and goes the Quality Manager's way
+        Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1))).Code);
+    }
+
+    /// <summary>H4/H8: entries for one machine-shift sent at the same moment run one at a time under the shift lock; one is kept.</summary>
+    [Fact]
+    public async Task B3_H8_concurrent_production_entries_for_one_machine_shift_keep_exactly_one()
+    {
+        var D = new DateOnly(2031, 4, 2);
+        await using var fl = await FloorAsync(D, "RACE");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1))));
+        Assert.Single(results, r => r.Status == HttpStatusCode.Created);
+        Assert.All(results.Where(r => r.Status != HttpStatusCode.Created), r => Assert.Equal("production_already_recorded", r.Code));
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE ShopId = @s AND ProductionDate = @d AND Kind = 'Production' AND CreatedBy = @u",
+            ("@s", fl.Gdc), ("@d", D.ToDateTime(TimeOnly.MinValue)), ("@u", fl.OpGId)));
+    }
+
+    /// <summary>H8: a correction or an amendment meets the same one-count rule as a new entry.</summary>
+    [Fact]
+    public async Task B3_H8_a_correction_or_an_amendment_cannot_make_a_second_production_count()
+    {
+        var D = new DateOnly(2031, 4, 3);
+        await using var fl = await FloorAsync(D, "CLASH");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        var a = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100, fl.Model, fl.Die1));
+        var b = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 50, fl.Model, fl.Die2));   // another die: allowed
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, b, 1, Decisions.Return, "check the die")).Status);
+        async Task<Res> Correct(Guid id, int v, RegisterPayload p) => await Post(fl.OpG, $"/api/register/submissions/{id}/versions", new CorrectRequest(v, p, "fix"));
+        Assert.Equal("production_already_recorded", (await Correct(b, 1, Prod(fl.G1, 50, fl.Model, fl.Die1))).Code);   // would be a second Die1 count
+        Assert.Equal("production_already_recorded", (await Correct(b, 1, Prod(fl.G1, 0))).Code);                        // a zero beside a count
+        Assert.Equal(HttpStatusCode.OK, (await Correct(b, 1, Prod(fl.G1, 60, fl.Model, fl.Die2))).Status);             // its own die: fine
+        await ApproveAll(fl.SupA, fl.Gdc, D, "A");
+        // an amendment of b onto a's die is refused; amending a itself (it is left out of the check) is fine
+        Assert.Equal("production_already_recorded", (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 60, fl.Model, fl.Die1), amends: b, reason: "die")).Code);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 120, fl.Model, fl.Die1), amends: a, reason: "recount")).Status);
+    }
+
+    /// <summary>H9: filters apply before the row limit, the counts are complete, and the handover and morning count every entry
+    /// even past the old 5,000-row page.</summary>
+    [Fact]
+    public async Task B3_H9_lists_filter_before_the_limit_and_counts_are_complete_beyond_every_row_limit()
+    {
+        var D = new DateOnly(2031, 4, 4);
+        await using var fl = await FloorAsync(D, "LIMIT");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        var oldest = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 100, fl.Model, fl.Die1));
+        const int n = 5050;   // just beyond the old handover page (5,000) and the list cap (1,000)
+        var payload = Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1).ToJson();
+        Assert.Equal(n, await SqlFixture.Scalar<int>(F.MasterCs, @"
+            DECLARE @t TABLE (Id uniqueidentifier NOT NULL, I int NOT NULL);
+            INSERT @t SELECT NEWID(), i FROM (SELECT TOP (@n) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_objects a CROSS JOIN sys.all_objects b) x;
+            INSERT qa.RegisterSubmissions (SubmissionId, Kind, StationCode, ShopId, ProductionDate, ShiftCode, CreatedBy, CreatedAt, Status, CurrentVersion)
+                SELECT Id, N'Rejection', N'GDC-CAST', @s, @d, N'A', @u, DATEADD(second, I, @at), N'Submitted', 1 FROM @t;
+            INSERT qa.RegisterVersions (SubmissionId, VersionNo, Payload, SubmittedBy, SubmittedAt) SELECT Id, 1, @p, @u, DATEADD(second, I, @at) FROM @t;
+            SELECT COUNT(*) FROM @t;", ("@n", n), ("@s", fl.Gdc), ("@d", D.ToDateTime(TimeOnly.MinValue)), ("@u", fl.OpGId), ("@at", fl.Clock.Now.UtcDateTime.AddMinutes(5)), ("@p", payload)));
+
+        var counts = await Get(fl.SupA, $"/api/register/submissions/counts?shopId={fl.Gdc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&status=Submitted");
+        Assert.Equal(n + 1, counts.Body.EnumerateArray().Sum(c => c.GetProperty("count").GetInt32()));
+        var page = await Get(fl.SupA, $"/api/register/submissions?shopId={fl.Gdc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&status=Submitted&limit=1000&order=oldest");
+        Assert.Equal(1000, page.Body.GetArrayLength());
+        Assert.Equal(oldest, page.Body[0].GetProperty("submission").GetProperty("submissionId").GetGuid());   // the oldest waiting entry is never pushed out
+        var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
+        Assert.Equal(n + 1, h.Body.GetProperty("pending").GetInt32());
+        var morning = await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}");
+        Assert.True(morning.Body.GetProperty("awaitingApproval").GetInt32() >= n + 1, morning.Body.GetProperty("awaitingApproval").ToString());
+        // an operator's own list is filtered the same way
+        Assert.Equal(1, (await Get(fl.OpG, $"/api/register/submissions?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&status=Submitted&limit=1&order=oldest")).Body.GetArrayLength());
+    }
+
+    /// <summary>M1: the production day starts at the first shift (06:00 plant time, Asia/Kolkata in the tests), and a shift's roster
+    /// is the machines in service during that shift.</summary>
+    [Fact]
+    public async Task B3_M1_the_roster_follows_the_plant_production_day_and_each_shift()
+    {
+        var D = new DateOnly(2031, 4, 5);
+        await using var fl = await FloorAsync(D, "CAL");   // machines created at 01:00 UTC (06:30 plant time, shift A of D)
+        var g2r = await fl.Admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(fl.Gdc, "SYN-G2-CAL", "SYNTHETIC SYN-G2-CAL", true));
+        var g2 = (await g2r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        int[] Rows(Res h) => h.Body.GetProperty("machines").EnumerateArray().Select(x => x.GetProperty("machineId").GetInt32()).ToArray();
+        async Task<Res> Hand(DateOnly d, string sh) => await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={d:yyyy-MM-dd}&shiftCode={sh}");
+
+        // G1 is retired at 05:00 UTC (10:30 plant time, during shift A): it counts in shift A only
+        fl.Clock.Now = new DateTimeOffset(D.ToDateTime(new TimeOnly(5, 0)), TimeSpan.Zero);
+        Assert.Equal(HttpStatusCode.OK, (await fl.Admin.PatchAsJsonAsync($"/api/admin/machines/{fl.G1}/status", new SetStatusRequest(false))).StatusCode);
+        // G2 is retired at 00:10 UTC the next calendar day (05:40 plant time: still shift C of production day D)
+        fl.Clock.Now = new DateTimeOffset(D.AddDays(1).ToDateTime(new TimeOnly(0, 10)), TimeSpan.Zero);
+        Assert.Equal(HttpStatusCode.OK, (await fl.Admin.PatchAsJsonAsync($"/api/admin/machines/{g2}/status", new SetStatusRequest(false))).StatusCode);
+
+        Assert.Contains(fl.G1, Rows(await Hand(D, "A")));
+        Assert.DoesNotContain(fl.G1, Rows(await Hand(D, "B")));   // the whole-day rule counted it "missing" in shift B
+        Assert.Contains(g2, Rows(await Hand(D, "C")));
+        Assert.DoesNotContain(g2, Rows(await Hand(D.AddDays(1), "A")));   // midnight UTC counted it on the next production day
+    }
+
+    /// <summary>M1: the station-machine map keeps its history (who, when, from where); a past shift keeps the stations it had.</summary>
+    [Fact]
+    public async Task B3_M1_moving_a_machine_today_leaves_past_shifts_as_they_were_and_the_change_is_recorded()
+    {
+        var D = new DateOnly(2031, 4, 7);
+        await using var fl = await FloorAsync(D, "MAP");
+        var g2r = await fl.Admin.PostAsJsonAsync("/api/admin/machines", new CreateMachineRequest(fl.Gdc, "SYN-G2-MAP", "SYNTHETIC SYN-G2-MAP", true));
+        var g2 = (await g2r.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt32();
+        async Task<HttpStatusCode> Map(string station, params int[] ids) => (await fl.Admin.PutAsJsonAsync($"/api/register/admin/stations/{station}/machines", ids)).StatusCode;
+        int[] Rows(Res h) => h.Body.GetProperty("machines").EnumerateArray().Select(x => x.GetProperty("machineId").GetInt32()).ToArray();
+        async Task<Res> Hand(DateOnly d, string sh) => await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={d:yyyy-MM-dd}&shiftCode={sh}");
+        try
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await Map("GDC-CAST", fl.G1, g2));
+            // next day, during shift A (03:00 UTC), G2 moves to heat treatment (no production count there)
+            fl.Clock.Now = new DateTimeOffset(D.AddDays(1).ToDateTime(new TimeOnly(3, 0)), TimeSpan.Zero);
+            Assert.Equal(HttpStatusCode.NoContent, await Map("GDC-CAST", fl.G1));
+            Assert.Equal(HttpStatusCode.NoContent, await Map("GDC-HT", g2));
+            Assert.Contains(g2, Rows(await Hand(D, "A")));                // yesterday it was a casting machine
+            Assert.Contains(g2, Rows(await Hand(D.AddDays(1), "A")));     // it cast for part of today's shift A
+            Assert.DoesNotContain(g2, Rows(await Hand(D.AddDays(1), "B")));
+            // a late entry for yesterday at the casting cell is accepted; today's shift B no longer offers it there
+            Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1, g2)).Status);
+            Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(g2, 40, fl.Model, fl.Die2))).Status);
+            Assert.Equal("machine_not_in_service", (await Start(fl.OpG, "GDC-CAST", D.AddDays(1), "B", g2)).Code);
+            var history = (await Get(fl.Admin, "/api/register/admin/stations/history")).Body.EnumerateArray().Where(x => x.GetProperty("machineId").GetInt32() == g2).ToList();
+            Assert.Contains(history, x => x.GetProperty("stationCode").GetString() == "GDC-CAST" && x.GetProperty("previousStation").ValueKind == JsonValueKind.Null);
+            Assert.Contains(history, x => x.GetProperty("stationCode").ValueKind == JsonValueKind.Null && x.GetProperty("previousStation").GetString() == "GDC-CAST");
+            Assert.Contains(history, x => x.GetProperty("stationCode").GetString() == "GDC-HT" && x.GetProperty("changedBy").GetInt32() > 0);
+            await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => SqlFixture.Scalar<int>(F.MasterCs, "DELETE qa.RegisterStationMachineHistory WHERE MachineId = @m; SELECT 1", ("@m", g2)));   // append-only
+        }
+        finally
+        {
+            foreach (var st in new[] { "GDC-CAST", "GDC-HT" }) Assert.Equal(HttpStatusCode.NoContent, await Map(st));
+            await ForgetStationMapAsync();
+        }
+    }
+
+    /// <summary>M2: the morning screen waits for every expected shift: one that never reported is "Awaiting first entry" until a
+    /// Quality Manager closes it or confirms it was not worked.</summary>
+    [Fact]
+    public async Task B3_M2_morning_lists_an_expected_shift_that_never_reported_until_it_is_confirmed_as_not_worked()
+    {
+        var D = new DateOnly(2031, 4, 9);
+        await using var fl = await FloorAsync(D, "NW");
+        var m = await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}");
+        var open = m.Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()!).ToList();
+        Assert.Contains("GDC B: Awaiting first entry", open);
+        Assert.True(m.Body.GetProperty("provisional").GetBoolean());
+
+        var body = new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", note = "No casting planned (synthetic)." };
+        Assert.Equal("note_required", (await Post(fl.SupA, "/api/register/shifts/not-worked", body with { note = "" })).Code);
+        Assert.Equal("not_reviewer", (await Post(fl.OpG, "/api/register/shifts/not-worked", body)).Code);
+        var nw = await Post(fl.SupA, "/api/register/shifts/not-worked", body);
+        Assert.True(nw.Status == HttpStatusCode.OK, nw.ToString());
+        Assert.Equal(ShiftCloseStatus.NotWorked, nw.Body.GetProperty("status").GetString());
+        Assert.DoesNotContain("GDC B: Awaiting first entry", (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()));
+        Assert.Equal("already_final", (await Post(fl.SupA, "/api/register/shifts/not-worked", body)).Code);
+
+        // a shift somebody started was worked: it cannot be marked "not worked"
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "C", fl.G1)).Status);
+        Assert.Equal("shift_has_attendance", (await Post(fl.SupA, "/api/register/shifts/not-worked", body with { shiftCode = "C" })).Code);
+        // and an entry for the not-worked shift is refused until the plant QM reopens it
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
+        Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
+        Assert.Equal(HttpStatusCode.OK, (await Post(fl.Pqm, "/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", reason = "the shift did run" })).Status);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Status);
+    }
+
+    /// <summary>M6: refusals carry their values separately, so the screen can show them in Hindi.</summary>
+    [Fact]
+    public async Task B3_M6_refusals_with_values_carry_them_as_arguments()
+    {
+        var D = new DateOnly(2031, 4, 10);
+        await using var fl = await FloorAsync(D, "ARGS");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        var id = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 2, model: fl.Model, die: fl.Die1));
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, id, 1, Decisions.Return, "count")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Post(fl.OpG, $"/api/register/submissions/{id}/versions", new CorrectRequest(1, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1), "1"))).Status);
+        var stale = await Decide(fl.SupA, id, 1, Decisions.Approve);
+        Assert.Equal("stale_version", stale.Code);
+        Assert.Equal(new[] { "1", "2" }, stale.Body.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, id, 2, Decisions.Approve)).Status);
+        var done = await Decide(fl.SupB, id, 2, Decisions.Approve);
+        Assert.Equal("already_decided", done.Code);
+        Assert.Equal("Approved and posted", done.Body.GetProperty("args")[0].GetString());
     }
 }
