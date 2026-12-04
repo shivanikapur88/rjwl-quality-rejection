@@ -1151,6 +1151,20 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("1", quiet.Headers.GetValues("X-Register-Reads").Single());
         Assert.Equal(file, await quiet.Content.ReadAsByteArrayAsync());                                  // the same snapshot, byte for byte
 
+        // B5 (Astra H7): master data the eligibility and the rosters depend on also force a fresh read when they change between the
+        // reads: a shift definition, and a machine's in-service history (an audit event of the machine).
+        hook.BetweenReads = async attempt => { if (attempt == 1) await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET ShiftName = ShiftName + N'*' WHERE ShiftCode = 'C'; SELECT 1"); };
+        var shiftRaced = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-09");
+        hook.BetweenReads = null;
+        await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET ShiftName = LEFT(ShiftName, LEN(ShiftName) - 1) WHERE ShiftCode = 'C' AND ShiftName LIKE N'%*'; SELECT 1");
+        Assert.Equal(HttpStatusCode.OK, shiftRaced.StatusCode);
+        Assert.Equal("2", shiftRaced.Headers.GetValues("X-Register-Reads").Single());
+        hook.BetweenReads = async attempt => { if (attempt == 1) await SqlFixture.Scalar<int>(F.MasterCs, $"INSERT qa.AuditLog (Action, EntityType, EntityId, NewValue) VALUES (N'MACHINE_NOTE', N'Machine', N'{g}', N'synthetic B5 test'); SELECT 1"); };
+        var machineRaced = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-09");
+        hook.BetweenReads = null;
+        Assert.Equal(HttpStatusCode.OK, machineRaced.StatusCode);
+        Assert.Equal("2", machineRaced.Headers.GetValues("X-Register-Reads").Single());
+
         // M4: the closed shift is not started again
         var again = await Start(fl.OpG, "GDC-CAST", D, "A", g);
         Assert.Equal((HttpStatusCode.Conflict, "shift_final"), (again.Status, again.Code));
@@ -1158,6 +1172,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         // H5: plant-wide runs
         Assert.Equal("not_reconciler", (await Reconcile(fl.SupA, file, "dpr.xlsx", "2031-09")).Code);
         Assert.Equal("not_reconciler", (await Reconcile(fl.Mgmt, file, "dpr.xlsx", "2031-09")).Code);
+        Assert.Equal("not_reconciler", (await Reconcile(fl.Admin, file, "dpr.xlsx", "2031-09")).Code);   // B5 (Astra M1): the plant QM only
         Assert.Equal("not_reconciler", (await Get(fl.SupA, "/api/register/reconciliations?month=2031-09")).Code);
         // M2: the month is chosen, sent and checked
         Assert.Equal("month_invalid", (await Reconcile(fl.Pqm, file, "dpr.xlsx", null)).Code);
@@ -1226,10 +1241,31 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.Contains(back.Body.GetProperty("problems").EnumerateArray().Select(p => p.GetString()!), p => p.Contains(gcode) && p.Contains("out of sequence"));
             var later = await Post(fl.Admin, "/api/register/admin/setup", Req(true, "GDC-HT", D.AddDays(1)));
             Assert.Empty(later.Body.GetProperty("problems").EnumerateArray());
+
+            // B5 (Astra M4): the order is checked inside the write transaction. With a change applied from the 23rd, the direct
+            // station-map endpoint (dated by the clock, the 20th) is refused, and a write whose preview passed against the 20th but
+            // which the change from the 23rd overtook is refused too; nothing is written.
+            var moved = await Post(fl.Admin, "/api/register/admin/setup", Req(false, "GDC-HT", D.AddDays(3)));
+            Assert.True(moved.Body.GetProperty("applied").GetBoolean(), moved.ToString());
+            var history = await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM qa.RegisterStationMachineHistory WHERE MachineId = {fl.G1}");
+            var direct = await fl.Admin.PutAsJsonAsync("/api/register/admin/stations/GDC-HT/machines", Array.Empty<int>());
+            Assert.Equal(HttpStatusCode.Conflict, direct.StatusCode);
+            Assert.Contains("out_of_sequence", await direct.Content.ReadAsStringAsync());
+            var (scope, store) = F.Scoped<IRegisterStore>();
+            using (scope)
+            {
+                var d20 = D.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+                var e = await Assert.ThrowsAsync<StationMapSequenceException>(() => store.SetStationMachinesAsync("GDC-CAST", [fl.G1], 1, d20, d20.AddDays(1)));
+                Assert.Equal(fl.G1, e.MachineId);
+            }
+            Assert.Equal(history, await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM qa.RegisterStationMachineHistory WHERE MachineId = {fl.G1}"));
+            Assert.Equal("GDC-HT", await SqlFixture.Scalar<string>(F.MasterCs, $"SELECT StationCode FROM qa.RegisterStationMachines WHERE MachineId = {fl.G1}"));
         }
         finally
         {
+            await ForgetStationMapAsync();
             Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync("/api/register/admin/stations/GDC-CAST/machines", Array.Empty<int>())).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync("/api/register/admin/stations/GDC-HT/machines", Array.Empty<int>())).StatusCode);
             await ForgetStationMapAsync();
         }
     }

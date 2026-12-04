@@ -1,4 +1,4 @@
-# Paperless shop-floor register (Stages B1 to B4)
+# Paperless shop-floor register (Stages B1 to B5)
 
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
@@ -7,6 +7,8 @@ Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. S
 - the tablet trial kit (*This tablet* panel, `TABLET_TRIAL.md`, Hindi review list).
 
 Stage B4 fixes Astra's B3 findings (High 1–9 and the seven Medium findings) and brings the register into the Quality web dashboard: a *Shop-floor register* tab group with one sign-in (see *The Quality web dashboard*).
+
+Stage B5 fixes Astra's B4 findings (High 1–7, Medium 1–5); see *Stage B5* below.
 
 All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
 
@@ -34,6 +36,10 @@ The dashboard (`/dashboard/`) has a **Shop-floor register** tab group after *Sup
 (Plant QM and Management do not sign in to the dashboard today; if that changes, the plant QM gets the same tabs plus Sheets, and Management gets Morning, Period and Sheets.)
 
 **One sign-in, in the same browser tab.** A tab opens the register already signed in, on that screen, with **Back to dashboard** in its header. A supervisor who signs in at the register is signed in to the dashboard too. Signing out of either, or a session that has ended, signs out of both. An operator's sign-in at the register never opens the dashboard. The API still checks every permission on every call.
+
+**Signing out ends every tab (B5).** The browser keeps a sign-out counter for the device (localStorage `qr.device.signout`). Each session records the counter at sign-in; signing out of the dashboard or the register in any tab raises it. Every other tab of either app checks it when it regains focus, is shown again from the back/forward cache, sees the storage change, or makes an API call, and returns to the sign-in screen ("You were signed out on this device"). Going back after a sign-out shows no screen of the earlier session.
+
+**Deployment: the API is root-relative.** Both apps call the API at `/api/...` from the site root, and the dashboard links to the register at `../register/`. Serve `/dashboard/`, `/register/` and `/api/` from the same origin at the root. A path base (for example `https://host/quality/`) is not supported: the API calls would miss it. The two service workers each keep only their own cache (`qr-dashboard-*`, `qr-register-*`) and never delete the other's.
 
 ### Android tablets
 
@@ -176,6 +182,25 @@ Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's shee
 4. A machine belongs to one station; mapping it to another moves it, and the move is recorded with who and when.
 5. Set `Register:Cutover` only when a sheet family's replacement has been reconciled and signed off. Before cutover the register gives no figures.
 
+## Stage B5 (Astra's B4 review)
+
+| Finding | Fix |
+|---|---|
+| H1 a send cut off (app closed, or a 5xx after the server stored the entry) could be offered for correction and entered twice | The outbox marks an entry *uncertain* before each send. A refusal while the id look-up is down keeps an uncertain entry *Awaiting server confirmation*, with no correction offered; once the look-up answers, the stored entry is found and nothing is sent twice. A 5xx now says "The server did not confirm it yet. It is sent again automatically; do not enter it again." |
+| H2 a sign-out in one tab left other tabs signed in | Device sign-out counter (see *Signing out ends every tab*) |
+| H3 the dashboard's service worker deleted the register's cache | Each worker deletes only its own older caches (dashboard `qr-dashboard-v32`, register `qr-register-v6`) |
+| H4 quantities the reconciliation did not read could pass | Every number in a read area is accounted for: Rej. Trends footer rows (a total must equal the sum of the days; %, average, target and PPM rows are calculated and skipped; any other figure is a failed check), stage-sheet rows below the last day block and columns right of Rej. Qty (except calculated ones such as "Rej. %"), and every rework column (known, %, a category's Rework Qty, which must equal its causes, an overall total, which must equal the known columns; any other column with figures is a failed check) |
+| H5 a month that starts before cutover could be called complete | The register-covered period is reconciled on its own ("Register-covered period reconciled (2–31 May)"); dates before cutover or not selected are *Workbook only*, listed, and the month is never complete while any exist |
+| H6 the dashboard's register publish did not carry the checked fingerprint | `analysis.js` sends the fingerprint from the check; a month amended between check and publish is refused (`register_changed`) |
+| H7 the snapshot stamp missed inputs to the figures | The stamp now also covers shift definitions, shops, machines (and their audit log), stations and models |
+| M1 the administrator could run a reconciliation | Plant QM only; Management and the administrator read runs |
+| M2 merges outside the counted cells were failed checks | Only merges over a counted cell are reported |
+| M3 a number in a date cell that is not a date was ignored | A failed check names it ("the date cell holds N, which is not a date") |
+| M4 a backdated station move could slip in between the check and the write | The sequence check runs inside the serializable transaction; a move dated before a machine's latest change is refused (`409 out_of_sequence`; set-up: "Nothing was applied") |
+| M5 the dashboard's tab strip scrolled the page sideways on a tablet | The tab strip scrolls inside itself |
+
+Still open from B3: **the morning dashboard's rework total still leaves out RCM welding** (B3 M5, plant question 13). The register names RCM welding beside the download with its count; the dashboard is unchanged until the plant answers.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -193,7 +218,7 @@ Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's shee
 | PUT | `admin/users/{id}/stations`, `admin/stations/{code}/machines`, `admin/dies/{id}/active` |
 | POST | `shifts/not-worked`, `shifts/handover/confirm` (B3) |
 | GET | `export/dpr?month=` (plant QM, Management): the register month as a DPR workbook (B3) |
-| POST | `reconcile` (multipart, Quality Manager, plant QM): reconcile the plant's workbook (B3) |
+| POST | `reconcile` (multipart, plant QM only since B5): reconcile the plant's workbook (B3) |
 | GET | `reconciliations?month=`, `reconciliations/{id}` (B3) |
 | POST | `admin/setup`, `admin/analysis-dataset` (administrator; dry run by default) (B3) |
 
@@ -201,12 +226,12 @@ Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's shee
 
 | Suite | Result |
 |---|---|
-| Unit: register rules, and (B3, B4) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 20) | 495 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 26, including the B3/B4 export, reconciliation, set-up, plant scope, month binding and snapshot) | pass |
+| Unit: register rules, and (B3–B5) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 25) | 500 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 26, including the B3–B5 export, reconciliation, set-up, plant scope, month binding, snapshot and station-move sequence) | pass |
 | Whole integration suite | 100 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 44 screenshots, axe on 15 screens; B4 adds the uncertain resend, the sign-out during a download, the unreadable queue, a long file name on a phone, a reopened run and the dashboard's one sign-in) | 138 of 138 checks pass (`docs/evidence/register-b4/`) |
-| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b4/dashboard_upload.json`) |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 49 screenshots, axe on 15 screens; B5 adds the send cut off by a closed page and by a 502, sign-out across tabs, the tab strip on a tablet, both service workers, and the dashboard's register publish) | 155 of 155 checks pass (`docs/evidence/register-b5/`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b5/dashboard_upload.json`) |
 | Hindi coverage (`tools/register/i18n_check.js`) | every screen sentence and server refusal has Hindi |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
@@ -224,7 +249,7 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-## Readiness (stage B4)
+## Readiness (stage B5)
 
 | Item | State | Evidence or what is missing |
 |---|---|---|
@@ -232,10 +257,10 @@ The integration tests cover:
 | Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
 | Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
 | Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; `hindi_review.csv` for the reviewer; plant question 12 |
-| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
-| The register inside the Quality web dashboard (tabs, one sign-in, shared sign-out) | Ready for review | Walkthrough screenshots 31–32 and the B4 dashboard checks |
+| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed; B5: every read quantity accounted for, covered period before cutover) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| The register inside the Quality web dashboard (tabs, one sign-in, sign-out across tabs) | Ready for review | Walkthrough screenshots 31–32, 34–37 and the B4/B5 dashboard checks |
 | Plant set-up from one list (dry run first) | Ready for review | Integration test; `tools/register/setup.js` |
-| Supervised one-tablet synthetic trial | Kit ready; **not run** | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
+| Supervised one-tablet synthetic trial | Kit ready (B5 adds T10–T12); **not run** | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
 | Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |
 | Supervised November review on the register | **Not run** | Needs the plant's sign-off on the station-machine list (question 11) and a cutover date |
 | Live capture on a shared, release-signed Android tablet: save, recovery and handover | **Not run** | Needs the tablet, the plant network and a release-signed install; live capture stays on hold until these pass |

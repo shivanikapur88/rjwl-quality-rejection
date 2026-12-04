@@ -823,7 +823,7 @@
         out.replaceChildren(make('p', r.problems.length ? 'error' : 'ok-text', r.problems.length ? `Register ${m}: ${plural(r.problems.length, 'problem')}; nothing can be published.` : `Checked register ${m}: ${r.periodFrom} to ${r.periodTo}, complete days through ${r.dataThrough}.`));
         out.append(table(['Table', 'Rows'], Object.entries(r.tableRows).map(([k, v]) => ({ cells: [k, fmt(v)] })), { num: [1], limit: 0 }));
         if (r.problems.length) { const ul = make('ul', 'small'); for (const p of r.problems.slice(0, 50)) ul.append(make('li', null, `${p.table}${p.row ? ' row ' + p.row : ''}: ${p.message}`)); out.append(ul); return; }
-        job = { month: m, basedOn: r.currentRevision, seq: mine };
+        job = { month: m, basedOn: r.currentRevision, fingerprint: r.fingerprint, seq: mine };   // B5 (Astra H6): the checked bundle's fingerprint
         const newPeriod = `${r.periodFrom}..${r.periodTo}`;
         if (r.currentPeriod && r.currentPeriod !== newPeriod) { el('regPeriodBox').hidden = false; el('regPeriodOk').checked = false; text(el('regPeriodText'), `Replace the visible period ${r.currentPeriod} with ${newPeriod}.`); }
         apply.textContent = `Publish register ${m}`; apply.disabled = false;
@@ -834,7 +834,8 @@
       if (job.seq !== seq || month.value !== job.month) { reset(); out.append(make('p', 'error', 'The month changed after it was checked. Check it again before publishing.')); return; }
       const j = job; apply.disabled = true;
       try {
-        const r = await api('/api/register/admin/analysis-dataset', { method: 'POST', body: JSON.stringify({ month: j.month, dryRun: false, basedOnRevision: j.basedOn, confirmPeriodChange: el('regPeriodOk').checked }) });
+        const r = await api('/api/register/admin/analysis-dataset', { method: 'POST', body: JSON.stringify({ month: j.month, dryRun: false, fingerprint: j.fingerprint, basedOnRevision: j.basedOn, confirmPeriodChange: el('regPeriodOk').checked }) });
+        // the server publishes only the bundle that was checked: a register changed since then is refused (register_changed)
         out.append(make('p', r.published ? 'ok-text' : 'error', r.published ? `Published register ${j.month}: revision ${r.revision.slice(0, 8)}.` : `Register ${j.month}: not published.`));
         if (j.seq === seq) { job = null; apply.textContent = 'Publish register month'; }
         await showCurrent(); if (lastOverview) renderLoss(lastOverview);

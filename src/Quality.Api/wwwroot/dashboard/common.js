@@ -8,8 +8,32 @@ const QR = (() => {
   // B4 (one sign-in): the register in this tab adopts the dashboard's session; signing out (or expiry) here ends both.
   const REG = 'qr.register.session';
   const clearAll = () => { clear(); try { sessionStorage.removeItem(REG); } catch { } };
+  // B5 (Astra H2): the device-wide sign-out generation shared with the register (localStorage, every tab of this browser). A
+  // sign-out in any tab moves it on; a session signed in under an earlier one (a tab opened from this one copies its
+  // sessionStorage; a page restored from the back-forward cache) is over, and its page is cleared.
+  const GEN = 'qr.device.signout';
+  const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
+  const bumpGen = () => { try { localStorage.setItem(GEN, Date.now().toString(36) + '.' + Math.random().toString(36).slice(2, 8)); } catch { } };
+  const fresh = s => { const g = genNow(); return !s || g === null || (s.gen || '0') === g; };
   // No expiry check against this PC's clock (it may be wrong by hours): the server decides; a 401 clears the session.
-  const valid = s => !!(s && s.token);
+  const valid = s => !!(s && s.token) && fresh(s);
+  /** Signed out in another tab: nothing privileged stays on screen; the page is drawn again with the sign-in form. */
+  function endedElsewhere() {
+    clearAll();
+    document.querySelectorAll('main, #nav, #tabs').forEach(n => { n.hidden = true; });
+    try { sessionStorage.setItem(KEY + '.elsewhere', '1'); } catch { }
+    location.reload();
+  }
+  // also a page still showing a signed-in screen with no session left (restored by Back after the sign-out cleared this tab)
+  const checkSignedOut = () => {
+    const s = session(), nav = document.getElementById('nav'), shown = !!(nav && !nav.hidden);
+    if ((s && s.token && !fresh(s)) || (shown && !(s && s.token))) { endedElsewhere(); return true; }
+    return false;
+  };
+  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) checkSignedOut(); });
+  window.addEventListener('focus', checkSignedOut);
+  window.addEventListener('pageshow', checkSignedOut);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
 
   /** Session over (401): sign-in form after a reload, with "Your session has expired" (Fable review; used by every page). */
   function expire() {
@@ -19,6 +43,7 @@ const QR = (() => {
   }
 
   async function api(path, opts = {}) {
+    if (checkSignedOut()) throw new Error('You were signed out on this device.');   // B5 (Astra H2): before every privileged call
     const s = session();
     const headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
     if (s && s.token) headers.Authorization = 'Bearer ' + s.token;
@@ -39,6 +64,7 @@ const QR = (() => {
   async function login(username, password) {
     const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
     if (r.role !== 'Supervisor' && r.role !== 'Administrator') throw new Error('The dashboard is for supervisors and administrators.');
+    r.gen = genNow() || '0';
     save(r);
     try { sessionStorage.removeItem(REG); } catch { }   // the register then opens as this person, never as whoever used it before
     return r;
@@ -51,13 +77,16 @@ const QR = (() => {
 
   function wireLogin(onReady) {
     const s = session();
-    el('logout').addEventListener('click', () => { clearAll(); location.reload(); });
+    el('logout').addEventListener('click', () => { bumpGen(); clearAll(); location.reload(); });   // B5 (Astra H2): every tab of this browser signs out
     if (valid(s)) { el('nav').hidden = false; text(el('who'), s.displayName + ' (' + s.role + ')'); if (s.role === 'Administrator' && el('labelsLink')) el('labelsLink').hidden = false; onReady(s); return; }
-    clear();
+    if (s && s.token && !fresh(s)) clearAll(); else clear();   // B5: a stale session takes the register's copy in this tab with it
     el('login').hidden = false;
     let expired = false;
     try { expired = sessionStorage.getItem(KEY + '.expired') === '1'; sessionStorage.removeItem(KEY + '.expired'); } catch { }
     if (expired) { text(el('loginError'), 'Your session has expired. Please sign in again.'); el('loginError').hidden = false; }
+    let elsewhere = false;
+    try { elsewhere = sessionStorage.getItem(KEY + '.elsewhere') === '1'; sessionStorage.removeItem(KEY + '.elsewhere'); } catch { }
+    if (elsewhere) { text(el('loginError'), 'You were signed out on this device. Please sign in again.'); el('loginError').hidden = false; }
     el('user').focus();
     el('loginForm').addEventListener('submit', async ev => {
       ev.preventDefault();

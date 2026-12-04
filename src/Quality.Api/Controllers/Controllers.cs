@@ -552,7 +552,8 @@ public sealed class RegisterController : ApiControllerBase
         foreach (var id in machineIds.Distinct())
             if (await master.GetMachineAsync(id) is not { } m || m.ShopId != station.ShopId)
                 return ProblemFor(400, "machine_not_in_shop", "Every machine must belong to the station's shop.");
-        await _store.SetStationMachinesAsync(code, machineIds, Me.Id, time.GetUtcNow().UtcDateTime);   // each change kept with who and when (Astra M1)
+        try { await _store.SetStationMachinesAsync(code, machineIds, Me.Id, time.GetUtcNow().UtcDateTime); }   // each change kept with who and when (Astra M1)
+        catch (Quality.Core.Register.StationMapSequenceException e) { return ProblemFor(409, "out_of_sequence", e.Message); }   // B5 (Astra M4): checked in the write transaction
         return NoContent();
     }
 

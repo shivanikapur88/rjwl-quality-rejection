@@ -1,4 +1,4 @@
-# Tablet trial kit (Stage B3)
+# Tablet trial kit (Stages B3 to B5)
 
 This is the script for the **supervised one-tablet synthetic trial** that Astra's B2 review allowed. It runs on one shared Android tablet against a **test server** that holds only synthetic data (`Register:SyntheticData=true`). It does not connect to the live plant, and it does not replace any sheet: the plant's DPR sheets stay in use throughout, and the register is reconciled with them (see *After the trial*).
 
@@ -50,6 +50,11 @@ Read "This tablet" at the start and after every reload, and write down what it s
 | T7 | Handover | All sent; the operator closes their shift; the QM closes the shop-shift | The QM's close is *Closed*, with no "Handover not confirmed" |
 | T8 | Review | The QM returns one entry with a note; the operator corrects it; the QM approves | The change is shown field by field; the decision carries the QM's name |
 | T9 | Hindi | Switch to हिन्दी and repeat T1 for one machine | Every label is in Hindi; defect, model, die and machine names stay as on the sheets |
+| T10 | Killed during a send (B5) | Online. Operator punches a reject and, the moment *Save* is tapped, swipes the app away from Android's recent apps. If the IT person can, take the server's look-up down (stop the test API) before reopening. Reopen the app | The entry shows *Awaiting server confirmation*, never *Not accepted* and never a correction to retype. Once the server answers again, it shows *Submitted for approval* and the QM sees it **once** |
+| T11 | Dashboard installed or updated, then the register offline (B5) | With the register installed (step 5), open the Quality web dashboard in Chrome on the same tablet (or update it to a new version) and let it load. Turn Wi-Fi off, open the register from the home screen | The register opens offline; *This tablet* still says *Opens without the network: Yes*; saved entries are still there |
+| T12 | Handover with a second supervisor tab (B5) | The QM signs in to the dashboard, opens *Handover & close* (register tab), and opens the dashboard again in a second Chrome tab. In the first tab, the QM signs out. Switch to the second tab, then press Back in the first | Both tabs show the sign-in screen ("You were signed out on this device"); Back shows no screen of the earlier session; the next person who signs in sees only their own work |
+
+Alongside T1–T12, reproduce the outages from Astra's B3 review: the id look-up down while an entry awaits confirmation, a QM download held across a sign-out, and an unreadable queue (*Could not check waiting entries*).
 
 Stop the trial and write down what happened if an entry is lost, appears twice, or is shown under the wrong person.
 
@@ -57,7 +62,7 @@ Stop the trial and write down what happened if an entry is lost, appears twice, 
 
 The plant's sheets stay in use. The register is checked against them:
 1. The plant QM confirms each shift that did not run (*Handover & close*, "not worked"), so the trial day is complete.
-2. In the register's **Sheets** tab, the **plant QM** chooses the month, uploads the plant's DPR workbook for that month and taps *Reconcile with the register* (a workbook for another month is refused). The figures are compared day by day (Rej. Trends), model by model and defect by defect (stage sheets), and by rework operation (Detailed Rework Data). Every date of the month is listed with its coverage. While any date is not final in the register the result is an **Interim result**; only a month with every date final can be a complete monthly reconciliation, and any failed workbook check withholds the all-clear.
+2. In the register's **Sheets** tab, the **plant QM** chooses the month, uploads the plant's DPR workbook for that month and taps *Reconcile with the register* (a workbook for another month is refused). The figures are compared day by day (Rej. Trends), model by model and defect by defect (stage sheets), and by rework operation (Detailed Rework Data). Every date of the month is listed with its coverage. While any date is not final in the register the result is an **Interim result**; a month that starts before cutover reconciles its register-covered period and lists the other dates as *Workbook only*, never complete; only a month with every date final can be a complete monthly reconciliation, and any failed workbook check withholds the all-clear.
 3. Each run is kept: file name, SHA-256 fingerprint, the compared figures and who ran it. The workbook itself is not stored.
 4. The plant QM or Management can download the register month as a DPR workbook (*For the morning dashboard*). The morning dashboard's *Upload sheets* reads it unchanged. The administrator can also publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*), dry run first.
 
