@@ -15,7 +15,11 @@ const Outbox = (() => {
   // B10 (Astra H1): version 4. Entries an earlier version (B8 or older, database version 1 or 2) left on the tablet are kept as they
   // are and marked held:'inherited' in the upgrade: they are never sent on their own (two corrections of one entry made by B7 and B8
   // screens look like two ordinary entries); the operator or the Quality Manager checks each, then sends or discards it.
-  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 4;
+  // B11 (Astra H1): version 5. A tablet whose queue was opened once by B9 (database version 3) holds older entries that B9 did not
+  // mark: their origin cannot be proved. So EVERY entry on the tablet when this version first opens it (database version 1 to 4)
+  // is held for a person to check (Send, Correct or Discard), whatever app saved it; nothing is sent on its own. Entries saved
+  // from now on carry origin: 11.
+  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 5, ORIGIN = 11;
   // B10 (Astra H2): a Close's mark has no time limit. It is removed by its own Close (endClose), taken over by a later Close once the
   // first one's tab is gone (its Web Lock is free), or resolved against the server by a save (see register.js).
   const CLOSED_KEY = owner => owner + '|closed', CLOSED_KEEP = 20;
@@ -39,8 +43,9 @@ const Outbox = (() => {
         }
         if (!db.objectStoreNames.contains(CTX)) db.createObjectStore(CTX, { keyPath: 'owner' });
         if (!db.objectStoreNames.contains(CLOSING)) db.createObjectStore(CLOSING, { keyPath: 'owner' });
-        // B10 (Astra H1): every entry an older version saved is held for a person to check (nothing is merged, changed or dropped)
-        if (ev.oldVersion > 0 && ev.oldVersion < 3) {
+        // B10 (Astra H1) / B11 (Astra H1): every entry an older version saved is held for a person to check (nothing is merged,
+        // changed or dropped), whichever version (B8, B9 or B10) last opened the queue
+        if (ev.oldVersion > 0 && ev.oldVersion < VERSION) {
           const cur = req.transaction.objectStore(STORE).openCursor();
           cur.onsuccess = () => {
             const c = cur.result; if (!c) return;
@@ -105,7 +110,7 @@ const Outbox = (() => {
           if (old.replaces) { item.replaces = old.replaces; if (old.retired) item.attempt = oldId; }
           else if (old.retired) item.replaces = oldId;
         } else if (old.replaces) { item.replaces = old.replaces; if (old.attempt) item.attempt = old.attempt; }
-        const w = s.put(item);
+        const w = s.put(Object.assign(item, { origin: ORIGIN }));
         w.onerror = () => reject(w.error);
         w.onsuccess = () => resolve(true);
       };
@@ -120,7 +125,7 @@ const Outbox = (() => {
   function closingCheck(c, item, pastMark, isNew) {
     return req(c.get(item.owner)).then(m => {
       if (m && m.productionDate === item.productionDate && m.shiftCode === item.shiftCode && !(pastMark && m.token === pastMark)) {
-        const e = new Error('closing'); e.closing = true; e.mark = { token: m.token, at: m.at }; throw e;
+        const e = new Error('closing'); e.closing = true; e.mark = markOf(m); throw e;
       }
       if (!isNew || item.visit === null || item.visit === undefined) return;
       return req(c.get(CLOSED_KEY(item.owner))).then(x => {
@@ -129,23 +134,29 @@ const Outbox = (() => {
     });
   }
   /** B9 (Astra H3): saves a NEW entry, in one transaction with the check that its shift is not being handed over in another tab. */
-  const save = (item, pastMark) => tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item, pastMark, true).then(() => req(s.put(item))));
+  //  B11 (Astra H1): the entry carries the version that saved it (origin), so a later upgrade can tell it from an inherited one.
+  const save = (item, pastMark) => tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item, pastMark, true).then(() => req(s.put(Object.assign(item, { origin: ORIGIN })))));
   /** B9 (Astra H3): the start of "Close my shift", in ONE transaction: count this person's entries of the shift on the tablet; when
    *  there are none, mark the shift as being closed (saves of it in any tab are then refused until endClose). Resolves {left} (the
    *  count; no mark when it is not zero) and the mark's token. Rejects when the tablet cannot read its queue.
    *  B10 (Astra H2): a mark already there (another Close of this person) is never overwritten: {busy, mark} is returned, unless the
    *  caller takes over exactly that mark (takeOver = its token: its Close is known to be over, its tab gone). */
-  function beginClose(owner, productionDate, shiftCode, takeOver) {
+  //  B11 (Astra H3, H4): the mark is the Close's durable record: its token is the Close's own number (sent to the server), and it
+  //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
+  function beginClose(owner, productionDate, shiftCode, takeOver, visit) {
     return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
-      if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: { token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode }, left: null, token: null };
+      if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
+      if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
       return req(s.index('owner').getAll(owner)).then(all => {
         const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
         if (left) return { left, token: null };
         const token = newId();
-        return req(c.put({ owner, productionDate, shiftCode, at: new Date().toISOString(), token })).then(() => ({ left: 0, token }));
+        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit };
+        return req(c.put(mark)).then(() => ({ left: 0, token, mark: markOf(mark) }));
       });
     }));
   }
+  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit });
   /** Removes this Close's mark (only its own). B10 (Astra H3): closedVisit, when given, is the stint this Close handed over: new
    *  entries of it are refused on this tablet from now on (in the same transaction as the mark is removed). */
   const endClose = (owner, token, closedVisit) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => {
@@ -157,7 +168,7 @@ const Outbox = (() => {
     });
   }));
   /** B10 (Astra H2): this person's Close mark, if any (for the handover screen and a save that found it). */
-  const closeMark = owner => tx(CLOSING, 'readonly', c => req(c.get(owner)));
+  const closeMark = owner => tx(CLOSING, 'readonly', c => req(c.get(owner))).then(m => m ? markOf(m) : null);
   /** B9 (Astra H2): discards a refused entry only if it is still the refused revision the person was shown (same owner, same
    *  revision, still refused), in one transaction. Resolves true when it was removed, false when it changed (corrected, sent again).
    *  B10 (Astra H1): an inherited entry held for checking is discarded the same way (it need not be refused). */
@@ -267,7 +278,9 @@ const Outbox = (() => {
   async function counts(owner) {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
     const here = (all || []).filter(x => x.owner && x.owner.startsWith(location.origin + '|'));
-    return { mine: owner ? here.filter(x => x.owner === owner).length : 0, others: here.filter(x => x.owner !== owner).length };
+    // B11 (Astra L2): entries held for a person to check are counted apart: they wait for a person, not for the network
+    const others = here.filter(x => x.owner !== owner);
+    return { mine: owner ? here.filter(x => x.owner === owner).length : 0, others: others.length, othersHeld: others.filter(x => x.held).length, held: here.filter(x => x.held).length };
   }
   /** How many entries of OTHER people wait on this tablet (count only: their contents are never shown). */
   async function othersCount(owner) {
@@ -293,5 +306,7 @@ const Outbox = (() => {
     return `${hx.slice(0, 8)}-${hx.slice(8, 12)}-${hx.slice(12, 16)}-${hx.slice(16, 20)}-${hx.slice(20)}`;
   }
 
-  return { durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  /** B11 (cutover checklist): the tablet database's version, read without upgrading it. */
+  const dbVersion = () => new Promise(res => { let r; try { r = indexedDB.open(DB); } catch { res(null); return; } r.onsuccess = () => { const v = r.result.version; r.result.close(); res(v); }; r.onerror = () => res(null); r.onblocked = () => res(null); });
+  return { dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

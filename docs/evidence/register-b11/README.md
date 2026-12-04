@@ -1,0 +1,50 @@
+# Register stage B11: verification evidence (synthetic data only)
+
+Code under test: branch `claude/shopfloor-register-b11` (stacked on B10 at `e5be4bf`, PR #46; B10 on B9 `f9a4f53`, PR #45; B9 on B8 `3b72ba3`, PR #44; B8 on B7 `a48be88`, PR #43; B7 on `main` at `810937f`). Every account, machine, model, die and figure here is synthetic (`tools/register/e2e/seed.js`, `Register:SyntheticData=true`, `Register:Enabled=true` on the test API, and the tests' `SYN-*` names). No plant workbook or plant figure was used. The walkthrough's exported and edited workbooks are not kept in Git; the walkthrough recreates them.
+
+| Check | Result | File |
+|---|---|---|
+| Synthetic walkthrough through the real screens (Chromium, fresh test databases): B2 journeys, B3 trial cases and sheets, B4–B11 cases, the dashboard's one sign-in | 240 of 240 checks pass | `summary.txt`, `results.json` (each B9–B11 check's `detail` holds the tablet entry numbers, close numbers, stints and server ids) |
+| Screenshots: phone, Android tablet portrait and landscape, desktop; English and Hindi | 74 (new in B11: 58–62) | `screenshots.md` |
+| Accessibility (axe-core, WCAG 2.1 A and AA) on 15 screens | no serious or critical violation | `results.json` (`axe`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build; claude.ai store mocked in the browser, nothing published) | read without error; every dashboard check agrees; daily figures match the register (Overall 7.00 %); publish to the mock store completes | `dashboard_upload.json`, `register_export_expected.json` |
+| Integration suite on SQL Server (real API, low-privilege login) | 109 pass (register 35) | `integration_tests.txt` |
+| Unit suite | 510 pass (`RegisterSheetsTests` 35) | `unit_tests.txt` |
+| Die master tool (`tools/tests`) | 2 pass | — |
+| Hindi coverage | every screen sentence (443) and server refusal (88) has Hindi | `i18n_check.txt` |
+| Guard scans: SQL password, plant names (changed files and this folder) | none found | — |
+| Mutation | not run (owner, 3 Dec: basic tests only) | — |
+
+The walkthrough was run until it passed; only the last run is kept. What the earlier runs found:
+- A run stopped at check 127 with a page error: the register file was edited while the run was serving it (a syntax error for a few seconds). Rerun; no code change.
+- A run stopped at an older B3 case: a handover screen opened before another tab started the shift again named an ended stint; under B11's one-stint Close the server closed nothing new and the screen stayed on the shift. **Fix:** a Close naming an ended stint while a later one is open is refused `stint_changed` (integration test added), and the handover screen reads the shift from the server when it opens.
+- In the next run, the B11 case for a Close done on the server whose answer was lost found that, with the network up, the tablet now reads the shift again and shows the start screen with the open Close (*Check the Close*). The case was split: with the network down the same Close is sent again under the same number; with the network up *Check the Close* settles it (screenshot 62).
+- T30b: the send loop stops at an entry whose outcome is uncertain (no later entry overtakes it, as before B11), so the empty-payload receipt and the other-content receipt are tried one after the other.
+- Screenshot 62 showed a stray "null" under *Start your shift*: the new QM-handover note (M3) passed `null` to a DOM `append`, which wrote it on every start screen. **Fixed**, and the walkthrough now checks every screenshot for a stray "null", "undefined" or "NaN" line.
+
+## Astra's B10 findings and where each is tested
+
+| Finding | Test |
+|---|---|
+| H1 a B8 queue opened once by B9 (database version 3), then B10, sent both entries | Walkthrough B11 H1 (T27b): a tab runs the B8 files (`3b72ba3`, database version 2) and saves two copies of one reject (9 and 11, two numbers); the B9 files (`f9a4f53`) then open the queue once (sign-in screen only; database version 3, both entries left unmarked by B9); the B11 app opens (version 5). Both are held (`held: 'inherited'`, `inheritedFrom: 3`), nothing is stored, each card warns of the other (screenshot 58). Discard the 9, *Send* the 11: one row, under the 11's number |
+| H2 a `201` with the right metadata but `payload {}` led to *Correct* and a duplicate | Walkthrough B11 H2 (T30b): the API stores the entry and the tablet receives `201` with the stored entry's metadata and an **empty payload**; then, for a second entry, a complete receipt with **another quantity**; the look-ups answer *absent*. Each stays *Awaiting server confirmation* under its own number with no *Correct* (screenshot 59); after the proxy is removed each is stored once, under its own number, with its own quantity (9 and 4) |
+| H3 Close outstanding (no Web Locks; a lost answer with an "open" context) | Walkthrough B11 H3: (a) a Close whose request never reached the server: its number and stint are sent; a save in another tab is refused (values kept); *Check the Close* says the server has not received it; *Cancel the Close* records it Cancelled (the settle API answers *Cancelled*) and the form then saves once (screenshot 60). (b) A Close that reached the server, answer lost, network down: pressed again it is sent under the **same** number; the server answers without closing twice (settle: *Closed* for that stint); a form open across it cannot save. (c) The same with the network up: the start screen shows the Close with its number; *Check the Close* finds it done and its mark goes (screenshot 62). (d) No Web Locks: while the first Close is on its way, a second Close sends nothing and shows the first (screenshot 61); a third tab's save is refused, and refused as handed over once the first Close is answered; one close request in all. Integration `B11_close_numbers_stints_and_correction_roles`: a repeat of a Closed number changes nothing; *Unknown* → cancel → *Cancelled* → that Close is refused `close_cancelled`; another person cannot read it (404); a QM cannot settle (403) |
+| H4 a delayed Close for A ended B | Integration `B11_…`: Close of stint A pressed, the operator starts shift B, the Close of A arrives: A is handed over, B stays open and not handed over; the repeat changes nothing; context still names B. A Close without a stint is `400 attendance_required`; a stint of another shift `attendance_mismatch`; a used number with another stint `close_id_reused`. A Close naming an ended stint while another is open in the shop-shift is `409 stint_changed` |
+| H5 P40:R40 merged "Rejection % of production", P41 empty, R41 = 4 got AllAgree | Unit `B11_H5_a_counted_column_under_a_percentage_heading_is_named`: R41 is named with the heading and "merged P40:R40"; "Rate" over R40 alone is named too; the register's own export and the O40:P40 dispatch merge still agree. `B10_H5_…` now also names P41 |
+| M1 sign-out during Close stranded the Web Lock | Walkthrough B11 M1 (T28c): the close request is held at the API; another tab signs out; released: no `qr.register.close.*` lock is held, no mark is left; signed in again, the operator starts and closes a shift with one request, without *already being closed* |
+| M2 handover → restart → punch → move gave a wrong `stint_ended` | Integration `B11_…`: handed over at GDC-CAST, started again, a punch saved in the second stint, then a move to GDC-HT: the punch names its stint and is stored; one naming the handed-over stint is `stint_ended` (no row); one naming a stint of another station is `attendance_mismatch` |
+| M3 a QM-confirmed handover showed the shift open while a punch got `stint_ended` | Integration `B11_…`: the QM confirms the handover of an operator still at work: the stint ends; the context's `openShift` is null and `handedOverShift` names it; a punch of it is `stint_ended`; after starting again, the context shows the new stint and the punch is stored. The start screen shows the QM's handover with its time |
+| L1 a replay with original and attempt swapped was accepted | Integration `B11_…`: a correction stored naming original R and attempt C1; the same repeated: answered; with the two swapped: `409 submission_id_reused`; `ReplacedRole` is Original for R and Attempt for C1 |
+| L2 T23 and the sign-in note promised automatic sending | `TABLET_TRIAL.md` T23 and T30 reworded; the sign-in note counts held entries apart (*None is sent until they press Send*) |
+
+## Still open
+
+- The plant-server install stays on hold until the revised cutover checklist (`docs/register/TABLET_TRIAL.md`) is done on each tablet: every old queue inventoried offline and reconciled with the Quality Manager before anything is sent, held entries settled, no open Close, the active app version checked, one receipt per punch.
+- The parallel run stays on hold (Astra, B10) even after the device tests pass, until the duplicate-punch and handover findings are closed and the first supervised reconciliation has flagged an ambiguous counted column. The plant's sheets stay in use.
+- An entry whose outcome is uncertain holds the send loop: later entries wait behind it until it is settled (unchanged from B10; it keeps the order of entries).
+- A Close whose mark stays (no answer, server unreachable) blocks saves of that person on the tablet until it is checked or cancelled with the server; while the server cannot be reached, it cannot be settled.
+- Roster scope (Astra, B6 review): acceptable for synthetic accounts; to be narrowed before real staff accounts.
+- Possible false alarm (Astra, B7): a space-grouped part number right of Rej. Qty is still named (as *unknown*); to be checked at the first supervised reconciliation.
+- B3 M5 / plant question 13: the morning dashboard's rework total still leaves out RCM welding.
+- A shop retirement has no effective date.
+- Not verified here: Chromium only. The release-signed Android tablet (T1–T30b of `TABLET_TRIAL.md`), the Android screen reader, the plant network, a plant workbook and the plant's Hindi review all need the plant.

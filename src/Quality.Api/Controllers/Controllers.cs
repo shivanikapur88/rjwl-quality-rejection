@@ -54,7 +54,8 @@ public sealed class HealthController : ControllerBase
             (N'qa.ShiftAttendance', N'UPDATE', N'HandoverAt'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverBy'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverNote'),
             (N'qa.RegisterStationMachineHistory', N'SELECT', NULL), (N'qa.RegisterStationMachineHistory', N'INSERT', NULL),
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
-            (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy')
+            (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
+            (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -492,7 +493,10 @@ public sealed class RegisterController : ApiControllerBase
     public RegisterController(Quality.Core.Register.RegisterService svc, Quality.Data.EfRegisterStore store) { _svc = svc; _store = store; }
 
     public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds);
-    public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0);
+    /// <param name="AttendanceId">B11 (Astra H4): the stint the operator's Close is for (taken when Close was pressed).</param>
+    /// <param name="CloseId">B11 (Astra H3): this Close's own number, chosen on the tablet; a repeat is answered, never done twice.</param>
+    public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0, Guid? AttendanceId = null, Guid? CloseId = null);
+    public sealed record SettleCloseBody(bool Cancel);
     public sealed record ReopenBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string Reason);
     public sealed record CoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId);
     public sealed record ConfirmHandoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, Guid AttendanceId, string? Reason);
@@ -578,7 +582,12 @@ public sealed class RegisterController : ApiControllerBase
         Map(await _svc.HandoverAsync(Me, shopId, productionDate, shiftCode, unsyncedOnDevice));
 
     [HttpPost("shifts/close")]
-    public async Task<IActionResult> Close([FromBody] ShiftBody b) => Map(await _svc.CloseShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UnsyncedOnDevice));
+    public async Task<IActionResult> Close([FromBody] ShiftBody b) => Map(await _svc.CloseShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UnsyncedOnDevice, b.AttendanceId, b.CloseId));
+
+    /// <summary>B11 (Astra H3): what became of a Close whose answer the tablet did not get: Closed (with its stint), Unknown (not
+    /// seen; it may still arrive), or, with cancel, Cancelled (not seen, and refused if it arrives later).</summary>
+    [HttpPost("shifts/close/{id:guid}/settle")]
+    public async Task<IActionResult> SettleClose(Guid id, [FromBody] SettleCloseBody b) => Map(await _svc.SettleCloseAsync(Me, id, b.Cancel));
 
     /// <summary>A Quality Manager confirms an operator's handover, with how it was checked (B3, Astra H4).</summary>
     [HttpPost("shifts/handover/confirm")]

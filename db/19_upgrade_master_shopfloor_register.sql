@@ -515,6 +515,31 @@ IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.Registe
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19c_register_replacements')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19c_register_replacements');
 GO
+-- B11 (Astra L1): the role of each id a correction replaces: 'Original' (the entry first corrected) or 'Attempt' (a retired
+-- correction of it). A repeat of the correction must name each id in the same role.
+IF OBJECT_ID(N'qa.RegisterRetiredIds', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterRetiredIds', N'ReplacedRole') IS NULL
+    ALTER TABLE qa.RegisterRetiredIds ADD ReplacedRole nvarchar(10) NULL CONSTRAINT CK_RegisterRetiredIds_ReplacedRole CHECK (ReplacedRole IN (N'Original', N'Attempt'));
+GO
+-- B11 (Astra H3/H4): each "Close my shift" carries its own number, chosen on the tablet when Close is pressed, and the stint it
+-- closes. The server records the outcome under that number (Closed), or a tablet that lost the answer settles it: a number never
+-- seen is then recorded as Cancelled, so the Close is refused if it arrives later. Both take the lock 'qr-register-close:<id>'.
+IF OBJECT_ID(N'qa.RegisterCloseOps', N'U') IS NULL
+CREATE TABLE qa.RegisterCloseOps (
+    CloseId        uniqueidentifier NOT NULL CONSTRAINT PK_RegisterCloseOps PRIMARY KEY,
+    UserId         int              NOT NULL CONSTRAINT FK_RegisterCloseOps_Users REFERENCES qa.Users(Id),
+    AttendanceId   uniqueidentifier NULL,
+    ShopId         int              NULL,
+    ProductionDate date             NULL,
+    ShiftCode      nvarchar(10)     NULL,
+    Outcome        nvarchar(10)     NOT NULL CONSTRAINT CK_RegisterCloseOps_Outcome CHECK (Outcome IN (N'Closed', N'Cancelled')),
+    At             datetime2(3)     NOT NULL
+);
+GO
+IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND OBJECT_ID(N'qa.RegisterCloseOps', N'U') IS NOT NULL
+   AND COL_LENGTH(N'qa.RegisterRetiredIds', N'ReplacedRole') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19d_register_close_ops')
+    INSERT INTO qa.SchemaVersions (Script) VALUES (N'19d_register_close_ops');
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

@@ -297,21 +297,63 @@ public sealed class EfRegisterStore : IRegisterStore
     }
 
     /// <summary>B9 (Astra H1): see <see cref="IRegisterStore.LinkReplacementAsync"/>. ReplacedBy is set once and never changed.</summary>
-    public async Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId)
+    public async Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId, string role)
     {
         if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("LinkReplacementAsync runs inside the insert's transaction.");
         if (!await IdLockAsync(retiredId)) return ReplacementLink.NotRetired;
         var row = (await _db.Database.SqlQueryRaw<RetiredRow>("SELECT RetiredBy, ReplacedBy FROM qa.RegisterRetiredIds WHERE SubmissionId = {0}", retiredId).ToListAsync()).Single();
         if (row.RetiredBy != userId) return ReplacementLink.OtherOwner;
         if (row.ReplacedBy is Guid other) return other == replacementId ? ReplacementLink.Linked : ReplacementLink.AlreadyReplaced;
-        await _db.Database.ExecuteSqlRawAsync("UPDATE qa.RegisterRetiredIds SET ReplacedBy = {1} WHERE SubmissionId = {0} AND ReplacedBy IS NULL", retiredId, replacementId);
+        await _db.Database.ExecuteSqlRawAsync("UPDATE qa.RegisterRetiredIds SET ReplacedBy = {1}, ReplacedRole = {2} WHERE SubmissionId = {0} AND ReplacedBy IS NULL", retiredId, replacementId, role);
         return ReplacementLink.Linked;
     }
     private sealed class RetiredRow { public int RetiredBy { get; set; } public Guid? ReplacedBy { get; set; } }
+    private sealed class LinkRow { public Guid SubmissionId { get; set; } public string? ReplacedRole { get; set; } }
 
-    /// <summary>B10 (Astra M4): see <see cref="IRegisterStore.ReplacedForAsync"/>.</summary>
-    public async Task<IReadOnlyList<Guid>> ReplacedForAsync(Guid replacementId) =>
-        await _db.Database.SqlQueryRaw<Guid>("SELECT SubmissionId AS [Value] FROM qa.RegisterRetiredIds WHERE ReplacedBy = {0}", replacementId).ToListAsync();
+    /// <summary>B10 (Astra M4) / B11 (Astra L1): see <see cref="IRegisterStore.ReplacedForAsync"/>. A link recorded before B11 has no
+    /// role: it was the original (B9 linked only the original).</summary>
+    public async Task<IReadOnlyList<ReplacedLink>> ReplacedForAsync(Guid replacementId) =>
+        (await _db.Database.SqlQueryRaw<LinkRow>("SELECT SubmissionId, ReplacedRole FROM qa.RegisterRetiredIds WHERE ReplacedBy = {0}", replacementId).ToListAsync())
+        .Select(x => new ReplacedLink(x.SubmissionId, x.ReplacedRole ?? ReplacedRoles.Original)).ToList();
+
+    private sealed class CloseOpRow { public Guid CloseId { get; set; } public int UserId { get; set; } public Guid? AttendanceId { get; set; } public int? ShopId { get; set; } public DateTime? ProductionDate { get; set; } public string? ShiftCode { get; set; } public string Outcome { get; set; } = ""; public DateTime At { get; set; } }
+    private async Task<CloseOp?> CloseOpLockedAsync(Guid closeId)
+    {
+        var rc = (await _db.Database.SqlQueryRaw<int>(
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", $"qr-register-close:{closeId:D}").ToListAsync()).Single();
+        if (rc < 0) throw new RegisterShiftBusyException();
+        var r = (await _db.Database.SqlQueryRaw<CloseOpRow>("SELECT CloseId, UserId, AttendanceId, ShopId, CAST(ProductionDate AS datetime2) AS ProductionDate, ShiftCode, Outcome, At FROM qa.RegisterCloseOps WHERE CloseId = {0}", closeId).ToListAsync()).FirstOrDefault();
+        return r is null ? null : new CloseOp(r.CloseId, r.UserId, r.AttendanceId, r.ShopId, r.ProductionDate is DateTime d ? DateOnly.FromDateTime(d) : null, r.ShiftCode, r.Outcome, Utc(r.At));
+    }
+    private Task InsertCloseOpAsync(CloseOp op)
+    {
+        static Microsoft.Data.SqlClient.SqlParameter P(string n, System.Data.SqlDbType t, object? v) => new(n, t) { Value = v ?? DBNull.Value };
+        return _db.Database.ExecuteSqlRawAsync("INSERT INTO qa.RegisterCloseOps (CloseId, UserId, AttendanceId, ShopId, ProductionDate, ShiftCode, Outcome, At) VALUES (@c, @u, @a, @s, @d, @sh, @o, @at)",
+            P("@c", System.Data.SqlDbType.UniqueIdentifier, op.CloseId), P("@u", System.Data.SqlDbType.Int, op.UserId), P("@a", System.Data.SqlDbType.UniqueIdentifier, op.AttendanceId),
+            P("@s", System.Data.SqlDbType.Int, op.ShopId), P("@d", System.Data.SqlDbType.Date, op.ProductionDate?.ToDateTime(TimeOnly.MinValue)), P("@sh", System.Data.SqlDbType.NVarChar, op.ShiftCode),
+            P("@o", System.Data.SqlDbType.NVarChar, op.Outcome), P("@at", System.Data.SqlDbType.DateTime2, op.At));
+    }
+
+    /// <summary>B11 (Astra H3): see <see cref="IRegisterStore.HoldCloseOpAsync"/>.</summary>
+    public async Task<CloseOp?> HoldCloseOpAsync(Guid closeId)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("HoldCloseOpAsync runs inside the Close's transaction.");
+        return await CloseOpLockedAsync(closeId);
+    }
+    public async Task AddCloseOpAsync(CloseOp op)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("AddCloseOpAsync runs inside the Close's transaction.");
+        await InsertCloseOpAsync(op);
+    }
+    /// <summary>B11 (Astra H3): see <see cref="IRegisterStore.SettleCloseOpAsync"/>.</summary>
+    public async Task<CloseOp?> SettleCloseOpAsync(Guid closeId, int userId, bool cancel, DateTime at)
+    {
+        await using var tx = await _db.Database.BeginTransactionAsync();
+        var op = await CloseOpLockedAsync(closeId);
+        if (op is null && cancel) { op = new CloseOp(closeId, userId, null, null, null, null, CloseOutcomes.Cancelled, at); await InsertCloseOpAsync(op); }
+        await tx.CommitAsync();
+        return op;
+    }
 
     public async Task<bool> TryInsertAsync(Submission s)
     {
@@ -445,6 +487,13 @@ public sealed class EfRegisterStore : IRegisterStore
             MachineIds = string.Join(',', a.MachineIds), StartedAt = a.StartedAt });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         await tx.CommitAsync();
+    }
+
+    public async Task<int> EndAttendanceByIdsAsync(IReadOnlyCollection<Guid> ids, DateTime at)
+    {
+        if (ids.Count == 0) return 0;
+        var list = ids.ToList();
+        return await _db.Set<ShiftAttendanceRow>().Where(x => list.Contains(x.Id) && x.EndedAt == null).ExecuteUpdateAsync(u => u.SetProperty(x => x.EndedAt, at));
     }
 
     public Task<int> EndAttendanceAsync(int userId, DateTime at) =>
