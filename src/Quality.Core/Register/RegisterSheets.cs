@@ -177,7 +177,7 @@ public sealed class RegisterSheetsService
         var verdict = summary.Status + ". " + summary.Verdict;
         var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
             verdict.Length > 400 ? verdict[..397] + "..." : verdict,
-            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }

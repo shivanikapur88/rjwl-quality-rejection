@@ -1,4 +1,4 @@
-# Paperless shop-floor register (Stages B1 to B6)
+# Paperless shop-floor register (Stages B1 to B7)
 
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
@@ -11,6 +11,8 @@ Stage B4 fixes Astra's B3 findings (High 1–9 and the seven Medium findings) an
 Stage B5 fixes Astra's B4 findings (High 1–7, Medium 1–5); see *Stage B5* below.
 
 Stage B6 fixes Astra's B5 findings (High 1–8, Medium 1–3) and adds three cases to the tablet trial; see *Stage B6* below.
+
+Stage B7 fixes Astra's B6 findings (High 1–7, Medium 1–4), adds four cases to the tablet trial (T16–T19), and switches the register **off** on any server that is not configured for it; see *Stage B7* below.
 
 All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
 
@@ -39,7 +41,7 @@ The dashboard (`/dashboard/`) has a **Shop-floor register** tab group after *Sup
 
 **One sign-in, in the same browser tab.** A tab opens the register already signed in, on that screen, with **Back to dashboard** in its header. A supervisor who signs in at the register is signed in to the dashboard too. Signing out of either, or a session that has ended, signs out of both. An operator's sign-in at the register never opens the dashboard. The API still checks every permission on every call.
 
-**Signing out ends every tab (B5).** The browser keeps a sign-out counter for the device (localStorage `qr.device.signout`). Each session records the counter at sign-in; signing out of the dashboard or the register in any tab raises it. Every other tab of either app checks it when it regains focus, is shown again from the back/forward cache, sees the storage change, or makes an API call, and returns to the sign-in screen ("You were signed out on this device"). Going back after a sign-out shows no screen of the earlier session. B6: the sign-out is also announced on a `BroadcastChannel` (`qr.device`), so other tabs end even when the counter cannot be written (the tab that signed out then says so); a counter that cannot be read ends the session; a sign-in or any answer that arrives after a sign-out is dropped.
+**Signing out ends every tab (B5).** The browser keeps a sign-out counter for the device (localStorage `qr.device.signout`). Each session records the counter at sign-in; signing out of the dashboard or the register in any tab raises it. Every other tab of either app checks it when it regains focus, is shown again from the back/forward cache, sees the storage change, or makes an API call, and returns to the sign-in screen ("You were signed out on this device"). Going back after a sign-out shows no screen of the earlier session. B6: the sign-out is also announced on a `BroadcastChannel` (`qr.device`), so other tabs end even when the counter cannot be written (the tab that signed out then says so); a counter that cannot be read ends the session; a sign-in or any answer that arrives after a sign-out is dropped. B7: sign-outs are ordered by their counter value, never by the tablet's clock. Each sign-in records the sign-out values the tab knew of when it started; a broadcast of any other value ends the session, and also a sign-in still on its way. An answer is checked again once its body has arrived, so a late body (a 401 too) can neither draw the earlier person's screen nor end the next person's session.
 
 **Deployment: the API is root-relative.** Both apps call the API at `/api/...` from the site root, and the dashboard links to the register at `../register/`. Serve `/dashboard/`, `/register/` and `/api/` from the same origin at the root. A path base (for example `https://host/quality/`) is not supported: the API calls would miss it. The two service workers each keep only their own cache (`qr-dashboard-*`, `qr-register-*`) and never delete the other's.
 
@@ -61,7 +63,7 @@ A button in the header switches the screens between English and हिन्द�
 
 Every entry is saved on the tablet (IndexedDB) **before** it is sent, under an id chosen on the tablet, and it shows one of these states:
 - **Saved on this tablet:** the tablet is offline, or the entry has not been sent yet.
-- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry.
+- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry. The card shows the entry number (B7), so the Quality Manager can find it. If a later send of it is refused, the tablet asks the server to settle the number (B7): the server either holds the entry (it is received) or retires the number, so the earlier send is refused whenever it arrives. Only then is the entry offered for correction (under a new number) or discarding. No clock on the tablet decides this.
 - **Submitted for approval:** the server has the entry. From then on, the server's state is shown (returned, approved, voided).
 - **Not accepted:** the server refused the entry, for example a second production count for the machine-shift or a late entry into a closed shift. The reason is shown, and the operator corrects and resends it or discards it.
 
@@ -219,7 +221,27 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 | M2 a footer row was classified from any text in the row, TOTAL before % | Only the label cell is read; a %/average/target/PPM/rate label is calculated before a TOTAL label is considered; a TOTAL label must be the whole label (for example "Total", "Grand total", "Total Qty", "MTD") |
 | M3 "1–31 May" was shown for the two dates 1 and 31 May | The headline names the dates: "2 selected dates reconciled (1 and 31 May)"; a gap in the covered dates is never written as a range. Dates not selected are listed as *Not selected for this run, not compared*, apart from those before cutover |
 
-**Scope note (Astra, optional; unchanged in B6).** The start-up context of a reviewer (Quality Manager, plant QM) or of Management lists the user ID and display name of **every register user in the plant**, not only those of the reader's shops, so that any entry's author or decider can be named. It holds no passwords, PINs, roles or shop assignments. Narrowing it to the reader's shops is a plant decision for the trial; the review screens would then show an ID for people outside them.
+**Scope note (Astra, optional; unchanged in B6 and B7).** The start-up context of a reviewer (Quality Manager, plant QM) or of Management lists the user ID and display name of **every register user in the plant**, not only those of the reader's shops, so that any entry's author or decider can be named. It holds no passwords, PINs, roles or shop assignments. Narrowing it to the reader's shops is a plant decision for the trial; the review screens would then show an ID for people outside them.
+
+## Stage B7 (Astra's B6 review)
+
+| Finding | Fix |
+|---|---|
+| H1 an uncertain send could become discardable while its original request could still arrive (two numbers, one entry) | The server settles an entry number (`POST submissions/{id}/retire`): under the same per-number lock as a submit, it answers with the entry it holds, or records the number as retired (`qa.RegisterRetiredIds`). A submit of a retired number is refused (`409 id_retired`) and never stored. The tablet asks for this when a send of an entry whose earlier send is unknown is refused, and before discarding such an entry. A correction of a retired or once-uncertain entry gets a new number. The old two-minute quiet window is gone |
+| H2 a held screen refresh after a send could keep the browser's send lock, so the next person's entries were never sent | The lock is released before the screen is refreshed. Nothing that a sign-out can drop is awaited while it is held: sends (60 s) and look-ups (20 s) carry their owner's token and a time limit |
+| H3 the visit check ended before the answer's body arrived (a late 401 signed the next person out; a late handover answer drew the earlier operator's message) | The register's and the dashboard's API helpers check the person again after reading the body, before a 401 is handled and before anything is drawn. The handover screen checks after every wait. A 401 ends only the session that asked (also on the dashboard's machine labels) |
+| H4 a broadcast could miss a sign-in on its way, or end a newer session (clock order) | See *Signing out ends every tab*: sign-outs are ordered by their counter value; a broadcast ends a sign-in on its way, and a session ends only for a sign-out it did not know of |
+| H5 three workbook edits got a complete monthly all-clear: a footer labelled with a quantity and a "%", a number written "1 234" as text, a figure under a Rej. Trends heading the register does not count | Calculated footers are recognised by the whole label; numeric text with grouping or a unit is a figure; every populated Rej. Trends column is classified from its heading, and a figure under one the register does not count is a failed check (see `COVERAGE_MATRIX.md`, *Stage B7*) |
+| H6 deactivating a shift definition made a reopened day complete | Close records, attendance and entries keep their shift codes: a day's finality and its missing counts are decided from every shift that has any of them; only *expected* shifts come from active definitions. *Not worked* works on an inactive shift that has a close record |
+| H7 the production package did not limit the register to the trial | `Register:Enabled` (default **off**) and `Register:Participants` (employee codes). With the register off, every register operation is refused (`register_off`); with a list, only listed people may use it (`not_participant`); on a server with real data and no cutover, an empty list refuses everyone (`register_trial_unlisted`). The screens show the server's sentence at sign-in. Cutover stays a reporting rule. The trial runs on a separate instance with its own fresh databases (`TABLET_TRIAL.md`, step 1) |
+| M1 automatic retries could keep a refused entry awaiting indefinitely | Settled by the server (H1) at the first refusal after an unknown outcome; an awaiting card shows its entry number and "If it stays waiting while the network works, show this entry number to the Quality Manager" |
+| M2 two tabs without Web Locks could both send | Claiming an entry for a send is one IndexedDB read-write transaction in every browser (read, check another tab's claim, mark it awaiting, write the claim); every change after the send is made only while the tab still holds the claim. The server's same-id rule stays |
+| M3 the runbook's install sequences stopped at 18; readiness did not check the register | `DATABASE_RUNBOOK.md`: both sequences run through 19, then 15 in all three databases, also where 15 ran before. Readiness has a `register` component: `off`, or `ok` only when the API login holds every grant the register needs (503 otherwise) |
+| M4 an empty final selection read "does not agree" | "No figures to compare" when nothing was compared and nothing differs or failed |
+
+**Trial cases added (`TABLET_TRIAL.md`):** T16 a late answer body across a handover, T17 a held refresh and the next person's sends, T18 a send that arrives more than two minutes late, T19 a sign-in under way while another tab cannot write its sign-out note (and an earlier sign-out with the clock set back).
+
+**Roster scope (Astra, B6 review): still open.** Acceptable for a trial with synthetic accounts only. Before real staff accounts are used, Astra recommends returning only the people of the reader's shops plus the authors and deciders of the records they can see; the plant QM can keep the plant-wide list. Not changed in B7.
 
 ## API (`/api/register`)
 
@@ -231,6 +253,7 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 | POST | `submissions` |
 | GET | `submissions`, `submissions/{id}` |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` |
+| POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}` |
 | GET | `shifts/handover` |
 | POST | `shifts/close`, `shifts/reopen`, `shifts/cover` |
 | GET | `reports/morning`, `reports/period` |

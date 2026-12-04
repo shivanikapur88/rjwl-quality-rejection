@@ -490,6 +490,16 @@ IF COL_LENGTH(N'qa.RegisterReconciliations', N'Scope') IS NULL
         MonthComplete bit          NOT NULL CONSTRAINT DF_RegisterReconciliations_MonthComplete DEFAULT (0),
         Controls      int          NOT NULL CONSTRAINT DF_RegisterReconciliations_Controls DEFAULT (0) CONSTRAINT CK_RegisterReconciliations_Controls CHECK (Controls >= 0);
 GO
+-- B7 (Astra H1): entry ids a tablet withdrew after it could not tell whether its send arrived. Retiring an id and inserting a
+-- submission take the same lock on the id (sp_getapplock 'qr-register-id:<id>'), so a late send of a retired id is refused and a
+-- retire that comes after the send arrived returns the stored entry instead. Append-only.
+IF OBJECT_ID(N'qa.RegisterRetiredIds', N'U') IS NULL
+CREATE TABLE qa.RegisterRetiredIds (
+    SubmissionId uniqueidentifier NOT NULL CONSTRAINT PK_RegisterRetiredIds PRIMARY KEY,
+    RetiredBy    int              NOT NULL CONSTRAINT FK_RegisterRetiredIds_Users REFERENCES qa.Users(Id),
+    RetiredAt    datetime2(3)     NOT NULL
+);
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

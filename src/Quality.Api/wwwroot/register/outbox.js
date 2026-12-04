@@ -61,6 +61,46 @@ const Outbox = (() => {
   /** B3 (Astra H5): a corrected entry replaces the refused one in ONE transaction: never both, never neither. */
   const replace = (oldId, item) => tx(STORE, 'readwrite', s => { s.delete(oldId); return req(s.put(item)); });   // both requests in order, one commit
 
+  /** B7 (Astra M2): claims an entry for sending, in ONE read-write transaction: read it, check no other tab claimed it less than
+   *  claimMs ago, mark it "awaiting" and uncertain (an earlier send's unknown outcome is returned as priorUnknown), count the
+   *  attempt and write the claim. Two tabs can never both claim it, with or without Web Locks. Resolves null when the entry is
+   *  gone, {busy} when another tab holds a fresh claim, else {item, priorUnknown}. */
+  function claim(id, tab, claimMs) {
+    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+      const g = s.get(id);
+      g.onerror = () => reject(g.error);
+      g.onsuccess = () => {
+        const it = g.result;
+        if (!it || it.state === 'refused') { resolve(null); return; }
+        const at = it.sending ? Date.parse(it.sending.at) : NaN;
+        // a claim of another tab within claimMs either way (a clock moved back still counts as recent)
+        if (it.sending && it.sending.tab !== tab && Math.abs(Date.now() - at) < claimMs) { resolve({ busy: true }); return; }
+        const priorUnknown = !!it.uncertain;
+        const now = new Date().toISOString();
+        Object.assign(it, { state: 'awaiting', uncertain: true, attempts: (it.attempts || 0) + 1, lastTry: now, sending: { tab, at: now } });
+        const w = s.put(it);
+        w.onerror = () => reject(w.error);
+        w.onsuccess = () => resolve({ item: it, priorUnknown });
+      };
+    }));
+  }
+  /** B7 (Astra M2): changes a claimed entry after its send, in ONE read-write transaction, only while this tab still holds its
+   *  claim (or nobody does). fn changes the stored copy; resolves the copy, or null when the entry is gone or another tab claimed it. */
+  function update(id, tab, fn) {
+    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+      const g = s.get(id);
+      g.onerror = () => reject(g.error);
+      g.onsuccess = () => {
+        const it = g.result;
+        if (!it || (it.sending && it.sending.tab !== tab)) { resolve(null); return; }
+        fn(it);
+        const w = s.put(it);
+        w.onerror = () => reject(w.error);
+        w.onsuccess = () => resolve(it);
+      };
+    }));
+  }
+
   async function forOwner(owner) {
     const all = await tx(STORE, 'readonly', s => req(s.index('owner').getAll(owner)));
     return (all || []).sort((a, b) => a.savedAt.localeCompare(b.savedAt));
@@ -89,5 +129,5 @@ const Outbox = (() => {
     return `${hx.slice(0, 8)}-${hx.slice(8, 12)}-${hx.slice(12, 16)}-${hx.slice(16, 20)}-${hx.slice(20)}`;
   }
 
-  return { durable, put, get, del, replace, forOwner, othersCount, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { durable, put, get, del, replace, claim, update, forOwner, othersCount, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();
