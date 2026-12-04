@@ -776,7 +776,7 @@ async function main() {
     const lateCard = await card(da, 'SYN-B7-LATE').innerText().catch(() => '');
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B7 H1 (T18): a 502, the clock 130 s on, then a refused resend: the tablet has the server settle the entry number; it is retired, so the entry can be corrected or discarded',
-      b7refused >= 1 && b7retires >= 1 && (await card(da, 'SYN-B7-LATE').locator('.chip.refused').count()) === 1 && /Discard/.test(lateCard) && rem(bl, 'SYN-B7-LATE').length === 0,
+      b7refused >= 1 && b7retires >= 1 && (await card(da, 'SYN-B7-LATE').locator('.chip.refused').count()) === 1 && /Discard/.test(lateCard) && /its number is closed/.test(lateCard) && rem(bl, 'SYN-B7-LATE').length === 0,
       `posts ${b7posts}, refused ${b7refused}, settles ${b7retires}: ${lateCard.replace(/\s+/g, ' ').slice(0, 200)}`);
     await shot(da, '42_b7_h1_entry_number_retired', 'tablet', 'B7 (Astra H1, trial T18): the first send got a 502, the tablet clock moved 130 s on, and the resend was refused. The tablet asked the server to settle the entry number; the server retired it, so the earlier send can never be stored. Only now is the entry offered for correction or discarding.');
     await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Discard' }).click();

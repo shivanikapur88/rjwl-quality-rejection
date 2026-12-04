@@ -269,12 +269,12 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 
 | Suite | Result |
 |---|---|
-| Unit: register rules, and (B3–B6) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 29) | 504 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 27, including the B3–B6 export, reconciliation, set-up, plant scope, month binding, snapshot, station-move sequence, and (B6) the snapshot retry re-reading names, a reopened shift and a retired shop) | pass |
-| Whole integration suite | 101 pass |
+| Unit: register rules, and (B3–B7) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 31) | 506 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 27, including the B3–B6 export, reconciliation, set-up, plant scope, month binding, snapshot, station-move sequence, (B6) the snapshot retry re-reading names, a reopened shift and a retired shop, and (B7) retired entry numbers under concurrent sends, a reopened shift with its definition deactivated, the register switch and its readiness check; 30 in all) | pass |
+| Whole integration suite | 104 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 53 screenshots, axe on 15 screens; B5 adds the send cut off by a closed page and by a 502, sign-out across tabs, the tab strip on a tablet, both service workers, and the dashboard's register publish; B6 adds a second tab while a send is on its way (with and without Web Locks), late answers across a sign-out, storage failures at sign-out, and a question left open at handover) | 172 of 172 checks pass (`docs/evidence/register-b6/`) |
-| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b6/dashboard_upload.json`) |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 57 screenshots, axe on 15 screens; B5 adds the send cut off by a closed page and by a 502, sign-out across tabs, the tab strip on a tablet, both service workers, and the dashboard's register publish; B6 adds a second tab while a send is on its way (with and without Web Locks), late answers across a sign-out, storage failures at sign-out, and a question left open at handover; B7 adds T16–T19 and two tabs claiming at once) | 191 of 191 checks pass (`docs/evidence/register-b7/`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b7/dashboard_upload.json`) |
 | Hindi coverage (`tools/register/i18n_check.js`) | every screen sentence and server refusal has Hindi |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
@@ -292,7 +292,7 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-## Readiness (stage B6)
+## Readiness (stage B7)
 
 | Item | State | Evidence or what is missing |
 |---|---|---|
@@ -300,10 +300,11 @@ The integration tests cover:
 | Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
 | Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
 | Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; `hindi_review.csv` for the reviewer; plant question 12 |
-| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed; B5: every read quantity accounted for, covered period before cutover; B6: unreadable controls, the edges of the read area, footer labels, selected dates, snapshot retry, reopened shifts, retired shops) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
-| The register inside the Quality web dashboard (tabs, one sign-in, sign-out across tabs) | Ready for review | Walkthrough screenshots 31–32, 34–37 and the B4/B5 dashboard checks; B6 cross-tab cases (screenshots 38–41) |
+| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed; B5: every read quantity accounted for, covered period before cutover; B6: unreadable controls, the edges of the read area, footer labels, selected dates, snapshot retry, reopened shifts, retired shops; B7: whole-label footers, numeric text, uncounted Rej. Trends columns, historical shifts, no figures to compare) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| The register inside the Quality web dashboard (tabs, one sign-in, sign-out across tabs) | Ready for review | Walkthrough screenshots 31–32, 34–37 and the B4/B5 dashboard checks; B6 cross-tab cases (screenshots 38–41); B7 late bodies, lock and sign-out order (screenshots 43–45) |
+| Register switch (`Register:Enabled`, `Register:Participants`) and the readiness `register` check | Ready for review | Integration `B7_H7_M3_…`; off by default in the release template |
 | Plant set-up from one list (dry run first) | Ready for review | Integration test; `tools/register/setup.js` |
-| Supervised one-tablet synthetic trial | Kit ready (B5 adds T10–T12, B6 adds T13–T15); **not run** | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
+| Supervised one-tablet synthetic trial | Kit ready (B5 adds T10–T12, B6 adds T13–T15, B7 adds T16–T19); **not run**. On a separate test instance with its own databases (Astra, B6 review) | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
 | Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |
 | Supervised November review on the register | **Not run** | Needs the plant's sign-off on the station-machine list (question 11) and a cutover date |
 | Live capture on a shared, release-signed Android tablet: save, recovery and handover | **Not run** | Needs the tablet, the plant network and a release-signed install; live capture stays on hold until these pass |

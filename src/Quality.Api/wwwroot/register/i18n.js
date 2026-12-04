@@ -41,6 +41,7 @@ const I18N = (() => {
     "Not selected for this run, not compared: {0} ({1} dates).": "इस मिलान के लिए चुनी नहीं गईं, तुलना नहीं हुई: {0} ({1} तारीखें)।",
     // B7: Astra's B6 findings (retired entry numbers, the register switch, nothing to compare)
     "Entry number:": "एंट्री नंबर:",
+    "This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.": "यह एंट्री रजिस्टर में नहीं है, और इसका नंबर बंद कर दिया गया है, इसलिए इसे पहले भेजी गई कोशिश कभी दर्ज नहीं होगी। इसे सुधारें (यह नए नंबर से भेजी जाएगी) या हटा दें।",
     "If it stays waiting while the network works, show this entry number to the Quality Manager. Do not enter it again.": "अगर नेटवर्क चलते हुए भी यह रुकी रहे, तो यह एंट्री नंबर क्वालिटी मैनेजर को दिखाएँ। इसे दोबारा न भरें।",
     "No figures to compare: neither the register nor the sheets record a figure on the dates compared.": "तुलना के लिए कोई आँकड़ा नहीं: मिलान की गई तारीखों पर न रजिस्टर में और न शीट में कोई आँकड़ा दर्ज है।",
     "The server could not confirm this entry yet, so it is kept. Try again when the network works.": "सर्वर अभी इस एंट्री की पुष्टि नहीं कर सका, इसलिए यह रखी गई है। नेटवर्क चलने पर फिर कोशिश करें।",

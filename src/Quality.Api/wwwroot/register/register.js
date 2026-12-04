@@ -718,6 +718,8 @@
       if (item.o.uncertain && item.o.state !== 'refused')
         li.append(el('p', { class: 'hint', text: 'If it stays waiting while the network works, show this entry number to the Quality Manager. Do not enter it again.' }));
       if (item.o.state === 'refused') {
+        // B7 (Astra H1): the server retired this entry's number, so no earlier send of it can still arrive
+        if (item.o.retired) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
         if (item.o.code === 'shift_closed' && !item.o.retired) {
           // B3 (Astra H5): the shift was closed before this entry arrived. It stays here for the Quality Manager: they reopen the
           // shift (then "Send again") or record it as an amendment (then discard this copy).
