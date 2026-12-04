@@ -1,0 +1,13 @@
+{
+ "days": {
+  "2026-12-03": {
+   "gdc_production": 100,
+   "cr": 4,
+   "mshop_production": 80,
+   "mr": 1,
+   "cram": 2,
+   "warm_up": 2,
+   "machine_setting": 1
+  }
+ }
+}
