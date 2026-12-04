@@ -561,7 +561,7 @@ public sealed class RegisterController : ApiControllerBase
     public async Task<IActionResult> StationHistory() => Ok(await _store.GetStationMapChangesAsync());
 
     // ------------------------------------------------------------------ B3: the register beside the plant's sheets
-    public sealed record AnalysisDatasetBody(string? Month, bool DryRun = true, Guid? BasedOnRevision = null, bool ConfirmPeriodChange = false);
+    public sealed record AnalysisDatasetBody(string? Month, bool DryRun = true, Guid? BasedOnRevision = null, bool ConfirmPeriodChange = false, string? Fingerprint = null);
 
     /// <summary>The register month as a DPR workbook (the plant's layout) that the morning dashboard's "Upload sheets" reads.
     /// Only days whose expected shifts are all closed or confirmed as not worked; the "Register export" sheet names the rest.</summary>
@@ -571,17 +571,21 @@ public sealed class RegisterController : ApiControllerBase
         var r = await sheets.ExportDprAsync(Me, month);
         if (!r.IsSuccess) return Map(r);
         Response.Headers["X-Register-Days"] = string.Join(",", r.Value!.Days.Select(d => d.ToString("yyyy-MM-dd")));
+        // B4: shown beside the download (Astra M5: the RCM welding the morning dashboard leaves out; H4: rejects left out of the rate)
+        Response.Headers["X-Register-Rcm-Welding"] = r.Value.RcmWelding.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Response.Headers["X-Register-Left-Out"] = r.Value.LeftOut.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        Response.Headers["X-Register-Reads"] = r.Value.Attempts.ToString(System.Globalization.CultureInfo.InvariantCulture);   // H9: >1 when the register changed during a read
         return File(r.Value.File, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", r.Value.FileName);
     }
 
     /// <summary>Reconciles the plant's DPR workbook with the register (day by day, model by model, defect by defect, rework);
     /// the run is kept. The workbook itself is not stored: only its name, its SHA-256 and the compared figures.</summary>
     [HttpPost("reconcile"), RequestSizeLimit(42_000_000), RequestFormLimits(MultipartBodyLengthLimit = 42_000_000)]
-    public async Task<IActionResult> Reconcile(IFormFile? file, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    public async Task<IActionResult> Reconcile(IFormFile? file, [FromForm] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
     {
         if (file is null || file.Length == 0) return ProblemFor(400, "file_required", "Choose the plant's DPR workbook (.xlsx or .xlsm).");
         await using var s = file.OpenReadStream();
-        return Map(await sheets.ReconcileAsync(Me, s, file.FileName));
+        return Map(await sheets.ReconcileAsync(Me, s, file.FileName, month));
     }
 
     [HttpGet("reconciliations")]
@@ -595,14 +599,20 @@ public sealed class RegisterController : ApiControllerBase
         if (!r.IsSuccess) return Map(r);
         var x = r.Value!;
         return Ok(new { x.Id, x.Month, x.RunBy, x.RunAt, x.FileName, x.FileSha256, x.Source, x.Agree, x.Differs, x.RegisterOnly, x.SheetOnly, x.Verdict,
-            detail = System.Text.Json.JsonDocument.Parse(x.Lines).RootElement });
+            x.Scope, x.MonthComplete, x.Controls, detail = System.Text.Json.JsonDocument.Parse(x.Lines).RootElement });
     }
 
     /// <summary>Administrator: publishes the register month as the app's analysis dataset (Analysis screens and Overview card).
     /// Dry run by default; a publish replaces the visible dataset only when the bundle passes every check.</summary>
     [HttpPost("admin/analysis-dataset"), Authorize(Roles = RoleNames.Administrator)]
-    public async Task<IActionResult> AnalysisDataset([FromBody] AnalysisDatasetBody body, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
-        Map(await sheets.PublishAnalysisAsync(Me, body.Month, body.DryRun, body.BasedOnRevision, body.ConfirmPeriodChange));
+    public async Task<IActionResult> AnalysisDataset([FromBody] AnalysisDatasetBody body, [FromServices] Quality.Core.Register.RegisterSheetsService sheets)
+    {
+        var r = await sheets.PublishAnalysisAsync(Me, body.Month, body.DryRun, body.BasedOnRevision, body.ConfirmPeriodChange, body.Fingerprint);
+        if (!r.IsSuccess) return Map(r);
+        var x = r.Value!.Result;
+        // the publish result as before, with the fingerprint a publish must carry (B4, Astra H9)
+        return Ok(new { x.Published, x.Revision, x.PeriodFrom, x.PeriodTo, x.DataThrough, x.TableRows, x.Problems, x.CurrentRevision, x.CurrentPeriod, r.Value.Fingerprint, reads = r.Value.Attempts });
+    }
 
     /// <summary>Administrator: plant set-up from one list: operators' stations (by username) and each station's machines (by
     /// machine code). Dry run by default; with any problem nothing is written.</summary>

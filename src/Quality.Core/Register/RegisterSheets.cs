@@ -8,13 +8,15 @@ using Quality.Core.Services;
 
 namespace Quality.Core.Register;
 
-/// <summary>A stored reconciliation run (db/19 qa.RegisterReconciliations). Lines is the JSON of the compared figures.</summary>
+/// <summary>A stored reconciliation run (db/19 qa.RegisterReconciliations). Lines is the JSON of the compared figures, the
+/// coverage of every date, the workbook checks that failed and the notes (B4: a reopened run shows all of them).</summary>
 public sealed record ReconciliationRun(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, string Source,
-    int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict, string Lines);
+    int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict, string Lines, string Scope = RegisterSheetsService.PlantScope, bool MonthComplete = false, int Controls = 0);
 
-public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes);
-public sealed record ReconcileOutcome(long Id, string Month, string FileName, string FileSha256, DateTime RunAt, ReconSummary Summary, IReadOnlyList<DateOnly> RegisterDays, IReadOnlyList<string> RegisterNotes);
-public sealed record ReconciliationListItem(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict);
+public sealed record DprExport(string Month, string FileName, byte[] File, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> Notes, int RcmWelding, int LeftOut, int Attempts = 1);
+public sealed record ReconcileOutcome(long Id, string Month, string FileName, string FileSha256, DateTime RunAt, ReconSummary Summary, IReadOnlyList<DateOnly> RegisterDays, IReadOnlyList<string> RegisterNotes, string Scope);
+public sealed record ReconciliationListItem(long Id, string Month, int RunBy, DateTime RunAt, string FileName, string FileSha256, int Agree, int Differs, int RegisterOnly, int SheetOnly, string Verdict,
+    string Scope, bool MonthComplete, int Controls);
 
 public sealed record SetupOperator(string Username, List<string> Stations);
 public sealed record SetupStation(string Station, List<string> Machines);
@@ -22,6 +24,21 @@ public sealed record SetupStation(string Station, List<string> Machines);
 /// (machine codes as on the machine master). DryRun (the default) checks and lists the changes; nothing is written.</summary>
 public sealed record SetupRequest(bool DryRun = true, DateOnly? EffectiveFrom = null, List<SetupOperator>? Operators = null, List<SetupStation>? Stations = null);
 public sealed record SetupResult(bool DryRun, bool Applied, IReadOnlyList<string> Problems, IReadOnlyList<string> Changes);
+
+/// <summary>B4 (Astra H9): the register month read as one consistent snapshot. Attempts: how many reads it took (the register
+/// changed during an earlier read, which was discarded). ShopCodes: every shop whose entries are in the figures (H5).</summary>
+public sealed record RegisterMonth(DprMonth Month, IReadOnlyList<DateOnly> Days, IReadOnlyList<string> ShopCodes, int Attempts);
+
+/// <summary>B4 (Astra H9): the analysis publish's outcome with the fingerprint of the bundle it checked. A publish is accepted
+/// only with the fingerprint of its dry run, so what is published is exactly what was checked.</summary>
+public sealed record RegisterAnalysisOutcome(AnalysisPublishResult Result, string Fingerprint, int Attempts);
+
+/// <summary>Test seam (B4, Astra H9): runs between the register's reads of one month build (attempt 1, 2, ...). Nothing is set in
+/// production; the integration test changes the register here to prove a changed read is discarded and read again.</summary>
+public sealed class RegisterReadHook
+{
+    public Func<int, Task>? BetweenReads { get; set; }
+}
 
 /// <summary>
 /// Stage B3: the register beside the plant's sheets. The sheets stay in use; the register is compared with them month by month.
@@ -35,56 +52,104 @@ public sealed record SetupResult(bool DryRun, bool Applied, IReadOnlyList<string
 /// </summary>
 public sealed class RegisterSheetsService
 {
+    public const string PlantScope = "Plant";
     private readonly IRegisterStore _store; private readonly IMasterData _master; private readonly RegisterService _register;
-    private readonly AnalysisService _analysis; private readonly TimeProvider _time; private readonly RegisterOptions _options;
-    public RegisterSheetsService(IRegisterStore store, IMasterData master, RegisterService register, AnalysisService analysis, TimeProvider time, RegisterOptions options)
-        => (_store, _master, _register, _analysis, _time, _options) = (store, master, register, analysis, time, options);
+    private readonly AnalysisService _analysis; private readonly TimeProvider _time; private readonly RegisterOptions _options; private readonly RegisterReadHook? _hook;
+    public RegisterSheetsService(IRegisterStore store, IMasterData master, RegisterService register, AnalysisService analysis, TimeProvider time, RegisterOptions options, RegisterReadHook? hook = null)
+        => (_store, _master, _register, _analysis, _time, _options, _hook) = (store, master, register, analysis, time, options, hook);
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg, params string[] args) => ServiceResult<T>.Fail(k, code, msg, args);
+    private const string Busy = "The register kept changing while the month was read (entries being approved or shifts closed). Try again in a minute.";
 
     private static bool TryMonth(string? month, out DateOnly first) =>
         DateOnly.TryParseExact((month ?? "") + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out first);
 
-    /// <summary>The register month in DPR shape, with the days that are complete. Days before cutover are never the register's.</summary>
-    public async Task<(DprMonth Month, IReadOnlyList<DateOnly> Days)> BuildMonthAsync(DateOnly first)
+    /// <summary>
+    /// The register month in DPR shape, with the state of every date (B4, Astra H2): complete (every expected shift closed or
+    /// confirmed as not worked, with entries), no entries (final, nothing booked), open, before cutover, or not reached yet.
+    /// basis: <see cref="RegisterDpr.RateBasis"/> (the morning screen's: rejects of a machine-shift with no production count left
+    /// out and counted in <see cref="DprMonth.LeftOut"/>) for the export and the analysis, or <see cref="RegisterDpr.BookedBasis"/>
+    /// (every approved entry, as the sheets book them) for the reconciliation (B4, Astra H4).
+    /// B4 (Astra H9): the figures and the eligibility are one snapshot: a stamp of the register is taken before and after the
+    /// reads, and the month is read again (at most three times) when it changed in between. Null: it kept changing.
+    /// </summary>
+    public async Task<RegisterMonth?> BuildMonthAsync(DateOnly first, string basis = RegisterDpr.RateBasis)
     {
         var month = first.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         var last = first.AddMonths(1).AddDays(-1);
-        var (_, facts, missing) = await _register.PeriodAsync(null, first, last);
-        var shops = await _master.GetAllShopsAsync();
-        var casting = shops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
-        var machining = shops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
+        var allShops = await _master.GetAllShopsAsync();
+        var casting = allShops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
+        var machining = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
         var names = (await _store.GetModelsAsync()).ToDictionary(m => m.Id, m => m.ModelName);
-        var included = new HashSet<DateOnly>(); var omitted = new Dictionary<DateOnly, string>();
-        foreach (var d in facts.Select(f => f.ProductionDate).Distinct().OrderBy(d => d))
+        var today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
+        for (var attempt = 1; attempt <= 3; attempt++)
         {
-            if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && d >= cut)) { omitted[d] = "before the register's cutover (the workbook is the source)"; continue; }
-            var open = await _register.OpenShiftsAsync(null, d);
-            if (open.Count == 0) included.Add(d); else omitted[d] = "shifts not final: " + string.Join(", ", open);
+            var before = await _store.RegisterStampAsync(first, last);
+            var p = await _register.PeriodFactsAsync(null, first, last);
+            if (_hook?.BetweenReads is { } between) await between(attempt);
+            var withFacts = p.Booked.Select(f => f.ProductionDate).ToHashSet();
+            var included = new HashSet<DateOnly>(); var omitted = new Dictionary<DateOnly, string>(); var states = new Dictionary<DateOnly, string>();
+            for (var d = first; d <= last; d = d.AddDays(1))
+            {
+                if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && d >= cut))
+                {
+                    states[d] = DprDayState.BeforeCutover;
+                    if (withFacts.Contains(d)) omitted[d] = "before the register's cutover (the workbook is the source)";
+                    continue;
+                }
+                if (d > today) { states[d] = DprDayState.NotReached; continue; }
+                var open = await _register.OpenShiftsAsync(null, d);
+                if (open.Count > 0) { states[d] = DprDayState.Open; omitted[d] = "shifts not final: " + string.Join(", ", open); continue; }
+                states[d] = withFacts.Contains(d) ? DprDayState.Complete : DprDayState.NoEntries;
+                if (withFacts.Contains(d)) included.Add(d);
+            }
+            var facts = basis == RegisterDpr.BookedBasis ? p.Booked : p.Kept;
+            var m = RegisterDpr.Build(month, facts, included, casting, machining, id => id is int i && names.TryGetValue(i, out var n) ? n : RegisterDpr.NoModel, omitted);
+            int Rejects(IEnumerable<PostedFact> x, DateOnly d) => x.Where(f => f.ProductionDate == d && f.Kind == RegisterKinds.Rejection).Sum(f => f.Payload.Quantity ?? 0);
+            var leftOut = included.ToDictionary(d => d, d => Rejects(p.Booked, d) - Rejects(p.Kept, d)).Where(x => x.Value > 0).ToDictionary(x => x.Key, x => x.Value);
+            // the period's own warnings (a machine count missing in a shift that was closed with exceptions) are kept with the month
+            var notes = new List<string>(m.Notes);
+            notes.AddRange(p.Missing.Where(x => included.Any(d => x.StartsWith(d.ToString("d MMM", CultureInfo.InvariantCulture) + " ", StringComparison.Ordinal))));
+            if (basis == RegisterDpr.BookedBasis && leftOut.Count > 0)
+                notes.Add($"Compared as booked: {leftOut.Values.Sum()} rejects of machine-shifts with no production count are included here, as the sheets book them; the morning screen and the export leave them out of the rate.");
+            m = m with { Notes = notes, DayStates = states, LeftOut = basis == RegisterDpr.RateBasis ? leftOut : new Dictionary<DateOnly, int>(), Basis = basis };
+            var contributing = facts.Where(f => included.Contains(f.ProductionDate)).Select(f => f.ShopId).ToHashSet();
+            var shopCodes = allShops.Where(s => contributing.Contains(s.Id)).Select(s => s.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
+            if (await _store.RegisterStampAsync(first, last) == before)
+                return new RegisterMonth(m, included.OrderBy(d => d).ToList(), shopCodes, attempt);
         }
-        var m = RegisterDpr.Build(month, facts, included, casting, machining, id => id is int i && names.TryGetValue(i, out var n) ? n : RegisterDpr.NoModel, omitted);
-        // the period's own warnings (a machine count missing in a shift that was closed with exceptions) are kept with the month
-        m = m with { Notes = [.. m.Notes, .. missing.Where(x => included.Any(d => x.StartsWith(d.ToString("d MMM", CultureInfo.InvariantCulture) + " ", StringComparison.Ordinal)))] };
-        return (m, included.OrderBy(d => d).ToList());
+        return null;
     }
 
+    /// <summary>B4 (Astra H5): the plant's sheets cover every shop, so reconciliation runs are plant-wide: only the plant Quality
+    /// Manager and the administrator run them; Management may also list and open them. A shop Quality Manager does neither.</summary>
     private static bool MayReadAll(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager or RegisterRoles.Management;
-    private static bool MayReconcile(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager or RegisterRoles.QualityManager;
+    private static bool MayReconcile(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;
+    private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is for the plant Quality Manager and the administrator (Management may read the runs).";
 
     public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month)
     {
         if (!MayReadAll(u)) return Fail<DprExport>(ErrorKind.Forbidden, "not_plant_reader", "The DPR export is for the plant Quality Manager, Management and the administrator.");
         if (!TryMonth(month, out var first)) return Fail<DprExport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
-        var (m, days) = await BuildMonthAsync(first);
-        var source = (_options.Synthetic ? "Synthetic data (not plant figures). " : "") + $"Shop-floor register, approved entries, {first:MMMM yyyy}; exported {_time.GetUtcNow().UtcDateTime:yyyy-MM-dd HH:mm} UTC.";
-        var (file, notes) = DprWorkbook.Write(m, DprLayout.FromOptions(await _store.GetDefectsAsync()), source);
-        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, days, notes));
+        if (await BuildMonthAsync(first) is not { } rm) return Fail<DprExport>(ErrorKind.Conflict, "register_busy", Busy);
+        var m = rm.Month;
+        var source = (_options.Synthetic ? "Synthetic data (not plant figures). " : "") + $"Shop-floor register, approved entries, {first:MMMM yyyy}, {RegisterDpr.RateBasis}; exported {_time.GetUtcNow().UtcDateTime:yyyy-MM-dd HH:mm} UTC.";
+        var (file, notes, problems) = DprWorkbook.Write(m, DprLayout.FromOptions(await _store.GetDefectsAsync()), source);
+        // B4 (Astra H8): a workbook that cannot represent every row is not handed out
+        if (problems.Count > 0)
+            return Fail<DprExport>(ErrorKind.Validation, "export_incomplete",
+                $"The DPR workbook cannot hold everything in the register for {first:MMMM yyyy}, so it was not exported: {string.Join(" ", problems.Take(5))}{(problems.Count > 5 ? $" (and {problems.Count - 5} more)" : "")}",
+                problems.Count.ToString(CultureInfo.InvariantCulture), string.Join("\n", problems.Take(50)));
+        var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
+        return ServiceResult<DprExport>.Ok(new DprExport(m.Month, $"Register_DPR_{m.Month}{(_options.Synthetic ? "_SYNTHETIC" : "")}.xlsx", file, rm.Days, notes, rcm, m.LeftOut.Values.Sum(), rm.Attempts));
     }
 
-    public async Task<ServiceResult<ReconcileOutcome>> ReconcileAsync(CurrentUser u, Stream workbook, string fileName)
+    /// <param name="month">B4 (Astra M2): the month the person chose; a workbook for another month is refused.</param>
+    public async Task<ServiceResult<ReconcileOutcome>> ReconcileAsync(CurrentUser u, Stream workbook, string fileName, string? month)
     {
-        if (!MayReconcile(u)) return Fail<ReconcileOutcome>(ErrorKind.Forbidden, "not_reconciler", "Reconciliation with the plant's sheets is for Quality Managers and the administrator.");
+        if (!MayReconcile(u)) return Fail<ReconcileOutcome>(ErrorKind.Forbidden, "not_reconciler", NotReconciler);
+        if (!TryMonth(month, out var chosen)) return Fail<ReconcileOutcome>(ErrorKind.Validation, "month_invalid", "Choose the month to reconcile (YYYY-MM).");
         fileName = Path.GetFileName(fileName ?? "");
         if (fileName.Length is 0 or > 200 || !(fileName.EndsWith(".xlsx", StringComparison.OrdinalIgnoreCase) || fileName.EndsWith(".xlsm", StringComparison.OrdinalIgnoreCase)))
             return Fail<ReconcileOutcome>(ErrorKind.Validation, "file_type", "Choose the plant's DPR workbook (.xlsx or .xlsm).");
@@ -98,41 +163,61 @@ public sealed class RegisterSheetsService
         try { sheet = DprWorkbook.Read(Xlsx.Read(buf), layout); }
         catch (InvalidDataException e) { return Fail<ReconcileOutcome>(ErrorKind.Validation, "workbook_unreadable", $"The workbook cannot be read: {e.Message}", e.Message); }
         catch (System.Xml.XmlException) { return Fail<ReconcileOutcome>(ErrorKind.Validation, "workbook_unreadable", "The workbook cannot be read: a sheet is damaged.", "a sheet is damaged."); }
-        var (register, days) = await BuildMonthAsync(sheet.First);
+        if (sheet.First != chosen)
+            return Fail<ReconcileOutcome>(ErrorKind.Validation, "month_mismatch", $"This workbook is for {sheet.First:MMMM yyyy}, not {chosen:MMMM yyyy}. Choose the workbook of {chosen:MMMM yyyy}, or change the month.",
+                sheet.Month, chosen.ToString("yyyy-MM", CultureInfo.InvariantCulture));
+        if (await BuildMonthAsync(chosen, RegisterDpr.BookedBasis) is not { } rm) return Fail<ReconcileOutcome>(ErrorKind.Conflict, "register_busy", Busy);
+        var register = rm.Month;
         var summary = DprReconcile.Compare(register, sheet);
         summary = summary with { Notes = [.. register.Notes.Select(n => "Register: " + n), .. summary.Notes] };
         var at = _time.GetUtcNow().UtcDateTime;
-        var source = _options.Synthetic ? "Synthetic register (not plant figures)" : "Shop-floor register, approved entries";
-        var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
-            summary.Verdict.Length > 400 ? summary.Verdict[..400] : summary.Verdict, JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences }, Json)));
-        return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, days, register.Notes));
+        var source = (_options.Synthetic ? "Synthetic register (not plant figures)" : "Shop-floor register, approved entries") + ", every shop, " + RegisterDpr.BookedBasis;
+        var verdict = summary.Status + ". " + summary.Verdict;
+        var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
+            verdict.Length > 400 ? verdict[..397] + "..." : verdict,
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
+            PlantScope, summary.MonthComplete, summary.Controls.Count));
+        return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
     public async Task<ServiceResult<IReadOnlyList<ReconciliationListItem>>> ListReconciliationsAsync(CurrentUser u, string? month)
     {
-        if (!MayReconcile(u) && !MayReadAll(u)) return Fail<IReadOnlyList<ReconciliationListItem>>(ErrorKind.Forbidden, "not_reconciler", "Reconciliation with the plant's sheets is for Quality Managers and the administrator.");
+        if (!MayReadAll(u)) return Fail<IReadOnlyList<ReconciliationListItem>>(ErrorKind.Forbidden, "not_reconciler", NotReconciler);
         if (month is not null && !TryMonth(month, out _)) return Fail<IReadOnlyList<ReconciliationListItem>>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
         var runs = await _store.ListReconciliationsAsync(month, 100);
-        return ServiceResult<IReadOnlyList<ReconciliationListItem>>.Ok(runs.Select(r => new ReconciliationListItem(r.Id, r.Month, r.RunBy, r.RunAt, r.FileName, r.FileSha256, r.Agree, r.Differs, r.RegisterOnly, r.SheetOnly, r.Verdict)).ToList());
+        return ServiceResult<IReadOnlyList<ReconciliationListItem>>.Ok(runs.Select(r => new ReconciliationListItem(r.Id, r.Month, r.RunBy, r.RunAt, r.FileName, r.FileSha256, r.Agree, r.Differs, r.RegisterOnly, r.SheetOnly, r.Verdict,
+            r.Scope, r.MonthComplete, r.Controls)).ToList());
     }
 
     public async Task<ServiceResult<ReconciliationRun>> GetReconciliationAsync(CurrentUser u, long id)
     {
-        if (!MayReconcile(u) && !MayReadAll(u)) return Fail<ReconciliationRun>(ErrorKind.Forbidden, "not_reconciler", "Reconciliation with the plant's sheets is for Quality Managers and the administrator.");
+        if (!MayReadAll(u)) return Fail<ReconciliationRun>(ErrorKind.Forbidden, "not_reconciler", NotReconciler);
         return await _store.GetReconciliationAsync(id) is { } r ? ServiceResult<ReconciliationRun>.Ok(r) : Fail<ReconciliationRun>(ErrorKind.NotFound, "not_found", "No such reconciliation.");
     }
 
+    /// <summary>SHA-256 of the bundle as published (B4, Astra H9).</summary>
+    public static string Fingerprint(AnalysisBundle b) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(b, Json))).ToLowerInvariant();
+
     /// <summary>The register month as the app's analysis dataset (Analysis screens, Overview card), through the administrator
-    /// publish: a dry run checks it, a publish replaces the visible dataset only when the bundle is valid.</summary>
-    public async Task<ServiceResult<AnalysisPublishResult>> PublishAnalysisAsync(CurrentUser u, string? month, bool dryRun, Guid? basedOnRevision, bool confirmPeriodChange)
+    /// publish: a dry run checks it, a publish replaces the visible dataset only when the bundle is valid. B4 (Astra H9): the dry
+    /// run returns the bundle's fingerprint, and a publish must carry it: if the register changed in between, the publish is
+    /// refused (register_changed) and the administrator checks again. B4 (Astra H5): the bundle names every contributing shop.</summary>
+    public async Task<ServiceResult<RegisterAnalysisOutcome>> PublishAnalysisAsync(CurrentUser u, string? month, bool dryRun, Guid? basedOnRevision, bool confirmPeriodChange, string? fingerprint = null)
     {
-        if (!u.IsAdministrator) return Fail<AnalysisPublishResult>(ErrorKind.Forbidden, "forbidden", "Administrator access is required.");
-        if (!TryMonth(month, out var first)) return Fail<AnalysisPublishResult>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
-        var (m, days) = await BuildMonthAsync(first);
-        if (days.Count == 0) return Fail<AnalysisPublishResult>(ErrorKind.Validation, "no_complete_days", "No day of this month has every expected shift closed; nothing to publish.");
-        var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && s.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc).Select(s => s.ShopCode).OrderBy(c => c, StringComparer.Ordinal).ToList();
-        var source = (_options.Synthetic ? "Synthetic register (not plant figures): " : "Shop-floor register: ") + $"approved entries, {first:MMMM yyyy}, {days.Count} complete day{(days.Count == 1 ? "" : "s")}";
-        return await _analysis.PublishAsync(u, new AnalysisPublishRequest(RegisterAnalysis.Bundle(m, shops, source), dryRun, basedOnRevision, confirmPeriodChange));
+        if (!u.IsAdministrator) return Fail<RegisterAnalysisOutcome>(ErrorKind.Forbidden, "forbidden", "Administrator access is required.");
+        if (!TryMonth(month, out var first)) return Fail<RegisterAnalysisOutcome>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (await BuildMonthAsync(first) is not { } rm) return Fail<RegisterAnalysisOutcome>(ErrorKind.Conflict, "register_busy", Busy);
+        if (rm.Days.Count == 0) return Fail<RegisterAnalysisOutcome>(ErrorKind.Validation, "no_complete_days", "No day of this month has every expected shift closed; nothing to publish.");
+        var m = rm.Month;
+        var left = m.LeftOut.Values.Sum();
+        var source = (_options.Synthetic ? "Synthetic register (not plant figures): " : "Shop-floor register: ") + $"approved entries, {first:MMMM yyyy}, {rm.Days.Count} complete day{(rm.Days.Count == 1 ? "" : "s")}"
+            + (left > 0 ? $"; {left} rejects without a production count left out of the rate" : "");
+        var bundle = RegisterAnalysis.Bundle(m, rm.ShopCodes, source);
+        var fp = Fingerprint(bundle);
+        if (!dryRun && !string.Equals(fingerprint, fp, StringComparison.Ordinal))
+            return Fail<RegisterAnalysisOutcome>(ErrorKind.Conflict, "register_changed", "The register month changed since it was checked (or it was not checked). Check it again, then publish.", fp);
+        var r = await _analysis.PublishAsync(u, new AnalysisPublishRequest(bundle, dryRun, basedOnRevision, confirmPeriodChange));
+        return r.IsSuccess ? ServiceResult<RegisterAnalysisOutcome>.Ok(new RegisterAnalysisOutcome(r.Value!, fp, rm.Attempts)) : ServiceResult<RegisterAnalysisOutcome>.Fail(r.Error!);
     }
 
     /// <summary>Plant set-up from one list (see <see cref="SetupRequest"/>). Every line is checked first; with any problem nothing
@@ -168,6 +253,11 @@ public sealed class RegisterSheetsService
             userPlan.Add((user.Id, user.Username, codes));
         }
 
+        var at = _time.GetUtcNow().UtcDateTime;
+        DateTime? from = null;
+        if (req.EffectiveFrom is DateOnly ef) from = (await _register.WindowAsync(ef)).FromUtc;
+        // B4 (Astra M3): a move dated before a machine's latest recorded change would rewrite history out of order; refused
+        var latest = (await _store.GetStationMapChangesAsync()).GroupBy(c => c.MachineId).ToDictionary(g => g.Key, g => g.Max(c => c.EffectiveFrom));
         var current = stations.Values.SelectMany(s => s.Machines.Select(m => (m, s.Code))).GroupBy(x => x.m).ToDictionary(g => g.Key, g => g.First().Code);
         var mapPlan = new List<(string Station, List<int> Ids)>(); var claimed = new Dictionary<int, string>();
         foreach (var (s, i) in maps.Select((s, i) => (s, i + 1)))
@@ -188,14 +278,15 @@ public sealed class RegisterSheetsService
                 changes.Add($"{st.Code}: + {codeOf[id]}{(current.TryGetValue(id, out var was) ? $" (moves from {was})" : "")}");
             foreach (var id in st.Machines.Where(id => !ids.Contains(id)))
                 changes.Add($"{st.Code}: − {(codeOf.TryGetValue(id, out var c) ? c : $"machine {id}")}{(claimed.TryGetValue(id, out var to) ? $" (moves to {to})" : " (no station)")}");
+            var moving = ids.Where(id => current.GetValueOrDefault(id) != st.Code).Concat(st.Machines.Where(id => !ids.Contains(id)));
+            foreach (var id in moving.Distinct())
+                if (latest.TryGetValue(id, out var last) && (from ?? at) < last)
+                    problems.Add($"Station line {i}: {(codeOf.TryGetValue(id, out var mc) ? mc : $"machine {id}")} already has a change from {last:yyyy-MM-dd HH:mm} UTC; a change dated earlier ({(from ?? at):yyyy-MM-dd HH:mm} UTC) would be out of sequence. Give an effective date on or after it.");
             mapPlan.Add((st.Code, ids));
         }
         if (changes.Count == 0 && problems.Count == 0) changes.Add("No change: the set-up already matches.");
         if (problems.Count > 0 || req.DryRun) return ServiceResult<SetupResult>.Ok(new SetupResult(req.DryRun, false, problems, changes));
 
-        var at = _time.GetUtcNow().UtcDateTime;
-        DateTime? from = null;
-        if (req.EffectiveFrom is DateOnly ef) from = (await _register.WindowAsync(ef)).FromUtc;
         await _store.InTransactionAsync(async () =>
         {
             foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes);

@@ -1,4 +1,4 @@
-# Paperless shop-floor register (Stages B1, B2 and B3)
+# Paperless shop-floor register (Stages B1 to B4)
 
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
@@ -6,17 +6,34 @@ Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. S
 - plant set-up from one list (dry run first);
 - the tablet trial kit (*This tablet* panel, `TABLET_TRIAL.md`, Hindi review list).
 
+Stage B4 fixes Astra's B3 findings (High 1–9 and the seven Medium findings) and brings the register into the Quality web dashboard: a *Shop-floor register* tab group with one sign-in (see *The Quality web dashboard*).
+
 All tests use synthetic data. Nothing is deployed, and nothing connects to the live plant.
 
 ## Screens (`/register`)
 
 The screens are served by the API at `/register/`. They are plain HTML, CSS and JavaScript with no outside libraries or fonts, under a strict content security policy. Each role sees its own home:
 - **Operator:** start the shift (station, shift, production day, machines), then punch what the station offers. The machine board shows each machine's count, rejects and state in words. Entries list with their state. *Hand over / close my shift*.
-- **Quality Manager / plant QM:** *To review*, *Returned*, *Posted*, *Handover & close*, *Morning*, *Period* for a chosen shop, day and shift, and *Sheets* (B3). The review tab names waiting entries in the day's other shifts, one tap away.
+- **Quality Manager / plant QM:** *To review*, *Returned*, *Posted*, *Handover & close*, *Morning*, *Period* for a chosen shop, day and shift. The plant QM also has *Sheets* (B4: a shop Quality Manager does not). The review tab names waiting entries in the day's other shifts, one tap away.
 - **Management:** *Morning*, *Period* and *Sheets*, read only.
 - **Everyone:** *This tablet* in the header (B3) shows the app version, the network, whether the browser keeps the saved entries (with a button to ask it to), the storage used, entries waiting (yours and other people's), and whether the app opens without the network.
 
+A screen can be named in the address: `/register/#view=morning` (also `review`, `returned`, `posted`, `handover`, `period`, `sheets`), when the person's role has it.
+
 See `docs/register/COVERAGE_MATRIX.md` (Screens) for the journeys and the screenshots that show them.
+
+## The Quality web dashboard (B4)
+
+The dashboard (`/dashboard/`) has a **Shop-floor register** tab group after *Supervisor*. It shows only the screens of the signed-in person's register role (from `GET /api/register/me`):
+
+| Dashboard login | Register role | Register tabs on the dashboard |
+|---|---|---|
+| Supervisor | Quality Manager | To review, Handover & close, Morning, Period |
+| Administrator | none | none (the group stays hidden) |
+
+(Plant QM and Management do not sign in to the dashboard today; if that changes, the plant QM gets the same tabs plus Sheets, and Management gets Morning, Period and Sheets.)
+
+**One sign-in, in the same browser tab.** A tab opens the register already signed in, on that screen, with **Back to dashboard** in its header. A supervisor who signs in at the register is signed in to the dashboard too. Signing out of either, or a session that has ended, signs out of both. An operator's sign-in at the register never opens the dashboard. The API still checks every permission on every call.
 
 ### Android tablets
 
@@ -143,11 +160,11 @@ Rejects on a machine-shift whose production count is missing are left out of CR 
 ## The plant's DPR sheets (B3)
 
 The plant's sheets stay in use beside the register. The **Sheets** tab:
-- **Reconcile a DPR workbook** (Quality Manager, plant QM). Upload the plant's workbook (.xlsx or .xlsm, up to 40 MB). The register compares it day by day, model by model, defect by defect and by rework operation, for every day whose expected shifts are all final. The figures that do not agree are listed with the day, the register's value and the sheet's. Each run is kept with who ran it, the file name and its SHA-256; the workbook is not stored.
-- **For the morning dashboard** (plant QM, Management). Download the register month as a DPR workbook. The morning dashboard's *Upload sheets* reads it unchanged.
+- **Reconcile a DPR workbook** (plant QM, plant-wide; B4). Choose the month and upload the plant's workbook for it (.xlsx or .xlsm, up to 40 MB); a workbook for another month is refused. The register compares it day by day, model by model, defect by defect and by rework operation. Every date of the month is listed with its coverage; a date on one side only is compared against blanks. While any date is not final the result says **Interim result: monthly reconciliation incomplete**. Failed workbook checks (a Rej. Qty that is not its defects, a formula with no saved value, merged cells in the data area, an ambiguous name, and others) are listed, and any of them withholds the all-clear. Each run is kept with who ran it, the file name, its SHA-256, the scope (Plant), whether the month was complete and the number of failed checks; the workbook is not stored.
+- **For the morning dashboard** (plant QM, Management). Download the register month as a DPR workbook. The morning dashboard's *Upload sheets* reads it unchanged. It counts rejects as the morning screen does; rejects with no production count are in their own Rej. Trends column (T) and named beside the download, as is RCM welding (question 13). An export that cannot hold every row is refused with the reasons.
 - **Earlier reconciliations**, newest first, each one can be opened again.
 
-The administrator can publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*): check first, then publish; the same checks as a dataset file apply.
+The administrator can publish the register month to the app's Analysis screens (dashboard, *Analysis data*, *From the shop-floor register*): check first, then publish; the same checks as a dataset file apply. B4: the publish is bound to the fingerprint of the checked bundle, so a register that changed in between is refused (`register_changed`).
 
 Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's sheets). The workbook reader and writer (`Xlsx.cs`) need no outside library; the reader refuses a file that is not a workbook and one that unpacks beyond its limits.
 
@@ -184,12 +201,12 @@ Column by column, see `COVERAGE_MATRIX.md` (Reconciliation with the plant's shee
 
 | Suite | Result |
 |---|---|
-| Unit: register rules, and (B3) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`) | 483 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 24, including the B3 export, reconciliation and set-up) | pass |
-| Whole integration suite | 98 pass |
+| Unit: register rules, and (B3, B4) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 20) | 495 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 26, including the B3/B4 export, reconciliation, set-up, plant scope, month binding and snapshot) | pass |
+| Whole integration suite | 100 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 40 screenshots, axe on 14 screens) | 119 of 119 checks pass (`docs/evidence/register-b3/`) |
-| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b3/dashboard_upload.json`) |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 44 screenshots, axe on 15 screens; B4 adds the uncertain resend, the sign-out during a download, the unreadable queue, a long file name on a phone, a reopened run and the dashboard's one sign-in) | 138 of 138 checks pass (`docs/evidence/register-b4/`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b4/dashboard_upload.json`) |
 | Hindi coverage (`tools/register/i18n_check.js`) | every screen sentence and server refusal has Hindi |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
@@ -207,7 +224,7 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-## Readiness (stage B3)
+## Readiness (stage B4)
 
 | Item | State | Evidence or what is missing |
 |---|---|---|
@@ -215,7 +232,8 @@ The integration tests cover:
 | Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
 | Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
 | Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; `hindi_review.csv` for the reviewer; plant question 12 |
-| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data | Unit and integration tests; walkthrough screenshots 26–27; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| The register inside the Quality web dashboard (tabs, one sign-in, shared sign-out) | Ready for review | Walkthrough screenshots 31–32 and the B4 dashboard checks |
 | Plant set-up from one list (dry run first) | Ready for review | Integration test; `tools/register/setup.js` |
 | Supervised one-tablet synthetic trial | Kit ready; **not run** | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
 | Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |

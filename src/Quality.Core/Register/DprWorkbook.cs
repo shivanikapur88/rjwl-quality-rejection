@@ -15,7 +15,9 @@ public sealed record DprReworkColumn(int Col, string Category, string Subtype, s
 public sealed class DprLayout
 {
     public const int TrendsFirstRow = 40, StageFirstRow = 4, DayBlock = 39, ReworkFirstRow = 5, ReworkTotalRow = 36, ReworkDateCol = 1;
-    public const int TDate = 0, TGdc = 1, TCr = 2, TMc = 6, TMr = 7, TCram = 10, TDispatch = 15, TWarm = 17, TSetting = 18;
+    public const int TDate = 0, TGdc = 1, TCr = 2, TMc = 6, TMr = 7, TCram = 10, TDispatch = 15, TWarm = 17, TSetting = 18, TLeftOut = 19;
+    /// <summary>The reader looks at columns A..BH (60); nothing is written further right.</summary>
+    public const int MaxCol = 60;
     public const int GdcWarm = 4, GdcFirstDefect = 5, GdcLastDefect = 29, GdcRejQty = 30;
     public const string ReworkQty = "Rework Qty", Setting = "SETTING", RejQty = "Rej. Qty";
 
@@ -56,13 +58,17 @@ public static class DprWorkbook
     /// with the source and notes (the dashboard does not read it). A day that is not exported (shifts still open) keeps its date
     /// with empty cells: empty is "nothing recorded", never 0. Notes say what could not be placed.
     /// </summary>
-    public static (byte[] File, IReadOnlyList<string> Notes) Write(DprMonth m, DprLayout layout, string source)
+    /// <returns>Problems: B4 (Astra H8) anything the workbook cannot hold (a day with more models than its block, a defect with
+    /// no free column, setting with no SETTING column, rework with no cause where the sheet books by cause, a column past the
+    /// last one the reader looks at). The caller refuses an export with problems: it would not represent every row.</returns>
+    public static (byte[] File, IReadOnlyList<string> Notes, IReadOnlyList<string> Problems) Write(DprMonth m, DprLayout layout, string source, bool sharedStrings = false)
     {
-        var notes = new List<string>(m.Notes);
+        var notes = new List<string>(m.Notes); var problems = new List<string>();
         var trends = new Xlsx.SheetBuilder(DprSheets.Trends);
         trends.Set(0, 0, "Rejection trends: exported from the shop-floor register").Set(1, 0, source);
         foreach (var (c, t) in new[] { (DprLayout.TDate, "Date"), (DprLayout.TGdc, "GDC Production"), (DprLayout.TCr, "CR"), (DprLayout.TMc, "M/C Production (net of setting)"),
-                     (DprLayout.TMr, "MR"), (DprLayout.TCram, "CRAM"), (DprLayout.TDispatch, "Dispatch"), (DprLayout.TWarm, "Warm-up"), (DprLayout.TSetting, "Machine setting") })
+                     (DprLayout.TMr, "MR"), (DprLayout.TCram, "CRAM"), (DprLayout.TDispatch, "Dispatch"), (DprLayout.TWarm, "Warm-up"), (DprLayout.TSetting, "Machine setting"),
+                     (DprLayout.TLeftOut, "Rejects left out of the rate (no production count)") })
             trends.Set(DprLayout.TrendsFirstRow - 1, c, t);
         var days = m.Days.ToDictionary(d => d.Date);
         for (var d = m.First; d <= m.Last; d = d.AddDays(1))
@@ -72,7 +78,10 @@ public static class DprWorkbook
             if (!days.TryGetValue(d, out var x)) continue;
             trends.Set(r, DprLayout.TGdc, x.GdcProduction).Set(r, DprLayout.TCr, x.Cr).Set(r, DprLayout.TMc, x.MachiningProduction).Set(r, DprLayout.TMr, x.Mr)
                 .Set(r, DprLayout.TCram, x.Cram).Set(r, DprLayout.TWarm, x.WarmUp).Set(r, DprLayout.TSetting, x.MachineSetting);
+            if (m.LeftOut.TryGetValue(d, out var left) && left > 0) trends.Set(r, DprLayout.TLeftOut, left);
         }
+        if (m.LeftOut.Values.Sum() is int lo && lo > 0)
+            notes.Add($"{lo} rejects are booked but left out of the rejection rate (a machine-shift with no production count), as on the morning screen; they are in Rej. Trends column {Xlsx.ColName(DprLayout.TLeftOut)}, not in CR, MR or the stage sheets.");
         var sheets = new List<Xlsx.SheetBuilder> { trends };
         foreach (var name in DprSheets.Stage)
         {
@@ -88,7 +97,7 @@ public static class DprWorkbook
             {
                 if (cols.ContainsKey(DprReconcile.Norm(key))) continue;
                 var c = Next();
-                if (gdc && c > DprLayout.GdcLastDefect) { notes.Add($"{name}: no free defect column for \"{key}\"; its quantities are not in the export."); continue; }
+                if (gdc && c > DprLayout.GdcLastDefect || c >= DprLayout.MaxCol - 1) { problems.Add($"{name}: no free defect column for \"{key}\"."); continue; }
                 cols[DprReconcile.Norm(key)] = c; headings[c] = key;
             }
             var rejCol = gdc ? DprLayout.GdcRejQty : (headings.Count == 0 ? 4 : headings.Keys.Max() + 1);
@@ -102,7 +111,7 @@ public static class DprWorkbook
                 var top = DprLayout.StageFirstRow + DprLayout.DayBlock * (g.Key.Day - 1); var i = 0;
                 foreach (var row in g)
                 {
-                    if (i >= DprLayout.DayBlock) { notes.Add($"{name}, {g.Key:d MMM}: more than {DprLayout.DayBlock} models; \"{row.Model}\" is not in the export."); continue; }
+                    if (i >= DprLayout.DayBlock) { problems.Add($"{name}, {g.Key:d MMM}: more than {DprLayout.DayBlock} models (the day block's rows); \"{row.Model}\" does not fit."); continue; }
                     var r = top + i++;
                     sh.Set(r, 0, g.Key).Set(r, 2, row.Model).Set(r, 3, row.Processed);
                     if (gdc && row.WarmUp > 0) sh.Set(r, DprLayout.GdcWarm, row.WarmUp);
@@ -112,7 +121,7 @@ public static class DprWorkbook
                     if (row.Setting > 0)
                     {
                         if (settingCol is int s) sh.Set(r, s, row.Setting);
-                        else notes.Add($"{name}, {g.Key:d MMM}, {row.Model}: no SETTING column; {row.Setting} setting rejects are not in the export.");
+                        else problems.Add($"{name}, {g.Key:d MMM}, {row.Model}: no SETTING column for {row.Setting} setting rejects.");
                     }
                     sh.Set(r, rejCol, placed + (gdc ? row.WarmUp : 0));
                 }
@@ -128,9 +137,17 @@ public static class DprWorkbook
         foreach (var x in m.Rework)
             if (ColFor(x) is null)
             {
+                // B4 (Astra M5): rework with no cause where Detailed Rework Data books that operation by cause cannot be placed
+                // (a "Rework Qty" column there is not read back, nor by the dashboard): the export is refused, not shortened
+                if (x.Cause is null && rcols.Any(c => c.Stage == x.Stage && c.Operation == x.Operation && c.Cause is not null))
+                { problems.Add($"{DprSheets.Rework}, {x.Date:d MMM}: {x.Operations} {x.Stage} {x.Operation} rework operation{(x.Operations == 1 ? "" : "s")} with no cause; this operation is booked by cause."); continue; }
                 var cat = rcols.FirstOrDefault(c => c.Stage == x.Stage && c.Operation == x.Operation)?.Category ?? $"{x.Stage} {x.Operation}";
-                rcols.Add(new DprReworkColumn(NextRw(), cat, x.Cause ?? DprLayout.ReworkQty, x.Stage, x.Operation, x.Cause));
+                var col = NextRw();
+                if (col >= DprLayout.MaxCol) { problems.Add($"{DprSheets.Rework}: no free column for \"{x.Key}\"."); continue; }
+                rcols.Add(new DprReworkColumn(col, cat, x.Cause ?? DprLayout.ReworkQty, x.Stage, x.Operation, x.Cause));
             }
+        var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
+        if (rcm > 0) notes.Add($"RCM welding at the casting shop: {rcm} operation{(rcm == 1 ? "" : "s")} this month, in Detailed Rework Data's RCM Welding column. The morning dashboard's rework total leaves that column out (plant question 13); the register counts them.");
         string? lastCat = null;
         foreach (var c in rcols.OrderBy(c => c.Col))
         {
@@ -152,18 +169,22 @@ public static class DprWorkbook
         lines.AddRange(notes.Count == 0 ? ["No notes."] : notes);
         for (var i = 0; i < lines.Count; i++) info.Set(i, 0, lines[i]);
         sheets.Add(info);
-        return (Xlsx.Write(sheets), notes);
+        return (Xlsx.Write(sheets, sharedStrings), notes, problems);
     }
 
     /// <summary>
     /// The plant's DPR workbook read into the register's shape, the way the morning dashboard reads it: Rej. Trends day rows, the
     /// five stage sheets' day blocks, and Detailed Rework Data. A cell that is counted must be empty, a dash, or a whole
-    /// non-negative number; anything else is named in the notes (and read as nothing). Blank Rej. Trends cells stay null.
+    /// non-negative number. B4 (Astra H1): anything else, and every check of the sheet's own arithmetic that fails, is a
+    /// <see cref="DprControl"/>, which blocks the all-clear: a cell that cannot be read, Rej. Qty that is not its defects, a row
+    /// dated outside its day block, quantities with no model, a sheet, column or date missing, a cell given twice, cells merged
+    /// in the data area, a rework total that is not its days. Blank Rej. Trends cells stay blank (a blank CR is not 0).
     /// </summary>
     public static DprMonth Read(Xlsx.Book book, DprLayout layout)
     {
-        var notes = new List<string>();
-        int? Count(object? v, string sheet, int r, int c, bool blankIsNull = false)
+        var notes = new List<string>(); var controls = new List<DprControl>();
+        void Control(string kind, string where, DateOnly? date, string what, string? rec = null, string? exp = null) { if (controls.Count < 500) controls.Add(new DprControl(kind, where, date, what, rec, exp)); }
+        int? Count(object? v, string sheet, int r, int c, DateOnly? date, bool blankIsNull = false)
         {
             switch (v)
             {
@@ -173,12 +194,19 @@ public static class DprWorkbook
                 case double d when d >= 0 && Math.Abs(d - Math.Round(d)) < 1e-9: return (int)Math.Round(d);
             }
             var why = v switch { XlsxBad b => b.Reason, double d => d < 0 ? "a negative number" : "not a whole number", bool => "TRUE/FALSE", _ => $"text \"{Trunc(v.ToString() ?? "", 20)}\"" };
-            if (notes.Count < 200) notes.Add($"{sheet}!{Xlsx.ColName(c)}{r + 1}: {why} (not counted)");
+            Control(DprControl.Unknown, $"{sheet}!{Xlsx.ColName(c)}{r + 1}", date, $"{why}; the cell cannot be counted", Trunc(v switch { XlsxBad => "", _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }, 40));
             return blankIsNull ? null : 0;
         }
         bool IsSerial(object? v) => v is double d && d > 36000 && d < 60000;
+        void Grid(Xlsx.Grid g, int firstDataRow, int lastDataRow = int.MaxValue)
+        {
+            foreach (var b in g.Bad) Control(DprControl.Fails, g.Name, null, b + "; only the last one is read");
+            foreach (var (mref, top, left, bottom, right) in g.MergeRanges())
+                if (bottom >= firstDataRow && top <= lastDataRow && (bottom > top || right > left))
+                    Control(DprControl.Fails, $"{g.Name}!{mref}", null, "cells merged in the data area; only the first cell of a merge holds a value, the others read as blank");
+        }
 
-        var tr = book.Sheet(DprSheets.Trends); notes.AddRange(tr.Bad);
+        var tr = book.Sheet(DprSheets.Trends); Grid(tr, DprLayout.TrendsFirstRow);
         string? month = null; var days = new List<DprDay>();
         int[] counted = [DprLayout.TGdc, DprLayout.TCr, DprLayout.TMc, DprLayout.TMr, DprLayout.TCram, DprLayout.TWarm, DprLayout.TSetting];
         var maxRow = Math.Min(tr.MaxRow, 600);
@@ -189,11 +217,11 @@ public static class DprWorkbook
             var typed = counted.Any(c => tr[r, c] is not null && !(tr[r, c] is string s && string.IsNullOrWhiteSpace(s)));
             if (!typed) continue;
             month ??= date.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-            if (date.ToString("yyyy-MM", CultureInfo.InvariantCulture) != month) continue;
-            if (days.Any(d => d.Date == date)) { notes.Add($"{DprSheets.Trends}: {date:d MMM} appears twice; the first row is used."); continue; }
-            int? C(int c) => Count(tr[r, c], DprSheets.Trends, r, c, blankIsNull: true);
+            if (date.ToString("yyyy-MM", CultureInfo.InvariantCulture) != month) { Control(DprControl.Fails, $"{DprSheets.Trends}!A{r + 1}", date, $"a row dated {date:d MMM yyyy} in the {month} sheet; it is not read"); continue; }
+            if (days.Any(d => d.Date == date)) { Control(DprControl.Fails, $"{DprSheets.Trends}!A{r + 1}", date, $"{date:d MMM} appears twice; the first row is used"); continue; }
+            int? C(int c) => Count(tr[r, c], DprSheets.Trends, r, c, date, blankIsNull: true);
             days.Add(new DprDay(date, C(DprLayout.TGdc), C(DprLayout.TWarm), null, C(DprLayout.TSetting), C(DprLayout.TMc), C(DprLayout.TMr), null, null, null,
-                CrRecorded: C(DprLayout.TCr), CramRecorded: C(DprLayout.TCram)));
+                CrRecorded: C(DprLayout.TCr), CramRecorded: C(DprLayout.TCram), FromSheet: true));
         }
         if (month is null) throw new InvalidDataException("No production or rejection days were found in the \"Rej. Trends\" sheet.");
         var first = DateOnly.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture); var nDays = DateTime.DaysInMonth(first.Year, first.Month);
@@ -202,12 +230,12 @@ public static class DprWorkbook
         var rows = new List<DprStageRow>();
         foreach (var name in DprSheets.Stage)
         {
-            if (!book.HasSheet(name)) { notes.Add($"The workbook has no \"{name}\" sheet; it is not compared."); continue; }
-            var g = book.Sheet(name); notes.AddRange(g.Bad);
+            if (!book.HasSheet(name)) { Control(DprControl.Missing, name, null, "the sheet is missing; it is not compared"); continue; }
+            var g = book.Sheet(name); Grid(g, DprLayout.StageFirstRow);
             var gdc = name == DprSheets.Gdc;
-            var hdr = Enumerable.Range(0, 60).Select(c => g.Text(2, c)).ToArray();
+            var hdr = Enumerable.Range(0, DprLayout.MaxCol).Select(c => g.Text(2, c)).ToArray();
             var rq = gdc ? DprLayout.GdcRejQty : Array.FindIndex(hdr, h => h.Contains("REJ", StringComparison.OrdinalIgnoreCase) && h.Contains("QTY", StringComparison.OrdinalIgnoreCase));
-            if (rq < 0) { notes.Add($"{name}: no Rej. Qty column; the sheet is not compared."); continue; }
+            if (rq < 0) { Control(DprControl.Missing, name, null, "no Rej. Qty column; the sheet is not compared"); continue; }
             var from = gdc ? DprLayout.GdcFirstDefect : 4;
             var stageOnly = new List<int>();
             for (var day = 1; day <= nDays; day++)
@@ -215,64 +243,76 @@ public static class DprWorkbook
                 var date = first.AddDays(day - 1);
                 for (var r = DprLayout.StageFirstRow + DprLayout.DayBlock * (day - 1); r < DprLayout.StageFirstRow + DprLayout.DayBlock * day; r++)
                 {
-                    var model = g[r, 2] is null ? "" : Xlsx.Ws((g[r, 2] as string ?? Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "").Replace("'", ""));
+                    // B4 (Astra M1): the model name as typed (quotes kept): "AB" and "A'B" are two names, flagged if both appear
+                    var model = g[r, 2] is null ? "" : Xlsx.Ws(g[r, 2] as string ?? Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "");
                     if (model is "" or "0" or "---")
                     {
-                        if (Enumerable.Range(3, rq - 2).Any(c => Count(g[r, c], name, r, c) > 0)) notes.Add($"{name}!{Xlsx.ColName(3)}{r + 1}: quantities in a row with no model (not counted).");
+                        if (Enumerable.Range(3, rq - 2).Any(c => Count(g[r, c], name, r, c, date) > 0))
+                            Control(DprControl.Fails, $"{name}!C{r + 1}", date, "quantities in a row with no model; they are not counted");
                         continue;
                     }
-                    if (IsSerial(g[r, 0]) && book.DateOf((double)g[r, 0]!) != date) notes.Add($"{name}!A{r + 1}: dated {book.DateOf((double)g[r, 0]!):d MMM} inside the {date:d MMM} block.");
-                    var defects = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); var setting = 0; var rowSum = 0;
+                    if (IsSerial(g[r, 0]) && book.DateOf((double)g[r, 0]!) is var rowDate && rowDate != date)
+                        Control(DprControl.Fails, $"{name}!A{r + 1}", date, $"a row dated {rowDate:d MMM} inside the {date:d MMM} block; it is counted on {date:d MMM}", rowDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                    else if (g[r, 0] is not null and not double && !(g[r, 0] is string s0 && string.IsNullOrWhiteSpace(s0)))
+                        Control(DprControl.Unknown, $"{name}!A{r + 1}", date, "the date cell is not a date");
+                    var defects = new Dictionary<string, int>(StringComparer.Ordinal); var setting = 0; var rowSum = 0;
                     for (var c = from; c < rq; c++)
                     {
-                        var q = Count(g[r, c], name, r, c) ?? 0; if (q == 0) continue;
-                        if (hdr[c] == "") { notes.Add($"{name}!{Xlsx.ColName(c)}{r + 1}: a count in a column with no defect heading (not counted)."); continue; }
+                        var q = Count(g[r, c], name, r, c, date) ?? 0; if (q == 0) continue;
+                        if (hdr[c] == "") { Control(DprControl.Unknown, $"{name}!{Xlsx.ColName(c)}{r + 1}", date, "a count in a column with no defect heading; it is not counted", q.ToString(CultureInfo.InvariantCulture)); continue; }
                         if (string.Equals(hdr[c], DprLayout.Setting, StringComparison.OrdinalIgnoreCase)) { setting += q; continue; }
                         defects[hdr[c]] = (defects.TryGetValue(hdr[c], out var o) ? o : 0) + q; rowSum += q;
                     }
-                    var warm = gdc ? Count(g[r, DprLayout.GdcWarm], name, r, DprLayout.GdcWarm) ?? 0 : 0;
-                    var total = Count(g[r, rq], name, r, rq) ?? 0;
-                    if (total != rowSum + warm) notes.Add($"{name}!{Xlsx.ColName(rq)}{r + 1}: Rej. Qty {total} is not its defects{(gdc ? " + warm-up" : "")} ({rowSum + warm}).");
-                    var processed = g[r, 3] is null ? (int?)null : Count(g[r, 3], name, r, 3);
+                    var warm = gdc ? Count(g[r, DprLayout.GdcWarm], name, r, DprLayout.GdcWarm, date) ?? 0 : 0;
+                    var total = Count(g[r, rq], name, r, rq, date) ?? 0;
+                    if (total != rowSum + warm)
+                        Control(DprControl.Fails, $"{name}!{Xlsx.ColName(rq)}{r + 1}", date, $"Rej. Qty is not the sum of its defects{(gdc ? " and warm-up" : "")}", total.ToString(CultureInfo.InvariantCulture), (rowSum + warm).ToString(CultureInfo.InvariantCulture));
+                    var processed = g[r, 3] is null ? (int?)null : Count(g[r, 3], name, r, 3, date);
                     if (processed is null && warm == 0 && rowSum == 0 && setting == 0) continue;
                     if (!dayset.Contains(date)) { if (!stageOnly.Contains(day)) stageOnly.Add(day); }
                     rows.Add(new DprStageRow(date, name, model, processed, warm, defects, setting));
                 }
             }
-            foreach (var day in stageOnly) notes.Add($"{name} has entries on {first.AddDays(day - 1):d MMM} but Rej. Trends has no row for that day.");
+            foreach (var day in stageOnly) Control(DprControl.Missing, $"{DprSheets.Trends}", first.AddDays(day - 1), $"{name} has entries on {first.AddDays(day - 1):d MMM} but Rej. Trends has no figures for that day");
         }
 
         var rework = new List<DprReworkRow>();
-        if (!book.HasSheet(DprSheets.Rework)) notes.Add("The workbook has no \"Detailed Rework Data\" sheet; rework is not compared.");
+        if (!book.HasSheet(DprSheets.Rework)) Control(DprControl.Missing, DprSheets.Rework, null, "the sheet is missing; rework is not compared");
         else
         {
-            var g = book.Sheet(DprSheets.Rework); notes.AddRange(g.Bad);
-            var dc = Enumerable.Range(0, 60).FirstOrDefault(c => IsSerial(g[DprLayout.ReworkFirstRow, c]), -1);
-            if (dc < 0) notes.Add("No dates were found in the \"Detailed Rework Data\" sheet; rework is not compared.");
+            var g = book.Sheet(DprSheets.Rework); Grid(g, DprLayout.ReworkFirstRow, DprLayout.ReworkTotalRow);
+            var dc = Enumerable.Range(0, DprLayout.MaxCol).FirstOrDefault(c => IsSerial(g[DprLayout.ReworkFirstRow, c]), -1);
+            if (dc < 0) Control(DprControl.Missing, DprSheets.Rework, null, "no dates were found; rework is not compared");
             else
             {
                 var byHeading = layout.Rework.GroupBy(c => DprReconcile.Norm(c.Category) + "|" + DprReconcile.Norm(c.Subtype)).ToDictionary(x => x.Key, x => x.First());
                 string? cat = null;
-                for (var c = dc + 1; c < 60; c++)
+                for (var c = dc + 1; c < DprLayout.MaxCol; c++)
                 {
                     if (g.Text(3, c) is { Length: > 0 } t) cat = t;
                     var sub = g.Text(4, c);
                     if (cat is null || sub is "" or "%") continue;
                     var key = DprReconcile.Norm(cat) + "|" + DprReconcile.Norm(sub.StartsWith(DprLayout.ReworkQty, StringComparison.OrdinalIgnoreCase) ? DprLayout.ReworkQty : sub);
                     if (!byHeading.TryGetValue(key, out var col)) continue;   // a percentage, an overall total, or a heading the register does not record
+                    var sum = 0;
                     for (var r = DprLayout.ReworkFirstRow; r < DprLayout.ReworkTotalRow; r++)
                     {
-                        if (!IsSerial(g[r, dc])) continue;
+                        if (!IsSerial(g[r, dc])) { if (Count(g[r, c], DprSheets.Rework, r, c, null) > 0) Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(c)}{r + 1}", null, "a count in a row with no date; it is not counted"); continue; }
                         var date = book.DateOf((double)g[r, dc]!);
-                        if (date.ToString("yyyy-MM", CultureInfo.InvariantCulture) != month) continue;
-                        var q = Count(g[r, c], DprSheets.Rework, r, c) ?? 0;
+                        var q = Count(g[r, c], DprSheets.Rework, r, c, date) ?? 0;
+                        if (date.ToString("yyyy-MM", CultureInfo.InvariantCulture) != month) { if (q > 0) Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(dc)}{r + 1}", date, $"a row dated {date:d MMM yyyy} in the {month} sheet; it is not counted"); continue; }
+                        sum += q;
                         if (q > 0) rework.Add(new DprReworkRow(date, col.Stage, col.Operation, col.Cause, q));
                     }
+                    // the month total row: when the sheet gives one, it must be the sum of its days
+                    if (g[DprLayout.ReworkTotalRow, c] is not null && Count(g[DprLayout.ReworkTotalRow, c], DprSheets.Rework, DprLayout.ReworkTotalRow, c, null) is int tot && tot != sum)
+                        Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(c)}{DprLayout.ReworkTotalRow + 1}", null, $"the month total of {cat} · {sub} is not the sum of its days", tot.ToString(CultureInfo.InvariantCulture), sum.ToString(CultureInfo.InvariantCulture));
                 }
                 rework = rework.GroupBy(x => (x.Date, x.Stage, x.Operation, x.Cause)).Select(x => x.First() with { Operations = x.Sum(y => y.Operations) }).OrderBy(x => x.Date).ThenBy(x => x.Key, StringComparer.Ordinal).ToList();
             }
         }
-        return new DprMonth(month, days.OrderBy(d => d.Date).ToList(), rows, rework, notes);
+        if (controls.Count >= 500) notes.Add("More than 500 checks failed; only the first 500 are listed.");
+        return new DprMonth(month, days.OrderBy(d => d.Date).ToList(), rows, rework, notes) { Controls = controls };
     }
 
     private static string Trunc(string s, int n) => s.Length <= n ? s : s[..n];

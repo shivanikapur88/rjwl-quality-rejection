@@ -882,10 +882,11 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         // a shift somebody started was worked: it cannot be marked "not worked"
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "C", fl.G1)).Status);
         Assert.Equal("shift_has_attendance", (await Post(fl.SupA, "/api/register/shifts/not-worked", body with { shiftCode = "C" })).Code);
-        // and an entry for the not-worked shift is refused until the plant QM reopens it
-        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
-        Assert.Equal("shift_closed", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
+        // and the not-worked shift is not started (B4, Astra M4), nor takes an entry, until the plant QM reopens it
+        Assert.Equal("shift_final", (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Code);
+        Assert.Equal("shift_not_started", (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Code);
         Assert.Equal(HttpStatusCode.OK, (await Post(fl.Pqm, "/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", reason = "the shift did run" })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
         Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Production, Prod(fl.G1, 10, fl.Model, fl.Die1))).Status);
     }
 
@@ -929,9 +930,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         return ms.ToArray();
     }
 
-    private static async Task<Res> Reconcile(HttpClient c, byte[] file, string name)
+    private static async Task<Res> Reconcile(HttpClient c, byte[] file, string name, string? month = "2031-06")
     {
         using var form = new MultipartFormDataContent();
+        if (month is not null) form.Add(new StringContent(month), "month");
         var part = new ByteArrayContent(file); part.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         form.Add(part, "file", name);
         return await Read(await c.PostAsync("/api/register/reconcile", form));
@@ -998,9 +1000,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         // the plant's sheet is the same: every figure agrees, and the run is kept
         Assert.Equal("not_reconciler", (await Reconcile(fl.OpG, file, "dpr.xlsx")).Code);
         Assert.Equal("not_reconciler", (await Reconcile(fl.Mgmt, file, "dpr.xlsx")).Code);
-        Assert.Equal("file_type", (await Reconcile(fl.SupA, file, "dpr.csv")).Code);
-        Assert.Equal("workbook_unreadable", (await Reconcile(fl.SupA, System.Text.Encoding.UTF8.GetBytes("not a workbook"), "dpr.xlsx")).Code);
-        var same = await Reconcile(fl.SupA, file, "plant_dpr_june.xlsx");
+        Assert.Equal("not_reconciler", (await Reconcile(fl.SupA, file, "dpr.xlsx")).Code);   // B4 (Astra H5): a shop QM does not run plant-wide runs
+        Assert.Equal("file_type", (await Reconcile(fl.Pqm, file, "dpr.csv")).Code);
+        Assert.Equal("workbook_unreadable", (await Reconcile(fl.Pqm, System.Text.Encoding.UTF8.GetBytes("not a workbook"), "dpr.xlsx")).Code);
+        var same = await Reconcile(fl.Pqm, file, "plant_dpr_june.xlsx");
         Assert.True(same.Status == HttpStatusCode.OK, same.ToString());
         var sum = same.Body.GetProperty("summary");
         Assert.True(sum.GetProperty("allAgree").GetBoolean(), sum.ToString());
@@ -1019,7 +1022,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, runs.Status);
         Assert.Equal(["plant_dpr_june_v2.xlsx", "plant_dpr_june.xlsx"], runs.Body.EnumerateArray().Select(r => r.GetProperty("fileName").GetString()).Take(2));
         Assert.Equal("not_reconciler", (await Get(fl.OpG, "/api/register/reconciliations")).Code);
-        var detail = await Get(fl.SupA, $"/api/register/reconciliations/{differ.Body.GetProperty("id").GetInt64()}");
+        Assert.Equal("not_reconciler", (await Get(fl.SupA, $"/api/register/reconciliations/{differ.Body.GetProperty("id").GetInt64()}")).Code);
+        var detail = await Get(fl.Mgmt, $"/api/register/reconciliations/{differ.Body.GetProperty("id").GetInt64()}");
         Assert.Equal(64, detail.Body.GetProperty("fileSha256").GetString()!.Length);
         Assert.True(detail.Body.GetProperty("differs").GetInt32() >= 1);
         Assert.NotEmpty(detail.Body.GetProperty("detail").GetProperty("lines").EnumerateArray());
@@ -1030,6 +1034,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("no_complete_days", (await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-08", dryRun = true })).Code);
         var dry = await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-06", dryRun = true });
         Assert.True(dry.Status == HttpStatusCode.OK, dry.ToString());
+        Assert.Equal(64, dry.Body.GetProperty("fingerprint").GetString()!.Length);
         Assert.False(dry.Body.GetProperty("published").GetBoolean());
         Assert.Empty(dry.Body.GetProperty("problems").EnumerateArray());
         Assert.Equal("2031-06-03", dry.Body.GetProperty("dataThrough").GetString());
@@ -1086,6 +1091,141 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.Contains((await Get(fl.Admin, "/api/register/admin/stations/history")).Body.EnumerateArray(), h => h.GetProperty("machineId").GetInt32() == fl.G1);
             var again = await Post(fl.Admin, "/api/register/admin/setup", Req(true, new { username = op.Username, stations = new[] { "GDC-CAST" } }));
             Assert.Equal(["No change: the set-up already matches."], again.Body.GetProperty("changes").EnumerateArray().Select(c => c.GetString()));
+        }
+        finally
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await fl.Admin.PutAsJsonAsync("/api/register/admin/stations/GDC-CAST/machines", Array.Empty<int>())).StatusCode);
+            await ForgetStationMapAsync();
+        }
+    }
+
+    // ---------- B4: Astra's B3 findings ----------
+    private static async Task NotWorked(HttpClient c, int shop, DateOnly d, string sh) =>
+        Assert.Equal(HttpStatusCode.OK, (await Post(c, "/api/register/shifts/not-worked", new { shopId = shop, productionDate = d, shiftCode = sh, note = "Synthetic: not worked." })).Status);
+
+    /// <summary>B4 (Astra H5, H2, H1, M2, M4, H9): reconciliation runs are plant-wide (plant QM and administrator run them;
+    /// Management reads them; a shop QM does neither); the chosen month travels with the upload and another month is refused;
+    /// every date of the month is in the run's coverage, kept with its controls and notes, and an interim result is never a
+    /// complete monthly one; a final shift cannot be started again; the month is read as one snapshot (a change during the read
+    /// is read again) and the analysis publish is bound to the fingerprint of its dry run.</summary>
+    [Fact]
+    public async Task B4_reconciliation_is_plant_wide_month_bound_and_every_date_is_accounted_for()
+    {
+        var D1 = new DateOnly(2031, 9, 1); var D = new DateOnly(2031, 9, 2);
+        await using var fl = await FloorAsync(D, "B4R");
+        int g = fl.G1, m = fl.M1;
+        var hook = fl.App.Services.GetRequiredService<RegisterReadHook>();
+        // the 1st was not worked anywhere: final, no entries
+        foreach (var shop in new[] { fl.Gdc, fl.Cnc }) foreach (var sh in new[] { "A", "B", "C" }) await NotWorked(fl.SupA, shop, D1, sh);
+        foreach (var shop in new[] { fl.Gdc, fl.Cnc }) foreach (var sh in new[] { "B", "C" }) await NotWorked(fl.SupA, shop, D, sh);
+        // the 2nd: machining complete and closed; casting has its count approved and a warm-up slip still awaiting approval
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", m)).Status);
+        await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m, 80, fl.Model) with { NoRejectsConfirmed = true });
+        await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D, "A");
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D, "A")).Status);
+        var cnc = await Close(fl.SupA, fl.Cnc, D, "A");
+        Assert.True(cnc.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, cnc.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", g)).Status);
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(g, 100, fl.Model, fl.Die1));
+        await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
+        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(g, RejectCategory.WarmUp, "GDC", "GDC", 3, model: fl.Model, die: fl.Die1));
+
+        // H9: between the reads of the export, the warm-up slip is approved and the casting shift closed. The first read (figures
+        // without the slip, the day then found closed) is discarded and the month read again: the day carries the slip.
+        hook.BetweenReads = async attempt =>
+        {
+            if (attempt != 1) return;
+            await ApproveAll(fl.SupA, fl.Gdc, D, "A");
+            Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A")).Status);
+            Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Gdc, D, "A")).Body.GetProperty("status").GetString());
+        };
+        var raced = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-09");
+        hook.BetweenReads = null;
+        Assert.Equal(HttpStatusCode.OK, raced.StatusCode);
+        Assert.Equal("2", raced.Headers.GetValues("X-Register-Reads").Single());
+        Assert.Equal("2031-09-02", raced.Headers.GetValues("X-Register-Days").Single());
+        var file = await raced.Content.ReadAsByteArrayAsync();
+        var tr = Xlsx.Read(new MemoryStream(file)).Sheet(DprSheets.Trends);
+        Assert.Equal((100d, 3d, 3d), ((double)tr[41, 1]!, (double)tr[41, 2]!, (double)tr[41, 17]!));   // GDC 100, CR 3 = the warm-up approved during the read
+        var quiet = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-09");
+        Assert.Equal("1", quiet.Headers.GetValues("X-Register-Reads").Single());
+        Assert.Equal(file, await quiet.Content.ReadAsByteArrayAsync());                                  // the same snapshot, byte for byte
+
+        // M4: the closed shift is not started again
+        var again = await Start(fl.OpG, "GDC-CAST", D, "A", g);
+        Assert.Equal((HttpStatusCode.Conflict, "shift_final"), (again.Status, again.Code));
+
+        // H5: plant-wide runs
+        Assert.Equal("not_reconciler", (await Reconcile(fl.SupA, file, "dpr.xlsx", "2031-09")).Code);
+        Assert.Equal("not_reconciler", (await Reconcile(fl.Mgmt, file, "dpr.xlsx", "2031-09")).Code);
+        Assert.Equal("not_reconciler", (await Get(fl.SupA, "/api/register/reconciliations?month=2031-09")).Code);
+        // M2: the month is chosen, sent and checked
+        Assert.Equal("month_invalid", (await Reconcile(fl.Pqm, file, "dpr.xlsx", null)).Code);
+        var wrong = await Reconcile(fl.Pqm, file, "dpr.xlsx", "2031-08");
+        Assert.Equal("month_mismatch", wrong.Code);
+        Assert.Equal(["2031-09", "2031-08"], wrong.Body.GetProperty("args").EnumerateArray().Select(a => a.GetString()));
+
+        // H2: the run covers every date; the 3rd onwards has not come yet, so this is an interim result
+        var run = await Reconcile(fl.Pqm, file, "plant_dpr_sept.xlsx", "2031-09");
+        Assert.True(run.Status == HttpStatusCode.OK, run.ToString());
+        Assert.Equal("Plant", run.Body.GetProperty("scope").GetString());
+        var sum = run.Body.GetProperty("summary");
+        Assert.True(sum.GetProperty("allAgree").GetBoolean(), sum.ToString());
+        Assert.False(sum.GetProperty("monthComplete").GetBoolean());
+        Assert.Equal("Interim: monthly reconciliation incomplete", sum.GetProperty("status").GetString());
+        var cov = sum.GetProperty("coverage").EnumerateArray().ToDictionary(c => c.GetProperty("date").GetString()!, c => c.GetProperty("coverage").GetString());
+        Assert.Equal(30, cov.Count);
+        Assert.Equal((ReconDay.Neither, ReconDay.Compared, DprDayState.NotReached), (cov["2031-09-01"], cov["2031-09-02"], cov["2031-09-03"]));
+
+        // H1: the sheet's Rej. Qty of the model's row on the 2nd (day 2's block is rows 44-82) typed wrong: a failed control, no all-clear
+        var gdcSheet = Xlsx.Read(new MemoryStream(file)).Sheet(DprSheets.Gdc);
+        var modelRow = Enumerable.Range(43, 39).Single(r => gdcSheet.Text(r, 2) == "SYN-MODEL-B4R") + 1;
+        var bad = await Reconcile(fl.Pqm, PatchCell(file, DprSheets.Gdc, $"AE{modelRow}", 91), "plant_dpr_sept_v2.xlsx", "2031-09");
+        var bs = bad.Body.GetProperty("summary");
+        Assert.False(bs.GetProperty("allAgree").GetBoolean());
+        var control = Assert.Single(bs.GetProperty("controls").EnumerateArray());
+        Assert.Equal(($"GDC Stage!AE{modelRow}", "91", "3"), (control.GetProperty("where").GetString(), control.GetProperty("recorded").GetString(), control.GetProperty("expected").GetString()));
+
+        // the kept runs: Management lists and opens them; the coverage, controls and notes come back with a reopened run
+        var list = await Get(fl.Mgmt, "/api/register/reconciliations?month=2031-09");
+        var first = list.Body.EnumerateArray().First();
+        Assert.Equal(("plant_dpr_sept_v2.xlsx", "Plant", false, 1), (first.GetProperty("fileName").GetString(), first.GetProperty("scope").GetString(), first.GetProperty("monthComplete").GetBoolean(), first.GetProperty("controls").GetInt32()));
+        var detail = (await Get(fl.Mgmt, $"/api/register/reconciliations/{bad.Body.GetProperty("id").GetInt64()}")).Body.GetProperty("detail");
+        Assert.Equal(30, detail.GetProperty("coverage").GetArrayLength());
+        Assert.Single(detail.GetProperty("controls").EnumerateArray());
+        Assert.Equal("Interim: monthly reconciliation incomplete", detail.GetProperty("status").GetString());
+        Assert.True(detail.GetProperty("notes").GetArrayLength() >= 0);
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterReconciliations WHERE FileName = 'plant_dpr_sept_v2.xlsx' AND Scope = N'Plant' AND Controls = 1 AND MonthComplete = 0"));
+
+        // H9 and H5: the analysis publish carries its dry run's fingerprint and names every contributing shop
+        var dry = await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-09", dryRun = true });
+        Assert.True(dry.Status == HttpStatusCode.OK, dry.ToString());
+        var fp = dry.Body.GetProperty("fingerprint").GetString()!;
+        Assert.Equal("register_changed", (await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-09", dryRun = false })).Code);
+        Assert.Equal("register_changed", (await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-09", dryRun = false, fingerprint = new string('0', 64) })).Code);
+        Guid? current = dry.Body.TryGetProperty("currentRevision", out var cr) && cr.ValueKind == JsonValueKind.String ? cr.GetGuid() : null;
+        var pub = await Post(fl.Admin, "/api/register/admin/analysis-dataset", new { month = "2031-09", dryRun = false, fingerprint = fp, basedOnRevision = current, confirmPeriodChange = true });
+        Assert.True(pub.Status == HttpStatusCode.OK && pub.Body.GetProperty("published").GetBoolean(), pub.ToString());
+        var info = await Get(fl.Admin, "/api/analysis/dataset");
+        Assert.Equal(["CNC", "GDC"], info.Body.GetProperty("shopCodes").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    /// <summary>B4 (Astra M3): a station move dated before the machine's latest recorded change is refused as out of sequence.</summary>
+    [Fact]
+    public async Task B4_M3_a_backdated_machine_move_before_its_latest_change_is_refused()
+    {
+        var D = new DateOnly(2031, 9, 20);
+        await using var fl = await FloorAsync(D, "B4M3");
+        var gcode = await SqlFixture.Scalar<string>(F.MasterCs, $"SELECT MachineCode FROM qa.Machines WHERE Id = {fl.G1}");
+        object Req(bool dry, string station, DateOnly from) => new { dryRun = dry, effectiveFrom = from, stations = new[] { new { station, machines = new[] { gcode } } } };
+        try
+        {
+            var placed = await Post(fl.Admin, "/api/register/admin/setup", Req(false, "GDC-CAST", D));
+            Assert.True(placed.Body.GetProperty("applied").GetBoolean(), placed.ToString());
+            var back = await Post(fl.Admin, "/api/register/admin/setup", Req(true, "GDC-HT", D.AddDays(-5)));
+            Assert.Contains(back.Body.GetProperty("problems").EnumerateArray().Select(p => p.GetString()!), p => p.Contains(gcode) && p.Contains("out of sequence"));
+            var later = await Post(fl.Admin, "/api/register/admin/setup", Req(true, "GDC-HT", D.AddDays(1)));
+            Assert.Empty(later.Body.GetProperty("problems").EnumerateArray());
         }
         finally
         {

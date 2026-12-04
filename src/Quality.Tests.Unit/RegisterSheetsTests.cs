@@ -88,11 +88,12 @@ public sealed class RegisterSheetsTests
     public void The_DPR_export_reads_back_through_the_plant_workbook_reader_and_agrees_on_every_figure()
     {
         var m = Month();
-        var (file, notes) = DprWorkbook.Write(m, Layout, "Synthetic test");
-        Assert.DoesNotContain(notes, n => n.Contains("not in the export"));
+        var (file, notes, problems) = DprWorkbook.Write(m, Layout, "Synthetic test");
+        Assert.Empty(problems);
         var back = ReadBack(file);
         Assert.Equal("2031-05", back.Month);
         Assert.Empty(back.Notes);
+        Assert.Empty(back.Controls);
         var r = DprReconcile.Compare(m, back);
         Assert.True(r.AllAgree, string.Join("\n", r.Lines.Where(l => l.Status != "Agree").Select(l => $"{l.Date} {l.Figure}: {l.Register} vs {l.Sheet}")));
         Assert.True(r.Compared > 30);
@@ -152,8 +153,9 @@ public sealed class RegisterSheetsTests
     {
         var file = DprWorkbook.Write(Month(), Layout, "Synthetic test").File;
         var back = ReadBack(Patch(file, DprSheets.Gdc, ("G5", "\"two\""), ("H5", "=1+1")));
-        Assert.Contains(back.Notes, n => n.StartsWith("GDC Stage!G5: text \"two\""));
-        Assert.Contains(back.Notes, n => n.StartsWith("GDC Stage!H5: formula without a saved value"));
+        Assert.Contains(back.Controls, c => c.Kind == DprControl.Unknown && c.Where == "GDC Stage!G5" && c.What.StartsWith("text \"two\""));
+        Assert.Contains(back.Controls, c => c.Kind == DprControl.Unknown && c.Where == "GDC Stage!H5" && c.What.StartsWith("formula without a saved value"));
+        Assert.False(DprReconcile.Compare(Month(), back).AllAgree);
         Assert.Throws<InvalidDataException>(() => Xlsx.Read(new MemoryStream(Encoding.UTF8.GetBytes("not a zip file"))));
         using var ms = new MemoryStream();
         using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true)) z.CreateEntry("hello.txt");
@@ -203,6 +205,211 @@ public sealed class RegisterSheetsTests
         Assert.Equal(DprWorkbook.Write(Month(), Layout, "same").File, DprWorkbook.Write(Month(), Layout, "same").File);   // the same month gives the same bytes
     }
 
+    // ------------------------------------------------------------------------------------------------ B4: Astra's B3 findings
+
+    private static ReconSummary CompareWith(byte[] file) => DprReconcile.Compare(Month(), ReadBack(file));
+    private static byte[] Export() => DprWorkbook.Write(Month(), Layout, "Synthetic test").File;
+
+    /// <summary>B4 H1: a wrong or unreadable sheet control never gets the all-clear.</summary>
+    [Fact]
+    public void B4_H1_a_Rej_Qty_that_is_not_its_defects_fails_a_control_and_blocks_the_all_clear()
+    {
+        Assert.True(CompareWith(Export()).AllAgree);
+        var r = CompareWith(Patch(Export(), DprSheets.Gdc, ("AE5", "91")));   // 5 (2 defects + 3 warm-up) typed as 91
+        Assert.False(r.AllAgree);
+        var c = Assert.Single(r.Controls);
+        Assert.Equal((DprControl.Fails, "GDC Stage!AE5", "91", "5"), (c.Kind, c.Where, c.Recorded, c.Expected));
+        Assert.Equal(0, r.Problems);                                          // every compared figure still agrees: only the control stops it
+        Assert.Contains("workbook check", r.Verdict);
+    }
+
+    [Fact]
+    public void B4_H1_a_formula_with_no_saved_value_a_misdated_row_and_quantities_with_no_model_are_controls()
+    {
+        var r = CompareWith(Patch(Export(), DprSheets.Gdc, ("D5", "=100"), ("A6", Xlsx.Serial(D2).ToString(System.Globalization.CultureInfo.InvariantCulture)), ("F7", "4")));
+        Assert.False(r.AllAgree);
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Unknown && c.Where == "GDC Stage!D5" && c.What.Contains("formula without a saved value"));
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Fails && c.Where == "GDC Stage!A6" && c.Recorded == "2031-05-02" && c.Expected == "2031-05-01");
+        Assert.Contains(r.Controls, c => c.Where == "GDC Stage!C7" && c.What.Contains("no model"));
+    }
+
+    [Fact]
+    public void B4_H1_a_blank_recorded_CR_stays_blank_and_is_not_filled_in_from_the_other_cells()
+    {
+        // day 2: no casting (a confirmed 0), CR 0 in the register; the sheet's CR cell is blank
+        var back = ReadBack(Patch(Export(), DprSheets.Trends, ("C42", "")));
+        var d2 = back.Days.Single(d => d.Date == D2);
+        Assert.Null(d2.Cr);
+        Assert.Null(new DprDay(D2, 0, 0, null, 0, 20, 0, null, null, null, FromSheet: true).Cr);
+        Assert.Equal(0, new DprDay(D2, 0, 0, null, 0, 20, 0, null, null, null).Cr);   // the register computes its own
+        var r = DprReconcile.Compare(Month(), back);
+        Assert.False(r.AllAgree);
+        Assert.Contains(r.Lines, l => l.Date == D2 && l.Figure.StartsWith("CR") && l.Status == "Register only" && l.Register == 0);
+    }
+
+    [Fact]
+    public void B4_H1_merged_cells_in_the_data_area_a_duplicate_cell_and_a_wrong_rework_total_are_controls()
+    {
+        var m = Month();
+        var file = Export();
+        var r = CompareWith(Patch(file, DprSheets.Rework, ("J37", "9")));      // PT welding total 2, typed 9
+        Assert.Contains(r.Controls, c => c.Where == "Detailed Rework Data!J37" && c.Recorded == "9" && c.Expected == "2");
+        // a workbook written with a merge over day 1's model cells, and one written with a header merge (fine)
+        var sheets = new List<Xlsx.SheetBuilder>();
+        var book = Xlsx.Read(new MemoryStream(file));
+        foreach (var name in book.SheetNames)
+        {
+            var g = book.Sheet(name); var sb = new Xlsx.SheetBuilder(name);
+            foreach (var (k, v) in g.Cells) sb.Set(k.Row, k.Col, v);
+            if (name == DprSheets.Gdc) { sb.Merges.Add("A1:E2"); sb.Merges.Add("C5:C6"); }
+            sheets.Add(sb);
+        }
+        var merged = DprReconcile.Compare(m, ReadBack(Xlsx.Write(sheets)));
+        var c = Assert.Single(merged.Controls);
+        Assert.Equal("GDC Stage!C5:C6", c.Where);
+        Assert.Contains("merged", c.What);
+    }
+
+    /// <summary>B4 H2: every date of the month is accounted for; a missing day is a difference, not silence.</summary>
+    [Fact]
+    public void B4_H2_a_day_missing_from_the_sheet_is_compared_against_blanks_and_named_in_the_coverage()
+    {
+        var back = ReadBack(Export());
+        var noD2 = back with { Days = back.Days.Where(d => d.Date != D2).ToList(), Rows = back.Rows.Where(x => x.Date != D2).ToList(), Rework = back.Rework.Where(x => x.Date != D2).ToList() };
+        var r = DprReconcile.Compare(Month(), noD2);
+        Assert.False(r.AllAgree);
+        Assert.Contains(D2, r.DaysWithDifferences);
+        Assert.Contains(r.Lines, l => l.Date == D2 && l.Figure == "Machining production (net of setting)" && l.Status == "Register only" && l.Register == 20);
+        Assert.Equal(31, r.Coverage.Count);
+        Assert.Equal(ReconDay.RegisterOnly, r.Coverage.Single(c => c.Date == D2).Coverage);
+        Assert.Equal(ReconDay.Compared, r.Coverage.Single(c => c.Date == D1).Coverage);
+        Assert.Equal(DprDayState.Open, r.Coverage.Single(c => c.Date == D5).Coverage);
+        Assert.Equal(ReconDay.Neither, r.Coverage.Single(c => c.Date == new DateOnly(2031, 5, 3)).Coverage);
+    }
+
+    [Fact]
+    public void B4_H2_a_day_the_register_has_no_entries_for_but_the_sheet_has_is_a_sheet_only_difference()
+    {
+        var back = ReadBack(Export());
+        var d3 = new DateOnly(2031, 5, 3);
+        var extra = back with { Days = [.. back.Days, new DprDay(d3, 40, 1, null, 0, null, null, null, null, null, CrRecorded: 1, FromSheet: true)] };
+        var r = DprReconcile.Compare(Month(), extra);
+        Assert.Equal(ReconDay.SheetOnly, r.Coverage.Single(c => c.Date == d3).Coverage);
+        Assert.Contains(r.Lines, l => l.Date == d3 && l.Figure == "GDC production" && l.Status == "Sheet only" && l.Sheet == 40);
+        Assert.DoesNotContain(r.Lines, l => l.Date == d3 && l.Figure == "Machine setting");   // a 0 on the sheet for a day with nothing in the register
+        Assert.False(r.AllAgree);
+    }
+
+    [Fact]
+    public void B4_H2_an_interim_result_is_never_a_complete_monthly_reconciliation()
+    {
+        var back = ReadBack(Export());
+        var interim = DprReconcile.Compare(Month(), back);
+        Assert.True(interim.AllAgree);
+        Assert.False(interim.MonthComplete);                                  // 5 May is still open in the register
+        Assert.Equal([D5], interim.DaysNotFinal);
+        Assert.Equal("Interim: monthly reconciliation incomplete", interim.Status);
+        Assert.Contains("Interim result: monthly reconciliation incomplete, 1 date not final in the register (5 May)", interim.Verdict);
+        var m = Month();
+        var states = m.DayStates.ToDictionary(x => x.Key, x => x.Value); states[D5] = DprDayState.NoEntries;
+        var complete = DprReconcile.Compare(m with { DayStates = states }, back);
+        Assert.True(complete.MonthComplete);
+        Assert.Equal("Monthly reconciliation complete: agrees", complete.Status);
+        Assert.Contains("Every date of the month is accounted for", complete.Verdict);
+    }
+
+    /// <summary>B4 H3: compact shared strings (as Excel saves them) are read in order, with rich text, empty and phonetic runs.</summary>
+    [Fact]
+    public void B4_H3_shared_strings_in_compact_XML_read_the_same_as_inline_strings()
+    {
+        var inline = Xlsx.Write([new Xlsx.SheetBuilder("S").Set(0, 0, "first").Set(0, 1, "second").Set(1, 0, " third ").Set(1, 1, "first")]);
+        var shared = Xlsx.Write([new Xlsx.SheetBuilder("S").Set(0, 0, "first").Set(0, 1, "second").Set(1, 0, " third ").Set(1, 1, "first")], sharedStrings: true);
+        Assert.Contains("xl/sharedStrings.xml", new ZipArchive(new MemoryStream(shared)).Entries.Select(e => e.FullName));
+        var a = Xlsx.Read(new MemoryStream(inline)).Sheet("S"); var b = Xlsx.Read(new MemoryStream(shared)).Sheet("S");
+        Assert.Equal(a.Cells.OrderBy(x => x.Key).Select(x => x.Value), b.Cells.OrderBy(x => x.Key).Select(x => x.Value));
+        // hand-written compact parts: plain, rich text (two runs), empty, phonetic run (skipped), then a plain one after them
+        const string sst = "<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><si><t>A1</t></si><si><r><t>B</t></r><r><t>2</t></r></si><si/><si><t/></si>"
+            + "<si><t>C3</t><rPh sb=\"0\" eb=\"1\"><t>x</t></rPh></si><si><t>D4</t></si></sst>";
+        var cells = string.Join("", Enumerable.Range(0, 6).Select(i => $"<c r=\"{Xlsx.ColName(i)}1\" t=\"s\"><v>{i}</v></c>"));
+        var file = Swap(shared, ("xl/sharedStrings.xml", sst), ("xl/worksheets/sheet1.xml",
+            $"<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData><row r=\"1\">{cells}</row><row r=\"2\"><c r=\"A2\" t=\"inlineStr\"><is><r><t>in</t></r><r><t>line</t></r></is></c><c r=\"B2\"><v>7</v></c></row></sheetData></worksheet>"));
+        var g = Xlsx.Read(new MemoryStream(file)).Sheet("S");
+        Assert.Equal(["A1", "B2", "", "", "C3", "D4"], Enumerable.Range(0, 6).Select(c => (string)g[0, c]!));
+        Assert.Equal(("inline", 7d), ((string)g[1, 0]!, (double)g[1, 1]!));
+        // the whole DPR export written with shared strings reconciles exactly as the inline one
+        var r = DprReconcile.Compare(Month(), ReadBack(DprWorkbook.Write(Month(), Layout, "Synthetic test", sharedStrings: true).File));
+        Assert.True(r.AllAgree, string.Join("; ", r.Controls.Select(c => c.Where + " " + c.What)));
+        Assert.Equal(CompareWith(Export()).Compared, r.Compared);
+    }
+
+    /// <summary>B4 H4: the export is on the morning screen's rate basis and shows what was left out.</summary>
+    [Fact]
+    public void B4_H4_rejects_left_out_of_the_rate_are_shown_in_their_own_column_and_named()
+    {
+        var m = Month() with { LeftOut = new Dictionary<DateOnly, int> { [D1] = 6 } };
+        var (file, notes, _) = DprWorkbook.Write(m, Layout, "Synthetic test");
+        var tr = Xlsx.Read(new MemoryStream(file)).Sheet(DprSheets.Trends);
+        Assert.Equal((6d, "Rejects left out of the rate (no production count)"), ((double)tr[40, DprLayout.TLeftOut]!, tr.Text(39, DprLayout.TLeftOut)));
+        Assert.Null(tr[41, DprLayout.TLeftOut]);
+        Assert.Contains(notes, n => n.StartsWith("6 rejects are booked but left out of the rejection rate"));
+        Assert.True(DprReconcile.Compare(Month(), ReadBack(file)).AllAgree);   // the extra column is not a figure of the sheets
+    }
+
+    /// <summary>B4 H8 and M5: a workbook that cannot hold every row is refused, never shortened.</summary>
+    [Fact]
+    public void B4_H8_an_export_that_cannot_represent_every_row_lists_its_problems()
+    {
+        Assert.Empty(DprWorkbook.Write(Month(), Layout, "x").Problems);
+        var many = Month() with { Rows = [.. Month().Rows, .. Enumerable.Range(0, 40).Select(i => new DprStageRow(D1, DprSheets.Fi, $"SYN-MODEL-{i:00}", null, 0, new Dictionary<string, int> { ["SYN-CRAM-A"] = 1 }, 0))] };
+        Assert.Contains(DprWorkbook.Write(many, Layout, "x").Problems, p => p.StartsWith("FI, 1 May: more than 39 models"));
+        var noSetting = DprLayout.FromOptions(Options.Where(o => o.Category != RejectCategory.Setting).ToList());
+        Assert.Contains(DprWorkbook.Write(Month(), noSetting, "x").Problems, p => p.Contains("no SETTING column"));
+        var crowded = Month() with { Rows = [.. Month().Rows, new DprStageRow(D1, DprSheets.Gdc, "SYN-MODEL-A", null, 0, Enumerable.Range(0, 30).ToDictionary(i => $"SYN-RETIRED-{i:00}", _ => 1), 0)] };
+        Assert.Contains(DprWorkbook.Write(crowded, Layout, "x").Problems, p => p.StartsWith("GDC Stage: no free defect column"));
+        var noCause = Month() with { Rework = [.. Month().Rework, new DprReworkRow(D2, "FI", "Casting", null, 2)] };
+        Assert.Contains(DprWorkbook.Write(noCause, Layout, "x").Problems, p => p.Contains("2 FI Casting rework operations with no cause"));
+    }
+
+    [Fact]
+    public void B4_M5_the_RCM_welding_the_dashboard_leaves_out_is_named_beside_the_export()
+    {
+        Assert.Contains(DprWorkbook.Write(Month(), Layout, "x").Notes, n => n.StartsWith("RCM welding at the casting shop: 1 operation this month") && n.Contains("question 13"));
+    }
+
+    /// <summary>B4 M1: two names on one side that compare as the same are ambiguous, not silently added together.</summary>
+    [Fact]
+    public void B4_M1_names_that_differ_only_by_quotes_case_or_spaces_on_one_side_are_flagged_as_ambiguous()
+    {
+        var back = ReadBack(Export());
+        var twin = back.Rows.First(x => x.Sheet == DprSheets.Gdc && x.Date == D1);
+        var sheet = back with { Rows = [.. back.Rows, twin with { Model = "SYN-MODEL-'A'", Defects = new Dictionary<string, int>(), WarmUp = 0, Processed = 1 }] };
+        var r = DprReconcile.Compare(Month(), sheet);
+        Assert.False(r.AllAgree);
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Ambiguous && c.Where == "Workbook" && c.What.Contains("\"SYN-MODEL-'A'\"") && c.What.Contains("\"SYN-MODEL-A\""));
+        // the reader keeps the quotes as typed, so the two names stay two names until the check
+        var typed = ReadBack(Patch(Export(), DprSheets.Gdc, ("C6", "\"SYN-MODEL-'B'\"")));
+        Assert.Contains(typed.Rows, x => x.Model == "SYN-MODEL-'B'");
+        // across the two sides a difference in case only is matched (as the dashboard reads), and named in the notes
+        var cased = back with { Rows = back.Rows.Select(x => x.Model == "SYN-MODEL-B" ? x with { Model = "syn-model-b" } : x).ToList() };
+        var rc = DprReconcile.Compare(Month(), cased);
+        Assert.True(rc.AllAgree);
+        Assert.Contains(rc.Notes, n => n.Contains("\"syn-model-b\" in the workbook is matched with \"SYN-MODEL-B\""));
+    }
+
+    /// <summary>Replaces whole parts of a workbook.</summary>
+    private static byte[] Swap(byte[] file, params (string Path, string Xml)[] parts)
+    {
+        using var ms = new MemoryStream(); ms.Write(file);
+        using (var z = new ZipArchive(ms, ZipArchiveMode.Update, true))
+            foreach (var (path, xml) in parts)
+            {
+                z.GetEntry(path)?.Delete();
+                using var w = new StreamWriter(z.CreateEntry(path).Open(), new UTF8Encoding(false));
+                w.Write(xml);
+            }
+        return ms.ToArray();
+    }
+
     /// <summary>Replaces cells of one sheet in an exported workbook (a number, "quoted" text, or =formula with no saved value).</summary>
     private static byte[] Patch(byte[] file, string sheet, params (string Ref, string Value)[] cells)
     {
@@ -216,13 +423,14 @@ public sealed class RegisterSheetsTests
             foreach (var (cref, v) in cells)
             {
                 var row = int.Parse(new string(cref.SkipWhile(char.IsLetter).ToArray()));
-                var cell = v.StartsWith('"') ? $"<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v.Trim('"')}</t></is></c>" : v.StartsWith('=') ? $"<c r=\"{cref}\"><f>{v[1..]}</f></c>" : $"<c r=\"{cref}\"><v>{v}</v></c>";
+                var cell = v == "" ? "" : v.StartsWith('"') ? $"<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v.Trim('"')}</t></is></c>" : v.StartsWith('=') ? $"<c r=\"{cref}\"><f>{v[1..]}</f></c>" : $"<c r=\"{cref}\"><v>{v}</v></c>";
                 var existing = System.Text.RegularExpressions.Regex.Match(xml, $"<c r=\"{cref}\"[^>]*?(/>|>.*?</c>)");
                 if (existing.Success) xml = xml.Remove(existing.Index, existing.Length).Insert(existing.Index, cell);
                 else
                 {
                     var rowTag = System.Text.RegularExpressions.Regex.Match(xml, $"<row r=\"{row}\"[^>]*>");
-                    xml = xml.Insert(rowTag.Index + rowTag.Length, cell);   // cells out of column order are fine for the reader
+                    if (rowTag.Success) xml = xml.Insert(rowTag.Index + rowTag.Length, cell);   // cells out of column order are fine for the reader
+                    else xml = xml.Replace("</sheetData>", $"<row r=\"{row}\">{cell}</row></sheetData>");   // rows out of order too
                 }
             }
             e.Delete();

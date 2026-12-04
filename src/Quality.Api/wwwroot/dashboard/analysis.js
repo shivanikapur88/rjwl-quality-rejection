@@ -60,7 +60,7 @@
     const p = params(), keep = {};
     for (const k of ['from', 'to']) if (p.get(k) && view && view !== 'recon' && view !== 'leak') keep[k] = p.get(k);
     let active = null;
-    document.querySelectorAll('#tabs a').forEach(a => {
+    document.querySelectorAll('#tabs a[data-tab]').forEach(a => {
       const t = a.dataset.tab, on = (view || 'overview') === t;
       a.setAttribute('aria-current', on ? 'page' : 'false'); if (on) active = a;
       if (t === 'overview') a.href = (QR.overviewHash && QR.overviewHash()) || '#';
@@ -842,6 +842,16 @@
     });
   }
 
+  // ---------- B4: the shop-floor register's screens, by register role (the API decides; this only hides what the role cannot open)
+  const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'sheets'], Management: ['morning', 'period', 'sheets'] };
+  async function registerTabs() {
+    const me = await api('/api/register/me');
+    const show = REG_TABS[me && me.registerRole] || [];
+    document.querySelectorAll('#tabs a[data-reg]').forEach(a => { a.hidden = !show.includes(a.dataset.reg); });
+    el('regGroup').hidden = show.length === 0;
+    tabEdges();
+  }
+
   // ---------- start ----------
   document.addEventListener('DOMContentLoaded', () => {
     const s = QR.session(); if (!s || !s.token) return;
@@ -866,6 +876,7 @@
     // Fable re-check (r4): crossing the phone width (rotation, resize) redraws the screen with the matching layout.
     window.matchMedia('(max-width: 600px)').addEventListener('change', () => { if (shownView !== null) { lastRouted = null; route(false); } });
     if (s.role === 'Administrator') wirePublish().catch(() => { /* the card shows its own errors on use */ });
+    registerTabs().catch(() => { /* no register role, or the register is not reachable: the group stays hidden */ });
     route(false);
   });
 })();

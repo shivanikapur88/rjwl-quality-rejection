@@ -91,7 +91,8 @@ async function startShift(page, { station, shift = 'A', date, machines = [] }) {
   for (const c of await page.locator('input[name=machine]').all()) await c.uncheck();
   for (const m of machines) await page.locator(`input[name=machine][value="${m}"]`).check();
   await page.locator('#app form button[type=submit]').click();
-  await page.waitForSelector('#outboxCount', { timeout: 15000 });
+  // B4 (Astra M4): a shift that is already final is refused at the start screen (its reason is shown there)
+  await page.waitForSelector('#outboxCount, #app form p.error[role=alert]:not([hidden])', { timeout: 15000 });
   await settle(page);
 }
 async function openAction(page, label) {
@@ -529,6 +530,29 @@ async function main() {
     t = await text(tp);
     check('B3 H1: back as the first person, the entry shows once, from the server', (t.match(/SYN-B3-INFLIGHT/g) || []).length <= 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
 
+    // B4 (Astra H6): the first send gets no answer (the server may have it); the resend is refused and the look-up cannot answer.
+    // The entry is neither received nor refused: it stays "Awaiting server confirmation" with its own id and no correction.
+    let h6posts = 0, h6looks = 0;
+    await tp.route('**/api/register/submissions', route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      h6posts++;
+      return h6posts === 1 ? route.abort('failed') : route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, code: 'duplicate_entry', title: 'Synthetic refusal for the H6 case.' }) });
+    });
+    await tp.route('**/api/register/submissions/*', route => { if (route.request().method() !== 'GET' || !/submissions\/[0-9a-f-]{36}$/i.test(new URL(route.request().url()).pathname)) return route.continue(); h6looks++; return route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) }); });
+    await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B4-H6' });
+    for (let i = 0; i < 50 && h6posts < 1; i++) await tp.waitForTimeout(100);
+    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    for (let i = 0; i < 100 && h6looks < 1; i++) await tp.waitForTimeout(100);
+    await tp.waitForTimeout(400); await settle(tp);
+    const h6card = await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).innerText().catch(() => '');
+    check('B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays "Awaiting server confirmation", never refused', h6posts >= 2 && h6looks >= 1 && /Awaiting server confirmation/.test(h6card) && /Awaiting confirmation: the server may already have this entry/.test(h6card) && (await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).locator('.chip.refused').count()) === 0, `posts ${h6posts}, look-ups ${h6looks}: ${h6card.replace(/\s+/g, ' ').slice(0, 200)}`);
+    await shot(tp, '29_b4_h6_awaiting_confirmation', 'tablet', 'B4 (Astra H6): the first send got no answer and the look-up cannot answer: the entry stays "Awaiting server confirmation" with its own id; no correction is offered, so no second copy can be made.');
+    await tp.unroute('**/api/register/submissions'); await tp.unroute('**/api/register/submissions/*');
+    await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await sent(tp);
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B4 H6: once the server answers, the entry is stored once under its own id', rem(bl, 'SYN-B4-H6').length === 1, `${rem(bl, 'SYN-B4-H6').length} stored`);
+
     // H4: a QM close while an operator's entry is still on the tablet does not close the shift
     await tp.route('**/api/register/submissions', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) })
@@ -611,6 +635,7 @@ async function main() {
     await kp.waitForSelector('#app h3', { timeout: 20000 }); await settle(kp);
     t = await text(kp);
     check('B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared', /The register and the sheets agree on all \d+ figures compared/.test(t) && /Every figure compared agrees/.test(t), t.slice(0, 600).replace(/\s+/g, ' '));
+    check('B4 H2: the month is not over, so the result says "Interim result: monthly reconciliation incomplete" and lists every date', /Interim result: monthly reconciliation incomplete/.test(t) && /Every date of the month:/.test(t) && !/Monthly reconciliation complete/.test(t));
     await shot(kp, '26_b3_sheets_agree', 'desktop', 'B3 sheets (plant QM): the register month downloaded as a DPR workbook, and the same workbook reconciled: every figure agrees; the run is kept.');
     await axe(kp, 'sheets: reconcile');
     // the plant's sheet records 101 cast on day 1: the day, the figure and both values are shown
@@ -636,6 +661,69 @@ async function main() {
     await shot(kp, '28_b3_about_this_tablet', 'desktop', 'B3 trial kit: "About this tablet" — app version, network, whether the browser keeps the saved entries, entries waiting, and whether the app opens without the network.');
     await axe(kp, 'about this tablet');
     await kp.click('#dlgOk');
+
+    // ======================================================== B4: reopened runs, long file names, a sign-out during a download (synthetic)
+    await kp.locator('table tbody tr').filter({ hasText: 'one_figure_changed' }).first().getByRole('button', { name: /Open/ }).click().catch(() => { });
+    await kp.waitForFunction(() => /Interim result/.test(document.getElementById('app').innerText) && /Every date of the month/.test(document.getElementById('app').innerText), null, { timeout: 15000 }).catch(() => { });
+    t = await text(kp);
+    check('B4: a reopened run shows the same summary as a new one (status, coverage, figures that do not agree)', /Interim result/.test(t) && /Every date of the month/.test(t) && /Differs/.test(t));
+    const longName = path.join(OUT, 'Plant_DPR_' + month + '_SYNTHETIC_' + 'a_very_long_workbook_name_from_a_shared_folder_'.repeat(3) + 'final.xlsx');
+    fs.copyFileSync(sheetFile, longName);
+    await kp.setViewportSize(VIEW.phone);
+    await kp.setInputFiles('input[type=file]', longName);
+    await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
+    await kp.waitForFunction(() => /do not agree/.test(document.getElementById('app').innerText), null, { timeout: 20000 }); await settle(kp);
+    await shot(kp, '30_b4_sheets_long_name', 'phone', 'B4 (Astra M7): the Sheets tab on a phone with a 170-character workbook name: the name wraps and the table scrolls inside its card; the page does not scroll sideways.');
+    await kp.setViewportSize(VIEW.desktop);
+    fs.unlinkSync(longName);
+    // H7: the plant QM starts a download and signs out before it arrives; the next person sees nothing of it and no file is saved
+    let downloads = 0; kp.on('download', () => { downloads++; });
+    let releaseExport; const exportHeld = new Promise(r => { releaseExport = r; });
+    await kp.route('**/api/register/export/dpr**', async route => { await exportHeld; try { await route.continue(); } catch { } });
+    await kp.getByRole('button', { name: 'Download the register month as a DPR workbook' }).click();
+    await kp.waitForTimeout(300);
+    await signOut(kp); await signIn(kp, 'mgmt');
+    releaseExport(); await kp.waitForTimeout(1500); await settle(kp);
+    t = await text(kp);
+    check('B4 H7: a download started before sign-out is cancelled: no file is saved and the next person sees no message of it', downloads === 0 && !/downloaded/.test(t) && /Synthetic Management/.test(await kp.locator('#who').innerText()), `downloads ${downloads}`);
+    await kp.unroute('**/api/register/export/dpr**');
+    // M6: a queue that cannot be read is never shown as "nothing waiting"
+    await kp.evaluate(() => { Outbox.forOwner = () => Promise.reject(new Error('synthetic: the queue cannot be read')); });
+    await kp.getByRole('button', { name: 'This tablet' }).click(); await kp.waitForSelector('#dlg[open] table'); await settle(kp);
+    t = await kp.locator('#dlg').innerText();
+    check('B4 M6: when the waiting entries cannot be read, "This tablet" says so and does not show 0 waiting', /Could not check waiting entries/.test(t) && !/0 yours/.test(t));
+    await kp.click('#dlgOk');
+    await kp.reload(); await kp.waitForSelector('#app:not([hidden]) h2'); await settle(kp);
+
+    // ======================================================== B4: the register inside the Quality web dashboard (one sign-in)
+    const dq = await actor(browser, 'qm.a (B4 dashboard)', 'desktop'); actors.push(dq); const dp = dq.page;
+    const dashSignIn = async () => { await dp.waitForSelector('#loginForm'); await dp.fill('#user', 'qm.a'); await dp.fill('#pass', PW); await dp.click('#loginForm button[type=submit]'); await dp.waitForSelector('#tabs:not([hidden])'); await settle(dp); };
+    await dp.goto(BASE + '/dashboard/'); await dashSignIn();
+    await dp.waitForSelector('#regGroup:not([hidden])', { timeout: 15000 }).catch(() => { });
+    const regTabs = await dp.locator('#tabs a[data-reg]:not([hidden])').evaluateAll(xs => xs.map(x => x.dataset.reg));
+    check('B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning and Period, and not Sheets', regTabs.join(',') === 'review,handover,morning,period', regTabs.join(','));
+    await shot(dp, '31_b4_dashboard_register_tabs', 'desktop', 'B4: the Quality web dashboard with the "Shop-floor register" tab group; only the screens of the person\'s register role are offered.');
+    await axe(dp, 'dashboard with the register tabs');
+    await dp.locator('#tabs a[data-reg=morning]').click();
+    await dp.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(dp);
+    const regNav = await dp.locator('#app nav.tabs button').allInnerTexts();
+    check('B4 dashboard: the register opens signed in on the chosen screen (Morning), with "Back to dashboard"', dp.url().includes('/register/#view=morning') && await dp.locator('#login').isHidden() && await dp.locator('#toDash').isVisible() && /Synthetic QM A/.test(await dp.locator('#who').innerText()) && /Morning/.test(await dp.locator('#app nav.tabs button[aria-current=page]').innerText()));
+    check('B4 H5: the shop Quality Manager has no Sheets tab in the register', regNav.length > 0 && !regNav.some(x => /Sheets/.test(x)), regNav.join(', '));
+    await shot(dp, '32_b4_register_from_dashboard', 'desktop', 'B4: the register opened from the dashboard tab, already signed in, with "Back to dashboard" in the header.');
+    await shot(dp, '32_b4_register_from_dashboard', 'phone', 'B4: the same on a phone.');
+    await dp.locator('#toDash').click(); await dp.waitForSelector('#tabs:not([hidden])'); await settle(dp);
+    check('B4 dashboard: "Back to dashboard" returns signed in', await dp.locator('#login').isHidden() && dp.url().includes('/dashboard/'));
+    await dp.locator('#logout').click(); await dp.waitForSelector('#loginForm'); await settle(dp);
+    await dp.goto(BASE + '/register/#view=review'); await dp.waitForSelector('#loginForm'); await settle(dp);
+    check('B4 dashboard: signing out of the dashboard signs out of the register too', await dp.locator('#login').isVisible() && await dp.locator('#app').isHidden());
+    await signIn(dp, 'qm.a');
+    check('B4 dashboard: signing in to the register opens the screen named in the address (#view=review)', /To review/.test(await dp.locator('#app nav.tabs button[aria-current=page]').innerText()));
+    await dp.locator('#toDash').click(); await dp.waitForSelector('#tabs:not([hidden])'); await settle(dp);
+    check('B4 dashboard: a supervisor\'s sign-in at the register is also the dashboard\'s', await dp.locator('#login').isHidden());
+    await dp.locator('#tabs a[data-reg=handover]').click(); await dp.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(dp);
+    await signOut(dp);
+    await dp.goto(BASE + '/dashboard/'); await dp.waitForSelector('#loginForm'); await settle(dp);
+    check('B4 dashboard: signing out of the register signs out of the dashboard too', await dp.locator('#login').isVisible() && await dp.locator('#tabs').isHidden());
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {

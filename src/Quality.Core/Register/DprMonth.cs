@@ -27,11 +27,34 @@ public static class DprSheets
 /// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + machine setting (setting is booked once, under CR).
 /// Machining production is NET of setting, as the register counts it and as "Rej. Trends" keeps it.</summary>
 public sealed record DprDay(DateOnly Date, int? GdcProduction, int? WarmUp, int? CastingDefects, int? MachineSetting, int? MachiningProduction, int? Mr,
-    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null)
+    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false)
 {
-    /// <summary>CR as the register computes it, or (read from a workbook) as "Rej. Trends" records it.</summary>
-    public int? Cr => CrRecorded ?? (GdcProduction is null && WarmUp is null && CastingDefects is null && MachineSetting is null ? null : (WarmUp ?? 0) + (CastingDefects ?? 0) + (MachineSetting ?? 0));
-    public int? Cram => CramRecorded ?? (CramMachining is null && CramPt is null && CramFinal is null ? null : (CramMachining ?? 0) + (CramPt ?? 0) + (CramFinal ?? 0));
+    /// <summary>CR as the register computes it, or (read from a workbook, <see cref="FromSheet"/>) exactly as "Rej. Trends" records
+    /// it: B4 (Astra H1) a blank CR cell stays blank, it is never filled in from the other cells.</summary>
+    public int? Cr => FromSheet ? CrRecorded : CrRecorded ?? (GdcProduction is null && WarmUp is null && CastingDefects is null && MachineSetting is null ? null : (WarmUp ?? 0) + (CastingDefects ?? 0) + (MachineSetting ?? 0));
+    public int? Cram => FromSheet ? CramRecorded : CramRecorded ?? (CramMachining is null && CramPt is null && CramFinal is null ? null : (CramMachining ?? 0) + (CramPt ?? 0) + (CramFinal ?? 0));
+    public static DprDay Empty(DateOnly d, bool fromSheet) => new(d, null, null, null, null, null, null, null, null, null, FromSheet: fromSheet);
+}
+
+/// <summary>B4 (Astra H1): a check of the plant's workbook that did not pass, or a value that cannot be read. Any control stops the
+/// reconciliation from giving an all-clear: a wrong or unreadable sheet is never reported as agreeing with the register.</summary>
+public sealed record DprControl(string Kind, string Where, DateOnly? Date, string What, string? Recorded = null, string? Expected = null)
+{
+    public const string Fails = "Control fails", Unknown = "Unknown value", Ambiguous = "Ambiguous name", Missing = "Missing from the workbook";
+}
+
+/// <summary>B4 (Astra H2): the register's state of a day of the month.</summary>
+public static class DprDayState
+{
+    public const string Complete = "Complete", NoEntries = "No entries", Open = "Open in the register", BeforeCutover = "Before cutover", NotReached = "Not reached yet";
+    public static bool IsFinal(string s) => s is Complete or NoEntries;
+}
+
+/// <summary>B4 (Astra H2): what the reconciliation did with one date of the month. Every date of the month is listed, so a day
+/// that is missing on one side is named instead of disappearing from the decision.</summary>
+public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterState, bool OnSheet, string? Detail = null)
+{
+    public const string Compared = "Compared", RegisterOnly = "Register only", SheetOnly = "Sheet only", Neither = "No entries on either side";
 }
 
 /// <summary>One model row of a stage sheet on one day. Processed = column D (GDC production; "received" in machining, which is
@@ -52,12 +75,27 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
 {
     public DateOnly First => DateOnly.ParseExact(Month + "-01", "yyyy-MM-dd");
     public DateOnly Last => First.AddMonths(1).AddDays(-1);
+    /// <summary>Read from a workbook: the checks that did not pass (B4, Astra H1).</summary>
+    public IReadOnlyList<DprControl> Controls { get; init; } = [];
+    /// <summary>The register side: the state of each date of the month (<see cref="DprDayState"/>; B4, Astra H2).</summary>
+    public IReadOnlyDictionary<DateOnly, string> DayStates { get; init; } = new Dictionary<DateOnly, string>();
+    /// <summary>The register side: why a date is not final (the open shifts), by date.</summary>
+    public IReadOnlyDictionary<DateOnly, string> DayDetail { get; init; } = new Dictionary<DateOnly, string>();
+    /// <summary>B4 (Astra H4): rejects booked but left out of the rejection rate on each day (warm-up, casting and MR of a
+    /// machine-shift whose production count is missing), the morning screen's rule. 0 or absent: nothing left out.</summary>
+    public IReadOnlyDictionary<DateOnly, int> LeftOut { get; init; } = new Dictionary<DateOnly, int>();
+    /// <summary>The register side: which basis the figures are on (<see cref="RegisterDpr.RateBasis"/> or <see cref="RegisterDpr.BookedBasis"/>).</summary>
+    public string Basis { get; init; } = "";
+    public string StateOf(DateOnly d) => DayStates.TryGetValue(d, out var s) ? s : Days.Any(x => x.Date == d) ? DprDayState.Complete : DprDayState.NoEntries;
 }
 
 /// <summary>Builds the DPR month from the register's approved (posted) facts.</summary>
 public static class RegisterDpr
 {
     public const string NoModel = "(no model)";
+    /// <summary>The figures the rejection rate uses (rejects of a machine-shift with no production count left out), as the morning
+    /// screen: the DPR export and the analysis dataset. Booked: every approved reject, as the plant's sheets book them (reconciliation).</summary>
+    public const string RateBasis = "Rate basis (as the morning screen)", BookedBasis = "Booked (every approved entry)";
 
     /// <param name="facts">posted facts of the month (the amended view)</param>
     /// <param name="included">the days to export (shifts closed); every other day with entries is named in the notes</param>
@@ -120,7 +158,11 @@ public static class RegisterDpr
         }
         if (rows.Any(r => r.Model == NoModel)) notes.Add("Some entries name no model; they are on rows called \"(no model)\".");
         rework = rework.GroupBy(r => (r.Date, r.Stage, r.Operation, r.Cause)).Select(g => g.First() with { Operations = g.Sum(x => x.Operations) }).OrderBy(r => r.Date).ThenBy(r => r.Key, StringComparer.Ordinal).ToList();
-        return new DprMonth(month, days, rows, rework, notes);
+        // the default day states (the service gives the exact ones): exported days complete, left-out days open, others no entries
+        var states = new Dictionary<DateOnly, string>();
+        for (var d = first; d <= last; d = d.AddDays(1))
+            states[d] = days.Any(x => x.Date == d) ? DprDayState.Complete : omitted?.ContainsKey(d) == true ? DprDayState.Open : DprDayState.NoEntries;
+        return new DprMonth(month, days, rows, rework, notes) { DayStates = states, DayDetail = omitted ?? new Dictionary<DateOnly, string>() };
     }
 }
 
@@ -134,10 +176,38 @@ public sealed record ReconLine(string Level, DateOnly? Date, string Figure, int?
 public sealed record ReconSummary(string Month, int Compared, int Agree, int Differ, int RegisterOnly, int SheetOnly, IReadOnlyList<DateOnly> DaysCompared,
     IReadOnlyList<DateOnly> DaysWithDifferences, IReadOnlyList<ReconLine> Lines, IReadOnlyList<string> Notes)
 {
-    public bool AllAgree => Differ == 0 && RegisterOnly == 0 && SheetOnly == 0 && Compared > 0;
-    public string Verdict => Compared == 0 ? "Nothing to compare: the register and the sheets share no day in this month."
-        : AllAgree ? $"The register and the sheets agree on all {Compared} figures compared."
-        : $"{Differ + RegisterOnly + SheetOnly} of {Compared} figures do not agree, on {DaysWithDifferences.Count} day{(DaysWithDifferences.Count == 1 ? "" : "s")}.";
+    /// <summary>B4 (Astra H1): the workbook's controls that failed and the names that are ambiguous. Any one blocks the all-clear.</summary>
+    public IReadOnlyList<DprControl> Controls { get; init; } = [];
+    /// <summary>B4 (Astra H2): every date of the month and what was done with it.</summary>
+    public IReadOnlyList<ReconDay> Coverage { get; init; } = [];
+    /// <summary>Every date of the month is final in the register (closed, not worked or no entries); none still open or to come.</summary>
+    public bool MonthComplete => Coverage.Count > 0 && Coverage.All(c => c.RegisterState is not (DprDayState.Open or DprDayState.NotReached));
+    public IReadOnlyList<DateOnly> DaysNotFinal => Coverage.Where(c => c.RegisterState is DprDayState.Open or DprDayState.NotReached).Select(c => c.Date).ToList();
+    public int Problems => Differ + RegisterOnly + SheetOnly;
+    public bool AllAgree => Problems == 0 && Controls.Count == 0 && Compared > 0;
+    /// <summary>The decision: "Monthly reconciliation complete" only when every date is final and accounted for; otherwise "Interim".</summary>
+    public string Status => !MonthComplete ? "Interim: monthly reconciliation incomplete" : AllAgree ? "Monthly reconciliation complete: agrees" : "Monthly reconciliation complete: does not agree";
+    public string Verdict
+    {
+        get
+        {
+            string S(int n) => n == 1 ? "" : "s";
+            var head = Compared == 0 && Controls.Count == 0 ? "Nothing compared: no date is final in the register and on the sheets."
+                : AllAgree ? $"The register and the sheets agree on all {Compared} figures compared."
+                : string.Join(" ", new[]
+                {
+                    Problems > 0 ? $"{Problems} of {Compared} figures do not agree, on {DaysWithDifferences.Count} day{S(DaysWithDifferences.Count)}." : null,
+                    Controls.Count > 0 ? $"{Controls.Count} workbook check{S(Controls.Count)} failed or could not be read; the sheets get no all-clear." : null,
+                }.Where(x => x is not null));
+            var notFinal = DaysNotFinal;
+            var tail = notFinal.Count > 0
+                ? $" Interim result: monthly reconciliation incomplete, {notFinal.Count} date{S(notFinal.Count)} not final in the register ({Dates(notFinal)})."
+                : Coverage.Count > 0 ? " Every date of the month is accounted for." : "";
+            return head + tail;
+        }
+    }
+    internal static string Dates(IReadOnlyList<DateOnly> d) => d.Count <= 8 ? string.Join(", ", d.Select(x => x.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture)))
+        : string.Join(", ", d.Take(6).Select(x => x.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture))) + $" and {d.Count - 6} more";
 }
 
 /// <summary>
@@ -150,19 +220,62 @@ public static class DprReconcile
 {
     public static string Norm(string s) => string.Join(' ', s.Replace("'", "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 
+    /// <summary>B4 (Astra M1): names on ONE side that differ but compare as the same (case, spaces, quotes: "AB" and "A'B") are
+    /// ambiguous; their figures would be added together. Each such group is a control.</summary>
+    public static IReadOnlyList<DprControl> Collisions(DprMonth m, string side)
+    {
+        var found = new List<DprControl>();
+        void Check(string what, IEnumerable<string> names)
+        {
+            foreach (var g in names.Distinct(StringComparer.Ordinal).GroupBy(Norm).Where(g => g.Count() > 1).OrderBy(g => g.Key, StringComparer.Ordinal))
+                found.Add(new DprControl(DprControl.Ambiguous, side, null, $"{what} names {string.Join(" and ", g.Select(x => $"\"{x}\""))} read as the same name; their figures would be added together. Make the names differ by more than case, spaces or quotes."));
+        }
+        foreach (var sh in DprSheets.Stage)
+        {
+            var rows = m.Rows.Where(r => r.Sheet == sh).ToList();
+            Check($"{sh}: model", rows.Select(r => r.Model));
+            Check($"{sh}: defect", rows.SelectMany(r => r.Defects.Keys));
+        }
+        Check("Rework", m.Rework.Select(r => r.Key));
+        return found;
+    }
+
     public static ReconSummary Compare(DprMonth register, DprMonth sheet, ISet<DateOnly>? onlyDays = null)
     {
         var notes = new List<string>();
-        if (register.Month != sheet.Month) notes.Add($"The register month is {register.Month}; the workbook's is {sheet.Month}. Only common days are compared.");
-        var regDays = register.Days.Select(d => d.Date).ToHashSet(); var sheetDays = sheet.Days.Select(d => d.Date).ToHashSet();
-        var days = regDays.Intersect(sheetDays).Where(d => onlyDays is null || onlyDays.Contains(d)).OrderBy(d => d).ToList();
-        foreach (var d in regDays.Except(sheetDays).OrderBy(d => d)) notes.Add($"{d:d MMM}: in the register, not in the workbook's Rej. Trends (not compared).");
-        foreach (var d in sheetDays.Except(regDays).OrderBy(d => d)) notes.Add($"{d:d MMM}: in the workbook, not exported by the register (open shifts or no entries; not compared).");
+        var controls = new List<DprControl>(sheet.Controls);
+        controls.AddRange(Collisions(sheet, "Workbook"));
+        controls.AddRange(Collisions(register, "Register"));
+        if (register.Month != sheet.Month) controls.Add(new DprControl(DprControl.Fails, "Workbook", null, $"The workbook is for {sheet.Month}; the register month is {register.Month}.", sheet.Month, register.Month));
+        var regDays = register.Days.ToDictionary(d => d.Date); var sheetDays = sheet.Days.ToDictionary(d => d.Date);
+        // B4 (Astra H2): every date of the month, with the register's state and whether the workbook has it
+        var coverage = new List<ReconDay>(); var days = new List<DateOnly>(); var noEntries = new HashSet<DateOnly>();
+        for (var d = register.First; d <= register.Last; d = d.AddDays(1))
+        {
+            var state = register.StateOf(d);
+            var onSheet = sheetDays.ContainsKey(d) || sheet.Rows.Any(r => r.Date == d) || sheet.Rework.Any(r => r.Date == d);
+            var detail = register.DayDetail.TryGetValue(d, out var why) ? why : null;
+            if (onlyDays is not null && !onlyDays.Contains(d)) { coverage.Add(new ReconDay(d, "Not selected", state, onSheet, detail)); continue; }
+            var cov = state switch
+            {
+                DprDayState.Complete => onSheet ? ReconDay.Compared : ReconDay.RegisterOnly,
+                DprDayState.NoEntries => onSheet ? ReconDay.SheetOnly : ReconDay.Neither,
+                _ => state,
+            };
+            if (state == DprDayState.NoEntries) noEntries.Add(d);
+            if (cov is ReconDay.Compared or ReconDay.RegisterOnly or ReconDay.SheetOnly) days.Add(d);
+            coverage.Add(new ReconDay(d, cov, state, onSheet, detail));
+        }
+        foreach (var c in coverage.Where(c => c.Coverage == ReconDay.RegisterOnly)) notes.Add($"{c.Date:d MMM}: final in the register with entries, but the workbook has nothing for it; its figures are compared against blanks.");
+        foreach (var c in coverage.Where(c => c.Coverage == ReconDay.SheetOnly)) notes.Add($"{c.Date:d MMM}: the workbook has figures; the register has no entries for this final day.");
+        foreach (var c in coverage.Where(c => c.RegisterState == DprDayState.Open && c.OnSheet)) notes.Add($"{c.Date:d MMM}: in the workbook, not compared: open in the register ({c.Detail ?? "shifts not final"}).");
         notes.AddRange(sheet.Notes.Select(n => "Workbook: " + n));
         var set = days.ToHashSet(); var lines = new List<ReconLine>();
         void Add(string level, DateOnly? date, string figure, int? r, int? s)
         {
             if (r is null && s is null) return;
+            // a day with no register entries (every shift final): a 0 on the sheet is nothing booked on either side
+            if (r is null && s == 0 && date is DateOnly dd && noEntries.Contains(dd)) return;
             var status = r is null ? "Sheet only" : s is null ? "Register only" : r == s ? "Agree" : "Differs";
             // a recorded 0 against an empty cell is not a difference worth naming in the stage sheets (an empty count cell is nothing booked)
             if (level != "Day" && ((r ?? 0) == 0 && (s ?? 0) == 0)) return;
@@ -170,7 +283,7 @@ public static class DprReconcile
         }
         foreach (var d in days)
         {
-            var a = register.Days.First(x => x.Date == d); var b = sheet.Days.First(x => x.Date == d);
+            var a = regDays.TryGetValue(d, out var ra0) ? ra0 : DprDay.Empty(d, false); var b = sheetDays.TryGetValue(d, out var rb0) ? rb0 : DprDay.Empty(d, true);
             Add("Day", d, "GDC production", a.GdcProduction, b.GdcProduction);
             Add("Day", d, "Warm-up", a.WarmUp, b.WarmUp);
             Add("Day", d, "Machine setting", a.MachineSetting, b.MachineSetting);
@@ -216,9 +329,13 @@ public static class DprReconcile
             int? O(DprMonth x) => x.Rework.Where(r => r.Date == date && Norm(r.Key) == k).ToList() is { Count: > 0 } v ? v.Sum(r => r.Operations) : null;
             Add("Rework", date, "Rework operations · " + k, O(register), O(sheet));
         }
+        // names matched across the two sides although spelt differently (case, spaces, quotes): named, so nobody is surprised
+        var spelt = register.Rows.Select(r => r.Model).Concat(register.Rows.SelectMany(r => r.Defects.Keys)).Distinct(StringComparer.Ordinal).GroupBy(Norm).ToDictionary(g => g.Key, g => g.ToList());
+        foreach (var n in sheet.Rows.Select(r => r.Model).Concat(sheet.Rows.SelectMany(r => r.Defects.Keys)).Distinct(StringComparer.Ordinal).OrderBy(x => x, StringComparer.Ordinal))
+            if (spelt.TryGetValue(Norm(n), out var reg) && !reg.Contains(n)) notes.Add($"\"{n}\" in the workbook is matched with \"{reg[0]}\" in the register (case, spaces or quotes differ).");
         var bad = lines.Where(l => l.Status != "Agree").ToList();
         var badDays = bad.Where(l => l.Date is not null).Select(l => l.Date!.Value).Distinct().OrderBy(d => d).ToList();
         return new ReconSummary(sheet.Month, lines.Count, lines.Count(l => l.Status == "Agree"), lines.Count(l => l.Status == "Differs"), lines.Count(l => l.Status == "Register only"),
-            lines.Count(l => l.Status == "Sheet only"), days, badDays, lines, notes);
+            lines.Count(l => l.Status == "Sheet only"), days, badDays, lines, notes) { Controls = controls, Coverage = coverage };
     }
 }

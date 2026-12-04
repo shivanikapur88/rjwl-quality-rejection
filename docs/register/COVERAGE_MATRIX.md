@@ -67,7 +67,16 @@ The plant's DPR sheets stay in use. No sheet is retired. A Quality Manager uploa
 | Defect (month) | The same stage sheets | Each defect column's month total, by sheet and model |
 | Rework | Detailed Rework Data (category in row 4, subtype in row 5) | Operations by day for each stage, operation and cause |
 
-Each run keeps who ran it, when, the file name, its SHA-256 and every compared figure; the workbook itself is not stored. Cells that cannot be counted (text, a formula with no saved value) are named, and a Rej. Qty that does not match its defects is noted.
+Each run keeps who ran it, when, the file name, its SHA-256 and every compared figure; the workbook itself is not stored.
+
+Stage B4 (Astra's B3 review) tightened this:
+- **Plant QM only, plant-wide.** The plant QM reconciles the whole plant month (each run is marked `Scope = Plant`); Management and the administrator can list and open runs; a shop Quality Manager has no Sheets tab.
+- **Bound to the month chosen.** The upload carries the month; a workbook for another month is refused (`month_mismatch`) before anything is recorded.
+- **Every date accounted for.** Each date of the month gets a coverage state (Compared, Register only, Sheet only, No entries on either side, Open in the register, Not reached yet). A day on one side only is compared against blanks, never skipped. A month with any date not final is an **Interim result**, never a complete monthly reconciliation.
+- **Workbook checks.** A Rej. Qty that is not the sum of its defects, a CR or rework total that does not add up, a formula with no saved value, a row dated outside its day block, quantities with no model, merged cells or a duplicate cell in the data area, an unknown defect column, and two names that become one after normalising (case, spaces, quotes) are each a failed check. Any failed check withholds the all-clear, whatever the figures say. A blank CR stays blank; it is not filled in from the other cells.
+- **Same basis as the morning screen.** The export and the analysis count rejects as the morning rate does: rejects on a machine-shift with no production count are left out of the rate and shown in their own Rej. Trends column (T). The reconciliation compares every booked reject.
+- **One snapshot.** Figures and day states are read together and re-read if the register changed meanwhile; the analysis publish is bound to the fingerprint of the checked bundle (`register_changed` otherwise).
+- **No silent omission.** An export that cannot hold every model row, defect or rework operation (including rework with no cause where the sheet books by cause) is refused with the reasons (`export_incomplete`). RCM welding, which the morning dashboard's rework total leaves out (question 13), is named beside the download with its count.
 
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 

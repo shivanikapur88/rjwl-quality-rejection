@@ -5,12 +5,15 @@ const QR = (() => {
   const session = () => { try { return JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch { return null; } };
   const save = s => { try { sessionStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private mode: session lasts this page only */ } };
   const clear = () => { try { sessionStorage.removeItem(KEY); } catch { } };
+  // B4 (one sign-in): the register in this tab adopts the dashboard's session; signing out (or expiry) here ends both.
+  const REG = 'qr.register.session';
+  const clearAll = () => { clear(); try { sessionStorage.removeItem(REG); } catch { } };
   // No expiry check against this PC's clock (it may be wrong by hours): the server decides; a 401 clears the session.
   const valid = s => !!(s && s.token);
 
   /** Session over (401): sign-in form after a reload, with "Your session has expired" (Fable review; used by every page). */
   function expire() {
-    clear();
+    clearAll();
     try { sessionStorage.setItem(KEY + '.expired', '1'); } catch { }
     location.reload();
   }
@@ -37,6 +40,7 @@ const QR = (() => {
     const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
     if (r.role !== 'Supervisor' && r.role !== 'Administrator') throw new Error('The dashboard is for supervisors and administrators.');
     save(r);
+    try { sessionStorage.removeItem(REG); } catch { }   // the register then opens as this person, never as whoever used it before
     return r;
   }
 
@@ -47,7 +51,7 @@ const QR = (() => {
 
   function wireLogin(onReady) {
     const s = session();
-    el('logout').addEventListener('click', () => { clear(); location.reload(); });
+    el('logout').addEventListener('click', () => { clearAll(); location.reload(); });
     if (valid(s)) { el('nav').hidden = false; text(el('who'), s.displayName + ' (' + s.role + ')'); if (s.role === 'Administrator' && el('labelsLink')) el('labelsLink').hidden = false; onReady(s); return; }
     clear();
     el('login').hidden = false;

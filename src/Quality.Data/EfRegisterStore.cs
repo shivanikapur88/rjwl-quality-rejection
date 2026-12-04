@@ -23,7 +23,8 @@ public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateO
 public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; }
     public DateTime? HandoverAt { get; set; } public int? HandoverBy { get; set; } public string? HandoverNote { get; set; } }
 public sealed class StationMachineHistoryRow { public long Id { get; set; } public int MachineId { get; set; } public string? StationCode { get; set; } public string? PreviousStation { get; set; } public DateTime EffectiveFrom { get; set; } public int ChangedBy { get; set; } public DateTime ChangedAt { get; set; } }
-public sealed class ReconciliationRow { public long Id { get; set; } public string Month { get; set; } = ""; public int RunBy { get; set; } public DateTime RunAt { get; set; } public string FileName { get; set; } = ""; public string FileSha256 { get; set; } = ""; public string Source { get; set; } = ""; public int Agree { get; set; } public int Differs { get; set; } public int RegisterOnly { get; set; } public int SheetOnly { get; set; } public string Verdict { get; set; } = ""; public string Lines { get; set; } = ""; }
+public sealed class ReconciliationRow { public long Id { get; set; } public string Month { get; set; } = ""; public int RunBy { get; set; } public DateTime RunAt { get; set; } public string FileName { get; set; } = ""; public string FileSha256 { get; set; } = ""; public string Source { get; set; } = ""; public int Agree { get; set; } public int Differs { get; set; } public int RegisterOnly { get; set; } public int SheetOnly { get; set; } public string Verdict { get; set; } = ""; public string Lines { get; set; } = "";
+    public string Scope { get; set; } = "Plant"; public bool MonthComplete { get; set; } public int Controls { get; set; } }
 public sealed class ShiftCoverRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int UserId { get; set; } public int AssignedBy { get; set; } public DateTime AssignedAt { get; set; } }
 
 public static class RegisterModelConfig
@@ -96,12 +97,13 @@ public sealed class EfRegisterStore : IRegisterStore
     public async Task<long> AddReconciliationAsync(ReconciliationRun run)
     {
         var row = new ReconciliationRow { Month = run.Month, RunBy = run.RunBy, RunAt = run.RunAt, FileName = run.FileName, FileSha256 = run.FileSha256, Source = run.Source,
-            Agree = run.Agree, Differs = run.Differs, RegisterOnly = run.RegisterOnly, SheetOnly = run.SheetOnly, Verdict = run.Verdict, Lines = run.Lines };
+            Agree = run.Agree, Differs = run.Differs, RegisterOnly = run.RegisterOnly, SheetOnly = run.SheetOnly, Verdict = run.Verdict, Lines = run.Lines,
+            Scope = run.Scope, MonthComplete = run.MonthComplete, Controls = run.Controls };
         _db.Add(row); await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         return row.Id;
     }
 
-    private static ReconciliationRun Run(ReconciliationRow x, bool lines) => new(x.Id, x.Month, x.RunBy, Utc(x.RunAt), x.FileName, x.FileSha256, x.Source, x.Agree, x.Differs, x.RegisterOnly, x.SheetOnly, x.Verdict, lines ? x.Lines : "");
+    private static ReconciliationRun Run(ReconciliationRow x, bool lines) => new(x.Id, x.Month, x.RunBy, Utc(x.RunAt), x.FileName, x.FileSha256, x.Source, x.Agree, x.Differs, x.RegisterOnly, x.SheetOnly, x.Verdict, lines ? x.Lines : "", x.Scope, x.MonthComplete, x.Controls);
 
     public async Task<IReadOnlyList<ReconciliationRun>> ListReconciliationsAsync(string? month, int limit)
     {
@@ -110,7 +112,26 @@ public sealed class EfRegisterStore : IRegisterStore
         // the lines are not loaded for a list
         return (await q.OrderByDescending(x => x.RunAt).ThenByDescending(x => x.Id).Take(limit)
             .Select(x => new ReconciliationRow { Id = x.Id, Month = x.Month, RunBy = x.RunBy, RunAt = x.RunAt, FileName = x.FileName, FileSha256 = x.FileSha256, Source = x.Source,
-                Agree = x.Agree, Differs = x.Differs, RegisterOnly = x.RegisterOnly, SheetOnly = x.SheetOnly, Verdict = x.Verdict }).ToListAsync()).Select(x => Run(x, false)).ToList();
+                Agree = x.Agree, Differs = x.Differs, RegisterOnly = x.RegisterOnly, SheetOnly = x.SheetOnly, Verdict = x.Verdict, Scope = x.Scope, MonthComplete = x.MonthComplete, Controls = x.Controls })
+            .ToListAsync()).Select(x => Run(x, false)).ToList();
+    }
+
+    /// <summary>B4 (Astra H9): counts and checksums of every table a month's figures and day eligibility are read from. Any
+    /// entry, version, decision, shift close, attendance change or station-map change in the period changes it.</summary>
+    public async Task<string> RegisterStampAsync(DateOnly from, DateOnly to)
+    {
+        const string sql = """
+            SELECT CONCAT(
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(SubmissionId, Status, CurrentVersion, ApprovedVersion, AmendsSubmissionId, IsReversal)), 0)) FROM qa.RegisterSubmissions WHERE ProductionDate BETWEEN {0} AND {1}), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(v.SubmissionId, v.VersionNo)), 0)) FROM qa.RegisterVersions v JOIN qa.RegisterSubmissions s ON s.SubmissionId = v.SubmissionId WHERE s.ProductionDate BETWEEN {0} AND {1}), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(MAX(d.Id), 0)) FROM qa.RegisterDecisions d JOIN qa.RegisterSubmissions s ON s.SubmissionId = d.SubmissionId WHERE s.ProductionDate BETWEEN {0} AND {1}), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(ShopId, ProductionDate, ShiftCode, Status, Version)), 0)) FROM qa.ShiftCloses WHERE ProductionDate BETWEEN {0} AND {1}), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(Id, EndedAt, HandoverAt)), 0)) FROM qa.ShiftAttendance WHERE ProductionDate BETWEEN {0} AND {1}), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(MAX(Id), 0)) FROM qa.RegisterStationMachineHistory), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(MachineId, StationCode)), 0)) FROM qa.RegisterStationMachines)
+            ) AS [Value]
+            """;
+        return (await _db.Database.SqlQueryRaw<string>(sql, from.ToDateTime(TimeOnly.MinValue), to.ToDateTime(TimeOnly.MinValue)).ToListAsync()).Single();
     }
 
     public async Task<ReconciliationRun?> GetReconciliationAsync(long id) =>
