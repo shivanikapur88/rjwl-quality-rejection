@@ -352,6 +352,90 @@ public sealed class RegisterSheetsTests
         Assert.True(CompareWith(WithMerges(Export(), DprSheets.Gdc, "AH10:AJ12")).AllAgree);
     }
 
+    /// <summary>B6 (Astra H4): a control cell that is populated but cannot be read (text "999", a formula with no saved value, an
+    /// Excel error) is a failed check, not skipped; a number typed as text right of Rej. Qty is named; a remark and a calculated
+    /// column's error are not figures.</summary>
+    [Fact]
+    public void B6_H4_unreadable_control_cells_and_text_figures_withhold_the_all_clear()
+    {
+        var calc = Patch(Export(), DprSheets.Rework, ("AD4", "\"Overall RW Qty\""), ("AD6", "7"), ("AD7", "4"), ("AD37", "12"));
+        Assert.True(CompareWith(calc).AllAgree);
+        foreach (var bad in new[] { "\"999\"", "=SUM(C6:AA6)", "#VALUE!" })
+        {
+            var r = CompareWith(Patch(calc, DprSheets.Rework, ("AD6", bad)));
+            Assert.False(r.AllAgree, bad);
+            var c = Assert.Single(r.Controls);
+            Assert.Equal((DprControl.Unknown, "Detailed Rework Data!AD6"), (c.Kind, c.Where));
+        }
+        var cat = CompareWith(Patch(Export(), DprSheets.Rework, ("AB5", "\"Rework Qty\""), ("AB6", "\"3\"")));
+        Assert.Equal("Detailed Rework Data!AB6", Assert.Single(cat.Controls).Where);
+        // GDC Stage: a text "23" right of Rej. Qty is a figure; a remark is not; a "Rej. %" column's #DIV/0! is calculated
+        var stage = CompareWith(Patch(Export(), DprSheets.Gdc, ("AF5", "\"23\""), ("AG3", "\"Remarks\""), ("AG5", "\"die changed\""), ("AH3", "\"Rej. %\""), ("AH5", "#DIV/0!")));
+        var s = Assert.Single(stage.Controls);
+        Assert.Equal((DprControl.Unknown, "GDC Stage!AF5"), (s.Kind, s.Where));
+        Assert.Contains("(text)", s.Recorded);
+        Assert.False(stage.AllAgree);
+    }
+
+    /// <summary>B6 (Astra H5): figures just outside the reader's columns and rows are named with their first cell: GDC Stage BI5
+    /// (the first column beyond the reader's 60), Detailed Rework Data D38 (below the month total row) and a Rej. Trends total on
+    /// row 603 (beyond the old 600-row limit) that conflicts with the days.</summary>
+    [Fact]
+    public void B6_H5_figures_just_outside_the_read_area_are_named()
+    {
+        var right = CompareWith(Patch(Export(), DprSheets.Gdc, ("BI5", "23")));
+        var c1 = Assert.Single(right.Controls);
+        Assert.Equal("GDC Stage!BI5", c1.Where);
+        Assert.Contains("beyond the columns the register reads", c1.What);
+        var below = CompareWith(Patch(Export(), DprSheets.Rework, ("D38", "23")));
+        var c2 = Assert.Single(below.Controls);
+        Assert.Equal("Detailed Rework Data!D38", c2.Where);
+        Assert.Contains("below the month total row (row 38)", c2.What);
+        var far = CompareWith(Patch(Export(), DprSheets.Trends, ("A603", "\"Total\""), ("B603", "999")));
+        var c3 = Assert.Single(far.Controls);
+        Assert.Equal(("Rej. Trends!B603", "999", "160"), (c3.Where, c3.Recorded, c3.Expected));
+        // a percentage row below the rework total is calculated
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Rework, ("B38", "\"Rework %\""), ("D38", "0.4"))).AllAgree);
+        foreach (var r in new[] { right, below, far }) Assert.False(r.AllAgree);
+    }
+
+    /// <summary>B6 (Astra M2): a footer is classified by its own label cell. A "Late adjustment" row with a note "see target"
+    /// elsewhere on the row is not exempt; a percentage-formatted "Total rejection %" row is calculated, not a quantity total.</summary>
+    [Fact]
+    public void B6_M2_footer_labels_are_read_from_their_label_cell()
+    {
+        var late = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Late adjustment\""), ("B73", "22"), ("M73", "\"see target\"")));
+        var c = Assert.Single(late.Controls);
+        Assert.Equal(("Rej. Trends!B73", "22"), (c.Where, c.Recorded));
+        Assert.Contains("Late adjustment", c.What);
+        var pct = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total rejection %\""), ("C73", "0.0562")));
+        Assert.True(pct.AllAgree, string.Join("; ", pct.Controls.Select(x => x.Where + " " + x.What)));
+        var total = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Grand Total\""), ("B73", "160"), ("C73", "9")));
+        Assert.True(total.AllAgree, string.Join("; ", total.Controls.Select(x => x.Where + " " + x.What)));
+        // a note in the label cell is not a recognised label: its figure is named
+        Assert.Single(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"see target\""), ("B73", "22"))).Controls);
+    }
+
+    /// <summary>B6 (Astra M3): a run of two chosen dates says so ("2 selected dates reconciled (1 and 31 May)"), never "1–31 May";
+    /// the other dates are "not selected", apart from dates before cutover.</summary>
+    [Fact]
+    public void B6_M3_a_run_of_selected_dates_names_only_those_dates()
+    {
+        var back = ReadBack(Export());
+        var m = Month();
+        var states = m.DayStates.ToDictionary(x => x.Key, x => x.Value); states[D5] = DprDayState.NoEntries;
+        var may31 = new DateOnly(2031, 5, 31);
+        var r = DprReconcile.Compare(m with { DayStates = states }, back, new HashSet<DateOnly> { D1, may31 });
+        Assert.Equal("Selected", r.CoveredKind);
+        Assert.Equal("1 and 31 May", r.CoveredPeriod);
+        Assert.Equal("2 selected dates reconciled (1 and 31 May): agrees; monthly reconciliation incomplete", r.Status);
+        Assert.Equal(29, r.NotSelectedDays.Count);
+        Assert.Empty(r.WorkbookOnlyDays);
+        Assert.Contains("Not selected for this run, not compared: 2–30 May (29 dates).", r.Verdict);
+        Assert.DoesNotContain("1–31 May", r.Status + r.Verdict);
+        Assert.Equal("1–3, 9 and 31 May", ReconSummary.Ranges([new(2031, 5, 1), new(2031, 5, 2), new(2031, 5, 3), new(2031, 5, 9), may31]));
+    }
+
     /// <summary>B4 H2: every date of the month is accounted for; a missing day is a difference, not silence.</summary>
     [Fact]
     public void B4_H2_a_day_missing_from_the_sheet_is_compared_against_blanks_and_named_in_the_coverage()
@@ -419,7 +503,7 @@ public sealed class RegisterSheetsTests
         Assert.Equal("2–31 May", r.CoveredPeriod);
         Assert.Equal("Register-covered period reconciled (2–31 May): agrees; monthly reconciliation incomplete", r.Status);
         Assert.Contains("Register-covered period reconciled (2–31 May); the month is not complete.", r.Verdict);
-        Assert.Contains("Workbook only, not compared with the register: 1 May (1 date).", r.Verdict);
+        Assert.Contains("Before the register's cutover, workbook only, not compared: 1 May (1 date).", r.Verdict);
         Assert.DoesNotContain("Every date of the month is accounted for", r.Verdict);
         // with a date still open inside the covered period, the result is interim
         states[D5] = DprDayState.Open;
@@ -430,7 +514,8 @@ public sealed class RegisterSheetsTests
         states[D5] = DprDayState.NoEntries;
         var some = DprReconcile.Compare(m with { DayStates = states }, back, new HashSet<DateOnly> { D2 });
         Assert.False(some.MonthComplete);
-        Assert.Contains(D5, some.WorkbookOnlyDays);
+        Assert.Contains(D5, some.NotSelectedDays);                            // B6 (Astra M3): not selected, not "workbook only"
+        Assert.DoesNotContain(D5, some.WorkbookOnlyDays);
     }
 
     /// <summary>B4 H3: compact shared strings (as Excel saves them) are read in order, with rich text, empty and phonetic runs.</summary>
@@ -525,7 +610,7 @@ public sealed class RegisterSheetsTests
         return ms.ToArray();
     }
 
-    /// <summary>Replaces cells of one sheet in an exported workbook (a number, "quoted" text, or =formula with no saved value).</summary>
+    /// <summary>Replaces cells of one sheet in an exported workbook (a number, "quoted" text, =formula with no saved value, or #ERROR!).</summary>
     private static byte[] Patch(byte[] file, string sheet, params (string Ref, string Value)[] cells)
     {
         var book = Xlsx.Read(new MemoryStream(file));
@@ -538,7 +623,7 @@ public sealed class RegisterSheetsTests
             foreach (var (cref, v) in cells)
             {
                 var row = int.Parse(new string(cref.SkipWhile(char.IsLetter).ToArray()));
-                var cell = v == "" ? "" : v.StartsWith('"') ? $"<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v.Trim('"')}</t></is></c>" : v.StartsWith('=') ? $"<c r=\"{cref}\"><f>{v[1..]}</f></c>" : $"<c r=\"{cref}\"><v>{v}</v></c>";
+                var cell = v == "" ? "" : v.StartsWith('"') ? $"<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v.Trim('"')}</t></is></c>" : v.StartsWith('=') ? $"<c r=\"{cref}\"><f>{v[1..]}</f></c>" : v.StartsWith('#') ? $"<c r=\"{cref}\" t=\"e\"><v>{v}</v></c>" : $"<c r=\"{cref}\"><v>{v}</v></c>";
                 var existing = System.Text.RegularExpressions.Regex.Match(xml, $"<c r=\"{cref}\"[^>]*?(/>|>.*?</c>)");
                 if (existing.Success) xml = xml.Remove(existing.Index, existing.Length).Insert(existing.Index, cell);
                 else

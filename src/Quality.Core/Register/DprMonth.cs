@@ -180,30 +180,55 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
     public IReadOnlyList<DprControl> Controls { get; init; } = [];
     /// <summary>B4 (Astra H2): every date of the month and what was done with it.</summary>
     public IReadOnlyList<ReconDay> Coverage { get; init; } = [];
-    /// <summary>B5 (Astra H5): dates the register does not cover, so the workbook alone holds them: before the register's cutover,
-    /// or left out of the comparison. A month with any of them is never "complete"; at most its register-covered period is.</summary>
-    public IReadOnlyList<DateOnly> WorkbookOnlyDays => Coverage.Where(c => c.RegisterState == DprDayState.BeforeCutover || c.Coverage == "Not selected").Select(c => c.Date).ToList();
-    /// <summary>The dates the register covers (from cutover, selected): the period this run can speak for.</summary>
-    public IReadOnlyList<DateOnly> CoveredDays => Coverage.Where(c => c.RegisterState != DprDayState.BeforeCutover && c.Coverage != "Not selected").Select(c => c.Date).ToList();
+    /// <summary>B5 (Astra H5): dates before the register's cutover: the workbook alone holds them. A month with any is never complete.</summary>
+    public IReadOnlyList<DateOnly> WorkbookOnlyDays => Coverage.Where(c => c.RegisterState == DprDayState.BeforeCutover && c.Coverage != NotSelected).Select(c => c.Date).ToList();
+    /// <summary>B6 (Astra M3): dates left out of this run by the person who ran it. Kept apart from the workbook-only dates: a date not
+    /// selected may have nothing on the workbook either.</summary>
+    public IReadOnlyList<DateOnly> NotSelectedDays => Coverage.Where(c => c.Coverage == NotSelected).Select(c => c.Date).ToList();
+    public const string NotSelected = "Not selected";
+    /// <summary>The dates the register covers (from cutover, selected): the dates this run can speak for.</summary>
+    public IReadOnlyList<DateOnly> CoveredDays => Coverage.Where(c => c.RegisterState != DprDayState.BeforeCutover && c.Coverage != NotSelected).Select(c => c.Date).ToList();
     /// <summary>Every covered date is final in the register (closed, not worked or no entries); none still open or to come.</summary>
     public bool PeriodComplete => CoveredDays.Count > 0 && DaysNotFinal.Count == 0;
-    /// <summary>The whole month: every date covered by the register and final. Only then is the run a complete monthly reconciliation.</summary>
-    public bool MonthComplete => Coverage.Count > 0 && PeriodComplete && WorkbookOnlyDays.Count == 0;
-    public IReadOnlyList<DateOnly> DaysNotFinal => Coverage.Where(c => c.RegisterState is DprDayState.Open or DprDayState.NotReached && c.Coverage != "Not selected").Select(c => c.Date).ToList();
+    /// <summary>The whole month: every date covered by the register, selected and final. Only then is the run a complete monthly reconciliation.</summary>
+    public bool MonthComplete => Coverage.Count > 0 && PeriodComplete && WorkbookOnlyDays.Count == 0 && NotSelectedDays.Count == 0;
+    public IReadOnlyList<DateOnly> DaysNotFinal => Coverage.Where(c => c.RegisterState is DprDayState.Open or DprDayState.NotReached && c.Coverage != NotSelected).Select(c => c.Date).ToList();
     public int Problems => Differ + RegisterOnly + SheetOnly;
     public bool AllAgree => Problems == 0 && Controls.Count == 0 && Compared > 0;
-    /// <summary>The covered period as "2–31 May" (or "2 May" for one date).</summary>
-    public string CoveredPeriod => CoveredDays.Count == 0 ? "" : Span(CoveredDays[0], CoveredDays[^1]);
+    /// <summary>B6 (Astra M3): "Period" when the covered dates run unbroken from cutover to the month end with every date selected;
+    /// "Selected" when the person chose dates, so the headline names only them.</summary>
+    public string CoveredKind => NotSelectedDays.Count > 0 || !Contiguous(CoveredDays) ? "Selected" : "Period";
+    /// <summary>The covered dates as contiguous ranges: "2–31 May", or "1 and 31 May", or "1–3, 9 and 31 May".</summary>
+    public string CoveredPeriod => Ranges(CoveredDays);
+    /// <summary>The headline's own words: "Register-covered period reconciled (2–31 May)" or "2 selected dates reconciled (1 and 31 May)".</summary>
+    public string CoveredHeadline => CoveredKind == "Period" ? $"Register-covered period reconciled ({CoveredPeriod})"
+        : $"{CoveredDays.Count} selected date{(CoveredDays.Count == 1 ? "" : "s")} reconciled ({CoveredPeriod})";
+    private static bool Contiguous(IReadOnlyList<DateOnly> d) => d.Count > 0 && d[^1].DayNumber - d[0].DayNumber == d.Count - 1;
     internal static string Span(DateOnly a, DateOnly b)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         return a == b ? b.ToString("d MMM", ci) : a.Month == b.Month ? $"{a.Day}–{b.ToString("d MMM", ci)}" : $"{a.ToString("d MMM", ci)}–{b.ToString("d MMM", ci)}";
     }
-    /// <summary>The decision. "Monthly reconciliation complete" only when every date of the month is covered by the register, final
-    /// and accounted for; "Register-covered period reconciled (2–31 May)" when the covered dates are all final but some dates are
-    /// held only by the workbook (before cutover); otherwise "Interim".</summary>
+    /// <summary>Sorted dates of one month as ranges, the month named once at the end: "1–3, 9 and 31 May".</summary>
+    public static string Ranges(IReadOnlyList<DateOnly> days)
+    {
+        if (days.Count == 0) return "";
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        var d = days.OrderBy(x => x).ToList();
+        var parts = new List<(DateOnly A, DateOnly B)>();
+        foreach (var x in d)
+            if (parts.Count > 0 && parts[^1].B.DayNumber + 1 == x.DayNumber) parts[^1] = (parts[^1].A, x); else parts.Add((x, x));
+        if (d[0].Month != d[^1].Month || d[0].Year != d[^1].Year)
+            return string.Join(", ", parts.Select(p => Span(p.A, p.B)));
+        var txt = parts.Select(p => p.A == p.B ? p.A.Day.ToString(ci) : $"{p.A.Day}–{p.B.Day}").ToList();
+        var body = txt.Count == 1 ? txt[0] : string.Join(", ", txt.Take(txt.Count - 1)) + " and " + txt[^1];
+        return body + " " + d[^1].ToString("MMM", ci);
+    }
+    /// <summary>The decision. "Monthly reconciliation complete" only when every date of the month is covered by the register, selected,
+    /// final and accounted for; the covered headline when the covered dates are all final but some dates were not compared (before
+    /// cutover, or not selected); otherwise "Interim".</summary>
     public string Status => MonthComplete ? (AllAgree ? "Monthly reconciliation complete: agrees" : "Monthly reconciliation complete: does not agree")
-        : PeriodComplete ? $"Register-covered period reconciled ({CoveredPeriod}): {(AllAgree ? "agrees" : "does not agree")}; monthly reconciliation incomplete"
+        : PeriodComplete ? $"{CoveredHeadline}: {(AllAgree ? "agrees" : "does not agree")}; monthly reconciliation incomplete"
         : "Interim: monthly reconciliation incomplete";
     public string Verdict
     {
@@ -217,12 +242,13 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
                     Problems > 0 ? $"{Problems} of {Compared} figures do not agree, on {DaysWithDifferences.Count} day{S(DaysWithDifferences.Count)}." : null,
                     Controls.Count > 0 ? $"{Controls.Count} workbook check{S(Controls.Count)} failed or could not be read; the sheets get no all-clear." : null,
                 }.Where(x => x is not null));
-            var notFinal = DaysNotFinal; var wbOnly = WorkbookOnlyDays;
+            var notFinal = DaysNotFinal; var wbOnly = WorkbookOnlyDays; var notSel = NotSelectedDays;
             var tail = notFinal.Count > 0
                 ? $" Interim result: monthly reconciliation incomplete, {notFinal.Count} date{S(notFinal.Count)} not final in the register ({Dates(notFinal)})."
-                : wbOnly.Count > 0 && PeriodComplete ? $" Register-covered period reconciled ({CoveredPeriod}); the month is not complete."
+                : (wbOnly.Count > 0 || notSel.Count > 0) && PeriodComplete ? $" {CoveredHeadline}; the month is not complete."
                 : Coverage.Count > 0 ? " Every date of the month is accounted for." : "";
-            if (wbOnly.Count > 0) tail += $" Workbook only, not compared with the register: {Dates(wbOnly)} ({wbOnly.Count} date{S(wbOnly.Count)}).";
+            if (wbOnly.Count > 0) tail += $" Before the register's cutover, workbook only, not compared: {Dates(wbOnly)} ({wbOnly.Count} date{S(wbOnly.Count)}).";
+            if (notSel.Count > 0) tail += $" Not selected for this run, not compared: {Ranges(notSel)} ({notSel.Count} date{S(notSel.Count)}).";
             return head + tail;
         }
     }
@@ -275,7 +301,7 @@ public static class DprReconcile
             var state = register.StateOf(d);
             var onSheet = sheetDays.ContainsKey(d) || sheet.Rows.Any(r => r.Date == d) || sheet.Rework.Any(r => r.Date == d);
             var detail = register.DayDetail.TryGetValue(d, out var why) ? why : null;
-            if (onlyDays is not null && !onlyDays.Contains(d)) { coverage.Add(new ReconDay(d, "Not selected", state, onSheet, detail)); continue; }
+            if (onlyDays is not null && !onlyDays.Contains(d)) { coverage.Add(new ReconDay(d, ReconSummary.NotSelected, state, onSheet, detail)); continue; }
             var cov = state switch
             {
                 DprDayState.Complete => onSheet ? ReconDay.Compared : ReconDay.RegisterOnly,

@@ -87,6 +87,13 @@ Stage B5 (Astra's B4 review) tightened this further:
 - **Merges.** Only a merge over a counted cell is a failed check; merged headings and notes elsewhere are not.
 - **Plant QM only.** The administrator can no longer run a reconciliation (Management and the administrator still read runs).
 
+Stage B6 (Astra's B5 review) tightened this further:
+- **Unreadable controls.** A rework control cell (a category's Rework Qty or an overall total) holding text, an error or a formula with no saved value is a failed check; it never counts as zero. Numeric text is a figure wherever figures are scanned.
+- **Edges of the read area.** Figures on a stage sheet beyond the last column the register reads, in Detailed Rework Data below the month total row or beyond its columns, and on Rej. Trends at any row after the days (no row limit) are failed checks naming the cell.
+- **Footer labels.** A footer row is classified from its label cell only; a calculated label (%, average, target, PPM, rate) is never read as a TOTAL.
+- **Selected dates.** A run over chosen dates names them ("2 selected dates reconciled (1 and 31 May)"); a gap is never shown as a range.
+- **Snapshot.** A retry re-reads model names and shops; a retired shop keeps its past months; a reopened shift is open.
+
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 
 ## Plant questions (unresolved)
@@ -103,4 +110,4 @@ Stage B5 (Astra's B4 review) tightened this further:
 9. **Leak re-runs.** A wheel that fails and then passes counts as one failed wheel. Please confirm.
 11. **Machines at each station.** The register maps each machine to one station (the GDC casting machines to GDC-CAST, the machining machines to MC-LINE, the leak testers to LEAK). Please confirm the list of machines at each station, and whether any machine moves between stations.
 12. **Hindi wording.** The Hindi screens use plain shop-floor Hindi; defect, model, die and machine names stay as on the sheets. Please have an operator and a supervisor read every screen and mark any word they would say differently. B3: every sentence is listed with its Hindi in `docs/register/hindi_review.csv` (columns for the reviewer's OK, wording and comment).
-13. **RCM welding in the dashboard.** The DPR workbook's Detailed Rework Data has an RCM (GDC) welding column. The morning dashboard's rework total does not read that column; the register and its reconciliation do. Should the dashboard count it? *Still open at B5 (Astra B3 M5): the morning dashboard still shows the smaller rework total.*
+13. **RCM welding in the dashboard.** The DPR workbook's Detailed Rework Data has an RCM (GDC) welding column. The morning dashboard's rework total does not read that column; the register and its reconciliation do. Should the dashboard count it? *Still open at B6 (Astra B3 M5): the morning dashboard still shows the smaller rework total.*

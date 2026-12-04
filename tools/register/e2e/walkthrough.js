@@ -621,6 +621,119 @@ async function main() {
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B5 H1: after the 502, the entry is stored once under its own id', rem(bl, 'SYN-B5-502').length === 1, `${rem(bl, 'SYN-B5-502').length} stored`);
 
+    {   // B6 cases: their own block scope
+    // ======================================================== B6 (Astra H1): a second tab never resends an entry whose first send is on its way
+    // Tab A's send is held on its way to the server. Tab B (same tablet, same person) opens and is told to send: it waits (one tab of
+    // the browser sends at a time) and makes no second request, no refusal and no correction. Once A's send arrives the entry is stored once.
+    const b6twoTabs = async (pa, pb, remarks, label) => {
+      let aPosts = 0, bPosts = 0, releaseA; const holdA = new Promise(r => { releaseA = r; });
+      await pa.route('**/api/register/submissions', async route => { if (route.request().method() !== 'POST') return route.continue(); aPosts++; await holdA; return route.continue(); });
+      await pb.route('**/api/register/submissions', route => { if (route.request().method() === 'POST') bPosts++; return route.continue(); });
+      await reject(pa, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks });
+      for (let i = 0; i < 100 && aPosts < 1; i++) await pa.waitForTimeout(100);
+      await pb.reload(); await pb.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(pb);
+      await pb.locator('li.entry', { hasText: remarks }).getByRole('button', { name: 'Send now' }).click({ timeout: 3000 }).catch(() => { });
+      await pb.waitForTimeout(1500); await settle(pb);
+      const card = await pb.locator('li.entry', { hasText: remarks }).innerText().catch(() => '');
+      const waited = aPosts === 1 && bPosts === 0 && await noCorrection(pb, remarks) && /Awaiting server confirmation/.test(card);
+      check(`B6 H1 (${label}): while tab A's send is on its way, tab B sends nothing and offers no correction; the entry waits for confirmation`, waited, `A posts ${aPosts}, B posts ${bPosts}: ${card.replace(/\s+/g, ' ').slice(0, 200)}`);
+      return { release: releaseA, done: async () => { await sent(pa); await pa.unroute('**/api/register/submissions'); await pb.unroute('**/api/register/submissions'); await pb.reload(); await pb.waitForSelector('#outboxCount', { timeout: 20000 }); await sent(pb); return { aPosts, bPosts }; } };
+    };
+    const tb = await newPage(t1); await signIn(tb, 'op.gdc');
+    let b6 = await b6twoTabs(tp, tb, 'SYN-B6-TWOTABS', 'Web Locks');
+    await shot(tb, '38_b6_h1_second_tab_waits', 'tablet', 'B6 (Astra H1): a second tab of the same tablet, opened while the first tab\'s send of an entry is still on its way. It sends nothing and offers no correction: the entry stays "Awaiting server confirmation" under its own id.');
+    b6.release(); let b6n = await b6.done();
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B6 H1 (Web Locks): once tab A\'s send arrives, the entry is stored once and neither tab keeps a copy', rem(bl, 'SYN-B6-TWOTABS').length === 1 && b6n.bPosts === 0, `${rem(bl, 'SYN-B6-TWOTABS').length} stored, B posts ${b6n.bPosts}`);
+    await tb.close();
+    // the same on a browser without Web Locks: the entry's in-flight mark keeps the second tab waiting
+    const t3 = await actor(browser, 'op.gdc (B6 no Web Locks)', 'tablet'); actors.push(t3);
+    await t3.ctx.addInitScript(() => { try { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); } catch { } });
+    const na = t3.page; await signIn(na, 'op.gdc');
+    await startShift(na, { station: 'GDC-CAST', shift: 'B', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    const nb = await newPage(t3); await signIn(nb, 'op.gdc');
+    check('B6 H1 (no Web Locks): the test browser really has no Web Locks', await na.evaluate(() => !navigator.locks));
+    b6 = await b6twoTabs(na, nb, 'SYN-B6-NOLOCKS', 'no Web Locks');
+    b6.release(); b6n = await b6.done();
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B6 H1 (no Web Locks): once tab A\'s send arrives, the entry is stored once', rem(bl, 'SYN-B6-NOLOCKS').length === 1 && b6n.bPosts === 0, `${rem(bl, 'SYN-B6-NOLOCKS').length} stored, B posts ${b6n.bPosts}`);
+    await nb.close();
+
+    // ======================================================== B6 (Astra H2, H3, M1): late answers, storage failures and open questions at handover
+    const t4 = await actor(browser, 'B6 handover tabs', 'tablet'); actors.push(t4);
+    const ha = t4.page, hb = await newPage(t4);
+    const who = p => p.locator('#who').innerText().catch(() => '');
+    const onLogin = async p => (await p.locator('#login').isVisible()) && (await p.locator('#app').isHidden());
+    const loginMsg = p => p.locator('#loginError').innerText().catch(() => '');
+    await signIn(hb, 'op.mc');
+    // H2 (a): the operator's start-up answer is held; another tab signs out; the next person signs in; the late answer then arrives
+    let ctxCalls = 0, releaseCtx; const holdCtx = new Promise(r => { releaseCtx = r; });
+    await ha.route('**/api/register/context', async route => { if (++ctxCalls === 1) await holdCtx; return route.continue(); });
+    await ha.goto(BASE + '/register/'); await ha.waitForSelector('#loginForm');
+    await ha.fill('#user', 'op.gdc'); await ha.fill('#pass', PW); await ha.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && ctxCalls < 1; i++) await ha.waitForTimeout(100);
+    await signOut(hb);
+    await ha.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    const endedMid = await onLogin(ha) && /signed out on this device/.test(await loginMsg(ha));
+    await signIn(ha, 'op.mc');
+    releaseCtx(); await ha.waitForTimeout(1500); await settle(ha);
+    let hw = await who(ha), t6 = await text(ha);
+    check('B6 H2: a start-up answer for the previous operator that arrives after a sign-out and the next sign-in is dropped: the screen stays the next person\'s',
+      ctxCalls >= 2 && endedMid && /Synthetic Operator Machining/.test(hw) && !/Operator GDC/.test(hw) && !/GDC-CAST/.test(t6), `calls ${ctxCalls}, ended ${endedMid}, who "${hw}"`);
+    await ha.unroute('**/api/register/context');
+    // H2 (b): a sign-in on its way while another tab signs out is not completed
+    await signOut(ha); await signIn(hb, 'op.gdc');
+    let loginPosts = 0, releaseLogin; const holdLogin = new Promise(r => { releaseLogin = r; });
+    await ha.route('**/api/auth/login', async route => { loginPosts++; await holdLogin; return route.continue(); });
+    await ha.fill('#user', 'op.mc'); await ha.fill('#pass', PW); await ha.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && loginPosts < 1; i++) await ha.waitForTimeout(100);
+    await signOut(hb);
+    releaseLogin(); await ha.waitForTimeout(1500); await settle(ha);
+    const lm = await loginMsg(ha);
+    check('B6 H2: a sign-in begun before another tab\'s sign-out is not completed; the person is asked to sign in again',
+      loginPosts === 1 && await onLogin(ha) && /signed out on this device while signing in/.test(lm) && !(await who(ha)).trim(), `posts ${loginPosts}: "${lm}"`);
+    await shot(ha, '39_b6_h2_sign_in_overtaken', 'tablet', 'B6 (Astra H2): a sign-in was on its way when another tab signed the tablet out. It is not completed: the screen asks the person to sign in again and shows nobody\'s work.');
+    await ha.unroute('**/api/auth/login');
+    // H3 (a): the sign-out key cannot be written; the other tab is still signed out and this tab says so
+    await signIn(ha, 'op.mc'); await signIn(hb, 'op.gdc');
+    await ha.evaluate(() => { const o = Storage.prototype.setItem; window.__b6set = o; Storage.prototype.setItem = function (k, v) { if (k === 'qr.device.signout') throw new DOMException('Synthetic storage failure', 'QuotaExceededError'); return o.call(this, k, v); }; });
+    await signOut(ha);
+    const am = await loginMsg(ha);
+    await hb.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    const bm = await loginMsg(hb);
+    check('B6 H3: with the sign-out key unwritable, the other tab is still signed out (broadcast) and this tab says the other tabs may not know',
+      /could not tell its other tabs/.test(am) && await onLogin(hb) && /signed out on this device/.test(bm) && !(await who(hb)).trim(), `here "${am}", other "${bm}"`);
+    await shot(ha, '40_b6_h3_other_tabs_not_told', 'tablet', 'B6 (Astra H3): the tablet could not write its sign-out note. This tab is signed out and says so; the other tab was still signed out through the browser\'s broadcast.');
+    await ha.evaluate(() => { Storage.prototype.setItem = window.__b6set; });
+    // H3 (b): the queue cannot be read at sign-out: the person is told the count is unknown and can still sign out
+    const breakQueue = p => p.evaluate(() => { const f = () => { throw new DOMException('Synthetic read failure', 'UnknownError'); }; window.__b6q = [IDBObjectStore.prototype.getAll, IDBIndex.prototype.getAll]; IDBObjectStore.prototype.getAll = f; IDBIndex.prototype.getAll = f; });
+    const mendQueue = p => p.evaluate(() => { [IDBObjectStore.prototype.getAll, IDBIndex.prototype.getAll] = window.__b6q; });
+    await signIn(ha, 'op.mc');
+    await breakQueue(ha);
+    await ha.locator('#signout').click(); await ha.waitForSelector('#dlg[open]', { timeout: 15000 }).catch(() => { });
+    const qt = await ha.locator('#dlg').innerText().catch(() => '');
+    check('B6 H3: Sign out with an unreadable queue asks, saying the number of waiting entries is not known', /could not check its saved entries/.test(qt) && /Sign out anyway/.test(qt), qt.replace(/\s+/g, ' ').slice(0, 200));
+    await shot(ha, '41_b6_h3_queue_unreadable', 'tablet', 'B6 (Astra H3): the tablet could not read its saved entries at sign-out. It says the number is not known and that anything saved stays on the tablet; "Sign out anyway" still signs out.');
+    await ha.click('#dlgOk'); await ha.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { }); await settle(ha);
+    const wt = await ha.locator('#waiting').innerText().catch(() => '');
+    check('B6 H3: "Sign out anyway" signs out; the sign-in screen says it could not check for waiting entries (never "nothing waiting")', await onLogin(ha) && /could not check whether entries are waiting/.test(wt), wt);
+    await mendQueue(ha);
+    // M1: a question open in this tab when another tab signs out is closed; it cannot act for the next person
+    await signIn(ha, 'op.mc'); await signIn(hb, 'op.gdc');
+    await breakQueue(ha);
+    await ha.locator('#signout').click(); await ha.waitForSelector('#dlg[open]', { timeout: 15000 }).catch(() => { });
+    const dlgWas = await ha.locator('#dlg[open]').count();
+    await mendQueue(ha);
+    await signOut(hb);
+    await ha.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { }); await settle(ha);
+    const dlgNow = await ha.locator('#dlg[open]').count();
+    await signIn(ha, 'op.gdc'); await ha.waitForTimeout(800);
+    hw = await who(ha);
+    check('B6 M1: a "Sign out anyway" question left open when another tab signs out is closed unanswered; the next person stays signed in',
+      dlgWas === 1 && dlgNow === 0 && /Synthetic Operator GDC/.test(hw) && !(await ha.locator('#dlg[open]').count()), `open before ${dlgWas}, after ${dlgNow}, who "${hw}"`);
+    await signOut(ha); await hb.close();
+    }
+
     // H4: a QM close while an operator's entry is still on the tablet does not close the shift
     await tp.route('**/api/register/submissions', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) })
