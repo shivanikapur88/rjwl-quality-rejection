@@ -1225,6 +1225,77 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(["CNC", "GDC"], info.Body.GetProperty("shopCodes").EnumerateArray().Select(x => x.GetString()));
     }
 
+    /// <summary>B6 (Astra H6, H7, H8): a model renamed between the two reads of a month is exported under its new name (every input
+    /// is read again on the retry, not only the figures); a shift reopened by the plant QM after it was confirmed as not worked is
+    /// open, so its day is not final, even with no entry or attendance; a retired shop keeps its approved history in the month.</summary>
+    [Fact]
+    public async Task B6_a_retry_rereads_names_a_reopened_shift_is_open_and_a_retired_shop_keeps_its_history()
+    {
+        var D1 = new DateOnly(2031, 10, 1); var D = new DateOnly(2031, 10, 2);
+        await using var fl = await FloorAsync(D, "B6");
+        var hook = fl.App.Services.GetRequiredService<RegisterReadHook>();
+        foreach (var shop in new[] { fl.Gdc, fl.Cnc }) foreach (var sh in new[] { "A", "B", "C" }) await NotWorked(fl.SupA, shop, D1, sh);
+        foreach (var sh in new[] { "A", "B", "C" }) await NotWorked(fl.SupA, fl.Gdc, D, sh);
+        foreach (var sh in new[] { "B", "C" }) await NotWorked(fl.SupA, fl.Cnc, D, sh);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 80, fl.Model) with { NoRejectsConfirmed = true });
+        await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D, "A");
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D, "A")).Status);
+        Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Cnc, D, "A")).Body.GetProperty("status").GetString());
+        string ModelOnDay2(byte[] f)
+        {
+            var mr = Xlsx.Read(new MemoryStream(f)).Sheet(DprSheets.Mr);
+            return Enumerable.Range(43, 39).Select(r => mr.Text(r, 2)).Single(n => n.StartsWith("SYN-MODEL-B6", StringComparison.Ordinal));
+        }
+        try
+        {
+            // H6: the model is renamed between the reads; the retry exports the new name
+            hook.BetweenReads = async attempt => { if (attempt == 1) await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.RegisterModels SET ModelName = N'SYN-MODEL-B6-NEW' WHERE ModelName = N'SYN-MODEL-B6'; SELECT 1"); };
+            var renamed = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-10");
+            hook.BetweenReads = null;
+            Assert.Equal(HttpStatusCode.OK, renamed.StatusCode);
+            Assert.Equal("2", renamed.Headers.GetValues("X-Register-Reads").Single());
+            Assert.Equal("SYN-MODEL-B6-NEW", ModelOnDay2(await renamed.Content.ReadAsByteArrayAsync()));
+
+            // H8: the machining shop is retired; its approved day stays in the month, unchanged
+            var before = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-10");
+            var beforeFile = await before.Content.ReadAsByteArrayAsync();
+            Assert.Equal("2031-10-02", before.Headers.GetValues("X-Register-Days").Single());
+            Assert.Equal(80d, (double)Xlsx.Read(new MemoryStream(beforeFile)).Sheet(DprSheets.Trends)[41, DprLayout.TMc]!);
+            await SqlFixture.Scalar<int>(F.MasterCs, $"UPDATE qa.Shops SET IsActive = 0 WHERE Id = {fl.Cnc}; SELECT 1");
+            var retired = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-10");
+            Assert.Equal(HttpStatusCode.OK, retired.StatusCode);
+            Assert.Equal("2031-10-02", retired.Headers.GetValues("X-Register-Days").Single());
+            Assert.Equal(beforeFile, await retired.Content.ReadAsByteArrayAsync());
+            await SqlFixture.Scalar<int>(F.MasterCs, $"UPDATE qa.Shops SET IsActive = 1 WHERE Id = {fl.Cnc}; SELECT 1");
+
+            // H7: casting A on the 1st, confirmed as not worked, is reopened by the plant QM. With no entry and nobody started, it is
+            // still open: the morning screen lists it and a fresh reconciliation shows the 1st as open, not final.
+            var quiet = await Reconcile(fl.Pqm, beforeFile, "plant_dpr_oct.xlsx", "2031-10");
+            var cov0 = quiet.Body.GetProperty("summary").GetProperty("coverage").EnumerateArray().ToDictionary(c => c.GetProperty("date").GetString()!, c => c.GetProperty("coverage").GetString());
+            Assert.Equal(ReconDay.Neither, cov0["2031-10-01"]);
+            var reopened = await Read(await fl.Pqm.PostAsJsonAsync("/api/register/shifts/reopen", new { shopId = fl.Gdc, productionDate = D1, shiftCode = "A", reason = "Synthetic: a late slip may follow." }));
+            Assert.True(reopened.Status == HttpStatusCode.OK, reopened.ToString());
+            var open = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D1:yyyy-MM-dd}")).Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()).ToList();
+            Assert.Contains("GDC A: Reopened", open);
+            var fresh = await Reconcile(fl.Pqm, beforeFile, "plant_dpr_oct_v2.xlsx", "2031-10");
+            var cov = fresh.Body.GetProperty("summary").GetProperty("coverage").EnumerateArray().ToDictionary(c => c.GetProperty("date").GetString()!, c => c.GetProperty("coverage").GetString());
+            Assert.Equal(DprDayState.Open, cov["2031-10-01"]);
+            Assert.Equal("Interim: monthly reconciliation incomplete", fresh.Body.GetProperty("summary").GetProperty("status").GetString());
+            // the earlier run is kept as it was (a dated record)
+            var runs = (await Get(fl.Mgmt, "/api/register/reconciliations?month=2031-10")).Body.EnumerateArray().Select(x => x.GetProperty("fileName").GetString()).ToList();
+            Assert.Contains("plant_dpr_oct.xlsx", runs);
+            // confirmed as not worked again, the day is final again
+            await NotWorked(fl.SupA, fl.Gdc, D1, "A");
+            Assert.DoesNotContain("GDC A: Reopened", (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D1:yyyy-MM-dd}")).Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()));
+        }
+        finally
+        {
+            hook.BetweenReads = null;
+            await SqlFixture.Scalar<int>(F.MasterCs, $"UPDATE qa.Shops SET IsActive = 1 WHERE Id = {fl.Cnc}; UPDATE qa.RegisterModels SET ModelName = N'SYN-MODEL-B6' WHERE ModelName = N'SYN-MODEL-B6-NEW'; SELECT 1");
+        }
+    }
+
     /// <summary>B4 (Astra M3): a station move dated before the machine's latest recorded change is refused as out of sequence.</summary>
     [Fact]
     public async Task B4_M3_a_backdated_machine_move_before_its_latest_change_is_refused()

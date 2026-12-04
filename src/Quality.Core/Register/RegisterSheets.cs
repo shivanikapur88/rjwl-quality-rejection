@@ -78,14 +78,16 @@ public sealed class RegisterSheetsService
     {
         var month = first.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         var last = first.AddMonths(1).AddDays(-1);
-        var allShops = await _master.GetAllShopsAsync();
-        var casting = allShops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
-        var machining = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
-        var names = (await _store.GetModelsAsync()).ToDictionary(m => m.Id, m => m.ModelName);
         var today = DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime);
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             var before = await _store.RegisterStampAsync(first, last);
+            // B6 (Astra H6): every input of the output is read after the first stamp, on each attempt: shops (casting or machining)
+            // and model names too, so a retry after a change never exports a name or a classification read before it
+            var allShops = await _master.GetAllShopsAsync();
+            var casting = allShops.Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
+            var machining = allShops.Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
+            var names = (await _store.GetModelsAsync()).ToDictionary(m => m.Id, m => m.ModelName);
             var p = await _register.PeriodFactsAsync(null, first, last);
             if (_hook?.BetweenReads is { } between) await between(attempt);
             var withFacts = p.Booked.Select(f => f.ProductionDate).ToHashSet();
@@ -175,7 +177,7 @@ public sealed class RegisterSheetsService
         var verdict = summary.Status + ". " + summary.Verdict;
         var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
             verdict.Length > 400 ? verdict[..397] + "..." : verdict,
-            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.WorkbookOnlyDays, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }

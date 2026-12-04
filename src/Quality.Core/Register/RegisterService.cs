@@ -682,7 +682,9 @@ public sealed class RegisterService
 
     public async Task<PeriodFacts> PeriodFactsAsync(IReadOnlyCollection<int>? shopIds, DateOnly from, DateOnly to, DateTime? asOf = null)
     {
-        var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shopIds is null || shopIds.Contains(s.Id))).ToList();
+        // B6 (Astra H8): a retired shop's approved history stays in its period: the shop's IsActive says whether it takes new
+        // entries, not whether its past entries count
+        var shops = (await _master.GetAllShopsAsync()).Where(s => shopIds is null || shopIds.Contains(s.Id)).ToList();
         var all = await _store.ListAsync(new RegisterQuery(shops.Select(s => s.Id).ToList(), from, to, null, null, null, 0));
         var facts = PostedView.Resolve(all, asOf);
         var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToList();
@@ -734,7 +736,10 @@ public sealed class RegisterService
     {
         counts ??= await _store.CountByShiftAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
         var open = new List<string>();
-        var shopList = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (shops is null || shops.Contains(s.Id))).ToList();
+        // B6 (Astra H8): every shop, retired ones included: a retired shop's past shifts with entries, attendance or a shift record
+        // still decide the day. The master keeps no date of retirement, so no NEW expected shift is inferred for a retired shop
+        // from its machine roster; its explicit records and entries are honoured.
+        var shopList = (await _master.GetAllShopsAsync()).Where(s => shops is null || shops.Contains(s.Id)).ToList();
         foreach (var shop in shopList)
             foreach (var sh in (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).OrderBy(s => s.SortOrder))
             {
@@ -742,8 +747,11 @@ public sealed class RegisterService
                 if (ShiftCloseStatus.IsFinal(close?.Status)) continue;
                 var entries = counts.Any(c => c.ShopId == shop.Id && c.ProductionDate == date && c.ShiftCode == sh.ShiftCode && c.Count > 0);
                 var worked = (await _store.ListAttendanceAsync(null, shop.Id, date, sh.ShiftCode)).Any(a => a.IsOperatorStint);
-                var expected = shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, sh.ShiftCode)).Count > 0;
-                if (entries || worked) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {close?.Status ?? ShiftCloseStatus.Open}");
+                var expected = shop.IsActive && shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, sh.ShiftCode)).Count > 0;
+                // B6 (Astra H7): an explicit shift record that is not final (reopened, or closed with exceptions open) is honoured
+                // first: the shift is open whatever the entries, attendance or roster say
+                if (close is not null) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {(close.ReopenedAt is not null ? "Reopened" : close.Status)}");
+                else if (entries || worked) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {ShiftCloseStatus.Open}");
                 else if (expected) open.Add($"{shop.ShopCode} {sh.ShiftCode}: Awaiting first entry");
             }
         return open;

@@ -208,18 +208,32 @@ public static class DprWorkbook
         }
         // B5 (Astra H4): a cell holding a positive number that the reader does not count
         static bool Positive(object? v) => v is double d && d > 0;
-        string Label(Xlsx.Grid g, int r, int upTo) => string.Join(" ", Enumerable.Range(0, upTo).Select(c => g[r, c] is string t ? t.Trim() : "").Where(t => t.Length > 0));
-        static bool IsTotalLabel(string t) => t.Contains("TOTAL", StringComparison.OrdinalIgnoreCase);
-        static bool IsCalculatedLabel(string t) => t.Contains('%') || t.Contains("AVG", StringComparison.OrdinalIgnoreCase) || t.Contains("AVERAGE", StringComparison.OrdinalIgnoreCase)
-            || t.Contains("TARGET", StringComparison.OrdinalIgnoreCase) || t.Contains("PPM", StringComparison.OrdinalIgnoreCase);
+        // B6 (Astra H4): a figure where none is counted: any number other than 0, a number typed as text ("23"), an Excel error or a
+        // formula with no saved value. Plain words (a remark) are not figures.
+        static bool Figure(object? v) => v switch
+        {
+            double d => d != 0,
+            string s => double.TryParse(s.Trim().Replace(",", "", StringComparison.Ordinal), NumberStyles.Float, CultureInfo.InvariantCulture, out var x) && x != 0,
+            XlsxBad => true,
+            _ => false,
+        };
+        static string Shown(object? v) => v switch { XlsxBad b => b.Reason, string s => $"\"{Trunc(s, 20)}\" (text)", _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" };
+        // B6 (Astra M2): a footer's label is its first text in the label cells only (left of the first counted column), never a note
+        // typed elsewhere on the row; percentage and other calculated rows are recognised before totals ("Total rejection %").
+        static string Label(Xlsx.Grid g, int r, int upTo) => Enumerable.Range(0, upTo).Select(c => g[r, c] is string t ? Xlsx.Ws(t) : "").FirstOrDefault(t => t.Length > 0) ?? "";
+        static bool IsCalculatedLabel(string t) => t.Contains('%') || CalculatedLabel.IsMatch(t);
+        static bool IsTotalLabel(string t) => !IsCalculatedLabel(t) && TotalLabel.IsMatch(t);
+        // B6 (Astra H5): every populated cell of a sheet, by row, so that nothing outside the columns and rows the layout names is missed
+        static Dictionary<int, int[]> ByRow(Xlsx.Grid g) => g.Cells.Keys.GroupBy(k => k.Row).ToDictionary(x => x.Key, x => x.Select(k => k.Col).OrderBy(c => c).ToArray());
 
         var tr = book.Sheet(DprSheets.Trends);
         string? month = null; var days = new List<DprDay>();
         int[] counted = [DprLayout.TGdc, DprLayout.TCr, DprLayout.TMc, DprLayout.TMr, DprLayout.TCram, DprLayout.TWarm, DprLayout.TSetting];
         Grid(tr, DprLayout.TrendsFirstRow, int.MaxValue, c => c == DprLayout.TDate || counted.Contains(c));
-        var maxRow = Math.Min(tr.MaxRow, 600);
+        // B6 (Astra H5): every populated row from the first day row, however far down (a total on row 603 is read and checked)
+        var trRows = ByRow(tr);
         var footers = new List<int>();
-        for (var r = DprLayout.TrendsFirstRow; r <= maxRow; r++)
+        foreach (var r in trRows.Keys.Where(r => r >= DprLayout.TrendsFirstRow).OrderBy(r => r))
         {
             if (!IsSerial(tr[r, 0])) { if (counted.Any(c => tr[r, c] is not null)) footers.Add(r); continue; }
             var date = book.DateOf((double)tr[r, 0]!);
@@ -239,7 +253,7 @@ public static class DprWorkbook
         // not a date, an unlabelled row) are named, since they are not counted.
         foreach (var r in footers)
         {
-            var label = Label(tr, r, DprLayout.TLeftOut + 1);   // the label wherever it is typed in the row (text cells only)
+            var label = Label(tr, r, DprLayout.TGdc);   // B6 (Astra M2): the label cell (column A), not notes elsewhere on the row
             if (IsTotalLabel(label))
             {
                 foreach (var c in counted)
@@ -254,8 +268,8 @@ public static class DprWorkbook
             }
             if (label.Length > 0 && IsCalculatedLabel(label)) continue;
             var why = tr[r, 0] is double dv ? $"the date cell holds {dv.ToString(CultureInfo.InvariantCulture)}, which is not a date" : label.Length > 0 ? $"a row labelled \"{Trunc(label, 30)}\", not a date" : "a row with no date";
-            foreach (var c in counted.Where(c => Positive(tr[r, c])))
-                Control(tr[r, 0] is double ? DprControl.Unknown : DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"{why}; this figure is not counted", Convert.ToString(tr[r, c], CultureInfo.InvariantCulture));
+            foreach (var c in counted.Where(c => Figure(tr[r, c])))
+                Control(tr[r, 0] is double ? DprControl.Unknown : DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"{why}; this figure is not counted", Shown(tr[r, c]));
         }
         var dayset = days.Select(d => d.Date).ToHashSet();
 
@@ -272,12 +286,19 @@ public static class DprWorkbook
             var from = gdc ? DprLayout.GdcFirstDefect : 4;
             var stageOnly = new List<int>();
             var colSum = new int[rq + 1];
-            // B5 (Astra H4): right of Rej. Qty only calculated percentage columns ("Rej. %") are expected; a number in any other is named
+            var cellsByRow = ByRow(g);
+            // B5 (Astra H4): right of Rej. Qty only calculated percentage columns ("Rej. %") are expected; a figure in any other is named.
+            // B6 (Astra H4, H5): every populated column of the row, also beyond the reader's columns (BI and further right), and a number
+            // typed as text, an Excel error or a formula with no saved value, not only a positive number.
             void Beyond(int r, DateOnly? date)
             {
-                for (var c = rq + 1; c < DprLayout.MaxCol; c++)
-                    if (Positive(g[r, c]) && !IsCalculatedLabel(hdr[c]))
-                        Control(DprControl.Unknown, $"{name}!{Xlsx.ColName(c)}{r + 1}", date, $"a number right of Rej. Qty under {(hdr[c] == "" ? "no heading" : $"\"{Trunc(hdr[c], 30)}\"")}; it is not counted", Convert.ToString(g[r, c], CultureInfo.InvariantCulture));
+                if (!cellsByRow.TryGetValue(r, out var cols)) return;
+                foreach (var c in cols.Where(c => c > rq))
+                {
+                    var head = g.Text(2, c);
+                    if (Figure(g[r, c]) && !IsCalculatedLabel(head))
+                        Control(DprControl.Unknown, $"{name}!{Xlsx.ColName(c)}{r + 1}", date, $"{(c >= DprLayout.MaxCol ? "a figure beyond the columns the register reads" : "a figure right of Rej. Qty")} under {(head == "" ? "no heading" : $"\"{Trunc(head, 30)}\"")}; it is not counted", Shown(g[r, c]));
+                }
             }
             for (var day = 1; day <= nDays; day++)
             {
@@ -322,7 +343,7 @@ public static class DprWorkbook
             // B5 (Astra H4): rows below the last day block. A labelled total must be the sum of the month's rows column by column; a
             // percentage or average row is calculated; a model row or any other figure there is outside every day and not counted.
             var end = DprLayout.StageFirstRow + DprLayout.DayBlock * nDays;
-            for (var r = end; r <= Math.Min(g.MaxRow, end + 300); r++)
+            foreach (var r in cellsByRow.Keys.Where(r => r >= end).OrderBy(r => r))   // B6 (Astra H5): however far down
             {
                 Beyond(r, null);
                 var label = Label(g, r, 3);
@@ -337,7 +358,7 @@ public static class DprWorkbook
                     continue;
                 }
                 if (label.Length > 0 && IsCalculatedLabel(label)) continue;
-                var cells = Enumerable.Range(3, rq - 2).Where(c => Positive(g[r, c])).ToList();
+                var cells = Enumerable.Range(3, rq - 2).Where(c => Figure(g[r, c])).ToList();
                 if (cells.Count > 0)
                     Control(DprControl.Fails, $"{name}!{Xlsx.ColName(cells[0])}{r + 1}", null, $"{(g[r, 2] is null ? "figures" : $"model \"{Trunc(Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "", 30)}\"")} below the last day block (row {r + 1}, {cells.Count} cell{(cells.Count == 1 ? "" : "s")}: {string.Join(", ", cells.Take(6).Select(c => Xlsx.ColName(c) + (r + 1)))}); not counted on any day");
             }
@@ -368,7 +389,7 @@ public static class DprWorkbook
                     var key = cat is null ? "" : DprReconcile.Norm(cat) + "|" + DprReconcile.Norm(isQty ? DprLayout.ReworkQty : sub);
                     if (sub.Contains('%') || (sub == "" && cat is not null && cat.Contains('%'))) { kinds.Add((c, cat ?? "", sub, "Percent", null)); continue; }
                     if (cat is not null && sub != "" && byHeading.TryGetValue(key, out var known)) { kinds.Add((c, cat, sub, "Known", known)); continue; }
-                    if (IsTotalLabel(sub) || (cat is not null && (cat.Contains("OVERALL", StringComparison.OrdinalIgnoreCase) || IsTotalLabel(cat)))) { kinds.Add((c, cat ?? "", sub, "Overall", null)); continue; }
+                    if (IsTotalHeading(sub) || (cat is not null && (cat.Contains("OVERALL", StringComparison.OrdinalIgnoreCase) || IsTotalHeading(cat)))) { kinds.Add((c, cat ?? "", sub, "Overall", null)); continue; }
                     if (isQty && cat is not null && layout.Rework.Any(x => x.Cause is not null && DprReconcile.Norm(x.Category) == DprReconcile.Norm(cat))) { kinds.Add((c, cat, sub, "CategoryQty", null)); continue; }
                     kinds.Add((c, cat ?? "", sub, "Unknown", null));
                 }
@@ -378,26 +399,45 @@ public static class DprWorkbook
                     var knownCols = kinds.Where(k => k.Kind == "Known").ToList();
                     foreach (var k in kinds)
                     {
-                        if (!Positive(g[r, k.Col]) && !(k.Kind is "CategoryQty" or "Overall" && g[r, k.Col] is double)) continue;
+                        var v = g[r, k.Col];
+                        if (v is null || v is string blank && string.IsNullOrWhiteSpace(blank) || k.Kind is "Known" or "Percent") continue;
                         var heading = $"{(k.Cat == "" ? "(no category)" : k.Cat)} · {(k.Sub == "" ? "(no heading)" : k.Sub)}";
-                        switch (k.Kind)
+                        if (k.Kind == "Unknown")
                         {
-                            case "Unknown":
-                                Control(DprControl.Unknown, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"rework under \"{Trunc(heading, 50)}\", a heading the register does not record; it is not counted", Convert.ToString(g[r, k.Col], CultureInfo.InvariantCulture));
-                                break;
-                            case "CategoryQty":
-                                var causes = knownCols.Where(x => DprReconcile.Norm(x.Cat) == DprReconcile.Norm(k.Cat)).Sum(x => Cell(r, x.Col));
-                                if (Cell(r, k.Col) != causes)
-                                    Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"{k.Cat} · {DprLayout.ReworkQty} is not the sum of its causes", Cell(r, k.Col).ToString(CultureInfo.InvariantCulture), causes.ToString(CultureInfo.InvariantCulture));
-                                break;
-                            case "Overall":
-                                var all = knownCols.Sum(x => Cell(r, x.Col));
-                                var noRcm = knownCols.Where(x => !(x.Known!.Stage == "GDC" && x.Known.Operation == "Welding")).Sum(x => Cell(r, x.Col));
-                                if (Cell(r, k.Col) != all && Cell(r, k.Col) != noRcm)
-                                    Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"\"{Trunc(heading, 50)}\" is not the sum of the operation columns (with or without RCM welding)", Cell(r, k.Col).ToString(CultureInfo.InvariantCulture), noRcm == all ? all.ToString(CultureInfo.InvariantCulture) : $"{noRcm} or {all}");
-                                break;
+                            if (Figure(v)) Control(DprControl.Unknown, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"rework under \"{Trunc(heading, 50)}\", a heading the register does not record; it is not counted", Shown(v));
+                            continue;
+                        }
+                        // B6 (Astra H4): a control cell (a category's Rework Qty, an overall total) that is populated must be readable:
+                        // text such as "999", an Excel error or a formula with no saved value is a failed check, never skipped
+                        var before = controls.Count;
+                        var q = Count(v, DprSheets.Rework, r, k.Col, null) ?? 0;
+                        if (controls.Count > before) continue;
+                        if (k.Kind == "CategoryQty")
+                        {
+                            var causes = knownCols.Where(x => DprReconcile.Norm(x.Cat) == DprReconcile.Norm(k.Cat)).Sum(x => Cell(r, x.Col));
+                            if (q != causes)
+                                Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"{k.Cat} · {DprLayout.ReworkQty} is not the sum of its causes", q.ToString(CultureInfo.InvariantCulture), causes.ToString(CultureInfo.InvariantCulture));
+                        }
+                        else
+                        {
+                            var all = knownCols.Sum(x => Cell(r, x.Col));
+                            var noRcm = knownCols.Where(x => !(x.Known!.Stage == "GDC" && x.Known.Operation == "Welding")).Sum(x => Cell(r, x.Col));
+                            if (q != all && q != noRcm)
+                                Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(k.Col)}{r + 1}", null, $"\"{Trunc(heading, 50)}\" is not the sum of the operation columns (with or without RCM welding)", q.ToString(CultureInfo.InvariantCulture), noRcm == all ? all.ToString(CultureInfo.InvariantCulture) : $"{noRcm} or {all}");
                         }
                     }
+                }
+                // B6 (Astra H5): figures outside the rework area: below the month total row (D38), or beyond the reader's columns. A
+                // percentage or average row below the total is calculated; anything else there is named with its first cell.
+                var rwRows = ByRow(g);
+                foreach (var r in rwRows.Keys.Where(r => r >= DprLayout.ReworkFirstRow).OrderBy(r => r))
+                {
+                    var below = r > DprLayout.ReworkTotalRow;
+                    if (below && IsCalculatedLabel(Label(g, r, dc + 1))) continue;
+                    var stray = rwRows[r].Where(c => c > dc && (below || c >= DprLayout.MaxCol) && Figure(g[r, c]) && !(c < DprLayout.MaxCol && kinds.Any(k => k.Col == c && k.Kind == "Percent"))).ToList();
+                    if (stray.Count > 0)
+                        Control(DprControl.Fails, $"{DprSheets.Rework}!{Xlsx.ColName(stray[0])}{r + 1}", null,
+                            $"{(below ? $"figures below the month total row (row {r + 1})" : "figures beyond the columns the register reads")}, {stray.Count} cell{(stray.Count == 1 ? "" : "s")}: {string.Join(", ", stray.Take(6).Select(c => Xlsx.ColName(c) + (r + 1)))}; not counted", Shown(g[r, stray[0]]));
                 }
                 foreach (var (c, catName, sub, _, col0) in kinds.Where(k => k.Kind == "Known"))
                 {
@@ -424,6 +464,14 @@ public static class DprWorkbook
     }
 
     private static string Trunc(string s, int n) => s.Length <= n ? s : s[..n];
+    // B6 (Astra M2): approved footer labels, read in the label cell: a total ("Total", "Grand total", "Month total", "MTD", "Total qty"),
+    // or a calculated row (a percentage, an average, a target, a PPM or a rate). A free-text note is neither.
+    private static readonly System.Text.RegularExpressions.Regex TotalLabel = new(@"^(grand |month(ly)? |mtd )?total( (qty|quantity|nos\.?|rejection|rejections|rej\.?))?:?$|^mtd:?$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex CalculatedLabel = new(@"^(avg|average|target|ppm|rate|rej\.? rate|rejection rate)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // a rework column heading that names a total ("Total", "Total RW Qty") is an overall total column
+    private static bool IsTotalHeading(string t) => t.Contains("TOTAL", StringComparison.OrdinalIgnoreCase) && !t.Contains('%');
     private static int? TrendsValue(DprDay d, int c) => c switch
     {
         DprLayout.TGdc => d.GdcProduction, DprLayout.TCr => d.CrRecorded, DprLayout.TMc => d.MachiningProduction, DprLayout.TMr => d.Mr,

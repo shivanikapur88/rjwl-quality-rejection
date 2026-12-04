@@ -13,8 +13,18 @@ const QR = (() => {
   // sessionStorage; a page restored from the back-forward cache) is over, and its page is cleared.
   const GEN = 'qr.device.signout';
   const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
-  const bumpGen = () => { try { localStorage.setItem(GEN, Date.now().toString(36) + '.' + Math.random().toString(36).slice(2, 8)); } catch { } };
-  const fresh = s => { const g = genNow(); return !s || g === null || (s.gen || '0') === g; };
+  // B6 (Astra H3): a sign-out is also announced on a BroadcastChannel, which reaches the other tabs when the storage key cannot be
+  // written; bumpGen says whether the key was written, so the page can tell the person when the other tabs may not know.
+  const BC = (() => { try { return new BroadcastChannel('qr.device'); } catch { return null; } })();
+  const bumpGen = () => {
+    const g = Date.now().toString(36) + '.' + Math.random().toString(36).slice(2, 8);
+    let ok = false;
+    try { localStorage.setItem(GEN, g); ok = localStorage.getItem(GEN) === g; } catch { }
+    try { if (BC) BC.postMessage({ signout: g, at: Date.now() }); } catch { }
+    return ok;
+  };
+  // B6 (Astra H3): a generation that cannot be read is not a verified one: no session is treated as current without it
+  const fresh = s => { if (!s) return true; const g = genNow(); return g !== null && (s.gen || '0') === g; };
   // No expiry check against this PC's clock (it may be wrong by hours): the server decides; a 401 clears the session.
   const valid = s => !!(s && s.token) && fresh(s);
   /** Signed out in another tab: nothing privileged stays on screen; the page is drawn again with the sign-in form. */
@@ -31,6 +41,7 @@ const QR = (() => {
     return false;
   };
   window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) checkSignedOut(); });
+  if (BC) BC.onmessage = e => { const s = session(); if (e.data && e.data.signout && s && s.token && !(s.signedAt > e.data.at)) endedElsewhere(); };
   window.addEventListener('focus', checkSignedOut);
   window.addEventListener('pageshow', checkSignedOut);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
@@ -42,6 +53,10 @@ const QR = (() => {
     location.reload();
   }
 
+  // B6 (Astra H2): an answer that arrives after the person on this page changed (signed out here or in another tab, or signed in
+  // again) is dropped: nothing after it runs, so it can neither draw the earlier person's data nor end the new session with a 401
+  const dropped = () => new Promise(() => { });
+  const sameSession = s => { const now = session(); return (!s && !now) || !!(s && now && s.token === now.token); };
   async function api(path, opts = {}) {
     if (checkSignedOut()) throw new Error('You were signed out on this device.');   // B5 (Astra H2): before every privileged call
     const s = session();
@@ -50,7 +65,8 @@ const QR = (() => {
     if (opts.body && !(opts.body instanceof Blob)) headers['Content-Type'] = 'application/json';
     let r;
     try { r = await fetch(path, Object.assign({}, opts, { headers, cache: 'no-store' })); }
-    catch { throw new Error('Cannot reach the server. Check the network and try again.'); }
+    catch { if (s && !sameSession(s)) return dropped(); throw new Error('Cannot reach the server. Check the network and try again.'); }
+    if (s && (!sameSession(s) || !fresh(session()))) return dropped();
     if (r.status === 401 && s) { expire(); throw new Error('Your session has expired.'); }
     if (!r.ok) {
       let msg = 'The server had a problem (' + r.status + '). Please try again.';
@@ -62,9 +78,14 @@ const QR = (() => {
   }
 
   async function login(username, password) {
+    // B6 (Astra H2, H3): the sign-in is bound to the sign-out generation read BEFORE it is sent. A sign-out in another tab while it
+    // was on its way ends it; a browser that cannot keep the generation cannot sign in safely on a shared device.
+    const g0 = genNow();
+    if (g0 === null) throw new Error('This browser blocks the site storage the dashboard needs to sign out safely on a shared device. Allow site data for this site, then sign in.');
     const r = await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) });
+    if (genNow() !== g0) throw new Error('You were signed out on this device while signing in. Please sign in again.');
     if (r.role !== 'Supervisor' && r.role !== 'Administrator') throw new Error('The dashboard is for supervisors and administrators.');
-    r.gen = genNow() || '0';
+    r.gen = g0; r.signedAt = Date.now();
     save(r);
     try { sessionStorage.removeItem(REG); } catch { }   // the register then opens as this person, never as whoever used it before
     return r;
@@ -77,7 +98,11 @@ const QR = (() => {
 
   function wireLogin(onReady) {
     const s = session();
-    el('logout').addEventListener('click', () => { bumpGen(); clearAll(); location.reload(); });   // B5 (Astra H2): every tab of this browser signs out
+    el('logout').addEventListener('click', () => {   // B5 (Astra H2): every tab of this browser signs out
+      const told = bumpGen(); clearAll();
+      if (!told) try { sessionStorage.setItem(KEY + '.untold', '1'); } catch { }   // B6 (Astra H3): the person is told
+      location.reload();
+    });
     if (valid(s)) { el('nav').hidden = false; text(el('who'), s.displayName + ' (' + s.role + ')'); if (s.role === 'Administrator' && el('labelsLink')) el('labelsLink').hidden = false; onReady(s); return; }
     if (s && s.token && !fresh(s)) clearAll(); else clear();   // B5: a stale session takes the register's copy in this tab with it
     el('login').hidden = false;
@@ -87,6 +112,9 @@ const QR = (() => {
     let elsewhere = false;
     try { elsewhere = sessionStorage.getItem(KEY + '.elsewhere') === '1'; sessionStorage.removeItem(KEY + '.elsewhere'); } catch { }
     if (elsewhere) { text(el('loginError'), 'You were signed out on this device. Please sign in again.'); el('loginError').hidden = false; }
+    let untold = false;
+    try { untold = sessionStorage.getItem(KEY + '.untold') === '1'; sessionStorage.removeItem(KEY + '.untold'); } catch { }
+    if (untold) { text(el('loginError'), 'Signed out here, but this browser could not tell its other tabs. Close any other dashboard or register tab.'); el('loginError').hidden = false; }
     el('user').focus();
     el('loginForm').addEventListener('submit', async ev => {
       ev.preventDefault();
