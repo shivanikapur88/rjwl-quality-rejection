@@ -57,7 +57,7 @@
   // copies its sessionStorage, or one restored from the back-forward cache) is then over and its screen is cleared.
   const GEN = 'qr.device.signout';
   // B9 (Astra H1): the version of this app sent with every entry; the server refuses an operator's entry from an older version
-  const APP_N = 10;
+  const APP_N = 11;
   const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
   // B6 (Astra H3): the sign-out is also announced on a BroadcastChannel (it reaches the other tabs when the storage key cannot be
   // written), and bumpGen says whether the key was written, so the person is told when the other tabs may not know.
@@ -197,10 +197,15 @@
     dashboardLink();
     $('login').hidden = false;
     const err = $('loginError'); err.hidden = !message; err.textContent = tr(message || '');
-    let others = 0; try { others = await Outbox.othersCount(''); } catch { others = null; }
+    let others = 0, held = 0; try { ({ others, othersHeld: held } = await Outbox.counts('')); } catch { others = null; }
     const w = $('waiting'); w.hidden = others === 0;
     // B6 (Astra H3): a queue that cannot be read is said to be unknown, never "nothing waiting"; its entries stay on the tablet
-    w.textContent = others === null ? tr('This tablet could not check whether entries are waiting to be sent. Anything saved stays on this tablet.') : others ? Tn(others, '{0} entry saved on this tablet waits to be sent. Each is sent when the person who saved it signs in.', '{0} entries saved on this tablet wait to be sent. Each is sent when the person who saved it signs in.') : '';
+    // B11 (Astra L2): an entry waiting for the network is sent when its person signs in; an entry held from an earlier version
+    // waits for that person to check it (Send or Discard) and is never sent on its own
+    const net = (others || 0) - held;
+    w.textContent = others === null ? tr('This tablet could not check whether entries are waiting to be sent. Anything saved stays on this tablet.')
+      : [net ? Tn(net, '{0} entry saved on this tablet waits to be sent. It is sent when the person who saved it signs in.', '{0} entries saved on this tablet wait to be sent. Each is sent when the person who saved it signs in.') : '',
+        held ? Tn(held, '{0} entry saved by an earlier version of the register waits for the person who saved it to check it. It is not sent until they press Send.', '{0} entries saved by an earlier version of the register wait for the people who saved them to check them. None is sent until they press Send.') : ''].filter(Boolean).join(' ');
     $('user').focus();
   }
 
@@ -399,16 +404,16 @@
       if (x && x.handedOver) throw refused(HANDED_OVER, 'handedOver');
       if (!(x && x.closing)) throw x;
       // B9 (Astra H3) / B10 (Astra H2): the shift is marked as being closed. While the Close that marked it is running (its tab holds
-      // the close lock) nothing is saved. A mark left by a Close that is over (its tab gone, or its answer lost) is resolved with the
-      // server first: the save goes ahead only while this stint is still open there; never by the age of the mark.
+      // the close lock) nothing is saved. B11 (Astra H3): otherwise the server is asked about THAT Close (its number): done → the
+      // stint is handed over; cancelled (never done) → the mark goes and the save is tried again; not seen yet (it may still arrive)
+      // or no answer → nothing is saved until the person checks or cancels that Close. Never by the age of the mark, and never by
+      // whether the shift still looks open.
       const how = await resolveCloseMark(item, x.mark);
-      if (how === 'busy') throw refused('Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.', 'busy');
-      if (how === 'closed') throw refused(HANDED_OVER, 'handedOver');
-      if (how !== 'open') throw refused('A Close of your shift on this tablet did not finish, and the server could not be reached to check it, so this entry was NOT saved. Your values are still here. Try again when the network works.', 'unknown');
-      try { done = await write(x.mark.token); }
-      catch (y) { if (y && y.handedOver) throw refused(HANDED_OVER, 'handedOver'); if (y && y.closing) throw refused('Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.', 'busy'); throw y; }
-      // the Close that left the mark is over and the stint is open: the mark is removed (only when its tab is known to be gone)
-      if (hasLocks) Outbox.endClose(item.owner, x.mark.token).catch(() => { });
+      if (how === 'busy') throw refused(BUSY_SAVE, 'busy');
+      if (how === 'pending') throw refused('Your Close of this shift has no answer from the server yet, so this entry was NOT saved. Your values are still here. On your shift screen, check that Close or cancel it, then save again.', 'pending');
+      if (how !== 'settled') throw refused('A Close of your shift on this tablet did not finish, and the server could not be reached to check it, so this entry was NOT saved. Your values are still here. Try again when the network works.', 'unknown');
+      try { done = await write(); }
+      catch (y) { if (y && y.handedOver) throw refused(HANDED_OVER, 'handedOver'); if (y && y.closing) throw refused(BUSY_SAVE, 'busy'); throw y; }
     }
     // B8 (Astra H2): the correction replaces the refused entry only if it is still that refused revision; a second form on it (another
     // tab, or a form left open) finds it already corrected and saves nothing
@@ -418,23 +423,33 @@
   }
 
   const HANDED_OVER = 'You handed over this shift at this station, so this entry was NOT saved. Your values are still here. If it belongs to this shift, start your shift again and save it; otherwise show it to the Quality Manager.';
-  /** B10 (Astra H2): a Close's mark of this person. 'busy': the Close that set it is still running (its tab holds the close lock);
-   *  otherwise the server says whether this entry's stint is still open ('open') or not ('closed'); 'unknown' when it cannot say. */
+  const BUSY_SAVE = 'Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.';
   const CLOSE_LOCK = own => 'qr.register.close.' + own;
-  async function resolveCloseMark(item, mark) {
-    if (hasLocks) {
-      let held = null; try { held = new Set(((await navigator.locks.query()).held || []).map(l => l.name)); } catch { }
-      if (!held || held.has(CLOSE_LOCK(item.owner))) return 'busy';
-    }
-    return stintState(item);
+  /** True while a tab of this browser runs a Close of this person (it holds the close lock); null when the locks cannot be read. */
+  async function closeRunning(own) {
+    if (!hasLocks) return false;
+    try { return new Set(((await navigator.locks.query()).held || []).map(l => l.name)).has(CLOSE_LOCK(own)); } catch { return null; }
   }
-  /** B10 (Astra H2, H3): is this entry's stint (its visit, station, day and shift) the person's open shift on the server? */
-  async function stintState(item) {
-    let res; try { res = await call('/api/register/context?date=' + encodeURIComponent(item.productionDate)); } catch { return 'unknown'; }
-    const os = res && res.context && res.context.openShift;
-    if (!res || !res.context) return 'unknown';
-    const open = !!os && os.stationCode === item.stationCode && os.productionDate === item.productionDate && os.shiftCode === item.shiftCode && (item.visit === null || item.visit === undefined || os.id === item.visit);
-    return open ? 'open' : 'closed';
+  /** B11 (Astra H3): what became of this person's Close with this number, asked of the server: 'closed' (done), 'cancelled' (never
+   *  done; with cancel, the server records that it never will be), 'unknown' (not seen yet: it may still arrive), 'unavailable'. A
+   *  settled Close's mark is removed here (a closed one records its stint as handed over on this tablet). The request carries its
+   *  owner's token and a time limit: it always finishes, also after a sign-out (B11, Astra M1). */
+  async function settleClose(own, mark, cancel, sess) {
+    let r;
+    try { r = await outboxCall(`/api/register/shifts/close/${encodeURIComponent(mark.token)}/settle`, sess, { method: 'POST', body: { cancel: !!cancel } }); } catch { return 'unavailable'; }
+    const o = r.status === 200 && r.body && typeof r.body === 'object' ? r.body.outcome : null;
+    if (o === 'Closed') { await Outbox.endClose(own, mark.token, mark.visit !== null && mark.visit !== undefined ? mark.visit : r.body.attendanceId || null).catch(() => { }); return 'closed'; }
+    if (o === 'Cancelled') { await Outbox.endClose(own, mark.token).catch(() => { }); return 'cancelled'; }
+    return o === 'Unknown' ? 'unknown' : 'unavailable';
+  }
+  /** B10 (Astra H2) / B11 (Astra H3): a Close's mark found by a save. 'busy': the Close that set it is still running (its tab holds
+   *  the close lock). Otherwise that Close is asked about by its number: 'settled' (done or cancelled: its mark is gone, the save is
+   *  tried again and finds whether the stint was handed over), 'pending' (not seen by the server yet), 'unknown' (no answer). */
+  async function resolveCloseMark(item, mark) {
+    const running = await closeRunning(item.owner);
+    if (running !== false) return 'busy';
+    const s = await settleClose(item.owner, mark, false, S.session);
+    return s === 'closed' || s === 'cancelled' ? 'settled' : s === 'unknown' ? 'pending' : 'unknown';
   }
 
   /** The payload with empty fields left out and keys in order, to compare what was sent with what the server holds. */
@@ -529,7 +544,7 @@
         const it = c.item, priorUnknown = c.priorUnknown; tok = c.token;
         changed = true; if (mine()) renderOutboxCount();
         let r;
-        try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload, replacesSubmissionId: it.replaces || null, replacesAttemptId: it.attempt || null, app: APP_N } }, SEND_TIMEOUT_MS); }
+        try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload, replacesSubmissionId: it.replaces || null, replacesAttemptId: it.attempt || null, attendanceId: it.visit || null, app: APP_N } }, SEND_TIMEOUT_MS); }
         catch {
           // B4 (Astra H6): no answer: the server may have taken it. Until the server says otherwise this entry is "uncertain"
           await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'No answer from the server yet. It is sent again automatically.'; });
@@ -547,9 +562,20 @@
           if (holdsEntry(sub, it, sess.userId)) {
             await Outbox.del(it.id).catch(() => { }); backoff = 5000;
             if (mine()) toast(r.status === 200 ? 'Entry received. Do not enter it again.' : 'Submitted for approval.');
-          } else await update(it.id, x => {   // an answer that is not this entry: keep it, never mark it received
-            Object.assign(x, { sending: null, state: 'refused', code: 'receipt_mismatch', lastError: 'The server answered with a different entry. This entry is kept on the tablet: show it to the Quality Manager.' });
-          });
+          } else {
+            // B11 (Astra H2): a success that names a different entry is not believed on its own: the server is asked what it holds
+            // under this number. Only a complete stored entry that differs is a mismatch (then a correction under a new number is
+            // offered); anything else keeps the entry awaiting under its own number, sent again later.
+            const found = await reconcile(it, sess);
+            if (found === 'held') { changed = true; backoff = 5000; if (mine()) toast('Entry received. Do not enter it again.'); continue; }
+            if (found === 'mismatch') await update(it.id, x => {   // the server holds another entry under this number: kept, never marked received
+              Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, code: 'receipt_mismatch', lastError: 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' });
+            });
+            else {
+              await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.'; });
+              if (mine()) scheduleRetry(); break;
+            }
+          }
         } else if (r.status === 401) { await update(it.id, x => { x.sending = null; }); if (mine()) sessionExpired(); break; }
         else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) {
           // B5 (Astra H1): a server error (a 502 from a proxy after the server stored it, a 503) does not say the entry was not
@@ -598,9 +624,19 @@
     await Outbox.del(it.id).catch(() => { });
     return 'held';
   }
-  /** B9 (Astra M1): the server's copy of an entry, complete enough to compare: this number, its person, place, day, shift and first version. */
-  const completeEntry = (sub, it) => !!(sub && sub.submissionId === it.id && Number.isInteger(sub.createdBy) && sub.kind && sub.stationCode && sub.productionDate && sub.shiftCode
-    && Array.isArray(sub.versions) && sub.versions.some(v => v && v.versionNo === 1 && v.payload && typeof v.payload === 'object'));
+  /** B9 (Astra M1): the server's copy of an entry, complete enough to compare: this number, its person, place, day, shift and first version.
+   *  B11 (Astra H2): and that first version carries every field this kind of entry requires (the ones the tablet sent): a receipt
+   *  with an empty or partial payload says the server took something, not what, so it is never read as "a different entry". */
+  const REQUIRED = { Production: ['machineId', 'produced', 'modelId', 'dieId'], Rejection: ['machineId', 'category', 'quantity', 'defect', 'modelId', 'dieId'], Rework: ['reworkStage', 'reworkOperation', 'defect', 'operations'],
+    LeakTest: ['machineId', 'wheelId', 'castingDate', 'leakResult'], Transfer: ['fromLocation', 'toLocation', 'quantity'], WipCount: ['wipLocation', 'countedQuantity'] };
+  const has = x => x !== null && x !== undefined && x !== '';
+  const completeEntry = (sub, it) => {
+    if (!(sub && sub.submissionId === it.id && Number.isInteger(sub.createdBy) && sub.kind && sub.stationCode && sub.productionDate && sub.shiftCode && Array.isArray(sub.versions))) return false;
+    const first = sub.versions.find(v => v && v.versionNo === 1);
+    if (!first || !first.payload || typeof first.payload !== 'object') return false;
+    const need = (REQUIRED[it.kind] || []).filter(k => has((it.payload || {})[k]));
+    return need.every(k => has(first.payload[k]));
+  };
   /** B7 (Astra H1): asks the server to settle an entry whose send may still arrive. Under the id's lock it answers with the entry
    *  ('held': the tablet copy is removed) or retires the id ('retired': a late send of it is refused, so the entry is definitely
    *  not in the register and can be corrected under a new id or discarded). 'mismatch' and 'unavailable' as in reconcile. */
@@ -690,7 +726,10 @@
     }
     drawMachines();
     const err = el('p', { class: 'error', role: 'alert', hidden: true });
+    // B11 (Astra M3): a handover the Quality Manager confirmed for this person ended that stint, here as on the server
+    const qmEnded = S.ctx.handedOverShift;
     form.append(el('h2', { text: 'Start your shift' }),
+      ...(qmEnded ? [el('p', { class: 'note warn', role: 'status', text: T('The Quality Manager confirmed your handover at {0} ({1}, shift {2}) at {3}. Entries of that shift are no longer accepted. To go on punching, start your shift again.', qmEnded.stationCode, fmtDate(qmEnded.productionDate), qmEnded.shiftCode, fmtTime(qmEnded.handoverAt)) })] : []),
       el('p', { class: 'muted', text: 'Choose where you work and the machines you run. Every entry you punch carries your name, this station and this shift.' }),
       stationField, shiftField, dateField, machinesBox, err,
       el('button', { type: 'submit', class: 'btn primary wide', text: 'Start my shift' }));
@@ -709,6 +748,7 @@
       } catch (e) { err.textContent = tr(e.message); err.hidden = false; }
     });
     app.replaceChildren(form);
+    closeBanner();
     if (!S.durable) app.prepend(el('p', { class: 'note bad', role: 'alert', text: 'This tablet cannot store entries, so Save will not work. Use the installed register app in Chrome, or write entries on the paper slip.' }));
   }
 
@@ -766,6 +806,7 @@
     else listCard.append(el('ul', { class: 'list' }, items.map(entryCard)));
     $('app').replaceChildren(head, el('div', { class: 'grid2' }, left, listCard));
     renderOutboxCount();
+    closeBanner();
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
@@ -799,8 +840,9 @@
     li.append(el('p', { class: 'meta', text: meta.join(' · ') }));
     const row = el('div', { class: 'row' });
     if (item.src === 'tablet' && item.o.held) {
-      // B10 (Astra H1): an entry an earlier version (B8 or older) left on the tablet is never sent on its own: two corrections of one
-      // entry saved by older screens look like two ordinary entries. The operator (or the Quality Manager) checks it first.
+      // B10 (Astra H1): an entry an earlier version left on the tablet is never sent on its own: two corrections of one entry saved by
+      // older screens look like two ordinary entries. The operator (or the Quality Manager) checks it first. B11 (Astra H1): every
+      // entry on the tablet when B11 first opened it is held, whichever earlier version (B8, B9 or B10) saved or last opened it.
       const o = item.o;
       li.append(el('p', { class: 'note warn', text: 'Saved by an earlier version of the register on this tablet and not sent. Check it against your entries: if it is right and not already there, press Send; if it is a second copy or an older correction, discard it. Ask the Quality Manager if you are not sure.' }));
       const twins = (S.outbox || []).filter(x => x.id !== o.id && x.owner === o.owner && x.held && x.kind === o.kind && x.stationCode === o.stationCode && x.productionDate === o.productionDate && x.shiftCode === o.shiftCode
@@ -1176,14 +1218,53 @@
     return null;
   }
 
+  /** B11 (Astra H3): a Close of this person whose answer was lost is shown on every operator screen until it is settled: its
+   *  number, when it was pressed, and two choices: ask the server about it, or cancel it (the server then refuses it if it arrives
+   *  later). Nothing of that shift is saved on this tablet meanwhile. Not shown while a tab is still running it. */
+  async function closeBanner() {
+    const own = owner(), sess = S.session, v = S.visit, view = S.view, same = () => S.session === sess && S.visit === v && S.view === view;
+    let m; try { m = await Outbox.closeMark(own); } catch { return; }
+    if (!m || !same() || await closeRunning(own) !== false || !same()) return;
+    const msg = el('p', { class: 'note', role: 'status', hidden: true });
+    const done = async s => {
+      if (!same()) return;
+      if (s === 'closed') {
+        toast('That Close went through: your shift is closed.');
+        const ctx = await call('/api/register/context').catch(() => null); if (!same()) return;
+        if (ctx) { S.ctx = ctx.context; await keepContext(); if (!same()) return; }
+        if (S.ctx.openShift) renderShift(); else renderStart(); return;
+      }
+      if (s === 'cancelled') { toast('That Close was not done and is cancelled: your shift stays open.'); box.remove(); if (S.view === 'handover') renderOperatorHandover(); return; }
+      msg.hidden = false;
+      msg.textContent = tr(s === 'unknown' ? 'The server has not received that Close yet. It may still arrive: check again in a moment, or cancel it.' : 'The server cannot be reached. Try again when the network works.');
+    };
+    const box = el('section', { class: 'card', id: 'closePending', 'aria-labelledby': 'closePendingTitle' },
+      el('h2', { id: 'closePendingTitle', text: 'Close my shift: no answer yet' }),
+      el('p', { class: 'note warn', text: T('You pressed "Close my shift" for {0}, shift {1}, at {2}, and the server has not confirmed it. Until it is settled, nothing of that shift is saved on this tablet; values in an open form stay there.', fmtDate(m.productionDate), m.shiftCode, fmtTime(m.at)) }),
+      el('p', { class: 'meta', lang: 'en' }, el('span', { text: 'Close number:' }), ' ', el('code', { text: m.token })), msg,
+      el('div', { class: 'row' },
+        el('button', { type: 'button', class: 'btn primary', text: 'Check the Close', onclick: async () => done(await settleClose(own, m, false, sess)) }),
+        el('button', { type: 'button', class: 'btn danger', text: 'Cancel the Close', onclick: async () => {
+          const ok = await ask({ title: 'Cancel this Close?', body: 'Only if your shift should stay open. If the server already closed it, you are told so and nothing changes; otherwise it is cancelled for good and refused if it arrives later.', okText: 'Cancel the Close', okClass: 'danger' });
+          if (ok) done(await settleClose(own, m, true, sess));
+        } })));
+    if (same() && !$('closePending')) $('app').prepend(box);
+  }
+
   // ---------------------------------------------------------------- operator handover
   async function renderOperatorHandover() {
     S.view = 'handover';
     // B7 (Astra H3): the handover screen belongs to this visit; after a sign-out or another sign-in nothing of it is drawn
     const v = S.visit, sess = S.session, here = () => v === S.visit && S.session === sess && !!sess, owner0 = owner();
-    const k = shiftKey(); const station = stationOf(k.station);
     await flush();
     if (!here()) return;
+    // B11 (Astra H4): the Close names the stint shown here, so the shift is read again from the server first (another tab may have
+    // started it again); offline, the kept context is used and the server refuses a Close of a stint that has since changed
+    const fresh = await call('/api/register/context').catch(() => null);
+    if (!here()) return;
+    if (fresh && fresh.context) { S.ctx = fresh.context; await keepContext(); if (!here()) return; }
+    if (!S.ctx.openShift) { renderStart(); return; }
+    const k = shiftKey(); const station = stationOf(k.station);
     let left; try { left = (await Outbox.forOwner(owner())).filter(o => o.productionDate === k.date && o.shiftCode === k.shift); } catch { left = null; }
     if (!here()) return;
     if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
@@ -1197,59 +1278,84 @@
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds));
     const visit0 = S.ctx.openShift ? S.ctx.openShift.id : null;
     const BUSY = 'Your shift is already being closed in another tab of this tablet. Wait for it to finish, then check your shift.';
-    // B10 (Astra H2): one Close of a person at a time on this tablet. The Close holds a Web Lock for as long as it runs (released when
-    // its tab closes); a second Close finds it taken and does nothing. The Close's mark is never overwritten by another Close: it is
-    // taken over only once the Close that set it is known to be over (its lock is free), and never expires with time.
+    // B10 (Astra H2): one Close of a person at a time on this tablet: the Close holds a Web Lock while it runs. B11 (Astra H3, H4):
+    // the Close has its own number (its mark's token) and names the stint it closes (visit0). Its mark stays until that Close is
+    // settled: answered, or asked about by its number. A Close whose answer was lost is sent again under the SAME number (the server
+    // answers a repeat without closing twice); without Web Locks, or for another shift, it is asked about, never replaced.
+    // B11 (Astra M1): nothing inside the lock waits on a request that a sign-out drops: the close and settle requests carry their
+    // owner's token and a time limit, so the lock is always released; the screen is drawn after it, only for the same visit.
     async function runClose(locked) {
       let mark;
       try {
-        mark = await Outbox.beginClose(owner0, k.date, k.shift);
-        if (mark.busy) {
-          if (!locked) {
-            // no Web Locks: the server says whether the other Close went through (this stint is no longer open) or not
-            const st = await stintState({ stationCode: k.station, productionDate: k.date, shiftCode: k.shift, visit: visit0 });
-            if (!here()) return;
-            if (st === 'closed') { await Outbox.endClose(owner0, mark.mark.token, visit0).catch(() => { }); toast('Your shift was already closed.'); const res = await call('/api/register/context').catch(() => null); if (!here()) return; if (res) { S.ctx = res.context; await keepContext(); } if (here()) renderStart(); return; }
-            if (st !== 'open') { toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); close.disabled = false; return; }
-          }
-          mark = await Outbox.beginClose(owner0, k.date, k.shift, mark.mark.token);
-          if (mark.busy) { if (here()) { toast(BUSY); close.disabled = false; } return; }
+        for (let round = 0; ; round++) {
+          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0);
+          if (!mark.busy) break;
+          const m = mark.mark;
+          if (locked && m.productionDate === k.date && m.shiftCode === k.shift) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0); break; }
+          if (round > 0) return { outcome: 'pending', mark: m };
+          const s = await settleClose(owner0, m, false, sess);
+          if (s === 'closed' && m.productionDate === k.date && m.shiftCode === k.shift) return { outcome: 'already' };
+          if (s !== 'closed' && s !== 'cancelled') return { outcome: s === 'unknown' ? 'pending' : 'unavailable', mark: m };
         }
-      } catch { if (!here()) return; toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); close.disabled = false; return; }
-      if (!here()) { if (mark.token) Outbox.endClose(owner0, mark.token).catch(() => { }); return; }
-      if (mark.left) { toast(Tn(mark.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); renderOperatorHandover(); return; }
-      let outcome = 'refused';
-      try {
-        const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0 } });
-        outcome = 'closed';
-        // B10 (Astra H3): this stint is handed over on this tablet: a form of it left open in any tab can no longer save
-        await Outbox.endClose(owner0, mark.token, visit0).catch(() => { });
-        if (!here()) return;
-        toast(T('Your shift is closed. The shop-shift is: {0}.', tr(r.status)));
-        const res = await call('/api/register/context'); if (!here()) return;
-        S.ctx = res.context; await keepContext(); if (!here()) return; renderStart();
-      } catch (e) {
-        // B10 (Astra H2): no answer (or a server error): the close may have gone through, so its mark stays; a save of this shift then
-        // asks the server first. A definite refusal removes the mark.
-        if (outcome === 'refused' && (e.network || e.status >= 500 || e.status === 408)) outcome = 'unknown';
-        if (!here()) return;
-        toast(outcome === 'unknown' ? 'No answer from the server: your shift may or may not be closed. Check your shift before you punch again.' : e.message); close.disabled = false;
-        if (e.code === 'entries_on_tablet') renderOperatorHandover();
-      } finally { if (outcome === 'refused') Outbox.endClose(owner0, mark.token).catch(() => { }); }
+      } catch { return { outcome: 'queue' }; }
+      if (mark.busy) return { outcome: 'busy' };
+      if (mark.left) return { outcome: 'left', left: mark.left };
+      const resumed = !!mark.resumed, token = mark.token, visit = resumed ? mark.mark.visit : visit0;
+      let r;
+      try { r = await outboxCall('/api/register/shifts/close', sess, { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0, attendanceId: visit, closeId: token } }, SEND_TIMEOUT_MS); }
+      catch (e) {
+        // not sent at all (signed out elsewhere first): a new Close's mark goes; one sent before keeps its mark
+        if (e && e.ended && !resumed) { await Outbox.endClose(owner0, token).catch(() => { }); return { outcome: 'ended' }; }
+        return { outcome: 'unknown' };   // no answer: the Close may have been done; its mark stays
+      }
+      if (r.status === 200) { await Outbox.endClose(owner0, token, visit).catch(() => { }); return { outcome: 'closed', body: r.body }; }
+      if (r.status >= 500 || r.status === 408 || r.status === 429 || (r.body && r.body.code === 'shift_busy') || (r.status === 401 && resumed)) return { outcome: 'unknown', status: r.status };
+      // a definite refusal: this Close was not done (close_cancelled too); its mark goes
+      await Outbox.endClose(owner0, token).catch(() => { });
+      return { outcome: 'refused', r };
     }
     const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0, onclick: async () => {
       // B9 (Astra H3): the count is taken again when Close is pressed, in ONE tablet transaction that also marks this shift as being
-      // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close has an answer.
-      // An entry saved before is counted and keeps the shift open; a queue that cannot be read keeps it open too.
+      // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close is settled.
       close.disabled = true;
-      if (!hasLocks) { await runClose(false); return; }
-      let got = false;
-      try { await navigator.locks.request(CLOSE_LOCK(owner0), { ifAvailable: true }, async lock => { if (!lock) return; got = true; await runClose(true); }); }
-      catch { }
-      if (!got && here()) { toast(BUSY); close.disabled = false; }
+      let res = null;
+      if (!hasLocks) res = await runClose(false);
+      else {
+        try { await navigator.locks.request(CLOSE_LOCK(owner0), { ifAvailable: true }, async lock => { if (lock) res = await runClose(true); }); }
+        catch { }
+        if (!res) res = { outcome: 'busy' };
+      }
+      if (!here()) return;
+      await afterClose(res);
     } });
+    async function afterClose(res) {
+      const again = () => { if (here()) close.disabled = false; };
+      switch (res.outcome) {
+        case 'closed': case 'already': {
+          toast(res.outcome === 'closed' ? T('Your shift is closed. The shop-shift is: {0}.', tr(res.body && res.body.status)) : 'Your shift was already closed.');
+          const ctx = await call('/api/register/context').catch(() => null); if (!here()) return;
+          if (ctx) { S.ctx = ctx.context; await keepContext(); if (!here()) return; }
+          if (S.ctx.openShift) renderShift(); else renderStart();
+          return;
+        }
+        case 'busy': toast(BUSY); again(); return;
+        case 'left': toast(Tn(res.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); renderOperatorHandover(); return;
+        case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
+        case 'pending': toast('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.'); renderOperatorHandover(); return;
+        case 'unavailable': toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); again(); return;
+        case 'unknown': toast('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.'); renderOperatorHandover(); return;
+        case 'ended': endedElsewhere(); return;
+        default: {
+          const r = res.r;
+          if (r.status === 401) { sessionExpired(); return; }
+          toast(problem(r)); again();
+          if (r.body && (r.body.code === 'entries_on_tablet' || r.body.code === 'stint_changed')) renderOperatorHandover();
+        }
+      }
+    }
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
     $('app').replaceChildren(card);
+    closeBanner();
   }
 
   /** The handover facts: what is pending, returned, missing, unconfirmed or still on tablets, and the state of each machine. */
@@ -1740,7 +1846,7 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B10 · qr-register-v11';
+  const APP_VERSION = 'B11 · qr-register-v12';
   async function aboutTablet() {
     // B9 (Astra M3): the panel belongs to the person and visit that opened it; its counts come from one read of the queue
     const sess = S.session, v = S.visit, own = sess ? owner() : null, same = () => S.session === sess && S.visit === v;
@@ -1756,11 +1862,15 @@
     const durable = await Outbox.durable();
     add('Entries saved on this tablet', tr(durable ? 'Yes (IndexedDB)' : 'No: entries cannot be saved on this tablet'), durable);
     // B4 (Astra M6): a queue that cannot be read is never shown as "0 waiting"
-    let mine = 0, others = 0, queueRead = true;
-    try { ({ mine, others } = await Outbox.counts(own)); } catch { queueRead = false; }
+    let mine = 0, others = 0, held = 0, queueRead = true;
+    try { ({ mine, others, held } = await Outbox.counts(own)); } catch { queueRead = false; }
+    const dbv = await Outbox.dbVersion();
     if (!same()) return;
     if (queueRead) add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
+    // B11 (cutover checklist): entries held for a person to check (never sent on their own), and the tablet database's version
+    if (queueRead) add('Held for a person to check', T('{0} entries (included above)', fmtN(held)), held === 0);
     else add('Waiting to be sent', tr('Could not check waiting entries. Do not hand the tablet over: reload the register and look again.'), false);
+    add('Tablet database', dbv === null ? tr('Not reported by this browser') : T('version {0}', fmtN(dbv)));
     const sw = 'serviceWorker' in navigator ? !!navigator.serviceWorker.controller : false;
     add('Opens without the network', tr(sw ? 'Yes (the app is kept on this tablet)' : 'Not yet: open the register once online over HTTPS'), sw);
     add('Screen', `${window.innerWidth} × ${window.innerHeight}`);
