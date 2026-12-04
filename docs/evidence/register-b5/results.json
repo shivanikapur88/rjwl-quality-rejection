@@ -1,0 +1,1090 @@
+{
+  "base": "http://127.0.0.1:5091",
+  "synthetic": true,
+  "checks": [
+    {
+      "name": "layout: 01_sign_in fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: sign-in has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sign-in: hidden controls stay hidden (\"Sign out\" is not shown before anyone signs in)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "sign-in: after signing in, \"Sign out\" and the synthetic-data badge are shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: the start screen asks for station, shift, production day and machines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 02_operator_start fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 02_operator_start fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator start has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: the shift screen shows the station, shift and machines",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 03_operator_reject_form fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 03_operator_reject_form fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator reject form has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)",
+      "ok": true,
+      "detail": "SYN-G1, SYN-G2\n"
+    },
+    {
+      "name": "operator: each saved entry reads \"Submitted for approval\" once the server confirms it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "failure: a second production count for SYN-G1 is refused (\"Not accepted\") with the reason",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "failure: the refused entry is discarded from the tablet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "server: exactly one production count for SYN-G1 on day 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 05_operator_shift fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 05_operator_shift fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator shift has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: the Quality Manager records being on the shift",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: seven entries wait for review",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 06_qm_review fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: reviewer: to review has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: the other six entries are ratified and approved through the screen",
+      "ok": true,
+      "detail": "6 approved"
+    },
+    {
+      "name": "operator: the returned entry shows \"Returned for correction\" and the reviewer's note",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 07_operator_returned fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: the correction shows the change \"quantity 2 → 1\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: the correction (version 2) shows what changed",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: the corrected entry is approved",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "server: the cold-shot reject is approved at version 2 with quantity 1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 08_operator_handover fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator handover has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: after closing, the tablet is back at the start screen",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: day 1 shift A in GDC is Closed, with who worked it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 09_qm_handover fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: reviewer: handover has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "failure: a late entry into a closed shift is refused",
+      "ok": true,
+      "detail": "refused at shift start"
+    },
+    {
+      "name": "server: the closed shift has no late entry",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "self-approval: the author of the amendment is not offered Ratify & approve",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "amendment: another Quality Manager is told the plant QM approves amendments",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "amendment: the plant QM approves it",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "machines: MC-LINE offers only its own machines SYN-M1 and SYN-M2 (not the leak testers)",
+      "ok": true,
+      "detail": "SYN-M1, SYN-M2"
+    },
+    {
+      "name": "failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 12_operator_lost_answer fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "server: the resent entry is stored once (same id, no second copy)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline: the entry is \"Saved on this tablet\" and the header says the tablet is offline",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 13_operator_offline_saved fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline: closing the shift is blocked while an entry of the shift is still on the tablet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 14_operator_close_blocked fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "recovery: after the app is closed and reopened, the sign-in screen says an entry waits on this tablet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 15_sign_in_entry_waiting fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "recovery: after sign-in the waiting entry reaches the server (three leak tests, one copy each)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 16_operator_shift_machining fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "operator: the machining shift is handed over once every entry reached the server",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "reviewer: the twelve machining-shop entries of day 1 are approved",
+      "ok": true,
+      "detail": "12 approved"
+    },
+    {
+      "name": "reviewer: day 1 shift A in the machining shop is Closed",
+      "ok": true,
+      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 11:12 am. Handover and shift close Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran with no rejects punched or confirmed 0 Entries still on tablets Last entry received 11:12 am Machines (approved entries) Machine State Count Rejects SYN-M1 Ran with rejects 80 4 SYN-M2 Confirmed zero production 0 0 Who worked this shift Person Station Machines From To Handover Synthetic Operator Machining MC-LINE SYN-M1, SYN-M2 11:12 am 11:12 am Handed over 11:12 am Synthetic Operator Machining LEAK SYN-L1, SYN-L2 11:12 am 11:12 am Handed over 11:12 am Synthetic Operator Machining REWORK – 11:12 am 11:12 am Handed over 11:12 am Synthetic Operator Machining MC-WIP – 11:12 am 11:12 am Handed over 11:12 am "
+    },
+    {
+      "name": "reviewer: the five day-2 entries are approved (the day-2 shifts stay open)",
+      "ok": true,
+      "detail": "2 + 3"
+    },
+    {
+      "name": "management: read only — only the Morning and Period views, no review or close",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "morning (day 1): overall 7 ÷ 100 = 7.00%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "morning (day 1): above the 5% target is said in words",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "morning (day 1): leakage by casting date and rework in operations are shown",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 17_morning fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: morning screen has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "period (day 1–2): overall 8 ÷ 100 = 8.00%",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 18_period fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: period report has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "server: the period API gives 8 rejects ÷ 100 = 8.00 % overall",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Hindi: the operator screen switches to Hindi (lang=\"hi\") and keeps the session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 19_operator_shift_hindi fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 19_operator_shift_hindi fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator shift (Hindi) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 20_operator_reject_form_hindi fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: operator reject form (Hindi) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Hindi: the Quality Manager screen switches to Hindi",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: reviewer handover (Hindi) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "offline: the installed app (service worker) opens its sign-in screen with no network",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 22_app_opens_offline fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H3: three taps on Save make one entry on the server",
+      "ok": true,
+      "detail": "1 stored"
+    },
+    {
+      "name": "B3 H1/H2: the next person on the tablet sees none of the previous person's entries or receipts",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H1: the in-flight entry is stored once, as the person who saved it",
+      "ok": true,
+      "detail": "1 stored"
+    },
+    {
+      "name": "B3 H1: the sign-in screen has nothing waiting (the in-flight entry reached the server)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H1: back as the first person, the entry shows once, from the server",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays \"Awaiting server confirmation\", never refused",
+      "ok": true,
+      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B4-H6 GDC-CAST · saved 11:13 a"
+    },
+    {
+      "name": "layout: 29_b4_h6_awaiting_confirmation fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 H6: once the server answers, the entry is stored once under its own id",
+      "ok": true,
+      "detail": "1 stored"
+    },
+    {
+      "name": "B5 H1: the page was closed during the send (the server stored it); the resend is refused and the look-up is down: the entry stays \"Awaiting server confirmation\", no correction offered",
+      "ok": true,
+      "detail": "refused 1, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-CLOSED GDC-CAST · saved 11:"
+    },
+    {
+      "name": "layout: 33_b5_h1_closed_during_send fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 H1: once the look-up answers, the tablet finds the stored entry: stored once, nothing left on the tablet",
+      "ok": true,
+      "detail": "1 stored"
+    },
+    {
+      "name": "B5 H1: a 502 came back after the server stored the entry; the resend is refused and the look-up is down: \"Awaiting server confirmation\", no correction offered",
+      "ok": true,
+      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-502 GDC-CAST · saved 11:13 "
+    },
+    {
+      "name": "B5 H1: after the 502, the entry is stored once under its own id",
+      "ok": true,
+      "detail": "1 stored"
+    },
+    {
+      "name": "B3 H4: the operator cannot close while an entry is still being resent",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 23_b3_close_blocked_during_resend fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H4: once the entry is sent, the operator hands over",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 H4: after the handover the QM closes the shift",
+      "ok": true,
+      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 11:13 am. Handover and shift close Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran with no rejects punched or confirmed 0 Entries still on tablets Last entry received 11:13 am Machines (approved"
+    },
+    {
+      "name": "B3 H4: the resent entry is stored once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 M5: reloaded with no network, the operator carries on from the shift kept on the tablet (service worker on)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 25_b3_offline_reload fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 M5: an entry saved after the offline reload is \"Saved on this tablet\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 M5: back online, the entry reaches the server once",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 service worker: the operator's handover is recorded with the service worker controlling the page",
+      "ok": true,
+      "detail": "1 awaiting approval | 2 machines without a production count"
+    },
+    {
+      "name": "B3 sheets: the plant QM downloads the register month as a DPR workbook; only day 1 (every shift final) is filled",
+      "ok": true,
+      "detail": "Register_DPR_2026-12_SYNTHETIC.xlsx downloaded: 1 complete day (Thu, 3 Dec, 2026)."
+    },
+    {
+      "name": "B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared",
+      "ok": true,
+      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Sheets The plant's DPR sheets The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept. Month Reconcile a DPR workbook Only days on which every expected shift is closed or confirmed as not worked are compared. The workbook itself is not kept; its name, its fingerprint and the compared figures are. The workbook must be for 2026-12 (the month chosen above). Plant's DPR workbook Reconcile with the register Register"
+    },
+    {
+      "name": "B4 H2: the month is not over, so the result says \"Interim result: monthly reconciliation incomplete\" and lists every date",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: sheets: reconcile has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 sheets: a sheet with 101 cast on day 1 is found: day 1, GDC production, register 100, sheet 101",
+      "ok": true,
+      "detail": "Thu, 3 Dec, 2026 Day total GDC production 100 101 Differs"
+    },
+    {
+      "name": "layout: 27_b3_sheets_differs fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 sheets: both runs are kept (newest first), with file name and fingerprint",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 sheets: the shop Quality Manager cannot download the export (plant QM and Management only)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B3 trial kit: \"About this tablet\" shows the version, storage, entries waiting and offline readiness",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: about this tablet has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4: a reopened run shows the same summary as a new one (status, coverage, figures that do not agree)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5: the \"nullnull\" text under the download note is gone (absent notes are not written as text)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: 30_b4_sheets_long_name fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 H7: a download started before sign-out is cancelled: no file is saved and the next person sees no message of it",
+      "ok": true,
+      "detail": "downloads 0"
+    },
+    {
+      "name": "B4 M6: when the waiting entries cannot be read, \"This tablet\" says so and does not show 0 waiting",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: a supervisor (register Quality Manager) sees the \"Shop-floor register\" tabs To review, Handover & close, Morning and Period, and not Sheets",
+      "ok": true,
+      "detail": "review,handover,morning,period"
+    },
+    {
+      "name": "axe: dashboard with the register tabs has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: the register opens signed in on the chosen screen (Morning), with \"Back to dashboard\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 H5: the shop Quality Manager has no Sheets tab in the register",
+      "ok": true,
+      "detail": "To review, Returned, Posted, Handover & close, Morning, Period"
+    },
+    {
+      "name": "layout: 32_b4_register_from_dashboard fits the phone 390×844 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: \"Back to dashboard\" returns signed in",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: signing out of the dashboard signs out of the register too",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: signing in to the register opens the screen named in the address (#view=review)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: a supervisor's sign-in at the register is also the dashboard's",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B4 dashboard: signing out of the register signs out of the dashboard too",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 H2: a register tab opened from the dashboard is signed out when the dashboard signs out; nothing of the session stays on screen or in the tab",
+      "ok": true,
+      "detail": "{\"app\":true,\"keys\":0,\"msg\":\"You were signed out on this device. Sign in again.\"}"
+    },
+    {
+      "name": "B5 H2: a second dashboard tab is signed out when the register is signed out in the first tab",
+      "ok": true,
+      "detail": "{\"tabs\":true,\"login\":true,\"msg\":\"You were signed out on this device. Please sign in again.\",\"keys\":0}"
+    },
+    {
+      "name": "B5 H2: going back after the sign-out shows no screen of the earlier session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 M5: the dashboard with the register tabs has no sideways scroll at Android tablet portrait 800×1280",
+      "ok": true,
+      "detail": "0px too wide"
+    },
+    {
+      "name": "B5 M5: the dashboard with the register tabs has no sideways scroll at Android tablet landscape 1280×800",
+      "ok": true,
+      "detail": "0px too wide"
+    },
+    {
+      "name": "layout: 35_b5_dashboard_tabs_tablet fits the Android tablet portrait 800×1280 without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "B5 H3: with the dashboard's worker installed after the register's, the register's saved files are kept and it opens with no network",
+      "ok": true,
+      "detail": "qr-register-v6, qr-dashboard-v32"
+    },
+    {
+      "name": "B5 H6: the unchanged register month, checked and published through the dashboard's buttons, is published",
+      "ok": true,
+      "detail": "Published register 2026-12: revision f35622bd."
+    },
+    {
+      "name": "B5 H6: a month amended between the check and the publish is refused (\"changed since it was checked\")",
+      "ok": true,
+      "detail": "201/200: Register 2026-12: The register month changed since it was checked (or it was not checked). Check it again, then publish."
+    },
+    {
+      "name": "no script errors in the op.gdc session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the qm.a session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the qm.b session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the pqm session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the op.mc session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the mgmt session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the offline-shell session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the op.gdc (B3 trial tablet) session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the qm.a (B3 trial) session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the op.mc (B3 service-worker tablet) session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the pqm (B3 sheets) session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the qm.a (B4 dashboard) session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the B5 both service workers session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no script errors in the admin (B5 publish) session",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "axe": [
+    {
+      "label": "sign-in",
+      "violations": []
+    },
+    {
+      "label": "operator start",
+      "violations": []
+    },
+    {
+      "label": "operator reject form",
+      "violations": []
+    },
+    {
+      "label": "operator shift",
+      "violations": []
+    },
+    {
+      "label": "reviewer: to review",
+      "violations": []
+    },
+    {
+      "label": "operator handover",
+      "violations": []
+    },
+    {
+      "label": "reviewer: handover",
+      "violations": []
+    },
+    {
+      "label": "morning screen",
+      "violations": []
+    },
+    {
+      "label": "period report",
+      "violations": []
+    },
+    {
+      "label": "operator shift (Hindi)",
+      "violations": []
+    },
+    {
+      "label": "operator reject form (Hindi)",
+      "violations": []
+    },
+    {
+      "label": "reviewer handover (Hindi)",
+      "violations": []
+    },
+    {
+      "label": "sheets: reconcile",
+      "violations": []
+    },
+    {
+      "label": "about this tablet",
+      "violations": []
+    },
+    {
+      "label": "dashboard with the register tabs",
+      "violations": []
+    }
+  ],
+  "screenshots": [
+    {
+      "file": "01_sign_in_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Sign-in: each person signs in with their own ID and password or PIN; nobody picks a name from a list."
+    },
+    {
+      "file": "02_operator_start_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator: start the shift at a station with the machines run (two GDC casting machines)."
+    },
+    {
+      "file": "02_operator_start_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Operator: start screen on a phone."
+    },
+    {
+      "file": "03_operator_reject_form_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator: a casting reject chosen from the GDC Stage defect list (no free text), with the model and the die that cast the wheel."
+    },
+    {
+      "file": "03_operator_reject_form_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Operator: the reject form on a phone."
+    },
+    {
+      "file": "04_operator_refused_duplicate_landscape.jpg",
+      "view": "Android tablet landscape 1280×800",
+      "desc": "Failure case: a second production count for the same machine and shift is not accepted; the operator reads why and discards it."
+    },
+    {
+      "file": "05_operator_shift_landscape.jpg",
+      "view": "Android tablet landscape 1280×800",
+      "desc": "Operator: the shift screen; punch buttons for the station, the machine board (count, rejects, state in words) and the entries with their state."
+    },
+    {
+      "file": "05_operator_shift_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator: the shift screen on a tablet held upright."
+    },
+    {
+      "file": "05_operator_shift_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Operator: the shift screen on a phone."
+    },
+    {
+      "file": "06_qm_review_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Quality Manager: entries to review for a shop, day and shift; Ratify & approve, Return (with a note) or Void as duplicate (with a link)."
+    },
+    {
+      "file": "06_qm_review_landscape.jpg",
+      "view": "Android tablet landscape 1280×800",
+      "desc": "Quality Manager: review on a tablet in landscape."
+    },
+    {
+      "file": "06_qm_review_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Quality Manager: review on a phone."
+    },
+    {
+      "file": "07_operator_returned_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator: an entry returned with the Quality Manager's note, ready to correct."
+    },
+    {
+      "file": "08_operator_handover_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator: hand over — what is pending, returned, missing, unconfirmed or still on tablets, and each machine's state."
+    },
+    {
+      "file": "09_qm_handover_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Quality Manager: handover and shift close, with the machine states and who worked which station and machines."
+    },
+    {
+      "file": "09_qm_handover_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Quality Manager: handover on a phone."
+    },
+    {
+      "file": "11_qm_amendment_no_self_approval_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Quality Manager: an amendment of a posted entry (reason required); its author cannot approve it — the plant QM does."
+    },
+    {
+      "file": "12_operator_lost_answer_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Failure case: the server stored the entry but its answer was lost. The tablet looks the entry up by its id, finds it stored, removes its own copy and shows the server copy once."
+    },
+    {
+      "file": "13_operator_offline_saved_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Offline: the entry is saved on the tablet first (state \"Saved on this tablet\"); nothing is lost while the network is down."
+    },
+    {
+      "file": "14_operator_close_blocked_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Offline: the shift cannot be closed while an entry is still on the tablet."
+    },
+    {
+      "file": "15_sign_in_entry_waiting_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Recovery: the app was closed with an entry still on the tablet; on reopening, the sign-in screen says one entry waits to be sent."
+    },
+    {
+      "file": "16_operator_shift_machining_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Operator (machining): entries across the machining line, leak test, rework bay and WIP store in one shift."
+    },
+    {
+      "file": "16b_qm_handover_machining_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Quality Manager: day 1 in the machining shop, closed: two machining machines with counts; the leak testers need none."
+    },
+    {
+      "file": "17_morning_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Morning meeting (management, read only): rates with the working, open shifts, top defects, decisions waiting, leakage and rework."
+    },
+    {
+      "file": "17_morning_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Morning meeting on a phone."
+    },
+    {
+      "file": "18_period_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "Period report: Σ rejects ÷ Σ production, and die-wise casting-origin rejects with exposure."
+    },
+    {
+      "file": "18_period_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Period report on a phone."
+    },
+    {
+      "file": "19_operator_shift_hindi_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Hindi: the operator's shift screen in Hindi (defect, model, die and machine names stay as on the sheets)."
+    },
+    {
+      "file": "19_operator_shift_hindi_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Hindi: the operator's shift screen on a phone."
+    },
+    {
+      "file": "20_operator_reject_form_hindi_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "Hindi: the reject form."
+    },
+    {
+      "file": "21_qm_handover_hindi_landscape.jpg",
+      "view": "Android tablet landscape 1280×800",
+      "desc": "Hindi: the Quality Manager's handover and close screen."
+    },
+    {
+      "file": "22_app_opens_offline_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "Offline: the register opens from its saved files with no network and says entries stay on this tablet."
+    },
+    {
+      "file": "29_b4_h6_awaiting_confirmation_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B4 (Astra H6): the first send got no answer and the look-up cannot answer: the entry stays \"Awaiting server confirmation\" with its own id; no correction is offered, so no second copy can be made."
+    },
+    {
+      "file": "33_b5_h1_closed_during_send_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B5 (Astra H1): the app was closed while an entry was being sent and the server stored it. The resend is refused and the look-up cannot answer: the entry stays \"Awaiting server confirmation\" under its own id; no correction is offered."
+    },
+    {
+      "file": "23_b3_close_blocked_during_resend_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B3 trial: the server is not taking entries; one entry is still on the tablet, so the operator cannot close the shift."
+    },
+    {
+      "file": "24_b3_qm_close_pending_handover_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B3 trial: the Quality Manager closes while an operator still has an entry on the tablet: the shift stays \"exceptions open\" with \"Handover not confirmed\"."
+    },
+    {
+      "file": "25_b3_offline_reload_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B3 trial: the app was reloaded with no network. The operator carries on from the shift kept on this tablet (at most 16 hours); entries are saved here."
+    },
+    {
+      "file": "26_b3_sheets_agree_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B3 sheets (plant QM): the register month downloaded as a DPR workbook, and the same workbook reconciled: every figure agrees; the run is kept."
+    },
+    {
+      "file": "27_b3_sheets_differs_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B3 sheets: the plant's sheet has one figure written differently (101 cast instead of 100): the day, the figure and both values are listed."
+    },
+    {
+      "file": "27_b3_sheets_differs_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B3 sheets on a tablet (portrait)."
+    },
+    {
+      "file": "28_b3_about_this_tablet_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B3 trial kit: \"About this tablet\" — app version, network, whether the browser keeps the saved entries, entries waiting, and whether the app opens without the network."
+    },
+    {
+      "file": "30_b4_sheets_long_name_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "B4 (Astra M7): the Sheets tab on a phone with a 170-character workbook name: the name wraps and the table scrolls inside its card; the page does not scroll sideways."
+    },
+    {
+      "file": "31_b4_dashboard_register_tabs_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B4: the Quality web dashboard with the \"Shop-floor register\" tab group; only the screens of the person's register role are offered."
+    },
+    {
+      "file": "32_b4_register_from_dashboard_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B4: the register opened from the dashboard tab, already signed in, with \"Back to dashboard\" in the header."
+    },
+    {
+      "file": "32_b4_register_from_dashboard_phone.jpg",
+      "view": "phone 390×844",
+      "desc": "B4: the same on a phone."
+    },
+    {
+      "file": "34_b5_h2_other_tab_signed_out_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B5 (Astra H2): the supervisor signed out of the dashboard; the register tab opened from it is signed out too and says so."
+    },
+    {
+      "file": "35_b5_dashboard_tabs_tablet_tablet.jpg",
+      "view": "Android tablet portrait 800×1280",
+      "desc": "B5 (Astra M5): the dashboard with the shop-floor register tabs on an Android tablet (portrait); the tab strip scrolls inside itself, the page does not."
+    },
+    {
+      "file": "36_b5_h6_register_month_published_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B5 (Astra H6): the administrator checked and published the register month from the dashboard; the publish carries the checked bundle's fingerprint."
+    },
+    {
+      "file": "37_b5_h6_amended_month_refused_desktop.jpg",
+      "view": "desktop 1440×900",
+      "desc": "B5 (Astra H6): the register month was amended after it was checked; the publish is refused and the administrator checks again."
+    }
+  ]
+}
