@@ -28,6 +28,9 @@ public interface IRegisterStore
     /// <summary>B7 (Astra H1): retire an entry id under the id's lock: the stored submission when the id is already held, else
     /// a durable record that the id is retired (Retired true; also when it was retired before).</summary>
     Task<(Submission? Held, int? RetiredBy)> RetireIdAsync(Guid id, int userId, DateTime at);
+    /// <summary>B9 (Astra H1): inside the insert's transaction, under the retired id's lock: records <paramref name="replacementId"/>
+    /// as the one correction of <paramref name="retiredId"/> (retired by <paramref name="userId"/>), or says why it cannot.</summary>
+    Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId);
     /// <summary>B7 (Astra H1): inside the caller's transaction, take the id's lock (held to commit); true when the id is retired.</summary>
     Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
@@ -95,7 +98,18 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
         (csv ?? "").Split([',', ';', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 }
 
-public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null);
+/// <param name="ReplacesSubmissionId">B9 (Astra H1): a correction of a tablet entry whose id was retired names that id; the server
+/// keeps at most one correction of it.</param>
+/// <param name="App">B9 (Astra H1): the register app's version (<see cref="RegisterApp.Current"/>); an operator's entry from an
+/// older version is refused (<c>app_out_of_date</c>) so that a tab left open on an old version cannot add a correction.</param>
+public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null,
+    Guid? ReplacesSubmissionId = null, int? App = null);
+
+/// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
+public static class RegisterApp { public const int Current = 9; }
+
+/// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
+public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
 public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
 public sealed record DecideRequest(int Version, string Decision, string? Note, Guid? DuplicateOf);
@@ -317,6 +331,10 @@ public sealed class RegisterService
         else
         {
             if (role != RegisterRoles.Operator) return Fail<SubmitResult>(ErrorKind.Forbidden, "not_operator", "Only operators punch entries.");
+            // B9 (Astra H1): a tab still running an older register app is refused before anything is stored; its entry stays on the
+            // tablet and is sent by the current app after a reload
+            if ((r.App ?? 0) < RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_out_of_date", AppOutOfDate);
+            if (r.ReplacesSubmissionId is { } rep && (rep == Guid.Empty || rep == r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
             var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
             if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
             if (!station.Kinds.Contains(r.Kind)) return Fail<SubmitResult>(ErrorKind.Validation, "action_not_at_station", "This action is not done at this station.");
@@ -347,6 +365,17 @@ public sealed class RegisterService
             if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Conflict, "id_retired", IdRetired);
             if (!r.IsReversal && r.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, r.AmendsSubmissionId))
                 return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
+            // B9 (Astra H1): a correction of a retired id is linked to it in this transaction, under that id's lock: one correction per
+            // retired id, whichever tab, screen or version of the app sends a second one
+            if (!amendment && r.ReplacesSubmissionId is { } replaced)
+            {
+                switch (await _store.LinkReplacementAsync(replaced, r.SubmissionId, u.Id))
+                {
+                    case ReplacementLink.AlreadyReplaced: return Fail<SubmitResult>(ErrorKind.Conflict, "already_corrected", AlreadyCorrected);
+                    case ReplacementLink.OtherOwner: return Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
+                    case ReplacementLink.NotRetired: return Fail<SubmitResult>(ErrorKind.Conflict, "replaces_not_retired", "The entry this corrects was not withdrawn on the server, so the correction was not stored. Show both entries to the Quality Manager.");
+                }
+            }
             var now = Now;
             var s = new Submission
             {
@@ -360,6 +389,9 @@ public sealed class RegisterService
     }
 
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
+
+    private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again) and it is sent.";
+    private const string AlreadyCorrected = "This entry was already corrected under another number, so this copy was not stored. Check your entries and discard this copy.";
 
     private const string RetireNotAllowed = "Only the operator who punched an entry can settle its number.";
 

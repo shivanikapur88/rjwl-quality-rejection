@@ -2,7 +2,7 @@
 // register's OWN files so the app opens without the network; it never stores anything under /api. Entries waiting to be
 // sent are kept by the page in IndexedDB (outbox.js), not here.
 'use strict';
-const VERSION = 'qr-register-v9';   // raise after changing any register file
+const VERSION = 'qr-register-v10';   // raise after changing any register file
 const SHELL = ['./', 'index.html', 'register.css', 'i18n.js', 'outbox.js', 'register.js', 'manifest.webmanifest',
   '../dashboard/icons/icon-192.png', '../dashboard/icons/icon-512.png', '../dashboard/icons/maskable-512.png', '../dashboard/icons/favicon-32.png'];
 const SHELL_PATHS = new Map(SHELL.map(f => [new URL(f, self.location).pathname, new URL(f === './' ? 'index.html' : f, self.location).href]));

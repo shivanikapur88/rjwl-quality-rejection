@@ -1,0 +1,67 @@
+{
+ "errs": [],
+ "ok": {
+  "read_without_error": true,
+  "daily_figures_match_register": true,
+  "publish_completes": true,
+  "no_page_errors": true
+ },
+ "read": {
+  "phase": "checked",
+  "error": null,
+  "status": "Register_DPR_2026-12_SYNTHETIC.xlsx: December 2026, days 3–3: 1 with production; 1 models.Reported through 3 Dec · Rej. Trends dated through 31 Dec · last activity 3 Dec.Rej. Trends is dated through 31 Dec; its rows after 3 Dec have nothing entered and are not included.GDC production100CR4.00%MR1.25%CRAM2.50%Overall7.00%Rework operations3GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)✓ agreesMR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)✓ agreesDay by day: MR rejects✓ agreesDay by day: CRAM✓ agreesEvery check a",
+  "checks": [
+   "GDC production✓ agrees",
+   "CR = warm-up + casting defects + all machine setting (plant rule)✓ agrees",
+   "MR rejects✓ agrees",
+   "Net machining = received - setting✓ agrees",
+   "CRAM = machining + PT + final✓ agrees",
+   "CRAM defects add up to CRAM✓ agrees",
+   "MR defects add up to MR rejects✓ agrees",
+   "Machine-setting rejects✓ agrees",
+   "Warm-up shots✓ agrees",
+   "Day by day: GDC production✓ agrees",
+   "Day by day: CR (setting included)✓ agrees",
+   "Day by day: MR rejects✓ agrees",
+   "Day by day: CRAM✓ agrees"
+  ],
+  "tables": {
+   "daily": 1,
+   "model_stage": 4,
+   "model_defect": 3,
+   "model_daily": 4,
+   "rework_daily": 3,
+   "defect_daily": 3,
+   "problems": 0,
+   "prefilled": 0,
+   "emptyAfter": 28
+  }
+ },
+ "daily_rows": 1,
+ "daily_sample": [
+  {
+   "date": "2026-12-03",
+   "gdc_production": 100,
+   "cr": 4,
+   "mshop_production": 80,
+   "mr": 1,
+   "cram": 2,
+   "dispatch": 0,
+   "warm_up": 2,
+   "machine_setting": 1
+  }
+ ],
+ "mismatches": [],
+ "publish": {
+  "phase": "done"
+ },
+ "datasets": [
+  "datasets/daily",
+  "datasets/defect_daily",
+  "datasets/model_daily",
+  "datasets/model_defect",
+  "datasets/model_stage",
+  "datasets/rework_daily"
+ ],
+ "all": true
+}

@@ -46,16 +46,22 @@ const QR = (() => {
     if ((s && s.token && !fresh(s)) || (shown && !(s && s.token))) { endedElsewhere(); return true; }
     return false;
   };
-  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) { if (e.key === GEN) { noteGen(e.newValue); visit++; } checkSignedOut(); } });
+  // B8 (Astra M2) / B9 (Astra M4): a sign-out this tab already learnt of is old news, whether it comes again as a storage event or
+  // as a broadcast: a sign-in begun after it is not refused by a late copy of it. Both deliveries go through this ONE check.
+  function signoutNews(g) {
+    if (!g) return true;
+    const s = session();
+    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
+    noteGen(g);
+    if (known) return false;
+    visit++;
+    return true;
+  }
+  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) { if (e.key === GEN) signoutNews(e.newValue); checkSignedOut(); } });
   if (BC) BC.onmessage = e => {
     const g = e.data && e.data.signout; if (!g) return;
     const s = session();
-    // B8 (Astra M2): a sign-out this tab already learnt of is old news; a sign-in begun after it is not refused by a late copy of it
-    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
-    noteGen(g);
-    if (known) return;
-    visit++;
-    if (s && s.token) endedElsewhere();
+    if (signoutNews(g) && s && s.token) endedElsewhere();
   };
   window.addEventListener('focus', checkSignedOut);
   window.addEventListener('pageshow', checkSignedOut);
