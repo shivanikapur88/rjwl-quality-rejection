@@ -1192,7 +1192,7 @@ async function main() {
       !!offlineCopy && offlineCopy.state !== 'refused' && offlineCopy.payload.quantity === 11 && !!kept && kept.payload.quantity === 11 && /not discarded/.test(staleToast)
         && staleStored.length === 1 && cur(staleStored[0].submission).quantity === 11 && requeueStale === false,
       `copy ${offlineCopy && offlineCopy.state}/${offlineCopy && offlineCopy.payload.quantity}, after Discard ${kept ? 'kept' : 'gone'}, toast "${staleToast}", stored ${staleStored.length} (${staleStored.map(v => v.submission.submissionId).join(',')})`);
-    await sent(nb);
+    await reloadTo(nb); await sent(nb);   // the send may have been made by the other tab: this tab's list is drawn again
 
     // ======================================================== B9 H4 (trial T25): A's save completes after B opened a form
     await reloadTo(na);
