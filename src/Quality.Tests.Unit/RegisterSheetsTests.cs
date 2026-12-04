@@ -474,6 +474,40 @@ public sealed class RegisterSheetsTests
             Assert.NotEmpty(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", $"\"{words}\""), ("C73", "7"))).Controls);
     }
 
+    /// <summary>B8 (Astra H4): Dispatch (P) and the left-out rejects (T) are skipped only under their own heading; a calculated footer
+    /// still names a figure in a column the register does not count; numeric text in scientific notation is a figure. Each control
+    /// keeps its cell address.</summary>
+    [Fact]
+    public void B8_H4_a_renamed_informational_column_a_calculated_footer_and_scientific_text_withhold_the_all_clear()
+    {
+        foreach (var col in new[] { "P", "T" })
+        {
+            var renamed = CompareWith(Patch(Export(), DprSheets.Trends, ($"{col}40", "\"Additional casting rejections\""), ($"{col}41", "23")));
+            var c = Assert.Single(renamed.Controls);
+            Assert.Equal(($"Rej. Trends!{col}41", "23", DprControl.Fails), (c.Where, c.Recorded, c.Kind));
+            Assert.Contains("Additional casting rejections", c.What);
+            Assert.False(renamed.AllAgree, col);
+        }
+        var footer = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total rejection %\""), ("C73", "5.6"), ("U40", "\"Extra\""), ("U73", "23")));
+        var f = Assert.Single(footer.Controls);
+        Assert.Equal(("Rej. Trends!U73", "23"), (f.Where, f.Recorded));
+        Assert.Contains("Total rejection %", f.What);
+        Assert.False(footer.AllAgree);
+        foreach (var text in new[] { "1e3", "2.5E+2", "1E3 nos" })
+        {
+            var sci = CompareWith(Patch(Export(), DprSheets.Gdc, ("BI5", $"\"{text}\"")));
+            Assert.Equal("GDC Stage!BI5", Assert.Single(sci.Controls).Where);
+            Assert.False(sci.AllAgree, text);
+        }
+        Assert.Equal(1000d, DprWorkbook.NumericText("1e3"));
+        Assert.Null(DprWorkbook.NumericText("e3"));
+        Assert.Null(DprWorkbook.NumericText("die 3e"));
+        // quiet: the reviewed informational headings, a "% of production" column, and the calculated footer's own columns
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Dispatch Qty\""), ("P41", "180"), ("D40", "\"Rejection % of production\""), ("D41", "6.25"),
+            ("A73", "\"Total rejection %\""), ("C73", "5.6"), ("D73", "5.6"))).AllAgree);
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Despatch\""), ("P41", "180"))).AllAgree);
+    }
+
     /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not
     /// agree"; a failed workbook check still withholds it.</summary>
     [Fact]

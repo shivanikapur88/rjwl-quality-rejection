@@ -242,8 +242,11 @@ public static class DprWorkbook
         // is a failed check naming the cell: the register does not count it.
         string TrendsHead(int c) { for (var r = DprLayout.TrendsFirstRow - 1; r >= 0; r--) if (tr[r, c] is string t && Xlsx.Ws(t) is { Length: > 0 } h) return h; return ""; }
         var trHeads = new Dictionary<int, string>();
-        bool Uncounted(int c) => c != DprLayout.TDate && !counted.Contains(c) && c != DprLayout.TDispatch && c != DprLayout.TLeftOut
-            && !IsCalculatedLabel(trHeads.TryGetValue(c, out var h) ? h : trHeads[c] = TrendsHead(c));
+        // B8 (Astra H4): Dispatch (P) and the left-out rejects (T) are informational only under their own heading; the position alone
+        // exempts nothing ("Additional casting rejections" typed over column P is a quantity the register does not count)
+        string Head(int c) => trHeads.TryGetValue(c, out var h) ? h : trHeads[c] = TrendsHead(c);
+        bool Informational(int c) => (c == DprLayout.TDispatch && DispatchHead.IsMatch(Head(c))) || (c == DprLayout.TLeftOut && LeftOutHead.IsMatch(Head(c)));
+        bool Uncounted(int c) => c != DprLayout.TDate && !counted.Contains(c) && !Informational(c) && !IsCalculatedLabel(Head(c));
         void UncountedFigures(int r, DateOnly? date, string why)
         {
             foreach (var c in trRows[r].Where(c => Uncounted(c) && Figure(tr[r, c])))
@@ -288,7 +291,9 @@ public static class DprWorkbook
                 UncountedFigures(r, null, $"a figure on the \"{Trunc(label, 30)}\" row");
                 continue;
             }
-            if (label.Length > 0 && IsCalculatedLabel(label)) continue;
+            // B8 (Astra H4): a calculated row ("Total rejection %") is not read in its counted columns, but a figure in a column the
+            // register does not count is still named
+            if (label.Length > 0 && IsCalculatedLabel(label)) { UncountedFigures(r, null, $"a figure on the calculated \"{Trunc(label, 30)}\" row"); continue; }
             var why = tr[r, 0] is double dv ? $"the date cell holds {dv.ToString(CultureInfo.InvariantCulture)}, which is not a date" : label.Length > 0 ? $"a row labelled \"{Trunc(label, 40)}\", not a date" : "a row with no date";
             foreach (var c in counted.Where(c => Figure(tr[r, c])))
                 Control(tr[r, 0] is double ? DprControl.Unknown : DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"{why}; this figure is not counted", Shown(tr[r, c]));
@@ -380,7 +385,9 @@ public static class DprWorkbook
                     }
                     continue;
                 }
-                if (label.Length > 0 && IsCalculatedLabel(label)) continue;
+                // B8 (Astra H4): a calculated row ("Total rejection %") is not read in its counted columns, but a figure in a column the
+            // register does not count is still named
+            if (label.Length > 0 && IsCalculatedLabel(label)) { UncountedFigures(r, null, $"a figure on the calculated \"{Trunc(label, 30)}\" row"); continue; }
                 var cells = Enumerable.Range(3, rq - 2).Where(c => Figure(g[r, c])).ToList();
                 if (cells.Count > 0)
                     Control(DprControl.Fails, $"{name}!{Xlsx.ColName(cells[0])}{r + 1}", null, $"{(g[r, 2] is null ? "figures" : $"model \"{Trunc(Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "", 30)}\"")} below the last day block (row {r + 1}, {cells.Count} cell{(cells.Count == 1 ? "" : "s")}: {string.Join(", ", cells.Take(6).Select(c => Xlsx.ColName(c) + (r + 1)))}); not counted on any day");
@@ -492,17 +499,24 @@ public static class DprWorkbook
     private static readonly System.Text.RegularExpressions.Regex TotalLabel = new(@"^(grand |month(ly)? |mtd )?total( (qty|quantity|nos\.?|rejection|rejections|rej\.?))?:?$|^mtd:?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     // B7 (Astra H5): the whole label must be a reviewed calculated label: optional qualifiers (total, daily, MTD, a stage or measure such
-    // as GDC, CR, MR, CRAM, rejection, rework) followed by %, percentage, rate or PPM; or an average or target of the same. Anything
+    // as GDC, CR, MR, CRAM, rejection, rework) followed by %, percentage, rate or PPM (B8: optionally "of production" and the like);
+    // or an average or target of the same. Anything
     // else (a sentence that happens to contain "%") is not calculated, and its figures are named.
     private const string Qualifiers = @"(?:(?:total|overall|daily|day|monthly|month|mtd|ytd|cum\.?|cumulative|gdc|casting|cr|mr|cram|m/?c|machining|machine shop|pt|fi|final|in-?house|customer|rej\.?|rejection|rejections|rework|rw|warm-?up|setting|dispatch|production|prod\.?)\s*)*";
     private static readonly System.Text.RegularExpressions.Regex CalculatedLabel = new(
-        @"^" + Qualifiers + @"(?:%|percent|percentage|rate|ppm)(?:\s*\(\s*(?:%|ppm)\s*\))?\s*:?$|^(?:avg\.?|average|target)(?:\s+(?:of\s+)?" + Qualifiers + @"(?:%|percent|percentage|rate|ppm|per day|qty|quantity)?)?\s*:?$",
+        @"^" + Qualifiers + @"(?:%|percent|percentage|rate|ppm)(?:\s+(?:of|on)\s+(?:production|prod\.?|dispatch|casting|machining|gdc|cnc|total))?(?:\s*\(\s*(?:%|ppm)\s*\))?\s*:?$|^(?:avg\.?|average|target)(?:\s+(?:of\s+)?" + Qualifiers + @"(?:%|percent|percentage|rate|ppm|per day|qty|quantity)?)?\s*:?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-    private static readonly System.Text.RegularExpressions.Regex NumericLike = new(@"^[+-]?\d[\d\s\u00A0\u202F,'’]*(?:\.\d+)?(?:\s*(?:nos?\.?|pcs\.?|pieces|wheels|qty))?$",
+    // B8 (Astra H4): the informational headings of Rej. Trends P (dispatch) and T (rejects left out of the rate, as the export writes it)
+    private static readonly System.Text.RegularExpressions.Regex DispatchHead = new(@"^(?:total\s+)?(?:dispatch|despatch|desp\.?)(?:\s*(?:qty|quantity|nos\.?))?\.?$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly System.Text.RegularExpressions.Regex LeftOutHead = new(@"^rejects left out of the rate\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // B8 (Astra H4): scientific notation ("1e3", "2.5E+2") also reads as a number
+    private static readonly System.Text.RegularExpressions.Regex NumericLike = new(@"^[+-]?(?:\d[\d\s\u00A0\u202F,'’]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*(?:nos?\.?|pcs\.?|pieces|wheels|qty))?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     /// <summary>B7 (Astra H5): the number a text cell spells, allowing grouping by spaces, no-break spaces, commas or apostrophes and a
     /// trailing unit; null when the text is words.</summary>
-    internal static double? NumericText(string s)
+    public static double? NumericText(string s)
     {
         var t = s.Trim();
         if (t.Length == 0 || !NumericLike.IsMatch(t)) return null;

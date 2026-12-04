@@ -102,7 +102,9 @@
   if (BC) BC.onmessage = e => {
     const g = e.data && e.data.signout; if (!g) return;
     const s = S.session || readKey(SKEY) || readKey(DKEY);
-    const known = !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
+    // B8 (Astra M2): a sign-out this tab already learnt of (its storage key, its own, an earlier broadcast) is old news: it ended
+    // what it had to end when it was first seen, and a sign-in begun after that is not refused by a late copy of it
+    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
     noteGen(g);
     if (known) return;
     S.visit++;   // a sign-in on its way is refused when it returns
@@ -379,7 +381,11 @@
     const item = { id: entry.id, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), state: 'saved', attempts: 0, lastError: null };
-    if (replaces) await Outbox.replace(replaces.id, item); else await Outbox.put(item);
+    if (replaces) {
+      // B8 (Astra H2): the correction replaces the refused entry only if it is still that refused entry; a second form on it (another
+      // tab, or a form left open) finds it already corrected and saves nothing
+      if (!await Outbox.replace(replaces.id, item, replaces.savedAt)) { const e = new Error('This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.'); e.stale = true; throw e; }
+    } else await Outbox.put(item);
     toast('Saved on this tablet. Sending…');
     flush();
     return item;
@@ -449,8 +455,10 @@
     const sess = S.session, own = owner(), mine = () => S.session === sess;
     flushing = true;
     let changed = false;
-    // B7 (Astra M2): every change after a send is made only while this tab still holds the entry's claim
-    const update = (id, fn) => Outbox.update(id, TAB, fn).catch(() => null);
+    // B7 (Astra M2) / B8 (Astra M1): every change after a send is made only while the entry still carries THIS send's claim (its
+    // attempt token): a late answer never changes an entry that another send or a settle has finished since
+    let tok = null;
+    const update = (id, fn) => Outbox.update(id, tok, fn).catch(() => null);
     try {
       // B6 (Astra H3): a queue that cannot be read is tried again later; nothing is concluded from it
       let items; try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; }
@@ -466,7 +474,7 @@
         let c; try { c = await claimEntry(queued.id); } catch { if (mine()) scheduleRetry(); break; }
         if (!c) continue;                                       // gone: another tab settled it
         if (c.busy) { if (mine()) scheduleRetry(); continue; }  // another tab is sending it now
-        const it = c.item, priorUnknown = c.priorUnknown;
+        const it = c.item, priorUnknown = c.priorUnknown; tok = c.token;
         changed = true; if (mine()) renderOutboxCount();
         let r;
         try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }, SEND_TIMEOUT_MS); }
@@ -567,12 +575,18 @@
       if (S.session !== sess) return;
       if (S.entriesFor !== key) { S.entries = []; S.entriesFor = key; S.entriesError = true; }   // never another person's or shift's list
     }
-    try { S.outbox = await Outbox.forOwner(owner()); } catch { S.outbox = []; }
-    if (S.session !== sess) return;
+    // B8 (Astra H3): the tablet queue is read into a local list and kept only when the same person's visit is still on screen;
+    // a read that comes back after a sign-out never becomes the next person's list
+    const own = owner(), v0 = S.visit, same = () => S.session === sess && S.visit === v0;
+    let local;
+    try { local = await Outbox.forOwner(own); } catch { local = []; }
+    if (!same()) return;
+    S.outbox = local;
     // H7: a tablet copy the server already holds is removed (the server's copy is shown)
-    for (const o of S.outbox) { const v = (S.entries || []).find(x => x.submission.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
-    try { S.outbox = await Outbox.forOwner(owner()); } catch { }
-    if (S.session !== sess) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
+    for (const o of local) { const v = (S.entries || []).find(x => x.submission.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
+    try { local = await Outbox.forOwner(own); } catch { local = null; }
+    if (!same()) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
+    if (local) S.outbox = local;
     if (render || S.view === 'shift') renderShift();
     else renderOutboxCount();
   }
@@ -633,7 +647,9 @@
     const server = (S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
     const known = new Set(server.map(x => x.id));
     // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
-    const local = (S.outbox || []).filter(o => !known.has(o.id) || o.state === 'refused').map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
+    // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
+    const me = owner();
+    const local = (S.outbox || []).filter(o => o.owner === me && (!known.has(o.id) || o.state === 'refused')).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
     return [...local, ...server].sort((a, b) => String(b.at).localeCompare(String(a.at)));
   }
   const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
@@ -725,7 +741,7 @@
           // shift (then "Send again") or record it as an amendment (then discard this copy).
           li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".' }));
           row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send again', onclick: async () => { item.o.state = 'saved'; item.o.lastError = null; item.o.code = null; try { await Outbox.put(item.o); } catch { } backoff = 5000; flush(); } }));
-        } else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => renderForm({ kind: item.kind, station: stationOf(item.station), initial: item.payload, replaceLocal: item.o }) }));
+        } else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
         row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
       } else row.append(el('button', { type: 'button', class: 'btn', text: 'Send now', onclick: () => { backoff = 5000; flush(); } }));
     } else {
@@ -740,13 +756,45 @@
     return li;
   }
 
+  /** B8 (Astra H1): an entry an earlier send of which may still arrive (it was ever unconfirmed, also one saved by an earlier
+   *  version of this app) and whose number the server has not settled. */
+  const needsSettle = o => !o.retired && !o.settled && o.code !== 'receipt_mismatch' && (!!o.everUncertain || !!o.unknownSince);
+  /** B8 (Astra H1, H2): opens the correction of a refused tablet entry. An entry an earlier send of which may still arrive is first
+   *  settled by the server (its number retired, or the entry found there and shown as received); while the server cannot answer it
+   *  stays as it is. An entry corrected under a new number gets ONE replacement number, kept on the entry, so a second form on it
+   *  (another tab) saves under the same number and finds the correction already saved. */
+  async function correctLocal(item) {
+    const sess = S.session, v = S.visit, same = () => S.session === sess && S.visit === v; if (!sess) return;
+    let o = item.o;
+    if (needsSettle(o)) {
+      const found = await settle(o, sess);
+      if (!same()) return;
+      if (found === 'held') { toast('Entry received. Do not enter it again.'); await refreshOperator(true); return; }
+      if (found !== 'retired' && found !== 'mismatch') { toast('The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.'); return; }
+      let marked = null; try { marked = await Outbox.markSettled(o.id, o.savedAt, found); } catch { }
+      if (!same()) return;
+      if (!marked) { toast('This entry changed on this tablet. Check your entries again.'); await refreshOperator(true); return; }
+      o = marked;
+    }
+    const keep = o.code !== 'receipt_mismatch' && o.code !== 'id_retired' && !o.retired && !o.everUncertain && !o.unknownSince;
+    let id = o.id;
+    if (!keep) {
+      try { id = await Outbox.replacementId(o.id); } catch { id = null; }
+      if (!same()) return;
+      if (!id) { toast('This entry was already corrected or removed on this tablet. Check your entries again.'); await refreshOperator(true); return; }
+      try { o = (await Outbox.get(o.id)) || o; } catch { }
+      if (!same()) return;
+    }
+    renderForm({ kind: item.kind, station: stationOf(item.station), initial: o.payload, replaceLocal: o, formId: id });
+  }
+
   async function discardLocal(o) {
     const sess = S.session, v = S.visit; if (!sess) return;
     const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
     if (!ok || S.visit !== v || S.session !== sess) return;
     // B7 (Astra H1): an entry an earlier send of which may still arrive is discarded only once the server has settled it: its
     // number retired (a late send is then refused), or the entry found there (then it was received and is not discarded)
-    if (o.everUncertain && !o.retired) {
+    if (needsSettle(o)) {
       const found = await settle(o, sess);
       if (S.visit !== v || S.session !== sess) return;
       if (found === 'held') { toast('Entry received. Do not enter it again.'); await refreshOperator(true); return; }
@@ -771,8 +819,10 @@
     // it). If an earlier send of it reaches the server after all, the corrected copy is answered as that entry, never stored twice.
     // B7 (Astra H1): an entry whose number was retired, or an earlier send of which was ever unconfirmed, is corrected under a NEW
     // number: its old number may be retired on the server, and a retired number is never stored
+    // B8 (Astra H1, H2): a correction opened from an entry card brings its number (correctLocal: the entry's own, or its one
+    // replacement number after the server settled the old one); a form without one never reuses a refused entry's number
     const rl = opts.replaceLocal;
-    const formId = rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain ? rl.id : Outbox.newId();
+    const formId = opts.formId || (rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain && !rl.unknownSince ? rl.id : Outbox.newId());
     let busy = false;
     const form = el('form', { class: 'card', novalidate: true });
     const fields = el('div');
@@ -926,15 +976,23 @@
           const r0 = opts.replaceLocal;
           try {
             await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : undefined }, r0);
-          } catch {
+          } catch (x) {
+            if (x && x.stale) throw x;
             const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
             e.storage = true; throw e;
           }
-          S.outbox = await Outbox.forOwner(owner()).catch(() => S.outbox);
+          // B8 (Astra H3): the list is read for this person and kept only while they are still on screen
+          const sess = S.session, v = S.visit, own = owner();
+          const list = await Outbox.forOwner(own).catch(() => null);
+          if (S.session !== sess || S.visit !== v) return;
+          if (list) S.outbox = list;
           renderShift();
           return;
         }
-      } catch (e) { err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; err.scrollIntoView({ block: 'center' }); }
+      } catch (e) {
+        err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; err.scrollIntoView({ block: 'center' });
+        if (e.stale) return;   // B8 (Astra H2): this form's entry was corrected already: Save stays off, Cancel shows the entries
+      }
       busy = false; submit.disabled = false;
     });
     $('app').replaceChildren(form);
@@ -1511,7 +1569,7 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B7 · qr-register-v8';
+  const APP_VERSION = 'B8 · qr-register-v9';
   async function aboutTablet() {
     const rows = [];
     const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));

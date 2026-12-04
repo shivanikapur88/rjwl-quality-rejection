@@ -500,6 +500,12 @@ CREATE TABLE qa.RegisterRetiredIds (
     RetiredAt    datetime2(3)     NOT NULL
 );
 GO
+-- B8 (Astra M5): the retired-id table has its own version marker. A database upgraded with an earlier 19 (B6 or before) shows
+-- '19_upgrade_master_shopfloor_register' but not this marker: run this script again there, then 15 in all three databases.
+IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND OBJECT_ID(N'qa.RegisterRetiredIds', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19b_register_retired_ids')
+    INSERT INTO qa.SchemaVersions (Script) VALUES (N'19b_register_retired_ids');
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

@@ -50,7 +50,8 @@ const QR = (() => {
   if (BC) BC.onmessage = e => {
     const g = e.data && e.data.signout; if (!g) return;
     const s = session();
-    const known = !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
+    // B8 (Astra M2): a sign-out this tab already learnt of is old news; a sign-in begun after it is not refused by a late copy of it
+    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
     noteGen(g);
     if (known) return;
     visit++;
