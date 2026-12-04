@@ -112,6 +112,9 @@ Stage B9 (Astra's B8 review) settled three readings:
 - **Merged headings.** A heading merged across columns is read through its anchor cell. A merge kept within dispatch or within the left-out column is that heading ("Total Dispatch Nos." over P, with its figure below, is informational). A merge that spans dispatch or the left-out column together with a counted column, or both of them, is not an informational heading: figures under it are failed checks naming the cell.
 - **Stage-sheet footers.** A calculated footer on a stage sheet ("Total rejection %" at the foot of GDC Stage) is skipped like the Rej. Trends footers; a figure to the right of Rej. Qty is still named by its cell.
 
+Stage B10 (Astra's B9 review) settled one more:
+- **A merge that may mean two measures is decided first.** A heading merged over a counted column ("Rejection % of production" over P40:R40) is neither informational nor calculated for any column under it: a figure there (23 at P41) is a failed check naming the cell. A merge within one informational column ("Total Dispatch Nos." over O40:P40) stays quiet, and "Rejection % of production" on a single column is still a calculated heading.
+
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 
 ## Plant questions (unresolved)

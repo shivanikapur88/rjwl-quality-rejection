@@ -771,7 +771,8 @@
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
   function machineBoard(machines, items) {
     const rows = machines.map(m => {
-      const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && i.o.state === 'refused'));
+      // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
+      const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
       const prod = live.filter(i => i.kind === 'Production');
       const produced = prod.length ? prod.reduce((a, i) => a + (i.payload.produced || 0), 0) : null;
       const rejects = live.filter(i => i.kind === 'Rejection').reduce((a, i) => a + (i.payload.quantity || 0), 0);
@@ -807,8 +808,10 @@
       if (twins.length) li.append(el('p', { class: 'note bad', text: Tn(twins.length, 'Another entry saved by the earlier version has the same action, machine, day and shift: one of them may be a correction of the other. Send only the right one.', '{0} other entries saved by the earlier version have the same action, machine, day and shift: some may be corrections of others. Send only the right one.') }));
       if (o.lastError) li.append(el('p', { class: 'note', text: tr(o.lastError) }));
       li.append(el('p', { class: 'meta', lang: 'en' }, el('span', { text: 'Entry number:' }), ' ', el('code', { text: o.id })));
-      row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send', onclick: () => sendHeldLocal(o) }),
-        el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(o) }));
+      // an inherited entry the server refused for its content (not merely as sent by an older version) is corrected, never re-sent
+      if (o.state !== 'refused' || o.code === 'app_out_of_date') row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send', onclick: () => sendHeldLocal(o) }));
+      else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
+      row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(o) }));
     } else if (item.src === 'tablet') {
       if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : 'note', text: tr(item.o.lastError) }));
       // B7 (Astra M1): an entry whose send is unconfirmed shows its own number: the Quality Manager can find it under that number,
