@@ -29,7 +29,8 @@
 | `16_upgrade_master_login_known_clients.sql` | QualityMasterDB | **yes** | **yes** | remembers which logins signed in from which address, so login-throttle exemptions survive API restarts |
 | `17_upgrade_master_phenomenon_report_class.sql` | QualityMasterDB | **yes** | **yes** | stable reporting class on phenomena: the machining-stage "SETTING" phenomenon counts in CR (plant rule, 30 Nov 2026); a later rename does not change it. **Required by this API version** (reports read the column) |
 | `18_upgrade_master_analysis_datasets.sql` | QualityMasterDB | **yes** | **yes** | analysis release (pilot): workbook-derived analysis datasets, one complete bundle per row, kept apart from live entries. **Required by this API version** (the Analysis screens read it) |
-| `15_api_permissions.sql` (run **after** 16 and 18) | **each** of the three databases | **yes** | **yes** | least-privilege rights for the API login (`@ApiUser`, default `qr_api`); replaces the older schema-wide grants |
+| `19_upgrade_master_shopfloor_register.sql` | QualityMasterDB | **yes** | **yes** | shop-floor register: submissions, versions, decisions, shift closes, attendance, station-machine map, reconciliation runs and (B7) retired entry numbers. **Required by this API version**; the register itself stays off until `Register:Enabled` is set ([BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md) §3) |
+| `15_api_permissions.sql` (run **last**, after 16, 18 and 19) | **each** of the three databases | **yes** | **yes**, **every upgrade** | least-privilege rights for the API login (`@ApiUser`, default `qr_api`); replaces the older schema-wide grants. A table that does not exist yet is skipped with a warning, so it must run again after every script that adds tables |
 
 All scripts set `QUOTED_IDENTIFIER ON` themselves where needed. `sqlcmd` starts with it OFF, and SQL Server then refuses the filtered indexes in 11; a unit test now checks this for every script.
 
@@ -50,6 +51,7 @@ sqlcmd -S <I> -E -b -d QualityMasterDB -i db/13_upgrade_master_production_counts
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/16_upgrade_master_login_known_clients.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/17_upgrade_master_phenomenon_report_class.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/18_upgrade_master_analysis_datasets.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/19_upgrade_master_shopfloor_register.sql
 ```
 3. Existing entry databases (check first that schema `qa` and `qa.QualityRejectionEntries` do not already exist there for something else):
 ```bash
@@ -67,7 +69,7 @@ SELECT s.StageCode, COUNT(*) FROM qa.RejectionPhenomena p JOIN qa.InspectionStag
 -- GDC_SHOP 25, CNC_SHOP 52, PRE_TREATMENT 34, FINAL 34
 SELECT Script, AppliedAt FROM qa.SchemaVersions;   -- 08, 11, 13 and 16 register here (09, 12 and 15 do not; check them by their objects)
 ```
-6. API database login (least privilege; the API never needs DDL rights). The DBA creates the server login once (`CREATE LOGIN [qr_api] ...`, or a Windows/domain account), then:
+6. API database login (least privilege; the API never needs DDL rights). Run it **after** every schema script above, 19 included, in all three databases. The DBA creates the server login once (`CREATE LOGIN [qr_api] ...`, or a Windows/domain account), then:
 ```bash
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/15_api_permissions.sql
 sqlcmd -S <I> -E -b -d GDC_AndonDB     -i db/15_api_permissions.sql
@@ -92,8 +94,9 @@ Plan a short maintenance window. **Every user must sign in again once** after th
    * If it stops with **error 50080**, two users share a username/employee code (possible with the old schema). It lists them. Rename one account of each pair in `qa.Users`, then run 08 again. The column additions from the first run are kept; that is harmless.
 6. `09_upgrade_entries_indexes.sql` in **each** entry database: GDC_AndonDB, MachineShopDB **and QualityMasterDB** (PRE/FINAL).
 7. `11_upgrade_master_shifts_corrections.sql` in QualityMasterDB, then `12_upgrade_entries_shift_reversal.sql` in **each** entry database (the same three), then `13_upgrade_master_production_counts.sql` and `16_upgrade_master_login_known_clients.sql` in QualityMasterDB. 12 fills `ProductionDate`/`ShiftCode` for existing entries from their server time, using IST (UTC+05:30) and the A/B/C start times written at the top of the script. If the plant's shifts differ, edit those values **and** `qa.ShiftDefinitions` to match before running it. In QualityMasterDB the script refuses to run if they differ (error 50013), and it prints the parameters and row count it uses. On large tables it works through the table in id ranges of 1,500 rows (below SQL Server's lock-escalation threshold), committing each range; if it stops, run it again and it continues with the rows still empty.
-8. `15_api_permissions.sql` in each of the three databases (fresh-install step 6).
-9. Deploy the new API, start it, check `GET /api/health/ready` returns 200, then sign in.
+7a. The master scripts this installation does not have yet, in order: `17_upgrade_master_phenomenon_report_class.sql`, `18_upgrade_master_analysis_datasets.sql`, `19_upgrade_master_shopfloor_register.sql` (each is safe to run again). Check with `SELECT Script FROM qa.SchemaVersions` and by their objects.
+8. `15_api_permissions.sql` in **each of the three databases**, **also where it ran before**: it grants only on tables that exist when it runs, so a run before 19 left the register tables without rights (fresh-install step 6).
+9. Deploy the new API, start it, check `GET /api/health/ready` returns 200 with every component `ok`, then sign in. The `register` component reads `off` while `Register:Enabled` is not set; with the register on it reads `ok` only when the API login holds every grant the register needs, and the probe answers 503 otherwise (B7, Astra M3).
 10. **After the new API is running, run 12 once more in each entry database.** It fills only rows that are still empty, i.e. any saved by the old API during the switch. Reports count only rows with a production day; `/api/health/ready` warns while such rows exist.
 11. `04_seed_phenomena.sql`: re-run **only** if the workbook was intentionally changed. It inserts missing (stage, name) pairs and never renames or deletes. A new name gets its workbook code if that code is free, otherwise the next free code of its stage (for example after an administrator renamed a seeded phenomenon, the original name comes back as a new phenomenon: deactivate it if it is not wanted).
 
