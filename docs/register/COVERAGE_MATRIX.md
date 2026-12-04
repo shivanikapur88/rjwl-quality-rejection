@@ -101,6 +101,12 @@ Stage B7 (Astra's B6 review) closed three more ways to an all-clear:
 - **No figures to compare.** A final selection with no figure on either side (no comparison, no difference, no failed check) reads "No figures to compare: neither the register nor the sheets record a figure on the covered date(s)", never "does not agree" and never "agrees". The date list and the month-completeness line are unchanged.
 - **Shifts by their history.** Whether a day is final, and which counts are missing, is decided from every shift code that has a close record, attendance or entries, active or not; only *expected* shifts come from the active shift definitions. A reopened shift stays open after its definition is deactivated.
 
+Stage B8 (Astra's B7 review) closed three more:
+- **Dispatch and left-out columns by heading.** Rej. Trends column P is informational only under a dispatch heading ("Dispatch", "Despatch", "Dispatch Qty"), and column T only under "Rejects left out of the rate…", as the export writes it. Under any other heading ("Additional casting rejections") a figure there is a failed check naming the cell and the heading.
+- **Calculated footers are still scanned.** A calculated footer ("Total rejection %") is not read in its counted columns, but a figure on it under a heading the register does not count is a failed check.
+- **Scientific notation.** Numeric text such as "1e3" or "2.5E+2" is a figure wherever figures are scanned.
+- **Percentages of production.** "Rejection % of production" and similar headings ("% of dispatch", "% on casting") are calculated headings.
+
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 
 ## Plant questions (unresolved)

@@ -63,7 +63,7 @@ A button in the header switches the screens between English and हिन्द�
 
 Every entry is saved on the tablet (IndexedDB) **before** it is sent, under an id chosen on the tablet, and it shows one of these states:
 - **Saved on this tablet:** the tablet is offline, or the entry has not been sent yet.
-- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry. The card shows the entry number (B7), so the Quality Manager can find it. If a later send of it is refused, the tablet asks the server to settle the number (B7): the server either holds the entry (it is received) or retires the number, so the earlier send is refused whenever it arrives. Only then is the entry offered for correction (under a new number) or discarding. No clock on the tablet decides this.
+- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry. The card shows the entry number (B7), so the Quality Manager can find it. If a later send of it is refused, the tablet asks the server to settle the number (B7): the server either holds the entry (it is received) or retires the number, so the earlier send is refused whenever it arrives. Only then is the entry offered for correction (under a new number) or discarding. No clock on the tablet decides this. B8: the same settle runs before a correction or a discard of any refused entry an earlier send of which was unconfirmed, also one saved by an earlier version of the app; the correction then uses the entry's one replacement number, so two tabs cannot correct it twice.
 - **Submitted for approval:** the server has the entry. From then on, the server's state is shown (returned, approved, voided).
 - **Not accepted:** the server refused the entry, for example a second production count for the machine-shift or a late entry into a closed shift. The reason is shown, and the operator corrects and resends it or discards it.
 
@@ -243,6 +243,26 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 
 **Roster scope (Astra, B6 review): still open.** Acceptable for a trial with synthetic accounts only. Before real staff accounts are used, Astra recommends returning only the people of the reader's shops plus the authors and deciders of the records they can see; the plant QM can keep the plant-wide list. Not changed in B7.
 
+## Stage B8 (Astra's B7 review)
+
+| Finding | Fix |
+|---|---|
+| H1 an uncertain entry refused by the B6 app, still on the tablet at the upgrade, was corrected under a new number without settling the old one (two entries) | Before a refused entry is corrected under a new number or discarded, the tablet has the server settle its old number when any earlier send of it was unconfirmed (*ever uncertain*, or an unconfirmed send recorded by an earlier version). The server answers with the entry (shown as received) or retires the number; while it cannot answer, nothing opens and the entry stays as it is. This applies to entries saved by earlier versions too |
+| H2 two tabs could correct the same retired entry twice (two new numbers) | A refused entry has **one** replacement number, made once in an IndexedDB transaction and kept on the entry, so every form opened on it uses the same number. The correction replaces the refused entry only while it is still that refused entry (same revision), in one transaction; a second form finds the correction already saved, saves nothing and keeps Save off |
+| H3 a late tablet-queue read put the previous operator's entry on the next operator's screen | The queue is read into a local list and kept only while the same person's visit is on screen (both reads of the screen refresh and the read after a save). The visible list also keeps only the signed-in person's own tablet entries |
+| H4 three workbook edits still got a complete monthly all-clear: a renamed Dispatch or left-out column, a figure on a calculated footer, scientific notation | Rej. Trends P and T are informational only under their own headings (dispatch; "Rejects left out of the rate…"); a calculated footer is still scanned for figures in uncounted columns; numeric text in scientific notation ("1e3") is a figure. Each control names its cell (see `COVERAGE_MATRIX.md`, *Stage B8*) |
+| M1 a late answer could rewrite an entry another tab had already retired | Every claim carries its own attempt token; a send completes its entry only while the entry still carries that token. A late answer of an earlier claim (or after a settle) changes nothing |
+| M2 a delayed broadcast of a sign-out the tab had already seen refused a sign-in begun after it | A broadcast of a sign-out this tab already learnt of (storage key, its own, an earlier broadcast) is ignored, by the register and the dashboard; a sign-out it never saw still ends a sign-in on its way |
+| M3 any register role could retire a number; a retirement was not bound to its author | Only an operator (the role whose entries wait in a tablet outbox) settles a number (`retire_not_allowed` otherwise). A retirement belongs to the operator who made it: another person's request for the same number is refused (`submission_id_reused`) |
+| M4 readiness missed seven column grants | Every column of every column grant is checked (approval: `CurrentVersion`, `ApprovedVersion`, `ApprovedBy`, `ApprovedAt`; attendance: `EndedAt`, `HandoverBy`, `HandoverNote`). A test compares the check with `db/15` line by line |
+| M5 a B6 database showed 19 as applied without the B7 table | `db/19` records a second marker, `19b_register_retired_ids`, once `qa.RegisterRetiredIds` exists. The runbook (upgrade step 7a) says to rerun 19 when that marker or the table is missing, then 15 in all three databases |
+
+Also: a shift whose definition was removed altogether keeps its shift through its close record (the morning screen still lists it as reopened, and the export leaves the day out). Two possible false alarms Astra noted are treated as follows: a "Rejection % of production" heading is now a calculated heading; a space-grouped part number under "Part number" right of Rej. Qty is still named (as *unknown*, not *fails*) and is to be checked at the first supervised reconciliation.
+
+**Trial cases added (`TABLET_TRIAL.md`):** T20 an entry refused by the B6 app still on the tablet at the upgrade, T21 one retired entry corrected in two tabs, T22 a late queue read after the next operator opens and cancels a form.
+
+**Roster scope: still open** (as in B7): acceptable for synthetic accounts; to be narrowed before real staff accounts.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -253,7 +273,7 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 | POST | `submissions` |
 | GET | `submissions`, `submissions/{id}` |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` |
-| POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}` |
+| POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
 | POST | `shifts/close`, `shifts/reopen`, `shifts/cover` |
 | GET | `reports/morning`, `reports/period` |
