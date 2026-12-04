@@ -1225,10 +1225,14 @@ async function main() {
     await nb.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());
     await rejectOne(nb, 'SYN-B9-HANDOVER');
     let closePosts = 0; await na.route('**/api/register/shifts/close', r => { closePosts++; return r.continue(); });
-    await na.getByRole('button', { name: 'Close my shift' }).click(); await na.waitForTimeout(1500); await settle(na);
-    const hv = await text(na);
+    // the entry's sends are held on the whole tablet (this tab also tries to send it when the screen is drawn again)
+    await na.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());
+    await na.getByRole('button', { name: 'Close my shift' }).click();
+    const hoToast = await na.waitForFunction(() => /still on this tablet/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
+    await na.waitForTimeout(1500); await settle(na);
+    const hv = await text(na), closeOff = await na.getByRole('button', { name: 'Close my shift' }).isDisabled();
     await shot(na, '52_b9_h3_close_rechecks_the_tablet', 'tablet', 'B9 (Astra H3, trial T26): the handover screen was open with nothing on the tablet; another tab then saved an entry of the shift. Pressing Close my shift counts the tablet again: one entry is still here, so the shift is not handed over.');
-    await nb.unroute('**/api/register/submissions'); await reloadTo(nb); await sent(nb);
+    await na.unroute('**/api/register/submissions'); await nb.unroute('**/api/register/submissions'); await reloadTo(nb); await sent(nb);
     const hoStored = await storedWith('SYN-B9-HANDOVER');
     // the other order: a Close in progress marks the shift; a save of that shift in another tab is refused and its values stay
     const uid = base.submission.createdBy;
@@ -1242,8 +1246,8 @@ async function main() {
     const afterClose = await storedWith('SYN-B9-DURINGCLOSE');
     await na.unroute('**/api/register/shifts/close');
     check('B9 H3 (T26): Close counts the tablet again when pressed: an entry another tab saved after the handover screen opened keeps the shift open (no close sent); while a Close is in progress, a save of that shift in another tab is refused with its values kept',
-      closeOn && closePosts === 0 && /still on this tablet/.test(hv) && hoStored.length === 1 && mark && mark.left === 0 && !!mark.token && /being closed in another tab/.test(closingMsg) && notSaved && afterClose.length === 1 && holdStored.length === 1,
-      `close enabled ${closeOn}, close requests ${closePosts}, mark ${JSON.stringify(mark)}, message "${closingMsg.slice(0, 60)}", saved during close ${!notSaved}, then stored ${afterClose.length}`);
+      closeOn && closePosts === 0 && hoToast && /still on this tablet/.test(hv) && closeOff && hoStored.length === 1 && mark && mark.left === 0 && !!mark.token && /being closed in another tab/.test(closingMsg) && notSaved && afterClose.length === 1 && holdStored.length === 1,
+      `close enabled ${closeOn}, close requests ${closePosts}, toast ${hoToast}, note ${/still on this tablet/.test(hv)}, close off ${closeOff}, stored ${hoStored.length}, held-save entry ${holdStored.length}, mark ${JSON.stringify(mark)}, message "${closingMsg.slice(0, 60)}", saved during close ${!notSaved}, then stored ${afterClose.length}`);
     await na.getByRole('button', { name: 'Back' }).click().catch(() => { }); await settle(na);
 
     // ======================================================== B9 M1: an empty retire answer, and an entry only marked uncertain
@@ -1457,7 +1461,8 @@ async function main() {
     check('B4 H7: a download started before sign-out is cancelled: no file is saved and the next person sees no message of it', downloads === 0 && !/downloaded/.test(t) && /Synthetic Management/.test(await kp.locator('#who').innerText()), `downloads ${downloads}`);
     await kp.unroute('**/api/register/export/dpr**');
     // M6: a queue that cannot be read is never shown as "nothing waiting"
-    await kp.evaluate(() => { Outbox.forOwner = () => Promise.reject(new Error('synthetic: the queue cannot be read')); });
+    // (B9: the panel reads both counts through Outbox.counts; every queue read fails here)
+    await kp.evaluate(() => { Outbox.forOwner = Outbox.counts = Outbox.othersCount = () => Promise.reject(new Error('synthetic: the queue cannot be read')); });
     await kp.getByRole('button', { name: 'This tablet' }).click(); await kp.waitForSelector('#dlg[open] table'); await settle(kp);
     t = await kp.locator('#dlg').innerText();
     check('B4 M6: when the waiting entries cannot be read, "This tablet" says so and does not show 0 waiting', /Could not check waiting entries/.test(t) && !/0 yours/.test(t));
