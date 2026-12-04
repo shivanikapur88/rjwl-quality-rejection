@@ -38,7 +38,7 @@ A release package was built from `main` (`810937f`) with `dotnet publish -c Rele
 - the API with the dashboard and register;
 - every `db/` script, without the seed workbook;
 - the deployment and database runbooks;
-- an install note (`DEPLOY_README.md`).
+- an install note (`DEPLOY_README.md`, also kept in this folder).
 
 Its settings are the template only: no connection strings, no secrets, synthetic mode off, and no register cutover. A scan found no password, no plant name and no workbook in it.
 - Package: `RJWL_Quality_release_2026-12-04_810937f.zip`, delivered to the owner and kept outside Git.
