@@ -263,6 +263,26 @@ Also: a shift whose definition was removed altogether keeps its shift through it
 
 **Roster scope: still open** (as in B7): acceptable for synthetic accounts; to be narrowed before real staff accounts.
 
+## Stage B9 (Astra's B8 review)
+
+| Finding | Fix |
+|---|---|
+| H1 a correction form opened by the B7 or B8 app could store a second correction of one entry | The **server** now keeps one correction per entry. A correction names the number it replaces (`replacesSubmissionId`); the server links it to that number once, under the number's lock, and only when the number was retired by the same operator (`qa.RegisterRetiredIds.ReplacedBy`). A second correction of the same number is refused (`already_corrected`); a correction of a number that was never retired is refused (`replaces_not_retired`). An operator's entry must come from the current app (`app` ≥ 9); an older screen's entry is refused (`app_out_of_date`) and stays on the tablet, and the new app sends it again. The tablet's database moves to version 3, so an older tab still open closes its database and cannot save; it shows nothing new until reloaded, and the new app shows *A newer version of the register was opened on this tablet* in any tab that is out of date |
+| H2 an old *Discard* question removed a newer offline correction; *Send again* wrote the screen's old copy | *Discard* and *Send again* act only on the entry as it was when the card was drawn (same revision, owner and state), in one IndexedDB transaction. If it changed in the meantime nothing is removed or rewritten, and the tablet says so |
+| H3 the handover could report nothing waiting while a second tab had just saved an entry | *Close my shift* counts the tablet again when pressed, and in the same transaction marks the shift as closing. While the mark is fresh (under two minutes), a save or a correction of that shift in another tab is refused with its values kept (*Your shift is being closed in another tab…*). An entry found keeps the shift open; the close sends `unsyncedOnDevice` only after that count |
+| H4 A's held Save, completing after B signed in, erased B's open form | The form's save checks, after the tablet has stored the entry, that the same person's visit is still on screen; if not, it draws nothing. A's entry stays on the tablet as A's |
+| H5 a Rej. Trends heading that names the left-out rejects together with another measure got an all-clear | The left-out heading is matched as a whole heading only (`Rejects left out of the rate`, optionally `(no production count)`); a longer heading is a counted column |
+| M1 an entry marked only *uncertain* was discarded without settling; a retire answer of `200 {}` gave a mismatch and a new number | An entry marked *uncertain* is settled first like one *ever uncertain*. A retire answer must say `retired: true` (and nothing held) or `retired: false` with the complete entry held; anything else is *could not confirm*, and nothing opens or changes |
+| M2 "Total rejection %" on a Stage sheet footer with a figure threw an error | A calculated footer on a Stage sheet is skipped like the Rej. Trends footer; figures right of Rej. Qty are still named |
+| M3 the *This tablet* panel could show A's counts over B | The panel reads both counts in one read and is shown only while the same person's visit is on screen |
+| M4 a storage event of a sign-out the tab already knew cancelled a sign-in | Storage events and broadcasts go through one check: a sign-out already learnt of is old news; an unseen one still ends a sign-in on its way (register and dashboard) |
+| M5 a merged "Total Dispatch Nos." heading over P and Q was a false flag, and a merge covering a counted column could hide one | A merged heading is read through its anchor. A merge that spans P/T and a counted column, or both P and T, is not an informational heading; a merge within one informational column is |
+| L1 the runbook's upgrade check | Step 7a checks the three markers (19, 19b, 19c), the table and the `ReplacedBy` column; rerun 19 when any is missing, check again, then run 15 in all three databases |
+
+**Trial cases added (`TABLET_TRIAL.md`):** T23 a correction form of the older app left open while the new app corrects the same entry, T24 a *Discard* question left open while another tab corrects the entry offline, T25 a Save completing after the next operator opened a form, T26 a second tab punching after the handover screen opened. Each step records the tablet entry numbers and the server's rows.
+
+**Upgrade:** run `db/19` (adds `ReplacedBy` and the `19c_register_replacements` marker) and then `db/15` (grants `UPDATE (ReplacedBy)`) in all three databases. Update every tablet's register at the same time: entries punched on an older screen are refused until the register is reloaded, then sent.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -270,7 +290,7 @@ Also: a shift whose definition was removed altogether keeps its shift through it
 | GET | `me`, `models`, `context` (who is signed in, their stations and machines, open shift; with the shift calendar) |
 | GET | `catalogue` |
 | POST | `shift/start`, `shift/end` |
-| POST | `submissions` |
+| POST | `submissions` (B9: an operator's entry carries `app` (9 or later, else `409 app_out_of_date`); a correction carries `replacesSubmissionId`, linked once (`already_corrected`, `replaces_not_retired`, `replaces_invalid`, `submission_id_reused`)) |
 | GET | `submissions`, `submissions/{id}` |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` |
 | POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
