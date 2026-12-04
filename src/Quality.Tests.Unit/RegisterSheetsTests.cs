@@ -270,6 +270,88 @@ public sealed class RegisterSheetsTests
         Assert.Contains("merged", c.What);
     }
 
+    // ------------------------------------------------------------------------------------------------ B5: Astra's B4 findings
+
+    private static byte[] WithMerges(byte[] file, string sheet, params string[] merges)
+    {
+        var sheets = new List<Xlsx.SheetBuilder>();
+        var book = Xlsx.Read(new MemoryStream(file));
+        foreach (var name in book.SheetNames)
+        {
+            var g = book.Sheet(name); var sb = new Xlsx.SheetBuilder(name);
+            foreach (var (k, v) in g.Cells) sb.Set(k.Row, k.Col, v);
+            if (name == sheet) sb.Merges.AddRange(merges);
+            sheets.Add(sb);
+        }
+        return Xlsx.Write(sheets);
+    }
+
+    /// <summary>B5 (Astra H4): rework under a heading the register does not record is named, not dropped; a category's closing
+    /// Rework Qty and an overall total must add up; percentage columns are calculated and not read.</summary>
+    [Fact]
+    public void B5_H4_every_rework_column_is_accounted_for()
+    {
+        // an unknown operation with 23 operations on day 1 and a matching month total
+        var unknown = CompareWith(Patch(Export(), DprSheets.Rework, ("BA4", "\"SYN-OTHER-OP\""), ("BA5", "\"Qty\""), ("BA6", "23"), ("BA37", "23")));
+        Assert.False(unknown.AllAgree);
+        Assert.Contains(unknown.Controls, c => c.Kind == DprControl.Unknown && c.Where == "Detailed Rework Data!BA6" && c.Recorded == "23" && c.What.Contains("SYN-OTHER-OP"));
+        Assert.Contains(unknown.Controls, c => c.Where == "Detailed Rework Data!BA37");
+        // permitted calculated columns: Paint Rework's closing Rework Qty (3 on day 1), a %, and an overall total without RCM welding
+        // (day 1: PT welding 2 + runout 1 + casting 1 + paint 3 = 7; with RCM welding 8; day 2: bearing bore 4; month 11 or 12)
+        var calc = Patch(Export(), DprSheets.Rework, ("AB5", "\"Rework Qty\""), ("AB6", "3"), ("AB37", "3"), ("AC5", "\"%\""), ("AC6", "37.5"),
+            ("AD4", "\"Overall RW Qty\""), ("AD6", "7"), ("AD7", "4"), ("AD37", "12"));
+        var ok = CompareWith(calc);
+        Assert.True(ok.AllAgree, string.Join("; ", ok.Controls.Select(c => c.Where + " " + c.What)));
+        var wrong = CompareWith(Patch(calc, DprSheets.Rework, ("AB6", "4"), ("AD7", "5")));
+        Assert.Contains(wrong.Controls, c => c.Where == "Detailed Rework Data!AB6" && c.Recorded == "4" && c.Expected == "3" && c.What.Contains("not the sum of its causes"));
+        Assert.Contains(wrong.Controls, c => c.Where == "Detailed Rework Data!AD7" && c.Recorded == "5" && c.Expected == "4");
+        Assert.Equal(2, wrong.Controls.Count);
+    }
+
+    /// <summary>B5 (Astra H4): a model row below the last day block is named; a labelled total row must be the month's sum; a
+    /// "Rej. %" column right of Rej. Qty is calculated, an unheaded number there is named.</summary>
+    [Fact]
+    public void B5_H4_stage_rows_below_the_blocks_and_columns_right_of_Rej_Qty_are_accounted_for()
+    {
+        // May: 31 blocks of 39 rows from row 5, so the last block ends on row 1213
+        var r = CompareWith(Patch(Export(), DprSheets.Gdc, ("C1215", "\"SYN-MODEL-A\""), ("D1215", "50"), ("F1215", "2"), ("AE1215", "2"),
+            ("C1216", "\"Total\""), ("D1216", "160"), ("F1216", "999"), ("AF3", "\"Rej. %\""), ("AF5", "3.1"), ("AG5", "7")));
+        Assert.False(r.AllAgree);
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Fails && c.Where == "GDC Stage!D1215" && c.What.Contains("SYN-MODEL-A") && c.What.Contains("below the last day block"));
+        Assert.Contains(r.Controls, c => c.Where == "GDC Stage!F1216" && c.Recorded == "999" && c.Expected == "2");
+        Assert.DoesNotContain(r.Controls, c => c.Where == "GDC Stage!D1216");   // the total production agrees
+        Assert.DoesNotContain(r.Controls, c => c.Where.StartsWith("GDC Stage!AF"));
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Unknown && c.Where == "GDC Stage!AG5" && c.Recorded == "7");
+        Assert.Equal(3, r.Controls.Count);
+    }
+
+    /// <summary>B5 (Astra H4, M3): a labelled Rej. Trends total that conflicts with the days fails; an average row is calculated; a
+    /// number in the date cell that is not a date is named, in Rej. Trends and in a stage sheet.</summary>
+    [Fact]
+    public void B5_H4_M3_Rej_Trends_footers_and_numeric_dates_are_checked()
+    {
+        // days are rows 41-71; GDC production 160 + 0, CR 9 + 0
+        var r = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total\""), ("B73", "999"), ("C73", "9"), ("A74", "\"Avg\""), ("B74", "80"), ("A75", "3"), ("B75", "5")));
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Fails && c.Where == "Rej. Trends!B73" && c.Recorded == "999" && c.Expected == "160");
+        Assert.DoesNotContain(r.Controls, c => c.Where is "Rej. Trends!C73" or "Rej. Trends!B74");
+        Assert.Contains(r.Controls, c => c.Kind == DprControl.Unknown && c.Where == "Rej. Trends!B75" && c.What.Contains("holds 3, which is not a date"));
+        Assert.Equal(2, r.Controls.Count);
+        var stage = CompareWith(Patch(Export(), DprSheets.Gdc, ("A5", "3")));
+        var c = Assert.Single(stage.Controls);
+        Assert.Equal((DprControl.Unknown, "GDC Stage!A5", "3"), (c.Kind, c.Where, c.Recorded));
+        Assert.False(stage.AllAgree);
+    }
+
+    /// <summary>B5 (Astra M2): a merge beside the data (notes, AZ44:BA44) is not a control; one over a counted cell is.</summary>
+    [Fact]
+    public void B5_M2_only_merges_over_counted_cells_are_controls()
+    {
+        Assert.True(CompareWith(WithMerges(Export(), DprSheets.Trends, "AZ44:BA44")).AllAgree);
+        var c = Assert.Single(CompareWith(WithMerges(Export(), DprSheets.Trends, "B44:C44")).Controls);
+        Assert.Equal("Rej. Trends!B44:C44", c.Where);
+        Assert.True(CompareWith(WithMerges(Export(), DprSheets.Gdc, "AH10:AJ12")).AllAgree);
+    }
+
     /// <summary>B4 H2: every date of the month is accounted for; a missing day is a difference, not silence.</summary>
     [Fact]
     public void B4_H2_a_day_missing_from_the_sheet_is_compared_against_blanks_and_named_in_the_coverage()
@@ -316,6 +398,39 @@ public sealed class RegisterSheetsTests
         Assert.True(complete.MonthComplete);
         Assert.Equal("Monthly reconciliation complete: agrees", complete.Status);
         Assert.Contains("Every date of the month is accounted for", complete.Verdict);
+    }
+
+    /// <summary>B5 (Astra H5): 1 May is before the register's cutover and has figures in the workbook. The register covers 2–31 May
+    /// and every one of those dates is final: the run reconciles the covered period, names the workbook-only date and is never a
+    /// complete monthly reconciliation.</summary>
+    [Fact]
+    public void B5_H5_a_month_starting_before_cutover_reconciles_its_covered_period_and_is_never_complete()
+    {
+        var back = ReadBack(Export());
+        var m = Month();
+        var states = m.DayStates.ToDictionary(x => x.Key, x => x.Value); states[D1] = DprDayState.BeforeCutover; states[D5] = DprDayState.NoEntries;
+        var r = DprReconcile.Compare(m with { DayStates = states }, back);
+        Assert.Equal(DprDayState.BeforeCutover, r.Coverage.Single(c => c.Date == D1).Coverage);
+        Assert.True(r.Coverage.Single(c => c.Date == D1).OnSheet);
+        Assert.DoesNotContain(r.Lines, l => l.Date == D1);                    // 1 May is not compared with the register
+        Assert.Equal([D1], r.WorkbookOnlyDays);
+        Assert.True(r.PeriodComplete);
+        Assert.False(r.MonthComplete);
+        Assert.Equal("2–31 May", r.CoveredPeriod);
+        Assert.Equal("Register-covered period reconciled (2–31 May): agrees; monthly reconciliation incomplete", r.Status);
+        Assert.Contains("Register-covered period reconciled (2–31 May); the month is not complete.", r.Verdict);
+        Assert.Contains("Workbook only, not compared with the register: 1 May (1 date).", r.Verdict);
+        Assert.DoesNotContain("Every date of the month is accounted for", r.Verdict);
+        // with a date still open inside the covered period, the result is interim
+        states[D5] = DprDayState.Open;
+        var interim = DprReconcile.Compare(m with { DayStates = states }, back);
+        Assert.False(interim.PeriodComplete);
+        Assert.Equal("Interim: monthly reconciliation incomplete", interim.Status);
+        // a run limited to some dates is never complete either
+        states[D5] = DprDayState.NoEntries;
+        var some = DprReconcile.Compare(m with { DayStates = states }, back, new HashSet<DateOnly> { D2 });
+        Assert.False(some.MonthComplete);
+        Assert.Contains(D5, some.WorkbookOnlyDays);
     }
 
     /// <summary>B4 H3: compact shared strings (as Excel saves them) are read in order, with rich text, empty and phonetic runs.</summary>

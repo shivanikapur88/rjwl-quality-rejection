@@ -209,3 +209,15 @@ public sealed class RegisterShiftBusyException : Exception
 {
     public RegisterShiftBusyException() : base("Another entry or close of this shift is being saved.") { }
 }
+
+/// <summary>B5 (Astra M4): a station-map change dated before a machine's latest recorded change, found inside the write
+/// transaction (so a change committed between the set-up check and the write is caught too). Nothing is written.</summary>
+public sealed class StationMapSequenceException : Exception
+{
+    public int MachineId { get; }
+    public DateTime Latest { get; }
+    public DateTime From { get; }
+    public StationMapSequenceException(int machineId, DateTime latest, DateTime from)
+        : base($"Machine {machineId} already has a station change from {latest:yyyy-MM-dd HH:mm} UTC; a change dated earlier ({from:yyyy-MM-dd HH:mm} UTC) would be out of sequence. Give an effective date on or after it.")
+    { MachineId = machineId; Latest = latest; From = from; }
+}

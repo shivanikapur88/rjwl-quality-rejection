@@ -7,6 +7,7 @@
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const { seed, call, login, PW } = require('./seed');
+const crypto = require('crypto');
 const { patchXlsx } = require('./xlsx_patch');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5091';
@@ -553,6 +554,73 @@ async function main() {
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B4 H6: once the server answers, the entry is stored once under its own id', rem(bl, 'SYN-B4-H6').length === 1, `${rem(bl, 'SYN-B4-H6').length} stored`);
 
+    // ======================================================== B5 (Astra H1): an interrupted send is never entered twice
+    // The entry is marked "uncertain" on the tablet before it is sent. (a) The page is closed while the entry is on its way and the
+    // server stores it; (b) a proxy answers 502 after the server stored it. Either way the next send is refused and the look-up
+    // cannot answer: the entry stays "Awaiting server confirmation" under its own id and no correction is offered.
+    let b5looks = 0, b5refused = 0;
+    const b5refuse = route => { b5refused++; return route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, code: 'shift_final', title: 'Synthetic refusal for the B5 H1 case.' }) }); };
+    const b5listUrl = u => /\/api\/register\/submissions\?/.test(u.href);
+    const b5listDown = route => route.request().method() === 'GET' ? b5down(route) : route.continue();
+    // the look-up by id AND the shift's list are down (the server is degraded): nothing can tell the tablet whether it has the entry
+    const b5down = route => route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) });
+    const b5lookupDown = async page => {
+      await page.route('**/api/register/submissions/*', route => {
+        if (route.request().method() !== 'GET' || !/submissions\/[0-9a-f-]{36}$/i.test(new URL(route.request().url()).pathname)) return route.continue();
+        b5looks++; return b5down(route);
+      });
+      await page.route(b5listUrl, b5listDown);
+    };
+    const b5lookupUp = async page => { await page.unroute('**/api/register/submissions'); await page.unroute('**/api/register/submissions/*'); await page.unroute(b5listUrl, b5listDown); };
+    const noCorrection = async (page, r) => (await page.locator('li.entry', { hasText: r }).getByRole('button', { name: 'Correct and send again' }).count()) === 0 && (await page.locator('li.entry', { hasText: r }).locator('.chip.refused').count()) === 0;
+    await tp.route('**/api/register/submissions', route => route.request().method() === 'POST' ? b5refuse(route) : route.continue());
+    await b5lookupDown(tp);
+    const tq = await newPage(t1); await signIn(tq, 'op.gdc');
+    let closedPosted = false, releaseClosed; const holdClosed = new Promise(r => { releaseClosed = r; });
+    await tq.route('**/api/register/submissions', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      await route.fetch().catch(() => null); closedPosted = true;   // the server stores it; the answer never reaches the page
+      await holdClosed; try { await route.abort(); } catch { }
+    });
+    await reject(tq, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B5-CLOSED' });
+    for (let i = 0; i < 100 && !closedPosted; i++) await tq.waitForTimeout(100);
+    await tq.close(); releaseClosed();
+    await tp.reload(); await tp.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(tp);
+    for (let i = 0; i < 100 && b5looks < 1; i++) await tp.waitForTimeout(100);
+    await tp.waitForTimeout(400); await settle(tp);
+    let b5card = await tp.locator('li.entry', { hasText: 'SYN-B5-CLOSED' }).innerText().catch(() => '');
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B5 H1: the page was closed during the send (the server stored it); the resend is refused and the look-up is down: the entry stays "Awaiting server confirmation", no correction offered',
+      closedPosted && b5refused >= 1 && b5looks >= 1 && /Awaiting server confirmation/.test(b5card) && await noCorrection(tp, 'SYN-B5-CLOSED') && rem(bl, 'SYN-B5-CLOSED').length === 1, `refused ${b5refused}, look-ups ${b5looks}: ${b5card.replace(/\s+/g, ' ').slice(0, 200)}`);
+    await shot(tp, '33_b5_h1_closed_during_send', 'tablet', 'B5 (Astra H1): the app was closed while an entry was being sent and the server stored it. The resend is refused and the look-up cannot answer: the entry stays "Awaiting server confirmation" under its own id; no correction is offered.');
+    await b5lookupUp(tp);
+    await tp.locator('li.entry', { hasText: 'SYN-B5-CLOSED' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await sent(tp);
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B5 H1: once the look-up answers, the tablet finds the stored entry: stored once, nothing left on the tablet', rem(bl, 'SYN-B5-CLOSED').length === 1, `${rem(bl, 'SYN-B5-CLOSED').length} stored`);
+    // (b) a 502 after the server stored the entry
+    let p502 = 0; b5looks = 0; b5refused = 0;
+    await tp.route('**/api/register/submissions', async route => {
+      if (route.request().method() !== 'POST') return route.continue();
+      if (++p502 === 1) { await route.fetch().catch(() => null); return route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad gateway (synthetic)</body></html>' }); }
+      return b5refuse(route);
+    });
+    await b5lookupDown(tp);
+    await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B5-502' });
+    for (let i = 0; i < 50 && p502 < 1; i++) await tp.waitForTimeout(100);
+    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    for (let i = 0; i < 100 && b5looks < 1; i++) await tp.waitForTimeout(100);
+    await tp.waitForTimeout(400); await settle(tp);
+    b5card = await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).innerText().catch(() => '');
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B5 H1: a 502 came back after the server stored the entry; the resend is refused and the look-up is down: "Awaiting server confirmation", no correction offered',
+      p502 >= 2 && b5looks >= 1 && /Awaiting server confirmation/.test(b5card) && await noCorrection(tp, 'SYN-B5-502') && rem(bl, 'SYN-B5-502').length === 1, `posts ${p502}, look-ups ${b5looks}: ${b5card.replace(/\s+/g, ' ').slice(0, 200)}`);
+    await b5lookupUp(tp);
+    await tp.locator('li.entry', { hasText: 'SYN-B5-502' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    await sent(tp);
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B5 H1: after the 502, the entry is stored once under its own id', rem(bl, 'SYN-B5-502').length === 1, `${rem(bl, 'SYN-B5-502').length} stored`);
+
     // H4: a QM close while an operator's entry is still on the tablet does not close the shift
     await tp.route('**/api/register/submissions', route => route.request().method() === 'POST'
       ? route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) })
@@ -672,7 +740,9 @@ async function main() {
     await kp.setViewportSize(VIEW.phone);
     await kp.setInputFiles('input[type=file]', longName);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
-    await kp.waitForFunction(() => /do not agree/.test(document.getElementById('app').innerText), null, { timeout: 20000 }); await settle(kp);
+    // wait for THIS run's result (its name heads the result), not the text of the run opened before it
+    await kp.waitForFunction(() => { const t = document.getElementById('app').innerText; return /do not agree/.test(t) && /a_very_long_workbook_name[^\n]*final\.xlsx · \d{4}-\d{2}/.test(t) && !/Reading Plant_DPR/.test(t); }, null, { timeout: 20000 }); await settle(kp);
+    check('B5: the "nullnull" text under the download note is gone (absent notes are not written as text)', !/nullnull|\bnull\b/.test(await text(kp)));
     await shot(kp, '30_b4_sheets_long_name', 'phone', 'B4 (Astra M7): the Sheets tab on a phone with a 170-character workbook name: the name wraps and the table scrolls inside its card; the page does not scroll sideways.');
     await kp.setViewportSize(VIEW.desktop);
     fs.unlinkSync(longName);
@@ -724,6 +794,95 @@ async function main() {
     await signOut(dp);
     await dp.goto(BASE + '/dashboard/'); await dp.waitForSelector('#loginForm'); await settle(dp);
     check('B4 dashboard: signing out of the register signs out of the dashboard too', await dp.locator('#login').isVisible() && await dp.locator('#tabs').isHidden());
+
+    // ======================================================== B5 (Astra H2): a sign-out reaches every tab of the browser
+    // (1) the register opened in a new tab from the dashboard (the new tab copies the session); signing out of the dashboard signs it out
+    await dp.goto(BASE + '/dashboard/'); await dashSignIn();
+    const [rp] = await Promise.all([dq.ctx.waitForEvent('page'), dp.evaluate(() => { window.open('../register/#view=morning', '_blank'); })]);
+    await rp.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(rp);
+    const rpSigned = /Synthetic QM A/.test(await rp.locator('#who').innerText());
+    await dp.locator('#logout').click(); await dp.waitForSelector('#loginForm'); await settle(dp);
+    await rp.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    const rpGone = await rp.evaluate(() => ({ app: document.getElementById('app').hidden && document.getElementById('app').children.length === 0, keys: ['qr.register.session', 'qr.dashboard.session'].filter(k => sessionStorage.getItem(k)).length, msg: document.getElementById('loginError').textContent }));
+    check('B5 H2: a register tab opened from the dashboard is signed out when the dashboard signs out; nothing of the session stays on screen or in the tab',
+      rpSigned && rpGone.app && rpGone.keys === 0 && /signed out on this device/.test(rpGone.msg), JSON.stringify(rpGone));
+    await shot(rp, '34_b5_h2_other_tab_signed_out', 'desktop', 'B5 (Astra H2): the supervisor signed out of the dashboard; the register tab opened from it is signed out too and says so.');
+    // (2) a second dashboard tab; signing out of the register in the first tab signs the second out
+    await dp.goto(BASE + '/dashboard/'); await dashSignIn();
+    const [d2p] = await Promise.all([dq.ctx.waitForEvent('page'), dp.evaluate(() => { window.open('./', '_blank'); })]);
+    await d2p.waitForSelector('#tabs:not([hidden])', { timeout: 20000 }); await settle(d2p);
+    await dp.locator('#tabs a[data-reg=handover]').click(); await dp.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(dp);
+    await signOut(dp);
+    await d2p.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    const d2Gone = await d2p.evaluate(() => ({ tabs: document.getElementById('tabs').hidden, login: !document.getElementById('login').hidden, msg: document.getElementById('loginError').textContent, keys: ['qr.register.session', 'qr.dashboard.session'].filter(k => sessionStorage.getItem(k)).length }));
+    check('B5 H2: a second dashboard tab is signed out when the register is signed out in the first tab', d2Gone.tabs && d2Gone.login && d2Gone.keys === 0 && /signed out on this device/.test(d2Gone.msg), JSON.stringify(d2Gone));
+    // (3) back to the page after the sign-out (back-forward cache): no screen of the earlier session is shown
+    await dp.goBack().catch(() => { }); await settle(dp);
+    check('B5 H2: going back after the sign-out shows no screen of the earlier session', !(await dp.locator('#app:not([hidden]) h2').count()) && !(await dp.locator('#tabs:not([hidden])').count()));
+    await rp.close(); await d2p.close();
+
+    // B5 (Astra M5): the dashboard with the register tabs fits an Android tablet in portrait and landscape
+    await dp.goto(BASE + '/dashboard/'); await dp.waitForSelector('#loginForm'); await dashSignIn();
+    await dp.waitForSelector('#regGroup:not([hidden])', { timeout: 15000 }).catch(() => { });
+    for (const v of ['tablet', 'landscape']) {
+      await dp.setViewportSize(VIEW[v]); await dp.waitForTimeout(300);
+      const over = await dp.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      check(`B5 M5: the dashboard with the register tabs has no sideways scroll at ${VIEW_NAME[v]}`, over <= 0, `${over}px too wide`);
+    }
+    await shot(dp, '35_b5_dashboard_tabs_tablet', 'tablet', 'B5 (Astra M5): the dashboard with the shop-floor register tabs on an Android tablet (portrait); the tab strip scrolls inside itself, the page does not.');
+    await dp.setViewportSize(VIEW.desktop);
+    await dp.locator('#logout').click(); await dp.waitForSelector('#loginForm'); await settle(dp);
+
+    // B5 (Astra H3): the two service workers. The register's saved files survive the dashboard's worker installing; the register
+    // then reopens with no network.
+    const sw2 = await actor(browser, 'B5 both service workers', 'tablet', { sw: true }); actors.push(sw2); const wp = sw2.page;
+    await wp.goto(BASE + '/register/'); await wp.waitForSelector('#loginForm');
+    await wp.evaluate(() => navigator.serviceWorker.ready.then(() => true)).catch(() => false);
+    for (let i = 0; i < 50 && !(await wp.evaluate(() => caches.keys().then(k => k.some(x => x.startsWith('qr-register-'))))); i++) await wp.waitForTimeout(100);
+    await wp.goto(BASE + '/dashboard/'); await wp.waitForSelector('#loginForm');
+    const dashActive = await wp.evaluate(async () => { for (let i = 0; i < 100; i++) { const r = await navigator.serviceWorker.getRegistration('./'); if (r && r.active && r.active.state === 'activated') return true; await new Promise(x => setTimeout(x, 100)); } return false; });
+    await wp.waitForTimeout(500);
+    const cacheNames = await wp.evaluate(() => caches.keys());
+    await sw2.ctx.setOffline(true);
+    await wp.goto(BASE + '/register/').catch(() => { });
+    const regOffline = await wp.locator('#loginForm').isVisible().catch(() => false);
+    await sw2.ctx.setOffline(false);
+    check('B5 H3: with the dashboard\'s worker installed after the register\'s, the register\'s saved files are kept and it opens with no network',
+      dashActive && cacheNames.some(k => k.startsWith('qr-register-')) && cacheNames.some(k => k.startsWith('qr-dashboard-')) && regOffline, cacheNames.join(', '));
+
+    // B5 (Astra H6): the administrator checks and publishes the register month through the dashboard's own buttons. The unchanged
+    // month is published; a month amended between the check and the publish is refused.
+    const ad = await actor(browser, 'admin (B5 publish)', 'desktop'); actors.push(ad); const ap = ad.page;
+    await ap.goto(BASE + '/dashboard/'); await ap.waitForSelector('#loginForm');
+    await ap.fill('#user', 'admin'); await ap.fill('#pass', 'Synthetic-Admin-2026!'); await ap.click('#loginForm button[type=submit]');
+    await ap.waitForSelector('#anaCard:not([hidden])', { timeout: 20000 }); await settle(ap);
+    const regCheck = async () => {
+      await ap.fill('#regMonth', month); await ap.locator('#regMonth').dispatchEvent('change');
+      await ap.click('#regCheck');
+      await ap.waitForFunction(() => !document.getElementById('regApply').disabled || document.querySelector('#regResult .error'), null, { timeout: 30000 });
+      if (await ap.locator('#regPeriodBox').isVisible()) await ap.check('#regPeriodOk');
+    };
+    const regPublish = async () => {
+      const n = await ap.locator('#regResult p').count();
+      await ap.click('#regApply');
+      await ap.waitForFunction(k => document.querySelectorAll('#regResult p').length > k, n, { timeout: 30000 });
+      return (await ap.locator('#regResult p').last().innerText());
+    };
+    await regCheck();
+    const pub1 = await regPublish();
+    check('B5 H6: the unchanged register month, checked and published through the dashboard\'s buttons, is published', /Published register \d{4}-\d{2}: revision/.test(pub1), pub1);
+    await shot(ap, '36_b5_h6_register_month_published', 'desktop', 'B5 (Astra H6): the administrator checked and published the register month from the dashboard; the publish carries the checked bundle\'s fingerprint.');
+    await regCheck();
+    // between the check and the publish, an approved warm-up count of day 1 is amended (Quality Manager) and approved (plant QM)
+    const d1a = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
+    const wu = d1a.find(v => v.submission.kind === 'Rejection' && cur(v.submission).category === 'WarmUp' && v.submission.status === 'Approved' && !v.submission.amendsSubmissionId);
+    const amendId = crypto.randomUUID();
+    const am5 = wu && await call(tok.qm, 'POST', '/api/register/submissions', { submissionId: amendId, kind: wu.submission.kind, stationCode: wu.submission.stationCode, productionDate: wu.submission.productionDate, shiftCode: wu.submission.shiftCode,
+      payload: Object.assign({}, cur(wu.submission), { quantity: cur(wu.submission).quantity + 1 }), amendsSubmissionId: wu.submission.submissionId, isReversal: false, reason: 'Synthetic B5: warm-up count corrected' });
+    const ap5 = am5 && am5.status < 300 && await call(tok.pqm, 'POST', `/api/register/submissions/${amendId}/decision`, { version: 1, decision: 'Approve', note: null });
+    const pub2 = await regPublish();
+    check('B5 H6: a month amended between the check and the publish is refused ("changed since it was checked")', !!(ap5 && ap5.status < 300) && /changed since it was checked/.test(pub2) && !/Published register/.test(pub2), `${am5 && am5.status}/${ap5 && ap5.status}: ${pub2}`);
+    await shot(ap, '37_b5_h6_amended_month_refused', 'desktop', 'B5 (Astra H6): the register month was amended after it was checked; the publish is refused and the administrator checks again.');
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {

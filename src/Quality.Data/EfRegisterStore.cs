@@ -128,7 +128,15 @@ public sealed class EfRegisterStore : IRegisterStore
               (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(ShopId, ProductionDate, ShiftCode, Status, Version)), 0)) FROM qa.ShiftCloses WHERE ProductionDate BETWEEN {0} AND {1}), '|',
               (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(Id, EndedAt, HandoverAt)), 0)) FROM qa.ShiftAttendance WHERE ProductionDate BETWEEN {0} AND {1}), '|',
               (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(MAX(Id), 0)) FROM qa.RegisterStationMachineHistory), '|',
-              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(MachineId, StationCode)), 0)) FROM qa.RegisterStationMachines)
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(MachineId, StationCode)), 0)) FROM qa.RegisterStationMachines), '|',
+              -- B5 (Astra H7): the master data the eligibility, the rosters and the figures depend on: the shift definitions (which
+              -- shifts are expected), shops, machines and their in-service history (the roster), stations and the model names
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0)) FROM qa.ShiftDefinitions), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(Id, ShopCode, IsActive)), 0)) FROM qa.Shops), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(Id, ShopId, MachineCode, IsActive)), 0)) FROM qa.Machines), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(MAX(Id), 0), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(Id, Action, Timestamp)), 0)) FROM qa.AuditLog WHERE EntityType = 'Machine'), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0)) FROM qa.RegisterStations), '|',
+              (SELECT CONCAT(COUNT_BIG(*), '.', ISNULL(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0)) FROM qa.RegisterModels)
             ) AS [Value]
             """;
         return (await _db.Database.SqlQueryRaw<string>(sql, from.ToDateTime(TimeOnly.MinValue), to.ToDateTime(TimeOnly.MinValue)).ToListAsync()).Single();
@@ -157,6 +165,20 @@ public sealed class EfRegisterStore : IRegisterStore
         var changes = new List<StationMapChange>();
         foreach (var (m, st) in before) if (!ids.Contains(m)) changes.Add(new StationMapChange(m, null, st, from, changedBy, at));
         foreach (var m in ids) if (before.GetValueOrDefault(m) != stationCode) changes.Add(new StationMapChange(m, stationCode, before.GetValueOrDefault(m), from, changedBy, at));
+        // B5 (Astra M4): the ordering check runs here, in the serializable write transaction (the set-up's check runs earlier, for
+        // its preview): no change may be dated before a machine's latest recorded change. The serializable read holds a range lock
+        // on those machines' history, so a concurrent change of the same machines waits for this one.
+        var moving = changes.Select(c => c.MachineId).Distinct().ToList();
+        if (moving.Count > 0)
+        {
+            var latest = await _db.Set<StationMachineHistoryRow>().Where(h => moving.Contains(h.MachineId))
+                .GroupBy(h => h.MachineId).Select(g => new { MachineId = g.Key, Last = g.Max(h => h.EffectiveFrom) }).ToListAsync();
+            if (latest.OrderBy(x => x.MachineId).FirstOrDefault(x => x.Last > from) is { } bad)
+            {
+                await tx.RollbackAsync(); _db.ChangeTracker.Clear();
+                throw new StationMapSequenceException(bad.MachineId, DateTime.SpecifyKind(bad.Last, DateTimeKind.Utc), from);
+            }
+        }
         if (dryRun) { await tx.RollbackAsync(); _db.ChangeTracker.Clear(); return changes; }
         await _db.Set<StationMachineRow>().Where(x => x.StationCode == stationCode || ids.Contains(x.MachineId)).ExecuteDeleteAsync();
         _db.Set<StationMachineRow>().AddRange(ids.Select(i => new StationMachineRow { MachineId = i, StationCode = stationCode }));

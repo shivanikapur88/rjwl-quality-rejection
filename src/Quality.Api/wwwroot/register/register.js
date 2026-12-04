@@ -50,21 +50,44 @@
   // signed in; signing out of either, or a session that has ended, signs out of both.
   const DKEY = 'qr.dashboard.session', DASH_ROLES = ['Supervisor', 'Administrator'];
   const readKey = k => { try { return JSON.parse(sessionStorage.getItem(k) || 'null'); } catch { return null; } };
+  // B5 (Astra H2): a device-wide sign-out generation, shared by every tab of this browser (localStorage). A sign-out in any tab of
+  // the register or the dashboard moves it on; a session signed in under an earlier generation (a tab opened from another, which
+  // copies its sessionStorage, or one restored from the back-forward cache) is then over and its screen is cleared.
+  const GEN = 'qr.device.signout';
+  const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
+  const bumpGen = () => { try { localStorage.setItem(GEN, Date.now().toString(36) + '.' + Math.random().toString(36).slice(2, 8)); } catch { } };
+  const fresh = s => { const g = genNow(); return !s || g === null || (s.gen || '0') === g; };
   const loadSession = () => {
-    const own = readKey(SKEY); if (own && own.token) return own;
+    const own = readKey(SKEY); if (own && own.token) return fresh(own) ? own : (clearSession(), null);
     const d = readKey(DKEY);
     if (!d || !d.token) return null;
-    const s = { token: d.token, userId: d.userId, displayName: d.displayName, role: d.role, fromDashboard: true };
+    if (!fresh(d)) { clearSession(); return null; }
+    const s = { token: d.token, userId: d.userId, displayName: d.displayName, role: d.role, fromDashboard: true, gen: d.gen || '0' };
     saveSession(s); return s;
   };
   const saveSession = s => { try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch { } };
   const clearSession = () => { try { sessionStorage.removeItem(SKEY); sessionStorage.removeItem(DKEY); } catch { } };
   /** A sign-in here is also the dashboard's for a supervisor or administrator; anyone else's ends a dashboard session in this tab. */
-  const shareSignIn = body => { try { if (DASH_ROLES.includes(body.role)) sessionStorage.setItem(DKEY, JSON.stringify(body)); else sessionStorage.removeItem(DKEY); } catch { } };
+  const shareSignIn = body => { try { if (DASH_ROLES.includes(body.role)) sessionStorage.setItem(DKEY, JSON.stringify(Object.assign({}, body, { gen: genNow() || '0' }))); else sessionStorage.removeItem(DKEY); } catch { } };
+  /** B5 (Astra H2): this tab's session was signed out in another tab: nothing of it stays on screen or in memory. */
+  function endedElsewhere() {
+    if (!S.session && !readKey(SKEY) && !readKey(DKEY)) return;
+    clearSession(); resetPersonState();
+    showLogin('You were signed out on this device. Sign in again.');
+  }
+  /** Checked when another tab writes the generation, when this tab is shown again (focus, pageshow from the back-forward cache,
+   *  visibility) and before every call to the server. */
+  const checkSignedOut = () => { if ((S.session && !fresh(S.session)) || (!S.session && (readKey(SKEY) || readKey(DKEY)) && !fresh(readKey(SKEY) || readKey(DKEY)))) { endedElsewhere(); return true; } return false; };
+  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) checkSignedOut(); });
+  window.addEventListener('focus', checkSignedOut);
+  window.addEventListener('pageshow', checkSignedOut);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
   const dashboardLink = () => { const a = $('toDash'); const d = readKey(DKEY); if (a) a.hidden = !(d && d.token); };
 
   /** Calls the API. Returns {status, body}; throws {network: true} when the server cannot be reached. */
   async function api(path, opts = {}) {
+    // B5 (Astra H2): a request of a session signed out in another tab is not sent
+    if (S.session && checkSignedOut()) { const e = new Error('You were signed out on this device. Sign in again.'); e.ended = true; throw e; }
     const headers = { Accept: 'application/json' };
     const token = opts.token !== undefined ? opts.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -133,7 +156,7 @@
       const r = await api('/api/auth/login', { method: 'POST', body: { username, password } });
       if (r.status !== 200) throw new Error(r.status === 401 ? 'The ID or password is not correct.' : problem(r));
       resetPersonState();
-      S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role };
+      S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role, gen: genNow() || '0' };
       saveSession(S.session); shareSignIn(r.body);
       $('pass').value = '';
       await start();
@@ -147,6 +170,7 @@
       if (!ok) return;
     }
     const was = owner();
+    bumpGen();   // B5 (Astra H2): every other tab of this browser, register or dashboard, is signed out too
     clearSession(); resetPersonState(); Outbox.delContext(was).catch(() => { }); showLogin('');
   });
 
@@ -318,13 +342,17 @@
           if (await reconcile(it, sess) === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
           continue;
         }
-        it.state = 'awaiting'; it.attempts = (it.attempts || 0) + 1; it.lastTry = new Date().toISOString();
+        // B5 (Astra H1): the entry is marked "uncertain" on the tablet BEFORE it is sent. If the page is closed, the tablet restarts
+        // or the answer is lost while the request is on its way, the stored copy already says the server may have it. An earlier
+        // send whose outcome is unknown (uncertain from before, or a send that never came back) is remembered as priorUnknown.
+        const priorUnknown = !!it.uncertain;
+        it.state = 'awaiting'; it.uncertain = true; it.attempts = (it.attempts || 0) + 1; it.lastTry = new Date().toISOString();
         await Outbox.put(it); changed = true; if (mine()) renderOutboxCount();
         let r;
         try { r = await api('/api/register/submissions', { method: 'POST', token: sess.token, body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }); }
         catch {
           // B4 (Astra H6): no answer: the server may have taken it. Until the server says otherwise this entry is "uncertain"
-          it.uncertain = true; it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break;
+          it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break;
         }
         if (r.status === 201 || r.status === 200) {
           if (holdsEntry(r.body && r.body.submission, it, sess.userId)) {
@@ -335,14 +363,20 @@
             await Outbox.put(it);
           }
         } else if (r.status === 401) { if (mine()) sessionExpired(); break; }
-        else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) { it.lastError = 'The server did not take it yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break; }
+        else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) {
+          // B5 (Astra H1): a server error (a 502 from a proxy after the server stored it, a 503) does not say the entry was not
+          // stored: it stays uncertain, with its own id, and is sent again
+          it.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; await Outbox.put(it); if (mine()) scheduleRetry(); break;
+        }
         else {
           const found = await reconcile(it, sess);
           if (found === 'held') { if (mine()) toast('Entry received. Do not enter it again.'); continue; }
           // B4 (Astra H6): the lookup could not answer and an earlier send may have reached the server: the entry is neither
           // received nor refused. It keeps its own id and stays "Awaiting confirmation" (no correction is offered, so no second
           // copy is made) until the lookup answers.
-          if (found === 'unavailable' && it.uncertain) {
+          // B5 (Astra H1): only when THIS send was the first whose outcome matters (no earlier send left unknown) does its refusal
+          // settle the matter; after an unknown earlier send, a refusal with no look-up answer settles nothing.
+          if (found === 'unavailable' && priorUnknown) {
             it.state = 'awaiting'; it.lastError = 'Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.';
             await Outbox.put(it); if (mine()) scheduleRetry(); continue;
           }
@@ -1137,7 +1171,15 @@
     const n = { agree: sm.agree, differs: sm.differ, registerOnly: sm.registerOnly, sheetOnly: sm.sheetOnly };
     const controls = sm.controls || [], coverage = sm.coverage || [];
     const notFinal = coverage.filter(c => c.registerState === 'Open in the register' || c.registerState === 'Not reached yet');
-    const status = sm.legacy ? null : !sm.monthComplete
+    // B5 (Astra H5): a month that starts before the register's cutover is never "complete": the covered period is reconciled and
+    // the dates the workbook alone holds are named.
+    const wbOnly = coverage.filter(c => c.registerState === 'Before cutover' || c.coverage === 'Not selected');
+    const wbNote = wbOnly.length ? el('p', { class: 'note warn', role: 'note' }, T(wbOnly.length === 1 ? 'Workbook only, not compared with the register: {0} (1 date).' : 'Workbook only, not compared with the register: {0} ({1} dates).',
+      wbOnly.slice(0, 8).map(c => fmtShort(c.date)).join(', ') + (wbOnly.length > 8 ? ' …' : ''), fmtN(wbOnly.length))) : null;
+    const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
+      ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: T(sm.allAgree ? 'Register-covered period reconciled ({0}): the register and the sheets agree.' : 'Register-covered period reconciled ({0}): they do not agree.', sm.coveredPeriod || '') }),
+        ' ', tr('The month is not complete: the register does not cover every date.'))
+      : !sm.monthComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: 'Interim result: monthly reconciliation incomplete. ' }), T(notFinal.length === 1 ? '{0} date is not final in the register: {1}.' : '{0} dates are not final in the register: {1}.', fmtN(notFinal.length), notFinal.slice(0, 8).map(c => fmtShort(c.date)).join(', ') + (notFinal.length > 8 ? ' …' : '')))
       : el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), role: 'status' }, el('strong', { text: sm.allAgree ? 'Monthly reconciliation complete: the register and the sheets agree.' : 'Monthly reconciliation complete: they do not agree.' }));
     const verdict = controls.length
@@ -1145,7 +1187,7 @@
       : reconVerdict(n);
     const counts = {}; coverage.forEach(c => { counts[c.coverage] = (counts[c.coverage] || 0) + 1; });
     return el('div', {},
-      status,
+      status, wbNote,
       el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), text: verdict }),
       reconCounts(n),
       controls.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Workbook checks that failed' }),
@@ -1223,7 +1265,7 @@
       const file = el('input', { id: fid, type: 'file', accept: '.xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
       const btn = el('button', { type: 'button', class: 'btn primary', text: 'Reconcile with the register', onclick: async () => {
         const f = file.files[0]; if (!f) { out.replaceChildren(el('p', { class: 'error', role: 'alert', text: "Choose the plant's DPR workbook (.xlsx or .xlsm)." })); return; }
-        btn.disabled = true; out.replaceChildren(el('p', { class: 'muted', text: T('Reading {0}…', f.name) }));
+        btn.disabled = true; out.replaceChildren(el('p', { class: 'muted wrap', text: T('Reading {0}…', f.name) }));   // a long name wraps
         try {
           // B4 (Astra M2): the chosen month travels with the workbook; the server refuses a workbook of another month
           const fd = new FormData(); fd.append('file', f, f.name); fd.append('month', q.sheetMonth);
@@ -1245,11 +1287,12 @@
         btn.disabled = true;
         try {
           const d = await download(`/api/register/export/dpr?month=${q.sheetMonth}`, `Register_DPR_${q.sheetMonth}.xlsx`);
-          out.replaceChildren(el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }),
+          // replaceChildren() writes a null argument as the text "null": absent notes are filtered out
+          out.replaceChildren(...[el('p', { class: 'note wrap', text: d.days.length ? T(d.days.length === 1 ? '{0} downloaded: {1} complete day ({2}).' : '{0} downloaded: {1} complete days ({2}).', d.name, fmtN(d.days.length), d.days.map(fmtDate).join(', ')) : T('{0} downloaded: no day of this month is complete yet.', d.name) }),
             // B4 (Astra M5): the RCM welding the morning dashboard's rework total leaves out, beside the figure
             d.rcm ? el('p', { class: 'note warn', text: T('RCM welding at the casting shop: {0} operations this month are in the file. The morning dashboard\'s rework total leaves them out (plant question 13); the register counts them.', fmtN(d.rcm)) }) : null,
             // B4 (Astra H4): the export is on the morning screen's rate basis
-            d.leftOut ? el('p', { class: 'note', text: T('{0} rejects without a production count are left out of the rate, as on the morning screen; they are in their own column of Rej. Trends.', fmtN(d.leftOut)) }) : null);
+            d.leftOut ? el('p', { class: 'note', text: T('{0} rejects without a production count are left out of the rate, as on the morning screen; they are in their own column of Rej. Trends.', fmtN(d.leftOut)) }) : null].filter(Boolean));
         } catch (e) { if (!e.stale) out.replaceChildren(el('p', { class: 'error', role: 'alert', text: e.message })); }
         finally { btn.disabled = false; }
       } });
@@ -1286,7 +1329,7 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B4 · qr-register-v5';
+  const APP_VERSION = 'B5 · qr-register-v6';
   async function aboutTablet() {
     const rows = [];
     const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));

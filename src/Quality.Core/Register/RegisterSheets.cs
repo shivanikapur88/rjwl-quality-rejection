@@ -125,8 +125,8 @@ public sealed class RegisterSheetsService
     /// <summary>B4 (Astra H5): the plant's sheets cover every shop, so reconciliation runs are plant-wide: only the plant Quality
     /// Manager and the administrator run them; Management may also list and open them. A shop Quality Manager does neither.</summary>
     private static bool MayReadAll(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager or RegisterRoles.Management;
-    private static bool MayReconcile(CurrentUser u) => u.IsAdministrator || RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;
-    private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is for the plant Quality Manager and the administrator (Management may read the runs).";
+    private static bool MayReconcile(CurrentUser u) => RegisterService.RoleOf(u) is RegisterRoles.PlantQualityManager;   // B5 (Astra M1): the plant QM only
+    private const string NotReconciler = "Reconciliation with the plant's sheets covers every shop: it is run by the plant Quality Manager only (Management and the administrator may read the runs).";
 
     public async Task<ServiceResult<DprExport>> ExportDprAsync(CurrentUser u, string? month)
     {
@@ -175,7 +175,7 @@ public sealed class RegisterSheetsService
         var verdict = summary.Status + ". " + summary.Verdict;
         var id = await _store.AddReconciliationAsync(new ReconciliationRun(0, sheet.Month, u.Id, at, fileName, sha, source.Length > 200 ? source[..200] : source, summary.Agree, summary.Differ, summary.RegisterOnly, summary.SheetOnly,
             verdict.Length > 400 ? verdict[..397] + "..." : verdict,
-            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
+            JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.WorkbookOnlyDays, summary.Status, summary.Verdict, summary.AllAgree, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
@@ -287,12 +287,22 @@ public sealed class RegisterSheetsService
         if (changes.Count == 0 && problems.Count == 0) changes.Add("No change: the set-up already matches.");
         if (problems.Count > 0 || req.DryRun) return ServiceResult<SetupResult>.Ok(new SetupResult(req.DryRun, false, problems, changes));
 
-        await _store.InTransactionAsync(async () =>
+        try
         {
-            foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes);
-            foreach (var p in mapPlan) await _store.SetStationMachinesAsync(p.Station, p.Ids, u.Id, at, from);
-            return true;
-        });
+            await _store.InTransactionAsync(async () =>
+            {
+                foreach (var p in userPlan) await _store.SetUserStationsAsync(p.UserId, p.Codes);
+                foreach (var p in mapPlan) await _store.SetStationMachinesAsync(p.Station, p.Ids, u.Id, at, from);
+                return true;
+            });
+        }
+        catch (StationMapSequenceException e)
+        {
+            // B5 (Astra M4): a change recorded after the check above (another administrator's): nothing of this set-up is written
+            var code = (await _master.GetMachineAsync(e.MachineId))?.MachineCode ?? $"machine {e.MachineId}";
+            problems.Add($"{code} already has a change from {e.Latest:yyyy-MM-dd HH:mm} UTC; a change dated earlier ({e.From:yyyy-MM-dd HH:mm} UTC) would be out of sequence. Nothing was applied. Give an effective date on or after it.");
+            return ServiceResult<SetupResult>.Ok(new SetupResult(false, false, problems, changes));
+        }
         return ServiceResult<SetupResult>.Ok(new SetupResult(false, true, problems, changes));
     }
 }

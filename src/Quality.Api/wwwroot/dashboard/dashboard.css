@@ -249,6 +249,10 @@ table .rowbtn { white-space: normal; overflow-wrap: break-word; }
 #tabs { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; overflow-x: auto; background: var(--surface-1); border-bottom: 1px solid var(--border);
   padding: 6px 24px; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
 #tabs a { color: var(--text-primary); background: none; border: 1px solid transparent; border-radius: var(--radius-sm); padding: 8px 12px; white-space: nowrap; font-weight: 600; text-decoration: none; }
+/* B5 (Astra M5): each tab is the containing block of its hidden "(shop-floor register)" text, so that absolutely placed text
+   stays inside the scrolling strip instead of widening the page */
+#tabs { position: relative; max-width: 100%; }
+#tabs a { position: relative; }
 #tabs a:hover { background: var(--row-hover); }
 #tabs a[aria-current="page"] { background: var(--brand-soft); border-color: var(--brand-2); box-shadow: inset 0 -3px 0 var(--brand-2); }
 #tabs a:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

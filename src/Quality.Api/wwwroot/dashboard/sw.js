@@ -3,7 +3,7 @@
 // It never stores report data or anything under /api: the numbers always come live from the server, and nothing
 // about rejections stays on a shared PC.
 'use strict';
-const VERSION = 'qr-dashboard-v31';   // raise after changing any dashboard file (old saved copies are then dropped)
+const VERSION = 'qr-dashboard-v32';   // raise after changing any dashboard file (old saved copies are then dropped)
 const SHELL = ['./', 'index.html', 'labels.html', 'dashboard.css', 'common.js', 'dashboard.js', 'analysis.js', 'labels.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/icon.svg', 'icons/favicon-32.png', 'icons/rico-logo-white.png', 'icons/rico-logo.png'];
 
@@ -15,7 +15,9 @@ self.addEventListener('install', ev => {
 });
 
 self.addEventListener('activate', ev => {
-  ev.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k))))
+  // B5 (Astra H3): only the dashboard's own older caches are dropped; the register's offline files (qr-register-*) on the same
+  // origin are not this worker's to delete
+  ev.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('qr-dashboard-') && k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
