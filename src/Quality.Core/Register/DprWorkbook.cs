@@ -275,7 +275,14 @@ public static class DprWorkbook
             if (mergedOnly.Contains(c)) return false;
             return (c == DprLayout.TDispatch && DispatchHead.IsMatch(h)) || (c == DprLayout.TLeftOut && LeftOutHead.IsMatch(h));
         }
-        bool Uncounted(int c) => c != DprLayout.TDate && !counted.Contains(c) && !Informational(c) && !IsCalculatedLabel(Head(c));
+        // B10 (Astra H5): a merge that may mean two measures decides FIRST: a column under it is neither informational nor calculated
+        // ("Rejection % of production" merged over P40:R40, which covers a counted column), so its figures are named
+        bool Uncounted(int c)
+        {
+            if (c == DprLayout.TDate || counted.Contains(c)) return false;
+            var h = Head(c);
+            return mergedOnly.Contains(c) || (!Informational(c) && !IsCalculatedLabel(h));
+        }
         void UncountedFigures(int r, DateOnly? date, string why)
         {
             foreach (var c in trRows[r].Where(c => Uncounted(c) && Figure(tr[r, c])))

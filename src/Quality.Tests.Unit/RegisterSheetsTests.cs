@@ -533,6 +533,20 @@ public sealed class RegisterSheetsTests
         Assert.False(wide.AllAgree);
     }
 
+    /// <summary>B10 (Astra H5): a calculated-looking heading merged over a counted column ("Rejection % of production" over P40:R40)
+    /// still names a figure under it; a heading merged over informational columns alone stays quiet.</summary>
+    [Fact]
+    public void B10_H5_a_percentage_heading_merged_over_a_counted_column_names_its_figure()
+    {
+        var pct = CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Rejection % of production\""), ("Q40", ""), ("MERGE", "P40:R40"), ("P41", "23")));
+        Assert.Equal("Rej. Trends!P41", Assert.Single(pct.Controls).Where);
+        Assert.False(pct.AllAgree);
+        // the same words on P alone (not merged) are calculated, as before
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Rejection % of production\""), ("P41", "0.05"))).AllAgree);
+        // the B9 M5 merge over O40:P40 stays quiet
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
+    }
+
     /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not
     /// agree"; a failed workbook check still withholds it.</summary>
     [Fact]
