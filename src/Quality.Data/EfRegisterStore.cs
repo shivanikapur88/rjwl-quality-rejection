@@ -309,6 +309,10 @@ public sealed class EfRegisterStore : IRegisterStore
     }
     private sealed class RetiredRow { public int RetiredBy { get; set; } public Guid? ReplacedBy { get; set; } }
 
+    /// <summary>B10 (Astra M4): see <see cref="IRegisterStore.ReplacedForAsync"/>.</summary>
+    public async Task<IReadOnlyList<Guid>> ReplacedForAsync(Guid replacementId) =>
+        await _db.Database.SqlQueryRaw<Guid>("SELECT SubmissionId AS [Value] FROM qa.RegisterRetiredIds WHERE ReplacedBy = {0}", replacementId).ToListAsync();
+
     public async Task<bool> TryInsertAsync(Submission s)
     {
         await using var tx = await BeginAsync();

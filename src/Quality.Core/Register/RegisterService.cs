@@ -31,6 +31,8 @@ public interface IRegisterStore
     /// <summary>B9 (Astra H1): inside the insert's transaction, under the retired id's lock: records <paramref name="replacementId"/>
     /// as the one correction of <paramref name="retiredId"/> (retired by <paramref name="userId"/>), or says why it cannot.</summary>
     Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId);
+    /// <summary>B10 (Astra M4): the retired ids whose correction is this submission (empty for an ordinary entry).</summary>
+    Task<IReadOnlyList<Guid>> ReplacedForAsync(Guid replacementId);
     /// <summary>B7 (Astra H1): inside the caller's transaction, take the id's lock (held to commit); true when the id is retired.</summary>
     Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
@@ -103,10 +105,10 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
 /// <param name="App">B9 (Astra H1): the register app's version (<see cref="RegisterApp.Current"/>); an operator's entry from an
 /// older version is refused (<c>app_out_of_date</c>) so that a tab left open on an old version cannot add a correction.</param>
 public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null,
-    Guid? ReplacesSubmissionId = null, int? App = null);
+    Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 9; }
+public static class RegisterApp { public const int Current = 10; }
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
@@ -304,16 +306,14 @@ public sealed class RegisterService
         // B7 (Astra H7): the register switch and the trial list are enforced here as well as on every register endpoint
         if (_options.Refusal(u) is { } off) return Fail<SubmitResult>(ErrorKind.Forbidden, off.Code, off.Message);
         if (r.SubmissionId == Guid.Empty) return Fail<SubmitResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
+        // B10 (Astra M4): an amendment is never also a tablet correction; refused before anything is answered or written
+        if (r.AmendsSubmissionId is not null && (r.ReplacesSubmissionId is not null || r.ReplacesAttemptId is not null))
+            return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", AmendIsNotCorrection);
+        // B10 (Astra M1): the earlier attempt of a correction is named only with the original entry it corrects, and differs from both
+        if (r.ReplacesAttemptId is { } att && (r.ReplacesSubmissionId is null || att == Guid.Empty || att == r.SubmissionId || att == r.ReplacesSubmissionId))
+            return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
         var existing = await _store.GetAsync(r.SubmissionId);
-        if (existing is not null)
-        {
-            // A retry of the same punch (same id, same person, same content) gets the same answer; anything else is refused.
-            var first = existing.Versions.OrderBy(v => v.VersionNo).First();
-            return existing.CreatedBy == u.Id && existing.Kind == r.Kind && existing.StationCode == r.StationCode && existing.ProductionDate == r.ProductionDate && existing.ShiftCode == r.ShiftCode
-                   && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload)
-                ? ServiceResult<SubmitResult>.Ok(new SubmitResult(existing, true))
-                : Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
-        }
+        if (existing is not null) return await ReplayAsync(u, r, existing);
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
         if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
         var role = RoleOf(u);
@@ -338,7 +338,8 @@ public sealed class RegisterService
             var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
             if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
             if (!station.Kinds.Contains(r.Kind)) return Fail<SubmitResult>(ErrorKind.Validation, "action_not_at_station", "This action is not done at this station.");
-            if (!(await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode)).Any(a => a.StationCode == station.Code))
+            var stints = (await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode)).Where(a => a.StationCode == station.Code).ToList();
+            if (stints.Count == 0)
                 return Fail<SubmitResult>(ErrorKind.Conflict, "shift_not_started", "Start your shift at this station first (sign in, choose the station and your machines).");
         }
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
@@ -354,27 +355,36 @@ public sealed class RegisterService
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
         // close cannot slip between the check and the insert and two entries for one machine-shift cannot both pass.
-        var outcome = await _store.InShiftLockAsync(station.ShopId, r.ProductionDate, r.ShiftCode, async () =>
+        async Task<ServiceResult<SubmitResult>?> work()
         {
             if (!amendment)
             {
                 var close = await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode);
                 if (ShiftCloseStatus.IsFinal(close?.Status)) return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
             }
+            // B10 (Astra H3): the stint is checked here, under the lock "Close my shift" takes, so a handover cannot slip between the
+            // check and the insert. After the operator handed over at this station (and has not started there again), a punch is
+            // refused unless the plant QM reopened the shift after that handover (the B3 recovery of a late entry).
+            if (!amendment && HandedOverHere(await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode), station.Code,
+                    await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode)))
+                return Fail<SubmitResult>(ErrorKind.Conflict, "stint_ended", StintEnded);
             // B7 (Astra H1): the id's lock, shared with retiring it; a retired id never becomes an entry
             if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Conflict, "id_retired", IdRetired);
+            // B10 (Astra M3): the proposed id is read again under its lock, before anything is linked: an entry stored meanwhile under
+            // it (another request) is answered as a retry, never linked to this correction's predecessor
+            if (await _store.GetAsync(r.SubmissionId) is not null) return null;
             if (!r.IsReversal && r.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, r.AmendsSubmissionId))
                 return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
             // B9 (Astra H1): a correction of a retired id is linked to it in this transaction, under that id's lock: one correction per
             // retired id, whichever tab, screen or version of the app sends a second one
+            // B10 (Astra M1): the ORIGINAL retired id is linked (one correction per original entry, whichever attempt sends it), then
+            // the earlier attempt this correction replaces (kept for the audit). B10 (Astra M3): once anything is linked, every refusal
+            // and a lost insert roll the whole transaction back (Abort), so a refused correction never consumes a link.
             if (!amendment && r.ReplacesSubmissionId is { } replaced)
             {
-                switch (await _store.LinkReplacementAsync(replaced, r.SubmissionId, u.Id))
-                {
-                    case ReplacementLink.AlreadyReplaced: return Fail<SubmitResult>(ErrorKind.Conflict, "already_corrected", AlreadyCorrected);
-                    case ReplacementLink.OtherOwner: return Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
-                    case ReplacementLink.NotRetired: return Fail<SubmitResult>(ErrorKind.Conflict, "replaces_not_retired", "The entry this corrects was not withdrawn on the server, so the correction was not stored. Show both entries to the Quality Manager.");
-                }
+                var first = await _store.LinkReplacementAsync(replaced, r.SubmissionId, u.Id);
+                if (LinkRefusal(first) is { } bad1) return bad1;
+                if (r.ReplacesAttemptId is { } attempt && LinkRefusal(await _store.LinkReplacementAsync(attempt, r.SubmissionId, u.Id)) is { } bad2) throw new Abort(bad2);
             }
             var now = Now;
             var s = new Submission
@@ -383,10 +393,64 @@ public sealed class RegisterService
                 CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason?.Trim(),
                 Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, null)],
             };
-            return await _store.TryInsertAsync(s) ? ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false)) : null;
-        });
-        return outcome ?? await SubmitAsync(u, r);   // a concurrent retry with the same id won the insert: answer as a retry
+            if (await _store.TryInsertAsync(s)) return ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false));
+            throw new Abort(null);   // B10 (Astra M3): another request inserted this id first: nothing of this one is kept
+        };
+        ServiceResult<SubmitResult>? outcome;
+        try { outcome = await _store.InShiftLockAsync(station.ShopId, r.ProductionDate, r.ShiftCode, work); }
+        catch (Abort a) { outcome = a.Result; }
+        if (outcome is not null) return outcome;
+        // a concurrent request with the same id won the insert: answer as a retry (or refuse a different entry)
+        var winner = await _store.GetAsync(r.SubmissionId);
+        return winner is not null ? await ReplayAsync(u, r, winner) : await SubmitAsync(u, r);
     }
+
+    /// <summary>B10 (Astra M3): thrown inside the shift's transaction to roll it back (a link written before a refusal or a lost
+    /// insert); Result is the answer (null: answer as a retry of the entry that won).</summary>
+    private sealed class Abort(ServiceResult<SubmitResult>? result) : Exception("aborted") { public ServiceResult<SubmitResult>? Result { get; } = result; }
+
+    private static ServiceResult<SubmitResult>? LinkRefusal(ReplacementLink link) => link switch
+    {
+        ReplacementLink.AlreadyReplaced => Fail<SubmitResult>(ErrorKind.Conflict, "already_corrected", AlreadyCorrected),
+        ReplacementLink.OtherOwner => Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one."),
+        ReplacementLink.NotRetired => Fail<SubmitResult>(ErrorKind.Conflict, "replaces_not_retired", "The entry this corrects was not withdrawn on the server, so the correction was not stored. Show both entries to the Quality Manager."),
+        _ => null,
+    };
+
+    /// <summary>A retry of the same punch (same id, same person, same content) gets the same answer; anything else is refused.
+    /// B10 (Astra M4): the entries a correction replaces are part of "the same": a retry must name exactly the retired ids the stored
+    /// entry was linked to (none for an ordinary entry), so a success is never answered for a link that was not recorded.</summary>
+    private async Task<ServiceResult<SubmitResult>> ReplayAsync(CurrentUser u, SubmitRequest r, Submission existing)
+    {
+        var first = existing.Versions.OrderBy(v => v.VersionNo).First();
+        var same = existing.CreatedBy == u.Id && existing.Kind == r.Kind && existing.StationCode == r.StationCode && existing.ProductionDate == r.ProductionDate && existing.ShiftCode == r.ShiftCode
+                   && existing.AmendsSubmissionId == r.AmendsSubmissionId && ApprovalSignature.PayloadHash(first.Payload) == ApprovalSignature.PayloadHash(r.Payload);
+        if (same)
+        {
+            var linked = (await _store.ReplacedForAsync(existing.SubmissionId)).ToHashSet();
+            var asked = new[] { r.ReplacesSubmissionId, r.ReplacesAttemptId }.Where(x => x is not null).Select(x => x!.Value).ToHashSet();
+            same = linked.SetEquals(asked);
+        }
+        return same ? ServiceResult<SubmitResult>.Ok(new SubmitResult(existing, true))
+            : Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
+    }
+
+    /// <summary>B10 (Astra H3): a stint still open: started and neither ended nor handed over.</summary>
+    private static bool OpenStint(ShiftAttendance a) => a.EndedAt is null && !a.HandedOver;
+    /// <summary>B10 (Astra H3): the operator's stints at this station are all over and the last of them was handed over, with no
+    /// reopen of the shift by the plant QM since. A stint ended only by starting at another station (no handover) still takes its
+    /// entries: they were punched there before the move.</summary>
+    private static bool HandedOverHere(IReadOnlyList<ShiftAttendance> mine, string stationCode, ShiftClose? close)
+    {
+        var here = mine.Where(a => a.StationCode == stationCode).ToList();
+        if (here.Count == 0 || here.Any(OpenStint)) return false;
+        var last = here.Where(a => a.HandedOver).MaxBy(a => a.HandoverAt);
+        if (last is null) return false;
+        return !(close?.ReopenedAt is DateTime re && re >= last.HandoverAt);
+    }
+
+    private const string StintEnded = "You handed over your shift at this station, so this entry was not stored. It stays on this tablet: if it belongs to this shift, start your shift here again and press Send again, or show it to the Quality Manager.";
+    private const string AmendIsNotCorrection = "An amendment cannot also be a correction of a tablet entry.";
 
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
 
