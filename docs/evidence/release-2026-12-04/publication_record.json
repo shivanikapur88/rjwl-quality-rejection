@@ -1,0 +1,19 @@
+{
+  "what": "Shared dashboard page v39 republished unchanged as store version 48",
+  "authorized": "the owner, 4 Dec 2026 ('merge deploy and republish')",
+  "store": "files collection of the shared dashboard artifact",
+  "order": [
+    "1. read: files/index.html at version 47, equal to the v39 build; all 7 files of the v39 build present in the store",
+    "2. files/index.html written with the same text, pinned to version 47; now version 48 (one atomic batch, one write)",
+    "3. read back at version 48: equal to what was written; SHA-256 equal to build/index.html"
+  ],
+  "datasets": "unchanged; no plant figures written",
+  "page": {
+    "store_version_before": 47,
+    "store_version_after": 48,
+    "index_html_sha256": "293038003304c572ef18c27cdc7a1c40b48f05054849f424920a3f80e8b193d1",
+    "index_html_bytes": 47929,
+    "other_parts_written": false
+  },
+  "content_change": "none: the merge of 4 Dec changed no file of the morning dashboard page"
+}
