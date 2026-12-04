@@ -64,8 +64,10 @@ const Outbox = (() => {
   /** B7 (Astra M2): claims an entry for sending, in ONE read-write transaction: read it, check no other tab claimed it less than
    *  claimMs ago, mark it "awaiting" and uncertain (an earlier send's unknown outcome is returned as priorUnknown), count the
    *  attempt and write the claim. Two tabs can never both claim it, with or without Web Locks. Resolves null when the entry is
-   *  gone, {busy} when another tab holds a fresh claim, else {item, priorUnknown}. */
-  function claim(id, tab, claimMs) {
+   *  gone, {busy, by, at, locks} when another tab holds a fresh claim, else {item, priorUnknown}. locks: this tab holds its own
+   *  Web Lock for as long as it lives, so another tab can tell whether it is still open. stale: {tab, at} of a claim found to
+   *  belong to a closed tab (its lock is gone); exactly that claim may be taken over. */
+  function claim(id, tab, claimMs, stale = null, locks = false) {
     return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
       const g = s.get(id);
       g.onerror = () => reject(g.error);
@@ -74,10 +76,12 @@ const Outbox = (() => {
         if (!it || it.state === 'refused') { resolve(null); return; }
         const at = it.sending ? Date.parse(it.sending.at) : NaN;
         // a claim of another tab within claimMs either way (a clock moved back still counts as recent)
-        if (it.sending && it.sending.tab !== tab && Math.abs(Date.now() - at) < claimMs) { resolve({ busy: true }); return; }
+        const mine = !it.sending || it.sending.tab === tab, old = !(Math.abs(Date.now() - at) < claimMs);
+        const closed = !!(stale && it.sending && stale.tab === it.sending.tab && stale.at === it.sending.at);
+        if (!mine && !old && !closed) { resolve({ busy: true, by: it.sending.tab, at: it.sending.at, locks: !!it.sending.locks }); return; }
         const priorUnknown = !!it.uncertain;
         const now = new Date().toISOString();
-        Object.assign(it, { state: 'awaiting', uncertain: true, attempts: (it.attempts || 0) + 1, lastTry: now, sending: { tab, at: now } });
+        Object.assign(it, { state: 'awaiting', uncertain: true, attempts: (it.attempts || 0) + 1, lastTry: now, sending: { tab, at: now, locks: !!locks } });
         const w = s.put(it);
         w.onerror = () => reject(w.error);
         w.onsuccess = () => resolve({ item: it, priorUnknown });

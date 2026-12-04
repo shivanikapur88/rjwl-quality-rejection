@@ -423,6 +423,22 @@
    *  same time; whether a send arrived is settled by the server (retire), never by a clock. */
   const CLAIM_MS = 120000, SEND_TIMEOUT_MS = 60000, LOOKUP_TIMEOUT_MS = 20000;
   const hasLocks = !!(navigator.locks && navigator.locks.request);
+  // B7: with Web Locks, this tab holds a lock of its own for as long as it is open. A claim by a tab whose lock is gone (the tab was
+  // closed or discarded during its send) is taken over at once instead of after CLAIM_MS; a claim by a tab without Web Locks, or
+  // one still open, is always respected.
+  const TAB_LOCK = t => 'qr.register.tab.' + t;
+  let tabLive = false;
+  if (hasLocks) try { navigator.locks.request(TAB_LOCK(TAB), () => { tabLive = true; return new Promise(() => { }); }).catch(() => { }); } catch { }
+  async function claimEntry(id) {
+    let c = await Outbox.claim(id, TAB, CLAIM_MS, null, tabLive);
+    if (c && c.busy && c.locks && hasLocks) {
+      // the claim was read first, then the locks: a tab that wrote the claim held its lock before it did, so if the lock is gone now
+      // the tab is gone, and only that same claim is taken over
+      let held = null; try { held = new Set(((await navigator.locks.query()).held || []).map(l => l.name)); } catch { }
+      if (held && !held.has(TAB_LOCK(c.by))) c = await Outbox.claim(id, TAB, CLAIM_MS, { tab: c.by, at: c.at }, tabLive);
+    }
+    return c;
+  }
   /** A request of the outbox, with its owner's token and a time limit (it is never dropped, and never waits for ever). */
   async function outboxCall(path, sess, opts = {}, ms = LOOKUP_TIMEOUT_MS) {
     const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
@@ -447,7 +463,7 @@
         }
         // B5 (Astra H1): the entry is marked "uncertain" on the tablet BEFORE it is sent, in the same transaction as the claim.
         // priorUnknown: an earlier send's outcome is unknown (uncertain from before).
-        let c; try { c = await Outbox.claim(queued.id, TAB, CLAIM_MS); } catch { if (mine()) scheduleRetry(); break; }
+        let c; try { c = await claimEntry(queued.id); } catch { if (mine()) scheduleRetry(); break; }
         if (!c) continue;                                       // gone: another tab settled it
         if (c.busy) { if (mine()) scheduleRetry(); continue; }  // another tab is sending it now
         const it = c.item, priorUnknown = c.priorUnknown;
