@@ -115,6 +115,9 @@ Stage B9 (Astra's B8 review) settled three readings:
 Stage B10 (Astra's B9 review) settled one more:
 - **A merge that may mean two measures is decided first.** A heading merged over a counted column ("Rejection % of production" over P40:R40) is neither informational nor calculated for any column under it: a figure there (23 at P41) is a failed check naming the cell. A merge within one informational column ("Total Dispatch Nos." over O40:P40) stays quiet, and "Rejection % of production" on a single column is still a calculated heading.
 
+Stage B11 (Astra's B10 review) settled one more:
+- **A counted column under a percentage heading is named.** A populated counted column whose own heading, merged or not, reads as a calculated figure ("Rejection % of production" merged over P40:R40, with P41 empty and 4 at R41) is a failed check naming the cell, the heading and the merge (*a figure in counted column R under "Rejection % of production" (merged P40:R40)…*): the register cannot tell whether it is a count. "Total Dispatch Nos." merged over O40:P40 with 23 at P41 still agrees, and so does the register's own export. Astra's B10 review asks that the first supervised reconciliation on a plant workbook be checked for exactly this flag before any parallel run.
+
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 
 ## Plant questions (unresolved)
