@@ -4,10 +4,10 @@ Code under test: branch `claude/shopfloor-register-b12` (stacked on B11 at `64c9
 
 | Check | Result | File |
 |---|---|---|
-| Synthetic walkthrough through the real screens (Chromium, fresh test databases): B2 journeys, B3 trial cases and sheets, B4–B12 cases, the dashboard's one sign-in | N_PASS of N_TOTAL checks pass | `summary.txt`, `results.json` (each B9–B12 check's `detail` holds the tablet entry numbers, close numbers, stints, database versions and server ids) |
-| Screenshots: phone, Android tablet portrait and landscape, desktop; English and Hindi | N_SHOTS (new in B12: 63–66) | `screenshots.md` |
+| Synthetic walkthrough through the real screens (Chromium, fresh test databases): B2 journeys, B3 trial cases and sheets, B4–B12 cases, the dashboard's one sign-in | 249 of 249 checks pass | `summary.txt`, `results.json` (each B9–B12 check's `detail` holds the tablet entry numbers, close numbers, stints, database versions and server ids) |
+| Screenshots: phone, Android tablet portrait and landscape, desktop; English and Hindi | 78 (new in B12: 63–66) | `screenshots.md` |
 | Accessibility (axe-core, WCAG 2.1 A and AA) on 15 screens | no serious or critical violation | `results.json` (`axe`) |
-| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build; claude.ai store mocked in the browser, nothing published) | DASH_RESULT | `dashboard_upload.json`, `register_export_expected.json` |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build; claude.ai store mocked in the browser, nothing published) | read without error; every dashboard check agrees; daily figures match the register (Overall 7.00 %); publish to the mock store completes | `dashboard_upload.json`, `register_export_expected.json` |
 | Integration suite on SQL Server (real API, low-privilege login) | 110 pass (register 36) | `integration_tests.txt` |
 | Unit suite | 511 pass (`RegisterSheetsTests` 36) | `unit_tests.txt` |
 | Die master tool (`tools/tests`) | 2 pass | — |
