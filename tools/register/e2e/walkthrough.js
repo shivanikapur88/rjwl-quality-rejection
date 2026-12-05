@@ -1623,6 +1623,8 @@ async function main() {
       catch (e) { const s = await p.evaluate(() => ({ incomplete: document.body.getAttribute('data-incomplete'), h2: [...document.querySelectorAll('h2')].filter(h => h.offsetParent).map(h => h.textContent).join(' | '), toast: (document.getElementById('toast') || {}).textContent || '' })).catch(x => ({ error: String(x) })); throw new Error(`reload did not reach an operator screen: ${JSON.stringify(s)}; ${e.message}`); }
       await settle(p);
     };
+    // reloads onto the start screen or the shift screen, then makes sure the shift is started (shift C)
+    const reloadOn = async p => { await p.reload(); await p.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }); await settle(p); await ready(p); };
     const gdcC = async () => list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'C' });
     const queue = p => p.evaluate(() => new Promise((res, rej) => {
       const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
@@ -2113,7 +2115,7 @@ async function main() {
       return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) });
     });
     await n11.route('**/api/register/submissions/*/retire', async r => { nrLooks++; const resp = await r.fetch(); const b = await resp.json(); if (b.held) dropRemark(b.held.submission); return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) }); });
-    await reloadTo(n11); await ready(n11);   // the B11 Close cases leave this tab on the start screen
+    await reloadOn(n11);   // the B11 Close cases leave this tab on the start screen
     await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 9, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-NOREMARK' });
     for (let i = 0; i < 60 && nrPosts < 1; i++) await n11.waitForTimeout(250);
     for (let i = 0; i < 6 && nrLooks < 1; i++) { await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await n11.waitForTimeout(2000); }
@@ -2231,7 +2233,7 @@ async function main() {
 
     // B13 M1 (T28f): a Close answered 200 with a receipt naming this number, this stint and Closed but another day and shift (the stint
     // is still open on the server) keeps its mark; a settle answer naming Closed for another shift settles nothing; Cancel settles it.
-    await reloadTo(n11); if (await onStart(n11)) await ready(n11);
+    await reloadOn(n11);
     await closeMyShift(n11);
     let rc1Posts = 0, rc1Body = null;
     await n11.route('**/api/register/shifts/close', r => { rc1Posts++; rc1Body = r.request().postDataJSON(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ExceptionsOpen', close: { closeId: rc1Body.closeId, attendanceId: rc1Body.attendanceId, outcome: 'Closed', shopId: GDC, productionDate: addDays(D2, -1), shiftCode: 'A' } }) }); });
@@ -2257,7 +2259,7 @@ async function main() {
     // Close"; once the tablet can write, Check settles it. Closed directly: the same, and the start screen shows the Close to check.
     const breakWrites = p => p.evaluate(() => { window.__endClose = Outbox.endClose; Outbox.endClose = () => Promise.reject(new Error('Synthetic: the tablet could not write.')); });
     const mendWrites = p => p.evaluate(() => { if (window.__endClose) Outbox.endClose = window.__endClose; });
-    await reloadTo(n11); if (await onStart(n11)) await ready(n11);
+    await reloadOn(n11);
     await closeMyShift(n11);
     await n11.route('**/api/register/shifts/close', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
     await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /without confirming this Close/);
@@ -2273,7 +2275,7 @@ async function main() {
     await n11.getByRole('button', { name: 'Check the Close' }).click();
     const m2Done = await toastLike(n11, /cancelled: your shift stays open/), m2After = await markOf(n11);
     // closed on the server directly, the tablet cannot record it
-    await reloadTo(n11); if (await onStart(n11)) await ready(n11);
+    await reloadOn(n11);
     await closeMyShift(n11);
     await breakWrites(n11);
     await n11.getByRole('button', { name: 'Close my shift' }).click();
