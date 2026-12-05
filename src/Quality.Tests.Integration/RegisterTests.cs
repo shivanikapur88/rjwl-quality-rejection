@@ -106,10 +106,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         "ENABLE TRIGGER qa.TR_RegisterStationMachineHistory_AppendOnly ON qa.RegisterStationMachineHistory; SELECT 1");
 
     private static async Task<Res> Start(HttpClient c, string? station, DateOnly d, string shift, params int[] machines) =>
-        await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { stationCode = station, productionDate = d, shiftCode = shift, machineIds = machines }));
+        await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { stationCode = station, productionDate = d, shiftCode = shift, machineIds = machines, app = RegisterApp.Current }));
 
     private static async Task<Res> StartQm(HttpClient c, int shopId, DateOnly d, string shift) =>
-        await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift }));
+        await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift, app = RegisterApp.Current }));
 
     private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null,
         Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null, Guid? stint = null) =>
@@ -164,7 +164,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             if (me.ValueKind == JsonValueKind.Object && me.TryGetProperty("context", out var ctx))
                 stint = await LatestStint(ctx.GetProperty("userId").GetInt32(), shopId, d, shift);
         }
-        return await Read(await c.PostAsJsonAsync("/api/register/shifts/close", new { shopId, productionDate = d, shiftCode = shift, unsyncedOnDevice = unsynced, attendanceId = stint, closeId }));
+        return await Read(await c.PostAsJsonAsync("/api/register/shifts/close", new { shopId, productionDate = d, shiftCode = shift, unsyncedOnDevice = unsynced, attendanceId = stint, closeId, app = RegisterApp.Current }));
     }
     private async Task<Guid?> LatestStint(int userId, int shopId, DateOnly d, string shift) =>
         await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ISNULL((SELECT TOP 1 CONVERT(nvarchar(36), Id) FROM qa.ShiftAttendance WHERE UserId = @u AND ShopId = @s AND ProductionDate = @d AND ShiftCode = @sh AND StationCode IS NOT NULL ORDER BY CASE WHEN EndedAt IS NULL THEN 0 ELSE 1 END, StartedAt DESC), N'')",
@@ -1547,7 +1547,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(stintB, (await Ctx(fl.OpG)).GetProperty("openShift").GetProperty("id").GetGuid());
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterCloseOps WHERE CloseId = @id AND Outcome = N'Closed'", ("@id", closeX)));
         // a Close that names no stint, a stint of another shift, or a used number with another stint, closes nothing
-        var noStint = await Read(await fl.OpG.PostAsJsonAsync("/api/register/shifts/close", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", unsyncedOnDevice = 0 }));
+        var noStint = await Read(await fl.OpG.PostAsJsonAsync("/api/register/shifts/close", new { shopId = fl.Gdc, productionDate = D, shiftCode = "B", unsyncedOnDevice = 0, app = RegisterApp.Current }));
         Assert.Equal((HttpStatusCode.BadRequest, "attendance_required"), (noStint.Status, noStint.Code));
         Assert.Equal("attendance_mismatch", (await Close(fl.OpG, fl.Gdc, D, "A", stint: stintB)).Code);
         Assert.Equal("close_id_reused", (await Close(fl.OpG, fl.Gdc, D, "B", closeId: closeX, stint: stintB)).Code);
@@ -1703,15 +1703,64 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A", closeId: Guid.NewGuid(), stint: s2)).Status);
         Assert.Equal((true, true), await StintRow(s2));
 
-        // L1: exactly the current app: 11 and 12 are out of date, 14 (or anything else) is not supported; 13 is stored
-        foreach (var (app, code) in new[] { (11, "app_out_of_date"), (12, "app_out_of_date"), (14, "app_not_supported"), (99, "app_not_supported") })
+        // L1: exactly the current app: the two before it are out of date, the next one (or anything else) is not supported
+        const int cur = RegisterApp.Current;
+        foreach (var (app, code) in new[] { (cur - 2, "app_out_of_date"), (cur - 1, "app_out_of_date"), (cur + 1, "app_not_supported"), (99, "app_not_supported") })
         {
-            var r = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, $"SYN-B13-APP{app}"), Guid.NewGuid(), app: app, stint: sb);
+            var r = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, $"SYN-B13-APPX{app}"), Guid.NewGuid(), app: app, stint: sb);
             Assert.Equal((HttpStatusCode.Conflict, code), (r.Status, r.Code));
         }
-        Assert.Equal(13, RegisterApp.Current);
-        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, "SYN-B13-APP13"), Guid.NewGuid(), app: 13, stint: sb)).Status);
-        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterVersions WHERE Payload LIKE '%SYN-B13-APP1[124]%' OR Payload LIKE '%SYN-B13-APP99%'"));
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, "SYN-B13-APPCUR"), Guid.NewGuid(), app: cur, stint: sb)).Status);
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterVersions WHERE Payload LIKE '%SYN-B13-APPX%'"));
+    }
+
+    /// <summary>B14 (Astra M1): a wholly cached older app can sign in but cannot change an operator's state: a shift start and a NEW
+    /// Close need the current app (older or missing: app_out_of_date; any other: app_not_supported) and change nothing. A repeat of a
+    /// Close that was done is answered whatever the version, and an earlier Close is settled by its number without a version.</summary>
+    [Fact]
+    public async Task B14_M1_state_changes_need_the_current_app_and_settles_stay_open()
+    {
+        var D = new DateOnly(2031, 12, 16);
+        await using var fl = await FloorAsync(D, "B14");
+        const int cur = RegisterApp.Current;
+        Task<Res> StartApp(int? app) => Post(fl.OpG, "/api/register/shift/start", new { stationCode = "GDC-CAST", productionDate = D, shiftCode = "A", machineIds = new[] { fl.G1 }, app });
+        Task<Res> CloseApp(Guid id, Guid stint, int? app) => Post(fl.OpG, "/api/register/shifts/close", new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", unsyncedOnDevice = 0, attendanceId = stint, closeId = id, app });
+        Task<int> Stints() => SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE ShopId = @s AND ProductionDate = @d", ("@s", fl.Gdc), ("@d", D));
+        Task<int> Ops(Guid id) => SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterCloseOps WHERE CloseId = @id", ("@id", id));
+
+        // a shift start from no version, an older one or an unknown one is refused and starts nothing
+        foreach (var (app, code) in new (int?, string)[] { (null, "app_out_of_date"), (cur - 1, "app_out_of_date"), (cur + 1, "app_not_supported") })
+        {
+            var r = await StartApp(app);
+            Assert.Equal((HttpStatusCode.Conflict, code), (r.Status, r.Code));
+        }
+        Assert.Equal(0, await Stints());
+        var s = await StartApp(cur); Assert.True(s.Status == HttpStatusCode.OK, s.ToString());
+        var stint = s.Body.GetProperty("id").GetGuid();
+
+        // a NEW Close from an older app (or none) is refused: the stint stays open and the number is not used
+        var old = Guid.NewGuid();
+        foreach (var (app, code) in new (int?, string)[] { (null, "app_out_of_date"), (cur - 1, "app_out_of_date"), (cur + 1, "app_not_supported") })
+        {
+            var r = await CloseApp(old, stint, app);
+            Assert.Equal((HttpStatusCode.Conflict, code), (r.Status, r.Code));
+        }
+        Assert.Equal(0, await Ops(old));
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE Id = @id AND EndedAt IS NOT NULL", ("@id", stint)));
+        // that number is settled without a version: never seen, so cancelled (and refused if it arrives later)
+        var st = await Post(fl.OpG, $"/api/register/shifts/close/{old}/settle", new { cancel = true });
+        Assert.True(st.Status == HttpStatusCode.OK, st.ToString());
+        Assert.Equal("Cancelled", st.Body.GetProperty("outcome").GetString());
+
+        // the current app closes; a repeat of that Close from an older screen gets the stored answer and changes nothing
+        var done = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.OK, (await CloseApp(done, stint, cur)).Status);
+        var rep = await CloseApp(done, stint, cur - 1);
+        Assert.True(rep.Status == HttpStatusCode.OK, rep.ToString());
+        Assert.Equal(done, rep.Body.GetProperty("close").GetProperty("closeId").GetGuid());
+        Assert.Equal(1, await Ops(done));
+        // and its settle needs no version either
+        Assert.Equal("Closed", (await Post(fl.OpG, $"/api/register/shifts/close/{done}/settle", new { cancel = false })).Body.GetProperty("outcome").GetString());
     }
 
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's

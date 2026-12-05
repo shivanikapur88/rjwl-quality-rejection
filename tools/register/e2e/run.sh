@@ -22,6 +22,8 @@ node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed.json"
 # Day 1 of the walkthrough is the production day before the test day: the synthetic machines are dated as in service for
 # the last 30 days (their creation record is moved back), as plant machines are. Test database only.
 eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
+# B14 (Astra H2): the service worker must hold the content hashes of the files it will be checked against
+node "$ROOT/tools/register/bundle.js" --check
 node "$ROOT/tools/register/e2e/walkthrough.js" http://127.0.0.1:5091 "$OUT" "$AXE"
 # B3 (optional): the register's DPR export through the morning dashboard's own "Upload sheets" (a synthetic dashboard page,
 # with the claude.ai store mocked in the browser: nothing is published). DASHBOARD_PAGE = the dashboard v39 synthetic build.
