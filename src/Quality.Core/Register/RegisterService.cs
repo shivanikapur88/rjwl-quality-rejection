@@ -120,7 +120,15 @@ public sealed record SubmitRequest(Guid SubmissionId, string Kind, string Statio
     Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 13; }
+public static class RegisterApp
+{
+    public const int Current = 14;
+    /// <summary>B14 (Astra M1): the code and text for an operator's state change (entry, shift start, Close) from a screen that is not
+    /// the current register app: older is <c>app_out_of_date</c>, any other version (or none) <c>app_not_supported</c>. A screen that
+    /// sends no version is an older one. Settling an earlier Close or entry by its number stays open to every version.</summary>
+    public static (string Code, bool Older)? Check(int? app) =>
+        (app ?? 0) < Current ? ("app_out_of_date", true) : app != Current ? ("app_not_supported", false) : null;
+}
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
@@ -359,8 +367,7 @@ public sealed class RegisterService
             // tablet and is sent by the current app after a reload
             // B13 (Astra L1): exactly the current app: an older screen is out of date, and a version this server does not know (newer,
             // or not a register version at all) is refused too, so the server guarantees one protocol per release
-            if ((r.App ?? 0) < RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_out_of_date", AppOutOfDate);
-            if (r.App != RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_not_supported", AppNotSupported);
+            if (RegisterApp.Check(r.App) is { } bad) return Fail<SubmitResult>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDate : AppNotSupported);
             if (r.ReplacesSubmissionId is { } rep && (rep == Guid.Empty || rep == r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
             var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
             if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
@@ -502,6 +509,8 @@ public sealed class RegisterService
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
 
     private const string AppNotSupported = "This screen is a register version this server does not run, so the entry was not stored. It stays on this tablet: tell IT, and keep the tablet until it is checked.";
+    private const string AppOutOfDateAction = "This screen is an older version of the register, so nothing was changed. Reload the register (close it and open it again) and try again there. If this stays, do not use the tablet: tell IT.";
+    private const string AppNotSupportedAction = "This screen is a register version this server does not run, so nothing was changed. Tell IT, and keep the tablet until it is checked.";
     private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again), and a person checks it there before it is sent.";
     private const string AlreadyCorrected = "This entry was already corrected under another number, so this copy was not stored. Check your entries and discard this copy.";
 
@@ -651,9 +660,13 @@ public sealed class RegisterService
     }
 
     /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
-    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds)
+    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null)
     {
         var role = RoleOf(u);
+        // B14 (Astra M1): an operator's shift start comes from the current register app only (an older app kept whole by its worker
+        // cannot start a stint either)
+        if (role == RegisterRoles.Operator && RegisterApp.Check(app) is { } bad)
+            return Fail<ShiftAttendance>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive)) return Fail<ShiftAttendance>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (date > DateOnly.FromDateTime(Now).AddDays(1) || date < DateOnly.FromDateTime(Now).AddDays(-1)) return Fail<ShiftAttendance>(ErrorKind.Validation, "date_out_of_range", "A shift is started on its own production day.");
         int shop; string? code = null; var machines = (machineIds ?? []).Distinct().ToList();
@@ -803,7 +816,7 @@ public sealed class RegisterService
     /// only that stint is ended, and handed over with this person's earlier stints of the shop-shift that already ended; a stint in
     /// another shop, shift or station is never touched. B11 (Astra H3): <paramref name="closeId"/> is the Close's own number; a
     /// repeat is answered without doing it again, and a Close cancelled by a settle is refused.
-    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0, Guid? attendanceId = null, Guid? closeId = null)
+    public async Task<ServiceResult<HandoverView>> CloseShiftAsync(CurrentUser u, int shopId, DateOnly date, string shift, int unsyncedOnDevice = 0, Guid? attendanceId = null, Guid? closeId = null, int? app = null)
     {
         var role = RoleOf(u);
         var reviewer = await MayReviewAsync(u, shopId, date, shift);
@@ -831,6 +844,12 @@ public sealed class RegisterService
                         return Fail<HandoverView>(ErrorKind.Conflict, "close_cancelled", CloseCancelled);
                     return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0) with { Close = new CloseReceipt(op.CloseId, op.AttendanceId!.Value, op.Outcome, shopId, date, shift) });
                 }
+                // B14 (Astra M1): a NEW Close comes from the current register app only. A wholly cached older app (its worker serves
+                // every file, so the stale-file guard never runs) can sign in but cannot close a stint. A repeat of a Close that was
+                // already done is answered above whatever the version (it changes nothing), and an earlier Close is settled by its
+                // number (shifts/close/{id}/settle takes no version)
+                if (RegisterApp.Check(app) is { } bad)
+                    return Fail<HandoverView>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
                 // B11 (Astra H4): "Close my shift" closes the stint it names, in this shop-shift, and nothing else
                 var all = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint).ToList();
                 var target = all.FirstOrDefault(a => a.Id == attendanceId);
