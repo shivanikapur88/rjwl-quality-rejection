@@ -1617,7 +1617,12 @@ async function main() {
     {   // B10 cases (Astra's B9 review): their own block scope, on a browser context of their own (a fresh tablet queue), GDC shift C of day 2
     const shiftC = p => startShift(p, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
     const ready = async p => { if (await onStart(p)) await shiftC(p); await settle(p); };
-    const reloadTo = async p => { await p.reload(); await p.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(p); };
+    const reloadTo = async p => {
+      await p.reload();
+      try { await p.waitForSelector('#outboxCount', { timeout: 20000 }); }
+      catch (e) { const s = await p.evaluate(() => ({ incomplete: document.body.getAttribute('data-incomplete'), h2: [...document.querySelectorAll('h2')].filter(h => h.offsetParent).map(h => h.textContent).join(' | '), toast: (document.getElementById('toast') || {}).textContent || '' })).catch(x => ({ error: String(x) })); throw new Error(`reload did not reach an operator screen: ${JSON.stringify(s)}; ${e.message}`); }
+      await settle(p);
+    };
     const gdcC = async () => list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'C' });
     const queue = p => p.evaluate(() => new Promise((res, rej) => {
       const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
@@ -2022,27 +2027,31 @@ async function main() {
       const untouched = async () => { const q = (await queue(peek)).filter(x => x.id === X9 || x.id === X11); return q.length === 2 && q.every(x => !x.held && x.state === 'saved'); };
       let fails = 0;
       const fail503 = r => { fails++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: this file did not download.' }); };
-      // (a)
-      await cx.route('**/register/b13/register.js', fail503); await cx.route('**/register/b13/outbox.js', fail503);
-      await px.reload(); await px.waitForTimeout(4500);
-      const a = await px.evaluate(() => { const b = document.getElementById('booting'); return { booting: !!b && getComputedStyle(b).visibility === 'visible', text: b ? b.innerText : '', build: document.documentElement.getAttribute('data-build'), login: !document.getElementById('login').hidden }; });
-      const vA = await dbVersion(peek), okA = await untouched(), postsA = postsX, failsA = fails;
-      await shot(px, '67_b13_h2_scripts_did_not_arrive', 'tablet', 'B13 (Astra H2, trial T27c): the B13 page arrived but its screen and queue scripts did not (503). Nothing ran over the tablet\'s queue (still database version 4, both older entries unchanged, nothing sent); the page says the update did not finish.');
-      // (b)
+      // (b) first, while the old worker still holds its B10 page: the page and the old screen and queue scripts do not arrive, and
+      // neither do the B13 scripts (so the B13 worker cannot install); the old worker supplies its saved copies; the network gives
+      // i18n.js under its old name, which is now the guard
       const pageRe = /\/register\/(index\.html)?$/;
       await cx.route(pageRe, fail503); await cx.route('**/register/register.js', fail503); await cx.route('**/register/outbox.js', fail503);
+      await cx.route('**/register/b13/register.js', fail503); await cx.route('**/register/b13/outbox.js', fail503);
       const errsBefore = u13sw.errors.length;
       await px.reload(); await px.waitForTimeout(3500);
       const b = await px.evaluate(() => ({ stale: !!document.getElementById('stale') && window.__qrStale === true, text: (document.getElementById('stale') || {}).innerText || '', build: document.documentElement.getAttribute('data-build'), b10: typeof Outbox !== 'undefined' && Outbox.VERSION === 4 }));
-      const vB = await dbVersion(peek), okB = await untouched(), postsB = postsX, failsB = fails - failsA;
-      await shot(px, '68_b13_h2_old_page_stopped_by_guard', 'tablet', 'B13 (Astra H2, trial T27c): the page did not arrive either, so the old worker supplied its saved B10 page, screen and queue scripts; the network gave the language file under its old name, which is now the guard. The B10 screen cannot open the tablet\'s queue or send: nothing changed, nothing sent.');
+      const vB = await dbVersion(peek), okB = await untouched(), postsB = postsX, failsB = fails;
+      await shot(px, '67_b13_h2_old_page_stopped_by_guard', 'tablet', 'B13 (Astra H2, trial T27c): the page did not arrive, so the old worker supplied its saved B10 page, screen and queue scripts; the network gave the language file under its old name, which is now the guard. The B10 screen cannot open the tablet\'s queue or send: nothing changed, nothing sent.');
       // the stopped B10 screen fails when it reaches for the queue or the network: those are the guard working, not errors of the register
       const stoppedErrors = u13sw.errors.splice(errsBefore);
-      for (const [u, h] of [[pageRe, fail503], ['**/register/register.js', fail503], ['**/register/outbox.js', fail503], ['**/register/b13/register.js', fail503], ['**/register/b13/outbox.js', fail503]]) await cx.unroute(u, h);
-      t27c = { ok: swReady && v10 === 4 && failsA >= 2 && a.booting && /did not finish updating/.test(a.text) && a.build === 'B13' && !a.login && vA === 4 && okA && postsA === 0,
-        detail: `B10 worker ready ${swReady}, database with B10 ${v10}; (a) b13 scripts refused ${failsA}×, page ${a.build}, opening note shown ${a.booting}, sign-in shown ${a.login}, database ${vA}, entries unchanged ${okA}, POSTs ${postsA}` };
+      for (const [u, h] of [[pageRe, fail503], ['**/register/register.js', fail503], ['**/register/outbox.js', fail503]]) await cx.unroute(u, h);
+      // (a) the B13 page arrives but its screen and queue scripts still do not: the B13 worker cannot install, the old one stays
+      await px.reload(); await px.waitForTimeout(4500);
+      const a = await px.evaluate(() => { const b = document.getElementById('booting'); return { booting: !!b && getComputedStyle(b).visibility === 'visible', text: b ? b.innerText : '', build: document.documentElement.getAttribute('data-build'), login: !document.getElementById('login').hidden }; });
+      const wA = await workerOf(px);
+      const vA = await dbVersion(peek), okA = await untouched(), postsA = postsX, failsA = fails - failsB;
+      await shot(px, '68_b13_h2_scripts_did_not_arrive', 'tablet', 'B13 (Astra H2, trial T27c): the B13 page arrived but its screen and queue scripts did not (503). Nothing ran over the tablet\'s queue (still database version 4, both older entries unchanged, nothing sent); the page says the update did not finish, and the old worker is still the tablet\'s app.');
+      for (const [u, h] of [['**/register/b13/register.js', fail503], ['**/register/b13/outbox.js', fail503]]) await cx.unroute(u, h);
+      t27c = { ok: swReady && v10 === 4 && failsA >= 2 && a.booting && /did not finish updating/.test(a.text) && a.build === 'B13' && !a.login && !!wA && wA.build === undefined && vA === 4 && okA && postsA === 0,
+        detail: `B10 worker ready ${swReady}, database with B10 ${v10}; (b) b13 scripts refused ${failsA}×, page ${a.build}, opening note shown ${a.booting}, sign-in shown ${a.login}, worker still the old one ${!!wA && wA.build === undefined}, database ${vA}, entries unchanged ${okA}, POSTs ${postsA}` };
       t27cb = { ok: failsB >= 2 && b.stale && /did not finish updating/.test(b.text) && b.build === null && vB === 4 && okB && postsB === 0,
-        detail: `(b) page and old scripts refused ${failsB}× (old worker's copies used), B10 page ${b.build === null}, B10 queue file loaded ${b.b10}, guard shown ${b.stale}, database ${vB}, entries unchanged ${okB}, POSTs ${postsB}; the stopped B10 screen's failures (${stoppedErrors.length}): ${stoppedErrors.slice(0, 2).join(' | ').slice(0, 160)}` };
+        detail: `(a) page, old and b13 scripts refused ${failsB}× (old worker's copies used), B10 page ${b.build === null}, B10 queue file loaded ${b.b10}, guard shown ${b.stale}, database ${vB}, entries unchanged ${okB}, POSTs ${postsB}; the stopped B10 screen's failures (${stoppedErrors.length}): ${stoppedErrors.slice(0, 2).join(' | ').slice(0, 160)}` };
       // (c) everything downloads: B13 through the old worker, which then hands over to the B13 worker and its bundle
       await px.reload(); await px.waitForSelector('#loginForm', { timeout: 20000 });
       let wb = null; for (let i = 0; i < 40; i++) { wb = await workerOf(px); if (wb && wb.build === 'B13') break; await px.waitForTimeout(500); }
@@ -2060,27 +2069,25 @@ async function main() {
       await shot(px, '69_b13_h2_offline_reload_bundle', 'tablet', 'B13 (Astra H2, trial T27c/T27d): reloaded with the network off. "About this tablet" shows that the page and its files are B13 and that the B13 worker keeps its whole bundle; both older copies are held for the cutover inventory.');
       await px.click('#dlgOk').catch(() => { });
       await cx.setOffline(false);
-      // (e) a next version: its worker cannot download its files, and the network offers a page of that build; neither is used
-      const reg = fs.readFileSync(path.resolve(__dirname, '../../../src/Quality.Api/wwwroot/register/sw.js'), 'utf8').replace("const BUILD = 'B13';", "const BUILD = 'B14';").replace("'qr-register-v14'", "'qr-register-v15-synthetic'").replace(/b13\//g, 'b14/');
+      // (e) the network offers a page of another build (B14, whose files do not download): the worker serves the page from its own
+      // bundle, so the B14 page is never used. (A worker whose files do not all download never installs: case (a).)
       const page14 = fs.readFileSync(path.resolve(__dirname, '../../../src/Quality.Api/wwwroot/register/index.html'), 'utf8').replace('data-build="B13"', 'data-build="B14"').replace(/b13\//g, 'b14/');
       let b14 = 0;
-      const sw14 = r => r.fulfill({ status: 200, contentType: 'text/javascript', body: reg }), html14 = r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page14 }), files14 = r => { b14++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: B14 did not download.' }); };
-      await cx.route('**/register/sw.js', sw14); await cx.route(pageRe, html14); await cx.route('**/register/b14/**', files14);
-      await px.evaluate(() => navigator.serviceWorker.getRegistration().then(g => g && g.update()).catch(() => { }));
-      await px.waitForTimeout(4000);
+      const html14 = r => r.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: page14 }), files14 = r => { b14++; return r.fulfill({ status: 503, contentType: 'text/plain', body: 'Synthetic: B14 did not download.' }); };
+      await cx.route(pageRe, html14); await cx.route('**/register/b14/**', files14);
       await px.reload(); await px.waitForSelector('#app:not([hidden]) h2', { timeout: 20000 }).catch(() => { });
       const e = { build: await px.evaluate(() => document.documentElement.getAttribute('data-build')), worker: await workerOf(px), b14 };
-      await cx.unroute('**/register/sw.js', sw14); await cx.unroute(pageRe, html14); await cx.unroute('**/register/b14/**', files14);
+      await cx.unroute(pageRe, html14); await cx.unroute('**/register/b14/**', files14);
       const full = w => !!w && w.build === 'B13' && w.saved === w.total && w.total > 10;
       t27cc = { ok: full(wb) && full(wb2) && v13 === 6 && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && h9.inheritedFrom === 4 && postsX === 0 && rowsX === 0
           && offBuild === 'B13' && /page, screen, queue and language files: B13/.test(panel) && /version B13 is kept on this tablet \((\d+) of \1 files\)/.test(panel) && panel.includes(X9) && panel.includes(X11) && !/SYN-B13-BUNDLE/.test(panel)
-          && e.build === 'B13' && full(e.worker) && e.b14 >= 1,
-        detail: `(c) worker ${wb && wb.build} ${wb && wb.saved}/${wb && wb.total}, after reload ${wb2 && wb2.build}; database ${v13}; ${X9} held ${h9 && h9.held} from ${h9 && h9.inheritedFrom}, ${X11} held ${h11 && h11.held}; POSTs ${postsX}, server rows ${rowsX}; (d) offline reload page ${offBuild}, panel names the build ${/files: B13/.test(panel)} and the worker's bundle ${/version B13 is kept/.test(panel)}, lists both numbers ${panel.includes(X9) && panel.includes(X11)}, remarks shown ${/SYN-B13-BUNDLE/.test(panel)}; (e) next version's files refused ${e.b14}×, page still ${e.build}, worker ${e.worker && e.worker.build} ${e.worker && e.worker.saved}/${e.worker && e.worker.total}` };
+          && e.build === 'B13' && full(e.worker) && e.b14 === 0,
+        detail: `(c) worker ${wb && wb.build} ${wb && wb.saved}/${wb && wb.total}, after reload ${wb2 && wb2.build}; database ${v13}; ${X9} held ${h9 && h9.held} from ${h9 && h9.inheritedFrom}, ${X11} held ${h11 && h11.held}; POSTs ${postsX}, server rows ${rowsX}; (d) offline reload page ${offBuild}, panel names the build ${/files: B13/.test(panel)} and the worker's bundle ${/version B13 is kept/.test(panel)}, lists both numbers ${panel.includes(X9) && panel.includes(X11)}, remarks shown ${/SYN-B13-BUNDLE/.test(panel)}; (e) B14 page offered by the network, its files asked for ${e.b14}×, page still ${e.build}, worker ${e.worker && e.worker.build} ${e.worker && e.worker.saved}/${e.worker && e.worker.total}` };
       await peek.close();
     }
-    check('B13 H2 (T27c a): the page arrives but its screen and queue scripts do not: nothing runs over the queue (database still version 4, entries unchanged, nothing sent) and the page says the update did not finish', t27c.ok, t27c.detail);
-    check('B13 H2 (T27c b): the old worker supplies its B10 page, screen and queue scripts and the network the language file: the guard stops the B10 screen before it opens the queue or sends (database version 4, entries unchanged, nothing sent)', t27cb.ok, t27cb.detail);
-    check('B13 H2 (T27c c-e): once everything downloads the B13 worker serves its whole bundle; B13 holds both older copies (database version 6) and sends nothing; an offline reload comes from that bundle and This tablet says so; a next version whose files do not all arrive does not replace it', t27cc.ok, t27cc.detail);
+    check('B13 H2 (T27c b): the page arrives but its screen and queue scripts do not: nothing runs over the queue (database still version 4, entries unchanged, nothing sent) and the page says the update did not finish', t27c.ok, t27c.detail);
+    check('B13 H2 (T27c a): the old worker supplies its B10 page, screen and queue scripts and the network the language file: the guard stops the B10 screen before it opens the queue or sends (database version 4, entries unchanged, nothing sent)', t27cb.ok, t27cb.detail);
+    check('B13 H2 (T27c c-e): once everything downloads the B13 worker serves its whole bundle; B13 holds both older copies (database version 6) and sends nothing; an offline reload comes from that bundle and This tablet says so; a page of another build offered by the network is not used', t27cc.ok, t27cc.detail);
     // B12 H1 / B13 L1: the server accepts exactly the current app: a B11 or B12 screen is out of date, an unknown version is not supported
     const appEntry = n => call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B13-APP' + n }), app: n });
     const [old11, old12, new14] = [await appEntry(11), await appEntry(12), await appEntry(14)];
