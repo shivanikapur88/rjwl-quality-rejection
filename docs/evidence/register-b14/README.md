@@ -1,5 +1,11 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## Synthetic defect-booking rehearsal
+
+The [standalone rehearsal](../../../tools/register/booking-preview/index.html) is a local design exercise with a simulated queue and role switcher. It sits outside the release bundle. The inputs used for the six layouts are column headings and arithmetic. Every example entry and comparison figure is synthetic.
+
+`tools/register/e2e/booking_preview.js` exercised all six reports, the warm-up and setting exclusions, a zero rate basis, a leak booked to the previous month, a repeated FI observation, an offline resend under one number, rework OK and NG, returns, amendments and reversals. It checked the management view, workshop examples, page overflow at 360, 800 and 1280 pixels, and zero HTTP requests. The Chromium suite passed. The existing B14 recovery suite, bundle verification (14 files) and Hindi coverage (486 screen sentences and 91 refusals) also passed.
+
 ## B14 review follow-up
 
 The original walkthrough, screenshots and SQL logs below describe commit `6844791`. The follow-up was checked separately with synthetic data.

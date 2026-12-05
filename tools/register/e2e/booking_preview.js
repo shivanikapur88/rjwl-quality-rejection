@@ -1,0 +1,238 @@
+"use strict";
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { pathToFileURL } = require("node:url");
+const { chromium } = require("playwright");
+
+(async () => {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH || undefined,
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 800, height: 1100 },
+    });
+    const errors = [],
+      network = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("request", (r) => {
+      if (/^https?:/.test(r.url())) network.push(r.url());
+    });
+    await page.goto(
+      pathToFileURL(path.resolve(__dirname, "../booking-preview/index.html"))
+        .href,
+    );
+    const role = (name) =>
+      page
+        .getByRole("navigation")
+        .getByRole("button", { name, exact: true })
+        .click();
+    const act = (id, name) =>
+      page
+        .locator("article")
+        .filter({
+          has: page.getByRole("heading", {
+            name: new RegExp("^#" + id + " ·"),
+          }),
+        })
+        .getByRole("button", { name, exact: true })
+        .click();
+    const msg = () => page.locator("#message").innerText();
+    const count = async (label) =>
+      Number(
+        await page
+          .locator(".metric")
+          .filter({ hasText: label })
+          .locator("b")
+          .innerText(),
+      );
+    const pick = (id, v) => page.locator("#" + id).selectOption(v);
+    await role("Management");
+    assert.equal(await count("Rework operations"), 3);
+    assert.equal(await count("Recovered wheels"), 2);
+    assert.equal(await count("Rejected wheels"), 7);
+    assert.equal(await page.getByText("Agrees", { exact: true }).count(), 6);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Approve and post", exact: true })
+        .count(),
+      0,
+    );
+    for (const stage of ["gdc", "post", "mr", "mc", "pt", "fi"]) {
+      await pick("reportStage", stage);
+      const sheet = page.locator("table").first();
+      const h = await sheet.locator("thead th").allTextContents();
+      assert.ok(h.includes(stage === "mr" ? "Rej. Qty" : "Total"));
+      assert.equal(
+        h.length,
+        stage === "mr" ? 27 : ["gdc", "post"].includes(stage) ? 32 : 38,
+      );
+      if (stage === "mr") {
+        const row = await sheet
+          .locator("tbody tr")
+          .first()
+          .locator("td")
+          .allTextContents();
+        assert.equal(row[h.indexOf("SETTING")], "1");
+        assert.equal(row[h.indexOf("Rej. Qty")], "1");
+        assert.equal(row[h.indexOf("%")], "1.00%");
+      }
+    }
+    await role("Verifier");
+    await act(4, "Verify");
+    await role("Approver");
+    await act(4, "Approve and post");
+    await role("Management");
+    assert.equal(await count("Rejected wheels"), 8);
+    assert.equal(await count("Rework operations"), 3);
+    assert.equal(await count("Recovered wheels"), 2);
+    assert.equal(
+      await page.getByText("Differs by +1", { exact: true }).count(),
+      1,
+    );
+    await role("Approver");
+    await act(8, "Approve and post");
+    await role("Management");
+    await page.locator("#period").fill("2026-11");
+    await pick("reportStage", "mc");
+    assert.equal(await count("Rejected wheels"), 1);
+    assert.ok((await page.locator("table").first().innerText()).includes("#8"));
+    await role("Maker");
+    await pick("stage", "post");
+    assert.ok(!(await page.locator("#defect").innerText()).includes("Warm-Up"));
+    await pick("stage", "fi");
+    await page.locator("#wheel").fill("W-103");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /already has a rejection/);
+    await pick("kind", "Follow-up");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /#15/);
+    await page.getByRole("button", { name: "Simulate offline" }).click();
+    await page.locator("#wheel").fill("W-200");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /#16.*Saved/);
+    await page
+      .getByRole("button", { name: "Lose next delivery answer" })
+      .click();
+    await page.getByRole("button", { name: "Reconnect mock tablet" }).click();
+    assert.ok(
+      await page.getByText(/Awaiting mock server confirmation/).isVisible(),
+    );
+    await page.reload();
+    await page.getByRole("button", { name: "Retry delivery" }).click();
+    await page.getByRole("button", { name: "Retry delivery" }).click();
+    await role("Verifier");
+    assert.equal(await page.locator("#note16").count(), 1);
+    await act(11, "Verify");
+    assert.match(await msg(), /Choose OK or NG/);
+    await pick("outcome11", "OK");
+    await act(11, "Verify");
+    await page.locator("#note16").fill("Confirm cavity");
+    await act(16, "Return");
+    await role("Maker");
+    await act(16, "Correct entry");
+    await pick("cavity", "C2");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /#16/);
+    await pick("stage", "mr");
+    await pick("kind", "Receipt");
+    await page.locator("#received").fill("0");
+    await page.locator("#date").fill("2026-12-06");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /#17/);
+    await role("Verifier");
+    await act(17, "Verify");
+    await role("Approver");
+    await act(17, "Approve and post");
+    await role("Management");
+    await page.locator("#period").fill("2026-12");
+    await pick("reportStage", "mr");
+    assert.ok(
+      (await page.locator("table").first().innerText()).includes("Unassessed"),
+    );
+    await role("Verifier");
+    await page
+      .locator("summary")
+      .filter({ hasText: /^\d+ posted entries$/ })
+      .click();
+    await page.locator("#reason7").fill("Synthetic recode");
+    await pick("proposalDefect7", "DENT");
+    await act(7, "Request amendment");
+    await role("Approver");
+    await act(7, "Accept request");
+    await role("Management");
+    await pick("reportStage", "mr");
+    const sheet = page.locator("table").first(),
+      cols = await sheet.locator("thead th").allTextContents(),
+      vals = await sheet
+        .locator("tbody tr")
+        .first()
+        .locator("td")
+        .allTextContents();
+    assert.equal(vals[cols.indexOf("DENT")], "1");
+    assert.equal(vals[cols.indexOf("CHATTERING")], "0");
+    await role("Verifier");
+    await page
+      .locator("summary")
+      .filter({ hasText: /^\d+ posted entries$/ })
+      .click();
+    await page.locator("#reason7").fill("Training reversal");
+    await act(7, "Request reversal");
+    await role("Approver");
+    await act(7, "Accept request");
+    await role("Management");
+    assert.equal(await count("Rejected wheels"), 7);
+    for (const w of [360, 800, 1280]) {
+      await page.setViewportSize({ width: w, height: 900 });
+      for (const name of [
+        "Maker",
+        "Verifier",
+        "Approver",
+        "Management",
+        "Plant decisions",
+      ]) {
+        await role(name);
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          name + " overflow at " + w,
+        );
+      }
+    }
+    await role("Plant decisions");
+    await pick("case2", "2");
+    assert.match(
+      await page.locator("#answer2").innerText(),
+      /1 final rejected wheel/,
+    );
+    await role("Management");
+    assert.equal(await count("Rejected wheels"), 7);
+    await role("Maker");
+    await pick("stage", "pt");
+    await pick("kind", "Rework");
+    await pick("cause", "POROSITY");
+    await page.locator("#wheel").fill("W-300");
+    await page.getByRole("button", { name: "Save punch" }).click();
+    assert.match(await msg(), /#18/);
+    await role("Verifier");
+    assert.ok(
+      (
+        await page
+          .locator("article")
+          .filter({ has: page.getByRole("heading", { name: /^#18 ·/ }) })
+          .innerText()
+      ).includes("POROSITY"),
+    );
+    assert.deepEqual(errors, []);
+    assert.deepEqual(network, []);
+    console.log(
+      "PASS: six sheet layouts, formula exclusions, late leak, rework and FI, offline retry, return, zero exposure, amendment, reversal, read-only view and responsive layout.",
+    );
+  } finally {
+    await browser.close();
+  }
+})().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});

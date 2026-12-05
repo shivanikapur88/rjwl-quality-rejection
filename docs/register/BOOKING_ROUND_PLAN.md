@@ -29,3 +29,12 @@ Use a worked case with three wheels sent for rework. Two pass, one fails and is 
 ## Release decision
 
 The crosswalk, mock screens and reconciliation fixtures can proceed with synthetic data. Record Sam’s and plant Quality’s answers before enabling new booking, approval or reporting rules. The first real-workbook comparison stays at the plant. Device trials, access scope and monthly reconciliation remain prerequisites for a parallel run. Sheet retirement requires separate plant sign-off.
+
+## Open the interactive rehearsal
+
+Download [the standalone mock-up](../../tools/register/booking-preview/index.html) and open the HTML file in a browser. It contains synthetic wheel references and the six sheet layouts. It runs offline and keeps this rehearsal in the current tab. The role buttons switch simulated people. The plant register and its sign-in are separate.
+
+1. In **Maker**, select a stage, machine, model, cavity and defect. Simulate offline or lose a delivery answer, punch one wheel and retry under the same entry number. The machine shop MR screen also accepts the quantity received from casting.
+2. In **Verifier**, give each rework operation an OK or NG disposition. Verify an entry or return it with a reason. In **Approver**, post it or send it back. A verifier can propose an amendment or reversal of a posted entry for a separate approver.
+3. In **Management**, pick a month and stage. Inspect the sheet columns, the reconciliation against the fixed synthetic opening totals, the underlying punch numbers and the handover queue. Try posting the FI reject for W-103. The three rework operations and two recovered wheels stay in their own measures.
+4. Look at November for the late air leak after approving it. Use **Plant decisions** to take unresolved rules to the meeting. The reference fixture is a training control. A variance after posting new punches is expected.

@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Defect booking rehearsal · RJWL</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #132f36;
+        --dark: #10373c;
+        --green: #096454;
+        --line: #bdcecb;
+        --muted: #465d60;
+        --paper: #fff;
+        --bg: #f2f5f2;
+        font:
+          16px/1.48 "Source Sans 3",
+          system-ui,
+          "DejaVu Sans",
+          sans-serif;
+        color: var(--ink);
+        background: var(--bg);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      header {
+        background: var(--dark);
+        color: white;
+        padding: 22px max(18px, calc((100vw - 1160px) / 2));
+      }
+      header p {
+        margin: 3px 0;
+        color: #d7eae3;
+      }
+      h1 {
+        font-size: clamp(1.5rem, 4vw, 2.3rem);
+        line-height: 1.14;
+        margin: 3px 0 8px;
+      }
+      h2,
+      h3 {
+        line-height: 1.23;
+        margin: 0 0 12px;
+      }
+      h2 {
+        font-size: 1.48rem;
+      }
+      main,
+      nav {
+        max-width: 1196px;
+        margin: auto;
+        padding: 16px 18px;
+      }
+      nav {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      button,
+      input,
+      select {
+        font: inherit;
+        min-height: 48px;
+        border: 1px solid #8fa4a1;
+        border-radius: 6px;
+        padding: 8px 12px;
+        background: white;
+        color: var(--ink);
+      }
+      button {
+        cursor: pointer;
+        font-weight: 650;
+      }
+      button:hover,
+      button:focus-visible {
+        border-color: var(--green);
+        box-shadow: 0 0 0 2px #abcfbe;
+      }
+      button:disabled {
+        cursor: default;
+        opacity: 0.7;
+      }
+      button[aria-current="page"],
+      .primary {
+        background: var(--green);
+        color: white;
+        border-color: var(--green);
+      }
+      :focus-visible {
+        outline: 3px solid #9a5800;
+        outline-offset: 3px;
+      }
+      main {
+        padding-top: 0;
+      }
+      .panel {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin-bottom: 14px;
+        padding: clamp(14px, 3vw, 24px);
+      }
+      .fields {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
+        gap: 14px;
+        margin: 14px 0;
+      }
+      label {
+        display: grid;
+        gap: 4px;
+        font-weight: 650;
+      }
+      input,
+      select {
+        width: 100%;
+        min-width: 0;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      .note {
+        color: var(--muted);
+        margin: 6px 0 12px;
+      }
+      .warn {
+        border-left: 4px solid #a76b04;
+        background: #fff4d7;
+        padding: 9px 12px;
+      }
+      .status {
+        font-weight: 700;
+        color: var(--green);
+        margin: 0;
+      }
+      .status:not(:empty) {
+        padding: 8px 0;
+      }
+      .cards {
+        display: grid;
+        gap: 12px;
+        grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
+      }
+      .entry {
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        padding: 14px;
+      }
+      .entry h3 {
+        font-size: 1.08rem;
+      }
+      .entry p {
+        margin: 5px 0;
+      }
+      .entry .fields {
+        margin: 8px 0;
+      }
+      .metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .metric {
+        flex: 1;
+        min-width: 125px;
+        background: #eaf3ee;
+        border-left: 3px solid #347665;
+        padding: 10px;
+      }
+      .metric b {
+        font-size: 1.5rem;
+        display: block;
+        font-variant-numeric: tabular-nums;
+      }
+      .scroll {
+        overflow: auto;
+        max-width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        text-align: left;
+        font-size: 0.92rem;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #d5dfdc;
+        padding: 8px 10px;
+        vertical-align: top;
+        white-space: nowrap;
+      }
+      th {
+        background: #e9f1ed;
+      }
+      .scroll caption {
+        padding: 8px;
+        font-weight: 700;
+        text-align: left;
+      }
+      .entry small,
+      small {
+        color: var(--muted);
+      }
+      details {
+        margin-top: 12px;
+      }
+      summary {
+        cursor: pointer;
+        min-height: 44px;
+        padding: 8px 0;
+        font-weight: 650;
+      }
+      .tag {
+        font-size: 0.83rem;
+        padding: 3px 7px;
+        background: #eaf0ee;
+        border-radius: 4px;
+      }
+      dt {
+        font-weight: 700;
+      }
+      dd {
+        margin: 0 0 12px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      #view:focus {
+        outline: none;
+      }
+      #storage {
+        margin: 0;
+      }
+      @media (max-width: 560px) {
+        nav button {
+          flex: 1 1 42%;
+        }
+        main,
+        nav {
+          padding-left: 10px;
+          padding-right: 10px;
+        }
+        .panel {
+          padding: 14px;
+        }
+        .row > button {
+          flex-grow: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <p>RJWL Quality · Synthetic rehearsal</p>
+      <h1>Defect booking register</h1>
+      <p>
+        Practise one-wheel entry, review and sheet reconciliation. Changes stay
+        in this tab.
+      </p>
+    </header>
+    <nav aria-label="Rehearsal screens" id="nav"></nav>
+    <main>
+      <p role="status" aria-live="polite" id="message" class="status"></p>
+      <p id="storage" role="alert"></p>
+      <div id="view" tabindex="-1"></div>
+    </main>
+    <script>
+      "use strict";
+      // Only public layout headings are used. No workbook records are included.
+      const catalog = {
+        casting: [
+          "Warm-Up",
+          "Bore B/H CR",
+          "Spoke B.H CR",
+          "Rim Non Filling",
+          "Hub Non Filling",
+          "Pin Deep CR",
+          "CI Ring Crack CR",
+          "Hub Crack CR",
+          "Spoke Crack CR",
+          "Spk Non-Filling",
+          "Spoke Bend CR",
+          "Cold Shot CR",
+          "Gate Broken",
+          "Hub Bend CR",
+          "Riser Cut CR",
+          "Gas Block CR",
+          "Casting Jam",
+          "Hub B/H",
+          "CI Ring Shift CR",
+          "CI Ring Flash",
+          "Rim Bend/Casting bend",
+          "Dent CR",
+          "Shrinkage CR",
+          "Side Mould M/M",
+          "Riser Non Filling",
+          "Sand Drop",
+          "Engraving Not Visible",
+          "Others CR",
+        ],
+        mr: [
+          "BEARING BORE O/S",
+          "CHATTERING",
+          "DIMENSION NG",
+          "POWER CUT",
+          "WALL THICKNESS NG",
+          "SETTING",
+          "DENT",
+          "VALVE HOLE OUT",
+          "M/C STEP",
+          "INSERT BROKEN",
+          "OVALITY",
+          "CI RING CHIP OFF",
+          "M/C SHIFT",
+          "WHEEL SLIP",
+          "CI RING DIA O/S",
+          "RIM UNCLEAN",
+          "OPERATION MISS",
+          "RUN OUT NG",
+          "VMC OUT",
+          "OTHERS",
+        ],
+        cram: [
+          "C.I. RING UNCLEAN",
+          "C.I. RING SHIFT CRAM",
+          "C.I. RING CRACK CRAM",
+          "C.I. RING BROKEN",
+          "C.I. RING BLOW HOLE",
+          "B.H ON RIM",
+          "RIM PROFILE UNCLEAN",
+          "HUB BEND CRAM",
+          "B.H. ON HUB",
+          "PIN DEEP CRAM",
+          "LUG HEIGHT O/S /UNCLEAN",
+          "OD UNCLEAN",
+          "NON FILLING",
+          "RISER CUT CRAM",
+          "BORE SHIFT",
+          "SPOKE B/H",
+          "COLD SHOT CRAM",
+          "CASTING CRACK",
+          "BORE BLOW HOLE",
+          "AIR LEAKAGE",
+          "POROSITY",
+          "DENT CRAM",
+          "SHRINKAGE CRAM",
+          "HARDNESS LOW",
+          "BORE FACE U/C",
+          "RISER FACE UNCLEAN",
+          "OVER DIE COAT",
+          "GAS BLOCK CRAM",
+          "CATCHING",
+          "RUN OUT",
+          "SPOKE BEND CRAM",
+          "PAINT PEEL OFF",
+          "OVER DFT",
+          "OTHERS CRAM",
+        ],
+      };
+      const stages = {
+        gdc: "1 · GDC",
+        post: "2 · Post operations",
+        mr: "3A · Machine shop MR",
+        mc: "3B · Machine shop CRAM",
+        pt: "4 · PT CRAM",
+        fi: "5 · FI CRAM",
+      };
+      const columns = (s) =>
+        catalog[
+          s === "mr" ? "mr" : ["post", "gdc"].includes(s) ? "casting" : "cram"
+        ];
+      const machines = {
+        gdc: ["CAST-01", "CAST-02"],
+        post: ["POST-01"],
+        mr: ["MC-01", "MC-02"],
+        mc: ["MC-01", "MC-02"],
+        pt: ["PT-01"],
+        fi: ["FI-01"],
+      };
+      const models = { "Demo Front": ["C1", "C2"], "Demo Rear": ["R1", "R2"] };
+      const operations = {
+        gdc: ["Welding"],
+        post: ["Welding", "Finishing"],
+        mr: ["Bearing bore"],
+        mc: ["Bearing bore"],
+        pt: ["Welding", "Runout"],
+        fi: ["Casting rework", "Paint rework"],
+      };
+      const decisions = [
+        [
+          "Post-operations warm-up",
+          "The workbook has a Warm-Up column. The maker flow offers CR or rework here. Quality must identify its source before enabling this punch.",
+        ],
+        [
+          "Setting and machining exposure",
+          "The MR sheet displays Setting but excludes it from Rej. Qty. The existing register books setting once under CR. Confirm department ownership and the source of quantity received from casting.",
+        ],
+        [
+          "Cavity and machine",
+          "The slides ask for machine, model and cavity at each station. Confirm what downstream operators can identify and when “Unknown” may be accepted.",
+        ],
+        [
+          "Review and shift cover",
+          "Quality must name the verifier and approver for each shift, whether the same person may act at both levels, and who covers absence.",
+        ],
+        [
+          "Rework and repeat sightings",
+          "Confirm the identity used for one wheel, what OK and NG mean, when NG becomes final scrap, and whether RCM welding belongs in the morning total.",
+        ],
+        [
+          "One-piece entry and dates",
+          "Confirm batch exceptions, the source of casting date for a late leak, and how to reopen a closed reporting period.",
+        ],
+      ];
+      const workshopCases = [
+        [
+          "Warm-up",
+          "One warm-up wheel at casting appears again during post operations.",
+          [
+            ["Choose an interpretation", ""],
+            [
+              "Carry the earlier count",
+              "One warm-up wheel across both stages. Post operations shows a reference to the GDC punch.",
+            ],
+            [
+              "New warm-up event",
+              "Two events would be visible. Quality must identify whether there are two distinct wheels before counting a second loss.",
+            ],
+            [
+              "Leave the post column unused",
+              "One warm-up punch at GDC. The post-operations column has no entry.",
+            ],
+          ],
+        ],
+        [
+          "Setting",
+          "Of 100 wheels received, one has a machining defect and one is used for setting.",
+          [
+            ["Choose an interpretation", ""],
+            [
+              "Read the supplied MR sheet",
+              "MR Rej. Qty = 1 of 100 (1.00%). Setting is displayed separately.",
+            ],
+            [
+              "Review the existing CR booking",
+              "One MR reject and one setting booked under CR. Two distinct wheels in the combined loss count.",
+            ],
+          ],
+        ],
+        [
+          "Rework follow-up",
+          "Three wheels receive one operation each. Two pass and one is seen at FI.",
+          [
+            ["Choose an interpretation", ""],
+            [
+              "NG awaits disposition",
+              "3 operations, 2 recovered wheels, 1 unresolved wheel, 0 final rejects from this case.",
+            ],
+            [
+              "FI confirms final scrap",
+              "3 operations, 2 recovered wheels, 1 final rejected wheel. Further observations reference that wheel.",
+            ],
+          ],
+        ],
+      ];
+      function workshop() {
+        return panel(
+          "Compare booking interpretations",
+          '<p class="note">Change a worked example for discussion. The examples use separate figures from the six booking sheets.</p>' +
+            workshopCases
+              .map(
+                ([name, prompt, opts], i) =>
+                  '<div class="entry"><h3>' +
+                  esc(name) +
+                  "</h3><p>" +
+                  esc(prompt) +
+                  "</p>" +
+                  label(
+                    "Interpretation",
+                    select(
+                      "case" + i,
+                      opts.map(([title], j) => [String(j), title]),
+                      "0",
+                      'data-case="' + i + '"',
+                    ),
+                  ) +
+                  '<p id="answer' +
+                  i +
+                  '" role="status"></p></div>',
+              )
+              .join(""),
+        );
+      }
+      const roles = ["Maker", "Verifier", "Approver", "Management"];
+      const states = {
+        local: "Saved on mock tablet",
+        submitted: "Awaiting verification",
+        verified: "Awaiting final approval",
+        returned: "Returned to maker",
+        posted: "Posted",
+        reversed: "Reversed",
+        void: "Voided",
+      };
+      const owner = {
+        local: "Maker",
+        submitted: "Verifier",
+        verified: "Approver",
+        returned: "Maker",
+        posted: "Management",
+        reversed: "Management",
+        void: "Management",
+      };
+      const $ = (id) => document.getElementById(id);
+      const esc = (x) =>
+        String(x ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      const opt = (items, selected) =>
+        items
+          .map((item) => {
+            const [v, t] = Array.isArray(item) ? item : [item, item];
+            return (
+              '<option value="' +
+              esc(v) +
+              '"' +
+              (v === selected ? " selected" : "") +
+              ">" +
+              esc(t) +
+              "</option>"
+            );
+          })
+          .join("");
+      const label = (t, html) => "<label>" + esc(t) + html + "</label>";
+      const select = (id, items, val, extra = "") =>
+        '<select id="' +
+        id +
+        '" ' +
+        extra +
+        ">" +
+        opt(items, val) +
+        "</select>";
+      const button = (t, act, id = "", primary = false) =>
+        '<button type="button" data-act="' +
+        act +
+        '" data-id="' +
+        esc(id) +
+        '" class="' +
+        (primary ? "primary" : "") +
+        '">' +
+        esc(t) +
+        "</button>";
+      const panel = (title, body) =>
+        '<section class="panel"><h2>' +
+        esc(title) +
+        "</h2>" +
+        body +
+        "</section>";
+      const metric = (t, n) =>
+        '<div class="metric"><b>' + esc(n) + "</b>" + esc(t) + "</div>";
+      const day = "2026-12-05",
+        key = "rjwl.synthetic.booking.preview.v1";
+      function log(e, role, action, details = "") {
+        e.audit.push({ role, action, details, at: new Date().toISOString() });
+      }
+      function entry(
+        id,
+        wheel,
+        stage,
+        kind,
+        defect,
+        status = "submitted",
+        extras = {},
+      ) {
+        const e = {
+          id,
+          wheel,
+          stage,
+          kind,
+          defect,
+          status,
+          model: "Demo Front",
+          cavity: "C1",
+          machine: machines[stage][0],
+          shift: "A",
+          date: day,
+          cast: day,
+          cause: kind === "Rework" ? "CASTING CRACK" : "",
+          outcome: "",
+          revision: 1,
+          audit: [],
+          ...extras,
+        };
+        log(
+          e,
+          "Maker",
+          "Punched",
+          [
+            e.wheel,
+            e.machine,
+            e.model,
+            e.cavity,
+            e.date,
+            e.shift,
+            e.kind,
+            e.defect,
+            e.cause,
+          ]
+            .filter(Boolean)
+            .join(" · "),
+        );
+        if (["verified", "posted"].includes(status))
+          log(e, "Verifier", "Verified", e.outcome);
+        if (status === "posted") log(e, "Approver", "Posted");
+        return e;
+      }
+      function seed() {
+        return {
+          version: 1,
+          next: 15,
+          offline: false,
+          loseAnswer: false,
+          entries: [
+            entry(1, "W-101", "pt", "Rework", "Welding", "posted", {
+              outcome: "OK",
+            }),
+            entry(2, "W-102", "pt", "Rework", "Welding", "posted", {
+              outcome: "OK",
+            }),
+            entry(3, "W-103", "pt", "Rework", "Welding", "posted", {
+              outcome: "NG",
+            }),
+            entry(4, "W-103", "fi", "Reject", "CASTING CRACK", "submitted"),
+            entry(5, "W-104", "gdc", "Reject", "Warm-Up", "posted"),
+            entry(6, "W-105", "mr", "Reject", "SETTING", "posted"),
+            entry(7, "W-106", "mr", "Reject", "CHATTERING", "posted"),
+            entry(8, "W-107", "mc", "Reject", "AIR LEAKAGE", "verified", {
+              cast: "2026-11-30",
+            }),
+            entry(9, "W-108", "post", "Reject", "Cold Shot CR", "posted"),
+            entry(10, "W-109", "gdc", "Reject", "Cold Shot CR", "posted"),
+            entry(11, "W-110", "fi", "Rework", "Paint rework", "submitted"),
+            entry(12, "W-111", "pt", "Reject", "POROSITY", "posted"),
+            entry(13, "W-112", "mc", "Reject", "POROSITY", "posted"),
+            entry(14, "—", "mr", "Receipt", "Received from casting", "posted", {
+              qty: 100,
+              cavity: "—",
+              customer: "Demo customer",
+            }),
+          ],
+        };
+      }
+      let data = seed(),
+        screen = "Maker",
+        stage = "gdc",
+        reportStage = "gdc",
+        period = "2026-12",
+        editId = null,
+        writeWarning = false;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key));
+        if (saved?.version === 1 && Array.isArray(saved.entries)) data = saved;
+      } catch {
+        writeWarning = true;
+      }
+      function save() {
+        try {
+          sessionStorage.setItem(key, JSON.stringify(data));
+        } catch {
+          writeWarning = true;
+        }
+        if (writeWarning)
+          $("storage").textContent =
+            "Browser storage unavailable. Keep this tab open during the rehearsal.";
+      }
+      function message(t) {
+        $("message").textContent = t;
+      }
+      function audit(e) {
+        return (
+          "<details><summary>Entry " +
+          e.id +
+          " history</summary><ol>" +
+          e.audit
+            .map(
+              (a) =>
+                "<li>" +
+                esc(
+                  a.role +
+                    " · " +
+                    a.action +
+                    (a.details ? " · " + a.details : "") +
+                    " · " +
+                    a.at,
+                ) +
+                "</li>",
+            )
+            .join("") +
+          "</ol></details>"
+        );
+      }
+      function card(e, actions = "") {
+        return (
+          '<article class="entry"><h3>#' +
+          e.id +
+          " · " +
+          esc(e.wheel) +
+          ' <span class="tag">' +
+          esc(states[e.status]) +
+          "</span></h3><p>" +
+          esc(
+            stages[e.stage] +
+              " · " +
+              e.kind +
+              " · " +
+              e.defect +
+              (e.cause ? " · " + e.cause : ""),
+          ) +
+          "</p><p>" +
+          esc(
+            e.machine +
+              " · " +
+              e.model +
+              " · " +
+              e.cavity +
+              " · " +
+              (e.qty ?? 1) +
+              " " +
+              (e.kind === "Rework" ? "operation" : "pcs"),
+          ) +
+          "</p><small>" +
+          esc(
+            e.date +
+              " · Shift " +
+              e.shift +
+              " · " +
+              owner[e.status] +
+              " · Revision " +
+              e.revision,
+          ) +
+          "</small>" +
+          (e.outcome
+            ? "<p>Rework disposition: " + esc(e.outcome) + "</p>"
+            : "") +
+          (e.note ? "<p>Review note: " + esc(e.note) + "</p>" : "") +
+          actions +
+          audit(e) +
+          "</article>"
+        );
+      }
+      function cards(arr, fn) {
+        return arr.length
+          ? '<div class="cards">' + arr.map(fn).join("") + "</div>"
+          : '<p class="note">No entries in this queue.</p>';
+      }
+      function choices(s, kind) {
+        if (kind === "Receipt") return ["Received from casting"];
+        if (kind === "Rework") return operations[s];
+        return columns(s).filter((v) => s !== "post" || v !== "Warm-Up");
+      }
+      function kinds(s) {
+        return s === "mr"
+          ? ["Reject", "Rework", "Follow-up", "Receipt"]
+          : ["Reject", "Rework", "Follow-up"];
+      }
+      function maker() {
+        const e = data.entries.find((x) => x.id === editId);
+        const s = e?.stage || stage;
+        return (
+          panel(
+            e ? "Correct returned entry #" + e.id : "Punch one wheel",
+            '<form id="punch"><div class="fields">' +
+              label(
+                "Booking stage",
+                select("stage", Object.entries(stages), s),
+              ) +
+              label("Machine", select("machine", machines[s], e?.machine)) +
+              label("Model", select("model", Object.keys(models), e?.model)) +
+              label(
+                "Casting cavity",
+                select(
+                  "cavity",
+                  [...models[e?.model || "Demo Front"], "Unknown"],
+                  e?.cavity,
+                ),
+              ) +
+              label("Action", select("kind", kinds(s), e?.kind)) +
+              label(
+                "Defect or operation",
+                select("defect", choices(s, e?.kind || "Reject"), e?.defect),
+              ) +
+              label(
+                "Defect requiring rework",
+                select("cause", columns(s), e?.cause),
+              ) +
+              label(
+                "Received pieces",
+                '<input type="number" id="received" min="0" max="100000" step="1" value="' +
+                  esc(e?.qty ?? "") +
+                  '">',
+              ) +
+              label(
+                "Wheel reference (synthetic)",
+                '<input id="wheel" required maxlength="24" pattern="[A-Za-z0-9-]{1,24}" value="' +
+                  esc(e?.kind === "Receipt" ? "" : e?.wheel || "") +
+                  '" placeholder="W-201">',
+              ) +
+              label(
+                "Detection day",
+                '<input type="date" required id="date" value="' +
+                  esc(e?.date || day) +
+                  '">',
+              ) +
+              label(
+                "Casting day",
+                '<input type="date" required id="cast" value="' +
+                  esc(e?.cast || day) +
+                  '">',
+              ) +
+              label("Shift", select("shift", ["A", "B", "C"], e?.shift)) +
+              '</div><p class="note">Rejects and rework use one piece per punch. Use a follow-up when the same wheel is seen again. Machining receipts carry their received quantity.</p><div class="row"><button class="primary">Save punch</button>' +
+              (e ? button("Cancel correction", "cancel-edit") : "") +
+              "</div></form>",
+          ) +
+          panel(
+            "Tablet queue",
+            '<div class="row">' +
+              button(
+                data.offline ? "Reconnect mock tablet" : "Simulate offline",
+                "network",
+              ) +
+              button("Retry delivery", "retry") +
+              button(
+                data.loseAnswer
+                  ? "Cancel lost-answer simulation"
+                  : "Lose next delivery answer",
+                "lose",
+              ) +
+              '</div><p class="note">' +
+              (data.offline
+                ? "Offline · entries wait under their original numbers."
+                : "Online · submitted entries are ready for verification.") +
+              "</p>" +
+              cards(
+                data.entries.filter((e) =>
+                  ["local", "returned"].includes(e.status),
+                ),
+                (e) =>
+                  card(
+                    e,
+                    e.status === "returned"
+                      ? button("Correct entry", "edit", e.id)
+                      : e.delivered
+                        ? "<p>Awaiting mock server confirmation. Retry this number.</p>"
+                        : "",
+                  ),
+              ),
+          )
+        );
+      }
+      function review() {
+        const verify = screen === "Verifier",
+          from = verify ? "submitted" : "verified";
+        return panel(
+          verify ? "Verify maker entries" : "Approve verified entries",
+          '<p class="note">' +
+            (verify
+              ? "Check each punch. Choose a physical OK or NG disposition for each rework operation."
+              : "Final approval posts the reviewed entry to the six sheet views.") +
+            "</p>" +
+            summaryQueue(data.entries.filter((e) => e.status === from)) +
+            cards(
+              data.entries.filter((e) => e.status === from),
+              (e) =>
+                card(
+                  e,
+                  '<div class="fields">' +
+                    (verify && e.kind === "Rework"
+                      ? label(
+                          "Rework disposition",
+                          select("outcome" + e.id, [
+                            ["", "Choose…"],
+                            "OK",
+                            "NG",
+                          ]),
+                        )
+                      : "") +
+                    label(
+                      "Reason for return or duplicate",
+                      '<input id="note' +
+                        e.id +
+                        '" maxlength="120" placeholder="Enter reason">',
+                    ) +
+                    '</div><div class="row">' +
+                    button(
+                      verify ? "Verify" : "Approve and post",
+                      verify ? "verify" : "approve",
+                      e.id,
+                      true,
+                    ) +
+                    button("Return", "return", e.id) +
+                    button("Void duplicate", "void", e.id) +
+                    "</div>",
+                ),
+            ),
+        );
+      }
+      function booked(e) {
+        return e.defect === "AIR LEAKAGE" ? e.cast : e.date;
+      }
+      function table(head, rows, caption) {
+        return (
+          '<div class="scroll" tabindex="0"><table><caption>' +
+          esc(caption) +
+          "</caption><thead><tr>" +
+          head.map((x) => '<th scope="col">' + esc(x) + "</th>").join("") +
+          "</tr></thead><tbody>" +
+          rows
+            .map(
+              (r) =>
+                "<tr>" +
+                r.map((v) => "<td>" + esc(v) + "</td>").join("") +
+                "</tr>",
+            )
+            .join("") +
+          "</tbody></table></div>"
+        );
+      }
+      function inPeriod(e) {
+        return booked(e).startsWith(period);
+      }
+      function sheet(s) {
+        const cols = columns(s),
+          mr = s === "mr",
+          groups = new Map();
+        function group(k, meta) {
+          if (!groups.has(k))
+            groups.set(k, { meta, entries: [], received: null });
+          return groups.get(k);
+        }
+        for (const e of data.entries.filter(
+          (e) =>
+            e.stage === s &&
+            e.kind === "Reject" &&
+            e.status === "posted" &&
+            inPeriod(e),
+        )) {
+          const meta = mr ? [booked(e), e.model] : [e.model, e.cavity];
+          group(JSON.stringify(meta), meta).entries.push(e);
+        }
+        if (mr)
+          for (const r of data.entries.filter(
+            (e) => e.kind === "Receipt" && e.status === "posted" && inPeriod(e),
+          )) {
+            const meta = [r.date, r.model],
+              g = group(JSON.stringify(meta), meta);
+            g.received ??= { qty: 0, customer: r.customer, ids: [] };
+            g.received.qty += r.qty;
+            g.received.ids.push(r.id);
+          }
+        const head = mr
+          ? [
+              "Date",
+              "Customer",
+              "Model",
+              "Received",
+              ...cols,
+              "Rej. Qty",
+              "%",
+              "Entry numbers",
+            ]
+          : ["Model", "Cavity", ...cols, "Total", "Entry numbers"];
+        const rows = [...groups.values()].map((g) => {
+          const counts = cols.map(
+            (c) => g.entries.filter((e) => e.defect === c).length,
+          );
+          const total = counts.reduce(
+            (sum, v, i) =>
+              sum + (cols[i] === "Warm-Up" || cols[i] === "SETTING" ? 0 : v),
+            0,
+          );
+          const ids =
+            [...g.entries.map((e) => e.id), ...(g.received?.ids || [])]
+              .map((id) => "#" + id)
+              .join(", ") || "—";
+          return mr
+            ? [
+                g.meta[0],
+                g.received?.customer || "Unrecorded",
+                g.meta[1],
+                g.received?.qty ?? "Unrecorded",
+                ...counts,
+                total,
+                g.received?.qty > 0
+                  ? ((100 * total) / g.received.qty).toFixed(2) + "%"
+                  : "Unassessed",
+                ids,
+              ]
+            : [...g.meta, ...counts, total, ids];
+        });
+        return (
+          (rows.length
+            ? ""
+            : "<p>No posted figures for this stage and period.</p>") +
+          table(head, rows, stages[s] + " · " + period)
+        );
+      }
+      // Independent synthetic pencil totals for the opening fixture (six sheets). A new posted entry makes its variance visible.
+      const comparison = {
+        "2026-12": { gdc: 1, post: 1, mr: 1, mc: 1, pt: 1, fi: 0 },
+        "2026-11": { gdc: 0, post: 0, mr: 0, mc: 0, pt: 0, fi: 0 },
+      };
+      function counted(e) {
+        return (
+          e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect)
+        );
+      }
+      function compareSheets() {
+        const rows = Object.entries(stages).map(([key, title]) => {
+          const list = data.entries.filter(
+            (e) =>
+              e.stage === key &&
+              e.status === "posted" &&
+              inPeriod(e) &&
+              counted(e),
+          );
+          const paper = comparison[period]?.[key],
+            diff = paper == null ? "No comparison" : list.length - paper;
+          return [
+            title,
+            paper ?? "No comparison",
+            list.length,
+            diff === 0
+              ? "Agrees"
+              : typeof diff === "number"
+                ? "Differs by " + (diff > 0 ? "+" : "") + diff
+                : diff,
+            list.map((e) => "#" + e.id).join(", ") || "—",
+          ];
+        });
+        return panel(
+          "Compare with the synthetic sheets",
+          '<p class="note">The reference totals are fixed at the opening exercise. Approve, amend or reverse an entry to see which stage changes.</p>' +
+            table(
+              [
+                "Sheet",
+                "Fixture total",
+                "Posted sheet total",
+                "Result",
+                "Counted entries",
+              ],
+              rows,
+              "Monthly reconciliation",
+            ),
+        );
+      }
+      function summaryQueue(list) {
+        const sums = new Map();
+        for (const e of list) {
+          const key = [
+            e.kind,
+            e.machine,
+            e.model,
+            e.cavity,
+            e.cause || e.defect,
+          ];
+          const id = JSON.stringify(key);
+          if (!sums.has(id)) sums.set(id, { key, n: 0 });
+          sums.get(id).n += e.qty ?? 1;
+        }
+        return (
+          "<details><summary>Summary by action, machine, model, cavity and defect</summary>" +
+          table(
+            [
+              "Action",
+              "Machine",
+              "Model",
+              "Cavity",
+              "Defect or operation",
+              "Quantity",
+            ],
+            [...sums.values()].map((x) => [...x.key, x.n]),
+            "Entries awaiting this decision",
+          ) +
+          "</details>"
+        );
+      }
+      function crosswalk(s) {
+        function col(n) {
+          return n <= 26
+            ? String.fromCharCode(64 + n)
+            : "A" + String.fromCharCode(64 + n - 26);
+        }
+        const mr = s === "mr",
+          first = mr ? 5 : 3;
+        const rows = columns(s).map((name, i) => [
+          col(first + i),
+          name,
+          name === "Warm-Up" && s === "post"
+            ? "Source awaiting plant confirmation"
+            : name === "Warm-Up" || name === "SETTING"
+              ? "Shown separately from the sheet total"
+              : "One posted reject at this stage",
+        ]);
+        rows.push(
+          ...(mr
+            ? [
+                [
+                  "D",
+                  "Received from casting",
+                  "Approved receipt quantity by date and model",
+                ],
+                ["Y", "Rej. Qty", "Sum of defects excluding Setting"],
+                [
+                  "Z",
+                  "%",
+                  "Rej. Qty ÷ received; zero or missing exposure is unassessed",
+                ],
+              ]
+            : [
+                [
+                  col(first + columns(s).length),
+                  "Total",
+                  s === "gdc" || s === "post"
+                    ? "Sum of defects excluding Warm-Up"
+                    : "Sum of CRAM defects at detection stage",
+                ],
+              ]),
+        );
+        return (
+          "<details><summary>Sheet column mapping</summary>" +
+          table(["Column", "Heading", "Source or rule"], rows, stages[s]) +
+          "</details>"
+        );
+      }
+      function reports() {
+        const p = data.entries.filter(
+            (e) => e.status === "posted" && inPeriod(e),
+          ),
+          reworks = p.filter((e) => e.kind === "Rework"),
+          losses = p.filter((e) => e.kind === "Reject");
+        const worked = new Map();
+        for (const e of reworks) {
+          const last = worked.get(e.wheel);
+          if (
+            !last ||
+            e.date > last.date ||
+            (e.date === last.date && e.id > last.id)
+          )
+            worked.set(e.wheel, e);
+        }
+        const recovered = [...worked].filter(
+          ([w, op]) =>
+            op.outcome === "OK" && !losses.some((e) => e.wheel === w),
+        ).length;
+        const pending = data.entries.filter(
+          (e) =>
+            inPeriod(e) &&
+            (["local", "submitted", "verified", "returned"].includes(
+              e.status,
+            ) ||
+              e.proposal),
+        );
+        return (
+          panel(
+            "Booking sheets",
+            '<div class="fields">' +
+              label(
+                "Booking month",
+                '<input type="month" id="period" value="' + esc(period) + '">',
+              ) +
+              label(
+                "Sheet view",
+                select("reportStage", Object.entries(stages), reportStage),
+              ) +
+              '</div><div class="metrics">' +
+              metric(
+                "Rejected wheels (incl. warm-up and setting)",
+                new Set(losses.map((e) => e.wheel)).size,
+              ) +
+              metric("Rework operations", reworks.length) +
+              metric("Recovered wheels", recovered) +
+              metric("Entries pending", pending.length) +
+              '</div><p class="note">' +
+              esc(
+                reportStage === "mr"
+                  ? "MR Rej. Qty excludes Setting. The sheet rate uses quantity received from casting."
+                  : reportStage === "gdc" || reportStage === "post"
+                    ? "Workbook Total excludes Warm-Up. Shift A, B and C are combined by model and cavity."
+                    : "CRAM is shown at its detection stage. A leak is booked to the casting day in this rehearsal.",
+              ) +
+              "</p>" +
+              sheet(reportStage) +
+              crosswalk(reportStage),
+          ) +
+          compareSheets() +
+          panel(
+            "Trace and reconcile",
+            '<p class="note">Each posted punch counts once. Rework NG remains an operation until a separate reject is approved. Follow-ups contribute no extra rejected wheel.</p>' +
+              cards(
+                data.entries.filter(
+                  (e) => inPeriod(e) && e.stage === reportStage,
+                ),
+                (e) => card(e, ""),
+              ),
+          )
+        );
+      }
+      function revisions() {
+        const isVerifier = screen === "Verifier";
+        const requests = data.entries.filter(
+          (e) => e.status === "posted" && (isVerifier || e.proposal),
+        );
+        return panel(
+          isVerifier
+            ? "Amend or reverse a posted punch"
+            : "Posted entries awaiting a second decision",
+          '<p class="note">The original figures stay posted until a separate approver decides the request.</p>' +
+            "<details" +
+            (isVerifier ? "" : " open") +
+            "><summary>" +
+            requests.length +
+            " posted entries</summary>" +
+            cards(requests, (e) => {
+              if (e.proposal) {
+                const p = e.proposal;
+                return card(
+                  e,
+                  '<p class="warn">' +
+                    esc(
+                      p.action +
+                        " requested · " +
+                        p.reason +
+                        (p.defect ? " · " + p.defect : ""),
+                    ) +
+                    "</p>" +
+                    (isVerifier
+                      ? ""
+                      : '<div class="row">' +
+                        button("Accept request", "accept-proposal", e.id) +
+                        button("Decline request", "decline-proposal", e.id) +
+                        "</div>"),
+                );
+              }
+              return card(
+                e,
+                '<div class="fields">' +
+                  label(
+                    "Proposed defect or operation",
+                    select(
+                      "proposalDefect" + e.id,
+                      choices(e.stage, e.kind),
+                      e.defect,
+                    ),
+                  ) +
+                  label(
+                    "Reason for change",
+                    '<input id="reason' + e.id + '" maxlength="120">',
+                  ) +
+                  '</div><div class="row">' +
+                  (e.kind === "Receipt"
+                    ? ""
+                    : button("Request amendment", "amend", e.id)) +
+                  button("Request reversal", "reverse", e.id) +
+                  "</div>",
+              );
+            }) +
+            "</details>",
+        );
+      }
+      function handover() {
+        const pending = data.entries.filter(
+          (e) =>
+            ["local", "submitted", "verified", "returned"].includes(e.status) ||
+            e.proposal,
+        );
+        return panel(
+          "Pending at handover",
+          table(
+            [
+              "Entry",
+              "Stage",
+              "Machine",
+              "Model / cavity",
+              "Defect",
+              "Qty",
+              "Day / shift",
+              "Next action by",
+            ],
+            pending.map((e) => [
+              "#" + e.id,
+              stages[e.stage],
+              e.machine,
+              e.model + " / " + e.cavity,
+              e.cause || e.defect,
+              e.qty ?? 1,
+              e.date + " / " + e.shift,
+              e.proposal
+                ? "Approver · " + e.proposal.action
+                : owner[e.status] + " · " + states[e.status],
+            ]),
+            "All synthetic shifts",
+          ),
+        );
+      }
+      function render(focus = false) {
+        $("nav").innerHTML =
+          roles
+            .map(
+              (r) =>
+                '<button data-screen="' +
+                r +
+                '"' +
+                (screen === r ? ' aria-current="page"' : "") +
+                ">" +
+                r +
+                "</button>",
+            )
+            .join("") +
+          '<button data-screen="Questions"' +
+          (screen === "Questions" ? ' aria-current="page"' : "") +
+          ">Plant decisions</button>";
+        $("view").innerHTML =
+          screen === "Maker"
+            ? maker()
+            : screen === "Verifier"
+              ? review() + handover() + revisions()
+              : screen === "Approver"
+                ? review() + handover() + revisions()
+                : screen === "Management"
+                  ? reports() + handover()
+                  : panel(
+                      "Decisions for Sam and plant Quality",
+                      "<dl>" +
+                        decisions
+                          .map(
+                            ([a, b]) =>
+                              "<dt>" + esc(a) + "</dt><dd>" + esc(b) + "</dd>",
+                          )
+                          .join("") +
+                        '</dl><p class="warn">Worked example: W-101 and W-102 pass rework. W-103 fails and reaches FI. Confirm who books the final loss and how many wheels and operations each sheet should show.</p>',
+                    ) + workshop();
+        formMode();
+        if (focus) $("view").focus({ preventScroll: true });
+      }
+      function sync() {
+        if (data.offline) return;
+        for (const e of data.entries.filter((e) => e.status === "local")) {
+          if (!e.delivered) {
+            e.delivered = true;
+            log(e, "Maker", "Received by mock server under original number");
+          }
+          if (data.loseAnswer) {
+            data.loseAnswer = false;
+            log(e, "Maker", "Answer lost; retry same entry number");
+            continue;
+          }
+          e.status = "submitted";
+        }
+      }
+      function formMode() {
+        if (!$("kind")) return;
+        const receipt = $("kind").value === "Receipt";
+        for (const id of ["wheel", "cavity", "cast", "received", "cause"]) {
+          const show =
+            id === "cause"
+              ? $("kind").value === "Rework"
+              : id === "received"
+                ? receipt
+                : !receipt;
+          $(id).parentElement.hidden = !show;
+          $(id).disabled = !show;
+        }
+        $("received").required = receipt;
+      }
+      function changeScreen(s) {
+        screen = s;
+        editId = null;
+        message("");
+        render(true);
+      }
+      document.addEventListener("change", (ev) => {
+        const id = ev.target.id;
+        if (ev.target.dataset.case !== undefined) {
+          const i = Number(ev.target.dataset.case);
+          $("answer" + i).textContent =
+            workshopCases[i][2][Number(ev.target.value)][1];
+          return;
+        }
+        if (id === "stage") {
+          stage = $("stage").value;
+          $("cause").innerHTML = opt(columns(stage));
+          $("machine").innerHTML = opt(machines[stage]);
+          $("kind").innerHTML = opt(kinds(stage), $("kind").value);
+        }
+        if (id === "stage" || id === "kind") {
+          $("defect").innerHTML = opt(
+            choices($("stage").value, $("kind").value),
+          );
+          formMode();
+        }
+        if (id === "model")
+          $("cavity").innerHTML = opt([...models[$("model").value], "Unknown"]);
+        if (id === "reportStage" || id === "period") {
+          reportStage = $("reportStage").value;
+          period = $("period").value || period;
+          render();
+          $(id).focus();
+        }
+      });
+      document.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        if (screen !== "Maker" || ev.target.id !== "punch") return;
+        const read = (id) => $(id).value;
+        const wheel = read("wheel").toUpperCase(),
+          kind = read("kind"),
+          model = read("model"),
+          cavity = read("cavity");
+        if (kind !== "Receipt" && read("cast") > read("date"))
+          return message("Casting day must be on or before detection.");
+        const existing = data.entries.filter(
+          (e) =>
+            e.wheel === wheel &&
+            e.id !== editId &&
+            !["reversed", "void"].includes(e.status),
+        );
+        if (kind === "Follow-up" && !existing.length)
+          return message(
+            "Choose a wheel with an existing entry for this follow-up.",
+          );
+        if (
+          kind !== "Receipt" &&
+          existing.some(
+            (e) =>
+              e.model !== model ||
+              (cavity !== "Unknown" &&
+                e.cavity !== "Unknown" &&
+                e.cavity !== cavity),
+          )
+        )
+          return message(
+            "This wheel reference already has a different model or cavity.",
+          );
+        if (kind === "Reject" && existing.some((e) => e.kind === "Reject"))
+          return message(
+            "This wheel already has a rejection. Choose Follow-up to record another sighting.",
+          );
+        const fields = {
+          cause: kind === "Rework" ? read("cause") : "",
+          wheel: kind === "Receipt" ? "—" : wheel,
+          qty: kind === "Receipt" ? Number(read("received")) : 1,
+          customer: "Demo customer",
+          kind,
+          stage: read("stage"),
+          machine: read("machine"),
+          defect: read("defect"),
+          model,
+          cavity: kind === "Receipt" ? "—" : cavity,
+          date: read("date"),
+          cast: kind === "Receipt" ? read("date") : read("cast"),
+          shift: read("shift"),
+        };
+        let e;
+        if (editId) {
+          e = data.entries.find((x) => x.id === editId);
+          if (!e || e.status !== "returned") return;
+          Object.assign(e, fields, {
+            status: "local",
+            delivered: false,
+            outcome: "",
+            note: "",
+            revision: e.revision + 1,
+          });
+          log(e, "Maker", "Corrected", JSON.stringify(fields));
+        } else {
+          e = entry(
+            data.next++,
+            wheel,
+            fields.stage,
+            kind,
+            fields.defect,
+            "local",
+            fields,
+          );
+          data.entries.push(e);
+        }
+        editId = null;
+        sync();
+        save();
+        render();
+        message("Entry #" + e.id + " · " + states[e.status]);
+      });
+      document.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button");
+        if (!b) return;
+        if (b.dataset.screen) return changeScreen(b.dataset.screen);
+        const a = b.dataset.act;
+        if (!a) return;
+        const e = data.entries.find((x) => x.id === Number(b.dataset.id));
+        if (a === "network" && screen === "Maker") {
+          data.offline = !data.offline;
+          sync();
+        } else if (a === "retry" && screen === "Maker") {
+          sync();
+        } else if (a === "lose" && screen === "Maker") {
+          data.loseAnswer = !data.loseAnswer;
+        } else if (
+          a === "edit" &&
+          screen === "Maker" &&
+          e?.status === "returned"
+        ) {
+          editId = e.id;
+        } else if (a === "cancel-edit") editId = null;
+        else if (
+          screen === "Verifier" &&
+          e?.status === "posted" &&
+          !e.proposal &&
+          ["amend", "reverse"].includes(a)
+        ) {
+          const reason = $("reason" + e.id).value.trim(),
+            defect = $("proposalDefect" + e.id).value;
+          if (!reason)
+            return message("Enter the reason for changing this posted entry.");
+          if (a === "amend" && defect === e.defect)
+            return message("Choose the corrected defect or operation.");
+          e.proposal = {
+            action: a === "amend" ? "Amendment" : "Reversal",
+            reason,
+            defect: a === "amend" ? defect : null,
+          };
+          log(e, screen, e.proposal.action + " requested", reason);
+        } else if (
+          screen === "Approver" &&
+          e?.status === "posted" &&
+          e.proposal &&
+          ["accept-proposal", "decline-proposal"].includes(a)
+        ) {
+          const p = e.proposal;
+          log(
+            e,
+            screen,
+            p.action + (a === "accept-proposal" ? " accepted" : " declined"),
+            [p.reason, e.defect, p.defect].filter(Boolean).join(" · "),
+          );
+          if (a === "accept-proposal") {
+            e.revision++;
+            if (p.action === "Reversal") e.status = "reversed";
+            else e.defect = p.defect;
+          }
+          delete e.proposal;
+        } else if (
+          e &&
+          ((screen === "Verifier" && e.status === "submitted") ||
+            (screen === "Approver" && e.status === "verified"))
+        ) {
+          const note = $("note" + e.id).value.trim();
+          if (a === "return" || a === "void") {
+            if (!note) return message("Enter the reason first.");
+            e.note = note;
+            e.status = a === "return" ? "returned" : "void";
+          } else if (a === "verify" && screen === "Verifier") {
+            if (e.kind === "Rework") {
+              const v = $("outcome" + e.id).value;
+              if (!v) return message("Choose OK or NG for this rework entry.");
+              e.outcome = v;
+            }
+            e.status = "verified";
+          } else if (a === "approve" && screen === "Approver") {
+            e.status = "posted";
+          } else return;
+          log(e, screen, states[e.status], note || e.outcome);
+        } else return;
+        save();
+        render();
+        message(
+          e
+            ? "Entry #" + e.id + " · " + states[e.status]
+            : data.loseAnswer
+              ? "Next delivery answer will be lost. Retry the same number."
+              : data.offline
+                ? "Mock tablet offline."
+                : "Mock tablet online.",
+        );
+      });
+      if (writeWarning) save();
+      render();
+    </script>
+  </body>
+</html>
