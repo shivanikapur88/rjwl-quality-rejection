@@ -2006,7 +2006,7 @@
     try { est = navigator.storage && navigator.storage.estimate ? await navigator.storage.estimate() : null; } catch { }
     add('Storage kept by the browser', persisted === null ? tr('Not reported by this browser') : tr(persisted ? 'Yes: entries are not cleared to free space' : 'No: the browser may clear saved entries when space runs low'), persisted === true);
     if (est && est.quota) add('Storage used', T('{0} MB of {1} MB', fmtN(Math.round((est.usage || 0) / 1048576)), fmtN(Math.round(est.quota / 1048576))));
-    const durable = await Outbox.durable();
+    const durable = await Outbox.durable(), blocked = !durable && Outbox.isBlocked();
     // B14 (Astra M3): an upgrade another window holds is said as such (never "cannot be saved", never a wait without end)
     add('Entries saved on this tablet', tr(durable ? 'Yes (IndexedDB)' : Outbox.isBlocked() ? 'Not open yet: another window of the register is holding them (see the note at the top)' : 'No: entries cannot be saved on this tablet'), durable);
     // B4 (Astra M6): a queue that cannot be read is never shown as "0 waiting"
@@ -2017,8 +2017,9 @@
     if (queueRead) add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
     // B11 (cutover checklist): entries held for a person to check (never sent on their own), and the tablet database's version
     if (queueRead) add('Held for a person to check', T('{0} entries (included above)', fmtN(held)), held === 0);
-    else add('Waiting to be sent', tr('Could not check waiting entries. Do not hand the tablet over: reload the register and look again.'), false);
-    add('Tablet database', dbv === null ? tr('Not reported by this browser') : T('version {0}', fmtN(dbv)));
+    else add('Waiting to be sent', tr(blocked ? 'Not counted yet: another window of the register is holding the entries. Close it, then look again. Do not hand the tablet over until they are counted.'
+      : 'Could not check waiting entries. Do not hand the tablet over: reload the register and look again.'), false);
+    add('Tablet database', dbv === null ? tr(blocked ? 'Not open yet: another window of the register is holding it' : 'Not reported by this browser') : T('version {0}', fmtN(dbv)));
     // B12 (Astra M2): the cutover inventory: every held entry on this tablet, of every person, readable offline without signing in
     let inv = null; try { inv = await Outbox.inventory(); } catch { }
     if (!same()) return;
@@ -2029,7 +2030,7 @@
     // B14 (Astra L1): "Yes" only for this build's bundle with every file present and checked against its hash; anything less is
     // "incomplete", with the files that are missing or damaged
     const swOk = !!wb && wb.build === BUILD && wb.verified === true && wb.saved === wb.total && wb.total > 0;
-    add('Opens without the network', !wb ? tr('Not yet: open the register once online over HTTPS')
+    add('Opens without the network', !wb ? tr(last && !last.ok ? 'Not yet: the offline app did not finish saving (see "Last offline update"). Press "Repair the offline app" with the network on.' : 'Not yet: open the register once online over HTTPS')
       : wb.build === undefined ? tr('An older version keeps the app on this tablet: reload with the network on, then look again')
         : wb.build !== BUILD ? T('Another version ({0}) keeps the app on this tablet: reload with the network on, then look again', wb.build)
           : swOk ? T('Yes: version {0} is kept on this tablet, all {1} files checked', wb.build, fmtN(wb.total))
@@ -2052,7 +2053,8 @@
     } });
     if (!same()) return;
     const invBox = el('div', { id: 'inventory' }, el('h3', { text: 'Held entries: cutover inventory' }),
-      inv === null ? el('p', { class: 'note bad', text: 'Could not read the held entries. Do not send anything from this tablet: reload the register and look again.' })
+      inv === null && blocked ? el('p', { class: 'note warn', text: 'The held entries can be read once the other window of the register lets go of them. Close it, then look again. Do not clear the browser\'s data for this site.' })
+      : inv === null ? el('p', { class: 'note bad', text: 'Could not read the held entries. Do not send anything from this tablet: reload the register and look again.' })
         : !inv.length ? el('p', { class: 'muted', text: 'No entry on this tablet is held for checking.' })
           : el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Number', 'Person (id)', 'Saved', 'Action', 'Station', 'Day · shift', 'Machine · model · die (ids)', 'Quantity', 'Details', 'From database'].map(t => el('th', { scope: 'col', text: t })))),
             el('tbody', {}, inv.map(x => el('tr', {}, el('td', {}, el('code', { text: x.id })), el('td', { text: x.user }), el('td', { text: x.savedAt ? new Date(x.savedAt).toLocaleString(I18N.locale(), { dateStyle: 'short', timeStyle: 'short' }) : '' }), el('td', { text: x.kind || '' }), el('td', { text: x.station || '' }),

@@ -79,12 +79,12 @@ const text = page => page.evaluate(() => document.getElementById('app').innerTex
 
 // B11: a value that reaches the screen as "null", "undefined" or "NaN" (a DOM append of a missing note) is named here
 const strays = [];
-async function shot(page, name, view, desc) {
+async function shot(page, name, view, desc, opts = {}) {
   const prev = page.viewportSize();
   const change = VIEW[view] && (prev.width !== VIEW[view].width || prev.height !== VIEW[view].height);
   if (change) { await page.setViewportSize(VIEW[view]); await page.waitForTimeout(200); }
   const file = `${name}_${view}.jpg`;
-  await page.evaluate(() => { const t = document.getElementById('toast'); if (t) t.hidden = true; window.scrollTo(0, 0); });
+  await page.evaluate(keep => { const t = document.getElementById('toast'); if (t && !keep) t.hidden = true; window.scrollTo(0, 0); }, !!opts.keepToast);
   await page.screenshot({ path: path.join(SHOTS, file), fullPage: true, type: 'jpeg', quality: 82 });
   shots.push({ file, view: VIEW_NAME[view], desc });
   const stray = await page.evaluate(() => document.body.innerText.split('\n').map(s => s.trim()).filter(s => /^(null|undefined|NaN|\[object Object\])$/.test(s)));
@@ -2360,7 +2360,7 @@ async function main() {
       await closeMyShift(c13);
       await c13.getByRole('button', { name: 'Close my shift' }).click();
       const c13Toast = await toastLike(c13, /older version of the register/, 15000);
-      await shot(c13, '75_b14_m1_cached_b13_close_refused', 'tablet', 'B14 (Astra M1, trial T28j): a wholly cached B13 app (page and scripts kept by its worker) pressed "Close my shift". The server refuses a Close from an older app: nothing was changed, the shift stays open, and the screen says to reload the register.');
+      await shot(c13, '75_b14_m1_cached_b13_close_refused', 'tablet', 'B14 (Astra M1, trial T28j): a wholly cached B13 app (page and scripts kept by its worker) pressed "Close my shift". The server refuses a Close from an older app: nothing was changed, the shift stays open, and the screen says to reload the register.', { keepToast: true });
       const after = await openNow(), closeReq = c13Posts.find(x => x.url.endsWith('/shifts/close')), startReq = c13Posts.find(x => x.url.endsWith('/shift/start'));
       t28j = { ok: b13Build === 'B13' && !!startReq && startReq.status === 409 && startReq.code === 'app_out_of_date' && /older version of the register/.test(startMsg) && !startedByB13 && st.status === 200
           && !!closeReq && closeReq.body.app === undefined && closeReq.status === 409 && closeReq.code === 'app_out_of_date' && c13Toast && !!after && after.id === st.body.id,
@@ -2405,17 +2405,20 @@ async function main() {
     const n0 = closes.length, s0 = settlesTwo.length;
     await pressClose();
     const aEarlier = await toastLike(t1, /earlier Close on this tablet .* it was done/, 15000);
-    const aAfter = { posts: closes.length - n0, settles: settlesTwo.slice(s0), mark: await markTwo(t1), open: await openTwo() };
-    await shot(t1, '76_b14_h1_earlier_close_settled_after_shop_change', 'tablet', 'B14 (Astra H1, trial T28h): the GDC Close\'s answer was lost; the operator then started at MC-LINE (another shop) and pressed "Close my shift". The earlier Close was not sent again for this shop: it was settled by its number with its own shop, day and shift ("it was done"), and this shift stays open until "Close my shift" is pressed again.');
+    // the handover screen is drawn again once the earlier Close is settled: its "no answer yet" card must be gone
+    const aCardGone = await t1.waitForFunction(() => !document.getElementById('closePending') && /Hand over \/ close my shift/.test((document.querySelector('#app h2') || {}).textContent || ''), null, { timeout: 15000 }).then(() => true, () => false);
+    await settle(t1);
+    const aAfter = { posts: closes.length - n0, settles: settlesTwo.slice(s0), mark: await markTwo(t1), open: await openTwo(), cardGone: aCardGone };
+    await shot(t1, '76_b14_h1_earlier_close_settled_after_shop_change', 'tablet', 'B14 (Astra H1, trial T28h): the GDC Close\'s answer was lost; the operator then started at MC-LINE (another shop) and pressed "Close my shift". The earlier Close was not sent again for this shop: it was settled by its number with its own shop, day and shift ("it was done"), and this shift stays open until "Close my shift" is pressed again.', { keepToast: true });
     await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
     const n1 = closes.length; await pressClose();
     const aClosed = await toastLike(t1, /Your shift is closed/, 15000);
     const aNew = closes[n1], aSrv = aMark ? (await call(twoTok, 'POST', `/api/register/shifts/close/${aMark.token}/settle`, { cancel: false })).body : {};
     const aOpenEnd = await openTwo();
-    const h1a = !!aMark && aMark.shopId === GDC && aMark.visit === gdcStint && aLost && aEarlier && aAfter.posts === 0 && aAfter.settles.length === 1 && aAfter.settles[0] === aMark.token && !aAfter.mark && !!aAfter.open && aAfter.open.id === cncStint
+    const h1a = !!aMark && aMark.shopId === GDC && aMark.visit === gdcStint && aLost && aEarlier && aAfter.posts === 0 && aAfter.settles.length === 1 && aAfter.settles[0] === aMark.token && !aAfter.mark && aAfter.cardGone && !!aAfter.open && aAfter.open.id === cncStint
       && aClosed && !!aNew && aNew.closeId !== aMark.token && aNew.shopId === CNC && aNew.attendanceId === cncStint && aNew.app === CUR_APP && !aOpenEnd && aSrv.outcome === 'Closed' && aSrv.shopId === GDC && aSrv.attendanceId === gdcStint;
     check('B14 H1 (T28h a): a GDC Close whose answer was lost, then a Close at MC-LINE (another shop): the earlier Close is not sent again for the new shop; it is settled by its number with its own shop (done), said, and a new Close (new number, CNC stint, current app) closes the CNC shift',
-      h1a, `lost Close: toast ${aLost}, mark ${aMark && aMark.token} shop ${aMark && aMark.shopId} stint ${aMark && aMark.visit === gdcStint}; first press at CNC: close requests ${aAfter.posts}, settles ${aAfter.settles.length} (${aAfter.settles[0] === (aMark && aMark.token) ? 'its own number' : 'other'}), toast ${aEarlier}, mark left ${!!aAfter.mark}, CNC stint open ${!!aAfter.open && aAfter.open.id === cncStint}; second press: toast ${aClosed}, new number ${!!aNew && aNew.closeId !== (aMark && aMark.token)}, shop ${aNew && aNew.shopId}, stint ${aNew && aNew.attendanceId === cncStint}, app ${aNew && aNew.app}, open after ${!!aOpenEnd}; server on the first number: ${aSrv.outcome} shop ${aSrv.shopId}`);
+      h1a, `lost Close: toast ${aLost}, mark ${aMark && aMark.token} shop ${aMark && aMark.shopId} stint ${aMark && aMark.visit === gdcStint}; first press at CNC: close requests ${aAfter.posts}, settles ${aAfter.settles.length} (${aAfter.settles[0] === (aMark && aMark.token) ? 'its own number' : 'other'}), toast ${aEarlier}, mark left ${!!aAfter.mark}, its card gone ${aAfter.cardGone}, CNC stint open ${!!aAfter.open && aAfter.open.id === cncStint}; second press: toast ${aClosed}, new number ${!!aNew && aNew.closeId !== (aMark && aMark.token)}, shop ${aNew && aNew.shopId}, stint ${aNew && aNew.attendanceId === cncStint}, app ${aNew && aNew.app}, open after ${!!aOpenEnd}; server on the first number: ${aSrv.outcome} shop ${aSrv.shopId}`);
     // (b) the Close never reached the server
     await t1.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }); await settle(t1);
     await startShift(t1, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1']] });
@@ -2465,8 +2468,9 @@ async function main() {
     const vAfter = await dbVersion(holdP), h6 = (await queue(holdP)).find(x => x.id === K6);
     check('B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site\'s data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes',
       heldV === 6 && noteShown && noteMs < 12000 && /another window of the register/.test(noteText) && /do not clear the browser's data/.test(noteText) && panelOk && panelMs < 10000 && /Not open yet: another window of the register is holding them/.test(bPanel)
+        && /Tablet database\s*Not open yet: another window of the register is holding it/.test(bPanel) && /once the other window of the register lets go/.test(bPanel) && !/Could not read the held entries|Not reported by this browser\s*Opens/.test(bPanel)
         && noteGone && vAfter === CUR_DB && !!h6 && h6.held === 'inherited' && h6.inheritedFrom === 6,
-      `held at ${heldV}; note after ${noteMs} ms ${noteShown}: "${noteText.replace(/\s+/g, ' ').slice(0, 80)}"; panel in ${panelMs} ms ${panelOk}, says not open yet ${/Not open yet/.test(bPanel)}; after the window let go: note gone ${noteGone}, database ${vAfter}, entry held ${h6 && h6.held} from ${h6 && h6.inheritedFrom}`);
+      `held at ${heldV}; note after ${noteMs} ms ${noteShown}: "${noteText.replace(/\s+/g, ' ').slice(0, 80)}"; panel in ${panelMs} ms ${panelOk}, says not open yet ${/Not open yet/.test(bPanel)}, database row held ${/Tablet database\s*Not open yet/.test(bPanel)}, inventory waits ${/once the other window/.test(bPanel)}; after the window let go: note gone ${noteGone}, database ${vAfter}, entry held ${h6 && h6.held} from ${h6 && h6.inheritedFrom}`);
 
     // B14 H2, M2, L1 (T27g): the offline app is checked file by file against the hashes of this build. On a fresh tablet: (a) a file that
     // arrives empty (200), (b) a download cut off by the proxy, (c) a proxy's stale copy of a file from the previous build: each time the
@@ -2534,7 +2538,7 @@ async function main() {
       const wF = await workerOf(px), keep = (await queue(px)).find(x => x.id === KS);
       const named = (g, f) => !!g.s && g.s.ok === false && g.s.file === f && g.s.build === CUR && g.told && !g.reg.controller && !g.reg.active;
       check('B14 H2 (T27g a-c): on a fresh tablet a file that arrives empty, a download cut off by the proxy, or a proxy\'s copy of the previous build\'s file is refused: the offline app is not installed, nothing of it is kept, and the file and reason are recorded, told and shown on This tablet',
-        named(got[0], `${CUR_DIR}/outbox.js`) && named(got[1], `${CUR_DIR}/register.js`) && named(got[2], `${CUR_DIR}/register.js`) && /Not yet: open the register once online/.test(panelA) && new RegExp(`Did not finish: version ${CUR}, file ${CUR_DIR}/register.js \\(it is not the file of this version\\)`).test(panelA),
+        named(got[0], `${CUR_DIR}/outbox.js`) && named(got[1], `${CUR_DIR}/register.js`) && named(got[2], `${CUR_DIR}/register.js`) && /Not yet: the offline app did not finish saving/.test(panelA) && new RegExp(`Did not finish: version ${CUR}, file ${CUR_DIR}/register.js \\(it is not the file of this version\\)`).test(panelA),
         got.map(g => `${g.code}: ${g.s && g.s.file} ${g.s && g.s.code}, told ${g.told}, worker ${g.reg.active}`).join('; ') + `; panel names it ${/Did not finish/.test(panelA)}`);
       check('B14 H2, M2 (T27g d-e): "Repair the offline app" installs it, downloading one file at a time (never two at once), and the saved entry is untouched; an offline reload opens from the checked bundle and This tablet says Yes',
         repaired1 && maxIn === 1 && swGets >= 14 && !!wD && wD.build === CUR && wD.verified === true && wD.saved === wD.total && !!sD && sD.ok === true && offB === CUR && new RegExp(`Yes: version ${CUR} is kept on this tablet, all ${wD.total} files checked`).test(panelE),
