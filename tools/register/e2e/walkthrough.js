@@ -309,6 +309,7 @@ async function main() {
     check('operator: after closing, the tablet is back at the start screen', await onStart(gp));
     await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' });
     const closeBtn = qp.getByRole('button', { name: 'Close shift' });
+    await closeBtn.waitFor({ timeout: 10000 }).catch(() => { });   // the handover view is drawn after its request answers
     if (await closeBtn.count()) { await closeBtn.click(); await settle(qp); }
     t = await text(qp);
     check('reviewer: day 1 shift A in GDC is Closed, with who worked it', /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t));
@@ -2037,13 +2038,18 @@ async function main() {
       if (m === 'GET' && /submissions$/.test(u.pathname)) return r.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
       if (m === 'GET') { nrLooks++; const resp = await r.fetch(); if (resp.status() !== 200) return r.fulfill({ response: resp }); const b = await resp.json(); dropRemark(b.submission); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(b) }); }
       if (m !== 'POST' || !/submissions$/.test(u.pathname)) return r.continue();
-      nrPosts++; const resp = await r.fetch(); const b = await resp.json(); dropRemark(b.submission);
+      // the first answer leaves the remark out (an incomplete receipt); a resend's answer names another remark (a complete receipt
+      // of different content), so the tablet looks the number up, and the look-up leaves the remark out too
+      nrPosts++; const resp = await r.fetch(); const b = await resp.json();
+      if (nrPosts === 1) dropRemark(b.submission);
+      else if (b.submission && Array.isArray(b.submission.versions)) b.submission.versions = b.submission.versions.map(v => v.versionNo !== 1 ? v : Object.assign({}, v, { payload: Object.assign({}, v.payload, { remarks: 'SYN-B12-OTHER-REMARK' }) }));
       return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) });
     });
     await n11.route('**/api/register/submissions/*/retire', async r => { nrLooks++; const resp = await r.fetch(); const b = await resp.json(); if (b.held) dropRemark(b.held.submission); return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) }); });
     await reloadTo(n11); await ready(n11);   // the B11 Close cases leave this tab on the start screen
     await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 9, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-NOREMARK' });
     for (let i = 0; i < 60 && nrPosts < 1; i++) await n11.waitForTimeout(250);
+    for (let i = 0; i < 6 && nrLooks < 1; i++) { await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await n11.waitForTimeout(2000); }
     await n11.waitForTimeout(800); await reloadTo(n11); await n11.waitForTimeout(1500);
     const nr = (await queue(n11)).find(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK');
     const nrCorrect = await card(n11, 'SYN-B12-NOREMARK').getByRole('button', { name: 'Correct and send again' }).count();
@@ -2053,7 +2059,7 @@ async function main() {
     await n11.getByRole('button', { name: 'Send now' }).first().click().catch(() => { }); await reloadTo(n11); await sent(n11).catch(() => { });
     const nrRows = rem(await gdcC(), 'SYN-B12-NOREMARK');
     check('B12 H2 (T30c): a receipt and look-ups that leave out only the remark the tablet sent: the entry stays awaiting under its number (no "different entry", no Correct); once the answers are whole, it is confirmed: one row, same number, quantity 9',
-      nrPosts >= 1 && nrLooks >= 1 && !!nr && nr.state === 'awaiting' && nr.code !== 'receipt_mismatch' && nrCorrect === 0 && nrRows1 === 1 && nrRows.length === 1 && nrRows[0].submission.submissionId === nr.id && cur(nrRows[0].submission).quantity === 9 && !(await queue(n11)).some(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK'),
+      nrPosts >= 2 && nrLooks >= 1 && !!nr && nr.state === 'awaiting' && nr.code !== 'receipt_mismatch' && nrCorrect === 0 && nrRows1 === 1 && nrRows.length === 1 && nrRows[0].submission.submissionId === nr.id && cur(nrRows[0].submission).quantity === 9 && !(await queue(n11)).some(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK'),
       `POSTs ${nrPosts}, look-ups ${nrLooks}; tablet ${nr && nr.id} ${nr && nr.state} (${nr && nr.code}); Correct offered ${nrCorrect}; server rows while answers were partial ${nrRows1}, after ${nrRows.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(', ')}`);
 
     // B12 H3 (T28e): a Close answered "200 {}" (the stint is still open on the server) keeps its mark: a save in another tab is not
