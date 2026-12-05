@@ -14,7 +14,7 @@ public sealed record DprReworkColumn(int Col, string Category, string Subtype, s
 /// </summary>
 public sealed class DprLayout
 {
-    public const int TrendsFirstRow = 40, StageFirstRow = 4, DayBlock = 39, ReworkFirstRow = 5, ReworkTotalRow = 36, ReworkDateCol = 1;
+    public const int TrendsFirstRow = 40, TrendsHeadRows = 2, StageFirstRow = 4, DayBlock = 39, ReworkFirstRow = 5, ReworkTotalRow = 36, ReworkDateCol = 1;
     public const int TDate = 0, TGdc = 1, TCr = 2, TMc = 6, TMr = 7, TCram = 10, TDispatch = 15, TWarm = 17, TSetting = 18, TLeftOut = 19;
     /// <summary>The reader looks at columns A..BH (60); nothing is written further right.</summary>
     public const int MaxCol = 60;
@@ -236,7 +236,7 @@ public static class DprWorkbook
         Grid(tr, DprLayout.TrendsFirstRow, int.MaxValue, c => c == DprLayout.TDate || counted.Contains(c));
         // B6 (Astra H5): every populated row from the first day row, however far down (a total on row 603 is read and checked)
         var trRows = ByRow(tr);
-        // B7 (Astra H5): every populated column of Rej. Trends is classified by its heading (the nearest text above the first day row).
+        // B7 (Astra H5): every populated column of Rej. Trends is classified by its heading (B13: the text in the two heading rows above the first day row).
         // Counted columns are read; Dispatch (P) and the left-out rejects (T) are informational; a column headed by a reviewed
         // calculated label (%, rate, PPM, average, target) is calculated. A figure in any other column, on a day row or a footer,
         // is a failed check naming the cell: the register does not count it.
@@ -253,18 +253,25 @@ public static class DprWorkbook
                 var cols = Enumerable.Range(m.Left, m.Right - m.Left + 1).ToList();
                 return cols.Count > 1 && (cols.Any(x => counted.Contains(x)) || (cols.Contains(DprLayout.TDispatch) && cols.Contains(DprLayout.TLeftOut)));
             }
-            for (var r = DprLayout.TrendsFirstRow - 1; r >= 0; r--)
+            // B13 (Astra M3): the heading is read from the reviewed heading rows only (rows 39 and 40, just above the first day row),
+            // measure and unit together ("Warm-up" over "Nos." reads "Warm-up Nos."). Text further up (a sheet title in row 1) never
+            // gives a populated column its meaning: a column with nothing in those rows has no heading, and its figures are named.
+            var parts = new List<string>(); var seen = new HashSet<(int, int)>();
+            for (var r = DprLayout.TrendsFirstRow - DprLayout.TrendsHeadRows; r < DprLayout.TrendsFirstRow; r++)
             {
-                // the cells of a merge at this row: its first cell holds the text (also when c is that first cell)
+                // the cells of a merge at this row: its first cell holds the text (also when c is that first cell); a merge that
+                // covers both heading rows is read once
                 var merge = trMerges.FirstOrDefault(m => m.Top <= r && r <= m.Bottom && m.Left <= c && c <= m.Right);
                 var at = merge.Ref is null ? (r, c) : (merge.Top, merge.Left);
+                if (!seen.Add(at)) continue;
                 if (tr[at.Item1, at.Item2] is string t && Xlsx.Ws(t) is { Length: > 0 } h)
                 {
                     if (merge.Ref is not null && TwoMeasures(merge)) mergedOnly.Add(c);
-                    if (merge.Ref is not null) headMerge[c] = merge.Ref;
-                    return h;
+                    if (merge.Ref is not null && !(headMerge.TryGetValue(c, out var had) && trMerges.Any(m => m.Ref == had && m.Right > m.Left))) headMerge[c] = merge.Ref;
+                    parts.Add(h);
                 }
             }
+            if (parts.Count > 0) return string.Join(" ", parts);
             return "";
         }
         var trHeads = new Dictionary<int, string>();

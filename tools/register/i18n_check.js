@@ -4,10 +4,10 @@
 'use strict';
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const root = path.join(__dirname, '..', '..', 'src', 'Quality.Api', 'wwwroot', 'register');
-const src = fs.readFileSync(path.join(root, 'register.js'), 'utf8');
+const src = fs.readFileSync(path.join(root, 'b13', 'register.js'), 'utf8');
 const sandbox = { localStorage: { getItem: () => 'hi', setItem() { } }, document: { documentElement: {} } };
 vm.createContext(sandbox);
-vm.runInContext(fs.readFileSync(path.join(root, 'i18n.js'), 'utf8') + ';this.I18N = I18N;', sandbox);
+vm.runInContext(fs.readFileSync(path.join(root, 'b13', 'i18n.js'), 'utf8') + ';this.I18N = I18N;', sandbox);
 const I18N = sandbox.I18N;
 const strings = new Set();
 const re = /(?:text|title|okText|lastError)\s*[:=]\s*'((?:[^'\\]|\\.)+)'|(?:\bT|\bTn|\btr|toast|new Error|\? |: |return )\(?\s*(?:[a-zA-Z.]+\s*,\s*)?'((?:[^'\\]|\\.)+)'/g;
