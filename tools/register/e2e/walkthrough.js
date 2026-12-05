@@ -2041,6 +2041,7 @@ async function main() {
       return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) });
     });
     await n11.route('**/api/register/submissions/*/retire', async r => { nrLooks++; const resp = await r.fetch(); const b = await resp.json(); if (b.held) dropRemark(b.held.submission); return r.fulfill({ status: resp.status(), contentType: 'application/json', body: JSON.stringify(b) }); });
+    await reloadTo(n11); await ready(n11);   // the B11 Close cases leave this tab on the start screen
     await reject(n11, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 9, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-NOREMARK' });
     for (let i = 0; i < 60 && nrPosts < 1; i++) await n11.waitForTimeout(250);
     await n11.waitForTimeout(800); await reloadTo(n11); await n11.waitForTimeout(1500);
