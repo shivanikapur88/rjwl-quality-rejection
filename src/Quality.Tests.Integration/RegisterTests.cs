@@ -1739,6 +1739,16 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var stint = s.Body.GetProperty("id").GetGuid();
 
         // a NEW Close from an older app (or none) is refused: the stint stays open and the number is not used
+        foreach (var reviewer in new[] { fl.SupA, fl.Pqm })
+        {
+            foreach (var version in new int?[] { null, cur - 1, cur + 1 })
+            {
+                var result = await Post(reviewer, "/api/register/shifts/close",
+                    new { shopId = fl.Gdc, productionDate = D, shiftCode = "A", app = version });
+                Assert.Equal(HttpStatusCode.Conflict, result.Status);
+                Assert.Equal(version > cur ? "app_not_supported" : "app_out_of_date", result.Code);
+            }
+        }
         var old = Guid.NewGuid();
         foreach (var (app, code) in new (int?, string)[] { (null, "app_out_of_date"), (cur - 1, "app_out_of_date"), (cur + 1, "app_not_supported") })
         {

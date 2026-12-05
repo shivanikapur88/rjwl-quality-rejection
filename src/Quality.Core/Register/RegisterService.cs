@@ -844,12 +844,13 @@ public sealed class RegisterService
                         return Fail<HandoverView>(ErrorKind.Conflict, "close_cancelled", CloseCancelled);
                     return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0) with { Close = new CloseReceipt(op.CloseId, op.AttendanceId!.Value, op.Outcome, shopId, date, shift) });
                 }
-                // B14 (Astra M1): a NEW Close comes from the current register app only. A wholly cached older app (its worker serves
-                // every file, so the stale-file guard never runs) can sign in but cannot close a stint. A repeat of a Close that was
-                // already done is answered above whatever the version (it changes nothing), and an earlier Close is settled by its
-                // number (shifts/close/{id}/settle takes no version)
-                if (RegisterApp.Check(app) is { } bad)
-                    return Fail<HandoverView>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
+            }
+            // A stored operator Close can be replayed after an upgrade. Every new
+            // Close, including the reviewer's shop-shift decision, needs the current app.
+            if (RegisterApp.Check(app) is { } bad)
+                return Fail<HandoverView>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
+            if (role == RegisterRoles.Operator)
+            {
                 // B11 (Astra H4): "Close my shift" closes the stint it names, in this shop-shift, and nothing else
                 var all = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint).ToList();
                 var target = all.FirstOrDefault(a => a.Id == attendanceId);

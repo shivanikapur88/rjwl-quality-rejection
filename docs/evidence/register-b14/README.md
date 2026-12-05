@@ -1,5 +1,21 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## B14 review follow-up
+
+The original walkthrough, screenshots and SQL logs below describe commit `6844791`. The follow-up was checked separately with synthetic data.
+
+| Check | Follow-up result |
+|---|---|
+| .NET unit suite | 512 passed |
+| Browser and package regressions (`tools/register/e2e/b14_recovery.js`) | Chromium passed the three-window upgrade, offline recovery after a damaged screen, canonical home-page fallback, proxy MIME handling and worker-only update failure. The verifier also detected an altered worker, a changed asset and a missing file in a staged copy. |
+| Published API files | All 14 checked in the locally built Release output. Bundle ID `c43f1f6716c868d1`. |
+| Close | Focused client checks retained the same Close number on 204 for both server outcomes. The compiled service with an in-memory store made zero writes for missing, older or future app versions from both reviewer roles, and one write per accepted current-version case. |
+| Die tool and Hindi | Both synthetic die tests passed. Hindi coverage passed for 485 screen sentences and 91 server refusals. |
+| Database-backed checks | Integration project compiled. The SQL Server integration suite and full seeded walkthrough still need a run on the updated branch. |
+
+The release-signed device trial and plant installation holds remain in effect.
+
+
 Code under test: branch `claude/shopfloor-register-b14`.
 - B14 is stacked on B13 at `8e1d13c` (PR #49).
 - B13 is on B12 `64871df` (PR #48), B12 on B11 `64c9edc` (PR #47), B11 on B10 `e5be4bf` (PR #46), B10 on B9 `f9a4f53` (PR #45), B9 on B8 `3b72ba3` (PR #44), B8 on B7 `a48be88` (PR #43), and B7 on `main` at `810937f`.

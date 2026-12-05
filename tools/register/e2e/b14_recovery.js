@@ -1,0 +1,161 @@
+// Standalone synthetic regression checks. Serves the pinned static app on loopback only.
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { chromium } = require('playwright');
+
+const www = path.resolve(__dirname, '../../../src/Quality.Api/wwwroot');
+const bundleTool = path.join(__dirname, '../bundle.js');
+const assets = ['index.html', 'register.css', 'stale.js', 'manifest.webmanifest', 'sw.js',
+  'b14/i18n.js', 'b14/outbox.js', 'b14/register.js'];
+const guards = ['i18n.js', 'outbox.js', 'register.js'];
+const icons = ['icon-192.png', 'icon-512.png', 'maskable-512.png', 'favicon-32.png'];
+
+function stagedVerifier() {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'register-stage-'));
+  try {
+    for (const file of [...assets.map(f => 'register/' + f), ...icons.map(f => 'dashboard/icons/' + f)]) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.copyFileSync(path.join(www, file), path.join(root, file));
+    }
+    const check = () => spawnSync(process.execPath, [bundleTool, '--check', '--wwwroot', root], { encoding: 'utf8' });
+    assert.equal(check().status, 0);
+    const sw = path.join(root, 'register/sw.js');
+    fs.appendFileSync(sw, '\n// different worker implementation');
+    assert.match(check().stderr, /staged register\/sw\.js differs/);
+    fs.copyFileSync(path.join(www, 'register/sw.js'), sw);
+    fs.appendFileSync(path.join(root, 'register/b14/register.js'), '\n// changed synthetic release');
+    const changed = check();
+    assert.equal(changed.status, 1);
+    assert.match(changed.stderr, /Mismatch: b14\/register\.js/);
+    fs.unlinkSync(path.join(root, 'register/b14/outbox.js'));
+    const missing = check();
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /outbox\.js/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+async function browserChecks() {
+  let brokenUpdate = false, alternateHome = false, disconnected = false;
+  const server = http.createServer((req, res) => {
+    if (disconnected) { req.socket.destroy(); return; }
+    const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/blank') { res.setHeader('Content-Type', 'text/html'); res.end('<title>test</title>'); return; }
+    if (url.pathname === '/register/' && alternateHome) { res.end('alternate proxy home'); return; }
+    let f = url.pathname.slice(1);
+    if (f === 'register/') f += 'index.html';
+    if (guards.some(g => f === 'register/' + g)) f = 'register/stale.js';
+    if (!assets.some(a => f === 'register/' + a) && !icons.some(i => f === 'dashboard/icons/' + i)) {
+      res.writeHead(404).end(); return;
+    }
+    const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', webmanifest: 'application/manifest+json' };
+    res.setHeader('Cache-Control', 'no-store');
+    // The checked screen bytes come with a bad proxy media type.
+    res.setHeader('Content-Type', f === 'register/b14/register.js' ? 'text/html' : types[f.split('.').pop()]);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    let bytes = fs.readFileSync(path.join(www, f));
+    if (brokenUpdate && f === 'register/sw.js') bytes = Buffer.concat([bytes, Buffer.from('\n// worker-only update')]);
+    if (brokenUpdate && f === 'register/b14/outbox.js') bytes = Buffer.alloc(0);
+    res.end(bytes);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  let browser;
+  try {
+    const base = 'http://127.0.0.1:' + server.address().port;
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(base + '/blank');
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.register('/register/sw.js');
+      const worker = reg.installing || reg.active;
+      if (worker.state !== 'activated') await new Promise((ok, fail) => worker.addEventListener('statechange', () => {
+        if (worker.state === 'activated') ok();
+        if (worker.state === 'redundant') fail(Error('unexpected install failure'));
+      }));
+    });
+    await page.goto(base + '/register/');
+    await page.locator('#loginForm').waitFor();
+    const name = await page.evaluate(async () => (await caches.keys()).find(k => k.startsWith('qr-register-')));
+    await page.evaluate(async n => (await caches.open(n)).put('/register/b14/register.js', new Response('truncated')), name);
+    disconnected = true;
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator('#booting a').waitFor();
+    assert.equal(await page.locator('#loginForm').isVisible(), false);
+    disconnected = false;
+    await ctx.setOffline(false);
+    await page.locator('#booting a').click();
+    await page.locator('#loginForm').waitFor();
+    await page.evaluate(async n => (await caches.open(n)).delete('/register/index.html'), name);
+    alternateHome = true;
+    await page.reload();
+    await page.locator('#loginForm').waitFor();
+    brokenUpdate = true;
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.getRegistration();
+      await reg.update();
+    });
+    await page.waitForFunction(async () => {
+      const r = await (await caches.open('qr-status')).match('/register/__install-status');
+      return r && (await r.json()).code === 'empty';
+    });
+    disconnected = true;
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator('#loginForm').waitFor();
+    await page.locator('#about').click();
+    await page.getByText(/all 14 files checked/).waitFor();
+
+    // The req.onblocked event goes to the first upgrader, never to the request queued behind it.
+    disconnected = false;
+    const chain = await browser.newContext({ serviceWorkers: 'block' });
+    const first = await chain.newPage();
+    await first.goto(base + '/blank');
+    await first.evaluate(() => new Promise(resolve => {
+      const r = indexedDB.open('qr-register', 5);
+      r.onsuccess = () => { window.held = r.result; resolve(); };
+    }));
+    const second = await chain.newPage();
+    await second.goto(base + '/blank');
+    await second.evaluate(() => new Promise(resolve => {
+      const r = indexedDB.open('qr-register', 6);
+      r.onblocked = () => resolve();
+      r.onsuccess = () => r.result.close();
+    }));
+    // Load just the real outbox in an isolated page so the proxy's broken
+    // screen MIME and register worker have no bearing on this database case.
+    brokenUpdate = false;
+    const third = await chain.newPage();
+    await third.goto(base + '/blank');
+    await third.addScriptTag({ url: base + '/register/b14/outbox.js' });
+    await third.evaluate(async () => {
+      Outbox.attach('B14');
+      window.events = [];
+      Outbox.onBlocked((waiting, opened) => window.events.push([waiting, opened]));
+      window.result = Outbox.durable();
+    });
+    await third.waitForFunction(() => Outbox.isBlocked(), null, { timeout: 9000 });
+    assert.equal(await third.evaluate(() => window.result), false);
+    assert.equal(await third.evaluate(() => Outbox.dbVersion()), null);
+    await first.evaluate(() => window.held.close());
+    await third.waitForFunction(() => !Outbox.isBlocked());
+    assert.deepEqual(await third.evaluate(() => window.events), [[true, false], [false, true]]);
+    assert.equal(await third.evaluate(() => Outbox.dbVersion()), 7);
+  } finally {
+    if (browser) await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+(async () => {
+  stagedVerifier();
+  await browserChecks();
+  console.log('PASS: staged release, verified recovery, worker-only update, MIME and chained upgrades');
+})().catch(e => { console.error(e); process.exitCode = 1; });

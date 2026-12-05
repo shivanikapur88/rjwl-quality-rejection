@@ -1882,7 +1882,7 @@ async function main() {
     await n11.getByRole('button', { name: 'Check the Close' }).click(); await n11.waitForTimeout(1200);
     const checkMsg = await n11.locator('#closePending .note[role=status]').innerText().catch(() => '');
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
-    const cancelToast = await toastLike(n11, /cancelled: your shift stays open/);
+    const cancelToast = await toastLike(n11, /Close cancelled for/);
     const settled = mk ? await call(opTok, 'POST', `/api/register/shifts/close/${mk.token}/settle`, { cancel: false }) : { body: {} };
     await n11b.locator('#app form button[type=submit]').click(); await n11b.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(n11b).catch(() => { });
     const lostRows = rem(await gdcC(), 'SYN-B11-LOSTCLOSE');
@@ -1928,7 +1928,7 @@ async function main() {
     const upStart = await onStart(n11), upBanner = await n11.locator('#closePending').count(), upMark = await markOf(n11);
     await shot(n11, '62_b11_h3_close_done_answer_lost_check', 'tablet', 'B11 (Astra H3, trial T28): a Close reached the server but its answer was lost. With the network up, the register reads the shift again: it has ended, so the start screen shows that Close with its number until it is checked.');
     await n11.getByRole('button', { name: 'Check the Close' }).click();
-    const upToast = await toastLike(n11, /That Close went through/);
+    const upToast = await toastLike(n11, /Close completed for/);
     await settle(n11);
     const upAfter = await markOf(n11), upBannerAfter = await n11.locator('#closePending').count();
     await n11.unroute('**/api/register/shifts/close');
@@ -2133,6 +2133,25 @@ async function main() {
       nrPosts >= 2 && nrLooks >= 1 && !!nr && nr.state === 'awaiting' && nr.code !== 'receipt_mismatch' && nrCorrect === 0 && nrRows1 === 1 && nrRows.length === 1 && nrRows[0].submission.submissionId === nr.id && cur(nrRows[0].submission).quantity === 9 && !(await queue(n11)).some(x => x.payload && x.payload.remarks === 'SYN-B12-NOREMARK'),
       `POSTs ${nrPosts}, look-ups ${nrLooks}; tablet ${nr && nr.id} ${nr && nr.state} (${nr && nr.code}); Correct offered ${nrCorrect}; server rows while answers were partial ${nrRows1}, after ${nrRows.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(', ')}`);
 
+    // No receipt, whether or not the server ever received the number.
+    for (const committed of [false, true]) {
+      await reloadOn(n11); await closeMyShift(n11);
+      await n11.route('**/api/register/shifts/close', async route => {
+        if (committed) await route.fetch();
+        await route.fulfill({ status: 204 });
+      });
+      await n11.getByRole('button', { name: 'Close my shift' }).click();
+      const unconfirmed = await toastLike(n11, /without confirming/);
+      const saved = await markOf(n11);
+      const server = saved && await call(opTok, 'POST', `/api/register/shifts/close/${saved.token}/settle`, { cancel: false });
+      check('B14: 204 retains the Close number, committed=' + committed,
+        unconfirmed && !!saved && server?.body.outcome === (committed ? 'Closed' : 'Unknown'), saved?.token || 'missing number');
+      await n11.unroute('**/api/register/shifts/close');
+      await n11.getByRole('button', { name: committed ? 'Check the Close' : 'Cancel the Close' }).click();
+      if (!committed) await n11.click('#dlgOk');
+      await n11.waitForFunction(() => !document.querySelector('#closePending'));
+    }
+    await reloadOn(n11);
     // B12 H3 (T28e): a Close answered "200 {}" (the stint is still open on the server) keeps its mark: a save in another tab is not
     // refused as handed over but waits for that Close; a settle answer naming ANOTHER close number settles nothing (mark kept, the
     // form still cannot save); Cancel the Close then settles it with its own number, and the form saves once.
@@ -2156,7 +2175,7 @@ async function main() {
     const e2 = await formMsg(n12b), notSaved12 = !(await queue(n12b)).some(x => x.payload && x.payload.remarks === 'SYN-B12-EMPTYCLOSE');
     await n11.unroute('**/api/register/shifts/close/*/settle'); await n11.unroute('**/api/register/shifts/close');
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
-    const cancelled12 = await toastLike(n11, /cancelled: your shift stays open/);
+    const cancelled12 = await toastLike(n11, /Close cancelled for/);
     await n12b.locator('#app form button[type=submit]').click(); await n12b.waitForSelector('#outboxCount', { timeout: 15000 }).catch(() => { }); await sent(n12b).catch(() => { });
     const ecRows = rem(await gdcC(), 'SYN-B12-EMPTYCLOSE');
     check('B12 H3 (T28e): a Close answered 200 {} keeps its mark (the stint is still open); a save elsewhere waits for that Close instead of "handed over"; a settle answer naming another close number settles nothing; Cancel the Close settles it and the form then saves once',
@@ -2251,7 +2270,7 @@ async function main() {
     await shot(n11, '72_b13_m1_receipt_names_another_shift', 'tablet', 'B13 (Astra M1, trial T28f): the Close\'s answer named this Close\'s number and stint but another day and shift, and so did the answer to "Check the Close". Neither settles it: the stint is still open, the Close keeps its number and nothing of the shift is saved until it is settled.');
     await n11.unroute('**/api/register/shifts/close/*/settle'); await n11.unroute('**/api/register/shifts/close');
     await n11.getByRole('button', { name: 'Cancel the Close' }).click(); await n11.waitForSelector('#dlg[open]'); await n11.click('#dlgOk');
-    const rc1Cancel = await toastLike(n11, /cancelled: your shift stays open/);
+    const rc1Cancel = await toastLike(n11, /Close cancelled for/);
     check('B13 M1 (T28f): a Close receipt with the right number, stint and Closed but another day and shift keeps the mark (the stint is open); a Closed settle answer for another shift settles nothing; Cancel the Close then settles it',
       rc1Posts === 1 && rc1Toast && !!rc1Mark && rc1Mark.token === rc1Body.closeId && !!rc1Open && rc1Open.id === rc1Body.attendanceId && rc1Settles === 1 && /about another Close/.test(rc1Msg) && !!rc1Kept && rc1Kept.token === rc1Mark.token && rc1Cancel && !(await markOf(n11)),
       `close answered 1×${rc1Posts}, toast ${rc1Toast}; mark ${rc1Mark && rc1Mark.token} (request ${rc1Body && rc1Body.closeId}); server stint open ${!!rc1Open}; settle ${rc1Settles}×: "${rc1Msg.slice(0, 50)}", mark kept ${!!rc1Kept}; cancelled ${rc1Cancel}`);
@@ -2275,7 +2294,7 @@ async function main() {
     await shot(n11, '73_b13_m2_cancelled_on_server_not_recorded', 'tablet', 'B13 (Astra M2, trial T28g): the server cancelled the Close, but the tablet could not record it. The screen says both: the shift stays open on the server, and nothing of it is saved here until the tablet records it. The Close keeps its number and "Check the Close".');
     await mendWrites(n11);
     await n11.getByRole('button', { name: 'Check the Close' }).click();
-    const m2Done = await toastLike(n11, /cancelled: your shift stays open/), m2After = await markOf(n11);
+    const m2Done = await toastLike(n11, /Close cancelled for/), m2After = await markOf(n11);
     // closed on the server directly, the tablet cannot record it
     await reloadOn(n11);
     await closeMyShift(n11);
@@ -2286,9 +2305,9 @@ async function main() {
     const m2cMark = await markOf(n11), m2cOpen = (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift, m2cBanner = await n11.locator('#closePending').count();
     await mendWrites(n11);
     await n11.getByRole('button', { name: 'Check the Close' }).click();
-    const m2cDone = await toastLike(n11, /That Close went through/), m2cAfter = await markOf(n11);
+    const m2cDone = await toastLike(n11, /Close completed for/), m2cAfter = await markOf(n11);
     check('B13 M2 (T28g): a Close the server cancelled, or closed, that the tablet could not record: the screen says the server\'s outcome and that the tablet still has to record it; the Close keeps its number and "Check the Close" until the tablet records it, then it is settled',
-      /cancelled: your shift stays open/.test(m2Msg) && /could not record it/.test(m2Msg) && !!m2Mark && m2Num === m2Mark.token && m2Server === 'Cancelled' && m2Done && !m2After
+      /Close cancelled for/.test(m2Msg) && /could not record the result/.test(m2Msg) && !!m2Mark && m2Num === m2Mark.token && m2Server === 'Cancelled' && m2Done && !m2After
         && m2cToast && !!m2cMark && !m2cOpen && m2cBanner === 1 && m2cDone && !m2cAfter,
       `cancelled: "${m2Msg.slice(0, 70)}", mark kept ${!!m2Mark}, number shown ${m2Num === (m2Mark && m2Mark.token)}, server says ${m2Server}; after the tablet can write: settled ${m2Done}, mark ${!!m2After}; closed: toast ${m2cToast}, mark kept ${!!m2cMark}, server stint open ${!!m2cOpen}, Close shown ${m2cBanner}; then settled ${m2cDone}, mark ${!!m2cAfter}`);
 
@@ -2327,8 +2346,8 @@ async function main() {
     await f4.locator('#app form button[type=submit]').click(); await f4.waitForTimeout(2000);
     const m4dAfter = await formMsg(f4), m4dRows = rem(await gdcC(), 'SYN-B14-M4-CLOSED').length;
     check('B14 M4 (T28i): a save that finds a Close the server cancelled, or closed, but the tablet could not record says the server\'s outcome (not "cannot be reached"), keeps the values and points to "Check the Close"; once the tablet can write, the cancelled case saves once and the closed case is refused as handed over',
-      m4Srv === 'Cancelled' && /says your Close of this shift was cancelled/.test(m4c) && /Check the Close/.test(m4c) && !/cannot be reached|could not be reached/.test(m4c) && m4cKept === 'SYN-B14-M4-CANCELLED' && m4cOnTablet === 0 && m4cRows === 1
-        && /says your Close of this shift was done/.test(m4d) && /Check the Close/.test(m4d) && !/could not be reached/.test(m4d) && m4dKept === 'SYN-B14-M4-CLOSED' && /handed over/.test(m4dAfter) && m4dRows === 0,
+      m4Srv === 'Cancelled' && /Close cancelled for/.test(m4c) && /Check the Close/.test(m4c) && !/cannot be reached|could not be reached/.test(m4c) && m4cKept === 'SYN-B14-M4-CANCELLED' && m4cOnTablet === 0 && m4cRows === 1
+        && /Close completed for/.test(m4d) && /Check the Close/.test(m4d) && !/could not be reached/.test(m4d) && m4dKept === 'SYN-B14-M4-CLOSED' && /handed over/.test(m4dAfter) && m4dRows === 0,
       `server: ${m4Srv}; cancelled: "${m4c.slice(0, 70)}", values kept ${m4cKept === 'SYN-B14-M4-CANCELLED'}, on tablet ${m4cOnTablet}, stored after the tablet could write ${m4cRows}; closed: "${m4d.slice(0, 70)}", values kept ${m4dKept === 'SYN-B14-M4-CLOSED'}, then "${m4dAfter.slice(0, 50)}", stored ${m4dRows}`);
     await f4.close();
 
@@ -2401,6 +2420,18 @@ async function main() {
     await t1.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }); await settle(t1);
     await startShift(t1, { station: 'MC-LINE', shift: 'C', date: D2, machines: [M['SYN-M1']] });
     const cncStint = (await openTwo() || {}).id;
+    // The old GDC receipt reaches Save while the operator is working in CNC.
+    const cncForm = await newPage(u14); await signIn(cncForm, 'op.two');
+    await fillReject(cncForm, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 3, model: 'SYN-MODEL-A' });
+    await breakWrites(cncForm);
+    await cncForm.locator('#app form button[type=submit]').click();
+    await cncForm.getByText(/This entry was not saved/).waitFor();
+    const scoped = await formMsg(cncForm);
+    check('B14: CNC Save identifies the GDC Close when the local receipt write fails',
+      (scoped.includes('GDC') || scoped.includes('Shop ' + GDC + ',')) && scoped.includes('shift C')
+      && !scoped.includes('your shift is closed') && (await openTwo())?.id === cncStint
+      && (await markTwo(t1))?.token === aMark.token && await cncForm.locator('input[name=quantity]').inputValue() === '3', scoped);
+    await cncForm.close();
     await closeMyShift(t1);
     const n0 = closes.length, s0 = settlesTwo.length;
     await pressClose();
@@ -2434,7 +2465,7 @@ async function main() {
     const bPending = await toastLike(t1, /earlier Close of your shift has no answer from the server yet/, 15000);
     const bAfter = { posts: closes.length - n2, mark: await markTwo(t1) };
     await t1.getByRole('button', { name: 'Cancel the Close' }).click(); await t1.waitForSelector('#dlg[open]'); await t1.click('#dlgOk');
-    const bCancelled = await toastLike(t1, /cancelled: your shift stays open/, 15000);
+    const bCancelled = await toastLike(t1, /Close cancelled for/, 15000);
     await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
     const n3 = closes.length; await pressClose();
     const bClosed = await toastLike(t1, /Your shift is closed/, 15000);
@@ -2467,8 +2498,8 @@ async function main() {
     const noteGone = await pb.waitForSelector('#dbBlocked', { state: 'detached', timeout: 15000 }).then(() => true, () => false);
     const vAfter = await dbVersion(holdP), h6 = (await queue(holdP)).find(x => x.id === K6);
     check('B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site\'s data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes',
-      heldV === 6 && noteShown && noteMs < 12000 && /another window of the register/.test(noteText) && /do not clear the browser's data/.test(noteText) && panelOk && panelMs < 10000 && /Not open yet: another window of the register is holding them/.test(bPanel)
-        && /Tablet database\s*Not open yet: another window of the register is holding it/.test(bPanel) && /once the other window of the register lets go/.test(bPanel) && !/Could not read the held entries|Not reported by this browser\s*Opens/.test(bPanel)
+      heldV === 6 && noteShown && noteMs < 12000 && /still waiting to open/.test(noteText) && /do not clear the browser's data/.test(noteText) && panelOk && panelMs < 10000 && /Waiting for the saved entries to open/.test(bPanel)
+        && /Tablet database\s*Waiting for the tablet database to open/.test(bPanel) && /once the saved entries open/.test(bPanel) && !/Could not read the held entries|Not reported by this browser\s*Opens/.test(bPanel)
         && noteGone && vAfter === CUR_DB && !!h6 && h6.held === 'inherited' && h6.inheritedFrom === 6,
       `held at ${heldV}; note after ${noteMs} ms ${noteShown}: "${noteText.replace(/\s+/g, ' ').slice(0, 80)}"; panel in ${panelMs} ms ${panelOk}, says not open yet ${/Not open yet/.test(bPanel)}, database row held ${/Tablet database\s*Not open yet/.test(bPanel)}, inventory waits ${/once the other window/.test(bPanel)}; after the window let go: note gone ${noteGone}, database ${vAfter}, entry held ${h6 && h6.held} from ${h6 && h6.inheritedFrom}`);
 

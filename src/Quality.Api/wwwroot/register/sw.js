@@ -14,13 +14,13 @@
 'use strict';
 const BUILD = 'B14';
 // BUNDLE-BEGIN (written by tools/register/bundle.js --write; do not edit by hand)
-const BUNDLE_ID = '3351d6342d7c2526';
+const BUNDLE_ID = 'c43f1f6716c868d1';
 const BUNDLE = {
-  'index.html': 'ac990ea0f0cc9f94079745b9b80efc8f5a734d7e74af9ef0754c36b5b099f428',
+  'index.html': '761d04c663d1713237b459d25d07a46ce814e7b9b59338114040fd003f84eddb',
   'register.css': 'd8cf57f56685e9cca6b1d65a058bdafd29028859e38209b0d75791df0f3ed838',
-  'b14/i18n.js': 'c027b076e9cf1c50763db6618ee00278f78f3a70de27af339dd5763616a919cf',
-  'b14/outbox.js': '2478a57e7e6a06a5154b0a7988385ceee9f62cdd5cac7c75618ab57077dcdcd9',
-  'b14/register.js': '8f931c0d10d3fdcdb8b0c20f319c36ebaa03af5244280778777077cd5b54729a',
+  'b14/i18n.js': 'a02d13ff62bec629017261edebde5833faa802ed1e08f3e24004f770a1658e58',
+  'b14/outbox.js': '866b6be57de5f0d0411143202c8109de5712636b6c14bcba233ccffdeaca1c05',
+  'b14/register.js': 'ca7f8c1b7a122a5bd50aee1c4531f35bae6bb524ad077af3cc6a2c1b2677ec8e',
   'stale.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
   'i18n.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
   'outbox.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
@@ -36,25 +36,38 @@ const VERSION = 'qr-register-v15-' + BUNDLE_ID;   // one cache per bundle conten
 const STATUS = 'qr-status', STATUS_KEY = new URL('__install-status', self.location).href;
 const NAMES = Object.keys(BUNDLE);
 const urlOf = f => new URL(f, self.location).href;
-const PATHS = new Map(NAMES.map(f => [new URL(f, self.location).pathname, urlOf(f)]));
-PATHS.set(new URL('./', self.location).pathname, urlOf('index.html'));   // the register's address serves its page
+const PATHS = new Map(NAMES.map(f => [new URL(f, self.location).pathname, f]));
+PATHS.set(new URL('./', self.location).pathname, 'index.html');   // the register's address serves its page
 
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const sha = async buf => hex(await crypto.subtle.digest('SHA-256', buf));
 const failure = (file, code, status) => Object.assign(new Error(`${file}: ${code}`), { file, code, status: status || null });
 
-/** Downloads the bundle one file at a time; each body is read and checked against its hash before the next is asked for. Resolves
- *  the checked responses (kept in memory until all have passed); rejects with the first file that failed and why. */
+// Response bodies have already been decoded by fetch. Preserve policy headers and supply
+// the bundle's own media type so the checked bytes remain usable behind a proxy.
+const TYPES = { js: 'text/javascript', html: 'text/html', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json' };
+async function checked(f, res) {
+  if (res.status !== 200) throw failure(f, 'status', res.status);
+  let buf;
+  try { buf = await res.arrayBuffer(); } catch { throw failure(f, 'interrupted'); }
+  if (!buf.byteLength) throw failure(f, 'empty');
+  if (await sha(buf) !== BUNDLE[f]) throw failure(f, 'differs');
+  const headers = new Headers(res.headers);
+  headers.delete('Content-Encoding');
+  headers.delete('Content-Length');
+  headers.set('Content-Type', TYPES[f.split('.').pop()]);
+  return new Response(buf, { headers });
+}
+async function downloadFile(f) {
+  let res;
+  try { res = await fetch(new Request(urlOf(f), { cache: 'reload', credentials: 'same-origin' })); }
+  catch { throw failure(f, 'network'); }
+  return checked(f, res);
+}
 async function download(progress) {
   const got = [];
   for (const f of NAMES) {
-    let res, buf;
-    try { res = await fetch(new Request(urlOf(f), { cache: 'reload', credentials: 'same-origin' })); } catch { throw failure(f, 'network'); }
-    if (!res.ok) throw failure(f, 'status', res.status);
-    try { buf = await res.arrayBuffer(); } catch { throw failure(f, 'interrupted'); }
-    if (!buf.byteLength) throw failure(f, 'empty');
-    if (await sha(buf) !== BUNDLE[f]) throw failure(f, 'differs');
-    got.push([urlOf(f), new Response(buf, { status: 200, statusText: 'OK', headers: res.headers })]);
+    got.push([urlOf(f), await downloadFile(f)]);
     if (progress) progress(got.length);
   }
   return got;
@@ -65,17 +78,19 @@ const now = () => new Date().toISOString();
 
 self.addEventListener('install', ev => {
   ev.waitUntil((async () => {
-    let got;
-    try { got = await download(n => tell({ type: 'qr-install', build: BUILD, done: n, total: NAMES.length })); }
-    catch (e) {
-      // the tablet keeps the version it had (its own cache is not touched); this version keeps nothing
-      await caches.delete(VERSION);
-      const s = { build: BUILD, ok: false, file: e.file || null, code: e.code || 'network', status: e.status || null, at: now() };
+    // An update to the worker alone shares VERSION with the active worker. Its
+    // existing cache must survive a failed download or cache write.
+    const existed = await caches.has(VERSION);
+    try {
+      const got = await download(n => tell({ type: 'qr-install', build: BUILD, done: n, total: NAMES.length }));
+      const cache = await caches.open(VERSION);
+      for (const [url, response] of got) await cache.put(url, response);
+    } catch (e) {
+      if (!existed) await caches.delete(VERSION);
+      const s = { build: BUILD, ok: false, file: e.file || null, code: e.code || 'storage', status: e.status || null, at: now() };
       await setStatus(s); await tell(Object.assign({ type: 'qr-install-failed' }, s));
       throw e;
     }
-    const c = await caches.open(VERSION);
-    for (const [u, r] of got) await c.put(u, r);
     await setStatus({ build: BUILD, ok: true, at: now(), total: NAMES.length });
     await self.skipWaiting();
   })());
@@ -84,13 +99,31 @@ self.addEventListener('activate', ev => {
   ev.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('qr-register-') && k !== VERSION).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+// Both routes to the home page use the canonical index.html download. Never
+// serve proxy or cache bytes before checking them against this worker's manifest.
+async function serve(f) {
+  let cache;
+  try {
+    cache = await caches.open(VERSION);
+    const saved = await cache.match(urlOf(f));
+    if (saved) return await checked(f, saved);
+  } catch { /* Try the canonical network copy. */ }
+  try {
+    const good = await downloadFile(f);
+    if (cache) await cache.put(urlOf(f), good.clone()).catch(() => {});
+    return good;
+  } catch {
+    if (f === 'index.html') return new Response(
+      '<!doctype html><html lang="en"><meta charset="utf-8"><title>Register recovery</title><h1>Connect and reopen the register</h1><p>Keep the saved entries on this tablet.</p><p lang="hi">नेटवर्क जोड़ें और रजिस्टर फिर से खोलें। टैबलेट का डेटा न मिटाएँ।</p><a href="./">Retry / फिर से खोलें</a></html>',
+      { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+    return Response.error();
+  }
+}
 self.addEventListener('fetch', ev => {
   const url = new URL(ev.request.url);
-  if (ev.request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/')) return;   // network only
-  const key = PATHS.get(url.pathname);
-  if (!key) return;
-  // from this worker's bundle only; the network only for a file the bundle lacks (shown as incomplete on "This tablet")
-  ev.respondWith(caches.open(VERSION).then(c => c.match(key)).then(saved => saved || fetch(ev.request)));
+  if (ev.request.method !== 'GET' || url.origin !== location.origin) return;
+  const file = PATHS.get(url.pathname);
+  if (file) ev.respondWith(serve(file));
 });
 
 /** B14 (Astra H2, L1): the saved bundle checked file by file against the hashes (a missing, empty or changed file is not counted). */
@@ -99,7 +132,7 @@ async function check() {
   for (const f of NAMES) {
     const r = await c.match(urlOf(f));
     let ok = false;
-    try { ok = !!r && await sha(await r.arrayBuffer()) === BUNDLE[f]; } catch { }
+    try { if (r) { await checked(f, r); ok = true; } } catch { }
     if (!ok) missing.push(f);
   }
   return { saved: NAMES.length - missing.length, total: NAMES.length, missing };

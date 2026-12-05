@@ -24,6 +24,7 @@ node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed.json"
 eval "$SQLCMD" -b -d QRREG_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
 # B14 (Astra H2): the service worker must hold the content hashes of the files it will be checked against
 node "$ROOT/tools/register/bundle.js" --check
+node "$ROOT/tools/register/e2e/b14_recovery.js"
 node "$ROOT/tools/register/e2e/walkthrough.js" http://127.0.0.1:5091 "$OUT" "$AXE"
 # B3 (optional): the register's DPR export through the morning dashboard's own "Upload sheets" (a synthetic dashboard page,
 # with the claude.ai store mocked in the browser: nothing is published). DASHBOARD_PAGE = the dashboard v39 synthetic build.

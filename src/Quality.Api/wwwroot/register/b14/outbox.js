@@ -51,9 +51,9 @@ const Outbox = (() => {
   // lets go it completes on its own, and fn(false) is called.
   const BLOCKED_MS = 4000;
   let pending = null, blockedNow = false; const blockedFns = [];
-  const setBlocked = b => { if (blockedNow === b) return; blockedNow = b; blockedFns.forEach(f => { try { f(b); } catch { } }); };
+  const setBlocked = (b, opened = false) => { if (blockedNow === b) return; blockedNow = b; blockedFns.forEach(f => { try { f(b, opened); } catch { } }); };
   const onBlocked = fn => { blockedFns.push(fn); if (blockedNow) fn(true); };
-  const blockedError = () => { const e = new Error('Another window of the register is holding this tablet\'s saved entries.'); e.blocked = true; return e; };
+  const blockedError = () => { const e = new Error('The register is still waiting to open the saved entries.'); e.blocked = true; return e; };
 
   function open() {
     if (!attached) { const e = new Error('The register\'s files on this tablet are not all the same version.'); e.mismatch = true; return Promise.reject(e); }
@@ -63,6 +63,10 @@ const Outbox = (() => {
     dbPromise = new Promise((resolve, reject) => {
       let req;
       try { req = indexedDB.open(DB, VERSION); } catch (e) { reject(e); return; }
+      // A request queued behind another pending upgrade may never get its own
+      // blocked event. Bound the caller's wait while retaining this request.
+      pending = req;
+      timer = setTimeout(() => { settled = true; setBlocked(true); reject(blockedError()); }, BLOCKED_MS);
       req.onupgradeneeded = ev => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) {
@@ -88,20 +92,13 @@ const Outbox = (() => {
         db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); };
         // B14 (Astra M3): the other window let go after the wait ended: the queue is open now, for the next call
         if (settled) dbPromise = Promise.resolve(db); else { settled = true; resolve(db); }
-        setBlocked(false);
+        setBlocked(false, true);
       };
       // B9 (Astra H1): a newer version of the app opened the tablet's queue: this page is out of date and must be reloaded
       req.onerror = () => {
         clearTimeout(timer); pending = null; setBlocked(false);
         if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); }
         if (!settled) { settled = true; reject(req.error); }
-      };
-      // B13 (Astra H1): an older tab did not let go of the queue: nothing is opened until it is closed. B14 (Astra M3): waited for
-      // at most BLOCKED_MS, then reported; the request stays (the only one) and completes when the other window lets go
-      req.onblocked = () => {
-        if (settled || timer) return;
-        pending = req;
-        timer = setTimeout(() => { if (settled) return; settled = true; setBlocked(true); reject(blockedError()); }, BLOCKED_MS);
       };
     });
     const p = dbPromise;
