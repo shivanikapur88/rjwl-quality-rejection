@@ -11,7 +11,11 @@ The original walkthrough, screenshots and SQL logs below describe commit `684479
 | Published API files | All 14 checked in the locally built Release output. Bundle ID `c43f1f6716c868d1`. |
 | Close | Focused client checks retained the same Close number on 204 for both server outcomes. The compiled service with an in-memory store made zero writes for missing, older or future app versions from both reviewer roles, and one write per accepted current-version case. |
 | Die tool and Hindi | Both synthetic die tests passed. Hindi coverage passed for 485 screen sentences and 91 server refusals. |
-| Database-backed checks | Integration project compiled. The SQL Server integration suite and full seeded walkthrough still need a run on the updated branch. |
+| Database-backed checks | Original follow-up run compiled the integration project. The subsequent independent rerun is recorded below. |
+
+**Independent verification reported by the reviewer on 5 December 2026, at `b085cdc`.** SQL Server integration 112/112, unit 512, die tool 2, seeded walkthrough 284/284 with 90 screenshots, Chromium recovery/upgrade passed. All 14 bundle files matched `c43f1f6716c868d1`. Hindi coverage was 485 screen sentences and 91 server refusals. The reviewer reported clean password and plant-name scans on changed files. This is the reviewer's run summary. The retained JSON, logs and screenshots for the earlier 281-check run belong to `6844791`.
+
+**Subsequent branch changes.** The Close mark keeps the original shop code and operator context supplies labels for assigned stations’ shops. The slow-open message distinguishes a local or queued upgrade from an explicit IndexedDB blocked event. The Hindi inventory reminder includes the instruction to keep the data. The synthetic unit suite passed 512/512 and the two die-tool tests passed. The integration project compiled. The standalone Chromium suite passed, including direct blockage, a queued upgrade and a slow single-window upgrade. All 14 files verified for bundle `ca638b1b3e21a2d1`. Hindi coverage passed for 486 screen sentences and 91 server refusals. A SQL Server instance was unavailable for a fresh integration and full walkthrough run of these changes.
 
 The release-signed device trial and plant installation holds remain in effect.
 

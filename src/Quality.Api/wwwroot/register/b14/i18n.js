@@ -23,7 +23,8 @@ const I18N = (() => {
     "Waiting for the saved entries to open (see the note at the top)": "सेव की गई एंट्रियाँ खुलने का इंतज़ार है (ऊपर संदेश देखें)",
     "Waiting for the tablet database to open": "टैबलेट का डेटाबेस खुलने का इंतज़ार है",
     "The count is pending. Check again before handing over the tablet.": "गिनती बाकी है। टैबलेट सौंपने से पहले फिर से जाँचें।",
-    "The held entries can be read once the saved entries open. Keep the data on this tablet.": "सेव की गई एंट्रियाँ खुलने के बाद सूची देखें।",
+    "Opening saved entries. Keep the data on this tablet.": "सेव की गई एंट्रियाँ खुल रही हैं। इस टैबलेट पर रजिस्टर का डेटा न मिटाएँ।",
+    "The held entries can be read once the saved entries open. Keep the data on this tablet.": "सेव की गई एंट्रियाँ खुलने के बाद सूची देखें। इस टैबलेट पर रजिस्टर का डेटा न मिटाएँ।",
     // B14: Astra's B13 findings (Close retry from another shop, checked offline bundle and its repair, app version on state changes, blocked upgrade, outcomes on save)
     "An earlier Close on this tablet ({0}, shift {1}) was settled: it was done. Your current shift is still open: press \"Close my shift\" again to close it.": "इस टैबलेट पर पहले का एक क्लोज़ ({0}, शिफ्ट {1}) निपटा दिया गया: वह हो चुका था। आपकी अभी की शिफ्ट अभी खुली है: इसे बंद करने के लिए \"मेरी शिफ्ट बंद करें\" फिर से दबाएँ।",
     "An earlier Close on this tablet ({0}, shift {1}) was settled: it was not done and is cancelled. Your current shift is still open: press \"Close my shift\" again to close it.": "इस टैबलेट पर पहले का एक क्लोज़ ({0}, शिफ्ट {1}) निपटा दिया गया: वह नहीं हुआ था और रद्द कर दिया गया है। आपकी अभी की शिफ्ट अभी खुली है: इसे बंद करने के लिए \"मेरी शिफ्ट बंद करें\" फिर से दबाएँ।",

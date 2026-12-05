@@ -358,6 +358,8 @@ Also: a shift whose definition was removed altogether keeps its shift through it
 
 ## Stage B14 (Astra's B13 review)
 
+The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md). It maps the six booking sheets and identifies the decisions for Sam and plant Quality.
+
 | Finding | Fix |
 |---|---|
 | H1 a Close whose answer was lost, retried after the operator moved to another shop, was sent again for the new shop under the old number; the refusal then erased the mark while the first Close's outcome was unknown | An earlier Close is sent again under its number **only when it is the same Close**: the same shop, day, shift and stint. Any other (another shop, a stint since started again, a mark kept from before B13 without its shop) is **settled by its number with its own stored details**; its outcome is said (*An earlier Close on this tablet (day, shift) was settled: it was done / not done and cancelled*), and the current shift stays open until *Close my shift* is pressed again (a new Close, new number). Not seen yet: *no answer yet*, the mark stays, nothing is sent for the new shift. A resumed Close that is refused is settled by its number with cancel, so its mark goes only when its outcome is known |

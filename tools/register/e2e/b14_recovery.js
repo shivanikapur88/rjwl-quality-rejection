@@ -42,7 +42,7 @@ function stagedVerifier() {
 }
 
 async function browserChecks() {
-  let brokenUpdate = false, alternateHome = false, disconnected = false;
+  let brokenUpdate = false, alternateHome = false, disconnected = false, badScreenMime = true;
   const server = http.createServer((req, res) => {
     if (disconnected) { req.socket.destroy(); return; }
     const url = new URL(req.url, 'http://localhost');
@@ -57,7 +57,7 @@ async function browserChecks() {
     const types = { js: 'text/javascript', css: 'text/css', html: 'text/html', png: 'image/png', webmanifest: 'application/manifest+json' };
     res.setHeader('Cache-Control', 'no-store');
     // The checked screen bytes come with a bad proxy media type.
-    res.setHeader('Content-Type', f === 'register/b14/register.js' ? 'text/html' : types[f.split('.').pop()]);
+    res.setHeader('Content-Type', badScreenMime && f === 'register/b14/register.js' ? 'text/html' : types[f.split('.').pop()]);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     let bytes = fs.readFileSync(path.join(www, f));
     if (brokenUpdate && f === 'register/sw.js') bytes = Buffer.concat([bytes, Buffer.from('\n// worker-only update')]);
@@ -138,7 +138,7 @@ async function browserChecks() {
     await third.evaluate(async () => {
       Outbox.attach('B14');
       window.events = [];
-      Outbox.onBlocked((waiting, opened) => window.events.push([waiting, opened]));
+      Outbox.onBlocked((waiting, opened, otherWindow) => window.events.push([waiting, opened, otherWindow]));
       window.result = Outbox.durable();
     });
     await third.waitForFunction(() => Outbox.isBlocked(), null, { timeout: 9000 });
@@ -146,8 +146,60 @@ async function browserChecks() {
     assert.equal(await third.evaluate(() => Outbox.dbVersion()), null);
     await first.evaluate(() => window.held.close());
     await third.waitForFunction(() => !Outbox.isBlocked());
-    assert.deepEqual(await third.evaluate(() => window.events), [[true, false], [false, true]]);
+    assert.deepEqual(await third.evaluate(() => window.events), [[true, false, false], [false, true, false]]);
     assert.equal(await third.evaluate(() => Outbox.dbVersion()), 7);
+
+    // Keep a single window's real upgrade transaction active until the UI has rendered the timeout.
+    badScreenMime = false;
+    alternateHome = false;
+    const slow = await browser.newContext({ serviceWorkers: 'block' });
+    const single = await slow.newPage();
+    await single.addInitScript(() => {
+      const open = IDBFactory.prototype.open;
+      window.queueOpens = 0;
+      IDBFactory.prototype.open = function (...args) {
+        const request = open.apply(this, args);
+        if (args[0] === 'qr-register' && args[1] === 7) {
+          window.queueOpens++;
+          request.addEventListener('upgradeneeded', () => {
+            const store = request.result.createObjectStore('synthetic-delay');
+            function keepBusy() {
+              if (!window.finishUpgrade) store.get(1).onsuccess = keepBusy;
+            }
+            keepBusy();
+          });
+        }
+        return request;
+      };
+    });
+    await single.goto(base + '/register/');
+    const note = single.locator('#dbBlocked');
+    await note.waitFor({ timeout: 10000 });
+    assert.equal(await note.innerText(), 'Opening saved entries. Keep the data on this tablet.');
+    await single.evaluate(() => { window.finishUpgrade = true; });
+    await note.waitFor({ state: 'detached' });
+    assert.equal(await single.evaluate(() => Outbox.dbVersion()), 7);
+    assert.equal(await single.evaluate(() => window.queueOpens), 1);
+    await slow.close();
+
+    // A direct connection blocker does warrant the other-window instructions.
+    const blocked = await browser.newContext({ serviceWorkers: 'block' });
+    const holder = await blocked.newPage();
+    await holder.goto(base + '/blank');
+    await holder.evaluate(() => new Promise(resolve => {
+      const r = indexedDB.open('qr-register', 6);
+      r.onupgradeneeded = () => r.result.createObjectStore('outbox', { keyPath: 'id' });
+      r.onsuccess = () => { window.held = r.result; resolve(); };
+    }));
+    const opener = await blocked.newPage();
+    await opener.goto(base + '/register/');
+    const instructions = opener.locator('#dbBlocked');
+    await instructions.waitFor({ timeout: 10000 });
+    assert.match(await instructions.innerText(), /Close every other tab or window/);
+    await holder.evaluate(() => window.held.close());
+    await instructions.waitFor({ state: 'detached' });
+    assert.equal(await opener.evaluate(() => Outbox.dbVersion()), 7);
+    await blocked.close();
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
@@ -157,5 +209,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, MIME and chained upgrades');
+  console.log('PASS: staged release, verified recovery, worker-only update, MIME, queued and single-window slow upgrades');
 })().catch(e => { console.error(e); process.exitCode = 1; });

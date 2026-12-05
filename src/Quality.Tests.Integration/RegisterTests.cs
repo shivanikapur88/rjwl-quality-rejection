@@ -350,6 +350,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
 
             // the operator's screen gets each station with its own machines
             var ctx = (await Get(fl.OpM, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context");
+            var stationShops = ctx.GetProperty("stations").EnumerateArray().Select(s => s.GetProperty("shopId").GetInt32()).Distinct().Order();
+            var contextShops = ctx.GetProperty("shops").EnumerateArray().ToArray();
+            Assert.Equal(stationShops, contextShops.Select(s => s.GetProperty("id").GetInt32()).Order());
+            Assert.All(contextShops, s => Assert.False(string.IsNullOrWhiteSpace(s.GetProperty("code").GetString())));
             int[] Ids(string code) => ctx.GetProperty("stations").EnumerateArray().Single(s => s.GetProperty("code").GetString() == code).GetProperty("machines").EnumerateArray().Select(m => m.GetProperty("id").GetInt32()).ToArray();
             Assert.Equal(new[] { m1, m2 }.Order(), Ids("MC-LINE").Order());
             Assert.Equal(new[] { l1, l2 }.Order(), Ids("LEAK").Order());

@@ -729,7 +729,9 @@ public sealed class RegisterService
         // B11 (Astra M3): with no stint open, the operator's latest stint when a Quality Manager confirmed its handover: the start
         // screen says so and offers to start the shift again
         var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
-        var shops = role == RegisterRoles.Operator ? [] : (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (readable is null || readable.Contains(s.Id)))
+        // A Close can be settled after an operator moves station. Supply labels only for their assigned stations' shops.
+        var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (contextShopIds is null || contextShopIds.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
         var alternates = role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager
             ? (await _master.GetUsersAsync(null, true)).Where(x => x.Id != u.Id && RegisterRoleMap.For(x.Role?.RoleName ?? "") is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)

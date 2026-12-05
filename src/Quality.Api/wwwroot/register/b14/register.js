@@ -434,9 +434,12 @@
 
   const HANDED_OVER = 'You handed over this shift at this station, so this entry was NOT saved. Your values are still here. If it belongs to this shift, start your shift again and save it; otherwise show it to the Quality Manager.';
   const BUSY_SAVE = 'Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.';
+  function shopLabel(shopId) {
+    const shop = (S.ctx?.shops || []).find(s => s.id === shopId);
+    return shop?.code || shop?.name;
+  }
   function closeShop(mark) {
-    const shop = (S.ctx?.shops || []).find(s => s.id === mark.shopId);
-    return shop?.code || shop?.name || (mark.shopId == null ? tr('Shop not recorded') : T('Shop {0}', mark.shopId));
+    return mark.shopLabel || shopLabel(mark.shopId) || (mark.shopId == null ? tr('Shop not recorded') : T('Shop {0}', mark.shopId));
   }
   function closeOutcome(mark, closed) {
     return T(closed ? 'Close completed for {0}, {1}, shift {2}.' : 'Close cancelled for {0}, {1}, shift {2}.', closeShop(mark), fmtDate(mark.productionDate), mark.shiftCode);
@@ -1341,14 +1344,14 @@
       let mark;
       try {
         for (let round = 0; ; round++) {
-          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0, station.shopId);
+          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0, station.shopId, shopLabel(station.shopId));
           if (!mark.busy) break;
           const m = mark.mark;
           // B14 (Astra H1): the earlier Close is sent again under its number only when it is THIS Close: the same shop, day, shift and
           // stint. Any other (another shop, a stint since started again, a mark kept from before B13 without its shop) is settled by
           // its number with its own stored details; its outcome is shown, and a new Close is offered after it. Its mark stays until
           // that outcome is known
-          if (locked && sameClose(m)) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0, station.shopId); break; }
+          if (locked && sameClose(m)) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0, station.shopId, shopLabel(station.shopId)); break; }
           if (round > 0) return { outcome: 'pending', mark: m };
           const s = await settleClose(owner0, m, false, sess);
           if (s === 'closed-unrecorded' || s === 'cancelled-unrecorded') return { outcome: 'unrecorded', settled: s, mark: m };
@@ -2122,10 +2125,15 @@
   Outbox.onOutdated(notOnCurrent);
   // B14 (Astra M3): the queue's upgrade is held by another window of the register (an older version that did not let go): the person
   // is told what to do, and that the saved entries stay (the site's data must not be cleared). The note goes when the queue opens.
-  Outbox.onBlocked((b, opened) => {
+  Outbox.onBlocked((b, opened, otherWindow) => {
     const n = $('dbBlocked');
     if (!b) { if (n) { n.remove(); if (opened) toast('The entries saved on this tablet are open again.'); } return; }
-    if (n) return;
+    if (n) n.remove();
+    if (!otherWindow) {
+      document.body.prepend(el('div', { id: 'dbBlocked', class: 'note', role: 'status', style: 'margin:0;border-radius:0' },
+        el('p', { text: 'Opening saved entries. Keep the data on this tablet.' })));
+      return;
+    }
     document.body.prepend(el('div', { id: 'dbBlocked', class: 'note bad', role: 'alert', style: 'margin:0;border-radius:0' },
       el('p', { text: 'The register is still waiting to open the saved entries. Another register window may be updating them.' }),
       el('p', { text: 'Close every other tab or window of the register on this tablet, then close the register and open it again, and try again. The saved entries stay on the tablet: do not clear the browser\'s data for this site.' }),

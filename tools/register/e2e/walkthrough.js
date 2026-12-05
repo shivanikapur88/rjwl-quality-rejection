@@ -2428,7 +2428,7 @@ async function main() {
     await cncForm.getByText(/This entry was not saved/).waitFor();
     const scoped = await formMsg(cncForm);
     check('B14: CNC Save identifies the GDC Close when the local receipt write fails',
-      (scoped.includes('GDC') || scoped.includes('Shop ' + GDC + ',')) && scoped.includes('shift C')
+      scoped.includes('Close completed for GDC,') && scoped.includes('shift C')
       && !scoped.includes('your shift is closed') && (await openTwo())?.id === cncStint
       && (await markTwo(t1))?.token === aMark.token && await cncForm.locator('input[name=quantity]').inputValue() === '3', scoped);
     await cncForm.close();

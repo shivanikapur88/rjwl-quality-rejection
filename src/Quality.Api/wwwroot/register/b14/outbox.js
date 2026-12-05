@@ -44,30 +44,38 @@ const Outbox = (() => {
   const notifyOutdated = () => outdatedFns.forEach(f => { try { f(); } catch { } });
   /** B9 (Astra H1): fn runs when a newer version of the app takes over the tablet's queue (this page must then be reloaded). */
   const onOutdated = fn => { outdatedFns.push(fn); if (outdated) fn(); };
-  // B14 (Astra M3): an upgrade of the queue that another window does not let go of (a tab of an older app that does not answer, or
-  // is frozen in the background) is waited for at most BLOCKED_MS. Then the queue reports "blocked" (fn(true)): the screen tells the
-  // person to close the other windows, reopen the register and try again, and not to clear the site's data. Only ONE upgrade request
-  // is kept while it waits (a second request, or a version probe, would queue behind it and never answer); when the other window
-  // lets go it completes on its own, and fn(false) is called.
+  // Keep a single open request after the UI timeout. Only IndexedDB's blocked event identifies another connection.
   const BLOCKED_MS = 4000;
-  let pending = null, blockedNow = false; const blockedFns = [];
-  const setBlocked = (b, opened = false) => { if (blockedNow === b) return; blockedNow = b; blockedFns.forEach(f => { try { f(b, opened); } catch { } }); };
-  const onBlocked = fn => { blockedFns.push(fn); if (blockedNow) fn(true); };
+  let pending = null, blockedNow = false, blockedByWindow = false;
+  const blockedFns = [];
+  function setBlocked(waiting, opened = false, otherWindow = false) {
+    if (blockedNow === waiting && blockedByWindow === otherWindow) return;
+    blockedNow = waiting;
+    blockedByWindow = otherWindow;
+    blockedFns.forEach(fn => { try { fn(waiting, opened, otherWindow); } catch { } });
+  }
+  const onBlocked = fn => { blockedFns.push(fn); if (blockedNow) fn(true, false, blockedByWindow); };
   const blockedError = () => { const e = new Error('The register is still waiting to open the saved entries.'); e.blocked = true; return e; };
 
   function open() {
     if (!attached) { const e = new Error('The register\'s files on this tablet are not all the same version.'); e.mismatch = true; return Promise.reject(e); }
     if (dbPromise) return dbPromise;
     if (pending) return Promise.reject(blockedError());   // B14 (Astra M3): the one upgrade request is still waiting
-    let settled = false, timer = null;
+    let settled = false, timer = null, otherWindow = false;
     dbPromise = new Promise((resolve, reject) => {
       let req;
       try { req = indexedDB.open(DB, VERSION); } catch (e) { reject(e); return; }
       // A request queued behind another pending upgrade may never get its own
       // blocked event. Bound the caller's wait while retaining this request.
       pending = req;
-      timer = setTimeout(() => { settled = true; setBlocked(true); reject(blockedError()); }, BLOCKED_MS);
+      timer = setTimeout(() => { settled = true; setBlocked(true, false, otherWindow); reject(blockedError()); }, BLOCKED_MS);
+      req.onblocked = () => {
+        otherWindow = true;
+        if (settled) setBlocked(true, false, true);
+      };
       req.onupgradeneeded = ev => {
+        otherWindow = false;
+        if (settled) setBlocked(true);
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) {
           const s = db.createObjectStore(STORE, { keyPath: 'id' });
@@ -186,7 +194,7 @@ const Outbox = (() => {
   //  B11 (Astra H3, H4): the mark is the Close's durable record: its token is the Close's own number (sent to the server), and it
   //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
   //  B13 (Astra M1): the mark also keeps the shop, so the Close's receipt is checked against all it asked for.
-  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId) {
+  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId, shopLabel) {
     return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
       if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
       if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
@@ -194,12 +202,12 @@ const Outbox = (() => {
         const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
         if (left) return { left, token: null };
         const token = newId();
-        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId };
+        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId, shopLabel: shopLabel || null };
         return req(c.put(mark)).then(() => ({ left: 0, token, mark: markOf(mark) }));
       });
     }));
   }
-  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId });
+  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId, shopLabel: m.shopLabel || null });
   /** Removes this Close's mark (only its own). B10 (Astra H3): closedVisit, when given, is the stint this Close handed over: new
    *  entries of it are refused on this tablet from now on (in the same transaction as the mark is removed). */
   const endClose = (owner, token, closedVisit) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => {
