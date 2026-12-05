@@ -10,6 +10,40 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // B14: Astra's B13 findings (Close retry from another shop, checked offline bundle and its repair, app version on state changes, blocked upgrade, outcomes on save)
+    "An earlier Close on this tablet ({0}, shift {1}) was settled: it was done. Your current shift is still open: press \"Close my shift\" again to close it.": "इस टैबलेट पर पहले का एक क्लोज़ ({0}, शिफ्ट {1}) निपटा दिया गया: वह हो चुका था। आपकी अभी की शिफ्ट अभी खुली है: इसे बंद करने के लिए \"मेरी शिफ्ट बंद करें\" फिर से दबाएँ।",
+    "An earlier Close on this tablet ({0}, shift {1}) was settled: it was not done and is cancelled. Your current shift is still open: press \"Close my shift\" again to close it.": "इस टैबलेट पर पहले का एक क्लोज़ ({0}, शिफ्ट {1}) निपटा दिया गया: वह नहीं हुआ था और रद्द कर दिया गया है। आपकी अभी की शिफ्ट अभी खुली है: इसे बंद करने के लिए \"मेरी शिफ्ट बंद करें\" फिर से दबाएँ।",
+    "Another version ({0}) keeps the app on this tablet: reload with the network on, then look again": "इस टैबलेट पर ऐप का दूसरा संस्करण ({0}) रखा है: नेटवर्क चालू करके दोबारा लोड करें, फिर फिर से देखें",
+    "Close every other tab or window of the register on this tablet, then close the register and open it again, and try again. The saved entries stay on the tablet: do not clear the browser's data for this site.": "इस टैबलेट पर रजिस्टर के बाकी सभी टैब या विंडो बंद करें, फिर रजिस्टर बंद करके दोबारा खोलें, और फिर से कोशिश करें। सेव की गई एंट्रियाँ टैबलेट पर रहती हैं: इस साइट का ब्राउज़र डेटा साफ़ न करें।",
+    "Complete: version {0}": "पूरा: संस्करण {0}",
+    "repaired": "ठीक किया गया",
+    "Did not finish: version {0}, file {1} ({2}). The tablet keeps the version it had.": "पूरा नहीं हुआ: संस्करण {0}, फ़ाइल {1} ({2})। टैबलेट पर पहले वाला संस्करण रहता है।",
+    "Downloading and checking the offline app…": "ऑफ़लाइन ऐप डाउनलोड करके जाँचा जा रहा है…",
+    "Not open yet: another window of the register is holding them (see the note at the top)": "अभी नहीं खुलीं: रजिस्टर की एक और विंडो इन्हें पकड़े हुए है (ऊपर का नोट देखें)",
+    "Repair the offline app": "ऑफ़लाइन ऐप ठीक करें",
+    "The entries saved on this tablet are open again.": "इस टैबलेट पर सेव की गई एंट्रियाँ फिर से खुल गई हैं।",
+    "The offline app could not be repaired: {0} ({1}). The saved entries were not touched. Reload the register with the network on and try again; if this stays, tell IT.": "ऑफ़लाइन ऐप ठीक नहीं हो सका: {0} ({1})। सेव की गई एंट्रियों को छुआ नहीं गया। नेटवर्क चालू करके रजिस्टर दोबारा लोड करें और फिर से कोशिश करें; अगर ऐसा ही रहे, तो IT को बताएँ।",
+    "The offline app did not answer. The saved entries were not touched. Reload the register with the network on and try again.": "ऑफ़लाइन ऐप ने जवाब नहीं दिया। सेव की गई एंट्रियों को छुआ नहीं गया। नेटवर्क चालू करके रजिस्टर दोबारा लोड करें और फिर से कोशिश करें।",
+    "The offline app is complete again: {0} of {1} files checked. The saved entries were not touched.": "ऑफ़लाइन ऐप फिर से पूरा है: {1} में से {0} फ़ाइलें जाँची गईं। सेव की गई एंट्रियों को छुआ नहीं गया।",
+    "The offline app is saved: version {0}, {1} files checked. Reload the register to use it. The saved entries were not touched.": "ऑफ़लाइन ऐप सेव हो गया: संस्करण {0}, {1} फ़ाइलें जाँची गईं। इसे इस्तेमाल करने के लिए रजिस्टर दोबारा लोड करें। सेव की गई एंट्रियों को छुआ नहीं गया।",
+    "The offline copy of version {0} was not saved: file {1} ({2}). The tablet keeps the version it had. \"About this tablet\" can repair it.": "संस्करण {0} की ऑफ़लाइन कॉपी सेव नहीं हुई: फ़ाइल {1} ({2})। टैबलेट पर पहले वाला संस्करण रहता है। \"इस टैबलेट की जानकारी\" से इसे ठीक किया जा सकता है।",
+    "The server says your Close of this shift was cancelled: your shift stays open. But this tablet could not record it, so this entry was NOT saved. Your values are still here. On your shift screen, press \"Check the Close\", then save again.": "सर्वर के अनुसार इस शिफ्ट का आपका क्लोज़ रद्द हुआ: आपकी शिफ्ट खुली रहती है। लेकिन यह टैबलेट इसे दर्ज नहीं कर सका, इसलिए यह एंट्री सेव नहीं हुई। आपके भरे मान यहीं हैं। अपनी शिफ्ट स्क्रीन पर \"क्लोज़ जाँचें\" दबाएँ, फिर दोबारा सेव करें।",
+    "The server says your Close of this shift was done: your shift is closed. But this tablet could not record it, so this entry was NOT saved. Your values are still here. On your shift screen, press \"Check the Close\"; if this stays, reload the register.": "सर्वर के अनुसार इस शिफ्ट का आपका क्लोज़ हो चुका है: आपकी शिफ्ट बंद है। लेकिन यह टैबलेट इसे दर्ज नहीं कर सका, इसलिए यह एंट्री सेव नहीं हुई। आपके भरे मान यहीं हैं। अपनी शिफ्ट स्क्रीन पर \"क्लोज़ जाँचें\" दबाएँ; अगर ऐसा ही रहे, तो रजिस्टर दोबारा लोड करें।",
+    "The server's answer was about another Close, so nothing was settled. Check the Close below; if this stays, show this screen to the Quality Manager.": "सर्वर का जवाब किसी और क्लोज़ के बारे में था, इसलिए कुछ भी नहीं निपटा। नीचे क्लोज़ जाँचें; अगर ऐसा ही रहे, तो यह स्क्रीन क्वालिटी मैनेजर को दिखाएँ।",
+    "The server's answer was about another Close, so this entry was NOT saved. Your values are still here. On your shift screen, press \"Check the Close\"; if this stays, show this screen to the Quality Manager.": "सर्वर का जवाब किसी और क्लोज़ के बारे में था, इसलिए यह एंट्री सेव नहीं हुई। आपके भरे मान यहीं हैं। अपनी शिफ्ट स्क्रीन पर \"क्लोज़ जाँचें\" दबाएँ; अगर ऐसा ही रहे, तो यह स्क्रीन क्वालिटी मैनेजर को दिखाएँ।",
+    "This browser cannot keep the register for offline use.": "यह ब्राउज़र रजिस्टर को ऑफ़लाइन इस्तेमाल के लिए नहीं रख सकता।",
+    "This version of the register cannot open the entries saved on this tablet yet: another window of the register (an older version) is holding them. Nothing can be saved or sent until it lets go.": "रजिस्टर का यह संस्करण इस टैबलेट पर सेव की गई एंट्रियाँ अभी नहीं खोल सकता: रजिस्टर की एक और विंडो (पुराना संस्करण) उन्हें पकड़े हुए है। जब तक वह उन्हें नहीं छोड़ती, कुछ भी सेव या भेजा नहीं जा सकता।",
+    "Yes: version {0} is kept on this tablet, all {1} files checked": "हाँ: संस्करण {0} इस टैबलेट पर रखा है, सभी {1} फ़ाइलें जाँची गईं",
+    "Offline app incomplete — {0} of {1} files saved": "ऑफ़लाइन ऐप अधूरा — {1} में से {0} फ़ाइलें सेव हैं",
+    "missing or damaged: {0}": "गायब या खराब: {0}",
+    "Last offline update": "पिछला ऑफ़लाइन अपडेट",
+    "it arrived empty": "वह खाली आई",
+    "it is not the file of this version": "वह इस संस्करण की फ़ाइल नहीं है",
+    "the download was cut off": "डाउनलोड बीच में कट गया",
+    "it could not be downloaded": "वह डाउनलोड नहीं हो सकी",
+    "the server answered {0}": "सर्वर ने {0} जवाब दिया",
+    "This screen is a register version this server does not run, so nothing was changed. Tell IT, and keep the tablet until it is checked.": "यह स्क्रीन रजिस्टर का ऐसा संस्करण है जो यह सर्वर नहीं चलाता, इसलिए कुछ भी नहीं बदला गया। IT को बताएँ, और जाँच होने तक टैबलेट अपने पास रखें।",
+    "This screen is an older version of the register, so nothing was changed. Reload the register (close it and open it again) and try again there. If this stays, do not use the tablet: tell IT.": "यह स्क्रीन रजिस्टर का पुराना संस्करण है, इसलिए कुछ भी नहीं बदला गया। रजिस्टर दोबारा लोड करें (बंद करके फिर खोलें) और वहाँ फिर से कोशिश करें। अगर ऐसा ही रहे, तो टैबलेट इस्तेमाल न करें: IT को बताएँ।",
     // B13: Astra's B12 findings (one bundle, held older entries, Close receipts and their recording, inventory details)
     "The server says this Close was done: your shift is closed. But this tablet could not record it, so nothing of that shift is saved here until it does. Press \"Check the Close\" again; if this stays, reload the register.": "सर्वर के अनुसार यह क्लोज़ हो चुका है: आपकी शिफ्ट बंद है। लेकिन यह टैबलेट इसे दर्ज नहीं कर सका, इसलिए जब तक यह दर्ज न हो, उस शिफ्ट का कुछ भी यहाँ सेव नहीं होगा। \"क्लोज़ जाँचें\" फिर से दबाएँ; अगर यह बना रहे, तो रजिस्टर दोबारा लोड करें।",
     "The server says this Close was cancelled: your shift stays open. But this tablet could not record it, so nothing of that shift is saved here until it does. Press \"Check the Close\" again; if this stays, reload the register.": "सर्वर के अनुसार यह क्लोज़ रद्द हो चुका है: आपकी शिफ्ट खुली रहती है। लेकिन यह टैबलेट इसे दर्ज नहीं कर सका, इसलिए जब तक यह दर्ज न हो, उस शिफ्ट का कुछ भी यहाँ सेव नहीं होगा। \"क्लोज़ जाँचें\" फिर से दबाएँ; अगर यह बना रहे, तो रजिस्टर दोबारा लोड करें।",
@@ -723,5 +757,5 @@ const I18N = (() => {
   function set(l) { lang = l === 'hi' ? 'hi' : 'en'; try { localStorage.setItem(KEY, lang); } catch { } document.documentElement.lang = lang === 'hi' ? 'hi' : 'en'; }
   const locale = () => lang === 'hi' ? 'hi-IN' : undefined;
   document.documentElement.lang = lang === 'hi' ? 'hi' : 'en';
-  return { BUILD: 'B13', tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };   // B12 (Astra H1) / B13: this file's build
+  return { BUILD: 'B14', tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };   // B12 (Astra H1) / B13 / B14: this file's build
 })();

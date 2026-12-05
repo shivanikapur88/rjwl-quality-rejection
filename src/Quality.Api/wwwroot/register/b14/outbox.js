@@ -24,13 +24,15 @@ const Outbox = (() => {
   // transaction (database version 1 to 5, whichever app saved it), and the upgrade closes every older connection: a B11 or B12 tab
   // left open can no longer open the queue (VersionError), so it cannot save after the cutover inventory. Each release that changes
   // what the tablet keeps raises this version. Entries saved from now on carry origin: 13.
-  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 6, ORIGIN = 13;
+  // B14: version 7 (origin 14), the same rule: every entry left by versions 1 to 6 is held in the upgrade, and a B13 tab left open
+  // (or a wholly cached B13 app) can no longer open the queue.
+  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 7, ORIGIN = 14;
   // B12 (Astra H1): the register's files are one version. A tablet whose update stopped part-way (a worker supplying its saved copy of
   // one file) could run a newer screen over an older queue file. This file names its build; the screen attaches with ITS build, and
   // until a screen of the same build has attached, the queue is never opened (nothing is read, upgraded, changed or sent). A screen
   // of another version (older or newer) therefore cannot use this file, and the newer screen refuses an older file (register.js).
   // B13 (Astra H2): the files are also named after their build (b13/…), so a page loads one build only; this check stays.
-  const BUILD = 'B13';
+  const BUILD = 'B14';
   let attached = false;
   const attach = b => (attached = b === BUILD);
   // B10 (Astra H2): a Close's mark has no time limit. It is removed by its own Close (endClose), taken over by a later Close once the
@@ -42,10 +44,22 @@ const Outbox = (() => {
   const notifyOutdated = () => outdatedFns.forEach(f => { try { f(); } catch { } });
   /** B9 (Astra H1): fn runs when a newer version of the app takes over the tablet's queue (this page must then be reloaded). */
   const onOutdated = fn => { outdatedFns.push(fn); if (outdated) fn(); };
+  // B14 (Astra M3): an upgrade of the queue that another window does not let go of (a tab of an older app that does not answer, or
+  // is frozen in the background) is waited for at most BLOCKED_MS. Then the queue reports "blocked" (fn(true)): the screen tells the
+  // person to close the other windows, reopen the register and try again, and not to clear the site's data. Only ONE upgrade request
+  // is kept while it waits (a second request, or a version probe, would queue behind it and never answer); when the other window
+  // lets go it completes on its own, and fn(false) is called.
+  const BLOCKED_MS = 4000;
+  let pending = null, blockedNow = false; const blockedFns = [];
+  const setBlocked = b => { if (blockedNow === b) return; blockedNow = b; blockedFns.forEach(f => { try { f(b); } catch { } }); };
+  const onBlocked = fn => { blockedFns.push(fn); if (blockedNow) fn(true); };
+  const blockedError = () => { const e = new Error('Another window of the register is holding this tablet\'s saved entries.'); e.blocked = true; return e; };
 
   function open() {
     if (!attached) { const e = new Error('The register\'s files on this tablet are not all the same version.'); e.mismatch = true; return Promise.reject(e); }
     if (dbPromise) return dbPromise;
+    if (pending) return Promise.reject(blockedError());   // B14 (Astra M3): the one upgrade request is still waiting
+    let settled = false, timer = null;
     dbPromise = new Promise((resolve, reject) => {
       let req;
       try { req = indexedDB.open(DB, VERSION); } catch (e) { reject(e); return; }
@@ -69,14 +83,30 @@ const Outbox = (() => {
           };
         }
       };
-      req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); }; resolve(db); };
+      req.onsuccess = () => {
+        const db = req.result; clearTimeout(timer); pending = null;
+        db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); };
+        // B14 (Astra M3): the other window let go after the wait ended: the queue is open now, for the next call
+        if (settled) dbPromise = Promise.resolve(db); else { settled = true; resolve(db); }
+        setBlocked(false);
+      };
       // B9 (Astra H1): a newer version of the app opened the tablet's queue: this page is out of date and must be reloaded
-      req.onerror = () => { if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); } reject(req.error); };
-      // B13 (Astra H1): an older tab did not let go of the queue: nothing is opened until it is closed
-      req.onblocked = () => { const e = new Error('blocked'); e.blocked = true; reject(e); };
+      req.onerror = () => {
+        clearTimeout(timer); pending = null; setBlocked(false);
+        if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); }
+        if (!settled) { settled = true; reject(req.error); }
+      };
+      // B13 (Astra H1): an older tab did not let go of the queue: nothing is opened until it is closed. B14 (Astra M3): waited for
+      // at most BLOCKED_MS, then reported; the request stays (the only one) and completes when the other window lets go
+      req.onblocked = () => {
+        if (settled || timer) return;
+        pending = req;
+        timer = setTimeout(() => { if (settled) return; settled = true; setBlocked(true); reject(blockedError()); }, BLOCKED_MS);
+      };
     });
-    dbPromise.catch(() => { dbPromise = null; });   // the next call tries again (storage may come back)
-    return dbPromise;
+    const p = dbPromise;
+    p.catch(() => { if (dbPromise === p) dbPromise = null; });   // the next call tries again (storage may come back)
+    return p;
   }
 
   /** True when entries survive closing the app (IndexedDB works). */
@@ -342,6 +372,13 @@ const Outbox = (() => {
     });
   }
   /** B11 (cutover checklist): the tablet database's version, read without upgrading it. */
-  const dbVersion = () => new Promise(res => { let r; try { r = indexedDB.open(DB); } catch { res(null); return; } r.onsuccess = () => { const v = r.result.version; r.result.close(); res(v); }; r.onerror = () => res(null); r.onblocked = () => res(null); });
-  return { BUILD, VERSION, attach, inventory, dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  //  B14 (Astra M3): never waits behind an upgrade that is blocked, and answers within 3 s (null: not known now)
+  const dbVersion = () => pending ? Promise.resolve(null) : new Promise(res => {
+    let r, t = setTimeout(() => res(null), 3000);
+    const done = v => { clearTimeout(t); res(v); };
+    try { r = indexedDB.open(DB); } catch { done(null); return; }
+    r.onsuccess = () => { const v = r.result.version; r.result.close(); done(v); }; r.onerror = () => done(null); r.onblocked = () => done(null);
+  });
+  const isBlocked = () => blockedNow;
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, inventory, dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();
