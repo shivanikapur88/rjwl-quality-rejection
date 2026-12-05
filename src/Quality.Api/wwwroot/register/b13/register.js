@@ -58,7 +58,8 @@
   const GEN = 'qr.device.signout';
   // B9 (Astra H1): the version of this app sent with every entry; the server refuses an operator's entry from an older version
   // B12 (Astra H1): 12; the server refuses an operator's entry from B11 or older (a B11 screen could run over an older queue file)
-  const APP_N = 12;
+  // B13 (Astra H1, L1): 13; the server accepts exactly this version from an operator (older: out of date; any other: not supported)
+  const APP_N = 13;
   const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
   // B6 (Astra H3): the sign-out is also announced on a BroadcastChannel (it reaches the other tabs when the storage key cannot be
   // written), and bumpGen says whether the key was written, so the person is told when the other tabs may not know.
@@ -444,9 +445,25 @@
     // B12 (Astra H3): the answer must name THIS Close (its number) and, for a Close that was done, the stint this mark is for;
     // an answer about another number, or a stint that is not this one, settles nothing: the mark stays and the person checks again
     if (o && (r.body.closeId !== mark.token || (o === 'Closed' && mark.visit !== null && mark.visit !== undefined && r.body.attendanceId !== mark.visit))) return 'invalid';
-    if (o === 'Closed') { await Outbox.endClose(own, mark.token, mark.visit !== null && mark.visit !== undefined ? mark.visit : r.body.attendanceId || null).catch(() => { }); return 'closed'; }
-    if (o === 'Cancelled') { await Outbox.endClose(own, mark.token).catch(() => { }); return 'cancelled'; }
+    // B13 (Astra M1): a Close that was done must also be THIS Close's shop, day and shift; a Cancelled answer that names a scope must
+    // name this one. A contradictory answer settles nothing
+    if (o === 'Closed' && !sameScope(r.body, mark, true)) return 'invalid';
+    if (o === 'Cancelled' && !sameScope(r.body, mark, false)) return 'invalid';
+    // B13 (Astra M2): the server's outcome is known, but the tablet must record it (remove the mark) before it is settled here; if it
+    // cannot write, the Close stays on the screen with its number and "Check the Close", and the person is told both facts
+    if (o === 'Closed') { try { await Outbox.endClose(own, mark.token, mark.visit !== null && mark.visit !== undefined ? mark.visit : r.body.attendanceId || null); } catch { return 'closed-unrecorded'; } return 'closed'; }
+    if (o === 'Cancelled') { try { await Outbox.endClose(own, mark.token); } catch { return 'cancelled-unrecorded'; } return 'cancelled'; }
     return o === 'Unknown' ? 'unknown' : 'unavailable';
+  }
+  /** B13 (Astra M1): an answer about a Close names the shop, day and shift that Close asked for (strict: every one must be there and
+   *  match; otherwise only the ones it names must match). A mark saved before B13 has no shop: its day and shift are compared. */
+  function sameScope(b, mark, strict) {
+    const has = v => v !== null && v !== undefined;
+    if (strict && !(has(b.productionDate) && has(b.shiftCode) && (has(b.shopId) || !has(mark.shopId)))) return false;
+    if (has(b.productionDate) && b.productionDate !== mark.productionDate) return false;
+    if (has(b.shiftCode) && b.shiftCode !== mark.shiftCode) return false;
+    if (has(b.shopId) && has(mark.shopId) && b.shopId !== mark.shopId) return false;
+    return true;
   }
   /** B10 (Astra H2) / B11 (Astra H3): a Close's mark found by a save. 'busy': the Close that set it is still running (its tab holds
    *  the close lock). Otherwise that Close is asked about by its number: 'settled' (done or cancelled: its mark is gone, the save is
@@ -1246,7 +1263,10 @@
       }
       if (s === 'cancelled') { toast('That Close was not done and is cancelled: your shift stays open.'); box.remove(); if (S.view === 'handover') renderOperatorHandover(); return; }
       msg.hidden = false;
-      msg.textContent = tr(s === 'unknown' ? 'The server has not received that Close yet. It may still arrive: check again in a moment, or cancel it.'
+      // B13 (Astra M2): the server's answer is known but the tablet could not record it: both are said, the Close keeps its number
+      msg.textContent = tr(s === 'closed-unrecorded' ? 'The server says this Close was done: your shift is closed. But this tablet could not record it, so nothing of that shift is saved here until it does. Press "Check the Close" again; if this stays, reload the register.'
+        : s === 'cancelled-unrecorded' ? 'The server says this Close was cancelled: your shift stays open. But this tablet could not record it, so nothing of that shift is saved here until it does. Press "Check the Close" again; if this stays, reload the register.'
+        : s === 'unknown' ? 'The server has not received that Close yet. It may still arrive: check again in a moment, or cancel it.'
         : s === 'invalid' ? 'The server\'s answer was about another Close, so nothing was settled. Check again; if this stays, show this screen to the Quality Manager.'
         : 'The server cannot be reached. Try again when the network works.');
     };
@@ -1300,12 +1320,13 @@
       let mark;
       try {
         for (let round = 0; ; round++) {
-          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0);
+          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0, station.shopId);
           if (!mark.busy) break;
           const m = mark.mark;
-          if (locked && m.productionDate === k.date && m.shiftCode === k.shift) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0); break; }
+          if (locked && m.productionDate === k.date && m.shiftCode === k.shift) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0, station.shopId); break; }
           if (round > 0) return { outcome: 'pending', mark: m };
           const s = await settleClose(owner0, m, false, sess);
+          if (s === 'closed-unrecorded' || s === 'cancelled-unrecorded') return { outcome: 'unrecorded', mark: m };
           if (s === 'closed' && m.productionDate === k.date && m.shiftCode === k.shift) return { outcome: 'already' };
           if (s !== 'closed' && s !== 'cancelled') return { outcome: s === 'unknown' ? 'pending' : 'unavailable', mark: m };
         }
@@ -1324,8 +1345,11 @@
       // body, another number or stint) says nothing about this Close: its mark stays, and it is checked by its number
       if (r.status === 200) {
         const c = r.body && typeof r.body === 'object' ? r.body.close : null;
-        if (!(c && c.closeId === token && c.attendanceId === visit && c.outcome === 'Closed')) return { outcome: 'unconfirmed' };
-        await Outbox.endClose(owner0, token, visit).catch(() => { }); return { outcome: 'closed', body: r.body };
+        // B13 (Astra M1): all six fields: this number, this stint, Closed, and the shop, day and shift this Close asked for
+        if (!(c && c.closeId === token && c.attendanceId === visit && c.outcome === 'Closed' && c.shopId === station.shopId && c.productionDate === k.date && c.shiftCode === k.shift)) return { outcome: 'unconfirmed' };
+        // B13 (Astra M2): closed on the server; if the tablet cannot record it, the mark stays and the person is told
+        try { await Outbox.endClose(owner0, token, visit); } catch { return { outcome: 'closedUnrecorded', body: r.body }; }
+        return { outcome: 'closed', body: r.body };
       }
       if (r.status >= 500 || r.status === 408 || r.status === 429 || (r.body && r.body.code === 'shift_busy') || (r.status === 401 && resumed)) return { outcome: 'unknown', status: r.status };
       // a definite refusal: this Close was not done (close_cancelled too); its mark goes
@@ -1361,6 +1385,14 @@
         case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
         case 'pending': toast('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.'); renderOperatorHandover(); return;
         case 'unavailable': toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); again(); return;
+        case 'closedUnrecorded': {
+          toast('The server closed your shift, but this tablet could not record it. Nothing of that shift is saved here until it does: press "Check the Close".');
+          const ctx = await call('/api/register/context').catch(() => null); if (!here()) return;
+          if (ctx) { S.ctx = ctx.context; await keepContext(); if (!here()) return; }
+          if (S.ctx.openShift) renderShift(); else renderStart();
+          return;
+        }
+        case 'unrecorded': toast('The server answered about an earlier Close of your shift, but this tablet could not record it. Press "Check the Close" below.'); renderOperatorHandover(); return;
         case 'unconfirmed': toast('The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.'); renderOperatorHandover(); return;
         case 'unknown': toast('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.'); renderOperatorHandover(); return;
         case 'ended': endedElsewhere(); return;
@@ -1873,8 +1905,8 @@
     const h = document.createElement('h2'); h.textContent = say('The register did not finish updating on this tablet');
     const p1 = document.createElement('p'); p1.className = 'note bad';
     p1.textContent = say('Some of its files are from another version, so the register stopped before opening the entries saved on this tablet. Nothing was sent, changed or deleted.');
-    const p2 = document.createElement('p'); p2.className = 'meta'; p2.lang = 'en'; p2.textContent = (BUILD + ' · ') + wrong.map(f => f + ': ' + (files[f] || 'older')).join(', ');
-    const p3 = document.createElement('p'); p3.textContent = say('Connect the tablet to the network and press Reload. If this screen stays, do not use the tablet: tell IT (cutover checklist, step 2).');
+    const p2 = document.createElement('p'); p2.className = 'meta'; p2.lang = 'en'; p2.textContent = (BUILD + ' · ') + wrong.map(f => f + ': ' + (files[f] === undefined ? 'not loaded' : files[f])).join(', ');
+    const p3 = document.createElement('p'); p3.textContent = say('Connect the tablet to the network and press Reload. If this screen stays, do not use the tablet: tell IT (cutover checklist, step 3).');
     const b = document.createElement('button'); b.type = 'button'; b.className = 'btn primary'; b.textContent = say('Reload'); b.onclick = () => location.reload();
     box.append(h, p1, p2, p3, b);
     const login = $('login'); if (login) login.hidden = true;
@@ -1882,7 +1914,17 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B12 · qr-register-v13';
+  const APP_VERSION = 'B13 · qr-register-v14';
+  /** B13 (Astra H2): which build the worker serving this page has, and whether its whole bundle is saved; null without a worker */
+  function workerBuild() {
+    const c = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null;
+    if (!c) return Promise.resolve(null);
+    return new Promise(res => {
+      const ch = new MessageChannel(), t = setTimeout(() => res({}), 3000);
+      ch.port1.onmessage = e => { clearTimeout(t); res(e.data || {}); };
+      try { c.postMessage({ type: 'qr-build' }, [ch.port2]); } catch { clearTimeout(t); res({}); }
+    });
+  }
   async function aboutTablet() {
     // B9 (Astra M3): the panel belongs to the person and visit that opened it; its counts come from one read of the queue
     const sess = S.session, v = S.visit, own = sess ? owner() : null, same = () => S.session === sess && S.visit === v;
@@ -1890,7 +1932,7 @@
     const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));
     add('App version', APP_VERSION);
     // B12 (Astra H1, M2): the three files of the register are one build (the screen checked this before opening the queue)
-    add('App files', T('screen, queue and language files: {0}', BUILD), true);
+    add('App files', T('page, screen, queue and language files: {0}', BUILD), true);
     add('Network', tr(navigator.onLine ? 'Online' : 'Offline'), navigator.onLine);
     let persisted = null, est = null;
     try { persisted = navigator.storage && navigator.storage.persisted ? await navigator.storage.persisted() : null; } catch { }
@@ -1912,8 +1954,14 @@
     // B12 (Astra M2): the cutover inventory: every held entry on this tablet, of every person, readable offline without signing in
     let inv = null; try { inv = await Outbox.inventory(); } catch { }
     if (!same()) return;
-    const sw = 'serviceWorker' in navigator ? !!navigator.serviceWorker.controller : false;
-    add('Opens without the network', tr(sw ? 'Yes (the app is kept on this tablet)' : 'Not yet: open the register once online over HTTPS'), sw);
+    // B13 (Astra H2): the worker that serves this page must be this build with its whole bundle saved (checked again after an
+    // offline reload, cutover checklist)
+    const wb = await workerBuild();
+    if (!same()) return;
+    const swOk = !!wb && wb.build === BUILD && wb.saved === wb.total && wb.total > 0;
+    add('Opens without the network', !wb ? tr('Not yet: open the register once online over HTTPS')
+      : wb.build === undefined ? tr('An older version keeps the app on this tablet: reload with the network on, then look again')
+        : T('Yes: version {0} is kept on this tablet ({1} of {2} files)', wb.build, fmtN(wb.saved || 0), fmtN(wb.total || 0)), swOk);
     add('Screen', `${window.innerWidth} × ${window.innerHeight}`);
     add('Language', I18N.get() === 'hi' ? 'हिन्दी' : 'English');
     const msg = el('p', { role: 'status' });
@@ -1925,9 +1973,9 @@
     const invBox = el('div', { id: 'inventory' }, el('h3', { text: 'Held entries: cutover inventory' }),
       inv === null ? el('p', { class: 'note bad', text: 'Could not read the held entries. Do not send anything from this tablet: reload the register and look again.' })
         : !inv.length ? el('p', { class: 'muted', text: 'No entry on this tablet is held for checking.' })
-          : el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Number', 'Person (id)', 'Saved', 'Action', 'Station', 'Day · shift', 'Machine · model · die (ids)', 'Quantity', 'From database'].map(t => el('th', { scope: 'col', text: t })))),
+          : el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ...['Number', 'Person (id)', 'Saved', 'Action', 'Station', 'Day · shift', 'Machine · model · die (ids)', 'Quantity', 'Details', 'From database'].map(t => el('th', { scope: 'col', text: t })))),
             el('tbody', {}, inv.map(x => el('tr', {}, el('td', {}, el('code', { text: x.id })), el('td', { text: x.user }), el('td', { text: x.savedAt ? new Date(x.savedAt).toLocaleString(I18N.locale(), { dateStyle: 'short', timeStyle: 'short' }) : '' }), el('td', { text: x.kind || '' }), el('td', { text: x.station || '' }),
-              el('td', { text: `${x.date || ''} · ${x.shift || ''}` }), el('td', { text: [x.machineId, x.modelId, x.dieId].map(v => v === null ? '–' : String(v)).join(' · ') }), el('td', { text: x.qty === null ? '–' : String(x.qty) }), el('td', { text: x.from ? String(x.from) : '' })))))),
+              el('td', { text: `${x.date || ''} · ${x.shift || ''}` }), el('td', { text: [x.machineId, x.modelId, x.dieId].map(v => v === null ? '–' : String(v)).join(' · ') }), el('td', { text: x.qty === null ? '–' : x.unit === 'operations' ? Tn(x.qty, '{0} operation', '{0} operations') : Tn(x.qty, '{0} piece', '{0} pieces') }), el('td', { text: (x.details || []).join(' · ') }), el('td', { text: x.from ? String(x.from) : '' })))))),
       el('p', { class: 'muted', text: 'For the cutover checklist: copy each number with its decision (Send, confirmed duplicate: discard, or keep for the Quality Manager). Remarks and names are not shown here.' }));
     await ask({ title: 'About this tablet', okText: 'Close', noCancel: true, body: [el('div', { class: 'scroll' }, el('table', {}, el('tbody', {}, rows))), invBox, el('div', { class: 'row', style: 'margin-top:.6rem' }, persist), msg,
       el('p', { class: 'muted', text: 'Read this panel at the start of the tablet trial and after every reload. Nothing here leaves the tablet.' })] });
@@ -1947,22 +1995,28 @@
     I18N.set(I18N.get() === 'hi' ? 'en' : 'hi');
     location.reload();   // the session and the entries on this tablet are kept; the screen is drawn again in the new language
   });
+  // B12 (Astra H1): the screen, the queue file and the language file must be one build before anything touches the tablet's queue.
+  // B13 (Astra H2): the page too (index.html names its build), and the files come from a folder named after their build, so only a
+  // file that did not arrive at all can be out of step here; a stale screen (this file) cannot run under a page of this build.
+  const BUILD = 'B13';
+  const files = { 'index.html': document.documentElement.getAttribute('data-build') || undefined, 'b13/outbox.js': typeof Outbox !== 'undefined' ? Outbox.BUILD : undefined, 'b13/i18n.js': typeof I18N !== 'undefined' ? I18N.BUILD : undefined };
+  const wrong = Object.keys(files).filter(f => files[f] !== BUILD);
+  { const b = $('booting'); if (b) b.remove(); }
+  if (wrong.length || !Outbox.attach(BUILD)) { appIncomplete(wrong); return; }
+  // B13 (Astra H2): a new version of the register took over this tablet (its worker installed a complete new bundle): this page
+  // keeps working until it is reloaded, and says so
+  if ('serviceWorker' in navigator && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => notOnCurrent());
   applyStatic();
 
   window.addEventListener('hashchange', () => { if (!S.ctx || S.ctx.registerRole === 'Operator' || !S.q) return; const v = hashView(); if (v && v !== S.view) go(v); });
-  if ('serviceWorker' in navigator && window.isSecureContext) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { }); });
-  // B12 (Astra H1): the screen, the queue file and the language file must be one build before anything touches the tablet's queue. A
-  // partial update (the network gave this screen, a worker its saved copy of an older outbox.js) stops here: nothing is read,
-  // upgraded, changed or sent, and the tablet says which file is out of step.
-  const BUILD = 'B12';
-  const files = { 'outbox.js': typeof Outbox !== 'undefined' ? Outbox.BUILD : undefined, 'i18n.js': typeof I18N !== 'undefined' ? I18N.BUILD : undefined };
-  const wrong = Object.keys(files).filter(f => files[f] !== BUILD);
-  if (wrong.length || !Outbox.attach(BUILD)) { appIncomplete(wrong); return; }
+  // B13 (Astra H2): the worker script is always fetched from the server when the browser checks for an update (never its HTTP cache)
+  if ('serviceWorker' in navigator && window.isSecureContext) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { }); });
   // B9 (Astra H1): a newer version of the app opened this tablet's queue (another tab): this page can no longer save; it says so
-  Outbox.onOutdated(() => {
+  function notOnCurrent() {
     if ($('outdated')) return;
     document.body.prepend(el('p', { id: 'outdated', class: 'note bad', role: 'alert', style: 'margin:0;border-radius:0', text: tr('A newer version of the register was opened on this tablet. Reload this page before you save anything.') }));
-  });
+  }
+  Outbox.onOutdated(notOnCurrent);
   setNet(navigator.onLine);
   S.session = loadSession();
   if (S.session && S.session.token) start(); else showLogin('');

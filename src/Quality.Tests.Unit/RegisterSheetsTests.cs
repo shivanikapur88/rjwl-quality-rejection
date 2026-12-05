@@ -604,6 +604,32 @@ public sealed class RegisterSheetsTests
         Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
     }
 
+    /// <summary>B13 (Astra M3): a column's heading is read from the two heading rows above the first day row only (measure and unit
+    /// together); a distant title (row 1) never gives a populated column its meaning.</summary>
+    [Fact]
+    public void B13_M3_headings_come_from_the_heading_rows_only()
+    {
+        var export = Export();
+        // R40 cleared, "Warm-up" typed in R1 (far above): the column has no heading and its figures are named
+        var far = CompareWith(Patch(export, DprSheets.Trends, ("R40", ""), ("R1", "\"Warm-up\"")));
+        Assert.False(far.AllAgree);
+        var c = Assert.Single(far.Controls, x => x.Where == "Rej. Trends!R41");
+        Assert.Contains("no heading", c.What);
+        // the same title in row 38 (outside the two heading rows) does not count either
+        Assert.Contains(CompareWith(Patch(export, DprSheets.Trends, ("R40", ""), ("R38", "\"Warm-up\""))).Controls, x => x.Where == "Rej. Trends!R41" && x.What.Contains("no heading"));
+        // a two-line heading: measure in row 39, unit in row 40, reads "Warm-up Nos." and agrees
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("R39", "\"Warm-up\""), ("R40", "\"Nos.\""))).AllAgree);
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("B39", "\"GDC Production\""), ("B40", "\"(Qty)\""))).AllAgree);
+        // a heading merged down both heading rows (R39:R40) is read once
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("R39", "\"Warm-up\""), ("R40", ""), ("MERGE", "R39:R40"))).AllAgree);
+        // a unit alone (no measure) is not a heading of the column's measure
+        Assert.Contains(CompareWith(Patch(export, DprSheets.Trends, ("R40", "\"Nos.\""))).Controls, x => x.Where == "Rej. Trends!R41" && x.What.Contains("does not name its measure (warm-up)"));
+        // two measures over one column (row 39 says one thing, row 40 another) are named
+        Assert.Contains(CompareWith(Patch(export, DprSheets.Trends, ("R39", "\"Dispatch\""), ("R40", "\"Warm-up\""))).Controls, x => x.Where == "Rej. Trends!R41");
+        // the export itself still agrees
+        Assert.True(CompareWith(export).AllAgree);
+    }
+
     /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not
     /// agree"; a failed workbook check still withholds it.</summary>
     [Fact]

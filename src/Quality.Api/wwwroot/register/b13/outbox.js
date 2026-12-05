@@ -19,12 +19,18 @@ const Outbox = (() => {
   // mark: their origin cannot be proved. So EVERY entry on the tablet when this version first opens it (database version 1 to 4)
   // is held for a person to check (Send, Correct or Discard), whatever app saved it; nothing is sent on its own. Entries saved
   // from now on carry origin: 11.
-  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 5, ORIGIN = 11;
+  // B13 (Astra H1): version 6. B11 and B12 both used version 5, so an entry a B11 screen saved (origin 11, not held) was never held
+  // when B12 opened the queue, and a B11 tab left open kept writing to it. Version 6 holds EVERY entry on the tablet in the upgrade
+  // transaction (database version 1 to 5, whichever app saved it), and the upgrade closes every older connection: a B11 or B12 tab
+  // left open can no longer open the queue (VersionError), so it cannot save after the cutover inventory. Each release that changes
+  // what the tablet keeps raises this version. Entries saved from now on carry origin: 13.
+  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 6, ORIGIN = 13;
   // B12 (Astra H1): the register's files are one version. A tablet whose update stopped part-way (a worker supplying its saved copy of
   // one file) could run a newer screen over an older queue file. This file names its build; the screen attaches with ITS build, and
   // until a screen of the same build has attached, the queue is never opened (nothing is read, upgraded, changed or sent). A screen
   // of another version (older or newer) therefore cannot use this file, and the newer screen refuses an older file (register.js).
-  const BUILD = 'B12';
+  // B13 (Astra H2): the files are also named after their build (b13/…), so a page loads one build only; this check stays.
+  const BUILD = 'B13';
   let attached = false;
   const attach = b => (attached = b === BUILD);
   // B10 (Astra H2): a Close's mark has no time limit. It is removed by its own Close (endClose), taken over by a later Close once the
@@ -51,8 +57,8 @@ const Outbox = (() => {
         }
         if (!db.objectStoreNames.contains(CTX)) db.createObjectStore(CTX, { keyPath: 'owner' });
         if (!db.objectStoreNames.contains(CLOSING)) db.createObjectStore(CLOSING, { keyPath: 'owner' });
-        // B10 (Astra H1) / B11 (Astra H1): every entry an older version saved is held for a person to check (nothing is merged,
-        // changed or dropped), whichever version (B8, B9 or B10) last opened the queue
+        // B10 (Astra H1) / B11 (Astra H1) / B13 (Astra H1): every entry an older version saved is held for a person to check
+        // (nothing is merged, changed or dropped), whichever version (B8 to B12) last opened the queue, in this upgrade transaction
         if (ev.oldVersion > 0 && ev.oldVersion < VERSION) {
           const cur = req.transaction.objectStore(STORE).openCursor();
           cur.onsuccess = () => {
@@ -66,7 +72,8 @@ const Outbox = (() => {
       req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); }; resolve(db); };
       // B9 (Astra H1): a newer version of the app opened the tablet's queue: this page is out of date and must be reloaded
       req.onerror = () => { if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); } reject(req.error); };
-      req.onblocked = () => reject(new Error('blocked'));
+      // B13 (Astra H1): an older tab did not let go of the queue: nothing is opened until it is closed
+      req.onblocked = () => { const e = new Error('blocked'); e.blocked = true; reject(e); };
     });
     dbPromise.catch(() => { dbPromise = null; });   // the next call tries again (storage may come back)
     return dbPromise;
@@ -151,7 +158,8 @@ const Outbox = (() => {
    *  caller takes over exactly that mark (takeOver = its token: its Close is known to be over, its tab gone). */
   //  B11 (Astra H3, H4): the mark is the Close's durable record: its token is the Close's own number (sent to the server), and it
   //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
-  function beginClose(owner, productionDate, shiftCode, takeOver, visit) {
+  //  B13 (Astra M1): the mark also keeps the shop, so the Close's receipt is checked against all it asked for.
+  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId) {
     return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
       if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
       if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
@@ -159,12 +167,12 @@ const Outbox = (() => {
         const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
         if (left) return { left, token: null };
         const token = newId();
-        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit };
+        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId };
         return req(c.put(mark)).then(() => ({ left: 0, token, mark: markOf(mark) }));
       });
     }));
   }
-  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit });
+  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId });
   /** Removes this Close's mark (only its own). B10 (Astra H3): closedVisit, when given, is the stint this Close handed over: new
    *  entries of it are refused on this tablet from now on (in the same transaction as the mark is removed). */
   const endClose = (owner, token, closedVisit) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => {
@@ -317,14 +325,20 @@ const Outbox = (() => {
   /** B12 (Astra M2): the cutover inventory: every entry held for a person to check, of every person on this server, read offline
    *  without signing in. Only what the reconciliation needs (number, person's id, when, action, place, day, shift, machine, model,
    *  die, quantity, the version it came from); never remarks or names. */
-  const QTY = ['quantity', 'produced', 'countedQuantity'];
+  //  B13 (Astra M4): the quantity with its unit (rework is counted in operations), and the details that tell two entries apart for
+  //  the duplicate decision: rework stage and operation, reject category and defect, transfer route, WIP location, leak-test wheel
+  //  and result. These are catalogue values and codes, never remarks or names.
+  const QTY = [['quantity', 'pieces'], ['produced', 'pieces'], ['countedQuantity', 'pieces'], ['operations', 'operations']];
+  const DETAIL = { Rework: ['reworkStage', 'reworkOperation', 'defect'], Rejection: ['category', 'defect'], Transfer: ['fromLocation', 'toLocation'], WipCount: ['wipLocation'], LeakTest: ['wheelId', 'castingDate', 'leakResult'] };
   async function inventory() {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
+    const val = v => v !== undefined && v !== null && v !== '';
     return (all || []).filter(x => x.held && x.owner && x.owner.startsWith(location.origin + '|')).sort((a, b) => String(a.savedAt).localeCompare(String(b.savedAt))).map(x => {
-      const p = x.payload || {}, q = QTY.find(k => p[k] !== undefined && p[k] !== null && p[k] !== '');
+      const p = x.payload || {}, q = QTY.find(([k]) => val(p[k]));
       return { id: x.id, user: x.owner.slice(location.origin.length + 1), savedAt: x.savedAt, kind: x.kind, station: x.stationCode, date: x.productionDate, shift: x.shiftCode,
         machineId: p.machineId === undefined ? null : p.machineId, modelId: p.modelId === undefined ? null : p.modelId, dieId: p.dieId === undefined ? null : p.dieId,
-        qty: q ? p[q] : null, from: x.inheritedFrom || null, state: x.state };
+        qty: q ? p[q[0]] : null, unit: q ? q[1] : null, details: (DETAIL[x.kind] || []).filter(k => val(p[k])).map(k => String(p[k])),
+        from: x.inheritedFrom || null, state: x.state };
     });
   }
   /** B11 (cutover checklist): the tablet database's version, read without upgrading it. */

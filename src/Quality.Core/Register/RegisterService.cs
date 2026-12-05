@@ -120,7 +120,7 @@ public sealed record SubmitRequest(Guid SubmissionId, string Kind, string Statio
     Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 12; }
+public static class RegisterApp { public const int Current = 13; }
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
@@ -357,7 +357,10 @@ public sealed class RegisterService
             if (role != RegisterRoles.Operator) return Fail<SubmitResult>(ErrorKind.Forbidden, "not_operator", "Only operators punch entries.");
             // B9 (Astra H1): a tab still running an older register app is refused before anything is stored; its entry stays on the
             // tablet and is sent by the current app after a reload
+            // B13 (Astra L1): exactly the current app: an older screen is out of date, and a version this server does not know (newer,
+            // or not a register version at all) is refused too, so the server guarantees one protocol per release
             if ((r.App ?? 0) < RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_out_of_date", AppOutOfDate);
+            if (r.App != RegisterApp.Current) return Fail<SubmitResult>(ErrorKind.Conflict, "app_not_supported", AppNotSupported);
             if (r.ReplacesSubmissionId is { } rep && (rep == Guid.Empty || rep == r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Validation, "replaces_invalid", "A correction cannot replace itself.");
             var stations = await _store.GetUserStationsAsync(u.Id); var shops = await _master.GetUserShopIdsAsync(u.Id);
             if (!stations.Contains(station.Code) || !shops.Contains(station.ShopId)) return Fail<SubmitResult>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
@@ -498,7 +501,8 @@ public sealed class RegisterService
 
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
 
-    private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again) and it is sent.";
+    private const string AppNotSupported = "This screen is a register version this server does not run, so the entry was not stored. It stays on this tablet: tell IT, and keep the tablet until it is checked.";
+    private const string AppOutOfDate = "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again), and a person checks it there before it is sent.";
     private const string AlreadyCorrected = "This entry was already corrected under another number, so this copy was not stored. Check your entries and discard this copy.";
 
     private const string RetireNotAllowed = "Only the operator who punched an entry can settle its number.";
@@ -837,8 +841,10 @@ public sealed class RegisterService
                     return Fail<HandoverView>(ErrorKind.Conflict, "stint_changed", StintChanged);
                 var now = Now;
                 // B12 (Astra H4): the handover covers the named stint and this person's EARLIER stints of the shop-shift that already
-                // ended; a later stint (started after the named one, even one already ended) is never acknowledged by this Close
-                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || (a.EndedAt is not null && a.StartedAt <= target.StartedAt))).Select(a => a.Id).ToList();
+                // ended; a later stint (started after the named one, even one already ended) is never acknowledged by this Close.
+                // B13 (Astra M5): "earlier" must be established: a stint that started at the same stored time as the named one cannot be
+                // ordered, so it is left for review (its handover is confirmed by its own Close or by the QM), never acknowledged here
+                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || (a.EndedAt is not null && a.StartedAt < target.StartedAt))).Select(a => a.Id).ToList();
                 await _store.MarkHandoverAsync(ack, u.Id, now, null);
                 if (target.EndedAt is null) await _store.EndAttendanceByIdsAsync([target.Id], now);
                 if (closeId is Guid id) { await _store.AddCloseOpAsync(new CloseOp(id, u.Id, target.Id, shopId, date, shift, CloseOutcomes.Closed, now)); receipt = new CloseReceipt(id, target.Id, CloseOutcomes.Closed, shopId, date, shift); }

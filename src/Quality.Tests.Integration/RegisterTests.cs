@@ -205,10 +205,12 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "POROSITY", model: fl.Model, die: fl.Die1));
 
         // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel)
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D1, "A")).Status);
         foreach (var (wheel, result) in new[] { ("SYN-W-001", "Pass"), ("SYN-W-002", "Fail"), ("syn-w-002 ", "Pass") })
             await Punch(fl.OpM, "LEAK", D1, "A", RegisterKinds.LeakTest, new RegisterPayload { WheelId = wheel, CastingDate = D1.AddDays(-1), LeakResult = result });
         // rework: one wheel welded and run out at PT (two operations), one paint rework at FI with its cause
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D1, "A")).Status);
         await Punch(fl.OpM, "REWORK", D1, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "PT", ReworkOperation = "Welding", Operations = 1, Remarks = "wheel SYN-W-009" });
         await Punch(fl.OpM, "REWORK", D1, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "PT", ReworkOperation = "Runout", Operations = 1, Remarks = "wheel SYN-W-009" });
@@ -216,8 +218,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         // transfer and return; HT and machining WIP counts (stock counts, not movements)
         await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Transfer, new RegisterPayload { Direction = "Transfer", FromLocation = "GDC", ToLocation = "HT", Quantity = 50 });
         await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Transfer, new RegisterPayload { Direction = "Return", FromLocation = "HT", ToLocation = "GDC", Quantity = 2 });
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-HT", D1, "A")).Status);
         await Punch(fl.OpG, "GDC-HT", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "HT", CountedQuantity = 40 });
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-WIP", D1, "A")).Status);
         await Punch(fl.OpM, "MC-WIP", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "MC", CountedQuantity = 25 });
 
@@ -977,6 +981,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m, 80, fl.Model));
         await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));
         await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 1, cram, model: fl.Model, die: fl.Die1));
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D, "A")).Status);
         await Punch(fl.OpM, "REWORK", D, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "PT", ReworkOperation = "Welding", Operations = 1 });
         await Punch(fl.OpM, "REWORK", D, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "FI", ReworkOperation = "Paint", Defect = paintCause, Operations = 2 });
@@ -1662,6 +1667,51 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.Equal((HttpStatusCode.Conflict, "submission_id_reused"), (b.Status, b.Code));
         }
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", c2)));
+    }
+
+    /// <summary>B13 (Astra's B12 review): M5 a stint that started at the same stored time as the closed one is never handed over by
+    /// that Close (its order cannot be established), while an earlier one is; L1 the server accepts exactly the current app version.</summary>
+    [Fact]
+    public async Task B13_tied_stint_starts_and_exact_app_version()
+    {
+        var D = new DateOnly(2031, 12, 15);
+        await using var fl = await FloorAsync(D, "B13");
+        RegisterPayload R(int q, string rem) => Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", q, "Cold Shot", remarks: rem, model: fl.Model, die: fl.Die1);
+        async Task<(bool Ended, bool HandedOver)> StintRow(Guid id) => (
+            await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE Id = @id AND EndedAt IS NOT NULL", ("@id", id)) == 1,
+            await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.ShiftAttendance WHERE Id = @id AND HandoverAt IS NOT NULL", ("@id", id)) == 1);
+        async Task<Guid> StartNow(string station, string shift, params int[] m) { var s = await Start(fl.OpG, station, D, shift, m); Assert.True(s.Status == HttpStatusCode.OK, s.ToString()); return s.Body.GetProperty("id").GetGuid(); }
+
+        // M5: s0 at GDC-CAST; a minute later s1 at GDC-HT (s0 ends); at the SAME stored time s2 back at GDC-CAST (s1 ends); then shift B
+        // (s2 ends). A delayed Close naming s1 hands over s1 and the earlier s0, never s2 (it started at the same time as s1)
+        var s0 = await StartNow("GDC-CAST", "A", fl.G1);
+        fl.Clock.Now = fl.Clock.Now.AddMinutes(1);
+        var s1 = await StartNow("GDC-HT", "A");
+        var s2 = await StartNow("GDC-CAST", "A", fl.G1);
+        Assert.Equal(await SqlFixture.Scalar<DateTime>(F.MasterCs, "SELECT StartedAt FROM qa.ShiftAttendance WHERE Id = @id", ("@id", s1)),
+            await SqlFixture.Scalar<DateTime>(F.MasterCs, "SELECT StartedAt FROM qa.ShiftAttendance WHERE Id = @id", ("@id", s2)));
+        fl.Clock.Now = fl.Clock.Now.AddMinutes(1);
+        var sb = await StartNow("GDC-CAST", "B", fl.G1);
+        Assert.Equal((true, false), await StintRow(s2));
+        var c = await Close(fl.OpG, fl.Gdc, D, "A", closeId: Guid.NewGuid(), stint: s1);
+        Assert.True(c.Status == HttpStatusCode.OK, c.ToString());
+        Assert.Equal((true, true), await StintRow(s1));
+        Assert.Equal((true, true), await StintRow(s0));
+        Assert.Equal((true, false), await StintRow(s2));
+        Assert.Equal((false, false), await StintRow(sb));
+        // its own Close still hands it over
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A", closeId: Guid.NewGuid(), stint: s2)).Status);
+        Assert.Equal((true, true), await StintRow(s2));
+
+        // L1: exactly the current app: 11 and 12 are out of date, 14 (or anything else) is not supported; 13 is stored
+        foreach (var (app, code) in new[] { (11, "app_out_of_date"), (12, "app_out_of_date"), (14, "app_not_supported"), (99, "app_not_supported") })
+        {
+            var r = await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, $"SYN-B13-APP{app}"), Guid.NewGuid(), app: app, stint: sb);
+            Assert.Equal((HttpStatusCode.Conflict, code), (r.Status, r.Code));
+        }
+        Assert.Equal(13, RegisterApp.Current);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "B", RegisterKinds.Rejection, R(2, "SYN-B13-APP13"), Guid.NewGuid(), app: 13, stint: sb)).Status);
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterVersions WHERE Payload LIKE '%SYN-B13-APP1[124]%' OR Payload LIKE '%SYN-B13-APP99%'"));
     }
 
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's
