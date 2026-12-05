@@ -10,6 +10,28 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // B12: Astra's B11 findings (incomplete update, Close receipts, cutover inventory)
+    "Could not read the held entries. Do not send anything from this tablet: reload the register and look again.": "रोकी गई एंट्री पढ़ी नहीं जा सकीं। इस टैबलेट से कुछ न भेजें: रजिस्टर दोबारा लोड करें और फिर देखें।",
+    "For the cutover checklist: copy each number with its decision (Send, confirmed duplicate: discard, or keep for the Quality Manager). Remarks and names are not shown here.": "कटओवर चेकलिस्ट के लिए: हर नंबर उसके फ़ैसले के साथ लिखें (भेजें, पक्का डुप्लिकेट: हटाएँ, या क्वालिटी मैनेजर के लिए रखें)। रिमार्क और नाम यहाँ नहीं दिखाए जाते।",
+    "Held entries: cutover inventory": "रोकी गई एंट्री: कटओवर सूची",
+    "No entry on this tablet is held for checking.": "इस टैबलेट पर जाँच के लिए कोई एंट्री रोकी नहीं गई है।",
+    "The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.": "सर्वर ने जवाब दिया, पर इस क्लोज़ की पुष्टि नहीं की, इसलिए आपकी शिफ्ट बंद हुई भी हो सकती है और नहीं भी। जब तक यह क्लोज़ तय नहीं होता, इस शिफ्ट का कुछ भी सेव नहीं होगा: नीचे इसे जाँचें।",
+    "The server's answer was about another Close, so nothing was settled. Check again; if this stays, show this screen to the Quality Manager.": "सर्वर का जवाब किसी दूसरे क्लोज़ के बारे में था, इसलिए कुछ तय नहीं हुआ। फिर से जाँचें; अगर ऐसा ही रहे, तो यह स्क्रीन क्वालिटी मैनेजर को दिखाएँ।",
+    "The register did not finish updating on this tablet": "इस टैबलेट पर रजिस्टर का अपडेट पूरा नहीं हुआ",
+    "Some of its files are from another version, so the register stopped before opening the entries saved on this tablet. Nothing was sent, changed or deleted.": "इसकी कुछ फ़ाइलें दूसरे वर्ज़न की हैं, इसलिए रजिस्टर ने इस टैबलेट पर सेव एंट्री खोलने से पहले ही रुक गया। कुछ भी भेजा, बदला या हटाया नहीं गया।",
+    "Connect the tablet to the network and press Reload. If this screen stays, do not use the tablet: tell IT (cutover checklist, step 2).": "टैबलेट को नेटवर्क से जोड़ें और रीलोड दबाएँ। अगर यह स्क्रीन बनी रहे, तो टैबलेट इस्तेमाल न करें: IT को बताएँ (कटओवर चेकलिस्ट, चरण 2)।",
+    "App files": "ऐप की फ़ाइलें",
+    "screen, queue and language files: {0}": "स्क्रीन, कतार और भाषा की फ़ाइलें: {0}",
+    "Person (id)": "व्यक्ति (आईडी)",
+    "Day · shift": "दिन · शिफ्ट",
+    "Machine · model · die (ids)": "मशीन · मॉडल · डाई (आईडी)",
+    "From database": "किस डेटाबेस से",
+    "Reload": "रीलोड",
+    "Number": "नंबर",
+    "Saved": "सेव किया",
+    "Action": "काम",
+    "Station": "स्टेशन",
+    "Quantity": "मात्रा",
     // B4: Astra's B3 findings (reconciliation coverage and checks, uncertain entries, the tablet panel)
     "Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.": "पुष्टि बाकी: हो सकता है सर्वर के पास यह एंट्री पहले से हो। इसे अपने-आप फिर जाँचा जाता है; इसे दोबारा न भरें।",
     "Cell or sheet": "सेल या शीट",
@@ -687,5 +709,5 @@ const I18N = (() => {
   function set(l) { lang = l === 'hi' ? 'hi' : 'en'; try { localStorage.setItem(KEY, lang); } catch { } document.documentElement.lang = lang === 'hi' ? 'hi' : 'en'; }
   const locale = () => lang === 'hi' ? 'hi-IN' : undefined;
   document.documentElement.lang = lang === 'hi' ? 'hi' : 'en';
-  return { tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };
+  return { BUILD: 'B12', tr, T, get, set, locale, has: s => Object.prototype.hasOwnProperty.call(HI, s) };   // B12 (Astra H1): this file's build
 })();
