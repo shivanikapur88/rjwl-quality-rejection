@@ -48,6 +48,12 @@ const { chromium } = require("playwright");
       );
     const pick = (id, v) => page.locator("#" + id).selectOption(v);
     await role("Management");
+    assert.equal(
+      await page
+        .getByRole("link", { name: /All 6 sheet totals agree/ })
+        .count(),
+      1,
+    );
     assert.equal(await count("Rework operations"), 3);
     assert.equal(await count("Recovered wheels"), 2);
     assert.equal(await count("Rejected wheels"), 7);
@@ -78,6 +84,9 @@ const { chromium } = require("playwright");
         assert.equal(row[h.indexOf("%")], "1.00%");
       }
     }
+    await page.getByRole("button", { name: /3A.*rejected wheels/ }).click();
+    assert.equal(await page.locator("#reportStage").inputValue(), "mr");
+    assert.equal(await page.locator(".barrow[aria-pressed=true]").count(), 1);
     await role("Verifier");
     await act(4, "Verify");
     await role("Approver");
@@ -91,6 +100,13 @@ const { chromium } = require("playwright");
       1,
     );
     await role("Approver");
+    assert.match(
+      await page
+        .locator("article")
+        .filter({ has: page.locator("#note8") })
+        .innerText(),
+      /Posting to 2026-11/,
+    );
     await act(8, "Approve and post");
     await role("Management");
     await page.locator("#period").fill("2026-11");
@@ -125,7 +141,7 @@ const { chromium } = require("playwright");
     assert.equal(await page.locator("#note16").count(), 1);
     await act(11, "Verify");
     assert.match(await msg(), /Choose OK or NG/);
-    await pick("outcome11", "OK");
+    await page.locator('input[name="outcome11"][value="OK"]').check();
     await act(11, "Verify");
     await page.locator("#note16").fill("Confirm cavity");
     await act(16, "Return");

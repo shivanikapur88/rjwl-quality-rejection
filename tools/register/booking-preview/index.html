@@ -11,17 +11,18 @@
     <style>
       :root {
         color-scheme: light;
-        --ink: #132f36;
-        --dark: #10373c;
-        --green: #096454;
-        --line: #bdcecb;
-        --muted: #465d60;
+        --ink: #152e37;
+        --muted: #50636c;
+        --border: #cfdbdd;
+        --nav: #112f39;
+        --accent: #006d63;
         --paper: #fff;
-        --bg: #f2f5f2;
+        --bg: #f0f4f4;
+        --amber: #ffbe68;
         font:
-          16px/1.48 "Source Sans 3",
-          system-ui,
+          16px/1.45 Barlow,
           "DejaVu Sans",
+          Arial,
           sans-serif;
         color: var(--ink);
         background: var(--bg);
@@ -29,256 +30,786 @@
       * {
         box-sizing: border-box;
       }
+      [hidden] {
+        display: none !important;
+      }
       body {
         margin: 0;
-      }
-      header {
-        background: var(--dark);
-        color: white;
-        padding: 22px max(18px, calc((100vw - 1160px) / 2));
-      }
-      header p {
-        margin: 3px 0;
-        color: #d7eae3;
-      }
-      h1 {
-        font-size: clamp(1.5rem, 4vw, 2.3rem);
-        line-height: 1.14;
-        margin: 3px 0 8px;
-      }
-      h2,
-      h3 {
-        line-height: 1.23;
-        margin: 0 0 12px;
-      }
-      h2 {
-        font-size: 1.48rem;
-      }
-      main,
-      nav {
-        max-width: 1196px;
-        margin: auto;
-        padding: 16px 18px;
-      }
-      nav {
-        display: flex;
-        gap: 6px;
-        flex-wrap: wrap;
       }
       button,
       input,
       select {
         font: inherit;
+      }
+      button,
+      summary,
+      select {
+        cursor: pointer;
+      }
+      button,
+      input,
+      select,
+      summary {
         min-height: 48px;
-        border: 1px solid #8fa4a1;
+      }
+      button,
+      input,
+      select {
+        border: 1px solid #879da5;
         border-radius: 6px;
-        padding: 8px 12px;
-        background: white;
         color: var(--ink);
+        background: #fff;
+        padding: 9px 12px;
+        max-width: 100%;
       }
       button {
-        cursor: pointer;
         font-weight: 650;
       }
-      button:hover,
-      button:focus-visible {
-        border-color: var(--green);
-        box-shadow: 0 0 0 2px #abcfbe;
+      button:hover {
+        background: #e9f3f2;
       }
       button:disabled {
+        opacity: 0.65;
         cursor: default;
-        opacity: 0.7;
       }
-      button[aria-current="page"],
       .primary {
-        background: var(--green);
-        color: white;
-        border-color: var(--green);
+        background: var(--accent);
+        border-color: var(--accent);
+        color: #fff;
       }
-      :focus-visible {
-        outline: 3px solid #9a5800;
+      .primary:hover {
+        background: #004f49;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      select:focus-visible,
+      summary:focus-visible,
+      .scroll:focus-visible {
+        outline: 3px solid #ba5900;
         outline-offset: 3px;
       }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        background: var(--nav);
+        color: #fff;
+        min-height: 68px;
+        padding: 12px clamp(14px, 3vw, 48px);
+        border-bottom: 1px solid #37515a;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .brand strong {
+        font:
+          850 1.55rem/1 Barlow,
+          "DejaVu Sans",
+          sans-serif;
+        letter-spacing: -0.06em;
+        color: #ffe0ab;
+      }
+      .brand span {
+        border-left: 1px solid #577079;
+        padding-left: 14px;
+        font-weight: 600;
+      }
+      .mode {
+        font-size: 0.83rem;
+        color: #d9e9eb;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .mode:before {
+        content: "";
+        width: 9px;
+        height: 9px;
+        background: var(--amber);
+        border-radius: 50%;
+      }
+      .layout {
+        max-width: 1620px;
+        margin: auto;
+        display: grid;
+        grid-template-columns: 210px minmax(0, 1fr);
+        min-height: calc(100vh - 68px);
+      }
+      .rail {
+        background: var(--nav);
+        padding: 26px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .rail p {
+        font-size: 0.76rem;
+        color: #c5d7da;
+        letter-spacing: 0.05em;
+        margin: 0 12px;
+      }
+      .rail nav {
+        display: grid;
+        gap: 5px;
+      }
+      .rail button {
+        text-align: left;
+        border: 0;
+        background: transparent;
+        color: #deebec;
+        padding: 12px 14px;
+        border-radius: 6px;
+      }
+      .rail button:hover {
+        background: #244854;
+      }
+      .rail button[aria-current="page"] {
+        color: #fff;
+        background: #31525a;
+        box-shadow: inset 4px 0 var(--amber);
+      }
+      .rail button:last-child {
+        border-top: 1px solid #40606a;
+        margin-top: 18px;
+        border-radius: 0;
+      }
+      .rail button:last-child[aria-current="page"] {
+        border-radius: 6px;
+      }
       main {
-        padding-top: 0;
+        min-width: 0;
+        width: 100%;
+        max-width: 1360px;
+        margin: 0 auto;
+        padding: clamp(16px, 3vw, 40px);
+      }
+      .viewhead {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 20px;
+      }
+      .viewhead h1 {
+        margin: 0;
+        font:
+          750 clamp(1.75rem, 3.5vw, 2.65rem) / 1.1 Barlow,
+          "DejaVu Sans",
+          sans-serif;
+        letter-spacing: -0.055em;
+      }
+      .viewhead p {
+        margin: 6px 0 0;
+        color: var(--muted);
+      }
+      .count,
+      .tag,
+      .chip {
+        font-size: 0.79rem;
+        font-weight: 650;
+        border-radius: 5px;
+        display: inline-block;
+        padding: 4px 8px;
+      }
+      .count,
+      .chip {
+        background: #dae9e7;
+        color: #164e47;
+      }
+      .tag {
+        background: #eaf0f2;
+        color: #31505c;
+      }
+      .state-local,
+      .state-returned,
+      .state-verified,
+      .variance {
+        background: #fff0d6;
+        color: #744400;
+      }
+      .state-posted,
+      .agree {
+        background: #e2f2e9;
+        color: #155a3d;
+      }
+      .state-submitted {
+        background: #e7eefb;
+        color: #244e82;
+      }
+      .state-reversed,
+      .state-void {
+        background: #eee;
+        color: #484848;
       }
       .panel {
-        background: var(--paper);
-        border: 1px solid var(--line);
+        min-width: 0;
+        background: #fff;
+        border: 1px solid var(--border);
         border-radius: 10px;
-        margin-bottom: 14px;
-        padding: clamp(14px, 3vw, 24px);
+        padding: clamp(14px, 2vw, 23px);
+        margin: 0 0 16px;
+      }
+      .panel h2 {
+        font-size: 1.18rem;
+        line-height: 1.25;
+        letter-spacing: -0.025em;
+        margin: 0 0 14px;
       }
       .fields {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(195px, 100%), 1fr));
-        gap: 14px;
-        margin: 14px 0;
+        grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+        gap: 12px;
+      }
+      .fields label {
+        min-width: 0;
       }
       label {
-        display: grid;
-        gap: 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        font-size: 0.86rem;
         font-weight: 650;
+        color: #304952;
       }
       input,
       select {
         width: 100%;
+        font-size: 1rem;
+        font-weight: 450;
         min-width: 0;
+        background: #fcfdfd;
+      }
+      fieldset {
+        border: 0;
+        padding: 0;
+        margin: 0;
+        min-width: 0;
+      }
+      #punch fieldset + fieldset {
+        border-top: 1px solid #dbe4e5;
+        padding-top: 14px;
+        margin-top: 17px;
+      }
+      legend {
+        color: #35585e;
+        font-weight: 750;
+        margin-bottom: 8px;
+        padding: 0;
+        font-size: 0.95rem;
+      }
+      #punch .fields {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      #punch .date-fields {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
       }
       .row {
         display: flex;
-        gap: 10px;
-        align-items: center;
-        flex-wrap: wrap;
-      }
-      .note {
-        color: var(--muted);
-        margin: 6px 0 12px;
-      }
-      .warn {
-        border-left: 4px solid #a76b04;
-        background: #fff4d7;
-        padding: 9px 12px;
-      }
-      .status {
-        font-weight: 700;
-        color: var(--green);
-        margin: 0;
-      }
-      .status:not(:empty) {
-        padding: 8px 0;
-      }
-      .cards {
-        display: grid;
-        gap: 12px;
-        grid-template-columns: repeat(auto-fit, minmax(min(295px, 100%), 1fr));
-      }
-      .entry {
-        border: 1px solid var(--line);
-        border-radius: 7px;
-        padding: 14px;
-      }
-      .entry h3 {
-        font-size: 1.08rem;
-      }
-      .entry p {
-        margin: 5px 0;
-      }
-      .entry .fields {
-        margin: 8px 0;
-      }
-      .metrics {
-        display: flex;
-        flex-wrap: wrap;
         gap: 8px;
-        margin: 12px 0;
+        flex-wrap: wrap;
+        align-items: center;
       }
-      .metric {
-        flex: 1;
-        min-width: 125px;
-        background: #eaf3ee;
-        border-left: 3px solid #347665;
-        padding: 10px;
-      }
-      .metric b {
-        font-size: 1.5rem;
-        display: block;
-        font-variant-numeric: tabular-nums;
-      }
-      .scroll {
-        overflow: auto;
-        max-width: 100%;
-        border: 1px solid var(--line);
-        border-radius: 6px;
-      }
-      table {
-        border-collapse: collapse;
-        width: 100%;
-        text-align: left;
-        font-size: 0.92rem;
-      }
-      th,
-      td {
-        border-bottom: 1px solid #d5dfdc;
-        padding: 8px 10px;
-        vertical-align: top;
-        white-space: nowrap;
-      }
-      th {
-        background: #e9f1ed;
-      }
-      .scroll caption {
-        padding: 8px;
-        font-weight: 700;
-        text-align: left;
-      }
-      .entry small,
+      .note,
       small {
         color: var(--muted);
       }
-      details {
+      .note {
+        font-size: 0.91rem;
+        margin: 6px 0 14px;
+      }
+      .foot-action {
+        border-top: 1px solid var(--border);
+        margin-top: 18px;
+        padding-top: 15px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .foot-action p {
+        margin: 0;
+        max-width: 40ch;
+      }
+      .punch-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1.75fr) minmax(245px, 1fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .side .row button {
+        flex: 1;
+      }
+      .side .entry {
+        margin-top: 6px;
+      }
+      .side .cards {
+        grid-template-columns: 1fr;
+      }
+      .connection {
+        padding: 10px 12px;
+        background: #edf5f3;
+        color: #21544f;
+        border-left: 3px solid var(--accent);
+        margin-bottom: 14px;
+      }
+      .side ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      .side li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        border-top: 1px solid #e0e8e9;
+        padding: 10px 0;
+      }
+      .side li small {
+        display: block;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+        gap: 12px;
+      }
+      .entry {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 16px;
+        min-width: 0;
+        background: #fff;
+      }
+      .entry h3 {
+        margin: 0;
+        font-size: 1.02rem;
+      }
+      .entrytop {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .defect {
+        font-size: 1.1rem;
+        font-weight: 750;
+        margin: 12px 0 3px;
+      }
+      .place {
+        font-size: 0.89rem;
+        color: var(--muted);
+        margin: 0;
+      }
+      .facts {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px 10px;
+        background: #f3f6f6;
+        border-radius: 5px;
+        margin: 12px 0;
+        padding: 10px;
+      }
+      .facts dt {
+        font-size: 0.72rem;
+        color: #465d65;
+        font-weight: 600;
+      }
+      .facts dd {
+        margin: 1px 0;
+        font-weight: 650;
+        font-size: 0.87rem;
+        overflow-wrap: anywhere;
+      }
+      .entry .fields {
+        margin: 12px 0;
+      }
+      .entry .row {
+        margin: 12px 0 0;
+      }
+      .entry .tag {
+        font-size: 0.75rem;
+      }
+      .entry details {
+        border-top: 1px solid var(--border);
         margin-top: 12px;
       }
       summary {
-        cursor: pointer;
-        min-height: 44px;
-        padding: 8px 0;
+        padding: 12px 0;
+        font-size: 0.9rem;
         font-weight: 650;
+        color: #31525d;
       }
-      .tag {
-        font-size: 0.83rem;
-        padding: 3px 7px;
-        background: #eaf0ee;
-        border-radius: 4px;
+      .scroll {
+        overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        max-width: 100%;
       }
-      dt {
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 0.86rem;
+      }
+      th,
+      td {
+        padding: 10px 11px;
+        border-bottom: 1px solid #dce4e6;
+        white-space: nowrap;
+      }
+      th {
+        background: #edf3f3;
+        color: #34515b;
+      }
+      caption {
+        text-align: left;
         font-weight: 700;
+        padding: 10px 11px;
       }
-      dd {
-        margin: 0 0 12px;
+      details ol {
+        padding-left: 22px;
+        overflow-wrap: anywhere;
       }
-      [hidden] {
-        display: none !important;
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 9px;
+        margin: 12px 0 18px;
+      }
+      .metric {
+        border: 1px solid var(--border);
+        border-top: 3px solid #587984;
+        background: #f7f9f9;
+        padding: 12px;
+        border-radius: 6px;
+        font-size: 0.83rem;
+        font-weight: 600;
+      }
+      .metric b {
+        display: block;
+        font-size: clamp(1.6rem, 3vw, 2.15rem);
+        line-height: 1.15;
+        letter-spacing: -0.04em;
+        margin-bottom: 4px;
+      }
+      .metric:first-child {
+        background: #e7f2ef;
+        border-color: #8fb9b0;
+        border-top-color: var(--accent);
+      }
+      .metric:last-child {
+        border-top-color: #ab760e;
+      }
+      .report-filter {
+        max-width: 680px;
+      }
+      .month-scope {
+        font-weight: 650;
+        font-size: 0.91rem;
+        color: #40575e;
+        margin: 16px 0 0;
+      }
+      .status:not(:empty),
+      #storage:not(:empty),
+      .warn {
+        background: #fff3db;
+        color: #684100;
+        border-left: 4px solid #a16c07;
+        padding: 10px 14px;
+        margin: 0 0 15px;
+      }
+      .status:empty,
+      #storage:empty {
+        margin: 0;
       }
       #view:focus {
         outline: none;
       }
-      #storage {
+      .panel > dl dt {
+        font-weight: 750;
+      }
+      .panel > dl dd {
+        margin: 3px 0 14px;
+      }
+      .panel .entry + .entry {
+        margin-top: 9px;
+      }
+      .cards .entry + .entry {
         margin: 0;
       }
-      @media (max-width: 560px) {
-        nav button {
-          flex: 1 1 42%;
+      #stage-chart {
+        margin: 14px 0 20px;
+      }
+      .bars {
+        display: grid;
+        gap: 3px;
+      }
+      .barrow {
+        display: grid;
+        grid-template-columns: minmax(130px, 1fr) minmax(50px, 2fr) 3ch;
+        align-items: center;
+        gap: 12px;
+        text-align: left;
+        padding: 6px 9px;
+        border: 1px solid transparent;
+        background: transparent;
+        font-size: 0.9rem;
+      }
+      .barrow[aria-pressed="true"] {
+        background: #eaf4f1;
+        border-color: #8fb9b0;
+      }
+      .track {
+        height: 10px;
+        background: #e1e8e8;
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .fill {
+        display: block;
+        height: 100%;
+        background: #347b75;
+      }
+      .barrow b {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .barrow:hover {
+        background: #f1f5f4;
+      }
+      @media (max-width: 1120px) {
+        .layout {
+          display: block;
         }
-        main,
-        nav {
-          padding-left: 10px;
-          padding-right: 10px;
+        .rail {
+          display: block;
+          padding: 0 clamp(10px, 2.5vw, 24px);
         }
-        .panel {
-          padding: 14px;
+        .rail p {
+          display: none;
         }
-        .row > button {
-          flex-grow: 1;
+        .rail nav {
+          display: flex;
+          gap: 4px;
+          flex-wrap: wrap;
         }
+        .rail button {
+          border-radius: 5px 5px 0 0;
+        }
+        .rail button:last-child {
+          border: none;
+          margin: 0 0 0 auto;
+        }
+        .rail button[aria-current="page"] {
+          box-shadow: inset 0 -3px var(--amber);
+        }
+      }
+      @media (max-width: 780px) {
+        .punch-layout {
+          grid-template-columns: 1fr;
+        }
+        .side {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
+        }
+        .metrics {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .rail button {
+          padding: 9px;
+        }
+        .viewhead {
+          margin-bottom: 14px;
+        }
+      }
+      @media (max-width: 540px) {
+        header {
+          padding: 12px;
+          gap: 6px;
+          min-height: 54px;
+        }
+        .brand {
+          gap: 8px;
+        }
+        .brand strong {
+          font-size: 1.22rem;
+        }
+        .brand span {
+          font-size: 0.81rem;
+          padding-left: 8px;
+        }
+        .mode {
+          font-size: 0.7rem;
+        }
+        .rail {
+          padding: 0 4px;
+        }
+        .rail nav {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 0;
+        }
+        .rail button,
+        .rail button:last-child {
+          width: 100%;
+          margin: 0;
+          text-align: center;
+          font-size: 0.8rem;
+        }
+        .rail button:last-child {
+          grid-column: span 2;
+        }
+        .side {
+          display: block;
+        }
+        main {
+          padding: 14px 10px;
+        }
+        .viewhead h1 {
+          font-size: 1.7rem;
+        }
+        .fields,
+        #punch .fields,
+        #punch .date-fields {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .fields input,
+        .fields select {
+          padding: 7px;
+          font-size: 0.88rem;
+        }
+        .foot-action {
+          display: grid;
+        }
+        .foot-action .row > button {
+          flex: 1;
+        }
+        .entry {
+          padding: 12px;
+        }
+        .entry .fields {
+          grid-template-columns: 1fr;
+        }
+        .barrow {
+          gap: 6px;
+          grid-template-columns: minmax(120px, 1.25fr) minmax(35px, 1fr) 3ch;
+        }
+      }
+
+      .choice-row {
+        display: flex;
+        gap: 8px;
+      }
+      .choice-row label {
+        position: relative;
+        cursor: pointer;
+        flex: 1;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 8px;
+        padding: 10px;
+        min-height: 48px;
+        border: 1px solid #91a4aa;
+        border-radius: 6px;
+        background: #fff;
+      }
+      .choice-row input {
+        accent-color: #006d63;
+        min-height: 0;
+        width: 18px;
+        height: 18px;
+        margin: 0;
+      }
+      .choice-row label:has(:checked) {
+        border-color: #006d63;
+        background: #e7f3ef;
+      }
+      .decision-options {
+        margin: 12px 0;
+      }
+      .barrow small {
+        color: inherit;
+      }
+      .panel .summary-link {
+        margin-bottom: 10px;
+      }
+      .date-info {
+        font-size: 0.86rem;
+        color: #495f69;
+      }
+      .sheet-details {
+        border-top: 1px solid var(--border);
+      }
+      .impact,
+      .comparison-link {
+        background: #eef5f4;
+        border-left: 3px solid #388277;
+        padding: 10px 13px;
+        margin: 12px 0;
+        font-size: 0.9rem;
+      }
+      .impact p {
+        margin: 2px 0;
+      }
+      .comparison-link {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 48px;
+        color: #224d4a;
+        text-decoration: none;
+      }
+      .comparison-link span {
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .comparison-link.variance {
+        border-color: #996600;
+        background: #fff1d7;
+        color: #714600;
+      }
+      .comparison-link:focus-visible {
+        outline: 3px solid #ab5700;
+      }
+      #reconciliation {
+        scroll-margin-top: 12px;
       }
     </style>
   </head>
   <body>
     <header>
-      <p>RJWL Quality · Synthetic rehearsal</p>
-      <h1>Defect booking register</h1>
-      <p>
-        Practise one-wheel entry, review and sheet reconciliation. Changes stay
-        in this tab.
-      </p>
+      <div class="brand">
+        <strong>RJWL</strong><span>Quality register</span>
+      </div>
+      <span class="mode">Synthetic rehearsal</span>
     </header>
-    <nav aria-label="Rehearsal screens" id="nav"></nav>
-    <main>
-      <p role="status" aria-live="polite" id="message" class="status"></p>
-      <p id="storage" role="alert"></p>
-      <div id="view" tabindex="-1"></div>
-    </main>
+    <div class="layout">
+      <aside class="rail">
+        <p>Review as</p>
+        <nav aria-label="Rehearsal screens" id="nav"></nav>
+      </aside>
+      <main>
+        <div class="viewhead">
+          <div>
+            <h1 id="screen-title" tabindex="-1"></h1>
+            <p id="screen-lead"></p>
+          </div>
+          <span class="count" id="screen-count"></span>
+        </div>
+        <p role="status" aria-live="polite" id="message" class="status"></p>
+        <p id="storage" role="alert"></p>
+        <div id="view" tabindex="-1"></div>
+      </main>
+    </div>
     <script>
       "use strict";
       // Only public layout headings are used. No workbook records are included.
@@ -722,53 +1253,20 @@
         );
       }
       function card(e, actions = "") {
-        return (
-          '<article class="entry"><h3>#' +
-          e.id +
-          " · " +
-          esc(e.wheel) +
-          ' <span class="tag">' +
-          esc(states[e.status]) +
-          "</span></h3><p>" +
-          esc(
-            stages[e.stage] +
-              " · " +
-              e.kind +
-              " · " +
-              e.defect +
-              (e.cause ? " · " + e.cause : ""),
-          ) +
-          "</p><p>" +
-          esc(
-            e.machine +
-              " · " +
-              e.model +
-              " · " +
-              e.cavity +
-              " · " +
-              (e.qty ?? 1) +
-              " " +
-              (e.kind === "Rework" ? "operation" : "pcs"),
-          ) +
-          "</p><small>" +
-          esc(
-            e.date +
-              " · Shift " +
-              e.shift +
-              " · " +
-              owner[e.status] +
-              " · Revision " +
-              e.revision,
-          ) +
-          "</small>" +
-          (e.outcome
-            ? "<p>Rework disposition: " + esc(e.outcome) + "</p>"
-            : "") +
-          (e.note ? "<p>Review note: " + esc(e.note) + "</p>" : "") +
-          actions +
-          audit(e) +
-          "</article>"
-        );
+        const facts = [
+          ["Machine", e.machine],
+          ["Model", e.model],
+          ["Cavity", e.cavity],
+          ["Quantity", (e.qty ?? 1) + (e.kind === "Rework" ? " op" : " pcs")],
+          ["Shift", e.shift],
+          ["Revision", e.revision],
+        ];
+        return `<article class="entry"><div class="entrytop"><h3>#${e.id} · ${esc(e.wheel)}</h3><span class="tag state-${esc(e.status)}">${esc(states[e.status])}</span></div>
+          <p class="defect">${esc(e.defect)}</p><p class="place">${esc(stages[e.stage])} · ${esc(e.kind)}${e.cause ? " · " + esc(e.cause) : ""}</p>
+          <dl class="facts">${facts.map(([title, value]) => `<div><dt>${title}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
+          <p class="date-info">Detected ${esc(e.date)}${e.cast !== e.date ? " · Cast " + esc(e.cast) : ""} · ${esc(owner[e.status])}</p>
+          ${e.outcome ? '<p class="chip">Rework disposition · ' + esc(e.outcome) + "</p>" : ""}
+          ${e.note ? '<p class="warn">Review note · ' + esc(e.note) + "</p>" : ""}${actions}${audit(e)}</article>`;
       }
       function cards(arr, fn) {
         return arr.length
@@ -785,13 +1283,31 @@
           ? ["Reject", "Rework", "Follow-up", "Receipt"]
           : ["Reject", "Rework", "Follow-up"];
       }
+      function recentPunches() {
+        const recent = data.entries
+          .slice()
+          .sort((a, b) => b.id - a.id)
+          .slice(0, 3);
+        return panel(
+          "Latest punches",
+          "<ul>" +
+            recent
+              .map(
+                (e) =>
+                  `<li><div><strong>#${e.id} · ${esc(e.kind === "Receipt" ? "Receipt" : e.wheel)}</strong><small>${esc(e.defect)}</small></div><span class="tag state-${esc(e.status)}">${esc(states[e.status])}</span></li>`,
+              )
+              .join("") +
+            "</ul>",
+        );
+      }
       function maker() {
         const e = data.entries.find((x) => x.id === editId);
         const s = e?.stage || stage;
         return (
+          '<div class="punch-layout">' +
           panel(
             e ? "Correct returned entry #" + e.id : "Punch one wheel",
-            '<form id="punch"><div class="fields">' +
+            '<form id="punch"><fieldset><legend>Station and wheel</legend><div class="fields">' +
               label(
                 "Booking stage",
                 select("stage", Object.entries(stages), s),
@@ -806,6 +1322,7 @@
                   e?.cavity,
                 ),
               ) +
+              '</div></fieldset><fieldset><legend>Booking</legend><div class="fields">' +
               label("Action", select("kind", kinds(s), e?.kind)) +
               label(
                 "Defect or operation",
@@ -827,6 +1344,7 @@
                   esc(e?.kind === "Receipt" ? "" : e?.wheel || "") +
                   '" placeholder="W-201">',
               ) +
+              '</div></fieldset><fieldset><legend>Production dates and shift</legend><div class="fields date-fields">' +
               label(
                 "Detection day",
                 '<input type="date" required id="date" value="' +
@@ -840,13 +1358,18 @@
                   '">',
               ) +
               label("Shift", select("shift", ["A", "B", "C"], e?.shift)) +
-              '</div><p class="note">Rejects and rework use one piece per punch. Use a follow-up when the same wheel is seen again. Machining receipts carry their received quantity.</p><div class="row"><button class="primary">Save punch</button>' +
+              '</div></fieldset><div class="foot-action"><p class="note" id="punch-basis"></p><div class="row"><button class="primary">Save punch</button>' +
               (e ? button("Cancel correction", "cancel-edit") : "") +
-              "</div></form>",
+              "</div></div></form>",
           ) +
+          '<aside class="side">' +
           panel(
             "Tablet queue",
-            '<div class="row">' +
+            '<p class="connection">' +
+              (data.offline
+                ? "Offline · punches wait on this tablet."
+                : "Online · delivery enabled.") +
+              '</p><div class="row">' +
               button(
                 data.offline ? "Reconnect mock tablet" : "Simulate offline",
                 "network",
@@ -858,11 +1381,7 @@
                   : "Lose next delivery answer",
                 "lose",
               ) +
-              '</div><p class="note">' +
-              (data.offline
-                ? "Offline · entries wait under their original numbers."
-                : "Online · submitted entries are ready for verification.") +
-              "</p>" +
+              "</div>" +
               cards(
                 data.entries.filter((e) =>
                   ["local", "returned"].includes(e.status),
@@ -877,35 +1396,44 @@
                         : "",
                   ),
               ),
-          )
+          ) +
+          recentPunches() +
+          "</aside></div>"
         );
+      }
+      function postingImpact(e) {
+        const measure =
+          e.kind === "Receipt"
+            ? "Pieces received from casting"
+            : e.kind === "Rework"
+              ? "Rework operations"
+              : e.kind === "Follow-up"
+                ? "Follow-up observation"
+                : counted(e)
+                  ? "Sheet rejection total"
+                  : e.defect + " column";
+        const qty = e.qty ?? 1;
+        return `<div class="impact"><p><strong>Posting to ${esc(booked(e).slice(0, 7))}</strong> · ${esc(stages[e.stage])}</p><p>${esc(measure)} +${qty}${e.defect === "AIR LEAKAGE" && e.cast !== e.date ? " · by casting day" : ""}</p></div>`;
       }
       function review() {
         const verify = screen === "Verifier",
           from = verify ? "submitted" : "verified";
         return panel(
-          verify ? "Verify maker entries" : "Approve verified entries",
+          verify ? "Awaiting verification" : "Ready to post",
           '<p class="note">' +
             (verify
-              ? "Check each punch. Choose a physical OK or NG disposition for each rework operation."
-              : "Final approval posts the reviewed entry to the six sheet views.") +
+              ? "Record OK or NG for each rework operation before verifying."
+              : "Posting includes the entry in the booking sheets.") +
             "</p>" +
-            summaryQueue(data.entries.filter((e) => e.status === from)) +
             cards(
               data.entries.filter((e) => e.status === from),
               (e) =>
                 card(
                   e,
-                  '<div class="fields">' +
+                  (verify ? "" : postingImpact(e)) +
+                    '<div class="fields">' +
                     (verify && e.kind === "Rework"
-                      ? label(
-                          "Rework disposition",
-                          select("outcome" + e.id, [
-                            ["", "Choose…"],
-                            "OK",
-                            "NG",
-                          ]),
-                        )
+                      ? `<fieldset class="decision-options"><legend>Rework disposition</legend><div class="choice-row">${["OK", "NG"].map((v) => `<label><input type="radio" name="outcome${e.id}" value="${v}">${v}</label>`).join("")}</div></fieldset>`
                       : "") +
                     label(
                       "Reason for return or duplicate",
@@ -924,7 +1452,8 @@
                     button("Void duplicate", "void", e.id) +
                     "</div>",
                 ),
-            ),
+            ) +
+            summaryQueue(data.entries.filter((e) => e.status === from)),
         );
       }
       function booked(e) {
@@ -941,7 +1470,26 @@
             .map(
               (r) =>
                 "<tr>" +
-                r.map((v) => "<td>" + esc(v) + "</td>").join("") +
+                r
+                  .map((v, i) => {
+                    if (caption === "Monthly reconciliation" && i === 3) {
+                      const cls =
+                        v === "Agrees"
+                          ? "agree"
+                          : String(v).startsWith("Differs")
+                            ? "variance"
+                            : "";
+                      return (
+                        '<td><span class="tag ' +
+                        cls +
+                        '">' +
+                        esc(v) +
+                        "</span></td>"
+                      );
+                    }
+                    return "<td>" + esc(v) + "</td>";
+                  })
+                  .join("") +
                 "</tr>",
             )
             .join("") +
@@ -1037,8 +1585,8 @@
           e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect)
         );
       }
-      function compareSheets() {
-        const rows = Object.entries(stages).map(([key, title]) => {
+      function reconciliationRows() {
+        return Object.entries(stages).map(([key, title]) => {
           const list = data.entries.filter(
             (e) =>
               e.stage === key &&
@@ -1060,20 +1608,38 @@
             list.map((e) => "#" + e.id).join(", ") || "—",
           ];
         });
-        return panel(
-          "Compare with the synthetic sheets",
-          '<p class="note">The reference totals are fixed at the opening exercise. Approve, amend or reverse an entry to see which stage changes.</p>' +
-            table(
-              [
-                "Sheet",
-                "Fixture total",
-                "Posted sheet total",
-                "Result",
-                "Counted entries",
-              ],
-              rows,
-              "Monthly reconciliation",
-            ),
+      }
+      function comparisonNotice(rows) {
+        const differences = rows.filter((row) =>
+          String(row[3]).startsWith("Differs"),
+        ).length;
+        const available = rows.every((row) => row[3] !== "No comparison");
+        const label = !available
+          ? "No reference totals for this month"
+          : differences
+            ? differences + " of 6 sheet totals differ"
+            : "All 6 sheet totals agree";
+        return `<a class="comparison-link ${differences ? "variance" : ""}" href="#reconciliation"><strong>${esc(label)}</strong><span>View comparison ↓</span></a>`;
+      }
+      function compareSheets(rows) {
+        return (
+          '<div id="reconciliation" tabindex="-1">' +
+          panel(
+            "Compare with the synthetic sheets",
+            '<p class="note">The reference totals are fixed at the opening exercise. Approve, amend or reverse an entry to see which stage changes.</p>' +
+              table(
+                [
+                  "Sheet",
+                  "Fixture total",
+                  "Posted sheet total",
+                  "Result",
+                  "Counted entries",
+                ],
+                rows,
+                "Monthly reconciliation",
+              ),
+          ) +
+          "</div>"
         );
       }
       function summaryQueue(list) {
@@ -1155,7 +1721,17 @@
           "</details>"
         );
       }
+      function stageChart(entries) {
+        const amounts = Object.entries(stages).map(([id, title]) => ({
+          id,
+          title,
+          qty: entries.filter((e) => e.stage === id && counted(e)).length,
+        }));
+        const max = Math.max(1, ...amounts.map((x) => x.qty));
+        return `<section id="stage-chart"><h2>Rejected wheels by booking stage</h2><p class="note">Sheet totals for ${esc(period)}, excluding warm-up and setting. Select a stage for its sheet.</p><div class="bars">${amounts.map((x) => `<button type="button" class="barrow" data-stage="${x.id}" aria-pressed="${x.id === reportStage}" aria-label="${esc(x.title)}, ${x.qty} rejected wheels"><span>${esc(x.title)}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${(100 * x.qty) / max}%"></span></span><b>${x.qty}</b></button>`).join("")}</div></section>`;
+      }
       function reports() {
+        const comparisonRows = reconciliationRows();
         const p = data.entries.filter(
             (e) => e.status === "posted" && inPeriod(e),
           ),
@@ -1185,8 +1761,8 @@
         );
         return (
           panel(
-            "Booking sheets",
-            '<div class="fields">' +
+            "Monthly figures",
+            '<div class="fields report-filter">' +
               label(
                 "Booking month",
                 '<input type="month" id="period" value="' + esc(period) + '">',
@@ -1195,7 +1771,9 @@
                 "Sheet view",
                 select("reportStage", Object.entries(stages), reportStage),
               ) +
-              '</div><div class="metrics">' +
+              '</div><p class="month-scope">All stages · ' +
+              esc(period) +
+              '</p><div class="metrics">' +
               metric(
                 "Rejected wheels (incl. warm-up and setting)",
                 new Set(losses.map((e) => e.wheel)).size,
@@ -1203,7 +1781,12 @@
               metric("Rework operations", reworks.length) +
               metric("Recovered wheels", recovered) +
               metric("Entries pending", pending.length) +
-              '</div><p class="note">' +
+              "</div>" +
+              comparisonNotice(comparisonRows) +
+              stageChart(p) +
+              "<h2>" +
+              esc(stages[reportStage]) +
+              ' · Sheet detail</h2><p class="note">' +
               esc(
                 reportStage === "mr"
                   ? "MR Rej. Qty excludes Setting. The sheet rate uses quantity received from casting."
@@ -1215,7 +1798,7 @@
               sheet(reportStage) +
               crosswalk(reportStage),
           ) +
-          compareSheets() +
+          compareSheets(comparisonRows) +
           panel(
             "Trace and reconcile",
             '<p class="note">Each posted punch counts once. Rework NG remains an operation until a separate reject is approved. Follow-ups contribute no extra rejected wheel.</p>' +
@@ -1326,6 +1909,39 @@
         );
       }
       function render(focus = false) {
+        const queueCount = (status) =>
+          data.entries.filter((e) => e.status === status).length;
+        const headings = {
+          Maker: [
+            "Book a wheel",
+            "Record production losses at the station.",
+            queueCount("local") + " on tablet",
+          ],
+          Verifier: [
+            "Verify punches",
+            "Check the recorded defect and physical disposition.",
+            queueCount("submitted") + " to verify",
+          ],
+          Approver: [
+            "Approve bookings",
+            "Review verified punches before posting.",
+            queueCount("verified") + " to post",
+          ],
+          Management: [
+            "Monthly rejection review",
+            "Trace posted losses to their stage and source punch.",
+            "Read only",
+          ],
+          Questions: [
+            "Plant decisions",
+            "Rehearse alternative booking rules with Sam and Quality.",
+            "Discussion",
+          ],
+        };
+        const [title, lead, count] = headings[screen];
+        $("screen-title").textContent = title;
+        $("screen-lead").textContent = lead;
+        $("screen-count").textContent = count;
         $("nav").innerHTML =
           roles
             .map(
@@ -1363,7 +1979,7 @@
                         '</dl><p class="warn">Worked example: W-101 and W-102 pass rework. W-103 fails and reaches FI. Confirm who books the final loss and how many wheels and operations each sheet should show.</p>',
                     ) + workshop();
         formMode();
-        if (focus) $("view").focus({ preventScroll: true });
+        if (focus) $("screen-title").focus({ preventScroll: true });
       }
       function sync() {
         if (data.offline) return;
@@ -1394,6 +2010,11 @@
           $(id).disabled = !show;
         }
         $("received").required = receipt;
+        $("punch-basis").textContent = receipt
+          ? "Record the number of wheels received from casting."
+          : $("kind").value === "Follow-up"
+            ? "Link this observation to the wheel’s original punch."
+            : "Each punch records one wheel.";
       }
       function changeScreen(s) {
         screen = s;
@@ -1515,6 +2136,14 @@
       document.addEventListener("click", (ev) => {
         const b = ev.target.closest("button");
         if (!b) return;
+        if (b.dataset.stage && screen === "Management") {
+          reportStage = b.dataset.stage;
+          render();
+          document
+            .querySelector(`.barrow[data-stage="${reportStage}"]`)
+            .focus({ preventScroll: true });
+          return;
+        }
         if (b.dataset.screen) return changeScreen(b.dataset.screen);
         const a = b.dataset.act;
         if (!a) return;
@@ -1577,13 +2206,21 @@
         ) {
           const note = $("note" + e.id).value.trim();
           if (a === "return" || a === "void") {
-            if (!note) return message("Enter the reason first.");
+            if (!note) {
+              $("note" + e.id).focus();
+              return message("Enter the reason first.");
+            }
             e.note = note;
             e.status = a === "return" ? "returned" : "void";
           } else if (a === "verify" && screen === "Verifier") {
             if (e.kind === "Rework") {
-              const v = $("outcome" + e.id).value;
-              if (!v) return message("Choose OK or NG for this rework entry.");
+              const v = document.querySelector(
+                `input[name="outcome${e.id}"]:checked`,
+              )?.value;
+              if (!v) {
+                document.querySelector(`input[name="outcome${e.id}"]`).focus();
+                return message("Choose OK or NG for this rework entry.");
+              }
               e.outcome = v;
             }
             e.status = "verified";
