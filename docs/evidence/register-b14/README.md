@@ -1,0 +1,61 @@
+# Register stage B14: verification evidence (synthetic data only)
+
+Code under test: branch `claude/shopfloor-register-b14`.
+- B14 is stacked on B13 at `8e1d13c` (PR #49).
+- B13 is on B12 `64871df` (PR #48), B12 on B11 `64c9edc` (PR #47), B11 on B10 `e5be4bf` (PR #46), B10 on B9 `f9a4f53` (PR #45), B9 on B8 `3b72ba3` (PR #44), B8 on B7 `a48be88` (PR #43), and B7 on `main` at `810937f`.
+
+All data here is synthetic:
+- Every account, machine, model, die and figure comes from `tools/register/e2e/seed.js` or the tests' `SYN-*` names.
+- The test API runs with `Register:SyntheticData=true` and `Register:Enabled=true`.
+- No plant workbook or plant figure was used.
+- The walkthrough's exported and edited workbooks are not kept in Git; the walkthrough recreates them.
+
+| Check | Result | File |
+|---|---|---|
+| Release check: the service worker holds the content hashes of the register's 14 files (`node tools/register/bundle.js --check`, run by `run.sh` before the walkthrough) | OK | — |
+| Synthetic walkthrough through the real screens (Chromium, fresh test databases): B2 journeys, B3 trial cases and sheets, B4–B14 cases, the dashboard's one sign-in | 281 of 281 checks pass | `summary.txt`, `results.json` (each B9–B14 check's `detail` holds the tablet entry numbers, close numbers, stints, database versions, worker builds and server ids) |
+| Screenshots: phone, Android tablet portrait and landscape, desktop; English and Hindi | 90 (new in B14: 74–80) | `screenshots.md` |
+| Accessibility (axe-core, WCAG 2.1 A and AA) on 15 screens | no serious or critical violation | `results.json` (`axe`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build; claude.ai store mocked in the browser, nothing published) | read without error; every dashboard check agrees; daily figures match the register (Overall 7.00 %); publish to the mock store completes | `dashboard_upload.json`, `register_export_expected.json` |
+| Integration suite on SQL Server (real API, low-privilege login) | 112 pass (register 38) | `integration_tests.txt` |
+| Unit suite | 512 pass | `unit_tests.txt` |
+| Die master tool (`tools/tests`) | 2 pass | — |
+| Hindi coverage | every screen sentence (486) and server refusal (91) has Hindi; `hindi_review.csv` has 756 sentences | `i18n_check.txt` |
+| Guard scans: SQL password, plant names (changed files and this folder) | none in text. The plant scanner reports one match inside the compressed bytes of `screenshots/19_operator_shift_hindi_phone.jpg`; B13's copy of the same screenshot gives the same match. The image was checked by eye: it shows only synthetic names (SYN-G1, SYN-G2, *Synthetic Operator GDC*) | — |
+| Mutation | not run (owner, 3 Dec: basic tests only) | — |
+
+The walkthrough was run until it passed; only the last run is kept. What the earlier runs found:
+- **Code change: the operator's Close did not send `app`.** The server now refuses a new Close without the current version (M1), so the first run stopped at the first operator Close (`app_out_of_date`). The operator's Close now sends app 14, like the start and the QM's Close.
+- **Code change: *This tablet* during a held upgrade (M3).** The panel said *Could not check waiting entries*, *Tablet database: Not reported by this browser* and *Could not read the held entries* while another window held the queue. Each row now says that another window holds the entries and not to clear the site's data (screenshot 77).
+- **Code change: a failed install (H2).** *Opens without the network* gave the generic "open the register once online" hint. It now points to *Last offline update* and to *Repair the offline app* (screenshot 78).
+- **Test-only change: screenshot timing.** The shop-change screenshot (76) was taken while the handover screen was being drawn again, so it still showed the settled Close's "no answer yet" card. The check already showed the mark was gone. The walkthrough now waits for the card to go, checks that it has gone, and then takes the screenshot.
+- **Test-only change: messages in screenshots.** Screenshots 75 and 76 now keep the message they describe; the screenshot helper otherwise hides messages.
+
+## Astra's B13 findings and where each is tested
+
+| Finding | Test |
+|---|---|
+| H1 a Close retried for another shop erased the mark | **Walkthrough B14 H1 (T28h a), answer lost.** A two-shop operator (`op.two`, GDC and CNC) closes GDC shift C, and the answer is lost after the server stored it. Then they start at MC-LINE and press *Close my shift*. **No** Close is sent for CNC. One settle goes out, on the earlier Close's own number; the server says Closed (GDC). The screen says *An earlier Close on this tablet (…, shift C) was settled: it was done*; the mark and its card go, and the CNC stint stays open (screenshot 76). A second press sends a **new** close number with the CNC stint and app 14, and the CNC shift closes. **(T28h b), request lost.** The Close never reaches the server. At MC-LINE, *Close my shift* sends nothing and the mark stays (*no answer yet*). *Cancel the Close* cancels it on the server, and a new Close then closes the CNC shift |
+| H2 an empty or wrong file was counted as saved | Unit of release: `bundle.js` writes the files' SHA-256 hashes into `sw.js`, and `--check` fails if they differ. **Walkthrough B14 H2 (T27g a–c), fresh tablet, real worker, the worker's own requests routed by the test:** <br>• `b14/outbox.js` answered `200` with an empty body; <br>• `b14/register.js` cut off; <br>• `b14/register.js` replaced by B13's file. <br>Each time the worker does **not** install and keeps nothing. The file and reason are recorded (`qr-status`), sent to the page as a message, and shown on *This tablet* (*Did not finish: version B14, file b14/register.js (it is not the file of this version)*; screenshot 78). **(T27g d)** *Repair the offline app* installs it: *The offline app is saved: version B14, 14 files checked*, and a saved entry is unchanged |
+| M1 a wholly cached older app could Close | Integration `B14_M1_state_changes_need_the_current_app_and_settles_stay_open`. <br>• Shift start with app null, 13 or 15 is refused, and no stint is created. <br>• A new Close from those versions is refused; the stint stays open and the number stays unused. <br>• A settle (cancel) still answers Cancelled. <br>• A Close with app 14 succeeds; its repeat from app 13 gets the stored answer; a settle answers Closed. <br>**Walkthrough B14 M1 (T28j):** B13's page and scripts (from `8e1d13c`) are served as a wholly cached app. Its *Start shift* is refused `app_out_of_date` and no stint is created. Its *Close my shift* (no `app`) is refused `app_out_of_date`, and the screen says to reload; the stint stays open (screenshot 75) |
+| M2 installs stalled behind a proxy with few HTTP/1.1 connections | Walkthrough B14 H2 (T27g d): every request the worker made during the repair was counted. Never more than one was in flight, and the worker then reports B14 with 14 of 14 files checked |
+| M3 a blocked upgrade left *This tablet* waiting | Walkthrough B14 M3 (T27h). A tab holds the queue open at version 6 and does not let go. <br>• The B14 page shows the note after about 4.4 s: close the other windows, reopen and try again, and do not clear the browser's data for this site. <br>• *This tablet* opens in under a second, and its rows say the entries are not open yet (screenshot 77). <br>• When the holder closes, the note goes; the database is version 7 and the entry is held (`inheritedFrom: 6`) |
+| M4 a save that met an unrecorded Close outcome said "server cannot be reached" | Walkthrough B14 M4 (T28i). With the tablet's Close record failing, a reject form's *Save* after the server cancelled the Close says *The server says your Close of this shift was cancelled… this entry was NOT saved. Your values are still here*, pointing to *Check the Close* (screenshot 74); nothing is stored. Once the tablet can write, it saves once. In the closed case the message says the Close was done; once the tablet can write, the server refuses the entry as handed over |
+| L1 "Yes" for an incomplete bundle | Walkthrough B14 L1 (T27g f). One saved file is damaged in the worker's cache. *This tablet* then says *Offline app incomplete — 13 of 14 files saved · missing or damaged: b14/i18n.js* (screenshot 80). *Repair* makes it complete again (*14 of 14 files checked*), and the saved entry is unchanged. After the repair, an offline reload opens B14 from the checked bundle, and the panel says *Yes: version B14 is kept on this tablet, all 14 files checked* (screenshot 79) |
+
+## Still open
+
+- **Plant-server install:** on hold until two things are done:
+  - the B14 cutover checklist has been rehearsed on the test instance on two tablets (T27d);
+  - the device tests have passed on the release-signed tablet, including T27c and T27g with the plant proxy, and the offline reload.
+- **Parallel run and live capture:** on hold (Astra). The plant's sheets stay in use.
+- **Trial cases the walkthrough cannot reproduce:**
+  - **Proxy behaviour (T27g):** the walkthrough routes the worker's requests itself. The plant proxy's own behaviour (a cut-off HTTP/1.1 download, a stale cached copy) is checked in the trial by the IT person.
+  - **Frozen tab (T27h):** the walkthrough holds the queue from a second page. A frozen Android tab is checked in the trial.
+- **Unchanged items:** roster scope (B6); a possible false alarm for a space-grouped part number (B7); RCM welding in the dashboard (B3 M5 / question 13); a shop retirement without an effective date.
+- **Not verified here (Chromium only):** these need the plant:
+  - the release-signed Android tablet (T1–T30c and T27g–T28j of `TABLET_TRIAL.md`);
+  - the Android screen reader;
+  - the plant network;
+  - a plant workbook;
+  - the plant's Hindi review.
