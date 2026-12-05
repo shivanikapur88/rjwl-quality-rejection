@@ -8,6 +8,8 @@ The [standalone rehearsal](../../../tools/register/booking-preview/index.html) i
 
 The role-screen redesign was also checked in Chromium at 360, 800 and 1280 pixels. Across the four roles and Plant decisions (15 combinations), axe-core 4.10.3 reported zero WCAG 2.0/2.1 A/AA violations. The measured buttons, form controls, disclosure summaries, disposition labels and comparison link met 48 px in height, and each page fit its viewport. The synthetic walkthrough checked the stage-chart drill-down, late-leak posting month, OK/NG selection, comparison totals and existing booking actions. These checks are browser simulations. The release-signed Android trial remains pending.
 
+The heading contrast regression placed each of the five views on a dark host background at 360, 800 and 1280 pixels in light and dark modes. The measured title and subtitle contrasts were 14.21:1 and 8.92:1 in light mode, and 14.54:1 and 12.17:1 in dark mode. All 30 combinations passed.
+
 ## B14 review follow-up
 
 The original walkthrough, screenshots and SQL logs below describe commit `6844791`. The follow-up was checked separately with synthetic data.

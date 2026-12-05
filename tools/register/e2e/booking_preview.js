@@ -240,6 +240,37 @@ const { chromium } = require("playwright");
           .innerText()
       ).includes("POROSITY"),
     );
+    // Reproduce a preview that paints a dark outer canvas behind the role heading.
+    const hostStyle = await page.addStyleTag({
+      content: "html, body, main { background-color: #1a1917 !important; }",
+    });
+    for (const scheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const width of [360, 800, 1280]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of ["Maker", "Verifier", "Approver", "Management", "Plant decisions"]) {
+          await role(name);
+          const ratios = await page.locator(".viewhead").evaluate(head => {
+            function luminance(rgb) {
+              const [r,g,b] = rgb.match(/[\d.]+/g).map(Number).map(n => {
+                const c = n / 255;
+                return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+              });
+              return 0.2126*r + 0.7152*g + 0.0722*b;
+            }
+            const bg = getComputedStyle(head).backgroundColor;
+            if (!bg.startsWith("rgb(")) throw Error("Heading needs an opaque local background");
+            const surface = luminance(bg);
+            return ["#screen-title", "#screen-lead"].map(id => {
+              const ink = luminance(getComputedStyle(head.querySelector(id)).color);
+              return (Math.max(surface,ink)+0.05)/(Math.min(surface,ink)+0.05);
+            });
+          });
+          assert.ok(ratios.every(r => r >= 7), scheme+" "+width+" "+name+" "+ratios);
+        }
+      }
+    }
+    await hostStyle.evaluate(el=>el.remove());
     assert.deepEqual(errors, []);
     assert.deepEqual(network, []);
     console.log(
