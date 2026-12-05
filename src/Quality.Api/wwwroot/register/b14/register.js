@@ -1351,7 +1351,7 @@
       const resumed = !!mark.resumed, token = mark.token, visit = resumed ? mark.mark.visit : visit0;
       if (resumed && !sameClose(mark.mark)) return { outcome: 'pending', mark: mark.mark };   // never another Close's number
       let r;
-      try { r = await outboxCall('/api/register/shifts/close', sess, { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0, attendanceId: visit, closeId: token } }, SEND_TIMEOUT_MS); }
+      try { r = await outboxCall('/api/register/shifts/close', sess, { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0, attendanceId: visit, closeId: token, app: APP_N } }, SEND_TIMEOUT_MS); }
       catch (e) {
         // not sent at all (signed out elsewhere first): a new Close's mark goes; one sent before keeps its mark
         if (e && e.ended && !resumed) { await Outbox.endClose(owner0, token).catch(() => { }); return { outcome: 'ended' }; }
