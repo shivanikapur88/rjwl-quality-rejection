@@ -190,7 +190,9 @@ app.Use(async (ctx, next) =>
         // B13 (Astra H2): the register's scripts moved to a folder named after their build (register/b13/…). The old names are asked
         // for only by a page of an older build; every one of them is answered with the same guard (register/stale.js), which stops
         // that page before its scripts can open the tablet's queue or send anything, and says the update did not finish.
-        if (ctx.Request.Path.Value is "/register/i18n.js" or "/register/outbox.js" or "/register/register.js")
+        // B14: the scripts of B13 (register/b13/…) are older names too; only the current build's folder is served.
+        if (ctx.Request.Path.Value is "/register/i18n.js" or "/register/outbox.js" or "/register/register.js"
+            or "/register/b13/i18n.js" or "/register/b13/outbox.js" or "/register/b13/register.js")
             ctx.Request.Path = "/register/stale.js";
     }
     await next();

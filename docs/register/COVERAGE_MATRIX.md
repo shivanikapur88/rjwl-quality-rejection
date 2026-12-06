@@ -38,7 +38,7 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 | **Air-leakage tracker** | Leak runs per wheel | Leak tester | Operator › LEAK: *Leak test* (wheel id, casting date, Pass/Fail) | run | QM | Original. Counted once per wheel by casting date; a wheel fails if any run failed | Walkthrough (3 runs, 2 wheels, 1 failed) |
 | **HT WIP** | Stock at heat treatment | HT operator | Operator › GDC-HT: *WIP count* | count × shift | QM | Original (stock, not movement) | Walkthrough (HT 40) |
 | **Machining WIP** | Stock at machining | Machining store | Operator › MC-WIP: *WIP count* | count × shift | QM | Original | Walkthrough (MC 25) |
-| **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (`WipRules.Reconcile`) | area × period | Plant QM | Calculated | `WipRules` unit test |
+| **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (plant QM and Management). Approved opening on the first production day and closing on the last are compared with the period’s approved transfers and returns. Intermediate and legacy counts stay snapshots. Missing or duplicate boundary counts leave the difference unknown. | area × period | Plant QM | Calculated | `WipRules` unit test |
 | **Mappings** (models, dies, machines, defects) | Reference | Administrator | Admin: models and dies from the die-wise workbook; defects from the DPR sheet columns | — | — | Master | Defect catalogue test (169 options, all linked to phenomena); die master test |
 
 ## Screens (stage B2)

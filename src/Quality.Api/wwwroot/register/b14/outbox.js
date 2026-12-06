@@ -24,13 +24,15 @@ const Outbox = (() => {
   // transaction (database version 1 to 5, whichever app saved it), and the upgrade closes every older connection: a B11 or B12 tab
   // left open can no longer open the queue (VersionError), so it cannot save after the cutover inventory. Each release that changes
   // what the tablet keeps raises this version. Entries saved from now on carry origin: 13.
-  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 6, ORIGIN = 13;
+  // B14: version 7 (origin 14), the same rule: every entry left by versions 1 to 6 is held in the upgrade, and a B13 tab left open
+  // (or a wholly cached B13 app) can no longer open the queue.
+  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 7, ORIGIN = 14;
   // B12 (Astra H1): the register's files are one version. A tablet whose update stopped part-way (a worker supplying its saved copy of
   // one file) could run a newer screen over an older queue file. This file names its build; the screen attaches with ITS build, and
   // until a screen of the same build has attached, the queue is never opened (nothing is read, upgraded, changed or sent). A screen
   // of another version (older or newer) therefore cannot use this file, and the newer screen refuses an older file (register.js).
   // B13 (Astra H2): the files are also named after their build (b13/…), so a page loads one build only; this check stays.
-  const BUILD = 'B13';
+  const BUILD = 'B14';
   let attached = false;
   const attach = b => (attached = b === BUILD);
   // B10 (Astra H2): a Close's mark has no time limit. It is removed by its own Close (endClose), taken over by a later Close once the
@@ -42,14 +44,38 @@ const Outbox = (() => {
   const notifyOutdated = () => outdatedFns.forEach(f => { try { f(); } catch { } });
   /** B9 (Astra H1): fn runs when a newer version of the app takes over the tablet's queue (this page must then be reloaded). */
   const onOutdated = fn => { outdatedFns.push(fn); if (outdated) fn(); };
+  // Keep a single open request after the UI timeout. Only IndexedDB's blocked event identifies another connection.
+  const BLOCKED_MS = 4000;
+  let pending = null, blockedNow = false, blockedByWindow = false;
+  const blockedFns = [];
+  function setBlocked(waiting, opened = false, otherWindow = false) {
+    if (blockedNow === waiting && blockedByWindow === otherWindow) return;
+    blockedNow = waiting;
+    blockedByWindow = otherWindow;
+    blockedFns.forEach(fn => { try { fn(waiting, opened, otherWindow); } catch { } });
+  }
+  const onBlocked = fn => { blockedFns.push(fn); if (blockedNow) fn(true, false, blockedByWindow); };
+  const blockedError = () => { const e = new Error('The register is still waiting to open the saved entries.'); e.blocked = true; return e; };
 
   function open() {
     if (!attached) { const e = new Error('The register\'s files on this tablet are not all the same version.'); e.mismatch = true; return Promise.reject(e); }
     if (dbPromise) return dbPromise;
+    if (pending) return Promise.reject(blockedError());   // B14 (Astra M3): the one upgrade request is still waiting
+    let settled = false, timer = null, otherWindow = false;
     dbPromise = new Promise((resolve, reject) => {
       let req;
       try { req = indexedDB.open(DB, VERSION); } catch (e) { reject(e); return; }
+      // A request queued behind another pending upgrade may never get its own
+      // blocked event. Bound the caller's wait while retaining this request.
+      pending = req;
+      timer = setTimeout(() => { settled = true; setBlocked(true, false, otherWindow); reject(blockedError()); }, BLOCKED_MS);
+      req.onblocked = () => {
+        otherWindow = true;
+        if (settled) setBlocked(true, false, true);
+      };
       req.onupgradeneeded = ev => {
+        otherWindow = false;
+        if (settled) setBlocked(true);
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) {
           const s = db.createObjectStore(STORE, { keyPath: 'id' });
@@ -69,14 +95,23 @@ const Outbox = (() => {
           };
         }
       };
-      req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); }; resolve(db); };
+      req.onsuccess = () => {
+        const db = req.result; clearTimeout(timer); pending = null;
+        db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); };
+        // B14 (Astra M3): the other window let go after the wait ended: the queue is open now, for the next call
+        if (settled) dbPromise = Promise.resolve(db); else { settled = true; resolve(db); }
+        setBlocked(false, true);
+      };
       // B9 (Astra H1): a newer version of the app opened the tablet's queue: this page is out of date and must be reloaded
-      req.onerror = () => { if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); } reject(req.error); };
-      // B13 (Astra H1): an older tab did not let go of the queue: nothing is opened until it is closed
-      req.onblocked = () => { const e = new Error('blocked'); e.blocked = true; reject(e); };
+      req.onerror = () => {
+        clearTimeout(timer); pending = null; setBlocked(false);
+        if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); }
+        if (!settled) { settled = true; reject(req.error); }
+      };
     });
-    dbPromise.catch(() => { dbPromise = null; });   // the next call tries again (storage may come back)
-    return dbPromise;
+    const p = dbPromise;
+    p.catch(() => { if (dbPromise === p) dbPromise = null; });   // the next call tries again (storage may come back)
+    return p;
   }
 
   /** True when entries survive closing the app (IndexedDB works). */
@@ -133,13 +168,20 @@ const Outbox = (() => {
   }
   /** B10 (Astra M2): the revision a card or form was opened on: the record's own token (savedAt only for a record without one). */
   const revOf = it => it.rev || it.savedAt;
+  // A handover covers every station in one shop on this date and shift. Older punches
+  // only carry a station code. If its shop is unknown, keep it in the count.
+  function belongsToHandover(item, productionDate, shiftCode, shopId, stations) {
+    if (item.productionDate !== productionDate || item.shiftCode !== shiftCode) return false;
+    const itemShop = item.shopId ?? stations?.find(s => s.code === item.stationCode)?.shopId;
+    return shopId == null || itemShop == null || itemShop === shopId;
+  }
   /** B9 (Astra H3): rejects (err.closing, err.mark) while the person's shift of this item is marked as being closed. B10 (Astra H2):
    *  the mark has no time limit; pastMark is the token of a mark the caller resolved with the server (its Close is over and the shift
    *  is still open), and only that mark is passed. B10 (Astra H3): a NEW entry of a stint this tablet handed over is refused
    *  (err.handedOver): a form left open across the handover never saves into the next stint. */
   function closingCheck(c, item, pastMark, isNew) {
     return req(c.get(item.owner)).then(m => {
-      if (m && m.productionDate === item.productionDate && m.shiftCode === item.shiftCode && !(pastMark && m.token === pastMark)) {
+      if (m && belongsToHandover(item, m.productionDate, m.shiftCode, m.shopId) && !(pastMark && m.token === pastMark)) {
         const e = new Error('closing'); e.closing = true; e.mark = markOf(m); throw e;
       }
       if (!isNew || item.visit === null || item.visit === undefined) return;
@@ -159,20 +201,20 @@ const Outbox = (() => {
   //  B11 (Astra H3, H4): the mark is the Close's durable record: its token is the Close's own number (sent to the server), and it
   //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
   //  B13 (Astra M1): the mark also keeps the shop, so the Close's receipt is checked against all it asked for.
-  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId) {
+  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId, shopLabel, stations) {
     return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
       if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
       if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
       return req(s.index('owner').getAll(owner)).then(all => {
-        const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
+        const left = (all || []).filter(o => belongsToHandover(o, productionDate, shiftCode, shopId, stations)).length;
         if (left) return { left, token: null };
         const token = newId();
-        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId };
+        const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId, shopLabel: shopLabel || null };
         return req(c.put(mark)).then(() => ({ left: 0, token, mark: markOf(mark) }));
       });
     }));
   }
-  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId });
+  const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId, shopLabel: m.shopLabel || null });
   /** Removes this Close's mark (only its own). B10 (Astra H3): closedVisit, when given, is the stint this Close handed over: new
    *  entries of it are refused on this tablet from now on (in the same transaction as the mark is removed). */
   const endClose = (owner, token, closedVisit) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => {
@@ -329,7 +371,7 @@ const Outbox = (() => {
   //  the duplicate decision: rework stage and operation, reject category and defect, transfer route, WIP location, leak-test wheel
   //  and result. These are catalogue values and codes, never remarks or names.
   const QTY = [['quantity', 'pieces'], ['produced', 'pieces'], ['countedQuantity', 'pieces'], ['operations', 'operations']];
-  const DETAIL = { Rework: ['reworkStage', 'reworkOperation', 'defect'], Rejection: ['category', 'defect'], Transfer: ['fromLocation', 'toLocation'], WipCount: ['wipLocation'], LeakTest: ['wheelId', 'castingDate', 'leakResult'] };
+  const DETAIL = { Rework: ['reworkStage', 'reworkOperation', 'defect'], Rejection: ['category', 'defect'], Transfer: ['fromLocation', 'toLocation'], WipCount: ['wipLocation', 'wipBoundary'], LeakTest: ['wheelId', 'castingDate', 'leakResult'] };
   async function inventory() {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
     const val = v => v !== undefined && v !== null && v !== '';
@@ -342,6 +384,13 @@ const Outbox = (() => {
     });
   }
   /** B11 (cutover checklist): the tablet database's version, read without upgrading it. */
-  const dbVersion = () => new Promise(res => { let r; try { r = indexedDB.open(DB); } catch { res(null); return; } r.onsuccess = () => { const v = r.result.version; r.result.close(); res(v); }; r.onerror = () => res(null); r.onblocked = () => res(null); });
-  return { BUILD, VERSION, attach, inventory, dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  //  B14 (Astra M3): never waits behind an upgrade that is blocked, and answers within 3 s (null: not known now)
+  const dbVersion = () => pending ? Promise.resolve(null) : new Promise(res => {
+    let r, t = setTimeout(() => res(null), 3000);
+    const done = v => { clearTimeout(t); res(v); };
+    try { r = indexedDB.open(DB); } catch { done(null); return; }
+    r.onsuccess = () => { const v = r.result.version; r.result.close(); done(v); }; r.onerror = () => done(null); r.onblocked = () => done(null);
+  });
+  const isBlocked = () => blockedNow;
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

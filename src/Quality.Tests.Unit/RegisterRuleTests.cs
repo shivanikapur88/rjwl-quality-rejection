@@ -126,6 +126,17 @@ public sealed class RegisterRuleTests
         ];
         var ht = WipRules.Reconcile("HT", 20, mv, 52);
         Assert.Equal((20, 100, 70, 5, 52, -3), (ht.Opening!.Value, ht.Receipts, ht.Issues, ht.Returns, ht.Closing!.Value, ht.Adjustment!.Value));
+        PostedFact Count(string? boundary, int qty) => F(RegisterKinds.WipCount, Gdc, D1,
+            new RegisterPayload { WipLocation = "HT", WipBoundary = boundary, CountedQuantity = qty });
+        var facts = mv.Concat([Count("Opening", 20), Count(null, 80), Count("Closing", 52)]).ToList();
+        var report = WipRules.ForPeriod(facts, D1, D1).First(r => r.Figures.Location == "HT");
+        Assert.Equal((55, 52, -3), (report.ExpectedClosing, report.Figures.Closing, report.Figures.Adjustment));
+        var ambiguous = WipRules.ForPeriod([..facts, Count("Closing", 53)], D1, D1)[0];
+        Assert.Equal(2, ambiguous.ClosingCounts);
+        Assert.Null(ambiguous.Figures.Adjustment);
+        var noOpening = WipRules.ForPeriod(facts, D1.AddDays(-1), D1)[0];
+        Assert.Null(noOpening.ExpectedClosing);
+        Assert.Null(noOpening.Figures.Adjustment);
         Assert.Contains("an adjustment for the plant to explain", ht.Note);
         Assert.Null(WipRules.Reconcile("HT", null, mv, 52).Adjustment);
     }

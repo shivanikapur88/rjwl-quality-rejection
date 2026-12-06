@@ -287,7 +287,7 @@
         <div class="rj-chart" data-draw="reworkTrend" data-label="Daily rework rates" data-source="rework_daily days" role="img" aria-label="Daily rework rates"></div></div>
     </div>
     <div class="rj-card sample" id="recovery"><h3>Recovery outcome</h3><p class="rj-sub"><b class="rj-warn">Sample values</b> · what a rework log would show</p>
-      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="Recovery outcome"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
   </section>
 
   
@@ -323,7 +323,7 @@
     <div class="rj-card" id="wip"><h3>Stock between stages · plant estimates</h3>
       <p class="rj-sub" data-draw="wipNote" data-source="wip_snapshots">—</p>
       <p class="rj-wipflag" data-draw="wipFlag" data-source="wip_snapshots"></p>
-      <div class="rj-tablewrap" data-draw="wipSummary" data-source="wip_snapshots"></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="WIP summary" data-draw="wipSummary" data-source="wip_snapshots"></div>
       <div class="rj-controls" style="margin-top:14px"><h4 class="rj-sub">By model</h4>
         <span class="rj-control"><label for="rj-wipstage">Stage</label><select class="dash-select" id="rj-wipstage" data-draw="wipPick" data-source="wip_snapshots" aria-label="Stock stage"></select></span></div>
       <div class="rj-tablewrap" data-draw="wipModels" data-source="wip_snapshots"></div></div>
@@ -366,9 +366,9 @@
 
 <script src="rj-4.b16328df.js"></script>
 
-<script src="rj-5.ba9dc5a0.js"></script>
+<script src="rj-5.8e4b3daf.js"></script>
 
-<div hidden id="rj-parts" data-parts="css-1:21b15acd rj-1:858d9ac7 rj-2:1a6e8964 rj-3:238e233f rj-4:254fe6f0 rj-5:9beb5bb4" data-code="rj-1:858d9ac7e0a0aa013d887d640d7961087b1b556d2facf55e62e2256bddcbe0df rj-2:1a6e896441ec908018ec7c90c4ad7b9c322f8e4ec3813850018465ba2aa89c4a rj-3:238e233fb23f42d390513020b6b9ca59d10f25a8ad9d5281fa4eb0e2e3198af7 rj-4:254fe6f08022a78211cf2e3031a17a91bd52cca0fd0d3a350c95e1f834b50e02 rj-5:9beb5bb4156d6bcf1e5bc9127bb1abb0b39a86ddcd16d0776a4633204dc76dd0"></div>
+<div hidden id="rj-parts" data-parts="css-1:21b15acd rj-1:858d9ac7 rj-2:1a6e8964 rj-3:238e233f rj-4:254fe6f0 rj-5:4c448010" data-code="rj-1:858d9ac7e0a0aa013d887d640d7961087b1b556d2facf55e62e2256bddcbe0df rj-2:1a6e896441ec908018ec7c90c4ad7b9c322f8e4ec3813850018465ba2aa89c4a rj-3:238e233fb23f42d390513020b6b9ca59d10f25a8ad9d5281fa4eb0e2e3198af7 rj-4:254fe6f08022a78211cf2e3031a17a91bd52cca0fd0d3a350c95e1f834b50e02 rj-5:4c448010031a38554e0c9adc5c81e7dd410d8832ada02e28fcd28c46f4917bf0"></div>
 <script data-keep-inline>(() => {
 const box = document.getElementById('rj-parts'); if (!box) return;
 const want = (box.dataset.parts || '').split(' ').filter(Boolean), order = want.filter((p) => !p.startsWith('css')).map((p) => p.split(':')[0]);
