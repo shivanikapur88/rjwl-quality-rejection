@@ -47,6 +47,17 @@ const { chromium } = require("playwright");
           .innerText(),
       );
     const pick = (id, v) => page.locator("#" + id).selectOption(v);
+    const wheel = page.locator("#wheel");
+    for (const [reference, valid] of [["W-201", true], ["W 201", false]]) {
+      await wheel.fill(reference);
+      assert.equal(await wheel.evaluate(input => input.checkValidity()), valid);
+    }
+    await wheel.fill("W-234");
+    for (const action of ["network", "retry", "lose", "lose", "network"]) {
+      await page.locator(`[data-act="${action}"]`).click();
+      assert.equal(await wheel.inputValue(), "W-234");
+      assert.equal(await page.locator(":focus").getAttribute("data-act"), action);
+    }
     await role("Management");
     assert.equal(
       await page

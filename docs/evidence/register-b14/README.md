@@ -10,6 +10,21 @@ The role-screen redesign was also checked in Chromium at 360, 800 and 1280 pixel
 
 The heading contrast regression placed each of the five views on a dark host background at 360, 800 and 1280 pixels in light and dark modes. The measured title and subtitle contrasts were 14.21:1 and 8.92:1 in light mode, and 14.54:1 and 12.17:1 in dark mode. All 30 combinations passed.
 
+## Dashboard-blue rehearsal and branch check
+
+The rehearsal header uses the v39 morning dashboard gradient. Its buttons use the Quality dashboard primary blue. The Maker workflow now validates the wheel reference in Chromium and keeps the current draft and keyboard focus while the operator toggles the mock network, retries delivery or simulates a lost answer. On the preceding revision, `W 201` passed validation and toggling the network erased a typed wheel number.
+
+| Synthetic check | Result |
+|---|---|
+| Booking workflow and layout | Passed, including six sheet layouts, role transitions, correction, reversal, and both Maker regressions |
+| Accessibility | Axe 4.10.3 returned zero WCAG 2.0/2.1 A/AA violations in five views at 360, 800 and 1280 pixels in light and dark. All heading and subtitle contrast checks exceeded or met 7:1. |
+| API, data, core, mobile-core and unit test projects | Compiled. Unit suite 512/512. The clean unit-project build emitted 136 compiler and analyzer warnings. |
+| Register | Standalone Chromium recovery passed. All 14 bundle files verified. Hindi coverage passed for 486 screen sentences and 91 refusals. The review CSV matched its generator. |
+| Dashboard and import tools | The v39 build matched the committed output byte for byte. All 18 builder cases, 9 publication-plan checks, 41 die-import cases, 38 WIP-import cases, and 2 die-master tests passed. |
+| SQL integration and device | The integration project built. All 112 SQL tests skipped because the isolated environment had no test SQL Server. The full database-backed walkthrough and release-signed Android trial were not run here. |
+
+**Open handover finding (Medium).** In a fresh Chromium outbox, save a GDC punch for one operator on shift A. On the same production date, begin a CNC Close for that operator on shift A. The real outbox returns `{left: 1, token: null}`. Both the handover screen and the transactional count filter by date and shift code across that owner's shops. The screen therefore attributes the pending GDC punch to the CNC handover. Confirm whether the hold is meant to cover the operator's whole shift. If it is, show which shop owns the pending entry. If handovers are independent by shop, persist shop identity on each queued punch and use the same shop-scoped count in both places, retaining a conservative fallback for older records.
+
 ## B14 review follow-up
 
 The original walkthrough, screenshots and SQL logs below describe commit `6844791`. The follow-up was checked separately with synthetic data.
