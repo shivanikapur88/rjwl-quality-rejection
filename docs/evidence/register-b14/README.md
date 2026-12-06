@@ -1,5 +1,15 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## Scoped staff directory and one-wheel acceptance rehearsal
+
+All checks here used synthetic people and wheel data. The unit suite passed 521/521, including the four context-role checks and five real DPR writer cases. The integration suite compiled and discovered 113 cases, including the shop-directory and shift-cover endpoint check. All 113 skipped without an isolated SQL Server. The disposable SQL runner preflight identified Docker as unavailable in this environment.
+
+Chromium passed the existing booking and recovery suites and the new shop-reviewer cover picker with and without a listed alternate. All 14 tablet files matched bundle `60d20b6bcd303f87`. The Hindi check covered 488 screen sentences and 91 server refusals.
+
+The [W-201 acceptance case](../../register/WORKED_WHEEL.md) starts with a PT observation, two welding operations and an FI disposition. Five generated DPR workbooks passed independent v39 browser checks on daily quantities, the displayed Overall rate, the defect stage and the two welding operations. Every workbook wrote all six tables to the mock store. The accepted branch showed 0.00% and all four scrap stage/date combinations showed 0.50%. These examples are isolated from plant data and do not select a booking policy.
+
+The signed Android tablet run, screen-reader pass, two-tablet cutover and first plant reconciliation remain outstanding. The [trial record](../../register/TABLET_TRIAL.md#diagnostic-trial-record-for-the-shift-supervisor) is ready for the witnesses.
+
 ## Synthetic defect-booking rehearsal
 
 The [standalone rehearsal](../../../tools/register/booking-preview/index.html) is a local design exercise with a simulated queue and role switcher. It sits outside the release bundle. The inputs used for the six layouts are column headings and arithmetic. Every example entry and comparison figure is synthetic.

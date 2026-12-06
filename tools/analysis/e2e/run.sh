@@ -12,8 +12,8 @@ export ConnectionStrings__Master="$QR_SQL;Database=QRAN_Master" ConnectionString
 export ConnectionStrings__PreEntries="$QR_SQL;Database=QRAN_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRAN_Master"
 export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
 export ASPNETCORE_URLS=http://127.0.0.1:5090 ASPNETCORE_ENVIRONMENT=Development
-(cd "$ROOT/src/Quality.Api" && dotnet run --no-build --no-launch-profile > "$OUT/api.log" 2>&1) & API=$!
-trap 'kill $API 2>/dev/null || true; pkill -f "Quality.Api" 2>/dev/null || true' EXIT
+(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api.log" 2>&1) & API=$!
+trap 'kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true' EXIT
 # Ready when the bootstrap administrator can sign in (it is created just after the server starts listening).
 for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5090/api/auth/login)" = 200 ] && break; sleep 1

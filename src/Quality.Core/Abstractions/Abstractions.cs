@@ -74,7 +74,7 @@ public interface IMasterData
     Task<bool> IsPhenomenonReferencedInMasterAsync(int phenomenonId);
 
     // ---- user administration ----
-    Task<IReadOnlyList<User>> GetUsersAsync(string? search, bool? isActive);                      // includes Role
+    Task<IReadOnlyList<User>> GetUsersAsync(string? search, bool? isActive, IReadOnlyCollection<int>? shopIds = null); // includes Role; null selects all shops
     Task<User?> GetUserAsync(int userId);                                                         // tracked, includes Role
     /// <summary>True if any other user already uses this value as Username OR EmployeeCode (login accepts either, so they share one namespace).</summary>
     Task<bool> LoginIdentifierTakenAsync(string identifier, int? excludeUserId);

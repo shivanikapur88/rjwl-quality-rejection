@@ -67,6 +67,51 @@ public sealed class RegisterSheetsTests
             new Dictionary<DateOnly, string> { [D5] = "shifts not final: GDC A: Open" });
     }
 
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("PT", 1)]
+    [InlineData("PT", 2)]
+    [InlineData("FI", 1)]
+    [InlineData("FI", 2)]
+    public void Worked_wheel_trace_reaches_only_the_selected_DPR_cells(string? stage, int day)
+    {
+        // All rows below represent approved facts. The first observation and FI reinspection
+        // are evidence for one wheel; neither contributes a second loss.
+        var facts = new List<PostedFact> { Prod(Gdc, D1, 100, 1), Prod(Cnc, D1, 100, 1),
+            Prod(Gdc, D2, 100, 1), Prod(Cnc, D2, 100, 1), Rw(D1, "PT", "Welding", 1), Rw(D1, "PT", "Welding", 1) };
+        if (stage != null) facts.Add(Rej(day == 1 ? D1 : D2, RejectCategory.CRAM, 1, 1, "SYN-CRAM-A",
+            stage == "PT" ? Stages.PreTreatment : Stages.Final));
+        var month = RegisterDpr.Build("2031-05", facts, new HashSet<DateOnly> { D1, D2 },
+            new HashSet<int> { Gdc }, new HashSet<int> { Cnc }, Model, new Dictionary<DateOnly, string>());
+        var export = DprWorkbook.Write(month, Layout, "Synthetic W-201");
+        Assert.Empty(export.Problems);
+        var book = Xlsx.Read(new MemoryStream(export.File));
+        var trends = book.Sheet(DprSheets.Trends);
+        for (int d = 1; d <= 2; d++)
+        {
+            var loss = day == d ? 1d : 0d;
+            Assert.Equal(100d, trends[39 + d, 1]);
+            Assert.Equal(100d, trends[39 + d, 6]);
+            Assert.Equal(0d, trends[39 + d, 2]);
+            Assert.Equal(0d, trends[39 + d, 7]);
+            Assert.Equal(loss, trends[39 + d, 10]);
+            foreach (var sheet in new[] { DprSheets.Pt, DprSheets.Fi, DprSheets.CramMc })
+            {
+                var r = 4 + 39 * (d - 1);
+                double expected = sheet == stage ? loss : 0d;
+                Assert.Equal(expected, Convert.ToDouble(book.Sheet(sheet)[r, 4]));
+                Assert.Equal(expected, Convert.ToDouble(book.Sheet(sheet)[r, 6]));
+            }
+        }
+        Assert.Equal(2d, book.Sheet(DprSheets.Rework)[5, 9]);
+        Assert.Equal(2d, book.Sheet(DprSheets.Rework)[36, 9]);
+        if (Environment.GetEnvironmentVariable("REGISTER_WORKED_EXPORT_DIR") is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            File.WriteAllBytes(Path.Combine(folder, (stage ?? "accepted") + day + ".xlsx"), export.File);
+        }
+    }
+
     private static DprMonth ReadBack(byte[] file) => DprWorkbook.Read(Xlsx.Read(new MemoryStream(file)), Layout);
 
     [Fact]

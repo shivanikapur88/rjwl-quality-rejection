@@ -201,6 +201,7 @@ async function browserChecks() {
     assert.equal(await opener.evaluate(() => Outbox.dbVersion()), 7);
     await blocked.close();
     await require('./shop_handover')(browser, base);
+    await require('./reviewer_cover')(browser, base);
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));

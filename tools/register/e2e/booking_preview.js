@@ -228,6 +228,21 @@ const { chromium } = require("playwright");
       }
     }
     await role("Plant decisions");
+    const trace = page.locator("#trialTrace");
+    assert.match(await trace.innerText(), /awaits Quality/);
+    await pick("trialOutcome", "Scrap approved");
+    assert.match(await trace.innerText(), /Choose both/);
+    for (const stage of ["PT", "FI"]) for (const day of ["1", "2"]) {
+      await pick("trialStage", stage);
+      await pick("trialDay", day);
+      const text = await trace.innerText(), r = day === "1" ? 5 : 44;
+      assert.ok(text.includes(stage + "!E" + r) && text.includes(stage + "!G" + r));
+      assert.ok(text.includes("Rej. Trends!K" + (day === "1" ? 41 : 42)));
+      assert.ok(text.includes("1 / 200 = 0.50%") && text.includes("Detailed Rework Data!J6"));
+    }
+    await pick("trialOutcome", "Accepted after rework");
+    assert.ok(await page.locator("#trialRules").isHidden());
+    assert.match(await trace.innerText(), /0 rejected wheels, 2 welding operations/);
     await pick("case2", "2");
     assert.match(
       await page.locator("#answer2").innerText(),

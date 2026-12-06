@@ -599,6 +599,42 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
     }
 
     [Fact]
+    public async Task Directory_names_follow_review_scope_and_a_known_alternate_can_cover_one_shift()
+    {
+        var d = new DateOnly(2031, 6, 12);
+        await using var fl = await FloorAsync(d, "DIRECTORY");
+        var gdc = await F.CreateUserAsync("Supervisor", "GDC");
+        var cnc = await F.CreateUserAsync("Supervisor", "CNC");
+        var reviewer = ClientFor(fl.App, await F.LoginAsync(gdc.Username, gdc.Password));
+        async Task<JsonElement> Context(HttpClient client) =>
+            (await Get(client, $"/api/register/context?date={d:yyyy-MM-dd}")).Body.GetProperty("context");
+        static int[] Ids(JsonElement ctx, string key) => ctx.GetProperty(key).EnumerateArray().Select(p => p.GetProperty("id").GetInt32()).ToArray();
+
+        var local = await Context(reviewer);
+        Assert.Contains(fl.OpGId, Ids(local, "people"));
+        Assert.DoesNotContain(fl.OpMId, Ids(local, "people"));
+        Assert.DoesNotContain(cnc.Id, Ids(local, "people"));
+        Assert.DoesNotContain(cnc.Id, Ids(local, "alternates"));
+        Assert.DoesNotContain(gdc.Id, Ids(local, "alternates"));
+        Assert.Contains(fl.SupBId, Ids(local, "alternates"));
+        foreach (var client in new[] { fl.OpG, fl.Mgmt })
+        {
+            var ctx = await Context(client);
+            Assert.Empty(Ids(ctx, "people"));
+            Assert.Empty(Ids(ctx, "alternates"));
+        }
+        var plant = await Context(fl.Pqm);
+        Assert.Contains(fl.OpMId, Ids(plant, "people"));
+        Assert.Contains(cnc.Id, Ids(plant, "alternates"));
+        async Task<Res> Cover(HttpClient client, int shop, string login) => await Read(await client.PostAsJsonAsync(
+            "/api/register/shifts/cover", new { shopId = shop, productionDate = d, shiftCode = "A", alternateLogin = login }));
+        Assert.Equal("not_reviewer", (await Cover(reviewer, fl.Cnc, cnc.Username)).Code);
+        Assert.Equal("cover_not_supervisor", (await Cover(reviewer, fl.Gdc, "missing-synthetic")).Code);
+        Assert.Equal(HttpStatusCode.OK, (await Cover(reviewer, fl.Gdc, cnc.Username)).Status);
+        Assert.DoesNotContain(cnc.Id, Ids(await Context(reviewer), "people"));
+    }
+
+    [Fact]
     public async Task Handover_lists_what_is_open_and_an_alternate_supervisor_covers_a_shift_outside_their_shops()
     {
         var D = new DateOnly(2031, 3, 16);

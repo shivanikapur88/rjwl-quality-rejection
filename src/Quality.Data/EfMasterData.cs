@@ -201,9 +201,10 @@ public sealed class EfMasterData : IMasterData
     public Task<bool> IsPhenomenonReferencedInMasterAsync(int phenomenonId) => _db.EntryCorrections.AnyAsync(c => c.ProposedPhenomenonId == phenomenonId);
 
     // ---- user administration ----
-    public async Task<IReadOnlyList<User>> GetUsersAsync(string? search, bool? isActive)
+    public async Task<IReadOnlyList<User>> GetUsersAsync(string? search, bool? isActive, IReadOnlyCollection<int>? shopIds = null)
     {
         var q = _db.Users.AsNoTracking().Include(u => u.Role).AsQueryable();
+        if (shopIds is not null) q = q.Where(u => u.UserShops.Any(s => shopIds.Contains(s.ShopId)));
         if (isActive is bool a) q = q.Where(u => u.IsActive == a);
         if (!string.IsNullOrWhiteSpace(search)) { var t = search.Trim(); q = q.Where(u => u.Username.Contains(t) || u.EmployeeCode.Contains(t) || u.DisplayName.Contains(t)); }
         return await q.OrderBy(u => u.Id).ToListAsync();

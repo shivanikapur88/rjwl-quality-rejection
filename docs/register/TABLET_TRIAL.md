@@ -102,6 +102,19 @@ Repeat with the synthetic operator’s sign-in expiring while Close is in flight
 
 With a synthetic operator assigned to GDC and CNC on the same date and shift, hold a GDC punch on the tablet. Record its entry number. Check that GDC handover shows one waiting and that CNC handover shows zero and can close. Verify the CNC Close receipt and that the GDC entry is still on the tablet. Restore submission and verify exactly one GDC server row under the original number. Repeat with the shops reversed.
 
+### Diagnostic trial record for the shift supervisor
+
+Use the release-signed tablet on the synthetic test instance. Record the device, app bundle, test date, operator and supervisor test accounts. Mark each row **Passed**, **Failed** or **Not run**. For every punch, keep its original number beside the server receipt.
+
+| Exercise | Record from tablet and server | Result / witness |
+|---|---|---|
+| Offline punch, close the app, reopen offline, then reconnect | Same entry number before and after reload, one server row after retry | |
+| GDC to CNC, then CNC to GDC | Pending shop and count, other shop Close/stint number, original receipt after recovery | |
+| Shared tablet handover | Name before and after sign-out, second person's queue, first person's receipt when they return | |
+| Scope and alternate cover | Shop QM sees their staff. Known outside supervisor covers one assigned shift. Management sees no staff directory. | |
+| Accessibility and Hindi | Operator explains saved, awaiting confirmation and submitted; screen reader announces controls and status | |
+| Two-tablet cutover rehearsal (T27d) | App build on each device, queue inventory, QM decision per number, retained receipts | |
+
 ## Cutover checklist (plant-server install, B14)
 
 Astra's B9–B13 reviews hold the plant-server install until each tablet's old queue is accounted for. **Nothing older is sent before it has been inventoried and reconciled, and nothing is sent at all until the complete new app, checked file by file, and its queue (database version 7) are verified on that tablet** (B12, Astra M2). Rehearse the whole list on the separate test instance first, on two tablets (T27d). The inventory and the QM's list are kept at the plant, on paper; they are never photographed into Git, a PR or a test log.

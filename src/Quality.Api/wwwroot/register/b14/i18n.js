@@ -621,6 +621,8 @@ const I18N = (() => {
     'Reopen this closed shift?': 'यह बंद शिफ्ट दोबारा खोलें?',
     'Reopen': 'दोबारा खोलें',
     'Shift reopened.': 'शिफ्ट दोबारा खोली गई।',
+    'Other supervisor': 'अन्य पर्यवेक्षक',
+    'Supervisor username or employee ID': 'पर्यवेक्षक का उपयोगकर्ता नाम या कर्मचारी आईडी',
     'Hand this shift to': 'यह शिफ्ट सौंपें',
     'Hand over': 'सौंपें',
     '{0} now covers this shift.': 'अब यह शिफ्ट {0} देखेंगे।',

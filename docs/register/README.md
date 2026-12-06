@@ -221,7 +221,9 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 | M2 a footer row was classified from any text in the row, TOTAL before % | Only the label cell is read; a %/average/target/PPM/rate label is calculated before a TOTAL label is considered; a TOTAL label must be the whole label (for example "Total", "Grand total", "Total Qty", "MTD") |
 | M3 "1–31 May" was shown for the two dates 1 and 31 May | The headline names the dates: "2 selected dates reconciled (1 and 31 May)"; a gap in the covered dates is never written as a range. Dates not selected are listed as *Not selected for this run, not compared*, apart from those before cutover |
 
-**Scope note (Astra, optional; unchanged in B6 and B7).** The start-up context of a reviewer (Quality Manager, plant QM) or of Management lists the user ID and display name of **every register user in the plant**, not only those of the reader's shops, so that any entry's author or decider can be named. It holds no passwords, PINs, roles or shop assignments. Narrowing it to the reader's shops is a plant decision for the trial; the review screens would then show an ID for people outside them.
+**Staff names and shift cover.** A shop Quality Manager sees register operators and reviewers assigned to at least one of their shops. Inactive staff retain their names for history. Only active reviewers other than the signed-in person appear in the alternate picker. The plant QM sees these roles across the plant. Management and operators receive no staff directory. An authorised shop supervisor can still hand a specific shift to a known supervisor in another shop by username or employee ID. The current shift-cover permission and expiry rules apply. Historical entries outside the directory show a user ID.
+
+The [one-wheel acceptance case](WORKED_WHEEL.md) traces a synthetic PT finding through two welding operations and either FI disposition to workbook cells and dashboard totals.
 
 ## Stage B7 (Astra's B6 review)
 

@@ -498,7 +498,7 @@ public sealed class RegisterController : ApiControllerBase
     public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0, Guid? AttendanceId = null, Guid? CloseId = null, int? App = null);
     public sealed record SettleCloseBody(bool Cancel);
     public sealed record ReopenBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string Reason);
-    public sealed record CoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId);
+    public sealed record CoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UserId = 0, string? AlternateLogin = null);
     public sealed record ConfirmHandoverBody(int ShopId, DateOnly ProductionDate, string ShiftCode, Guid AttendanceId, string? Reason);
     public sealed record NotWorkedBody(int ShopId, DateOnly ProductionDate, string ShiftCode, string? Note);
 
@@ -601,7 +601,7 @@ public sealed class RegisterController : ApiControllerBase
     public async Task<IActionResult> Reopen([FromBody] ReopenBody b) => Map(await _svc.ReopenShiftAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.Reason));
 
     [HttpPost("shifts/cover")]
-    public async Task<IActionResult> Cover([FromBody] CoverBody b) => Map(await _svc.AssignCoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UserId));
+    public async Task<IActionResult> Cover([FromBody] CoverBody b) => Map(await _svc.AssignCoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UserId, b.AlternateLogin));
 
     [HttpGet("reports/period")]
     public async Task<IActionResult> Period([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] DateTime? asOf) =>

@@ -1032,6 +1032,44 @@
           ],
         ],
       ];
+      function wheelTrial() {
+        return panel("Trace one wheel from PT to the DPR",
+          '<p>Synthetic wheel W-201, model SYN-MODEL-A. Both days have 100 wheels cast and 100 machined. The two welds are separate operations on the same wheel.</p>' +
+          table(["Step", "Shop-floor record", "Review evidence"], [
+            ["1 May · PT", "Maker records the first observation for W-201.", "Verifier checks the physical wheel and the observation."],
+            ["1 May · rework", "Weld 1 and weld 2 both reference W-201.", "Record both operations. A second weld is still the same wheel."],
+            ["2 May · FI", "FI records the disposition against W-201.", "Approver reviews the observation, both welds and FI disposition."]
+          ], "Proposed trace for Quality to confirm") +
+          label("FI outcome", select("trialOutcome", ["Awaiting decision", "Accepted after rework", "Scrap approved"].map(v => [v,v]), "Awaiting decision")) +
+          '<div id="trialRules" hidden>' +
+          label("Credit the rejection to", select("trialStage", [["","Choose a stage"],["PT","PT CRAM"],["FI","FI CRAM"]], "")) +
+          label("Book the rejection on", select("trialDay", [["","Choose a day"],["1","1 May · detection"],["2","2 May · disposition"]], "")) + '</div>' +
+          '<div id="trialTrace" aria-live="polite">' + wheelTrace("Awaiting decision", "", "") + '</div>');
+      }
+      function wheelTrace(outcome, stage, day) {
+        const rows = [
+          ["GDC", "Production basis only", "Rej. Trends!B41 and B42 · 100 each"],
+          ["Post Operations", "No event for this wheel", "No separate Post Operations loss"],
+          ["Machine Shop MR", "No machining rejection", "Rej. Trends!H41 and H42 · 0"],
+          ["Machine Shop CRAM", "No observation here", "No machine-shop defect quantity for W-201"],
+          ["PT CRAM", "First observation on 1 May", "No final posting selected"],
+          ["FI CRAM", "Disposition on 2 May", "No final posting selected"],
+          ["PT welding", "2 operations on 1 wheel", "Detailed Rework Data!J6 and J37 · 2 each (day and month)"]
+        ];
+        let result = "Official rejection figure awaits Quality’s decision.";
+        if (outcome === "Accepted after rework") {
+          result = "Accepted scenario: 0 rejected wheels, 2 welding operations. Daily CRAM is 0 on both days.";
+          for (const i of [4, 5]) rows[i][2] = "No reject posted";
+        } else if (outcome === "Scrap approved" && stage && day) {
+          const row = day === "1" ? 5 : 44;
+          const reg = day === "1" ? 41 : 42;
+          rows[4][2] = rows[5][2] = "No reject posted at this stage";
+          rows[stage === "PT" ? 4 : 5][2] = stage + "!E" + row + " defect and " + stage + "!G" + row + " total · 1 each";
+          result = "Scrap scenario: 1 rejected wheel, 2 welding operations. Rej. Trends!K" + reg +
+            " = 1. Dashboard CRAM is 1 on " + day + " May and 0 on the other day. Monthly Overall is 1 / 200 = 0.50%.";
+        } else if (outcome === "Scrap approved") result = "Choose both a stage and a date to preview the posting.";
+        return '<p class="note">' + esc(result) + '</p>' + table(["Booking point", "Contribution", "Synthetic workbook trace"], rows, "Six booking points and rework");
+      }
       function workshop() {
         return panel(
           "Compare booking interpretations",
@@ -2002,7 +2040,7 @@
                           )
                           .join("") +
                         '</dl><p class="warn">Worked example: W-101 and W-102 pass rework. W-103 fails and reaches FI. Confirm who books the final loss and how many wheels and operations each sheet should show.</p>',
-                    ) + workshop();
+                    ) + wheelTrial() + workshop();
         formMode();
         if (focus) $("screen-title").focus({ preventScroll: true });
       }
@@ -2049,6 +2087,12 @@
       }
       document.addEventListener("change", (ev) => {
         const id = ev.target.id;
+        if (["trialOutcome", "trialStage", "trialDay"].includes(id)) {
+          const outcome = $("trialOutcome").value;
+          $("trialRules").hidden = outcome !== "Scrap approved";
+          $("trialTrace").innerHTML = wheelTrace(outcome, $("trialStage").value, $("trialDay").value);
+          return;
+        }
         if (ev.target.dataset.case !== undefined) {
           const i = Number(ev.target.dataset.case);
           $("answer" + i).textContent =

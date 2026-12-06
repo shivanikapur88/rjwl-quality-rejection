@@ -1695,11 +1695,19 @@
       try { await call('/api/register/shifts/reopen', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, reason: v.reason.trim() } }); toast('Shift reopened.'); } catch (e) { toast(e.message); }
       go('handover');
     } }));
-    if ((S.ctx.alternates || []).length) {
-      const id = nid('alt');
-      const sel = el('select', { id }, S.ctx.alternates.map(a => el('option', { value: a.id, text: a.displayName })));
-      row.append(el('label', { for: id, text: 'Hand this shift to', style: 'margin:0' }), sel, el('button', { type: 'button', class: 'btn', text: 'Hand over', onclick: async () => {
-        try { await call('/api/register/shifts/cover', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, userId: Number(sel.value) } }); toast(T('{0} now covers this shift.', sel.selectedOptions[0].textContent)); } catch (e) { toast(e.message); }
+    if (['QualityManager', 'PlantQualityManager'].includes(S.ctx.registerRole)) {
+      const id = nid('alt'), loginId = nid('altLogin');
+      const sel = el('select', { id }, (S.ctx.alternates || []).map(a => el('option', { value: a.id, text: a.displayName })));
+      sel.append(el('option', { value: '', text: 'Other supervisor' }));
+      const login = el('input', { id: loginId, type: 'text', autocomplete: 'off' });
+      const loginLabel = el('label', { for: loginId, text: 'Supervisor username or employee ID' });
+      const choose = () => { login.hidden = loginLabel.hidden = !!sel.value; };
+      sel.addEventListener('change', choose); choose();
+      row.append(el('label', { for: id, text: 'Hand this shift to', style: 'margin:0' }), sel, loginLabel, login, el('button', { type: 'button', class: 'btn', text: 'Hand over', onclick: async () => {
+        const alternate = sel.value ? { userId: Number(sel.value) } : { alternateLogin: login.value.trim() };
+        if (!sel.value && !alternate.alternateLogin) { login.focus(); return; }
+        const label = sel.value ? sel.selectedOptions[0].textContent : alternate.alternateLogin;
+        try { await call('/api/register/shifts/cover', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, ...alternate } }); toast(T('{0} now covers this shift.', label)); } catch (e) { toast(e.message); }
       } }));
     }
     card.append(row);

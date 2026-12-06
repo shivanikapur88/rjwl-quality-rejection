@@ -733,19 +733,26 @@ public sealed class RegisterService
         var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (contextShopIds is null || contextShopIds.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
-        var alternates = role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager
-            ? (await _master.GetUsersAsync(null, true)).Where(x => x.Id != u.Id && RegisterRoleMap.For(x.Role?.RoleName ?? "") is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
-                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList()
-            : [];
-        // Reviewers and management read entries: they get the names of the machines and people the entries refer to.
+        var alternates = new List<PersonRef>();
+        // Names are needed on the review and handover screens only. Keep the directory within
+        // the reviewer's assigned shops. Entries from temporary cover retain their audit IDs.
         var shopMachines = new List<ShopMachineRef>(); var people = new List<PersonRef>();
         if (role != RegisterRoles.Operator)
         {
             var at = (await _store.GetStationsAsync()).SelectMany(s => s.Machines.Select(m => (m, s.Code))).ToDictionary(x => x.m, x => x.Code);
             shopMachines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Any(s => s.Id == m.ShopId))
                 .Select(m => new ShopMachineRef(m.Id, m.ShopId, m.MachineCode, m.MachineName, at.GetValueOrDefault(m.Id), m.IsActive)).ToList();
-            people = (await _master.GetUsersAsync(null, null)).Where(x => RegisterRoleMap.For(x.Role?.RoleName ?? "") != RegisterRoles.None)
-                .OrderBy(x => x.DisplayName, StringComparer.CurrentCulture).Select(x => new PersonRef(x.Id, x.DisplayName)).ToList();
+            if (role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
+            {
+                foreach (var person in (await _master.GetUsersAsync(search: null, isActive: null, shopIds: readable)).OrderBy(x => x.DisplayName, StringComparer.CurrentCulture))
+                {
+                    var staffRole = RegisterRoleMap.For(person.Role?.RoleName ?? "");
+                    if (staffRole is not (RegisterRoles.Operator or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) continue;
+                    var label = new PersonRef(person.Id, person.DisplayName);
+                    people.Add(label);
+                    if (person.Id != u.Id && person.IsActive && staffRole != RegisterRoles.Operator) alternates.Add(label);
+                }
+            }
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver));
@@ -753,14 +760,16 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
 
-    public async Task<ServiceResult<ShiftCover>> AssignCoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int coverUserId)
+    public async Task<ServiceResult<ShiftCover>> AssignCoverAsync(CurrentUser u, int shopId, DateOnly date, string shift, int coverUserId, string? alternateLogin = null)
     {
         if (!await MayReviewAsync(u, shopId, date, shift) || (RoleOf(u) == RegisterRoles.QualityManager && !(await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)))
             return Fail<ShiftCover>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop.");
-        var cover = await _master.GetUserAsync(coverUserId);
+        var hasLogin = !string.IsNullOrWhiteSpace(alternateLogin);
+        var cover = hasLogin && coverUserId == 0 ? await _master.FindUserByLoginAsync(alternateLogin!.Trim())
+            : !hasLogin && coverUserId > 0 ? await _master.GetUserAsync(coverUserId) : null;
         if (cover is null || !cover.IsActive || RegisterRoleMap.For(cover.Role?.RoleName ?? "") is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager))
             return Fail<ShiftCover>(ErrorKind.Validation, "cover_not_supervisor", "The alternate must be an active supervisor or Quality Manager.");
-        var c = new ShiftCover(shopId, date, shift, coverUserId, u.Id, Now);
+        var c = new ShiftCover(shopId, date, shift, cover.Id, u.Id, Now);
         await _store.AddCoverAsync(c);
         return ServiceResult<ShiftCover>.Ok(c);
     }
