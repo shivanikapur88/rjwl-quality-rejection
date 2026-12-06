@@ -168,13 +168,20 @@ const Outbox = (() => {
   }
   /** B10 (Astra M2): the revision a card or form was opened on: the record's own token (savedAt only for a record without one). */
   const revOf = it => it.rev || it.savedAt;
+  // A handover covers every station in one shop on this date and shift. Older punches
+  // only carry a station code. If its shop is unknown, keep it in the count.
+  function belongsToHandover(item, productionDate, shiftCode, shopId, stations) {
+    if (item.productionDate !== productionDate || item.shiftCode !== shiftCode) return false;
+    const itemShop = item.shopId ?? stations?.find(s => s.code === item.stationCode)?.shopId;
+    return shopId == null || itemShop == null || itemShop === shopId;
+  }
   /** B9 (Astra H3): rejects (err.closing, err.mark) while the person's shift of this item is marked as being closed. B10 (Astra H2):
    *  the mark has no time limit; pastMark is the token of a mark the caller resolved with the server (its Close is over and the shift
    *  is still open), and only that mark is passed. B10 (Astra H3): a NEW entry of a stint this tablet handed over is refused
    *  (err.handedOver): a form left open across the handover never saves into the next stint. */
   function closingCheck(c, item, pastMark, isNew) {
     return req(c.get(item.owner)).then(m => {
-      if (m && m.productionDate === item.productionDate && m.shiftCode === item.shiftCode && !(pastMark && m.token === pastMark)) {
+      if (m && belongsToHandover(item, m.productionDate, m.shiftCode, m.shopId) && !(pastMark && m.token === pastMark)) {
         const e = new Error('closing'); e.closing = true; e.mark = markOf(m); throw e;
       }
       if (!isNew || item.visit === null || item.visit === undefined) return;
@@ -194,12 +201,12 @@ const Outbox = (() => {
   //  B11 (Astra H3, H4): the mark is the Close's durable record: its token is the Close's own number (sent to the server), and it
   //  keeps the stint the Close is for (visit). It stays until that Close is settled: answered, or settled with the server.
   //  B13 (Astra M1): the mark also keeps the shop, so the Close's receipt is checked against all it asked for.
-  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId, shopLabel) {
+  function beginClose(owner, productionDate, shiftCode, takeOver, visit, shopId, shopLabel, stations) {
     return tx([STORE, CLOSING], 'readwrite', (s, c) => req(c.get(owner)).then(m => {
       if (m && !(takeOver && m.token === takeOver)) return { busy: true, mark: markOf(m), left: null, token: null };
       if (m) return { left: 0, token: m.token, mark: markOf(m), resumed: true };   // the same Close, taken over: sent again under its number
       return req(s.index('owner').getAll(owner)).then(all => {
-        const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
+        const left = (all || []).filter(o => belongsToHandover(o, productionDate, shiftCode, shopId, stations)).length;
         if (left) return { left, token: null };
         const token = newId();
         const mark = { owner, productionDate, shiftCode, at: new Date().toISOString(), token, visit: visit === undefined ? null : visit, shopId: shopId === undefined ? null : shopId, shopLabel: shopLabel || null };
@@ -385,5 +392,5 @@ const Outbox = (() => {
     r.onsuccess = () => { const v = r.result.version; r.result.close(); done(v); }; r.onerror = () => done(null); r.onblocked = () => done(null);
   });
   const isBlocked = () => blockedNow;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, inventory, dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

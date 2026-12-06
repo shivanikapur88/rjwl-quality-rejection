@@ -100,6 +100,8 @@ For the B14 follow-up, repeat T27g after damaging the saved screen script. Reloa
 
 Repeat with the synthetic operator’s sign-in expiring while Close is in flight. Record the Close number before expiry. Sign in as the same operator, open the pending Close and press *Check the Close*. For a recorded Close verify the original shop code, day and shift and one server Close. For an unseen Close press *Cancel the Close* and verify cancellation under that same number before saving again. Also time a slow single-window queue upgrade. The screen should ask the operator to keep the tablet data and clear the note when entries open. Only a confirmed block from another connection should give close-other-window instructions.
 
+With a synthetic operator assigned to GDC and CNC on the same date and shift, hold a GDC punch on the tablet. Record its entry number. Check that GDC handover shows one waiting and that CNC handover shows zero and can close. Verify the CNC Close receipt and that the GDC entry is still on the tablet. Restore submission and verify exactly one GDC server row under the original number. Repeat with the shops reversed.
+
 ## Cutover checklist (plant-server install, B14)
 
 Astra's B9–B13 reviews hold the plant-server install until each tablet's old queue is accounted for. **Nothing older is sent before it has been inventoried and reconciled, and nothing is sent at all until the complete new app, checked file by file, and its queue (database version 7) are verified on that tablet** (B12, Astra M2). Rehearse the whole list on the separate test instance first, on two tablets (T27d). The inventory and the QM's list are kept at the plant, on paper; they are never photographed into Git, a PR or a test log.

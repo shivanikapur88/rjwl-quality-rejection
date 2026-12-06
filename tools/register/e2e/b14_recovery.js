@@ -200,6 +200,7 @@ async function browserChecks() {
     await instructions.waitFor({ state: 'detached' });
     assert.equal(await opener.evaluate(() => Outbox.dbVersion()), 7);
     await blocked.close();
+    await require('./shop_handover')(browser, base);
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
@@ -209,5 +210,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, MIME, queued and single-window slow upgrades');
+  console.log('PASS: staged release, verified recovery, worker-only update, MIME, queued and single-window slow upgrades, shop-scoped handovers');
 })().catch(e => { console.error(e); process.exitCode = 1; });

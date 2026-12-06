@@ -396,7 +396,8 @@
   async function saveEntry(entry, replaces) {
     // B10 (Astra M2): rev is this record's own revision token (a new one on every save); savedAt is only shown
     const item = { id: entry.id, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
-      kind: entry.kind, stationCode: entry.stationCode, productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
+      kind: entry.kind, stationCode: entry.stationCode, shopId: replaces?.shopId ?? stationOf(entry.stationCode)?.shopId ?? null,
+      productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
     const write = pastMark => replaces ? Outbox.replace(replaces.id, item, Outbox.revOf(replaces), pastMark) : Outbox.save(item, pastMark).then(() => true);
     const refused = (text, flag) => { const e = new Error(text); e.closing = true; e[flag] = true; return e; };
@@ -1320,7 +1321,8 @@
     if (fresh && fresh.context) { S.ctx = fresh.context; await keepContext(); if (!here()) return; }
     if (!S.ctx.openShift) { renderStart(); return; }
     const k = shiftKey(); const station = stationOf(k.station);
-    let left; try { left = (await Outbox.forOwner(owner())).filter(o => o.productionDate === k.date && o.shiftCode === k.shift); } catch { left = null; }
+    const stations = S.ctx.stations;
+    let left; try { left = (await Outbox.forOwner(owner0)).filter(o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations)); } catch { left = null; }
     if (!here()) return;
     if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
     const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }));
@@ -1344,14 +1346,14 @@
       let mark;
       try {
         for (let round = 0; ; round++) {
-          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0, station.shopId, shopLabel(station.shopId));
+          mark = await Outbox.beginClose(owner0, k.date, k.shift, undefined, visit0, station.shopId, shopLabel(station.shopId), stations);
           if (!mark.busy) break;
           const m = mark.mark;
           // B14 (Astra H1): the earlier Close is sent again under its number only when it is THIS Close: the same shop, day, shift and
           // stint. Any other (another shop, a stint since started again, a mark kept from before B13 without its shop) is settled by
           // its number with its own stored details; its outcome is shown, and a new Close is offered after it. Its mark stays until
           // that outcome is known
-          if (locked && sameClose(m)) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0, station.shopId, shopLabel(station.shopId)); break; }
+          if (locked && sameClose(m)) { mark = await Outbox.beginClose(owner0, k.date, k.shift, m.token, visit0, station.shopId, shopLabel(station.shopId), stations); break; }
           if (round > 0) return { outcome: 'pending', mark: m };
           const s = await settleClose(owner0, m, false, sess);
           if (s === 'closed-unrecorded' || s === 'cancelled-unrecorded') return { outcome: 'unrecorded', settled: s, mark: m };
