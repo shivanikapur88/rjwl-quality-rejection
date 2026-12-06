@@ -666,7 +666,7 @@
         <div class="rj-chart" data-draw="reworkTrend" data-label="Daily rework rates" data-source="rework_daily days" role="img" aria-label="Daily rework rates"></div></div>
     </div>
     <div class="rj-card sample" id="recovery"><h3>Recovery outcome</h3><p class="rj-sub"><b class="rj-warn">Sample values</b> · what a rework log would show</p>
-      <div class="rj-tablewrap"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="Recovery outcome"><table class="rj-table"><thead><tr><th class="l">Stage</th><th class="l">Category</th><th>Reported qty</th><th>Unique wheels</th><th>Attempts / wheel</th><th>Recovered</th><th>Scrapped</th><th>Pending</th><th>Recovery %</th><th>Min / recovered</th></tr></thead><tbody data-draw="recoveryRows" data-source="sample_rework"></tbody></table></div></div>
   </section>
 
   <!-- ============ COST (SAMPLE) ============ -->
@@ -702,7 +702,7 @@
     <div class="rj-card" id="wip"><h3>Stock between stages · plant estimates</h3>
       <p class="rj-sub" data-draw="wipNote" data-source="wip_snapshots">—</p>
       <p class="rj-wipflag" data-draw="wipFlag" data-source="wip_snapshots"></p>
-      <div class="rj-tablewrap" data-draw="wipSummary" data-source="wip_snapshots"></div>
+      <div class="rj-tablewrap rj-scrollx" tabindex="0" role="region" aria-label="WIP summary" data-draw="wipSummary" data-source="wip_snapshots"></div>
       <div class="rj-controls" style="margin-top:14px"><h4 class="rj-sub">By model</h4>
         <span class="rj-control"><label for="rj-wipstage">Stage</label><select class="dash-select" id="rj-wipstage" data-draw="wipPick" data-source="wip_snapshots" aria-label="Stock stage"></select></span></div>
       <div class="rj-tablewrap" data-draw="wipModels" data-source="wip_snapshots"></div></div>
@@ -2777,7 +2777,7 @@
     const hr = tbl.createTHead().insertRow(); hr.append(Object.assign(document.createElement('th'), { scope: 'col', className: 'rj-cal-corner' }));
     for (const d of win) { const th = document.createElement('th'); th.scope = 'col'; if (d.out) { th.className = 'rj-cs out'; hr.append(th); continue; } const b = document.createElement('button'); b.type = 'button'; b.dataset.date = d.date;
       const dt = new Date(d.date + 'T00:00:00Z'); b.innerHTML = ''; const wd = document.createElement('small'); wd.textContent = dt.toLocaleString('en-GB', { weekday: week ? 'short' : 'narrow', timeZone: 'UTC' });
-      b.append(wd, document.createTextNode(String(dt.getUTCDate()))); b.setAttribute('aria-label', dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }));
+      b.append(wd, document.createTextNode(String(dt.getUTCDate()))); b.title = dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); b.append(Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: ' · ' + b.title }));
       const on = d.date === RJ.state.calDay; b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1; if (on) th.className = 'sel'; th.append(b); hr.append(th); }
     const tb = tbl.createTBody();
     for (const dept of CAL) { const tr = tb.insertRow(); const th = document.createElement('th'); th.scope = 'row'; th.textContent = dept; tr.append(th);

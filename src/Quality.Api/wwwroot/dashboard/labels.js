@@ -25,21 +25,18 @@
   async function load() {
     const seq = ++loadSeq;   // a second quick "Show" must not add its labels to the first one's (labels of two shops)
     el('error').hidden = true;
+    urls.splice(0).forEach(u => URL.revokeObjectURL(u));
+    const host = el('labels'); host.replaceChildren();
     const q = new URLSearchParams({ shopId: el('shop').value });
     if (el('inactive').value !== 'true') q.set('isActive', 'true');
     try {
       el('print').disabled = true;   // nothing to print until this selection's labels are loaded
       const machines = await api('/api/admin/machines?' + q);
       if (seq !== loadSeq) return;
-      urls.splice(0).forEach(u => URL.revokeObjectURL(u));
-      const host = el('labels'); host.replaceChildren();
       const s = session();
       if (!s) { location.reload(); return; }   // signed out meanwhile: show the sign-in form
       if (!machines.length) { host.append(make('p', 'muted', 'No machines in this shop.')); return; }
-      // Print would print blank labels while QR images are still loading: keep it disabled until all have settled.
-      let pending = machines.length;
-      el('print').disabled = true;
-      const settled = () => { if (--pending === 0 && seq === loadSeq) el('print').disabled = false; };
+      let ready = 0;
       for (const m of machines) {
         const card = make('div', 'label');
         const img = make('img'); img.alt = `QR code for machine ${m.machineCode}`;
@@ -47,11 +44,28 @@
         host.append(card);
         // The SVG needs the bearer token, so fetch it and show it through a blob: URL (allowed by the page's CSP).
         // B7 (Astra H3): a 401 that arrives after the person changed never ends the later session
-        fetch(`/api/admin/machines/${m.id}/qr.svg`, { headers: { Authorization: 'Bearer ' + s.token } })
-          .then(r => { if (r.status === 401) { const now = QR.session(); if (now && now.token === s.token) QR.expire(); throw new Error('session'); } return r.ok ? r.blob() : Promise.reject(new Error('QR ' + r.status)); })
-          .then(b => new Promise(res => { const u = URL.createObjectURL(b); urls.push(u); img.onload = img.onerror = res; img.src = u; }))
-          .catch(() => { img.replaceWith(make('div', 'error', 'QR code could not be loaded')); })
-          .finally(settled);
+        async function loadImage() {
+          try {
+            const r = await fetch(`/api/admin/machines/${m.id}/qr.svg`, { headers: { Authorization: 'Bearer ' + s.token }, cache: 'no-store' });
+            if (r.status === 401 && session()?.token === s.token) QR.expire();
+            if (!r.ok) throw new Error('QR image unavailable');
+            const blob = await r.blob();
+            if (seq !== loadSeq || session()?.token !== s.token) return;
+            const u = URL.createObjectURL(blob); urls.push(u);
+            img.src = u;
+            await img.decode();
+            if (seq === loadSeq && session()?.token === s.token && ++ready === machines.length) el('print').disabled = false;
+          } catch {
+            if (seq !== loadSeq || session()?.token !== s.token) return;
+            const error = make('div', 'error', 'QR code could not be loaded');
+            const retry = make('button', 'noprint', 'Retry');
+            retry.type = 'button';
+            retry.addEventListener('click', () => { error.replaceWith(img); loadImage(); }, { once: true });
+            error.append(' ', retry);
+            img.replaceWith(error);
+          }
+        }
+        loadImage();
       }
     } catch (e) { if (seq === loadSeq) { text(el('error'), e.message); el('error').hidden = false; } }
   }

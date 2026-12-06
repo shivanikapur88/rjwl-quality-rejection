@@ -71,13 +71,15 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   // ---------------- 2. A late reject still reaches the month ----------------
   await view(p, '#view=recon&date=2026-11-10');
   const d10 = await p.evaluate(() => ({ head: document.querySelector('#anaView .day-NoCasting h2')?.textContent, overall: [...document.querySelectorAll('#anaView table.recon tbody tr')].find(r => r.textContent.startsWith('Overall'))?.innerText,
-    col10: (() => { const c = [...document.querySelectorAll('.cols .col')].find(x => x.querySelector('.col-label').textContent === '10'); return c && { mark: c.querySelector('.col-mark')?.textContent, tone: c.querySelector('.col-stack').className, label: c.getAttribute('aria-label') }; })(),
+    col10: (() => { const c = [...document.querySelectorAll('.cols .col')].find(x => x.querySelector('.col-label').textContent === '10'); return c && { mark: c.querySelector('.col-mark')?.textContent, tone: c.querySelector('.col-stack').className, label: c.querySelector('.sr-only')?.textContent }; })(),
     col29: (() => { const c = [...document.querySelectorAll('.cols .col')].find(x => x.querySelector('.col-label').textContent === '29'); return c && { mark: c.querySelector('.col-mark')?.textContent, tone: c.querySelector('.col-stack').className }; })(),
     tiles: [...document.querySelectorAll('#anaView .ana-tiles .tile')].map(t => t.innerText) }));
   check('2a 10 Nov shows "No casting" with the plant display 0% (not a target-met day)', /No casting/.test(d10.head || '') && /0\.00%/.test(d10.overall || '') && /No casting/.test(d10.overall || ''), d10);
   check('2b the 10 Nov column is neutral, marked 0%, and says its rejects count in the month', d10.col10 && d10.col10.mark === '0%' && /t-neutral/.test(d10.col10.tone) && /count in the month/.test(d10.col10.label), d10.col10);
   check('2c a missing upload (29 Nov) is shown differently from a no-casting day', d10.col29 && d10.col29.mark === '…' && /t-missing/.test(d10.col29.tone), d10.col29);
   const ep = expected.period;
+  check('2e no-casting headline counts days and its note counts rejected wheels',
+    d10.tiles[1].split('\n')[1] === '3' && d10.tiles[1].includes(fmt(ep.noCastingRejects) + ' rejected wheels'), d10.tiles[1]);
   check('2d period rate = Σ(CR+MR+CRAM) ÷ ΣGDC incl. no-casting rejects', d10.tiles[0].includes((ep.overall * 100).toFixed(2) + '%') && d10.tiles[0].includes(fmt(ep.denominator)) && d10.tiles[1].includes(fmt(ep.noCastingRejects)), { tiles: d10.tiles, expected: ep });
   await p.screenshot({ path: path.join(OUT, 'e2e-2-recon-no-casting-day.png'), fullPage: true });
 
@@ -114,8 +116,8 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
     s3: [...document.querySelectorAll('#anaView .hbar')].find(x => x.textContent.startsWith('Die S3'))?.textContent,
     machines: [...document.querySelectorAll('#anaView .hbar')].filter(x => /dies /.test(x.textContent)).map(x => x.textContent),
     nov24: [...document.querySelectorAll('#anaView table tbody tr')].find(r => r.children[0].textContent === 'Nov 24')?.innerText,
-    t11: [...document.querySelectorAll('.cols .col')].map(c => c.getAttribute('aria-label')).find(l => /Wed, Nov 11, 2026: Test run/.test(l || '')),
-    t16: [...document.querySelectorAll('.cols .col')].map(c => c.getAttribute('aria-label')).find(l => /Mon, Nov 16, 2026: No record/.test(l || '')) }));
+    t11: [...document.querySelectorAll('.cols .col')].map(c => c.querySelector('.sr-only')?.textContent).find(l => /Wed, Nov 11, 2026: Test run/.test(l || '')),
+    t16: [...document.querySelectorAll('.cols .col')].map(c => c.querySelector('.sr-only')?.textContent).find(l => /Mon, Nov 16, 2026: No record/.test(l || '')) }));
   const lf = expected.leakFR;
   check('3a the tracker check names the disagreement although die S3 totals balance', /disagree on 2/.test(leak.warn || '') && /S3/.test(leak.mism || '') && /Nov 6/.test(leak.mism || '') && /Nov 13/.test(leak.mism || ''), { warn: leak.warn, mism: leak.mism });
   check('3b die S3 machine attribution is withheld; no machine bar includes S3', /machine withheld/.test(leak.s3 || '') && leak.machines.filter(m => !/^Attribution suppressed/.test(m)).every(m => !/S3/.test(m)) && leak.machines.some(m => /^Attribution suppressed/.test(m)), leak.machines);

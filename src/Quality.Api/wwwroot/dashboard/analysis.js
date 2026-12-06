@@ -192,7 +192,7 @@
       const row = it.onClick ? make('button', 'hbar') : make('div', 'hbar');
       if (it.onClick) { row.type = 'button'; row.addEventListener('click', it.onClick); } else row.tabIndex = 0;
       row.dataset.key = 'bar:' + (it.key || it.label);
-      row.setAttribute('aria-label', it.title || `${it.label}: ${it.text}`); row.title = it.title || '';
+      if (it.title) row.title = it.title;
       const lab = node('span', 'hbar-label', it.label); if (it.sub) lab.append(make('span', 'hbar-sub', it.sub));
       const track = make('span', 'hbar-track'); const fill = make('span', 'hbar-fill ' + tc(it.tone));
       const w = 100 * (it.value || 0) / max; fill.style.width = Math.max(0, Math.min(100, w)) + '%'; if (w > 100) track.classList.add('capped'); track.append(fill);
@@ -242,12 +242,12 @@
       col.addEventListener('focus', () => activate(i));
       col.addEventListener('mouseenter', () => show(i));
       col.addEventListener('mouseleave', () => { if (engaged) show(at); else out.textContent = hint; });
-      col.setAttribute('aria-label', c.title);
+      col.title = c.title;
       if (c.selected) { col.classList.add('selected'); col.setAttribute('aria-current', 'date'); out.textContent = c.title; }
       const stack = make('span', 'col-stack ' + tc(c.tone));
       if (c.mark) { const m = make('span', 'col-mark ' + tc(c.tone), c.mark); m.dataset.text = c.mark; stack.append(m); }
       for (const sg of (c.segments || [])) { const seg = make('span', 'col-seg ' + tc(sg.tone)); seg.style.height = (h * (sg.value || 0) / max) + 'px'; stack.append(seg); }
-      col.append(stack, make('span', 'col-label', c.label));
+      col.append(stack, make('span', 'col-label', c.label), make('span', 'sr-only', ' · ' + c.title));
       host.append(col); all.push(col);
     });
     scroller.append(host); const frame = make('div', 'cols-frame'); frame.append(gutter, scroller); wrap.append(frame);
@@ -332,7 +332,6 @@
   const card = (title, ...kids) => { const s = make('section', 'card wide'); s.append(make('h2', null, title)); for (const k of kids) if (k) s.append(k); return s; };
   const pill = (label, tone) => make('span', 'pill ' + tc(tone), label);
 
-  async function getInfo() { try { return await api('/api/analysis/dataset'); } catch { return null; } }
 
   // =====================================================================================================================
   // Model & Defect
@@ -531,7 +530,7 @@
       { label: 'Overall rejection by production day', ref: 0.05, refLabel: '5% target', axis: v => pct(v, 1), legend: [['good', 'At or below 5%'], ['over', 'Above 5%'], ['neutral', 'No casting (0% display, neutral)'], ['missing', 'Awaiting register (…) / missing count or data (?)']] });
     body.append(tiles([
       { label: `Overall, ${dd(per.from)} – ${dd(per.to)}`, value: pct(per.overallRate, 2), note: `(CR ${fmt(per.castingRejects)} + MR ${fmt(per.machiningRejects)} + CRAM ${fmt(per.cram)}) ÷ GDC ${fmt(per.gdcProduction)}`, hero: true },
-      { label: 'No-casting days', value: fmt(per.noCastingRejects), note: `rejects on ${plural(per.noCastingDays, 'day')}, in the rate` },
+      { label: 'No-casting days', value: fmt(per.noCastingDays), note: `${plural(per.noCastingRejects, 'rejected wheel')} included in the period rate` },
       { label: 'Left out of the rate', value: plural(per.missingCountDays.length + per.missingRejectionDays.length + (per.unconfirmedZeroDays || []).length, 'day'),
         note: [per.missingCountDays.length ? `no GDC count: ${per.missingCountDays.map(dd).join(', ')}` : '',
                per.missingRejectionDays.length ? `data missing: ${per.missingRejectionDays.map(dd).join(', ')}` : '',
@@ -780,7 +779,19 @@
   let checked = null, selection = 0;
   async function wirePublish() {
     el('anaCard').hidden = false;
-    const showCurrent = async () => { const i = await getInfo(); text(el('anaCurrent'), i ? `Visible now: ${i.source}, ${i.periodFrom} to ${i.periodTo}, data through ${i.dataThrough}, revision ${i.revision.slice(0, 8)}.` : 'No dataset published yet.'); return i; };
+    let statusRead = 0;
+    const showCurrent = async () => {
+      const read = ++statusRead, status = el('anaCurrent');
+      text(status, 'Checking publication status…');
+      try {
+        const i = await api('/api/analysis/dataset');
+        if (read === statusRead) text(status, `Visible now: ${i.source}, ${i.periodFrom} to ${i.periodTo}, data through ${i.dataThrough}, revision ${i.revision.slice(0, 8)}.`);
+      } catch (e) {
+        if (read !== statusRead) return;
+        if (e.status === 404 && e.code === 'no_analysis_dataset') text(status, 'No dataset published yet.');
+        else status.replaceChildren('Publication status unavailable. ', btn('Retry', 'stepbtn', showCurrent));
+      }
+    };
     await showCurrent();
     const out = el('anaResult'), apply = el('anaApply');
     const reset = () => { checked = null; apply.disabled = true; apply.textContent = 'Publish dataset'; out.replaceChildren(); el('anaPeriodBox').hidden = true; };
