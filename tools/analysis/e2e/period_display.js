@@ -21,7 +21,12 @@ const { chromium } = require('playwright');
       if (k.endsWith('/casting-loss')) return route.fulfill({json: loss});
       if (k.endsWith('/wip')) {
         const stock = { model:'SYN', date:day, opening:4, cast:8, transferred:2, adjustments:0, closingReported:null, closingCalculated:10, note:'' };
-        return route.fulfill({json:{header, availableModels:['SYN'], stockAvailable:true, stock:[stock, {...stock, date:'2031-05-02', closingReported:0}], stockNote:'', lateAvailable:false}});
+        return route.fulfill({json:{header, availableModels:['SYN'], stockAvailable:true, stock:[
+          stock,
+          {...stock, date:'2031-05-02', opening:0, cast:2, closingCalculated:0, closingReported:0, unexplained:0},
+          {...stock, date:'2031-05-03', closingReported:0, unexplained:-10, note:'Unexplained difference -10.'},
+          ...Array.from({length:28}, (_,i) => ({...stock, date:'2031-05-' + String(i+4).padStart(2,'0'), closingReported:10, unexplained:0}))
+        ], stockNote:'', lateAvailable:false}});
       }
       if (k.endsWith('/model-defect')) {
         const row = (model, rejected, denominator) => ({model, defect:'SYN', stage:'GDC', stageLabel:'GDC', rejected, denominator, rate:rejected/denominator, rateNumerator:rejected, shareOfRejects:rejected/11});
@@ -41,6 +46,15 @@ const { chromium } = require('playwright');
     assert.equal(await stockBars.first().locator('.col-mark').getAttribute('data-text'), '?');
     assert.equal(await stockBars.first().locator('.col-seg').count(), 0);
     assert.equal(await stockBars.nth(1).locator('.col-mark').getAttribute('data-text'), '0');
+    const shortage = stockBars.nth(2);
+    assert.equal(await shortage.locator('.col-mark').innerText(), '0 !');
+    assert.match(await shortage.getAttribute('aria-label'), /calculated 10; reported closing 0.*difference -10/);
+    await shortage.click();
+    assert.match(await p.locator('#anaView .col-readout').first().innerText(), /difference -10/);
+    await p.setViewportSize({width:360,height:900});
+    await p.waitForFunction(() => document.querySelector('#anaView .col:nth-of-type(3) .col-mark')?.textContent === '!');
+    assert.match(await p.locator('#anaView .dot-key').first().innerText(), /physical zero with unexplained difference/);
+    await p.setViewportSize({width:1280,height:900});
     await p.evaluate(() => { location.hash = 'view=model&mode=rate'; });
     const lead = p.getByText('Most rejected wheels in one row', {exact:true});
     assert.match(await lead.evaluate(n => n.parentElement.textContent), /10B · SYN/);

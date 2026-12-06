@@ -271,11 +271,14 @@
           m.classList.remove('dot', 'dot-ring', 'dot-sq', 'dot-dash'); const wide = textWidth(m.dataset.text, m) + 2 > w;
           // Fable check (r4): a dot keeps the mark's meaning by its SHAPE (ring = …, square = ?, dash = a zero), not only by colour.
           const shape = { '…': 'dot-ring', '?': 'dot-sq', '0': 'dot-dash', '0.00': 'dot-dash', '0%': 'dot-dash', 'NC': 'dot-dash', '–': 'dot-dash' }[m.dataset.text];
-          m.classList.toggle('dot', wide); if (wide && shape) m.classList.add(shape); m.textContent = wide ? '' : m.dataset.text;
+          const zeroDifference = wide && m.dataset.text === '0 !';
+          m.classList.toggle('dot', wide && !zeroDifference);
+          if (wide && shape) m.classList.add(shape);
+          m.textContent = zeroDifference ? '!' : wide ? '' : m.dataset.text;
           if (wide) dots.add(m.dataset.text);
         }
       });
-      const names = { '…': '○ …', '?': '□ ?', '0': '– 0', '0.00': '– 0.00', '0%': '– 0%', 'NC': '– NC', '–': '– not run', '!': '● !', '✓': '● ✓' };
+      const names = { '…': '○ …', '?': '□ ?', '0': '– 0', '0 !': '! physical zero with unexplained difference', '0.00': '– 0.00', '0%': '– 0%', 'NC': '– NC', '–': '– not run', '!': '● !', '✓': '● ✓' };
       dotKey.textContent = dots.size ? 'Narrow chart: ' + [...dots].map(t => names[t] || '● ' + t).join(' · ') : '';
       dotKey.hidden = !dots.size;
     }
@@ -655,7 +658,8 @@
       for (const [m, rows] of Object.entries(byModel)) {
         stockCard.append(make('h3', 'sub', m));
         stockCard.append(columns(rows.map(s => ({ key: s.date, label: dnum(s.date), total: s.closingReported ?? 0,
-          segments: s.closingReported == null ? [] : [{ value: s.closingReported, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }], mark: s.closingReported == null ? '?' : s.closingReported === 0 ? '0' : [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
+          segments: s.closingReported == null ? [] : [{ value: s.closingReported, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }],
+          mark: s.closingReported == null ? '?' : s.closingReported === 0 ? (s.unexplained ? '0 !' : '0') : [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
           title: `${ddd(s.date)} ${m}: opening ${num(s.opening)} + cast ${num(s.cast)} − transferred ${num(s.transferred)} + adjustments ${num(s.adjustments)} = calculated ${num(s.closingCalculated)}; ${s.closingReported == null ? 'physical count missing' : 'reported closing ' + num(s.closingReported)}. ${s.note}` })),
           { label: 'Reported closing stock, ' + m, height: 100, legend: [['s1', 'Reported closing'], ['missing', '? Count missing · 0 physical zero'], ['warn', 'Unexplained difference (!)'], ['prov', 'Adjustment not recorded, 0 assumed (*)']] }));
       }

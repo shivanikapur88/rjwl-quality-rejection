@@ -1792,7 +1792,7 @@
           qty: entries.filter((e) => e.stage === id && counted(e)).length,
         }));
         const max = Math.max(1, ...amounts.map((x) => x.qty));
-        return `<section id="stage-chart"><h2>Rejected wheels by booking stage</h2><p class="note">Sheet totals for ${esc(period)}, excluding warm-up and setting. Select a stage for its sheet.</p><div class="bars">${amounts.map((x) => `<button type="button" class="barrow" data-stage="${x.id}" aria-pressed="${x.id === reportStage}" aria-label="${esc(x.title)}, ${x.qty} rejected wheels"><span>${esc(x.title)}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${(100 * x.qty) / max}%"></span></span><b>${x.qty}</b></button>`).join("")}</div></section>`;
+        return `<section id="stage-chart"><h2>Rejected wheels by booking stage</h2><p class="note">Sheet totals for ${esc(period)}, excluding warm-up and setting. Select a stage for its sheet.</p><div class="bars">${amounts.map((x) => `<button type="button" class="barrow" data-stage="${x.id}" aria-pressed="${x.id === reportStage}" aria-description="Rejected wheels"><span>${esc(x.title)}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${(100 * x.qty) / max}%"></span></span><b>${x.qty}</b></button>`).join("")}</div></section>`;
       }
       function reports() {
         const comparisonRows = reconciliationRows();

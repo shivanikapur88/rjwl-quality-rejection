@@ -95,7 +95,17 @@ const { chromium } = require("playwright");
         assert.equal(row[h.indexOf("%")], "1.00%");
       }
     }
-    await page.getByRole("button", { name: /3A.*rejected wheels/ }).click();
+    const chart = page.locator("#stage-chart");
+    const stages = chart.getByRole("button");
+    assert.equal(await stages.count(), 6);
+    for (const stage of await stages.all()) {
+      const title = await stage.locator("span").first().innerText();
+      const quantity = await stage.locator("b").innerText();
+      const button = chart.getByRole("button", { name: title + " " + quantity, exact: true });
+      assert.equal(await button.count(), 1);
+      assert.equal(await button.getAttribute("aria-description"), "Rejected wheels");
+    }
+    await chart.getByRole("button", { name: /^3A/ }).click();
     assert.equal(await page.locator("#reportStage").inputValue(), "mr");
     assert.equal(await page.locator(".barrow[aria-pressed=true]").count(), 1);
     await role("Verifier");
