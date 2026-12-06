@@ -98,9 +98,13 @@ const QR = (() => {
     const type = r.headers.get('Content-Type') || '';
     const parsed = () => { if (!body) return null; return JSON.parse(body); };
     if (!r.ok) {
-      let msg = 'The server had a problem (' + r.status + '). Please try again.';
-      try { const p = parsed(); if (p && p.title) msg = p.title; } catch { }
-      throw new Error(msg);
+      const msg = 'The server had a problem (' + r.status + '). Please try again.';
+      let problem;
+      try { problem = parsed(); } catch { }
+      const error = new Error(problem?.title || msg);
+      error.status = r.status;
+      error.code = problem?.code;
+      throw error;
     }
     return type.includes('json') ? parsed() : body;
   }

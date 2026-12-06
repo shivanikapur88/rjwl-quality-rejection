@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-build="B14">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,9 +10,10 @@
 <link rel="icon" href="../dashboard/icons/favicon-32.png">
 <link rel="apple-touch-icon" href="../dashboard/icons/icon-192.png">
 <link rel="stylesheet" href="register.css">
-<script src="i18n.js" defer></script>
-<script src="outbox.js" defer></script>
-<script src="register.js" defer></script>
+<!-- B13 (Astra H2): the scripts of one build, in a folder named after it; this page is that build (data-build). -->
+<script src="b14/i18n.js" defer></script>
+<script src="b14/outbox.js" defer></script>
+<script src="b14/register.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main" data-t="Skip to content">Skip to content</a>
@@ -31,6 +32,13 @@
   </div>
 </header>
 <main id="main" tabindex="-1">
+  <!-- B13 (Astra H2): shown only when the register's script does not start (it removes this): a file of this build did not arrive -->
+  <section id="booting" class="card" role="status">
+    <h2>The register is opening…</h2>
+    <p>If this message stays, the register did not finish updating on this tablet. Nothing has been sent. Connect the tablet to the network and reload; if it stays, do not use the tablet: tell IT.</p>
+    <p lang="hi">अगर यह संदेश बना रहे, तो रजिस्टर इस टैबलेट पर पूरा अपडेट नहीं हुआ। कुछ भी भेजा नहीं गया। टैबलेट को नेटवर्क से जोड़कर फिर से लोड करें; अगर यह बना रहे, तो टैबलेट इस्तेमाल न करें: IT को बताएँ।</p>
+    <a href="./">Reconnect and retry / नेटवर्क जोड़कर फिर से खोलें</a>
+  </section>
   <section id="login" class="card narrow" hidden aria-labelledby="loginTitle">
     <h2 id="loginTitle" data-t="Sign in with your own ID">Sign in with your own ID</h2>
     <p class="muted" data-t="Every entry carries the name of the person signed in. Do not use someone else's ID.">Every entry carries the name of the person signed in. Do not use someone else's ID.</p>

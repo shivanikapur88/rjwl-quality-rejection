@@ -38,7 +38,7 @@ Stock counts are not movements. A WIP count is a stock figure at a moment. It is
 | **Air-leakage tracker** | Leak runs per wheel | Leak tester | Operator › LEAK: *Leak test* (wheel id, casting date, Pass/Fail) | run | QM | Original. Counted once per wheel by casting date; a wheel fails if any run failed | Walkthrough (3 runs, 2 wheels, 1 failed) |
 | **HT WIP** | Stock at heat treatment | HT operator | Operator › GDC-HT: *WIP count* | count × shift | QM | Original (stock, not movement) | Walkthrough (HT 40) |
 | **Machining WIP** | Stock at machining | Machining store | Operator › MC-WIP: *WIP count* | count × shift | QM | Original | Walkthrough (MC 25) |
-| **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (`WipRules.Reconcile`) | area × period | Plant QM | Calculated | `WipRules` unit test |
+| **WIP reconciliation** | Opening + receipts − issues + returns vs closing | — | Period report (plant QM and Management). Approved opening on the first production day and closing on the last are compared with the period’s approved transfers and returns. Intermediate and legacy counts stay snapshots. Missing or duplicate boundary counts leave the difference unknown. | area × period | Plant QM | Calculated | `WipRules` unit test |
 | **Mappings** (models, dies, machines, defects) | Reference | Administrator | Admin: models and dies from the die-wise workbook; defects from the DPR sheet columns | — | — | Master | Defect catalogue test (169 options, all linked to phenomena); die master test |
 
 ## Screens (stage B2)
@@ -120,6 +120,9 @@ Stage B11 (Astra's B10 review) settled one more:
 
 Stage B12 (Astra's B11 review) settled one more:
 - **A counted column must be headed by its own measure.** A populated counted column of Rej. Trends (B GDC production, C CR, G machining production, H MR, K CRAM, R warm-up, S machine setting) is read silently only under a heading that names that measure, on its own column (the export's wording or a plain variant: "GDC Prod.", "WARM UP", "Setting Qty", "MR (Nos.)"). "Total Dispatch Nos." or "Additional casting rejects" typed over R, no heading, a calculated heading, or a heading merged across columns makes each figure a failed check naming the cell and the heading; the all-clear is withheld. Wordings met at the first supervised reconciliation are added after review.
+
+Stage B13 (Astra's B12 review) settled where that heading is read:
+- **Only the two heading rows count.** A counted column's heading is read from the two rows directly above the Rej. Trends table (rows 39 and 40 in the export's layout), joined top to bottom, each merge once from its anchor: "Warm-up" in R39 over "Nos." in R40 reads "Warm-up Nos." and agrees. A sheet title or note in any other row (row 1, for example) never names a column, so a counted column with no heading in those two rows is a failed check even under a title that names the measure.
 
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 

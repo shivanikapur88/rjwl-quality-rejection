@@ -35,7 +35,7 @@
         <label>Shop <select id="shop" required></select></label>
         <label class="noprint">Include inactive machines <select id="inactive"><option value="false">No</option><option value="true">Yes</option></select></label>
         <button type="submit" class="primary">Show labels</button>
-        <button type="button" id="print">Print</button>
+        <button type="button" id="print" disabled>Print</button>
       </form>
       <p class="muted small noprint help">Each label holds <code>RJWLQR:M:&lt;machine id&gt;</code>. Inspectors scan it in the app to open the entry form for that machine. Labels stay valid if a machine is renamed. Print on durable label stock; replace damaged labels.</p>
       <p id="error" class="error" role="alert" hidden></p>
