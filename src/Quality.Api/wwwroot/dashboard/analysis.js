@@ -354,10 +354,12 @@
     if (r.stage) chips.append(chip('Found at: ' + r.stage, () => set({ stage: '' })));
     if (chips.childElementCount) body.append(chips);
     // Fable check (r3): KPI tiles like the other screens.
-    const lead = r.rows[0], withRate = r.rows.filter(x => x.rate !== null), low = r.rows.filter(x => x.lowVolume).length;
+    const lead = [...r.rows].sort((a, b) => b.rejected - a.rejected
+      || (a.model || '').localeCompare(b.model || '') || a.stage.localeCompare(b.stage) || a.defect.localeCompare(b.defect))[0];
+    const withRate = r.rows.filter(x => x.rate !== null), low = r.rows.filter(x => x.lowVolume).length;
     body.append(tiles([
       { label: r.model ? `Rejects · ${r.model}` : 'Rejects in view', value: fmt(r.totalRejects), hero: true, note: `${plural(r.rows.length, 'model · stage · defect row')}${r.stage ? ' · found at ' + r.stage : ''}` },
-      { label: 'Largest row', value: lead ? fmt(lead.rejected) : '–', note: lead ? `${lead.model || 'Model not recorded'} · ${lead.defect} (${pct(lead.shareOfRejects)} of rejects)` : '' },
+      { label: 'Most rejected wheels in one row', value: lead ? fmt(lead.rejected) : '–', note: lead ? `${lead.model || 'Model not recorded'} · ${lead.defect} (${pct(lead.shareOfRejects)} of rejects)` : '' },
       { label: 'Rows with a rate', value: `${fmt(withRate.length)} / ${fmt(r.rows.length)}`, note: withRate.length < r.rows.length ? 'the others have no denominator at their stage' : 'every row has a denominator at its stage' },
       { label: 'Low-volume rows', value: fmt(low), note: `fewer than ${r.lowVolumeThreshold} pieces: read with their numbers` },
     ]));
@@ -652,10 +654,10 @@
       const byModel = {}; for (const s of r.stock) (byModel[s.model] ||= []).push(s);
       for (const [m, rows] of Object.entries(byModel)) {
         stockCard.append(make('h3', 'sub', m));
-        stockCard.append(columns(rows.map(s => ({ key: s.date, label: dnum(s.date), total: s.closingReported ?? s.closingCalculated ?? 0,
-          segments: [{ value: s.closingReported ?? 0, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }], mark: [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
-          title: `${ddd(s.date)} ${m}: opening ${num(s.opening)} + cast ${num(s.cast)} − transferred ${num(s.transferred)} + adjustments ${num(s.adjustments)} = calculated ${num(s.closingCalculated)}; reported closing ${num(s.closingReported)}. ${s.note}` })),
-          { label: 'Reported closing stock, ' + m, height: 100, legend: [['s1', 'Reported closing'], ['warn', 'Unexplained difference (!)'], ['prov', 'Adjustment not recorded, 0 assumed (*)']] }));
+        stockCard.append(columns(rows.map(s => ({ key: s.date, label: dnum(s.date), total: s.closingReported ?? 0,
+          segments: s.closingReported == null ? [] : [{ value: s.closingReported, tone: s.unexplained ? 'warn' : s.adjustmentAssumed ? 'prov' : 's1' }], mark: s.closingReported == null ? '?' : s.closingReported === 0 ? '0' : [s.cast === 0 ? 'NC' : '', s.unexplained ? '!' : '', s.adjustmentAssumed ? '*' : ''].join('') || null,
+          title: `${ddd(s.date)} ${m}: opening ${num(s.opening)} + cast ${num(s.cast)} − transferred ${num(s.transferred)} + adjustments ${num(s.adjustments)} = calculated ${num(s.closingCalculated)}; ${s.closingReported == null ? 'physical count missing' : 'reported closing ' + num(s.closingReported)}. ${s.note}` })),
+          { label: 'Reported closing stock, ' + m, height: 100, legend: [['s1', 'Reported closing'], ['missing', '? Count missing · 0 physical zero'], ['warn', 'Unexplained difference (!)'], ['prov', 'Adjustment not recorded, 0 assumed (*)']] }));
       }
       stockCard.append(make('p', 'muted small note', r.stockNote + ' NC = no casting.'));
     }
@@ -696,11 +698,28 @@
     }
     if (mine !== lossSeq) return;
     const h = c.header;
-    // Fable check: the parts and the CR add up on screen. An unresolved register day keeps its recorded CR, and the difference it
-    // makes is stated; days without a GDC count stay in the CR total but out of the rates, and are named.
-    const parts = c.warmUp + c.castingDefects + c.setting;
-    text(el('lossEq'), `Warm-up ${fmt(c.warmUp)} + casting defects ${fmt(c.castingDefects)} + machine setting ${fmt(c.setting)}`
-      + (c.unresolvedAdjustment ? ` = ${fmt(parts)}; CR ${fmt(c.cr)} (${signed(c.unresolvedAdjustment)} on ${c.unresolvedDays} unresolved register day${c.unresolvedDays === 1 ? '' : 's'}, shown as recorded)` : ` = CR ${fmt(c.cr)}`));
+    const days = c.days;
+    const partsKnown = d => [d.warmUp, d.castingDefects, d.setting].every(Number.isFinite);
+    const partsTotal = d => d.warmUp + d.castingDefects + d.setting;
+    const reconciled = d => partsKnown(d) && partsTotal(d) === d.cr;
+    const dailyBreakdown = d => {
+      if (d.cr == null) return 'Casting rejects not recorded';
+      if (!partsKnown(d)) return `${fmt(d.cr)} casting rejects · breakdown unavailable`;
+      if (!reconciled(d)) return `CR ${fmt(d.cr)} · components total ${fmt(partsTotal(d))} · difference ${signed(d.cr - partsTotal(d))}`;
+      return `Warm-up ${fmt(d.warmUp)} + casting defects ${fmt(d.castingDefects)} + machine setting ${fmt(d.setting)} = CR ${fmt(d.cr)}`;
+    };
+    const missingCr = days.filter(d => d.cr == null).length;
+    const unsplit = days.filter(d => d.cr != null && !partsKnown(d)).length;
+    const conflicts = days.filter(d => partsKnown(d) && d.cr != null && !reconciled(d));
+    let headline;
+    if (days.length === 1) headline = dailyBreakdown(days[0]);
+    else if (!days.length || missingCr === days.length) headline = 'Casting rejects not recorded';
+    else if (!missingCr && !unsplit && !conflicts.length) headline = dailyBreakdown(c);
+    else headline = [`${fmt(c.cr)} recorded casting rejects`,
+      unsplit && `breakdown unavailable on ${plural(unsplit, 'day')}`,
+      conflicts.length && `components differ on ${plural(conflicts.length, 'day')} (net difference ${signed(c.unresolvedAdjustment)})`,
+      missingCr && `CR missing on ${plural(missingCr, 'day')}`].filter(Boolean).join(' · ');
+    text(el('lossEq'), headline);
     const box = make('div');
     const outside = sel.from < h.periodFrom || sel.to > h.periodTo;
     box.append(node('p', 'small', node('b', null, 'Source: '), `${h.source}, ${dd(h.from)} – ${dd(h.to)} (data through ${dd(h.dataThrough)}, revision ${h.revision.slice(0, 8)})`
@@ -718,21 +737,18 @@
       if (String(sel.shop) !== String(gdc.shopId)) live.append(btn('Open GDC', 'link-dark', () => { el('shop').value = String(gdc.shopId); el('filters').requestSubmit(); }));
       box.append(live);
     }
-    const days = c.days;
-    const partsKnown = d => d.warmUp !== null && d.castingDefects !== null && d.setting !== null;
     box.append(columns(days.map(d => ({ key: d.date, label: dnum(d.date), selected: d.date === lossDay,
-      total: partsKnown(d) ? d.warmUp + d.castingDefects + d.setting : (d.cr ?? 0),
-      segments: partsKnown(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, { value: d.setting, tone: 's3' }] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
+      total: d.cr ?? 0,
+      segments: reconciled(d) ? [{ value: d.warmUp, tone: d.overWarmUpTarget ? 's4' : 's1' }, { value: d.castingDefects, tone: 's2' }, { value: d.setting, tone: 's3' }] : d.cr !== null ? [{ value: d.cr, tone: 'none' }] : [],
       mark: d.noCasting ? 'NC' : d.rule === 'Unresolved' ? '!' : d.cr === null ? '?' : null,
-      title: `${ddd(d.date)}: warm-up ${num(d.warmUp)}` + (d.warmUpShare === null ? '' : ` (${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast)`)
-        + ` + defects ${num(d.castingDefects)} + setting ${num(d.setting)} = CR ${num(d.cr)}; register ${num(d.crRegister)}, ${{ SettingAdded: 'setting added', AlreadyIncluded: 'setting already included', Unresolved: 'unresolved (shown as recorded)', Matches: 'matches', NoRegister: 'no register CR', RegisterTotal: 'CR total only, parts not recorded', Missing: 'CR not recorded' }[d.rule]}`,
+      title: `${ddd(d.date)}: ${dailyBreakdown(d)} · register CR ${num(d.crRegister)}`
+        + (d.warmUpShare == null ? '' : ` · warm-up ${pct(d.warmUpShare, 2)} of ${fmt(d.gdcProduction)} cast`),
       onClick: () => { lossDay = lossDay === d.date ? null : d.date; lossFocus = 'col:' + d.date; renderLoss(lastOverview); } })),
       { label: 'Casting loss by day', legend: [['s1', 'Warm-up'], ['s4', 'Warm-up over 60'], ['s2', 'Casting defects'], ['s3', 'Setting'], ['none', 'CR total only'], ['neutral', 'NC no casting · ! unresolved · ? not recorded']] }));
     const pick = days.find(d => d.date === lossDay);
     if (pick) {
       const d = make('div', 'drill small');
-      d.append(make('p', null, `${ddd(pick.date)}: warm-up ${num(pick.warmUp)} + defects ${num(pick.castingDefects)} + setting ${num(pick.setting)} = CR ${num(pick.cr)}`
-        + (pick.warmUpShare === null ? '.' : `. Warm-up ${pct(pick.warmUpShare, 2)} of ${fmt(pick.gdcProduction)} cast` + (pick.overWarmUpTarget ? ' (over 60).' : '.'))));
+      d.append(make('p', null, `${ddd(pick.date)}: ${dailyBreakdown(pick)}` + (pick.warmUpShare == null ? '' : `. Warm-up ${pct(pick.warmUpShare, 2)} of ${fmt(pick.gdcProduction)} cast.`)));
       const a = make('a', 'link-dark', 'Open Daily Reconciliation for this day'); a.href = hashFor('recon', { date: pick.date }); d.append(a);
       box.append(d);
       requestAnimationFrame(() => d.scrollIntoView({ block: 'nearest' }));   // Fable re-check N2: the day's breakdown is brought into view
@@ -741,7 +757,7 @@
     const tableBox = make('details'); tableBox.append(make('summary', null, 'Show as table')); tableBox.open = false;
     tableBox.append(table(['Day', 'GDC cast', 'Warm-up', 'Warm-up % of day', 'Casting defects', 'Setting', 'CR', 'Register CR', 'Rule'], days.map(d => ({
       cls: d.rule === 'Unresolved' ? 'differs' : '', cells: [dd(d.date), d.noCasting ? 'No casting' : num(d.gdcProduction), num(d.warmUp) + (d.overWarmUpTarget ? ' ▲' : ''), d.warmUpShare === null ? '–' : pct(d.warmUpShare, 2),
-        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: 'Unresolved', Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'CR total only', Missing: 'Not recorded' }[d.rule]],
+        num(d.castingDefects), num(d.setting), num(d.cr), num(d.crRegister), { SettingAdded: 'Setting added', AlreadyIncluded: 'Already included', Unresolved: dailyBreakdown(d), Matches: 'Matches', NoRegister: 'No register CR', RegisterTotal: 'Breakdown unavailable', Missing: 'Not recorded' }[d.rule]],
       onClick: () => { lossDay = d.date; lossFocus = 'row:' + dd(d.date); renderLoss(lastOverview); }, label: 'Show the breakdown of ' + dd(d.date),
     })), { num: [1, 2, 3, 4, 5, 6, 7], cls: 'dense', stack: true, limit: 0 }));
     box.append(tableBox);

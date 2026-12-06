@@ -10,6 +10,23 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Count timing": "गिनती का समय",
+    "During the shift": "शिफ्ट के दौरान",
+    "Start of production day": "उत्पादन दिन की शुरुआत",
+    "End of production day": "उत्पादन दिन का अंत",
+    "Choose when the stock was counted.": "स्टॉक की गिनती का समय चुनें।",
+    "WIP reconciliation": "डब्ल्यूआईपी मिलान",
+    "Area": "क्षेत्र",
+    "Opening count": "शुरुआती गिनती",
+    "Received": "प्राप्त",
+    "Issued": "जारी",
+    "Returned to area": "क्षेत्र में वापस",
+    "Expected closing": "अपेक्षित अंतिम स्टॉक",
+    "Physical closing": "भौतिक अंतिम गिनती",
+    "Physical minus expected": "भौतिक गिनती घटा अपेक्षित स्टॉक",
+    "Count missing": "गिनती दर्ज नहीं है",
+    "Multiple counts": "एक से अधिक गिनतियाँ",
+    "Approved movements for the whole period. Opening and closing use the marked counts on the first and last production days.": "पूरी अवधि की स्वीकृत आवाजाही। शुरुआती और अंतिम गिनती के लिए पहले और अंतिम उत्पादन दिन की चिह्नित गिनतियाँ ली जाती हैं।",
     "Close requested for {0}, {1}, shift {2} at {3}. Check the result before saving another entry.": "{0}, {1}, शिफ्ट {2} के लिए {3} बजे क्लोज़ का अनुरोध किया गया था। दूसरी एंट्री सेव करने से पहले परिणाम जाँचें।",
     "Cancel the Close for {0}, {1}, shift {2}? If the server already completed it, the recorded outcome is shown.": "क्या {0}, {1}, शिफ्ट {2} का क्लोज़ रद्द करें? अगर सर्वर पर क्लोज़ पूरा हो गया है, तो दर्ज परिणाम दिखेगा।",
     "Offline bundle": "ऑफ़लाइन फ़ाइल समूह",

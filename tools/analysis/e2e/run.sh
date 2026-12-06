@@ -18,4 +18,5 @@ trap 'kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true' EXIT
 for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5090/api/auth/login)" = 200 ] && break; sleep 1
 done
+node "$ROOT/tools/analysis/e2e/period_display.js"
 node "$ROOT/tools/analysis/e2e/analysis_e2e.js" http://127.0.0.1:5090 "$OUT/fixture" "$OUT"

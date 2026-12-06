@@ -154,7 +154,7 @@ public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string Sh
 /// <summary>B3 (Astra H4): an operator stint of this shop-shift whose tablet has not reported that nothing is left on it.</summary>
 public sealed record PendingHandover(Guid AttendanceId, int UserId, string Name, string? StationCode, DateTime StartedAt, DateTime? EndedAt);
 public sealed record DefectCount(string Defect, int Qty);
-public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded, IReadOnlyList<DieRules.DieRow> Dies);
+public sealed record PeriodReport(DateOnly From, DateOnly To, string Source, string View, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> Excluded, IReadOnlyList<DieRules.DieRow> Dies, IReadOnlyList<WipRules.PeriodStock> Wip);
 public sealed record MorningReport(DateOnly Date, string Source, bool Provisional, string ProvisionalNote, IReadOnlyList<PeriodRate> Rates, IReadOnlyList<string> OpenShifts,
     IReadOnlyList<DefectCount> TopDefects, int AwaitingApproval, int Returned, IReadOnlyList<LeakageRules.ByCastingDate> Leakage, IReadOnlyDictionary<string, int> ReworkOperations);
 
@@ -1017,12 +1017,15 @@ public sealed class RegisterService
         if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<PeriodReport>(ErrorKind.Forbidden, "not_reader", "Reports are for Quality Managers and Management.");
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
-        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], []));
+        if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], [], []));
         var (rates, facts, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
         var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
         var casting = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
         var dies = DieRules.FromFacts(facts, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
-        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies));
+        // A transfer into an area can be booked in a different shop. Only plant-wide readers can reconcile the whole balance.
+        var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
+            ? WipRules.ForPeriod(facts, from, to) : [];
+        return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies, wip));
     }
 
     /// <summary>B3 (Astra M2): the shifts of the day EXPECTED to report that are not yet final: a casting or machining shop with

@@ -371,7 +371,7 @@ const Outbox = (() => {
   //  the duplicate decision: rework stage and operation, reject category and defect, transfer route, WIP location, leak-test wheel
   //  and result. These are catalogue values and codes, never remarks or names.
   const QTY = [['quantity', 'pieces'], ['produced', 'pieces'], ['countedQuantity', 'pieces'], ['operations', 'operations']];
-  const DETAIL = { Rework: ['reworkStage', 'reworkOperation', 'defect'], Rejection: ['category', 'defect'], Transfer: ['fromLocation', 'toLocation'], WipCount: ['wipLocation'], LeakTest: ['wheelId', 'castingDate', 'leakResult'] };
+  const DETAIL = { Rework: ['reworkStage', 'reworkOperation', 'defect'], Rejection: ['category', 'defect'], Transfer: ['fromLocation', 'toLocation'], WipCount: ['wipLocation', 'wipBoundary'], LeakTest: ['wheelId', 'castingDate', 'leakResult'] };
   async function inventory() {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
     const val = v => v !== undefined && v !== null && v !== '';

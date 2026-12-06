@@ -26,7 +26,7 @@ The rehearsal starts with the official decision pending. Try **Accepted after re
 | FI1.xlsx | FI!E5 = 1, FI!G5 = 1 | Rej. Trends!K41 = 1 | 1 / 200 = 0.50% |
 | FI2.xlsx | FI!E44 = 1, FI!G44 = 1 | Rej. Trends!K42 = 1 | 1 / 200 = 0.50% |
 
-The defect, stage total and daily CRAM describe one rejected wheel. In every scrap example the other day's CRAM is zero. The unit cases begin with approved facts and use the real register aggregation and workbook writer. The browser check opens each workbook in v39 Upload sheets, reads its displayed Overall, checks the defect, rework and daily rows, and writes all six datasets to a mock store. Maker, Verifier and Approver in the rehearsal are simulated roles. Running an example never punches a wheel or approves a plant policy.
+The defect, stage total and daily CRAM describe one rejected wheel. In every scrap example the other day's CRAM is zero. The unit cases begin with approved facts and use the real register aggregation and workbook writer. The browser check opens each workbook in v39 Upload sheets, reads its displayed Overall, checks the defect, rework and daily rows, and writes all six datasets to a mock store. It then reads the published defect-by-day CSV and checks the posting date, stage, model, defect and quantity. The accepted example must have no positive defect row. Maker, Verifier and Approver in the rehearsal are simulated roles. Running an example never punches a wheel or approves a plant policy.
 
 ## Record Quality’s decision
 

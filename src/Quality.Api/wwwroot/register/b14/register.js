@@ -343,6 +343,7 @@
   const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
   const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
   const stageLabel = s => tr({ GDC: 'GDC (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
+  const stockTiming = value => tr(value === 'Opening' ? 'Start of production day' : value === 'Closing' ? 'End of production day' : 'During the shift');
   const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final' })[s] || s;
   const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
   const kindLabel = k => tr({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k;
@@ -376,6 +377,7 @@
         break;
       case 'WipCount':
         title = T('WIP count · {0}: {1}', stageLabel(p.wipLocation), fmtN(p.countedQuantity));
+        lines.push(stockTiming(p.wipBoundary));
         break;
     }
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
@@ -1133,6 +1135,8 @@
         case 'WipCount': {
           if (!v.wipLocation) v.wipLocation = station.stage === 'HT' ? 'HT' : 'MC';
           fields.append(radios('Area counted', 'wipLocation', [{ value: 'HT', label: 'Heat treatment WIP' }, { value: 'MC', label: 'Machining WIP' }], v.wipLocation, x => { v.wipLocation = x; }));
+          fields.append(radios('Count timing', 'wipBoundary', ['', 'Opening', 'Closing'].map(value => ({ value, label: stockTiming(value) })),
+            v.wipBoundary || '', value => { v.wipBoundary = value; }));
           fields.append(field('Counted quantity', num('countedQuantity', v.countedQuantity, 0), 'A count is stock at this moment, not a movement. Enter 0 if the area is empty.'));
           break;
         }
@@ -1231,7 +1235,7 @@
       case 'Rework': put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1); delete p.machineId; break;
       case 'LeakTest': put('wheelId', (v.wheelId || '').trim().toUpperCase()); put('castingDate', v.castingDate); put('leakResult', v.leakResult); break;
       case 'Transfer': put('direction', v.direction); put('fromLocation', v.fromLocation); put('toLocation', v.toLocation); put('quantity', v.quantity); delete p.machineId; break;
-      case 'WipCount': put('wipLocation', v.wipLocation); put('countedQuantity', v.countedQuantity); delete p.machineId; break;
+      case 'WipCount': put('wipLocation', v.wipLocation); put('wipBoundary', v.wipBoundary); put('countedQuantity', v.countedQuantity); delete p.machineId; break;
     }
     return p;
   }
@@ -1759,6 +1763,19 @@
     const r = await call(`/api/register/reports/period?from=${q.from}&to=${q.to}`);
     const head = el('section', { class: 'card' }, el('h2', { text: T('Period {0} – {1}', fmtDate(r.from), fmtDate(r.to)) }), el('p', { class: 'muted', text: T('Source: {0} · {1}', tr(r.source), tr(r.view)) }));
     body.append(head);
+    if (r.wip?.length) {
+      const boundary = (n, value) => n > 1 ? tr('Multiple counts') : value == null ? tr('Count missing') : fmtN(value);
+      const cols = ['Area', 'Opening count', 'Received', 'Returned to area', 'Issued', 'Expected closing', 'Physical closing', 'Physical minus expected'];
+      body.append(el('section', { class: 'card' }, el('h2', { text: 'WIP reconciliation' }),
+        el('p', { class: 'muted', text: 'Approved movements for the whole period. Opening and closing use the marked counts on the first and last production days.' }),
+        el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, cols.map(c => el('th', { scope: 'col', text: c })))),
+          el('tbody', {}, r.wip.map(row => {
+            const f = row.figures;
+            const values = [boundary(row.openingCounts, f.opening), fmtN(f.receipts), fmtN(f.returns), fmtN(f.issues),
+              fmtN(row.expectedClosing), boundary(row.closingCounts, f.closing), (f.adjustment > 0 ? '+' : '') + fmtN(f.adjustment)];
+            return el('tr', {}, el('th', { scope: 'row', text: stageLabel(f.location) }), values.map(v => el('td', { class: 'num', text: v })));
+          }))))));
+    }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
     body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates)));
     if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));

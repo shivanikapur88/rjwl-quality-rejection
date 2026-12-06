@@ -57,8 +57,16 @@ const fmt = n => new Intl.NumberFormat('en-US').format(n);
   await p.goBack(); await settle(p);
   const back2 = { gdc: await shopRow(p, 'GDC Shop'), cnc: await shopRow(p, 'CNC Shop') };
   check('1g Back returns to GDC (8 ÷ 100) then all shops (8 ÷ 100, CNC 2 ÷ 200)', back1 && back1[3] === '8 ÷ 100' && back2.gdc[3] === '8 ÷ 100' && back2.cnc && back2.cnc[3] === '2 ÷ 200', { back1, back2 });
-  const loss = await p.evaluate(() => document.querySelector('#lossEq').textContent);
-  check('1h Overview Casting loss card states warm-up + casting defects + setting = CR', /^Warm-up [\d,]+ \+ casting defects [\d,]+ \+ machine setting [\d,]+ = CR [\d,]+/.test(loss), loss);
+  const loss = await p.evaluate(() => {
+    const heading = document.querySelector('#lossEq').textContent;
+    const amounts = [...document.querySelectorAll('#lossBody details tbody tr')].filter(row => row.cells.length === 9)
+      .map(row => row.cells[6].textContent.trim()).filter(value => /^[\d,]+$/.test(value));
+    return { heading, counts: amounts.length, total: amounts.reduce((sum, v) => sum + Number(v.replace(/,/g, '')), 0) };
+  });
+  const headlineCr = /(?:^|= )CR ([\d,]+)|^([\d,]+) (?:recorded )?casting rejects/.exec(loss.heading);
+  check('1h Overview headline CR equals the recorded daily table, or explicitly has no count',
+    loss.counts ? Number((headlineCr?.[1] || headlineCr?.[2] || '').replace(/,/g, '')) === loss.total && !!headlineCr
+      : loss.heading === 'Casting rejects not recorded', loss);
 
   // ---------------- 2. A late reject still reaches the month ----------------
   await view(p, '#view=recon&date=2026-11-10');

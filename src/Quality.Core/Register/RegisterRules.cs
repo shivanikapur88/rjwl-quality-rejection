@@ -46,6 +46,7 @@ public static class RegisterValidation
                 break;
             case RegisterKinds.WipCount:
                 Need(p.WipLocation is Stages.HeatTreatment or Stages.Machining, "Choose HT or machining WIP.");
+                Need(p.WipBoundary is null or "Opening" or "Closing", "Choose when the stock was counted.");
                 Need(p.CountedQuantity is >= 0 and <= 999999, "Enter the counted quantity; enter 0 if the area is empty.");
                 break;
             default: e.Add("Unknown action."); break;
@@ -326,6 +327,27 @@ public static class DieRules
 public static class WipRules
 {
     public sealed record WipLine(string Location, int? Opening, int Receipts, int Issues, int Returns, int? Closing, int? Adjustment, string Note);
+
+    public sealed record PeriodStock(WipLine Figures, int OpeningCounts, int ClosingCounts)
+    {
+        public int? ExpectedClosing => Figures.Opening + Figures.Receipts + Figures.Returns - Figures.Issues;
+    }
+
+    public static IReadOnlyList<PeriodStock> ForPeriod(IReadOnlyList<PostedFact> facts, DateOnly from, DateOnly to)
+    {
+        var period = facts.Where(f => f.ProductionDate >= from && f.ProductionDate <= to).ToList();
+        var rows = new List<PeriodStock>();
+        foreach (var location in new[] { Stages.HeatTreatment, Stages.Machining })
+        {
+            var counts = period.Where(f => f.Kind == RegisterKinds.WipCount && f.Payload.WipLocation == location).ToList();
+            var opening = counts.Where(f => f.ProductionDate == from && f.Payload.WipBoundary == "Opening").ToList();
+            var closing = counts.Where(f => f.ProductionDate == to && f.Payload.WipBoundary == "Closing").ToList();
+            var figures = Reconcile(location, opening.Count == 1 ? opening[0].Payload.CountedQuantity : null,
+                period, closing.Count == 1 ? closing[0].Payload.CountedQuantity : null);
+            rows.Add(new PeriodStock(figures, opening.Count, closing.Count));
+        }
+        return rows;
+    }
 
     public static WipLine Reconcile(string location, int? openingCount, IReadOnlyList<PostedFact> movements, int? closingCount)
     {

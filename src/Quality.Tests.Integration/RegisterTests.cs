@@ -220,7 +220,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Punch(fl.OpG, "GDC-CAST", D1, "A", RegisterKinds.Transfer, new RegisterPayload { Direction = "Return", FromLocation = "HT", ToLocation = "GDC", Quantity = 2 });
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-HT", D1, "A")).Status);
-        await Punch(fl.OpG, "GDC-HT", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "HT", CountedQuantity = 40 });
+        await Punch(fl.OpG, "GDC-HT", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "HT", WipBoundary = "Opening", CountedQuantity = 0 });
+        await Punch(fl.OpG, "GDC-HT", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "HT", WipBoundary = "Closing", CountedQuantity = 40 });
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-WIP", D1, "A")).Status);
         await Punch(fl.OpM, "MC-WIP", D1, "A", RegisterKinds.WipCount, new RegisterPayload { WipLocation = "MC", CountedQuantity = 25 });
@@ -247,6 +248,12 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         var morning1 = await Get(fl.Mgmt, $"/api/register/reports/morning?date={D1:yyyy-MM-dd}");
         Assert.Equal("Synthetic data (not plant figures)", morning1.Body.GetProperty("source").GetString());
         Assert.False(morning1.Body.GetProperty("provisional").GetBoolean());
+        var periodUrl = $"/api/register/reports/period?from={D1:yyyy-MM-dd}&to={D1:yyyy-MM-dd}";
+        var ht = (await Get(fl.Mgmt, periodUrl)).Body.GetProperty("wip").EnumerateArray()
+            .Single(x => x.GetProperty("figures").GetProperty("location").GetString() == "HT");
+        Assert.Equal(48, ht.GetProperty("expectedClosing").GetInt32());
+        Assert.Equal(-8, ht.GetProperty("figures").GetProperty("adjustment").GetInt32());
+        Assert.Empty((await Get(fl.SupA, periodUrl)).Body.GetProperty("wip").EnumerateArray());
         var r1 = Rates(morning1.Body);
         Assert.Equal("Overall: 7 / 100 = 7.00%", r1["Overall"].GetProperty("text").GetString());
         Assert.Equal((4, 100), (r1["CR"].GetProperty("rejects").GetInt32(), r1["CR"].GetProperty("production").GetInt32()));   // 2 warm-up + 1 setting + 1 casting

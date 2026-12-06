@@ -32,7 +32,7 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
       : name === 'user' ? { canEdit: async () => true, id: async () => 'u1' } : null };
   });
   const p = await ctx.newPage(); p.on('pageerror', (e) => out.errs.push(e.message));
-  await p.goto('file://' + pageFile); await p.waitForTimeout(800);
+  await p.goto(require('node:url').pathToFileURL(require('node:path').resolve(pageFile)).href); await p.waitForTimeout(800);
   await p.click('#upload-sheets');
   await p.setInputFiles('#upload-file', wb);
   await p.waitForFunction(() => ['checked', 'differs', 'error'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(300);
@@ -73,6 +73,18 @@ const ALL = ['daily', 'model_stage', 'model_defect', 'model_daily', 'rework_dail
     await p.waitForFunction(() => ['done', 'superseded', 'partial', 'failed'].includes(RJUP.phase), null, { timeout: 60000 }); await p.waitForTimeout(400);
     out.publish = await p.evaluate(() => ({ phase: RJUP.phase }));
     out.datasets = Object.keys(st.db).filter((k) => k.startsWith('datasets/')).sort();
+    if (expected.wheel) {
+      const source = st.db['datasets/defect_daily']?.source?.url;
+      const csv = source && st.blobs[source.split('/').pop()];
+      if (typeof csv !== 'string') throw Error('Published defect_daily file missing');
+      const rows = await p.evaluate(text => window.d3.csvParse(text).map(({ date, stage, model, defect, qty }) =>
+        ({ date, stage, model, defect, qty: Number(qty) })), csv);
+      const expectedRows = expected.wheel.stage ? [{ date: expected.wheel.date, stage: expected.wheel.stage,
+        model: 'SYN-MODEL-A', defect: 'SYN-CRAM-A', qty: 1 }] : [];
+      out.wheel.publishedDefects = rows.filter(row => row.qty > 0);
+      out.ok.published_defect_date = rows.every(row => Number.isInteger(row.qty) && row.qty >= 0)
+        && JSON.stringify(out.wheel.publishedDefects) === JSON.stringify(expectedRows);
+    }
     out.ok.publish_completes = out.publish.phase === 'done' && ALL.every((t) => out.datasets.includes('datasets/' + t));
   } else out.ok.publish_completes = false;
   out.ok.no_page_errors = out.errs.length === 0;

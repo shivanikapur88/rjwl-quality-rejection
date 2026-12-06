@@ -8,7 +8,7 @@ for (const [name, stage, day] of [['accepted0', null, 0], ['PT1', 'PT', 1], ['PT
   for (const d of [1, 2]) days['2031-05-0' + d] = { gdc_production: 100, mshop_production: 100,
     cr: 0, mr: 0, cram: Number(d === day), warm_up: 0, machine_setting: 0 };
   const expected = path.join(folder, name + '.expected.json');
-  fs.writeFileSync(expected, JSON.stringify({ days, wheel: { stage: stage && 'CRAM found at ' + stage, overall: stage ? '0.50%' : '0.00%' } }));
+  fs.writeFileSync(expected, JSON.stringify({ days, wheel: { date: stage ? `2031-05-0${day}` : null, stage: stage && 'CRAM found at ' + stage, overall: stage ? '0.50%' : '0.00%' } }));
   const raw = execFileSync(process.execPath, [path.join(__dirname, 'dashboard_upload.js'), page, path.join(folder, name + '.xlsx'), expected], { encoding: 'utf8' });
   fs.writeFileSync(path.join(folder, name + '.result.json'), raw);
   const result = JSON.parse(raw);

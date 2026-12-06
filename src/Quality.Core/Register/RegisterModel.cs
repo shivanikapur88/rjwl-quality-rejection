@@ -96,6 +96,8 @@ public sealed record RegisterPayload
     public string? ToLocation { get; init; }
     public string? Direction { get; init; }
     public string? WipLocation { get; init; }
+    /// <summary>Opening or Closing at the production-day boundary. Older and intermediate counts are snapshots.</summary>
+    public string? WipBoundary { get; init; }
     public int? CountedQuantity { get; init; }
     public string? Remarks { get; init; }
 
