@@ -179,11 +179,11 @@ public sealed partial class RegisterTests
         await using (var c = new SqlConnection(SqlFixture.Server)) { await c.OpenAsync(); await SqlFixture.Exec(c, $"CREATE DATABASE [{name}]"); }
         var cs = new SqlConnectionStringBuilder(SqlFixture.Server) { InitialCatalog = name }.ConnectionString;
         var readiness = (string)typeof(Quality.Api.Controllers.HealthController).GetField("RegisterGrantsSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
-        async Task<List<string>> Missing20()
+        async Task<List<string>> Missing20(string? asUser = null)
         {
             var list = new List<string>();
             await using var c = new SqlConnection(cs); await c.OpenAsync();
-            await using var cmd = new SqlCommand(readiness, c);
+            await using var cmd = new SqlCommand(asUser is null ? readiness : $"EXECUTE AS USER = N'{asUser}'; {readiness}; REVERT;", c);
             await using var rd = await cmd.ExecuteReaderAsync();
             while (await rd.ReadAsync()) if (rd.GetString(0).Contains("db/20", StringComparison.Ordinal)) list.Add(rd.GetString(0));
             return list;
@@ -238,6 +238,13 @@ public sealed partial class RegisterTests
             // a filter written the other way round holds the same rule and is kept as it is
             await SqlFixture.Scalar<int>(cs, "DROP INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions; CREATE UNIQUE INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions (SubmissionId, VersionNo, DecidedBy) WHERE Decision IN (N'Approve', N'Verify'); SELECT 1");
             Assert.Empty(await Missing20());
+
+            // the API login reads the filter only with VIEW DEFINITION on the table (db/15): without it the filter reads as NULL and
+            // even a correct index is reported, so readiness tells the plant to rerun db/15 rather than pass or fail silently
+            await SqlFixture.Scalar<int>(cs, "CREATE USER syn_r58_reader WITHOUT LOGIN; GRANT SELECT, INSERT ON qa.RegisterDecisions TO syn_r58_reader; SELECT 1");
+            Assert.Equal([signer], await Missing20("syn_r58_reader"));
+            await SqlFixture.Scalar<int>(cs, "GRANT VIEW DEFINITION ON qa.RegisterDecisions TO syn_r58_reader; SELECT 1");
+            Assert.Empty(await Missing20("syn_r58_reader"));
         }
         finally
         {

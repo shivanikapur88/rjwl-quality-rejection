@@ -47,7 +47,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedBy'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedAt'),
             (N'qa.RegisterSubmissions', N'UPDATE', N'Signature'),
             (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL),
-            (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL),
+            (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL), (N'qa.RegisterDecisions', N'VIEW DEFINITION', NULL),
             (N'qa.ShiftCloses', N'SELECT', NULL), (N'qa.ShiftCloses', N'INSERT', NULL), (N'qa.ShiftCloses', N'UPDATE', NULL),
             (N'qa.ShiftCovers', N'SELECT', NULL), (N'qa.ShiftCovers', N'INSERT', NULL),
             (N'qa.ShiftAttendance', N'SELECT', NULL), (N'qa.ShiftAttendance', N'INSERT', NULL), (N'qa.ShiftAttendance', N'UPDATE', N'EndedAt'),
@@ -72,7 +72,8 @@ public sealed class HealthController : ControllerBase
             AND NOT EXISTS (SELECT 1 FROM sys.triggers WHERE object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_Signers') AND is_disabled = 0)
         UNION ALL
         -- R58 (Astra R57 M6): the one-signer index is checked for what it holds, not its name: its keys in order (entry, version,
-        -- signer), its filter (Verify and Approve only) and that it is switched on; a disabled index enforces nothing
+        -- signer), its filter (Verify and Approve only) and that it is switched on; a disabled index enforces nothing. The API login
+        -- reads the filter only with VIEW DEFINITION on this table (db/15); without it this line and the grant line above are reported
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_Signer (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_Signer' AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
                 AND REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')')
