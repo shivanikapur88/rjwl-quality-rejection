@@ -36,6 +36,8 @@
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
   let toastTimer = null;
+  /** R52 (Fable UI/UX F01): the outcome of a Close is also kept on the handover card drawn next (a toast goes after 5 seconds) */
+  function closeSay(msg, kind) { toast(msg); S.closeNote = { text: tr(msg), kind: kind || 'bad', visit: S.visit }; }
   function toast(msg) { const t = $('toast'); t.textContent = tr(msg); t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 5000); }
 
   function setNet(online) {
@@ -934,7 +936,7 @@
     } else {
       const s = item.v.submission;
       const last = s.decisions[s.decisions.length - 1];
-      if (s.status === 'Returned' && last && last.note) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', personName(last.decidedBy), last.note) }));
+      if (s.status === 'Returned' && last && last.note) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', (S.ctx.people || []).some(p => p.id === last.decidedBy) || (S.session && last.decidedBy === S.session.userId) ? personName(last.decidedBy) : tr('the Quality Manager'), last.note) }));
       if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', item.v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
       if ((s.status === 'Returned' || s.status === 'Submitted') && !s.amendsSubmissionId)
         row.append(el('button', { type: 'button', class: s.status === 'Returned' ? 'btn primary' : 'btn', text: 'Correct', onclick: () => renderForm({ kind: s.kind, station: stationOf(s.stationCode), initial: item.payload, correct: s }) }));
@@ -1332,6 +1334,9 @@
     if (!here()) return;
     if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
     const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }));
+    // R52 (Fable UI/UX F01): the outcome of the last Close press stays here, beside the button, until the card is drawn again
+    const said = S.closeNote; S.closeNote = null;
+    if (said && said.visit === v) card.append(el('p', { id: 'closeNote', class: 'note ' + (said.kind === 'info' ? '' : said.kind), role: 'alert', text: said.text }));
     let h = null;
     try { h = await call(`/api/register/shifts/handover?shopId=${station.shopId}&productionDate=${k.date}&shiftCode=${encodeURIComponent(k.shift)}&unsyncedOnDevice=${left.length}`); }
     catch (e) { if (!here()) return; card.append(el('p', { class: 'note bad', text: e.network ? 'The server cannot be reached, so the shift cannot be closed now. Your entries stay on this tablet.' : e.message })); }
@@ -1437,9 +1442,9 @@
           return;
         }
         case 'busy': toast(BUSY); again(); return;
-        case 'left': toast(Tn(res.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); renderOperatorHandover(); return;
+        case 'left': closeSay(Tn(res.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); renderOperatorHandover(); return;
         case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
-        case 'pending': toast('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.'); renderOperatorHandover(); return;
+        case 'pending': closeSay('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.'); renderOperatorHandover(); return;
         case 'unavailable': toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); again(); return;
         case 'closedUnrecorded': {
           toast('The server closed your shift, but this tablet could not record it. Nothing of that shift is saved here until it does: press "Check the Close".');
@@ -1448,18 +1453,19 @@
           if (S.ctx.openShift) renderShift(); else renderStart();
           return;
         }
-        case 'unrecorded': toast(closeOutcome(res.mark, res.settled === 'closed-unrecorded') + ' ' + recordCloseHint()); renderOperatorHandover(); return;
+        case 'unrecorded': closeSay(closeOutcome(res.mark, res.settled === 'closed-unrecorded') + ' ' + recordCloseHint()); renderOperatorHandover(); return;
         // B14 (Astra H1): an earlier Close (another shop, day, shift or stint) was settled first; its outcome is said, and this shift is
         // closed by pressing "Close my shift" again (a new Close)
         case 'earlier': {
-          const m = res.mark;
-          toast(T(res.settled === 'closed' ? 'An earlier Close on this tablet ({0}, shift {1}) was settled: it was done. Your current shift is still open: press "Close my shift" again to close it.'
-            : 'An earlier Close on this tablet ({0}, shift {1}) was settled: it was not done and is cancelled. Your current shift is still open: press "Close my shift" again to close it.', fmtDate(m.productionDate), m.shiftCode));
+          const m = res.mark, shopName = ((S.ctx.shops || []).find(x => x.id === m.shopId) || {}).name || String(m.shopId ?? '?');
+          const here0 = (stationOf(shiftKey().station) || {}).name || '';
+          closeSay(T(res.settled === 'closed' ? 'An earlier Close on this tablet ({0}, {1}, shift {2}) is settled: it was done. Your shift at {3} is still open: press "Close my shift" again to close it.'
+            : 'An earlier Close on this tablet ({0}, {1}, shift {2}) is settled: it was not done and is cancelled. Your shift at {3} is still open: press "Close my shift" again to close it.', shopName, fmtDate(m.productionDate), m.shiftCode, here0), 'warn');
           renderOperatorHandover(); return;
         }
-        case 'invalid': toast('The server\'s answer was about another Close, so nothing was settled. Check the Close below; if this stays, show this screen to the Quality Manager.'); renderOperatorHandover(); return;
-        case 'unconfirmed': toast('The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.'); renderOperatorHandover(); return;
-        case 'unknown': toast('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.'); renderOperatorHandover(); return;
+        case 'invalid': closeSay('The server\'s answer was about another Close, so nothing was settled. Check the Close below; if this stays, show this screen to the Quality Manager.'); renderOperatorHandover(); return;
+        case 'unconfirmed': closeSay('The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.'); renderOperatorHandover(); return;
+        case 'unknown': closeSay('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.'); renderOperatorHandover(); return;
         case 'ended': endedElsewhere(); return;
         default: {
           const r = res.r;
@@ -2103,11 +2109,11 @@
       : wb.build === undefined ? tr('An older version keeps the app on this tablet: reload with the network on, then look again')
         : wb.build !== BUILD ? T('Another version ({0}) keeps the app on this tablet: reload with the network on, then look again', wb.build)
           : swOk ? T('Yes: version {0} is kept on this tablet, all {1} files checked', wb.build, fmtN(wb.total))
-            : T('Offline app incomplete — {0} of {1} files saved', fmtN(wb.saved || 0), fmtN(wb.total || 0)) + ((wb.missing || []).length ? ' · ' + T('missing or damaged: {0}', wb.missing.join(', ')) : ''), swOk);
+            : T('Offline app incomplete — {0} of {1} files saved', fmtN(wb.saved || 0), fmtN(wb.total || 0)) + ((wb.missing || []).length ? ' · ' + T('missing or damaged: {0}', wb.missing.join(', ')) : '') + '. ' + tr('Press "Repair the offline app" with the network on.'), swOk);
     if (wb?.version) add('Offline bundle', wb.version);
     // B14 (Astra H2): the last install of the offline app, and the file that stopped it
     if (last) add('Last offline update', last.ok ? T('Complete: version {0}', last.build) + (last.repaired ? ' · ' + tr('repaired') : '')
-      : T('Did not finish: version {0}, file {1} ({2}). The tablet keeps the version it had.', last.build || '?', last.file || '?', whyFile(last)), !!last.ok);
+      : T(wb ? 'Did not finish: version {0}, file {1} ({2}). The tablet keeps the version it had.' : 'Did not finish: version {0}, file {1} ({2}). No offline copy is saved on this tablet yet.', last.build || '?', last.file || '?', whyFile(last)), !!last.ok);
     add('Screen', `${window.innerWidth} × ${window.innerHeight}`);
     add('Language', I18N.get() === 'hi' ? 'हिन्दी' : 'English');
     const msg = el('p', { role: 'status' });
@@ -2195,7 +2201,8 @@
   // the version it had
   if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
     const d = e.data; if (!d || d.type !== 'qr-install-failed') return;
-    toast(T('The offline copy of version {0} was not saved: file {1} ({2}). The tablet keeps the version it had. "About this tablet" can repair it.', d.build || '?', d.file || '?', whyFile(d)));
+    toast(T(navigator.serviceWorker.controller ? 'The offline copy of version {0} was not saved: file {1} ({2}). The tablet keeps the version it had. "About this tablet" can repair it.'
+      : 'The offline copy of version {0} was not saved: file {1} ({2}). No offline copy is saved on this tablet yet. "About this tablet" can repair it.', d.build || '?', d.file || '?', whyFile(d)));
   });
   setNet(navigator.onLine);
   S.session = loadSession();

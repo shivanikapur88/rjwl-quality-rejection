@@ -2441,6 +2441,11 @@ async function main() {
     // the handover screen is drawn again once the earlier Close is settled: its "no answer yet" card must be gone
     const aCardGone = await t1.waitForFunction(() => !document.getElementById('closePending') && /Hand over \/ close my shift/.test((document.querySelector('#app h2') || {}).textContent || ''), null, { timeout: 15000 }).then(() => true, () => false);
     await settle(t1);
+    // R52 (Fable UI/UX F01, F02): the outcome stays on the handover card beside the button (not only a 5-second toast), and names the
+    // earlier Close's shop and the station of the shift that is still open
+    const aNote = await t1.locator('#closeNote').innerText().catch(() => '');
+    check('R52 UI/UX: the earlier Close\'s outcome stays on the handover card and names its shop (not a number) and the station still open',
+      /earlier Close on this tablet \((?!\d+,)[^,]+, .* it was done\. Your shift at Machining line is still open/.test(aNote), `card note "${aNote}"`);
     const aAfter = { posts: closes.length - n0, settles: settlesTwo.slice(s0), mark: await markTwo(t1), open: await openTwo(), cardGone: aCardGone };
     await shot(t1, '76_b14_h1_earlier_close_settled_after_shop_change', 'tablet', 'B14 (Astra H1, trial T28h): the GDC Close\'s answer was lost; the operator then started at MC-LINE (another shop) and pressed "Close my shift". The earlier Close was not sent again for this shop: it was settled by its number with its own shop, day and shift ("it was done"), and this shift stays open until "Close my shift" is pressed again.', { keepToast: true });
     await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
