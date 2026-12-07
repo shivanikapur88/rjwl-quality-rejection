@@ -1331,11 +1331,11 @@
     let next = false;
     const saveNext = opts.amend || opts.correct || opts.replaceLocal ? null : el('button', { type: 'button', class: 'btn', text: 'Save and book the next', onclick: () => { next = true; form.requestSubmit(); } });   // one submit button: Save stays the form's default
     const submit = el('button', { type: 'submit', class: 'btn primary', onclick: () => { next = false; }, text: opts.amend ? 'Submit for the plant QM' : opts.correct ? (opts.correct.amendsSubmissionId ? 'Send the revised amendment' : 'Send correction') : 'Save' });
-    form.append(el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
+    form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
       opts.saved ? el('p', { class: 'note ok', role: 'status', text: T('Saved: {0}. The form is clear for the next booking.', opts.saved) }) : null, fields, err,
       el('div', { class: 'row end', style: 'margin-top:1rem' },
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
-        submit, saveNext));   // Save stays the default (Enter) button
+        submit, saveNext)].filter(Boolean));   // Save stays the default (Enter) button; native append would print a null as "null"
     function back() { if (S.ctx.registerRole === 'Operator') renderShift(); else go(S.view0 || 'posted'); }
 
     form.addEventListener('submit', async ev => {

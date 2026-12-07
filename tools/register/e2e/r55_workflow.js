@@ -193,6 +193,8 @@ async function maker(browser, base) {
     const form = page.locator('#app form');
     await form.waitFor();
     assert.ok(await form.getByRole('button', { name: 'Save and book the next' }).count() === 1);
+    const strays = async () => (await form.innerText()).split('\n').map(x => x.trim()).filter(x => /^(null|undefined|NaN)$/.test(x));
+    assert.deepEqual(await strays(), [], 'a new form shows no stray "null" line (no saved note yet)');
     const fill = async () => {
       await form.locator('input[name="machineId"][value="1"]').check();
       await form.locator('input[name="category"][value="MR"]').check();
@@ -212,6 +214,7 @@ async function maker(browser, base) {
     const again = page.locator('#app form');
     await again.getByRole('heading', { name: 'Reject' }).waitFor();
     assert.match(await again.innerText(), /Machining · .* · shift S1/);
+    assert.deepEqual((await again.innerText()).split('\n').map(x => x.trim()).filter(x => /^(null|undefined|NaN)$/.test(x)), []);
     assert.equal(await again.locator('input[name="quantity"]').inputValue(), '');
     assert.equal(await again.locator('input[name="defect"]:checked').count(), 0);
     assert.equal(await again.locator('select[name="modelId"]').inputValue(), '');
