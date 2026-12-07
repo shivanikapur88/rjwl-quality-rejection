@@ -26,15 +26,13 @@ SET ANSI_NULLS ON;
 GO
 IF OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NULL OR OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NULL
     THROW 50020, N'Run 19_upgrade_master_shopfloor_register.sql first.', 1;
-GO
--- 0. Preflight: nothing below is changed when existing data would make it fail half-way.
+-- 0. Preflight (the same batch as the change, so a stop here also stops a sqlcmd run that is not given -b): nothing below is changed when existing data would make it fail half-way.
 IF EXISTS (SELECT 1 FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1)
     THROW 50021, N'Stopped before any change: some register versions carry more than one decision of the same kind. List them with: SELECT SubmissionId, VersionNo, Decision, COUNT(*) FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1. Resolve them with the database owner, then run this script again.', 1;
 IF EXISTS (SELECT 1 FROM qa.RegisterSubmissions WHERE Status NOT IN (N'Submitted', N'Verified', N'Returned', N'Approved', N'Voided'))
     THROW 50022, N'Stopped before any change: some register entries have an unknown status.', 1;
 IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void'))
     THROW 50023, N'Stopped before any change: some register decisions have an unknown kind.', 1;
-GO
 BEGIN TRANSACTION;
 -- 1. Submissions may be Verified (awaiting the approver).
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterSubmissions_Status' AND definition NOT LIKE N'%Verified%')
@@ -81,5 +79,8 @@ IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'20b_register_distinct_signers');
 COMMIT TRANSACTION;
 GO
-PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
+IF OBJECT_ID(N'qa.TR_RegisterDecisions_Signers', N'TR') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NOT NULL
+    PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
+ELSE
+    PRINT N'20_upgrade_master_register_verification.sql did NOT complete: read the error above.';
 GO
