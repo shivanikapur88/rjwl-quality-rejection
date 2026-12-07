@@ -1,5 +1,43 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R52 check (7 Dec 2026): three Fable reviews, fixes and the basic suite
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run. That run was at commit `8f76291` plus this evidence. The sections further down describe earlier commits.
+
+Three independent Fable reviews ran from written briefs: the B14 code diff, the register screens (90 fresh screenshots at phone, tablet portrait and landscape and desktop sizes, in English and Hindi) and dashboard v39. Each finding was checked in the code before anything was changed.
+
+| Change | Where | Test |
+|---|---|---|
+| A shift start is checked against the plant's production day, not the UTC date. Before this, a valid production day near the day boundary could be refused (the walkthrough stopped at its 9th shift start). | `RegisterService.StartShiftAsync` | `RegisterStartDayTests`: 7 cases around midnight and the day boundary |
+| The start screen says plainly when the tablet cannot store entries. The alert goes once storage opens. | `b14/register.js` | not covered by an automated check |
+| *Repair the offline app* installs a newer bundle from the server and reports its version. On a tablet whose first install failed, it counts the worker that finished installing during the press as a fresh install, so the bundle is not downloaded twice. | `repairOffline()` | `b14_recovery.js`: empty file named, newer bundle installed. Walkthrough T27g d: 14 downloads, at most 1 at a time. |
+| The CNC Save check follows the owner's shop-scoped handover (`83df15b`). The GDC Close keeps its mark and the CNC Save goes through. | walkthrough | walkthrough |
+| UI/UX F01: the outcome of a Close press now stays on the handover card beside the button, not only in a 5-second toast. | `closeSay()`, handover card `#closeNote` | walkthrough (screenshot 76) |
+| UI/UX F02: the settled earlier Close names its shop, and the open shift names its station. | `afterClose`, case `earlier` | new walkthrough check |
+| UI/UX F06 and F07: *Offline app incomplete* says to press Repair. A tablet with no offline copy is told so; it no longer reads "keeps the version it had". | *About this tablet*, install-failed notice | walkthrough (screenshots 78 and 80) |
+| UI/UX F10: an operator sees "Returned by the Quality Manager", not "user 4". | entry list | walkthrough (screenshot 07) |
+| Dashboard: WIP partial cells, tab focus and file hover pass contrast in both themes; calendar day buttons read their label once. Published as store version 49. | `docs/evidence/dashboard-v39` | full dashboard suite; read-back equal to the manifest |
+
+| Basic suite | Result |
+|---|---|
+| Bundle | `bundle.js --write`, then `--check`: 14 files, bundle `979ef4b674dcca32` |
+| Unit | 528 passed |
+| Integration on SQL Server (local container) | 113 passed |
+| Die tool | 2 passed |
+| Hindi | 494 screen sentences and 91 server refusals; `hindi_review.csv` regenerated (794 sentences) |
+| Recovery (`b14_recovery.js`) | passed, including Repair to a newer bundle and shop-scoped handovers |
+| Synthetic walkthrough | 285 of 285 checks; 90 screenshots; axe on 15 screens, no serious or critical violation |
+| Register export through dashboard *Upload sheets* | figures match; publish completes; no page errors |
+| Dashboard v39 suite | contrast, design, die G1–G49, load, labels, leak, stray-DOM, overview, mobile, three upload suites, 41 die-import, 38 WIP-import, 9 publish-plan and 18 builder cases: all passed |
+| Mutation | not run (owner's instruction) |
+
+The reviews' other findings are not fixed in this round:
+- Code review: an unlisted 4xx answer is shown as "no answer"; a storage failure is reported as a download failure; QM directory names.
+- Register UI/UX: F03–F05, F08, F09, F11–F34. These include pending-Close screens that still offer *Close my shift*, tables clipped on phones, raw entry numbers, and dates shown month-first in the capture browser.
+- Dashboard QA: items 3, 5–9 and 11–13.
+
+They are listed for the next round. The release-signed Android trial, the screen-reader pass and the first plant reconciliation remain outstanding.
+
 ## Scoped staff directory and one-wheel acceptance rehearsal
 
 All checks here used synthetic people and wheel data. The unit suite passed 521/521, including the four context-role checks and five real DPR writer cases. The integration suite compiled and discovered 113 cases, including the shop-directory and shift-cover endpoint check. All 113 skipped without an isolated SQL Server. The disposable SQL runner preflight identified Docker as unavailable in this environment.
