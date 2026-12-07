@@ -221,6 +221,8 @@ PASS  B13 H2 (T27c c-e): once everything downloads the B13 worker serves its who
 PASS  B13 L1: an entry from a B11 or B12 screen (app 11, 12) is refused as out of date, one from an unknown version (app 14) as not supported; none is stored
 PASS  layout: 65_b12_h2_receipt_without_remark_awaits fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B12 H2 (T30c): a receipt and look-ups that leave out only the remark the tablet sent: the entry stays awaiting under its number (no "different entry", no Correct); once the answers are whole, it is confirmed: one row, same number, quantity 9
+PASS  B14: 204 retains the Close number, committed=false
+PASS  B14: 204 retains the Close number, committed=true
 PASS  layout: 66_b12_h3_settle_names_another_close fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B12 H3 (T28e): a Close answered 200 {} keeps its mark (the stint is still open); a save elsewhere waits for that Close instead of "handed over"; a settle answer naming another close number settles nothing; Cancel the Close settles it and the form then saves once
 PASS  layout: 70_b13_h1_m4_inventory_of_b11_and_b12_entries fits the Android tablet portrait 800×1280 without sideways scrolling
@@ -235,6 +237,8 @@ PASS  layout: 74_b14_m4_save_finds_unrecorded_cancel fits the Android tablet por
 PASS  B14 M4 (T28i): a save that finds a Close the server cancelled, or closed, but the tablet could not record says the server's outcome (not "cannot be reached"), keeps the values and points to "Check the Close"; once the tablet can write, the cancelled case saves once and the closed case is refused as handed over
 PASS  layout: 75_b14_m1_cached_b13_close_refused fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B14 M1 (T28j): a wholly cached B13 app can sign in but cannot start a shift or close one: the server refuses both as out of date, nothing changes, and the screen says to reload
+PASS  B14 + shop-scoped handover: a CNC Save while the GDC Close has no answer is saved and sent for CNC; the GDC Close keeps its mark and the CNC shift stays open
+PASS  R52 UI/UX: the earlier Close's outcome stays on the handover card and names its shop (not a number) and the station still open
 PASS  layout: 76_b14_h1_earlier_close_settled_after_shop_change fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B14 H1 (T28h a): a GDC Close whose answer was lost, then a Close at MC-LINE (another shop): the earlier Close is not sent again for the new shop; it is settled by its number with its own shop (done), said, and a new Close (new number, CNC stint, current app) closes the CNC shift
 PASS  B14 H1 (T28h b): a GDC Close that never reached the server, then a Close at MC-LINE: nothing is sent for the new shop and the earlier Close keeps its mark ("no answer yet"); Cancel the Close settles it (cancelled on the server), then a new Close closes the CNC shift
@@ -280,4 +284,4 @@ PASS  no script errors in the op.two (B14 Close and shop change) session
 PASS  no script errors in the op.gdc (B14 blocked upgrade) session
 PASS  no script errors in the op.gdc (B14 offline app) session
 
-281 of 281 checks passed; 90 screenshots; axe run on 15 screens.
+285 of 285 checks passed; 90 screenshots; axe run on 15 screens.
