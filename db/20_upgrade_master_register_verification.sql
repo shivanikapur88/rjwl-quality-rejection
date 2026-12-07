@@ -69,7 +69,7 @@ IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Version
     DROP INDEX UX_RegisterDecisions_Version ON qa.RegisterDecisions;
 -- R57 (Astra R56 M5): an index of that name with other keys, or not unique, is rebuilt (the preflight showed the data fits)
 IF EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_VersionDecision' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions')
-             AND (i.is_unique = 0 OR i.has_filter = 1 OR ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic
+             AND (i.is_unique = 0 OR i.has_filter = 1 OR i.is_disabled = 1 OR ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic
                     JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
                     WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,Decision'))
     DROP INDEX UX_RegisterDecisions_VersionDecision ON qa.RegisterDecisions;
@@ -92,7 +92,12 @@ END;');
 -- R57 (Astra R56 M5): a trigger left disabled is switched on again, and one signer per version among its Verify and Approve is
 -- also a unique index: two sessions writing at once cannot both pass the trigger (each not yet seeing the other's row).
 ENABLE TRIGGER qa.TR_RegisterDecisions_Signers ON qa.RegisterDecisions;
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions') AND (is_unique = 0 OR has_filter = 0))
+-- R58 (Astra R57 M6): an index of that name that does not hold the rule (other keys or key order, another filter, not unique, or
+-- disabled) is rebuilt here, in this transaction; only the exact definition is kept
+IF EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_Signer' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions')
+             AND (i.is_unique = 0 OR i.has_filter = 0 OR i.is_disabled = 1
+                  OR NOT (REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')'))
+                  OR ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,DecidedBy'))
     DROP INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions (SubmissionId, VersionNo, DecidedBy) WHERE Decision IN (N'Verify', N'Approve');
@@ -113,7 +118,7 @@ IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
 COMMIT TRANSACTION;
 GO
 IF EXISTS (SELECT 1 FROM sys.triggers WHERE object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_Signers') AND is_disabled = 0)
-   AND EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
+   AND EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions') AND is_disabled = 0)
    AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NOT NULL
     PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
 ELSE

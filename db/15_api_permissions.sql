@@ -90,7 +90,8 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
         (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),
         (N'qa.RegisterVersions',    N'SELECT, INSERT'),                   -- append-only
-        (N'qa.RegisterDecisions',   N'SELECT, INSERT'),                   -- append-only
+        (N'qa.RegisterDecisions',   N'SELECT, INSERT, VIEW DEFINITION'),  -- append-only; R58: VIEW DEFINITION lets the readiness check read
+                                                                          -- the one-signer index's filter (it is NULL without it); this table only
         (N'qa.ShiftCloses',         N'SELECT, INSERT, UPDATE'),
         (N'qa.ShiftCovers',         N'SELECT, INSERT'),
         (N'qa.ShiftAttendance',     N'SELECT, INSERT'),

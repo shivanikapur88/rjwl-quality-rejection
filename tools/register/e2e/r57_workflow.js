@@ -51,13 +51,16 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       openShift: open ? { id: 'stint-r57', stationCode: mc.code, productionDate: open, shiftCode: 'S1', startedAt: open + 'T06:00:00Z', machineIds: [1] } : null } } });
     if (p.endsWith('/models')) return route.fulfill({ json: models });
     if (p.endsWith('/catalogue')) return route.fulfill({ json: catalogue });
+    // R58: the target station's machines on the booking's day and shift (here: the station's own list)
+    const sm = p.match(/\/stations\/([^/]+)\/machines$/);
+    if (sm) return route.fulfill({ json: ([mc, pt].find(x => x.code === decodeURIComponent(sm[1])) || { machines: [] }).machines });
     if (method === 'POST' && p.endsWith('/rebook')) {
       const body = route.request().postDataJSON(); const n = st.posts.length; st.posts.push({ path: p, body });
       const a = rebook ? rebook(body, n) : null;
       if (a === 'abort') return route.abort('failed');
       if (a && a.status) return route.fulfill({ status: a.status, json: a.json });
       return route.fulfill({ json: { submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
-        shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z` }], decisions: [] },
+        shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
         statusText: 'Awaiting verification', changesFromPrevious: [] } });
     }
     if (method === 'POST' && p.endsWith('/versions')) {
@@ -93,7 +96,8 @@ async function rebookLost(browser, base) {
     assert.equal(first.shiftCode, 'S2'); assert.equal(first.note, 'punched on the wrong shift');
     // the tablet is reloaded: the request is still kept and shown on the booking
     await page.reload();
-    await page.getByText(/Your request to book this again at MC-SYN · .* · shift S2 got no answer from the server\. Press "Wrong station, day or shift\?" to check it\./).waitFor({ timeout: 5000 });
+    // (R58 words it "not confirmed by the server yet" with a "Check rebook" button; R57's own words are accepted too)
+    await page.getByText(/Your request to book this again at MC-SYN · .* · shift S2 (got no answer from the server\. Press "Wrong station, day or shift\?" to check it|is not confirmed by the server yet\. Press "Check rebook" to see what the server holds)\./).waitFor({ timeout: 5000 });
     await shot(page, 'r57_maker_rebook_unanswered');
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByText(/Keep that place to send the same request again/).waitFor();

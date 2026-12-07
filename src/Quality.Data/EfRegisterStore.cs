@@ -410,7 +410,18 @@ public sealed class EfRegisterStore : IRegisterStore
     private IQueryable<RegisterSubmissionRow> Filter(RegisterQuery q, bool status = true)
     {
         var s = _db.Set<RegisterSubmissionRow>().AsQueryable();
-        if (q.ShopIds is not null) { var ids = q.ShopIds.ToList(); s = s.Where(x => ids.Contains(x.ShopId)); }
+        if (q.ShopIds is not null)
+        {
+            var ids = q.ShopIds.ToList();
+            // R58 (Astra R57 H5): a covered shop's entry counts only for the day and shift the cover names, decided here, before any limit
+            if (q.CoverUserId is int cu && q.CoverShopIds is { Count: > 0 })
+            {
+                var cov = q.CoverShopIds.ToList();
+                var covers = _db.Set<ShiftCoverRow>().Where(c => c.UserId == cu);
+                s = s.Where(x => ids.Contains(x.ShopId) || (cov.Contains(x.ShopId) && covers.Any(c => c.ShopId == x.ShopId && c.ProductionDate == x.ProductionDate && c.ShiftCode == x.ShiftCode)));
+            }
+            else s = s.Where(x => ids.Contains(x.ShopId));
+        }
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
@@ -424,6 +435,15 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.AfterAt is DateTime at && q.AfterId is Guid aid)
             s = q.OldestFirst ? s.Where(x => x.CreatedAt > at || (x.CreatedAt == at && x.SubmissionId.CompareTo(aid) > 0))
                               : s.Where(x => x.CreatedAt < at || (x.CreatedAt == at && x.SubmissionId.CompareTo(aid) > 0));
+        // R58 (Astra R57 M5): the pages already read (at or before the cursor, in the list's order) and what entered or changed since a time
+        if (q.UpToAt is DateTime ut && q.UpToId is Guid uid)
+            s = q.OldestFirst ? s.Where(x => x.CreatedAt < ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0))
+                              : s.Where(x => x.CreatedAt > ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0));
+        if (q.EnteredSince is DateTime es)
+        {
+            var versions = _db.Set<RegisterVersionRow>(); var decisions = _db.Set<RegisterDecisionRow>();
+            s = s.Where(x => versions.Any(v => v.SubmissionId == x.SubmissionId && v.SubmittedAt >= es) || decisions.Any(d => d.SubmissionId == x.SubmissionId && d.DecidedAt >= es));
+        }
         return s;
     }
 

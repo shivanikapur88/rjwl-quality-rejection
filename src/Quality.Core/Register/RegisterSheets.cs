@@ -41,6 +41,9 @@ public sealed class RegisterReadHook
     /// <summary>R57 (Astra R56 M3): runs in the morning report between the read of the posted facts and the read of the entries
     /// still waiting (attempt 1, 2, ...).</summary>
     public Func<int, Task>? MorningBetweenReads { get; set; }
+    /// <summary>R58 (Astra R57 M4): runs in a rebook after its checks and before the shift lock, where a second copy of the same request
+    /// can overtake it.</summary>
+    public Func<Task>? RebookBeforeLock { get; set; }
 }
 
 /// <summary>
