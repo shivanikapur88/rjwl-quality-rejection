@@ -11,8 +11,12 @@ public static class RegisterValidation
         switch (kind)
         {
             case RegisterKinds.Rejection:
-                Need(p.MachineId is > 0, "Choose the machine.");
+                // R55 (plant, 7 Dec): PT and FI book no machine; they may record the casting date and shift instead
+                var ptFi = p.DetectionStage is Stages.PreTreatment or Stages.Final;
+                Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
+                Need(ptFi || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at PT or FI.");
+                Need(p.CastingShift is null || (p.CastingShift.Length is > 0 and <= 4 && p.CastingShift.All(char.IsLetterOrDigit)), "Choose the casting shift.");
                 Need(p.Category is not null && RejectCategory.All.Contains(p.Category), "Choose the reject category: warm-up, setting, casting defect, MR or CRAM.");
                 Need(p.DetectionStage is not null && Stages.Detection.Contains(p.DetectionStage), "Choose where the defect was found.");
                 Need(p.SourceStage is not null && Stages.Source.Contains(p.SourceStage), "Choose where the defect was made (casting or machining).");

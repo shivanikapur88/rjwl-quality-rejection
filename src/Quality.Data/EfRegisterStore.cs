@@ -18,7 +18,7 @@ public sealed class RegisterSubmissionRow
     public string? Signature { get; set; } public Guid? AmendsSubmissionId { get; set; } public bool IsReversal { get; set; } public string? Reason { get; set; }
 }
 public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; } }
-public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } }
+public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } }
 public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string Status { get; set; } = ""; public int? ClosedBy { get; set; } public DateTime? ClosedAt { get; set; } public int? ReopenedBy { get; set; } public DateTime? ReopenedAt { get; set; } public string? ReopenReason { get; set; } public int Version { get; set; } public string? Note { get; set; } }
 public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; }
     public DateTime? HandoverAt { get; set; } public int? HandoverBy { get; set; } public string? HandoverNote { get; set; } }
@@ -255,7 +255,7 @@ public sealed class EfRegisterStore : IRegisterStore
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
             Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note)).ToList(),
-            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf)).ToList(),
+            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode)).ToList(),
         }).ToList();
     }
 
@@ -401,7 +401,7 @@ public sealed class EfRegisterStore : IRegisterStore
                 .SetProperty(x => x.ApprovedAt, d.DecidedAt).SetProperty(x => x.Signature, d.Signature))
             : await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus));
         if (n != 1) { await tx.RollbackAsync(); return false; }
-        _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note, Signature = d.Signature, DuplicateOf = d.DuplicateOf });
+        _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note, Signature = d.Signature, DuplicateOf = d.DuplicateOf, ReasonCode = d.ReasonCode });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         await tx.CommitAsync();
         return true;

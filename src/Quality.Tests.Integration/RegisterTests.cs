@@ -20,7 +20,7 @@ public sealed class RegisterCollection;
 /// shop-shift's roster includes every machine in service, and a machine created by a parallel test would change it.
 /// </summary>
 [Collection("Register")]
-public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
+public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
 {
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
@@ -62,10 +62,10 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         return c;
     }
 
-    private async Task<Floor> FloorAsync(DateOnly day, string tag)
+    private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1)
     {
         var clock = new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
-        var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true" })
+        var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true", ["Register:ApprovalLevels"] = levels.ToString(System.Globalization.CultureInfo.InvariantCulture) })
             .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); }));
         var admin = ClientFor(app, await F.AdminTokenAsync());
         var opG = await F.CreateUserAsync("QualityInspector", "GDC");
@@ -1911,7 +1911,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
                 var ready = await Read(await app.CreateClient().GetAsync("/api/health/ready"));
                 Assert.True(ready.Status == HttpStatusCode.ServiceUnavailable, revoke);
                 Assert.Equal("unavailable", ready.Body.GetProperty("components").GetProperty("register").GetString());
-                Assert.Contains(ready.Body.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("db/19, then db/15"));
+                Assert.Contains(ready.Body.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("db/19 and db/20, then db/15"));
             }
             finally { await SqlFixture.Scalar<int>(F.MasterCs, $"{regrant} TO [{F.ApiLogin}]; SELECT 1"); }
         }

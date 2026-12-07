@@ -44,10 +44,23 @@ public static class RegisterRoleMap
 
 public static class SubmissionStatus
 {
-    public const string Submitted = "Submitted", Returned = "Returned", Approved = "Approved", Voided = "Voided";
+    /// <summary>R55: Verified = the verifier (Section Incharge) recorded "Correct Entry"; the approver (HOD) has not decided yet.
+    /// Used only with two approval levels (<see cref="RegisterOptions.ApprovalLevels"/> = 2).</summary>
+    public const string Submitted = "Submitted", Verified = "Verified", Returned = "Returned", Approved = "Approved", Voided = "Voided";
+    /// <summary>Waiting on a reviewer (verification or approval): not yet a posted fact.</summary>
+    public static bool IsAwaitingReview(string? s) => s is Submitted or Verified;
 }
 
-public static class Decisions { public const string Approve = "Approve", Return = "Return", Void = "Void"; }
+/// <summary>Verify = "Correct Entry" (two-level workflow); Return = "Wrong Entry" / returned for correction; Approve = final
+/// approval of the exact version; Void = a duplicate.</summary>
+public static class Decisions { public const string Verify = "Verify", Approve = "Approve", Return = "Return", Void = "Void"; }
+
+/// <summary>R55: why an entry was returned ("Wrong Entry"). The list is the plant's to confirm (docs/register/PLANT_DECISIONS_R55.md, question 11).</summary>
+public static class ReturnReasons
+{
+    public const string WrongDefect = "WrongDefect", WrongQuantity = "WrongQuantity", WrongModel = "WrongModel", WrongStage = "WrongStage", WrongDateShift = "WrongDateShift", Other = "Other";
+    public static readonly IReadOnlyList<string> All = [WrongDefect, WrongQuantity, WrongModel, WrongStage, WrongDateShift, Other];
+}
 
 /// <summary>Reject categories. CR = warm-up + machine setting + casting defects (setting is booked ONCE, under CR, traced to its machine).</summary>
 public static class RejectCategory
@@ -87,6 +100,8 @@ public sealed record RegisterPayload
     public bool? NoRejectsConfirmed { get; init; }
     public string? WheelId { get; init; }
     public DateOnly? CastingDate { get; init; }
+    /// <summary>R55 (plant, 7 Dec): a reject found at PT or FI records when the wheel was cast (date and shift) instead of a machine.</summary>
+    public string? CastingShift { get; init; }
     public string? LeakResult { get; init; }
     /// <summary>Rework: the stage where it was done (GDC = RCM stage, MC, PT, FI), as in Detailed Rework Data.</summary>
     public string? ReworkStage { get; init; }
@@ -140,7 +155,7 @@ public sealed record DefectOption(int Id, string Stage, string Category, string?
 
 public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note);
 
-public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf);
+public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null);
 
 public sealed record Submission
 {

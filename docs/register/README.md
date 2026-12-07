@@ -378,6 +378,29 @@ The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md
 
 **Upgrade:** no schema change (`db/19` and `db/15` as for B11). The register app is `app` 14 (`RegisterApp.Current`, exact, now also on shift start and Close). App version `B14 · qr-register-v15`; tablet database version 7 (every entry left by versions 1–6 is held for checking). Run `node tools/register/bundle.js --check --wwwroot "<extracted API>/wwwroot"` on the extracted release before installing. Follow the B14 cutover checklist in `TABLET_TRIAL.md`.
 
+## Round R55 (the plant's replies of 7 Dec, Sam's feedback, Astra's outline)
+
+The plant's decisions, the placeholders and the 22 open questions (each with *My assumption for now*) are in [PLANT_DECISIONS_R55.md](PLANT_DECISIONS_R55.md). That file also holds the requirement → implementation → test table. The plant's replies and worksheets stay outside Git; only the confirmed business rules are summarised there.
+
+**Two-level review (`Register:ApprovalLevels` = 2, needs `db/20`).** With 1 (the default, used by the test servers and the walkthrough) the earlier one-level review is unchanged.
+
+| Role (plant name) | Register role | What changes |
+|---|---|---|
+| Maker: Process Engineer | operator | Date and shift come from the clock and the shift calendar. No wheel reference. The field reads *Operation*. A reject found at PT or FI records the **casting date and shift** and no machine. *Save and book the next* clears the form only after the entry is saved on the tablet. *My bookings: summary* shows Date, Model, Booking, Qty and State |
+| Verifier: Section Incharge | QM (first level) | *To verify* opens a **summary** by Date, Shift, Station, Model and Defect with Qty and the number of bookings, with filters (shop, from, to, state, model, defect). Each row opens to its single entries. Each entry gets **Correct Entry** (decision `Verify`, state `Verified`) or **Wrong Entry** with a reason (`WrongDefect`, `WrongQuantity`, `WrongModel`, `WrongStage`, `WrongDateShift`, `Other` with a note). A wrong entry goes back to its maker **on its own**; the rest of the row is untouched. Group confirm is shown in the rehearsal only |
+| Approver: HOD | PQM | *To approve* shows only `Verified` entries. Approve or Return for the exact verified version. The person who verified an entry cannot approve it (API and database). Amendments skip verification and wait under the summary |
+| Management | read-only | *The three figures* card on the morning report: rejected wheels approved, rejected wheels awaiting sign-off, and rework operations approved. Warm-up and setting wheels, RCM operations and what waits to be verified, approved or corrected are shown on a line below |
+
+Three separate decisions are kept per version (`Verify`, `Approve` and `Return`), one of each kind at most (`db/20` unique index). The payload adds `castingShift`; a null field is not written, so the content hashes of earlier entries do not change.
+
+**Shifts.** The plant runs two 12-hour shifts, S1 and S2 (Sam, 7 Dec: A, B and C are 8-hour shifts; S2 runs overnight like C). `db/21_shifts_s1_s2_TEMPLATE.sql` holds them with **placeholder** times S1 06:00–18:00 and S2 18:00–06:00. It is not run by any install step.
+
+**Worked example.** [WORKED_WHEEL.md](WORKED_WHEEL.md): *PT → FI · one wheel, two welds*. The rehearsal screens are in `tools/register/booking-preview/`, and the round plan is in [BOOKING_ROUND_PLAN.md](BOOKING_ROUND_PLAN.md).
+
+**Upgrade:** run `db/20` after `db/19`, then `db/15` again ([DATABASE_RUNBOOK.md](../DATABASE_RUNBOOK.md)). The readiness `register` check reports `qa.RegisterDecisions ReasonCode (db/20)` until it has run. The app version is unchanged (`app` 14). The offline bundle hashes are rewritten (`tools/register/bundle.js --write`).
+
+**Not done (plant decisions):** whether the HOD approves summary rows or single entries; a Hold state; group verify on the live screens; Post Ops booking; switching S1/S2 on. See questions 1–22.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -387,7 +410,8 @@ The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md
 | POST | `shift/start` (B14: an operator's start carries `app`, exactly the current one: `409 app_out_of_date` / `app_not_supported`), `shift/end` |
 | POST | `submissions` (B9: an operator's entry carries `app` (exactly the current app, 14 since B14: an older one `409 app_out_of_date`, any other `409 app_not_supported`); B11: it also carries `attendanceId`, the stint it was punched in (`attendance_mismatch`); a correction carries `replacesSubmissionId`, linked once (`already_corrected`, `replaces_not_retired`, `replaces_invalid`, `submission_id_reused`). B10: `replacesAttemptId`, the retired intermediate number of a correction of a correction (only with `replacesSubmissionId`); a repeat must name the same predecessors; an amendment may name neither (`replaces_invalid`); `409 stint_ended` after the operator handed over at the station, unless the plant QM reopened the shift since) |
 | GET | `submissions`, `submissions/{id}` |
-| POST | `submissions/{id}/versions`, `submissions/{id}/decision` |
+| GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification) |
+| POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note) |
 | POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
 | POST | `shifts/close` (B11: an operator's Close carries `attendanceId`, the stint it closes (`400 attendance_required`, `attendance_mismatch`, `stint_changed`), and `closeId`, its close number: a repeat is answered without closing again; `close_cancelled`, `close_id_reused`. B12: the answer carries `close`, the Close's receipt (`closeId`, `attendanceId`, `outcome`, `shopId`, `productionDate`, `shiftCode`; `null` for a Close without a number); a repeat must name the same stint, shop, day and shift. B14: a new Close carries `app`, exactly the current one (`409 app_out_of_date` / `app_not_supported`); a repeat of a Close that was done is answered whatever the version), `shifts/reopen`, `shifts/cover` |

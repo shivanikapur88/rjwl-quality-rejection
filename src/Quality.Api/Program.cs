@@ -59,7 +59,9 @@ builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase),
     // B7 (Astra H7): off unless switched on; an optional list of trial participants (employee codes)
     string.Equals(builder.Configuration["Register:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
-    Quality.Core.Register.RegisterOptions.ParseParticipants(builder.Configuration["Register:Participants"])));
+    Quality.Core.Register.RegisterOptions.ParseParticipants(builder.Configuration["Register:Participants"]),
+    // R55: 2 = maker -> verifier (Section Incharge) -> approver (HOD); 1 = a Quality Manager approves directly
+    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2)));
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
 builder.Services.AddSingleton<Quality.Core.Register.RegisterReadHook>();   // B4 test seam: empty in production

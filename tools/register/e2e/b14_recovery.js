@@ -231,6 +231,7 @@ async function browserChecks() {
     await require('./reviewer_cover')(browser, base);
     await require('./r53_regressions')(browser, base);
     await require('./r54_regressions')(browser, base);
+    await require('./r55_workflow')(browser, base);
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
