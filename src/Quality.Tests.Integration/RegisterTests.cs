@@ -659,7 +659,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("2", refused.Body.GetProperty("args")[0].GetString());
         var still = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=B&unsyncedOnDevice=2");
         Assert.Equal(JsonValueKind.Null, Assert.Single(still.Body.GetProperty("attendance").EnumerateArray(), a => a.GetProperty("userId").GetInt32() == fl.OpGId).GetProperty("endedAt").ValueKind);
-        Assert.Contains("2 saved on a device and not yet confirmed by the server", still.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
+        Assert.Contains("2 saved on a tablet and not yet confirmed by the server", still.Body.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
         // once they are sent, the operator closes: their stint ends with the handover recorded; the shift has exceptions open
         var mine = await Close(fl.OpG, fl.Gdc, D, "B");
         Assert.Equal(ShiftCloseStatus.ExceptionsOpen, mine.Body.GetProperty("status").GetString());
