@@ -280,6 +280,24 @@ async function m2(browser, base) {
     assert.doesNotMatch(text, /Ran; confirm no rejects|\b50\b/, 'the old read is not shown as current figures');
     assert.match(text, /Server figures unavailable/);
   } finally { await context.close(); }
+
+  // M2 (Astra's case): an empty board read once; the same list fails on the refresh after Change station or machines → Start: the
+  // board never says "No count yet"
+  const st2 = { shift: 'A', open: 'A' };
+  const second = await operatorPage(browser, base, st2);
+  try {
+    const p2 = second.page;
+    await p2.getByRole('button', { name: 'Hand over / close my shift' }).waitFor();
+    await p2.getByText('No count yet', { exact: true }).waitFor();
+    st2.listFails = true;
+    const reads = st2.listReads;
+    await p2.getByRole('button', { name: 'Change station or machines' }).click();
+    await p2.getByRole('button', { name: 'Start my shift' }).click();
+    await until(p2, () => st2.listReads > reads, 'the list read after Start');
+    await p2.getByRole('button', { name: 'Hand over / close my shift' }).waitFor();
+    await p2.getByText('Server figures unavailable', { exact: true }).first().waitFor();
+    assert.doesNotMatch(await p2.locator('#app').innerText(), /No count yet|Nothing punched yet/);
+  } finally { await second.context.close(); }
 }
 
 async function m3(browser, base) {
