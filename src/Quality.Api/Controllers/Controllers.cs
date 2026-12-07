@@ -66,7 +66,18 @@ public sealed class HealthController : ControllerBase
         SELECT N'qa.RegisterDecisions ReasonCode (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NULL
         UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
-        SELECT N'qa.TR_RegisterDecisions_Signers (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND OBJECT_ID(N'qa.TR_RegisterDecisions_Signers', N'TR') IS NULL
+        -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
+        -- the expected keys, both unique
+        SELECT N'qa.TR_RegisterDecisions_Signers (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.triggers WHERE object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_Signers') AND is_disabled = 0)
+        UNION ALL
+        SELECT N'qa.RegisterDecisions UX_RegisterDecisions_Signer (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'UX_RegisterDecisions_Signer' AND is_unique = 1 AND has_filter = 1)
+        UNION ALL
+        SELECT N'qa.RegisterDecisions UX_RegisterDecisions_VersionDecision (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_VersionDecision' AND i.is_unique = 1 AND i.has_filter = 0
+                AND (SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                     WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0) = N'SubmissionId,VersionNo,Decision')
         """;
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
@@ -565,12 +576,16 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("submissions/{id:guid}")]
     public async Task<IActionResult> Get(Guid id) => Map(await _svc.GetAsync(Me, id));
 
+    /// <summary>R57: a paging cursor sent back with a "Z" is bound as local time; it is compared with the stored UTC time.</summary>
+    static DateTime? AsStored(DateTime? at) => at is DateTime d && d.Kind == DateTimeKind.Local ? d.ToUniversalTime() : at;
+
     /// <summary>Filters apply before the limit; order=oldest lists the oldest first (the review queue). With the counts below, a
     /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
     public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order,
-        [FromQuery] bool? amendments, [FromQuery] int? skip) =>
-        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0))));
+        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId) =>
+        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0),
+            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId)));
 
     /// <summary>Complete counts by shop, day, shift and status (counted in SQL).</summary>
     [HttpGet("submissions/counts")]
@@ -579,8 +594,9 @@ public sealed class RegisterController : ApiControllerBase
 
     /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
     [HttpGet("review/summary")]
-    public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status) =>
-        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status));
+    public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status,
+        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId) =>
+        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId));
 
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]

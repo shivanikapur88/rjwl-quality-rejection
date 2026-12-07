@@ -38,6 +38,9 @@ public sealed record RegisterAnalysisOutcome(AnalysisPublishResult Result, strin
 public sealed class RegisterReadHook
 {
     public Func<int, Task>? BetweenReads { get; set; }
+    /// <summary>R57 (Astra R56 M3): runs in the morning report between the read of the posted facts and the read of the entries
+    /// still waiting (attempt 1, 2, ...).</summary>
+    public Func<int, Task>? MorningBetweenReads { get; set; }
 }
 
 /// <summary>

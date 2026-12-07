@@ -10,6 +10,30 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R57: rebook bound to its request and its receipt, the target station's form, returned bookings of other shifts, pages
+    "All shifts": "सभी शिफ्ट",
+    "Book again: {0}": "फिर से बुक करें: {0}",
+    "Booked again at {0}. It goes to verification.": "{0} पर फिर से बुक की गई। यह वेरिफिकेशन के लिए जाती है।",
+    "Booked at {0}": "{0} पर बुक की गई",
+    "Booked at {0}. Check every value for this station: anything this station books its own way is asked again.": "{0} पर बुक की गई थी। इस स्टेशन के लिए हर मान जाँचें: जो यह स्टेशन अपने ढंग से बुक करता है, वह फिर से पूछा गया है।",
+    "Bookings of other days and shifts that a reviewer sent back to you. Correct them here; you do not need to start that shift again.": "दूसरे दिनों और शिफ्ट की बुकिंग जो समीक्षक ने आपको लौटाई हैं। उन्हें यहीं सुधारें; वह शिफ्ट फिर से शुरू करने की ज़रूरत नहीं।",
+    "Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.": "समीक्षक द्वारा आपको लौटाई गई बुकिंग। उन्हें यहीं सुधारें; वह शिफ्ट फिर से शुरू करने की ज़रूरत नहीं।",
+    "Next opens the booking for that station: check its values there. This entry is closed as \"Rebooked\" and keeps its history; the new entry goes to verification.": "अगला उस स्टेशन की बुकिंग खोलता है: वहाँ उसके मान जाँचें। यह एंट्री \"फिर से बुक\" के रूप में बंद होती है और इसका इतिहास रहता है; नई एंट्री वेरिफिकेशन के लिए जाती है।",
+    "Nothing left on this page: press Previous.": "इस पेज पर कुछ नहीं बचा: पिछला दबाएँ।",
+    "Returned to me ({0})": "मुझे लौटाई गई ({0})",
+    "Showing bookings {0}–{1} of {2}, oldest first.": "{2} में से बुकिंग {0}–{1}, सबसे पुरानी पहले।",
+    "Showing the oldest {0} returned bookings. Correct these first; the rest are listed after.": "सबसे पुरानी {0} लौटाई गई बुकिंग दिखाई जा रही हैं। पहले इन्हें सुधारें; बाकी इसके बाद दिखेंगी।",
+    "The bookings returned to you could not be loaded. They are listed once the server answers.": "आपको लौटाई गई बुकिंग लोड नहीं हो सकीं। सर्वर के जवाब देते ही वे दिखेंगी।",
+    "The model and defect filters apply to the page shown. Use Next to see the same model or defect on the next page.": "मॉडल और डिफेक्ट फ़िल्टर केवल दिखाए गए पेज पर लागू हैं। अगले पेज पर वही मॉडल या डिफेक्ट देखने के लिए अगला दबाएँ।",
+    "This station is no longer assigned to you, so it cannot be corrected here. Book it again at your station if that is where it belongs, or ask the Quality Manager.": "यह स्टेशन अब आपको सौंपा नहीं है, इसलिए इसे यहाँ सुधारा नहीं जा सकता। अगर यह आपके स्टेशन की है तो वहाँ फिर से बुक करें, या क्वालिटी मैनेजर से पूछें।",
+    "Your request to book this again at {0} got no answer from the server. Keep that place to send the same request again; the server says whether it was booked.": "{0} पर इसे फिर से बुक करने के आपके अनुरोध का सर्वर से जवाब नहीं मिला। वही अनुरोध फिर भेजने के लिए वही जगह रखें; सर्वर बताएगा कि यह बुक हुई या नहीं।",
+    "Your request to book this again at {0} got no answer from the server. Press \"Wrong station, day or shift?\" to check it.": "{0} पर इसे फिर से बुक करने के आपके अनुरोध का सर्वर से जवाब नहीं मिला। जाँचने के लिए \"गलत स्टेशन, दिन या शिफ्ट?\" दबाएँ।",
+    "No answer from the server, so it is not known whether this was booked. Your request is kept on this tablet: press \"Wrong station, day or shift?\" on this booking again to check it.": "सर्वर से जवाब नहीं मिला, इसलिए पता नहीं कि यह बुक हुई या नहीं। आपका अनुरोध इस टैबलेट पर रखा है: जाँचने के लिए इस बुकिंग पर फिर से \"गलत स्टेशन, दिन या शिफ्ट?\" दबाएँ।",
+    "This entry was already booked again at {0} (entry {1}). Your change was not made. To change it, correct that entry.": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})। आपका बदलाव नहीं हुआ। बदलने के लिए उस एंट्री को सुधारें।",
+    "This entry was already booked again at {0} (entry {1}).": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})।",
+    "Keep the note to {0} characters.": "नोट {0} अक्षरों तक रखें।",
+    "Provisional: entries were being decided while these figures were read. Refresh to read them again.": "अस्थायी: ये आँकड़े पढ़ते समय एंट्री पर निर्णय हो रहे थे। फिर से पढ़ने के लिए रीफ़्रेश करें।",
+    "1 adjustment awaiting the HOD's approval": "1 समायोजन HOD की स्वीकृति के लिए बाकी",
     // R56: rebook at the right station/day/shift, what the reviewer signs, adjustments awaiting the HOD, amendment pages
     "Book again": "फिर से बुक करें",
     "Book at the right station, day or shift": "सही स्टेशन, दिन या शिफ्ट पर बुक करें",
@@ -966,6 +990,10 @@ const I18N = (() => {
   /** Server sentences with numbers in them (handover exceptions, sources). */
   const PATTERNS = [
     [/^(\d+) awaiting approval$/, m => `${m[1]} मंज़ूरी बाकी`],
+    // R57 (Astra R56 M4): the handover lists adjustments for the HOD apart from bookings awaiting verification
+    [/^(\d+) awaiting verification$/, m => `${m[1]} सत्यापन बाकी`],
+    [/^(\d+) verified and awaiting approval$/, m => `${m[1]} सत्यापित, स्वीकृति बाकी`],
+    [/^(\d+) adjustments awaiting the HOD's approval$/, m => `${m[1]} समायोजन HOD की स्वीकृति के लिए बाकी`],
     [/^(\d+) returned for correction$/, m => `${m[1]} सुधार के लिए लौटाई गई`],
     [/^(\d+) machines? without a production count$/, m => `${m[1]} मशीन बिना प्रोडक्शन गिनती`],
     [/^(\d+) machines? ran with no rejects punched and none confirmed$/, m => `${m[1]} मशीन चली, पर न रिजेक्ट दर्ज, न शून्य की पुष्टि`],
