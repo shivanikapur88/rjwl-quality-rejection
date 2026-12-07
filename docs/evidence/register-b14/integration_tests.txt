@@ -1,9 +1,9 @@
 Running tests from /home/user/rjwl-analysis/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64)
-/home/user/rjwl-analysis/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) passed (1m 59s 423ms)
+/home/user/rjwl-analysis/src/Quality.Tests.Integration/bin/Debug/net10.0/Quality.Tests.Integration.dll (net10.0|x64) passed (2m 16s 423ms)
 
 Test run summary: Passed!
   total: 113
   failed: 0
   succeeded: 113
   skipped: 0
-  duration: 1m 59s 653ms
+  duration: 2m 16s 597ms
