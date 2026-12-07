@@ -401,6 +401,24 @@ Three separate decisions are kept per version (`Verify`, `Approve` and `Return`)
 
 **Not done (plant decisions):** whether the HOD approves summary rows or single entries; a Hold state; group verify on the live screens; Post Ops booking; switching S1/S2 on. See questions 1–22.
 
+## Round R56 (Astra's review of R55)
+
+Astra's verdict on R55: fit for an isolated synthetic rehearsal; plant-server install, parallel run and live capture stay on hold. R56 fixes the five High, three Medium and one Low finding. Each has a server test (`RegisterR56Tests`) or a screen check (`tools/register/e2e/r56_workflow.js`) that fails on R55 and passes on R56.
+
+| Finding | Fix | Test |
+|---|---|---|
+| H1: a reviewer could not see what they signed ("Production count × 1" for a count of 247) | The verifier's and the HOD's drill-down shows the version's own contents, written by the same `describe` used everywhere else (count, machine, model and die, casting date and shift, "no rejects confirmed", remarks). The Wrong Entry, Return and Approve dialogs repeat it with the version number | `signedContents` |
+| H2: a booking on the wrong station, day or shift could not be put right (Correct cannot change them) | New `POST submissions/{id}/rebook`: the maker books a **returned** entry again at the right station, day or shift. The station, day and shift of an entry never change, so the server writes a **new** entry (state `Submitted`, through verification and approval like any other) and closes the original with the maker's own `Void` decision naming the new entry ("Rebooked at …"). Both are written in one transaction under the target shift's lock. The original keeps its versions and decisions and reads "Rebooked as a new entry". The new number comes from the tablet, so a retry after a lost answer gets the same entry. No stint is needed in the target shift; every other rule of a new entry applies, and a closed target shift is refused. Screen: *Wrong station, day or shift?* on a returned booking | `R56_H2_…` (2), `rebook` |
+| H3: a pending reversal or amendment inflated "awaiting sign-off" | The approved figure changes only when the HOD approves an adjustment. Awaiting figures count new bookings only. `adjustmentsAwaitingApproval` is a separate figure, shown under *The three figures* | `R56_H3_…`, `adjustments` |
+| H4: the HOD could miss an amendment (oldest 1000 read, then filtered in the browser; the summary capped before excluding amendments) | `submissions` and `submissions/counts` take `amendments=true|false`, applied in SQL before the limit; `submissions` also takes `skip` for pages. The HOD's queue reads its own count and pages of 200. The summary leaves amendments out in SQL before its cap and returns `total` | `R56_H4_…` (1000 older bookings), `amendmentQueue` |
+| H5: verifier ≠ approver was not enforced by the database | `db/20` adds trigger `qa.TR_RegisterDecisions_Signers`: a `Verify` or `Approve` by the maker or by anyone who submitted a version is refused (51905), and so is an `Approve` and `Verify` of one version by the same person (51906). Readiness reports the trigger if it is missing | `R56_H5_…` (direct SQL inserts) |
+| M1: PT/FI casting date and shift | Two-level mode: required on the server too (`casting_required`), on submit and on correction. Any mode: the casting shift must be a defined shift (`casting_shift_unknown`) and the casting date not after the day found (`casting_after_detection`). Screen: a correction of a PT/FI reject booked against a machine keeps the machine | `R56_M1_…` (2), `machineKept` |
+| M2: a model or defect filter left from another day hid every booking under "All models" | A filter value not among the new summary's options is dropped | `filterReset` |
+| M3: `db/19` after `db/20` brought back the old index; `db/20` could stop half-way | `db/19` does not create `UX_RegisterDecisions_Version` once `UX_RegisterDecisions_VersionDecision` exists. `db/20` checks the data first (50021 duplicate decisions, 50022 unknown status, 50023 unknown decision) in the same batch as the change, and makes the change in one transaction | `R56_M3_…` (scratch database: drift stops cleanly, then 19→20→19→20 over verified and approved data) |
+| L1: "Correction sent for approval" in two-level mode | "Correction sent for verification." for an ordinary booking | `correctionToast` |
+
+**Upgrade:** run `db/20` again (it adds the trigger; safe to run again), then `db/15`. No new table or column. The app version is unchanged (`app` 14); the offline bundle hashes are rewritten.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -409,8 +427,9 @@ Three separate decisions are kept per version (`Verify`, `Approve` and `Return`)
 | GET | `catalogue` |
 | POST | `shift/start` (B14: an operator's start carries `app`, exactly the current one: `409 app_out_of_date` / `app_not_supported`), `shift/end` |
 | POST | `submissions` (B9: an operator's entry carries `app` (exactly the current app, 14 since B14: an older one `409 app_out_of_date`, any other `409 app_not_supported`); B11: it also carries `attendanceId`, the stint it was punched in (`attendance_mismatch`); a correction carries `replacesSubmissionId`, linked once (`already_corrected`, `replaces_not_retired`, `replaces_invalid`, `submission_id_reused`). B10: `replacesAttemptId`, the retired intermediate number of a correction of a correction (only with `replacesSubmissionId`); a repeat must name the same predecessors; an amendment may name neither (`replaces_invalid`); `409 stint_ended` after the operator handed over at the station, unless the plant QM reopened the shift since) |
-| GET | `submissions`, `submissions/{id}` |
+| GET | `submissions`, `submissions/{id}` (R56: `amendments=true|false` selects amendments or ordinary bookings in SQL before the limit; `skip` pages; `submissions/counts` takes `amendments` too) |
 | GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification) |
+| POST | `submissions/{id}/rebook` (R56): `{submissionId, expectedVersion, stationCode, productionDate, shiftCode, payload, note}`. The maker's own returned entry is booked again as a new entry at another station, day or shift; the original is closed by the maker's `Void` naming it. Refusals: `not_owner`, `not_rebookable`, `stale_version`, `rebook_same_place`, `station_not_assigned`, `action_not_at_station`, `shift_unknown`, `future_date`, `shift_closed`, `submission_id_reused` |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note) |
 | POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
