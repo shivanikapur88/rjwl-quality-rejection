@@ -61,6 +61,9 @@ public sealed class HealthController : ControllerBase
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
         UNION ALL
         SELECT N'sys.sp_getapplock EXECUTE' WHERE ISNULL(HAS_PERMS_BY_NAME(N'sys.sp_getapplock', N'OBJECT', N'EXECUTE'), 0) = 0
+        UNION ALL
+        -- R55: db/20 (two-level review). Its last step adds this column, so the column says every earlier step of db/20 is done.
+        SELECT N'qa.RegisterDecisions ReasonCode (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NULL
         """;
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
@@ -120,7 +123,7 @@ public sealed class HealthController : ControllerBase
                 components["register"] = missing.Count == 0 ? "ok" : "unavailable";
                 if (missing.Count > 0)
                 {
-                    warnings.Add("register: its tables or the API login's rights on them are incomplete; run db/19, then db/15 again (see the database runbook).");
+                    warnings.Add("register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
                     HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError("Readiness: register schema or grants missing: {Missing}", string.Join(", ", missing));
                 }
             }
@@ -569,6 +572,11 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("submissions/counts")]
     public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status) =>
         Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0)));
+
+    /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
+    [HttpGet("review/summary")]
+    public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status) =>
+        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status));
 
     [HttpPost("submissions/{id:guid}/versions")]
     public async Task<IActionResult> Correct(Guid id, [FromBody] Quality.Core.Register.CorrectRequest r) => Map(await _svc.CorrectAsync(Me, id, r));

@@ -806,6 +806,190 @@
       #reconciliation {
         scroll-margin-top: 12px;
       }
+      /* Round 55: plant decisions on roles, shifts and summary review. */
+      .rail button .sub {
+        font-weight: 500;
+      }
+      .metrics {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .metric h3 {
+        margin: 0 0 8px;
+        font-size: 0.98rem;
+        letter-spacing: -0.01em;
+      }
+      .metric dl {
+        margin: 0;
+        display: grid;
+        gap: 6px;
+      }
+      .metric dl div {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 4px 10px;
+        flex-wrap: wrap;
+        border-top: 1px solid #dfe4ea;
+        padding-top: 5px;
+      }
+      .metric dl div:first-child {
+        border-top: 0;
+        padding-top: 0;
+      }
+      .metric dt {
+        font-weight: 600;
+        color: #364a63;
+      }
+      .metric dd {
+        margin: 0;
+        font-weight: 750;
+        font-variant-numeric: tabular-nums;
+      }
+      .metric .lead dd {
+        font-size: clamp(1.3rem, 2.4vw, 1.8rem);
+        letter-spacing: -0.03em;
+      }
+      .metric .aside {
+        margin: 8px 0 0;
+        font-weight: 500;
+        color: #364a63;
+      }
+      input[readonly] {
+        background: #eef1f4;
+        border-style: dashed;
+        color: #172b43;
+        font-weight: 650;
+      }
+      .clock-basis {
+        font-weight: 650;
+        color: #1f3a5f;
+        margin: 8px 0 0;
+      }
+      .bound {
+        background: #fff3db;
+        color: #684100;
+        border-left: 4px solid #a16c07;
+        padding: 10px 14px;
+        margin: 14px 0 0;
+      }
+      .mnote {
+        background: #f3f5f8;
+        border-left: 3px solid #6682a3;
+        padding: 8px 11px;
+        margin: 8px 0;
+        font-size: 0.9rem;
+      }
+      .pick,
+      .choice-check {
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+        padding: 8px 12px;
+        border: 1px solid #8799ae;
+        border-radius: 6px;
+        background: #fff;
+        margin: 10px 0 0;
+        cursor: pointer;
+      }
+      .pick input {
+        width: 22px;
+        height: 22px;
+        min-height: 0;
+        margin: 0;
+        accent-color: var(--accent);
+      }
+      .pick:has(:checked) {
+        border-color: var(--accent);
+        background: #e8eef7;
+      }
+      .trial {
+        border: 2px dashed #a16c07;
+        background: #fffaf0;
+        border-radius: 8px;
+        padding: 12px 14px;
+        margin: 12px 0;
+      }
+      .trial p {
+        margin: 4px 0 10px;
+      }
+      .trial-label {
+        color: #684100;
+        font-weight: 750;
+      }
+      .qlist {
+        padding-left: 26px;
+        margin: 0;
+      }
+      .qlist li {
+        padding: 8px 0;
+        border-top: 1px solid #dfe4ea;
+      }
+      .qlist li:first-child {
+        border-top: 0;
+      }
+      .qlist p {
+        margin: 3px 0 0;
+      }
+      .assume {
+        font-weight: 750;
+        color: #1f3a5f;
+      }
+      .outcome-figures {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+        gap: 8px;
+        margin: 12px 0;
+      }
+      .outcome-figures div {
+        background: #f3f5f8;
+        border-radius: 6px;
+        padding: 10px 12px;
+      }
+      .outcome-figures dt {
+        font-size: 0.82rem;
+        font-weight: 650;
+        color: #364a63;
+      }
+      .outcome-figures dd {
+        margin: 2px 0 0;
+        font-weight: 750;
+        overflow-wrap: anywhere;
+      }
+      .summary-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+        gap: 12px;
+      }
+      td .row {
+        flex-wrap: nowrap;
+      }
+      td button {
+        min-height: 44px;
+        padding: 6px 12px;
+      }
+      .state-held {
+        background: #f3e8fb;
+        color: #5a2a7a;
+      }
+      .state-approved {
+        background: #e2f2e9;
+        color: #155a3d;
+      }
+      @media (max-width: 780px) {
+        .metrics {
+          grid-template-columns: 1fr;
+        }
+      }
+      @media (max-width: 540px) {
+        .metrics {
+          grid-template-columns: 1fr;
+        }
+        .rail button .sub {
+          display: block;
+          font-size: 0.72rem;
+        }
+      }
     </style>
   </head>
   <body>
@@ -835,699 +1019,311 @@
     </div>
     <script>
       "use strict";
-      // Only public layout headings are used. No workbook records are included.
+      // Synthetic rehearsal. Only public layout headings are used; every person, model and figure is made up.
       const catalog = {
         casting: [
-          "Warm-Up",
-          "Bore B/H CR",
-          "Spoke B.H CR",
-          "Rim Non Filling",
-          "Hub Non Filling",
-          "Pin Deep CR",
-          "CI Ring Crack CR",
-          "Hub Crack CR",
-          "Spoke Crack CR",
-          "Spk Non-Filling",
-          "Spoke Bend CR",
-          "Cold Shot CR",
-          "Gate Broken",
-          "Hub Bend CR",
-          "Riser Cut CR",
-          "Gas Block CR",
-          "Casting Jam",
-          "Hub B/H",
-          "CI Ring Shift CR",
-          "CI Ring Flash",
-          "Rim Bend/Casting bend",
-          "Dent CR",
-          "Shrinkage CR",
-          "Side Mould M/M",
-          "Riser Non Filling",
-          "Sand Drop",
-          "Engraving Not Visible",
-          "Others CR",
+          "Warm-Up", "Bore B/H CR", "Spoke B.H CR", "Rim Non Filling", "Hub Non Filling", "Pin Deep CR",
+          "CI Ring Crack CR", "Hub Crack CR", "Spoke Crack CR", "Spk Non-Filling", "Spoke Bend CR", "Cold Shot CR",
+          "Gate Broken", "Hub Bend CR", "Riser Cut CR", "Gas Block CR", "Casting Jam", "Hub B/H", "CI Ring Shift CR",
+          "CI Ring Flash", "Rim Bend/Casting bend", "Dent CR", "Shrinkage CR", "Side Mould M/M", "Riser Non Filling",
+          "Sand Drop", "Engraving Not Visible", "Others CR",
         ],
         mr: [
-          "BEARING BORE O/S",
-          "CHATTERING",
-          "DIMENSION NG",
-          "POWER CUT",
-          "WALL THICKNESS NG",
-          "SETTING",
-          "DENT",
-          "VALVE HOLE OUT",
-          "M/C STEP",
-          "INSERT BROKEN",
-          "OVALITY",
-          "CI RING CHIP OFF",
-          "M/C SHIFT",
-          "WHEEL SLIP",
-          "CI RING DIA O/S",
-          "RIM UNCLEAN",
-          "OPERATION MISS",
-          "RUN OUT NG",
-          "VMC OUT",
-          "OTHERS",
+          "BEARING BORE O/S", "CHATTERING", "DIMENSION NG", "POWER CUT", "WALL THICKNESS NG", "SETTING", "DENT",
+          "VALVE HOLE OUT", "M/C STEP", "INSERT BROKEN", "OVALITY", "CI RING CHIP OFF", "M/C SHIFT", "WHEEL SLIP",
+          "CI RING DIA O/S", "RIM UNCLEAN", "OPERATION MISS", "RUN OUT NG", "VMC OUT", "OTHERS",
         ],
         cram: [
-          "C.I. RING UNCLEAN",
-          "C.I. RING SHIFT CRAM",
-          "C.I. RING CRACK CRAM",
-          "C.I. RING BROKEN",
-          "C.I. RING BLOW HOLE",
-          "B.H ON RIM",
-          "RIM PROFILE UNCLEAN",
-          "HUB BEND CRAM",
-          "B.H. ON HUB",
-          "PIN DEEP CRAM",
-          "LUG HEIGHT O/S /UNCLEAN",
-          "OD UNCLEAN",
-          "NON FILLING",
-          "RISER CUT CRAM",
-          "BORE SHIFT",
-          "SPOKE B/H",
-          "COLD SHOT CRAM",
-          "CASTING CRACK",
-          "BORE BLOW HOLE",
-          "AIR LEAKAGE",
-          "POROSITY",
-          "DENT CRAM",
-          "SHRINKAGE CRAM",
-          "HARDNESS LOW",
-          "BORE FACE U/C",
-          "RISER FACE UNCLEAN",
-          "OVER DIE COAT",
-          "GAS BLOCK CRAM",
-          "CATCHING",
-          "RUN OUT",
-          "SPOKE BEND CRAM",
-          "PAINT PEEL OFF",
-          "OVER DFT",
-          "OTHERS CRAM",
+          "C.I. RING UNCLEAN", "C.I. RING SHIFT CRAM", "C.I. RING CRACK CRAM", "C.I. RING BROKEN", "C.I. RING BLOW HOLE",
+          "B.H ON RIM", "RIM PROFILE UNCLEAN", "HUB BEND CRAM", "B.H. ON HUB", "PIN DEEP CRAM", "LUG HEIGHT O/S /UNCLEAN",
+          "OD UNCLEAN", "NON FILLING", "RISER CUT CRAM", "BORE SHIFT", "SPOKE B/H", "COLD SHOT CRAM", "CASTING CRACK",
+          "BORE BLOW HOLE", "AIR LEAKAGE", "POROSITY", "DENT CRAM", "SHRINKAGE CRAM", "HARDNESS LOW", "BORE FACE U/C",
+          "RISER FACE UNCLEAN", "OVER DIE COAT", "GAS BLOCK CRAM", "CATCHING", "RUN OUT", "SPOKE BEND CRAM",
+          "PAINT PEEL OFF", "OVER DFT", "OTHERS CRAM",
         ],
       };
+      // Sheet stages (where a booking is counted).
       const stages = {
         gdc: "1 · GDC",
-        post: "2 · Post operations",
-        mr: "3A · Machine shop MR",
-        mc: "3B · Machine shop CRAM",
+        post: "2 · Post Operations",
+        mr: "3A · Machine Shop MR",
+        mc: "3B · Machine Shop CRAM",
         pt: "4 · PT CRAM",
         fi: "5 · FI CRAM",
       };
-      const columns = (s) =>
-        catalog[
-          s === "mr" ? "mr" : ["post", "gdc"].includes(s) ? "casting" : "cram"
-        ];
-      const machines = {
-        gdc: ["CAST-01", "CAST-02"],
-        post: ["POST-01"],
-        mr: ["MC-01", "MC-02"],
-        mc: ["MC-01", "MC-02"],
-        pt: ["PT-01"],
-        fi: ["FI-01"],
+      const stageShort = {
+        gdc: "GDC",
+        post: "Post Operations",
+        mr: "Machine Shop MR",
+        mc: "Machine Shop CRAM",
+        hold: "Machine Shop · Hold – joint check",
+        pt: "PT",
+        fi: "FI",
       };
+      const stageOrder = ["gdc", "post", "mr", "mc", "hold", "pt", "fi"];
+      // Booking points the maker chooses from.
+      const bookingPoints = [
+        ["gdc", "GDC"],
+        ["post", "Post Operations"],
+        ["ms", "Machine Shop"],
+        ["pt", "PT"],
+        ["fi", "FI"],
+      ];
+      const msClasses = [
+        ["mr", "MR – machining or handling caused it"],
+        ["mc", "CRAM – machining exposed a casting defect"],
+        ["hold", "Hold – joint check (cause unclear)"],
+      ];
+      const machines = { gdc: ["CAST-01", "CAST-02"], ms: ["MC-01", "MC-02"] };
+      const locations = ["Fettling", "Heat Treatment", "Shot Blasting"];
       const models = { "Demo Front": ["C1", "C2"], "Demo Rear": ["R1", "R2"] };
       const operations = {
         gdc: ["Welding"],
-        post: ["Welding", "Finishing"],
-        mr: ["Bearing bore"],
-        mc: ["Bearing bore"],
-        pt: ["Welding", "Runout"],
+        post: ["Welding", "RCM welding", "Finishing"],
+        ms: ["Bearing bore"],
+        pt: ["Welding", "RCM welding", "Runout"],
         fi: ["Casting rework", "Paint rework"],
       };
-      const decisions = [
-        [
-          "Post-operations warm-up",
-          "The workbook has a Warm-Up column. The maker flow offers CR or rework here. Quality must identify its source before enabling this punch.",
-        ],
-        [
-          "Setting and machining exposure",
-          "The MR sheet displays Setting but excludes it from Rej. Qty. The existing register books setting once under CR. Confirm department ownership and the source of quantity received from casting.",
-        ],
-        [
-          "Cavity and machine",
-          "The slides ask for machine, model and cavity at each station. Confirm what downstream operators can identify and when “Unknown” may be accepted.",
-        ],
-        [
-          "Review and shift cover",
-          "Quality must name the verifier and approver for each shift, whether the same person may act at both levels, and who covers absence.",
-        ],
-        [
-          "Rework and repeat sightings",
-          "Confirm the identity used for one wheel, what OK and NG mean, when NG becomes final scrap, and whether RCM welding belongs in the morning total.",
-        ],
-        [
-          "One-piece entry and dates",
-          "Confirm batch exceptions, the source of casting date for a late leak, and how to reopen a closed reporting period.",
-        ],
+      const people = {
+        "Demo PE-1": "Process Engineer · S1",
+        "Demo PE-2": "Process Engineer · S2",
+        "Demo SI": "Section Incharge · general shift",
+        "Demo HOD": "HOD · general shift",
+      };
+      const makers = ["Demo PE-1", "Demo PE-2"];
+      const reasons = [
+        "Wrong defect",
+        "Wrong quantity",
+        "Wrong model",
+        "Wrong stage or location",
+        "Wrong date or shift",
+        "Other",
       ];
-      const workshopCases = [
-        [
-          "Warm-up",
-          "One warm-up wheel at casting appears again during post operations.",
-          [
-            ["Choose an interpretation", ""],
-            [
-              "Carry the earlier count",
-              "One warm-up wheel across both stages. Post operations shows a reference to the GDC punch.",
-            ],
-            [
-              "New warm-up event",
-              "Two events would be visible. Quality must identify whether there are two distinct wheels before counting a second loss.",
-            ],
-            [
-              "Leave the post column unused",
-              "One warm-up punch at GDC. The post-operations column has no entry.",
-            ],
-          ],
-        ],
-        [
-          "Setting",
-          "Of 100 wheels received, one has a machining defect and one is used for setting.",
-          [
-            ["Choose an interpretation", ""],
-            [
-              "Read the supplied MR sheet",
-              "MR Rej. Qty = 1 of 100 (1.00%). Setting is displayed separately.",
-            ],
-            [
-              "Review the existing CR booking",
-              "One MR reject and one setting booked under CR. Two distinct wheels in the combined loss count.",
-            ],
-          ],
-        ],
-        [
-          "Rework follow-up",
-          "Three wheels receive one operation each. Two pass and one is seen at FI.",
-          [
-            ["Choose an interpretation", ""],
-            [
-              "NG awaits disposition",
-              "3 operations, 2 recovered wheels, 1 unresolved wheel, 0 final rejects from this case.",
-            ],
-            [
-              "FI confirms final scrap",
-              "3 operations, 2 recovered wheels, 1 final rejected wheel. Further observations reference that wheel.",
-            ],
-          ],
-        ],
+      const SHIFT_NOTE = "Shift timings: S1 06:00–18:00, S2 18:00–06:00 (placeholder, awaiting plant confirmation)";
+      const TRIAL_LABEL = "Trial for Quality's decision – not in the live register";
+      const AFTER_LABEL = "Recorded by FI inspector (placeholder, awaiting plant)";
+      const questions = [
+        ["S1/S2 start and end times", "S1 06:00–18:00 and S2 18:00–06:00 (12-hour shifts; S2 runs overnight like C)"],
+        ["S2 entries after midnight", "S2 entry after midnight belongs to the shift's start date."],
+        ["Old A/B/C shift records", "Old A/B/C records stay A/B/C."],
+        ["Who books Post Operations, Machine Shop CRAM and FI", "Post Operations, Machine Shop CRAM and FI handled by the same people as GDC, Machine Shop MR and PT."],
+        ["Review of S2 entries", "S2 entries wait for next morning's verification/approval."],
+        ["Verifying and approving the same entry", "One person may not both verify and approve the same entry."],
+        ["Punches per wheel", "One punch per wheel."],
+        ["What stays on the form after Save", "After Save, person, stage and shift stay; everything else clears."],
+        ["Auto-filled detection date and shift", "Maker can't edit auto-filled detection date/shift; correction with a reason."],
+        ["Confirming several bookings together", "Group \"Correct Entry\" shown as a trial; live keeps one at a time."],
+        ["Reasons for a Wrong Entry", "Return reasons list as above: Wrong defect, Wrong quantity, Wrong model, Wrong stage or location, Wrong date or shift, Other (typed text required for Other)."],
+        ["Result after rework", "FI inspector records pass/fail after rework."],
+        ["HOD approval view", "HOD approves summary rows that open to show entries."],
+        ["DPR booking of a PT → FI scrap", "DPR books the PT→FI scrap to PT on PT's date (written reply) – an earlier message said final stage; needs sign-off."],
+        ["Warm-Up", "Warm-Up shown separately, not in the rejected total."],
+        ["RCM welding", "RCM welding shown separately."],
+        ["Machine setting", "Machine setting: current calculation unchanged until a worked example arrives (setting uses already-rejected wheels per plant; no new rejected wheel is created)."],
+        ["Leak fail then retest pass", "Leak fail then retest pass: how booked – open."],
+        ["Morning meeting", "Morning meeting shows approved and pending, labelled."],
+        ["Shift close and month close", "Shift close with pending entries / corrections after month close – open."],
+        ["Revised worksheets", "Revised worksheets awaited (Post Ops, MR incl. cavity, PT, FI, Paint Peel Off / Over DFT / Air Leakage)."],
+        ["End-to-end trace", "One completed shift traced end to end – awaited."],
       ];
-      function wheelTrial() {
-        return panel("Trace one wheel from PT to the DPR",
-          '<p>Synthetic wheel W-201, model SYN-MODEL-A. Both days have 100 wheels cast and 100 machined. The two welds are separate operations on the same wheel.</p>' +
-          table(["Step", "Shop-floor record", "Review evidence"], [
-            ["1 May · PT", "Maker records the first observation for W-201.", "Verifier checks the physical wheel and the observation."],
-            ["1 May · rework", "Weld 1 and weld 2 both reference W-201.", "Record both operations. A second weld is still the same wheel."],
-            ["2 May · FI", "FI records the disposition against W-201.", "Approver reviews the observation, both welds and FI disposition."]
-          ], "Proposed trace for Quality to confirm") +
-          label("FI outcome", select("trialOutcome", ["Awaiting decision", "Accepted after rework", "Scrap approved"].map(v => [v,v]), "Awaiting decision")) +
-          '<div id="trialRules" hidden>' +
-          label("Credit the rejection to", select("trialStage", [["","Choose a stage"],["PT","PT CRAM"],["FI","FI CRAM"]], "")) +
-          label("Book the rejection on", select("trialDay", [["","Choose a day"],["1","1 May · detection"],["2","2 May · disposition"]], "")) + '</div>' +
-          '<div id="trialTrace" aria-live="polite">' + wheelTrace("Awaiting decision", "", "") + '</div>');
-      }
-      function wheelTrace(outcome, stage, day) {
-        const rows = [
-          ["GDC", "Production basis only", "Rej. Trends!B41 and B42 · 100 each"],
-          ["Post Operations", "No event for this wheel", "No separate Post Operations loss"],
-          ["Machine Shop MR", "No machining rejection", "Rej. Trends!H41 and H42 · 0"],
-          ["Machine Shop CRAM", "No observation here", "No machine-shop defect quantity for W-201"],
-          ["PT CRAM", "First observation on 1 May", "No final posting selected"],
-          ["FI CRAM", "Disposition on 2 May", "No final posting selected"],
-          ["PT welding", "2 operations on 1 wheel", "Detailed Rework Data!J6 and J37 · 2 each (day and month)"]
-        ];
-        let result = "Official rejection figure awaits Quality’s decision.";
-        if (outcome === "Accepted after rework") {
-          result = "Accepted scenario: 0 rejected wheels, 2 welding operations. Daily CRAM is 0 on both days.";
-          for (const i of [4, 5]) rows[i][2] = "No reject posted";
-        } else if (outcome === "Scrap approved" && stage && day) {
-          const row = day === "1" ? 5 : 44;
-          const reg = day === "1" ? 41 : 42;
-          rows[4][2] = rows[5][2] = "No reject posted at this stage";
-          rows[stage === "PT" ? 4 : 5][2] = stage + "!E" + row + " defect and " + stage + "!G" + row + " total · 1 each";
-          result = "Scrap scenario: 1 rejected wheel, 2 welding operations. Rej. Trends!K" + reg +
-            " = 1. Dashboard CRAM is 1 on " + day + " May and 0 on the other day. Monthly Overall is 1 / 200 = 0.50%.";
-        } else if (outcome === "Scrap approved") result = "Choose both a stage and a date to preview the posting.";
-        return '<p class="note">' + esc(result) + '</p>' + table(["Booking point", "Contribution", "Synthetic workbook trace"], rows, "Six booking points and rework");
-      }
-      function workshop() {
-        return panel(
-          "Compare booking interpretations",
-          '<p class="note">Change a worked example for discussion. The examples use separate figures from the six booking sheets.</p>' +
-            workshopCases
-              .map(
-                ([name, prompt, opts], i) =>
-                  '<div class="entry"><h3>' +
-                  esc(name) +
-                  "</h3><p>" +
-                  esc(prompt) +
-                  "</p>" +
-                  label(
-                    "Interpretation",
-                    select(
-                      "case" + i,
-                      opts.map(([title], j) => [String(j), title]),
-                      "0",
-                      'data-case="' + i + '"',
-                    ),
-                  ) +
-                  '<p id="answer' +
-                  i +
-                  '" role="status"></p></div>',
-              )
-              .join(""),
-        );
-      }
-      const roles = ["Maker", "Verifier", "Approver", "Management"];
       const states = {
-        local: "Saved on mock tablet",
-        submitted: "Awaiting verification",
-        verified: "Awaiting final approval",
-        returned: "Returned to maker",
-        posted: "Posted",
-        reversed: "Reversed",
-        void: "Voided",
+        local: "Saved on this tablet",
+        submitted: "Submitted for verification",
+        verified: "Verified · awaiting approval",
+        returned: "Returned for correction",
+        held: "Held – joint check",
+        approved: "Approved",
       };
-      const owner = {
-        local: "Maker",
-        submitted: "Verifier",
-        verified: "Approver",
-        returned: "Maker",
-        posted: "Management",
-        reversed: "Management",
-        void: "Management",
-      };
+      const DEFAULT_CLOCK = "2026-12-05T10:15";
+      const clockRe = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+      const key = "rjwl.synthetic.booking.preview.v2";
+
       const $ = (id) => document.getElementById(id);
       const esc = (x) =>
         String(x ?? "").replace(
           /[&<>"']/g,
-          (c) =>
-            ({
-              "&": "&amp;",
-              "<": "&lt;",
-              ">": "&gt;",
-              '"': "&quot;",
-              "'": "&#39;",
-            })[c],
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
         );
       const opt = (items, selected) =>
         items
           .map((item) => {
             const [v, t] = Array.isArray(item) ? item : [item, item];
-            return (
-              '<option value="' +
-              esc(v) +
-              '"' +
-              (v === selected ? " selected" : "") +
-              ">" +
-              esc(t) +
-              "</option>"
-            );
+            return '<option value="' + esc(v) + '"' + (v === selected ? " selected" : "") + ">" + esc(t) + "</option>";
           })
           .join("");
-      const label = (t, html) => "<label>" + esc(t) + html + "</label>";
+      const label = (t, html, extra = "") => "<label" + extra + ">" + esc(t) + html + "</label>";
       const select = (id, items, val, extra = "") =>
-        '<select id="' +
-        id +
-        '" ' +
-        extra +
-        ">" +
-        opt(items, val) +
-        "</select>";
+        '<select id="' + id + '" ' + extra + ">" + opt(items, val) + "</select>";
+      const sel = (id, items, val, placeholder, extra = "") =>
+        select(id, placeholder ? [["", placeholder], ...items] : items, val ?? "", extra);
       const button = (t, act, id = "", primary = false) =>
-        '<button type="button" data-act="' +
-        act +
-        '" data-id="' +
-        esc(id) +
-        '" class="' +
-        (primary ? "primary" : "") +
-        '">' +
-        esc(t) +
-        "</button>";
-      const panel = (title, body) =>
-        '<section class="panel"><h2>' +
-        esc(title) +
-        "</h2>" +
-        body +
-        "</section>";
-      const metric = (t, n) =>
-        '<div class="metric"><b>' + esc(n) + "</b>" + esc(t) + "</div>";
-      const day = "2026-12-05",
-        key = "rjwl.synthetic.booking.preview.v1";
-      function log(e, role, action, details = "") {
-        e.audit.push({ role, action, details, at: new Date().toISOString() });
+        '<button type="button" data-act="' + act + '" data-id="' + esc(id) + '" class="' + (primary ? "primary" : "") + '">' + esc(t) + "</button>";
+      const panel = (title, body, id = "") =>
+        "<section class=\"panel\"" + (id ? ' id="' + id + '"' : "") + "><h2>" + esc(title) + "</h2>" + body + "</section>";
+      const plural = (n, one, many) => n + " " + (n === 1 ? one : many);
+      const unitOf = (e) => (e.kind === "Rework" ? ["operation", "operations"] : e.kind === "Receipt" ? ["piece received", "pieces received"] : ["wheel", "wheels"]);
+      const qtyText = (e, n = e.qty ?? 1) => plural(n, ...unitOf(e));
+      const sumQty = (list) => list.reduce((s, e) => s + (e.qty ?? 1), 0);
+      const pointOf = (s) => (["mr", "mc", "hold"].includes(s) ? "ms" : s);
+      function addDays(d, n) {
+        const t = new Date(d + "T00:00:00Z");
+        t.setUTCDate(t.getUTCDate() + n);
+        return t.toISOString().slice(0, 10);
       }
-      function entry(
-        id,
-        wheel,
-        stage,
-        kind,
-        defect,
-        status = "submitted",
-        extras = {},
-      ) {
-        const e = {
-          id,
-          wheel,
-          stage,
-          kind,
-          defect,
-          status,
-          model: "Demo Front",
-          cavity: "C1",
-          machine: machines[stage][0],
-          shift: "A",
-          date: day,
-          cast: day,
-          cause: kind === "Rework" ? "CASTING CRACK" : "",
-          outcome: "",
-          revision: 1,
-          audit: [],
-          ...extras,
+      // Production day and shift for a tablet clock reading. S2 after midnight belongs to the day the shift started.
+      function shiftOf(clock) {
+        const d = clock.slice(0, 10),
+          h = Number(clock.slice(11, 13));
+        if (h >= 6 && h < 18) return { date: d, shift: "S1" };
+        if (h >= 18) return { date: d, shift: "S2" };
+        return { date: addDays(d, -1), shift: "S2" };
+      }
+      function defectLabel(e) {
+        return e.kind === "Rework" ? e.operation + " · rework of " + e.defect : e.defect;
+      }
+      function place(e) {
+        const cls = { gdc: "CR", post: "CR", mr: "MR", mc: "CRAM", hold: "Hold – joint check", pt: "CRAM", fi: "CRAM" }[e.stage];
+        const where = e.stage === "post" ? e.location : e.machine;
+        const head = pointOf(e.stage) === "ms" ? "Machine Shop" : stageShort[e.stage];
+        return [head, where, e.kind === "Receipt" ? "Receipt" : cls].filter(Boolean).join(" · ");
+      }
+      function defectChoices(point, cls, kind) {
+        let list;
+        if (point === "gdc") list = catalog.casting;
+        else if (point === "post") list = catalog.casting.filter((v) => v !== "Warm-Up");
+        else if (point === "ms")
+          list = cls === "mr" ? catalog.mr : cls === "mc" ? catalog.cram : cls === "hold" ? [...catalog.mr, ...catalog.cram] : [];
+        else list = catalog.cram;
+        return kind === "Rework" ? list.filter((v) => !["Warm-Up", "SETTING"].includes(v)) : list;
+      }
+      const columns = (s) => catalog[s === "mr" ? "mr" : ["post", "gdc"].includes(s) ? "casting" : "cram"];
+      const fieldsOf = ["stage", "date", "shift", "machine", "location", "model", "cavity", "kind", "defect", "operation", "castDate", "castShift", "afterRework", "qty", "note"];
+      const snapshot = (e) => Object.fromEntries(fieldsOf.map((k) => [k, e[k]]));
+      function describe(e) {
+        return [
+          stageShort[e.stage],
+          e.machine || e.location,
+          e.model,
+          e.cavity,
+          e.date + " " + e.shift,
+          e.kind,
+          defectLabel(e),
+          e.castDate ? "cast " + e.castDate + " " + e.castShift : "",
+          e.kind === "Receipt" ? e.qty + " received" : "",
+          e.note ? "note: " + e.note : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+      }
+
+      let data = null,
+        screen = "Maker",
+        reportStage = "gdc",
+        period = "2026-12",
+        writeWarning = false;
+      const signed = { Verifier: "Demo SI", Approver: "Demo HOD" };
+      const ui = { vf: { date: "", model: "", defect: "" }, vOpen: "", aOpen: "", trial: false, picks: [] };
+
+      function log(e, who, action, details = "") {
+        e.audit.push({ who, action, details, at: data ? data.clock.replace("T", " ") : e.at.replace("T", " ") });
+      }
+      function blankDraft(keep = {}) {
+        return {
+          person: keep.person || "Demo PE-1",
+          point: keep.point || "gdc",
+          machine: "", location: "", msClass: "", model: "", cavity: "", kind: "Reject",
+          defect: "", operation: "", cause: "", afterRework: "", castDate: "", castShift: "",
+          received: "", note: "", fixDate: "", fixShift: "", fixReason: "",
         };
-        log(
-          e,
-          "Maker",
-          "Punched",
-          [
-            e.wheel,
-            e.machine,
-            e.model,
-            e.cavity,
-            e.date,
-            e.shift,
-            e.kind,
-            e.defect,
-            e.cause,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-        );
-        if (["verified", "posted"].includes(status))
-          log(e, "Verifier", "Verified", e.outcome);
-        if (status === "posted") log(e, "Approver", "Posted");
+      }
+      function makeEntry(id, f, status) {
+        const det = shiftOf(f.at);
+        const e = {
+          id, status, revision: 1, verifier: "", approver: "", ret: null, delivered: false,
+          machine: "", location: "", castDate: "", castShift: "", afterRework: "", operation: "",
+          cavity: "", note: "", qty: 1, audit: [],
+          ...f,
+          date: f.date || det.date,
+          shift: f.shift || det.shift,
+        };
+        e.original = snapshot(e);
+        log(e, e.maker, "Punched", describe(e));
+        if (status === "submitted") log(e, "Tablet", "Submitted for verification");
+        if (status === "held") log(e, "Tablet", "Held for joint check (GDC + Machine Shop Quality)");
+        if (["verified", "approved"].includes(status)) {
+          e.verifier = "Demo SI";
+          log(e, "Demo SI", "Correct Entry");
+        }
+        if (status === "approved") {
+          e.approver = "Demo HOD";
+          log(e, "Demo HOD", "Approved");
+        }
         return e;
       }
       function seed() {
-        return {
-          version: 1,
-          next: 15,
-          offline: false,
-          loseAnswer: false,
-          entries: [
-            entry(1, "W-101", "pt", "Rework", "Welding", "posted", {
-              outcome: "OK",
-            }),
-            entry(2, "W-102", "pt", "Rework", "Welding", "posted", {
-              outcome: "OK",
-            }),
-            entry(3, "W-103", "pt", "Rework", "Welding", "posted", {
-              outcome: "NG",
-            }),
-            entry(4, "W-103", "fi", "Reject", "CASTING CRACK", "submitted"),
-            entry(5, "W-104", "gdc", "Reject", "Warm-Up", "posted"),
-            entry(6, "W-105", "mr", "Reject", "SETTING", "posted"),
-            entry(7, "W-106", "mr", "Reject", "CHATTERING", "posted"),
-            entry(8, "W-107", "mc", "Reject", "AIR LEAKAGE", "verified", {
-              cast: "2026-11-30",
-            }),
-            entry(9, "W-108", "post", "Reject", "Cold Shot CR", "posted"),
-            entry(10, "W-109", "gdc", "Reject", "Cold Shot CR", "posted"),
-            entry(11, "W-110", "fi", "Rework", "Paint rework", "submitted"),
-            entry(12, "W-111", "pt", "Reject", "POROSITY", "posted"),
-            entry(13, "W-112", "mc", "Reject", "POROSITY", "posted"),
-            entry(14, "—", "mr", "Receipt", "Received from casting", "posted", {
-              qty: 100,
-              cavity: "—",
-              customer: "Demo customer",
-            }),
-          ],
+        const d = {
+          version: 2, next: 1, offline: false, loseAnswer: false, clock: DEFAULT_CLOCK,
+          ptfi: "awaiting", boundId: null, editId: null, draftBackup: null, draft: blankDraft(), entries: [],
         };
+        const add = (f, status) => d.entries.push(makeEntry(d.next++, { model: "Demo Front", cavity: "C1", kind: "Reject", ...f }, status));
+        add({ maker: "Demo PE-1", stage: "gdc", machine: "CAST-01", defect: "Cold Shot CR", at: "2026-12-04T09:10" }, "approved");
+        add({ maker: "Demo PE-2", stage: "gdc", machine: "CAST-02", defect: "Warm-Up", at: "2026-12-04T20:35" }, "approved");
+        add({ maker: "Demo PE-1", stage: "post", location: "Fettling", defect: "Spk Non-Filling", at: "2026-12-04T11:05" }, "approved");
+        add({ maker: "Demo PE-1", stage: "mr", machine: "MC-01", defect: "CHATTERING", at: "2026-12-04T12:20" }, "approved");
+        add({ maker: "Demo PE-2", stage: "mr", machine: "MC-02", defect: "SETTING", at: "2026-12-04T21:10" }, "approved");
+        add({ maker: "Demo PE-1", stage: "mr", kind: "Receipt", machine: "MC-01", cavity: "—", defect: "Received from casting", qty: 100, customer: "Demo customer", at: "2026-12-04T08:30" }, "approved");
+        add({ maker: "Demo PE-1", stage: "mc", machine: "MC-01", defect: "POROSITY", at: "2026-12-04T13:40" }, "approved");
+        add({ maker: "Demo PE-1", stage: "pt", model: "Demo Rear", cavity: "R1", defect: "AIR LEAKAGE", castDate: "2026-12-03", castShift: "S2", at: "2026-12-04T15:00" }, "approved");
+        add({ maker: "Demo PE-1", stage: "pt", kind: "Rework", model: "Demo Rear", cavity: "R2", operation: "Welding", defect: "POROSITY", castDate: "2026-12-03", castShift: "S1", at: "2026-12-04T15:30" }, "approved");
+        add({ maker: "Demo PE-2", stage: "pt", kind: "Rework", model: "Demo Rear", cavity: "R1", operation: "RCM welding", defect: "SHRINKAGE CRAM", castDate: "2026-12-03", castShift: "S2", at: "2026-12-04T22:15" }, "approved");
+        add({ maker: "Demo PE-1", stage: "fi", kind: "Rework", operation: "Paint rework", defect: "PAINT PEEL OFF", castDate: "2026-12-04", castShift: "S1", afterRework: "OK", at: "2026-12-05T09:05" }, "submitted");
+        add({ maker: "Demo PE-2", stage: "fi", model: "Demo Rear", cavity: "R1", defect: "CASTING CRACK", castDate: "2026-12-03", castShift: "S2", at: "2026-12-04T23:40" }, "verified");
+        add({ maker: "Demo PE-1", stage: "hold", machine: "MC-02", cavity: "C2", defect: "BORE BLOW HOLE", note: "Blow hole opened by boring; cause unclear", at: "2026-12-05T09:40" }, "held");
+        add({ maker: "Demo PE-2", stage: "gdc", machine: "CAST-02", model: "Demo Rear", cavity: "R2", defect: "Gas Block CR", at: "2026-12-05T02:10" }, "submitted");
+        // Worked example: ten one-wheel punches with the same date, model and defect; one note shows a wrong defect.
+        for (let i = 0; i < 10; i++) {
+          const m = 8 * 60 + 20 + i * 9;
+          add(
+            {
+              maker: "Demo PE-1", stage: "gdc", machine: "CAST-0" + (1 + (i % 2)), cavity: "C" + (1 + (i % 2)), defect: "Cold Shot CR",
+              note: i === 4 ? "Knock-out check: spoke shows gas block, not cold shot" : "",
+              at: "2026-12-05T" + String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"),
+            },
+            "submitted",
+          );
+        }
+        return d;
       }
-      let data = seed(),
-        screen = "Maker",
-        stage = "gdc",
-        reportStage = "gdc",
-        period = "2026-12",
-        editId = null,
-        writeWarning = false;
+      let urlNow = null;
+      try {
+        const q = new URLSearchParams(location.search).get("now");
+        if (q && clockRe.test(q)) urlNow = q;
+      } catch {}
+      data = seed();
       try {
         const saved = JSON.parse(sessionStorage.getItem(key));
-        if (saved?.version === 1 && Array.isArray(saved.entries)) data = saved;
+        if (saved?.version === 2 && Array.isArray(saved.entries)) data = saved;
       } catch {
         writeWarning = true;
       }
+      if (urlNow) data.clock = urlNow;
       function save() {
         try {
           sessionStorage.setItem(key, JSON.stringify(data));
         } catch {
           writeWarning = true;
         }
-        if (writeWarning)
-          $("storage").textContent =
-            "Browser storage unavailable. Keep this tab open during the rehearsal.";
+        if (writeWarning) $("storage").textContent = "Browser storage unavailable. Keep this tab open during the rehearsal.";
       }
       function message(t) {
         $("message").textContent = t;
       }
-      function audit(e) {
-        return (
-          "<details><summary>Entry " +
-          e.id +
-          " history</summary><ol>" +
-          e.audit
-            .map(
-              (a) =>
-                "<li>" +
-                esc(
-                  a.role +
-                    " · " +
-                    a.action +
-                    (a.details ? " · " + a.details : "") +
-                    " · " +
-                    a.at,
-                ) +
-                "</li>",
-            )
-            .join("") +
-          "</ol></details>"
-        );
-      }
-      function card(e, actions = "") {
-        const facts = [
-          ["Machine", e.machine],
-          ["Model", e.model],
-          ["Cavity", e.cavity],
-          ["Quantity", (e.qty ?? 1) + (e.kind === "Rework" ? " op" : " pcs")],
-          ["Shift", e.shift],
-          ["Revision", e.revision],
-        ];
-        return `<article class="entry"><div class="entrytop"><h3>#${e.id} · ${esc(e.wheel)}</h3><span class="tag state-${esc(e.status)}">${esc(states[e.status])}</span></div>
-          <p class="defect">${esc(e.defect)}</p><p class="place">${esc(stages[e.stage])} · ${esc(e.kind)}${e.cause ? " · " + esc(e.cause) : ""}</p>
-          <dl class="facts">${facts.map(([title, value]) => `<div><dt>${title}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>
-          <p class="date-info">Detected ${esc(e.date)}${e.cast !== e.date ? " · Cast " + esc(e.cast) : ""} · ${esc(owner[e.status])}</p>
-          ${e.outcome ? '<p class="chip">Rework disposition · ' + esc(e.outcome) + "</p>" : ""}
-          ${e.note ? '<p class="warn">Review note · ' + esc(e.note) + "</p>" : ""}${actions}${audit(e)}</article>`;
-      }
-      function cards(arr, fn) {
-        return arr.length
-          ? '<div class="cards">' + arr.map(fn).join("") + "</div>"
-          : '<p class="note">No entries in this queue.</p>';
-      }
-      function choices(s, kind) {
-        if (kind === "Receipt") return ["Received from casting"];
-        if (kind === "Rework") return operations[s];
-        return columns(s).filter((v) => s !== "post" || v !== "Warm-Up");
-      }
-      function kinds(s) {
-        return s === "mr"
-          ? ["Reject", "Rework", "Follow-up", "Receipt"]
-          : ["Reject", "Rework", "Follow-up"];
-      }
-      function recentPunches() {
-        const recent = data.entries
-          .slice()
-          .sort((a, b) => b.id - a.id)
-          .slice(0, 3);
-        return panel(
-          "Latest punches",
-          "<ul>" +
-            recent
-              .map(
-                (e) =>
-                  `<li><div><strong>#${e.id} · ${esc(e.kind === "Receipt" ? "Receipt" : e.wheel)}</strong><small>${esc(e.defect)}</small></div><span class="tag state-${esc(e.status)}">${esc(states[e.status])}</span></li>`,
-              )
-              .join("") +
-            "</ul>",
-        );
-      }
-      function maker() {
-        const e = data.entries.find((x) => x.id === editId);
-        const s = e?.stage || stage;
-        return (
-          '<div class="punch-layout">' +
-          panel(
-            e ? "Correct returned entry #" + e.id : "Punch one wheel",
-            '<form id="punch"><fieldset><legend>Station and wheel</legend><div class="fields">' +
-              label(
-                "Booking stage",
-                select("stage", Object.entries(stages), s),
-              ) +
-              label("Machine", select("machine", machines[s], e?.machine)) +
-              label("Model", select("model", Object.keys(models), e?.model)) +
-              label(
-                "Casting cavity",
-                select(
-                  "cavity",
-                  [...models[e?.model || "Demo Front"], "Unknown"],
-                  e?.cavity,
-                ),
-              ) +
-              '</div></fieldset><fieldset><legend>Booking</legend><div class="fields">' +
-              label("Action", select("kind", kinds(s), e?.kind)) +
-              label(
-                "Defect or operation",
-                select("defect", choices(s, e?.kind || "Reject"), e?.defect),
-              ) +
-              label(
-                "Defect requiring rework",
-                select("cause", columns(s), e?.cause),
-              ) +
-              label(
-                "Received pieces",
-                '<input type="number" id="received" min="0" max="100000" step="1" value="' +
-                  esc(e?.qty ?? "") +
-                  '">',
-              ) +
-              label(
-                "Wheel reference (synthetic)",
-                '<input id="wheel" required maxlength="24" pattern="(?:[A-Za-z0-9]|-){1,24}" value="' +
-                  esc(e?.kind === "Receipt" ? "" : e?.wheel || "") +
-                  '" placeholder="W-201">',
-              ) +
-              '</div></fieldset><fieldset><legend>Production dates and shift</legend><div class="fields date-fields">' +
-              label(
-                "Detection day",
-                '<input type="date" required id="date" value="' +
-                  esc(e?.date || day) +
-                  '">',
-              ) +
-              label(
-                "Casting day",
-                '<input type="date" required id="cast" value="' +
-                  esc(e?.cast || day) +
-                  '">',
-              ) +
-              label("Shift", select("shift", ["A", "B", "C"], e?.shift)) +
-              '</div></fieldset><div class="foot-action"><p class="note" id="punch-basis"></p><div class="row"><button class="primary">Save punch</button>' +
-              (e ? button("Cancel correction", "cancel-edit") : "") +
-              "</div></div></form>",
-          ) +
-          '<aside class="side">' + makerQueue() + "</aside></div>"
-        );
-      }
-      function makerQueue() {
-        return (
-          panel(
-            "Tablet queue",
-            '<p class="connection">' +
-              (data.offline
-                ? "Offline · punches wait on this tablet."
-                : "Online · delivery enabled.") +
-              '</p><div class="row">' +
-              button(
-                data.offline ? "Reconnect mock tablet" : "Simulate offline",
-                "network",
-              ) +
-              button("Retry delivery", "retry") +
-              button(
-                data.loseAnswer
-                  ? "Cancel lost-answer simulation"
-                  : "Lose next delivery answer",
-                "lose",
-              ) +
-              "</div>" +
-              cards(
-                data.entries.filter((e) =>
-                  ["local", "returned"].includes(e.status),
-                ),
-                (e) =>
-                  card(
-                    e,
-                    e.status === "returned"
-                      ? button("Correct entry", "edit", e.id)
-                      : e.delivered
-                        ? "<p>Awaiting mock server confirmation. Retry this number.</p>"
-                        : "",
-                  ),
-              ),
-          ) +
-          recentPunches()
-        );
-      }
-      function postingImpact(e) {
-        const measure =
-          e.kind === "Receipt"
-            ? "Pieces received from casting"
-            : e.kind === "Rework"
-              ? "Rework operations"
-              : e.kind === "Follow-up"
-                ? "Follow-up observation"
-                : counted(e)
-                  ? "Sheet rejection total"
-                  : e.defect + " column";
-        const qty = e.qty ?? 1;
-        return `<div class="impact"><p><strong>Posting to ${esc(booked(e).slice(0, 7))}</strong> · ${esc(stages[e.stage])}</p><p>${esc(measure)} +${qty}${e.defect === "AIR LEAKAGE" && e.cast !== e.date ? " · by casting day" : ""}</p></div>`;
-      }
-      function review() {
-        const verify = screen === "Verifier",
-          from = verify ? "submitted" : "verified";
-        return panel(
-          verify ? "Awaiting verification" : "Ready to post",
-          '<p class="note">' +
-            (verify
-              ? "Record OK or NG for each rework operation before verifying."
-              : "Posting includes the entry in the booking sheets.") +
-            "</p>" +
-            cards(
-              data.entries.filter((e) => e.status === from),
-              (e) =>
-                card(
-                  e,
-                  (verify ? "" : postingImpact(e)) +
-                    '<div class="fields">' +
-                    (verify && e.kind === "Rework"
-                      ? `<fieldset class="decision-options"><legend>Rework disposition</legend><div class="choice-row">${["OK", "NG"].map((v) => `<label><input type="radio" name="outcome${e.id}" value="${v}">${v}</label>`).join("")}</div></fieldset>`
-                      : "") +
-                    label(
-                      "Reason for return or duplicate",
-                      '<input id="note' +
-                        e.id +
-                        '" maxlength="120" placeholder="Enter reason">',
-                    ) +
-                    '</div><div class="row">' +
-                    button(
-                      verify ? "Verify" : "Approve and post",
-                      verify ? "verify" : "approve",
-                      e.id,
-                      true,
-                    ) +
-                    button("Return", "return", e.id) +
-                    button("Void duplicate", "void", e.id) +
-                    "</div>",
-                ),
-            ) +
-            summaryQueue(data.entries.filter((e) => e.status === from)),
-        );
-      }
-      function booked(e) {
-        return e.defect === "AIR LEAKAGE" ? e.cast : e.date;
-      }
+      const find = (id) => data.entries.find((x) => x.id === id);
+      const count = (status) => data.entries.filter((e) => e.status === status).length;
+
       function table(head, rows, caption) {
         return (
-          '<div class="scroll" tabindex="0"><table><caption>' +
-          esc(caption) +
-          "</caption><thead><tr>" +
+          '<div class="scroll" tabindex="0"><table><caption>' + esc(caption) + "</caption><thead><tr>" +
           head.map((x) => '<th scope="col">' + esc(x) + "</th>").join("") +
           "</tr></thead><tbody>" +
           rows
@@ -1536,20 +1332,10 @@
                 "<tr>" +
                 r
                   .map((v, i) => {
+                    if (v && typeof v === "object") return "<td>" + v.html + "</td>";
                     if (caption === "Monthly reconciliation" && i === 3) {
-                      const cls =
-                        v === "Agrees"
-                          ? "agree"
-                          : String(v).startsWith("Differs")
-                            ? "variance"
-                            : "";
-                      return (
-                        '<td><span class="tag ' +
-                        cls +
-                        '">' +
-                        esc(v) +
-                        "</span></td>"
-                      );
+                      const cls = v === "Agrees" ? "agree" : String(v).startsWith("Differs") ? "variance" : "";
+                      return '<td><span class="tag ' + cls + '">' + esc(v) + "</span></td>";
                     }
                     return "<td>" + esc(v) + "</td>";
                   })
@@ -1560,32 +1346,557 @@
           "</tbody></table></div>"
         );
       }
-      function inPeriod(e) {
-        return booked(e).startsWith(period);
+      function history(e, open = false) {
+        const changed = e.revision > 1 || JSON.stringify(e.original) !== JSON.stringify(snapshot(e));
+        const orig = e.original
+          ? '<p class="note">Original values: ' + esc(describe({ ...e, ...e.original })) + "</p>"
+          : "";
+        return (
+          "<details" + (open && changed ? " open" : "") + "><summary>Entry " + e.id + " history" +
+          (changed ? " · corrected" : "") + "</summary>" + (changed ? orig : "") + "<ol>" +
+          e.audit
+            .map((a) => "<li>" + esc(a.who + " · " + a.action + (a.details ? " · " + a.details : "") + " · " + a.at) + "</li>")
+            .join("") +
+          "</ol></details>"
+        );
+      }
+      function timeText(e) {
+        const cal = e.at.slice(0, 10);
+        return e.at.slice(11) + (cal !== e.date ? " (calendar " + cal + ")" : "");
+      }
+      function retText(e) {
+        return e.ret ? "Returned by " + e.ret.by + " (" + e.ret.role + "): " + e.ret.reason + (e.ret.text ? " · " + e.ret.text : "") : "";
+      }
+      function disposition(e) {
+        if (e.kind === "Rework") return "Rework operation · wheel after rework " + (e.afterRework || "not recorded yet");
+        if (e.kind === "Receipt") return "Receipt quantity for the MR rate";
+        if (e.defect === "Warm-Up") return "Warm-Up (shown separately)";
+        if (e.defect === "SETTING") return "Setting (no new rejected wheel)";
+        return "Rejected wheel (final on approval)";
+      }
+      function bookingCard(e, mode) {
+        const facts = [
+          ["Entry time", timeText(e)],
+          ["Stage · location or machine", place(e)],
+          ["Maker", e.maker],
+          ["Defect", defectLabel(e)],
+          ["Qty", qtyText(e)],
+          ["Model / cavity", e.model + " / " + e.cavity],
+          [mode === "approve" ? "First detection" : "Detected", (mode === "approve" ? stageShort[e.stage] + " · " : "") + e.date + " · " + e.shift],
+          ["Casting date / shift", e.castDate ? e.castDate + " · " + e.castShift : ""],
+          ["Disposition", mode === "approve" ? disposition(e) : ""],
+          ["Verifier", e.verifier],
+          ["Revision", e.revision],
+        ].filter(([, v]) => v !== "" && v != null);
+        let actions = "";
+        if (mode === "verify" && e.status === "submitted") {
+          actions =
+            (ui.trial
+              ? '<label class="pick"><input type="checkbox" data-pick="' + e.id + '"' + (ui.picks.includes(e.id) ? " checked" : "") + "> Select #" + e.id + " for group confirm</label>"
+              : "") +
+            '<div class="row">' + button("Correct Entry", "correct", e.id, true) + "</div>" +
+            '<div class="fields">' +
+            label("Reason if wrong", sel("why" + e.id, reasons, "", "Choose a reason")) +
+            label("Reason text (required for Other)", '<input id="whytext' + e.id + '" maxlength="120">') +
+            '</div><div class="row">' + button("Wrong Entry", "wrong", e.id) + "</div>";
+        } else if (mode === "approve" && e.status === "verified") {
+          actions =
+            '<div class="row">' + button("Approve entry", "approve", e.id, true) + "</div>" +
+            '<div class="fields">' +
+            label("Reason for return", sel("awhy" + e.id, reasons, "", "Choose a reason")) +
+            label("Reason text (required for Other)", '<input id="awhytext' + e.id + '" maxlength="120">') +
+            '</div><div class="row">' + button("Return to maker", "areturn", e.id) + "</div>";
+        }
+        return (
+          '<article class="entry" data-entry="' + e.id + '"><div class="entrytop"><h3>#' + e.id + " · " + esc(e.at.slice(11)) + "</h3>" +
+          '<span class="tag state-' + esc(e.status) + '">' + esc(states[e.status]) + "</span></div>" +
+          '<p class="defect">' + esc(defectLabel(e)) + '</p><p class="place">' + esc(place(e)) + "</p>" +
+          '<dl class="facts">' + facts.map(([t, v]) => "<div><dt>" + esc(t) + "</dt><dd>" + esc(v) + "</dd></div>").join("") + "</dl>" +
+          (e.kind === "Rework"
+            ? '<p class="chip">Wheel after rework · ' + esc(e.afterRework || "Not recorded yet") + '</p><p class="note">' + esc(AFTER_LABEL) + "</p>"
+            : "") +
+          (e.note ? '<p class="mnote">Maker\'s note · ' + esc(e.note) + "</p>" : "") +
+          (e.ret ? '<p class="warn">' + esc(retText(e)) + "</p>" : "") +
+          actions + history(e, mode === "approve") + "</article>"
+        );
+      }
+      function cards(arr, fn) {
+        return arr.length ? '<div class="cards">' + arr.map(fn).join("") + "</div>" : '<p class="note">No entries in this queue.</p>';
+      }
+
+      /* ---------- Maker ---------- */
+      function makerForm() {
+        const d = data.draft,
+          e = data.editId ? find(data.editId) : null,
+          p = d.point,
+          det = shiftOf(data.clock),
+          receipt = d.kind === "Receipt",
+          bound = !e && data.boundId ? find(data.boundId) : null;
+        const kindItems = [["Reject", "Reject"], ["Rework", "Rework"], ...(p === "ms" ? [["Receipt", "Received from casting"]] : [])];
+        let where = "";
+        if (p === "gdc" || p === "ms") where += label("Machine", sel("machine", machines[p], d.machine, "Choose machine", 'data-f="machine"'));
+        if (p === "post") where += label("Location", sel("location", locations, d.location, "Choose location", 'data-f="location"'));
+        if (p === "ms" && !receipt) where += label("Machine shop cause", sel("msClass", msClasses, d.msClass, "Choose MR, CRAM or Hold", 'data-f="msClass"'));
+        where += label("Model", sel("model", Object.keys(models), d.model, "Choose model", 'data-f="model"'));
+        if (!receipt) where += label("Casting cavity", sel("cavity", d.model ? [...models[d.model], "Unknown"] : [], d.cavity, "Choose cavity", 'data-f="cavity"'));
+        let booking = label("Action", sel("kind", kindItems, d.kind, "", 'data-f="kind"'));
+        const list = defectChoices(p, d.msClass, d.kind);
+        if (d.kind === "Reject") booking += label("Defect", sel("defect", list, d.defect, "Choose defect", 'data-f="defect"'));
+        if (d.kind === "Rework") {
+          booking += label("Operation", sel("operation", operations[p], d.operation, "Choose operation", 'data-f="operation"'));
+          booking += label("Defect requiring rework", sel("cause", list, d.cause, "Choose defect", 'data-f="cause"'));
+          if (p === "fi")
+            booking += label("Wheel after rework", sel("afterRework", ["OK", "NG"], d.afterRework, "Not recorded yet", 'data-f="afterRework" aria-describedby="afterNote"'));
+        }
+        if (receipt)
+          booking += label("Received pieces", '<input type="number" id="received" data-f="received" min="0" max="100000" step="1" value="' + esc(d.received) + '">');
+        else booking += label("Observation note (optional)", '<input id="note" data-f="note" maxlength="120" value="' + esc(d.note) + '">');
+        const castFields =
+          (p === "pt" || p === "fi") && !receipt
+            ? '<fieldset><legend>Casting date and shift</legend><div class="fields">' +
+              label("Casting date", '<input type="date" id="castDate" data-f="castDate" value="' + esc(d.castDate) + '">') +
+              label("Casting shift", sel("castShift", ["S1", "S2"], d.castShift, "Choose shift", 'data-f="castShift"')) +
+              '</div><p class="note">Separate from the detection date and shift above.</p></fieldset>'
+            : "";
+        const detFields = e
+          ? label("Detection date (correction)", '<input type="date" id="fixDate" data-f="fixDate" value="' + esc(d.fixDate) + '">') +
+            label("Detection shift (correction)", sel("fixShift", ["S1", "S2"], d.fixShift, "", 'data-f="fixShift"'))
+          : label("Detection date", '<input id="detDate" readonly aria-readonly="true" value="' + det.date + '" aria-describedby="shiftNote">') +
+            label("Detection shift", '<input id="detShift" readonly aria-readonly="true" value="' + det.shift + '" aria-describedby="shiftNote">');
+        const basis =
+          d.kind === "Rework"
+            ? "Each rework punch is one operation. Two welds are two operations."
+            : receipt
+              ? "Record the number of wheels received from casting."
+              : "Each rejection punch is one wheel, with one booked defect.";
+        return panel(
+          e ? (e.status === "held" ? "Classify held entry #" + e.id : "Correct returned entry #" + e.id) : "Book one wheel",
+          (e && e.ret ? '<p class="warn">' + esc(retText(e)) + "</p>" : "") +
+            (e && e.status === "held" ? '<p class="warn">Original observation kept in history: ' + esc(describe({ ...e, ...e.original })) + "</p>" : "") +
+            '<form id="punch" novalidate><fieldset><legend>Signed in and shift</legend><div class="fields">' +
+            label("Signed in as", sel("person", makers.map((m) => [m, m + " · " + people[m]]), d.person, "", 'data-f="person"')) +
+            label("Booking stage", sel("point", bookingPoints, p, "", 'data-f="point"')) +
+            detFields +
+            '</div><p class="note" id="shiftNote">' + esc(SHIFT_NOTE) + ". " +
+            (e
+              ? "Change the detection date or shift only with a reason."
+              : "Filled from the tablet clock and read-only. Corrections go through return and correct.") +
+            "</p>" +
+            (e
+              ? '<div class="fields">' + label("Reason for changing date or shift", '<input id="fixReason" data-f="fixReason" maxlength="120" value="' + esc(d.fixReason) + '">') + "</div>"
+              : '<p class="clock-basis" id="detBasis">Tablet clock ' + esc(data.clock.replace("T", " ")) + " → production day " + det.date + " · " + det.shift + "</p>") +
+            '</fieldset><fieldset><legend>Where found</legend><div class="fields">' + where + "</div>" +
+            (p === "ms" && d.msClass === "hold"
+              ? '<p class="note">GDC and Machine Shop Quality decide jointly. A held entry is not counted in MR or CRAM until you correct its classification.</p>'
+              : "") +
+            (p === "post" ? '<p class="note">Post Operations books CR by location. Warm-Up is booked only at GDC.</p>' : "") +
+            '</fieldset><fieldset><legend>Booking</legend><div class="fields">' + booking + "</div>" +
+            (d.kind === "Rework" && p === "fi" ? '<p class="note" id="afterNote">' + esc(AFTER_LABEL) + "</p>" : "") +
+            "</fieldset>" + castFields +
+            (bound
+              ? '<p class="bound" id="boundNote">Entry #' + bound.id + " is saved on this tablet only and not yet submitted. The form keeps your entry until #" + bound.id + " is submitted. Retry delivery, or save again under the same number.</p>"
+              : "") +
+            '<div class="foot-action"><p class="note" id="punch-basis">' + esc(basis) + '</p><div class="row"><button class="primary" id="saveBtn">' +
+            esc(bound ? "Save again as #" + bound.id : e ? "Save correction" : "Save punch") + "</button>" +
+            (e ? button("Cancel correction", "cancel-edit") : "") +
+            "</div></div></form>",
+        );
+      }
+      function tabletPanel() {
+        const local = data.entries.filter((e) => e.status === "local");
+        return panel(
+          "Tablet",
+          '<p class="connection">' + (data.offline ? "Offline · punches wait on this tablet." : "Online · delivery enabled.") + "</p>" +
+            '<div class="fields">' + label("Rehearsal clock (simulated tablet time)", '<input type="datetime-local" id="clock" value="' + esc(data.clock) + '">') + "</div>" +
+            '<div class="row" style="margin-top:12px">' +
+            button(data.offline ? "Reconnect mock tablet" : "Simulate offline", "network") +
+            button("Retry delivery", "retry") +
+            button(data.loseAnswer ? "Cancel lost-answer simulation" : "Lose next delivery answer", "lose") +
+            "</div><h3>On this tablet</h3>" +
+            (local.length
+              ? "<ul>" +
+                local
+                  .map(
+                    (e) =>
+                      "<li><div><strong>#" + e.id + " · " + esc(defectLabel(e)) + "</strong><small>" + esc(stageShort[e.stage] + " · " + e.date + " · " + e.shift) +
+                      (e.delivered ? " · Awaiting mock server confirmation. Retry this number." : "") +
+                      '</small></div><span class="tag state-local">' + esc(states.local) + "</span></li>",
+                  )
+                  .join("") +
+                "</ul>"
+              : '<p class="note">Nothing waiting on this tablet.</p>'),
+        );
+      }
+      function makerSummary() {
+        const me = data.draft.person;
+        const mine = data.entries.filter((e) => e.maker === me);
+        const groups = [
+          ["On this tablet", ["local"]],
+          ["Submitted", ["submitted", "verified"]],
+          ["Returned to me", ["returned"]],
+          ["Approved", ["approved"]],
+        ];
+        const tables = groups
+          .map(([title, sts]) => {
+            const list = mine.filter((e) => e.kind === "Reject" && sts.includes(e.status));
+            const m = new Map();
+            for (const e of list) {
+              const k = e.date + "|" + e.model;
+              m.set(k, (m.get(k) || 0) + (e.qty ?? 1));
+            }
+            const rows = [...m].sort((a, b) => b[0].localeCompare(a[0])).map(([k, n]) => [...k.split("|"), n]);
+            return "<div>" + table(["Date", "Model", "Qty"], rows.length ? rows : [["—", "—", 0]], title + " · " + plural(sumQty(list), "wheel", "wheels")) + "</div>";
+          })
+          .join("");
+        const back = mine.filter((e) => ["returned", "held"].includes(e.status));
+        return panel(
+          "My rejection summary · " + me,
+          '<p class="note">Rejected wheels by detection date and model. "Submitted" includes entries already verified and awaiting HOD approval.</p>' +
+            '<div class="summary-grid">' + tables + "</div>" +
+            "<h3>Returned to me and held entries</h3>" +
+            cards(back, (e) =>
+              bookingCard(
+                e,
+                "maker",
+              ).replace(
+                /<details/,
+                '<div class="row">' + button(e.status === "held" ? "Classify after joint check" : "Correct entry", "edit", e.id, true) + "</div><details",
+              ),
+            ),
+          "makerSummary",
+        );
+      }
+      function maker() {
+        return (
+          '<div class="punch-layout"><div id="formPanel">' + makerForm() + '</div><aside class="side" id="side">' + tabletPanel() + "</aside></div>" +
+          '<div id="summaryWrap">' + makerSummary() + "</div>"
+        );
+      }
+      function refreshMaker(focusAct) {
+        $("formPanel").innerHTML = makerForm();
+        $("side").innerHTML = tabletPanel();
+        $("summaryWrap").innerHTML = makerSummary();
+        $("screen-count").textContent = headings().Maker[2];
+        if (focusAct) $("side").querySelector('[data-act="' + focusAct + '"]').focus({ preventScroll: true });
+      }
+      function sync() {
+        if (data.offline) return false;
+        for (const e of data.entries.filter((e) => e.status === "local")) {
+          if (!e.delivered) {
+            e.delivered = true;
+            log(e, "Tablet", "Received by mock server under original number");
+          }
+          if (data.loseAnswer) {
+            data.loseAnswer = false;
+            log(e, "Tablet", "Answer lost; retry same entry number");
+            continue;
+          }
+          e.delivered = false;
+          e.status = e.stage === "hold" ? "held" : "submitted";
+          log(e, "Tablet", e.status === "held" ? "Held for joint check (GDC + Machine Shop Quality)" : "Submitted for verification");
+        }
+        const b = data.boundId ? find(data.boundId) : null;
+        if (data.boundId && (!b || b.status !== "local")) {
+          data.draft = blankDraft(data.draft);
+          data.boundId = null;
+          return b;
+        }
+        return false;
+      }
+      function outcomeText(e) {
+        return e.status === "local"
+          ? "Entry #" + e.id + " · Saved on this tablet – not yet submitted for verification. The form keeps your entry until it is submitted."
+          : e.status === "held"
+            ? "Entry #" + e.id + " · Held for joint check (GDC + Machine Shop Quality). Not counted in MR or CRAM."
+            : "Entry #" + e.id + " · Submitted for verification. Person, stage and shift stay; the other fields are cleared for the next wheel.";
+      }
+      function submitPunch() {
+        const d = data.draft,
+          p = d.point,
+          e0 = data.editId ? find(data.editId) : null,
+          receipt = d.kind === "Receipt";
+        const det = e0 ? { date: d.fixDate, shift: d.fixShift } : shiftOf(data.clock);
+        const missing = [];
+        if ((p === "gdc" || p === "ms") && !d.machine) missing.push("Machine");
+        if (p === "post" && !d.location) missing.push("Location");
+        if (p === "ms" && !receipt && !d.msClass) missing.push("Machine shop cause");
+        if (!d.model) missing.push("Model");
+        if (!receipt && !d.cavity) missing.push("Casting cavity");
+        if (d.kind === "Reject" && !d.defect) missing.push("Defect");
+        if (d.kind === "Rework" && !d.operation) missing.push("Operation");
+        if (d.kind === "Rework" && !d.cause) missing.push("Defect requiring rework");
+        if (receipt && !/^\d+$/.test(String(d.received))) missing.push("Received pieces");
+        const cast = (p === "pt" || p === "fi") && !receipt;
+        if (cast && !d.castDate) missing.push("Casting date");
+        if (cast && !d.castShift) missing.push("Casting shift");
+        if (e0 && !det.date) missing.push("Detection date");
+        if (missing.length) return message("Complete before saving: " + missing.join(", ") + ". Nothing was saved.");
+        if (cast && d.castDate > det.date) return message("Casting date must be on or before the detection date " + det.date + ". Nothing was saved.");
+        const fields = {
+          maker: d.person,
+          stage: p === "ms" ? (receipt ? "mr" : d.msClass) : p,
+          kind: d.kind,
+          machine: p === "gdc" || p === "ms" ? d.machine : "",
+          location: p === "post" ? d.location : "",
+          model: d.model,
+          cavity: receipt ? "—" : d.cavity,
+          defect: receipt ? "Received from casting" : d.kind === "Rework" ? d.cause : d.defect,
+          operation: d.kind === "Rework" ? d.operation : "",
+          afterRework: d.kind === "Rework" && p === "fi" ? d.afterRework : "",
+          castDate: cast ? d.castDate : "",
+          castShift: cast ? d.castShift : "",
+          qty: receipt ? Number(d.received) : 1,
+          note: receipt ? "" : d.note.trim(),
+          customer: receipt ? "Demo customer" : undefined,
+        };
+        let e;
+        if (e0) {
+          if (!["returned", "held"].includes(e0.status)) return;
+          const moved = det.date !== e0.date || det.shift !== e0.shift;
+          if (moved && !d.fixReason.trim()) return message("Enter the reason for changing the detection date or shift. Nothing was saved.");
+          const before = snapshot(e0),
+            wasHeld = e0.status === "held";
+          Object.assign(e0, fields, { date: det.date, shift: det.shift, status: "local", delivered: false, revision: e0.revision + 1, ret: null, verifier: "", approver: "" });
+          const diff = fieldsOf
+            .filter((k) => String(before[k] ?? "") !== String(e0[k] ?? ""))
+            .map((k) => k + ": " + (before[k] || "—") + " → " + (e0[k] || "—"))
+            .join("; ");
+          log(e0, d.person, wasHeld ? "Reclassified after joint check" : "Corrected", (diff || "no field changed") + (moved ? " · reason: " + d.fixReason.trim() : ""));
+          e = e0;
+          data.editId = null;
+          data.draft = data.draftBackup || blankDraft(d);
+          data.draftBackup = null;
+          sync();
+        } else {
+          const b = data.boundId ? find(data.boundId) : null;
+          if (b && b.status === "local") {
+            Object.assign(b, fields);
+            log(b, d.person, "Saved again under the same number", describe(b));
+            e = b;
+          } else {
+            e = makeEntry(data.next++, { ...fields, at: data.clock, date: det.date, shift: det.shift }, "local");
+            data.entries.push(e);
+          }
+          data.boundId = e.id;
+          sync();
+        }
+        save();
+        render();
+        message(outcomeText(e));
+      }
+
+      /* ---------- Summary rows (verifier and approver) ---------- */
+      const keyOf = (e) => [e.date, e.shift, e.stage, e.model, e.kind, defectLabel(e)].join("|");
+      function rowsOf(list) {
+        const m = new Map();
+        for (const e of list) {
+          const k = keyOf(e);
+          if (!m.has(k)) m.set(k, { key: k, e0: e, list: [] });
+          m.get(k).list.push(e);
+        }
+        return [...m.values()].sort(
+          (a, b) =>
+            b.e0.date.localeCompare(a.e0.date) ||
+            a.e0.shift.localeCompare(b.e0.shift) ||
+            stageOrder.indexOf(a.e0.stage) - stageOrder.indexOf(b.e0.stage) ||
+            a.key.localeCompare(b.key),
+        );
+      }
+      const rowTitle = (e) => [e.date, e.shift, stageShort[e.stage], e.model, defectLabel(e)].join(" · ");
+      function standText(list) {
+        const names = { submitted: "awaiting", verified: "verified", returned: "returned", approved: "approved", held: "held", local: "on tablet" };
+        return Object.keys(names)
+          .map((s) => [s, sumQty(list.filter((e) => e.status === s))])
+          .filter(([, n]) => n)
+          .map(([s, n]) => n + " " + names[s])
+          .join(" · ");
+      }
+      function whereStand(list) {
+        const parts = [];
+        const n = (s) => sumQty(list.filter((e) => e.status === s));
+        if (n("submitted")) parts.push(n("submitted") + " awaiting verification by the Section Incharge");
+        if (n("verified")) parts.push(n("verified") + " verified, awaiting HOD approval");
+        for (const e of list.filter((e) => e.status === "returned"))
+          parts.push("#" + e.id + " returned to " + e.maker + " (" + e.ret.reason + ")");
+        if (n("approved")) parts.push(n("approved") + " approved");
+        return "Where these " + sumQty(list) + " stand: " + parts.join(" · ") + ".";
+      }
+      function owner(e) {
+        return {
+          local: e.maker + " · tablet delivery",
+          submitted: "Section Incharge · " + signed.Verifier,
+          verified: "HOD · " + signed.Approver,
+          returned: "Maker · " + e.maker,
+          held: "GDC + Machine Shop Quality, then " + e.maker,
+          approved: "—",
+        }[e.status];
+      }
+      function queuesPanel() {
+        const rows = ["local", "submitted", "verified", "returned", "held"].map((s) => {
+          const list = data.entries.filter((e) => e.status === s);
+          return [states[s], list.length, list.map((e) => "#" + e.id).join(", ") || "—",
+            { local: "Maker's tablet", submitted: "Section Incharge", verified: "HOD", returned: "Maker who booked it", held: "GDC + Machine Shop Quality, then maker" }[s]];
+        });
+        return panel(
+          "Where every entry stands",
+          table(["Queue", "Entries", "Entry numbers", "Next action by"], rows, "All synthetic shifts") +
+            "<details><summary>Pending entries one by one</summary>" +
+            table(
+              ["Entry", "Stage", "Model", "Defect / operation", "Qty", "Day / shift", "Status", "Next action by"],
+              data.entries
+                .filter((e) => e.status !== "approved")
+                .map((e) => ["#" + e.id, stageShort[e.stage], e.model, defectLabel(e), qtyText(e), e.date + " / " + e.shift, states[e.status], owner(e)]),
+              "Pending at handover",
+            ) +
+            "</details>",
+          "queues",
+        );
+      }
+      function personPicker(role) {
+        return (
+          '<div class="fields report-filter">' +
+          label("Signed in as", sel(role === "Verifier" ? "vPerson" : "aPerson", Object.keys(people).map((p) => [p, p + " · " + people[p]]), signed[role], "")) +
+          '</div><p class="note">Choose another person to see the separation-of-duties refusals.</p>'
+        );
+      }
+      function refusal(e, person, role) {
+        if (person === e.maker)
+          return "Refused: " + person + " made entry #" + e.id + ". Nobody may " + (role === "Verifier" ? "verify" : "approve") + " their own entry.";
+        if (role === "Approver" && person === e.verifier)
+          return "Refused: " + person + " verified entry #" + e.id + ". The verifier of an entry cannot approve it.";
+        return "";
+      }
+
+      /* ---------- Verifier ---------- */
+      function verifier() {
+        const area = data.entries.filter((e) => ["submitted", "verified", "returned"].includes(e.status));
+        const vf = ui.vf;
+        const shown = area.filter(
+          (e) => (!vf.date || e.date === vf.date) && (!vf.model || e.model === vf.model) && (!vf.defect || defectLabel(e) === vf.defect),
+        );
+        const uniq = (f) => [...new Set(area.map(f))].sort();
+        const rows = rowsOf(shown);
+        const open = rowsOf(area).find((r) => r.key === ui.vOpen);
+        let body =
+          personPicker("Verifier") +
+          '<div class="fields report-filter">' +
+          label("Date", sel("vDate", uniq((e) => e.date), vf.date, "All dates")) +
+          label("Model", sel("vModel", Object.keys(models), vf.model, "All models")) +
+          label("Defect", sel("vDefect", uniq(defectLabel), vf.defect, "All defects")) +
+          "</div>" +
+          table(
+            ["Date", "Shift", "Stage", "Model", "Defect", "Qty", "Unit", "Where they stand", "Bookings"],
+            rows.map((r) => [
+              r.e0.date, r.e0.shift, stageShort[r.e0.stage], r.e0.model, defectLabel(r.e0), sumQty(r.list), unitOf(r.e0)[sumQty(r.list) === 1 ? 0 : 1], standText(r.list),
+              { html: button(r.key === ui.vOpen ? "Close row" : "Open row", "vopen", r.key) },
+            ]),
+            "Summary of my area · " + plural(rows.length, "row", "rows"),
+          ) +
+          (rows.length ? "" : '<p class="note">No rows match these filters.</p>');
+        let rowPanel = "";
+        if (open) {
+          const waiting = open.list.filter((e) => e.status === "submitted");
+          const picked = ui.picks.map(find).filter((e) => e && e.status === "submitted");
+          rowPanel = panel(
+            "Bookings · " + rowTitle(open.e0),
+            '<p class="note" id="vstand">' + esc(whereStand(open.list)) + "</p>" +
+              (waiting.length > 1 || ui.trial ? '<div class="row">' + button(ui.trial ? "Leave confirm-several trial" : "Confirm several", "trial") + "</div>" : "") +
+              (ui.trial
+                ? '<div class="trial" id="trialBox"><p class="trial-label">' + esc(TRIAL_LABEL) + "</p><p>Tick bookings below, check the list and total, then confirm them together as Correct Entry.</p>" +
+                  '<div id="trialSel">' + trialSelection(picked) + "</div>" + button("Confirm selected as Correct Entry", "trialconfirm", "", true) + "</div>"
+                : "") +
+              cards(open.list.slice().sort((a, b) => a.id - b.id), (e) => bookingCard(e, "verify")),
+            "vrow",
+          );
+        }
+        return panel("Rows to verify", body) + rowPanel + queuesPanel();
+      }
+      function trialSelection(picked) {
+        return picked.length
+          ? '<p id="trialList">Selected bookings: ' + picked.map((e) => "#" + e.id).join(", ") + '</p><p id="trialTotal"><strong>Total quantity: ' + plural(sumQty(picked), "wheel", "wheels") + "</strong></p>"
+          : '<p id="trialList">No bookings selected.</p><p id="trialTotal">Total quantity: 0 wheels</p>';
+      }
+
+      /* ---------- Approver ---------- */
+      function approver() {
+        const pool = data.entries.filter((e) => ["verified", "submitted"].includes(e.status));
+        const rows = rowsOf(pool).filter((r) => r.list.some((e) => e.status === "verified"));
+        const open = rows.find((r) => r.key === ui.aOpen);
+        let rowPanel = "";
+        if (open) {
+          const ready = open.list.filter((e) => e.status === "verified"),
+            notYet = open.list.filter((e) => e.status === "submitted");
+          rowPanel = panel(
+            "Approve · " + rowTitle(open.e0),
+            (notYet.length
+              ? '<p class="note">' + plural(sumQty(notYet), "booking", "bookings") + " in this row still await verification (" + notYet.map((e) => "#" + e.id).join(", ") + ") and cannot be approved yet.</p>"
+              : "") +
+              '<div class="row">' + button("Approve whole row (" + ready.length + " verified)", "arow", open.key, true) + "</div>" +
+              cards(ready.sort((a, b) => a.id - b.id), (e) => bookingCard(e, "approve")),
+            "arow",
+          );
+        }
+        return (
+          panel(
+            "Verified records awaiting approval",
+            personPicker("Approver") +
+              table(
+                ["Date", "Shift", "Stage", "Model", "Defect", "Qty verified", "Not yet verified", "Unit", "Bookings"],
+                rows.map((r) => [
+                  r.e0.date, r.e0.shift, stageShort[r.e0.stage], r.e0.model, defectLabel(r.e0),
+                  sumQty(r.list.filter((e) => e.status === "verified")), sumQty(r.list.filter((e) => e.status === "submitted")), unitOf(r.e0)[1].replace("pieces received", "pieces"),
+                  { html: button(r.key === ui.aOpen ? "Close row" : "Open row", "aopen", r.key) },
+                ]),
+                "Grouped by date, shift, stage, model and defect",
+              ),
+          ) +
+          rowPanel +
+          queuesPanel()
+        );
+      }
+
+      /* ---------- Management ---------- */
+      const isRej = (e) => e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect);
+      const signoff = ["submitted", "verified"];
+      function figures(list) {
+        const q = (f) => sumQty(list.filter(f));
+        return {
+          rejApproved: q((e) => isRej(e) && e.status === "approved"),
+          rejAwaiting: q((e) => isRej(e) && signoff.includes(e.status)),
+          warmUp: q((e) => e.kind === "Reject" && e.defect === "Warm-Up" && e.status === "approved"),
+          setting: q((e) => e.kind === "Reject" && e.defect === "SETTING" && e.status === "approved"),
+          opsApproved: q((e) => e.kind === "Rework" && e.operation !== "RCM welding" && e.status === "approved"),
+          opsAwaiting: q((e) => e.kind === "Rework" && e.operation !== "RCM welding" && signoff.includes(e.status)),
+          rcmApproved: q((e) => e.kind === "Rework" && e.operation === "RCM welding" && e.status === "approved"),
+          rcmAwaiting: q((e) => e.kind === "Rework" && e.operation === "RCM welding" && signoff.includes(e.status)),
+          pendVerify: list.filter((e) => e.status === "submitted").length,
+          pendApprove: list.filter((e) => e.status === "verified").length,
+          pendReturned: list.filter((e) => e.status === "returned").length,
+          held: list.filter((e) => e.status === "held").length,
+          local: list.filter((e) => e.status === "local").length,
+        };
+      }
+      function metricBox(id, title, rows, aside = "") {
+        return (
+          '<div class="metric" data-metric="' + id + '"><h3>' + esc(title) + "</h3><dl>" +
+          rows.map(([k, t, v], i) => '<div data-k="' + k + '"' + (i === 0 ? ' class="lead"' : "") + "><dt>" + esc(t) + "</dt><dd>" + esc(v) + "</dd></div>").join("") +
+          "</dl>" + (aside ? '<p class="aside">' + esc(aside) + "</p>" : "") + "</div>"
+        );
       }
       function sheet(s) {
         const cols = columns(s),
           mr = s === "mr",
           groups = new Map();
         function group(k, meta) {
-          if (!groups.has(k))
-            groups.set(k, { meta, entries: [], received: null });
+          if (!groups.has(k)) groups.set(k, { meta, entries: [], received: null });
           return groups.get(k);
         }
-        for (const e of data.entries.filter(
-          (e) =>
-            e.stage === s &&
-            e.kind === "Reject" &&
-            e.status === "posted" &&
-            inPeriod(e),
-        )) {
-          const meta = mr ? [booked(e), e.model] : [e.model, e.cavity];
+        for (const e of data.entries.filter((e) => e.stage === s && e.kind === "Reject" && e.status === "approved" && inPeriod(e))) {
+          const meta = mr ? [e.date, e.model] : [e.model, e.cavity];
           group(JSON.stringify(meta), meta).entries.push(e);
         }
         if (mr)
-          for (const r of data.entries.filter(
-            (e) => e.kind === "Receipt" && e.status === "posted" && inPeriod(e),
-          )) {
+          for (const r of data.entries.filter((e) => e.kind === "Receipt" && e.status === "approved" && inPeriod(e))) {
             const meta = [r.date, r.model],
               g = group(JSON.stringify(meta), meta);
             g.received ??= { qty: 0, customer: r.customer, ids: [] };
@@ -1593,526 +1904,310 @@
             g.received.ids.push(r.id);
           }
         const head = mr
-          ? [
-              "Date",
-              "Customer",
-              "Model",
-              "Received",
-              ...cols,
-              "Rej. Qty",
-              "%",
-              "Entry numbers",
-            ]
+          ? ["Date", "Customer", "Model", "Received", ...cols, "Rej. Qty", "%", "Entry numbers"]
           : ["Model", "Cavity", ...cols, "Total", "Entry numbers"];
         const rows = [...groups.values()].map((g) => {
-          const counts = cols.map(
-            (c) => g.entries.filter((e) => e.defect === c).length,
-          );
-          const total = counts.reduce(
-            (sum, v, i) =>
-              sum + (cols[i] === "Warm-Up" || cols[i] === "SETTING" ? 0 : v),
-            0,
-          );
-          const ids =
-            [...g.entries.map((e) => e.id), ...(g.received?.ids || [])]
-              .map((id) => "#" + id)
-              .join(", ") || "—";
+          const counts = cols.map((c) => g.entries.filter((e) => e.defect === c).length);
+          const total = counts.reduce((sum, v, i) => sum + (cols[i] === "Warm-Up" || cols[i] === "SETTING" ? 0 : v), 0);
+          const ids = [...g.entries.map((e) => e.id), ...(g.received?.ids || [])].map((id) => "#" + id).join(", ") || "—";
           return mr
-            ? [
-                g.meta[0],
-                g.received?.customer || "Unrecorded",
-                g.meta[1],
-                g.received?.qty ?? "Unrecorded",
-                ...counts,
-                total,
-                g.received?.qty > 0
-                  ? ((100 * total) / g.received.qty).toFixed(2) + "%"
-                  : "Unassessed",
-                ids,
-              ]
+            ? [g.meta[0], g.received?.customer || "Unrecorded", g.meta[1], g.received?.qty ?? "Unrecorded", ...counts, total,
+               g.received?.qty > 0 ? ((100 * total) / g.received.qty).toFixed(2) + "%" : "Unassessed", ids]
             : [...g.meta, ...counts, total, ids];
         });
-        return (
-          (rows.length
-            ? ""
-            : "<p>No posted figures for this stage and period.</p>") +
-          table(head, rows, stages[s] + " · " + period)
-        );
+        return (rows.length ? "" : "<p>No approved figures for this stage and period.</p>") + table(head, rows, stages[s] + " · " + period);
       }
-      // Independent synthetic pencil totals for the opening fixture (six sheets). A new posted entry makes its variance visible.
-      const comparison = {
-        "2026-12": { gdc: 1, post: 1, mr: 1, mc: 1, pt: 1, fi: 0 },
-        "2026-11": { gdc: 0, post: 0, mr: 0, mc: 0, pt: 0, fi: 0 },
-      };
-      function counted(e) {
-        return (
-          e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect)
-        );
-      }
+      const inPeriod = (e) => e.date.startsWith(period);
+      // Independent synthetic pencil totals for the opening fixture (six sheets). A new approved entry makes its variance visible.
+      const comparison = { "2026-12": { gdc: 1, post: 1, mr: 1, mc: 1, pt: 1, fi: 0 } };
       function reconciliationRows() {
-        return Object.entries(stages).map(([key, title]) => {
-          const list = data.entries.filter(
-            (e) =>
-              e.stage === key &&
-              e.status === "posted" &&
-              inPeriod(e) &&
-              counted(e),
-          );
-          const paper = comparison[period]?.[key],
+        return Object.entries(stages).map(([k, title]) => {
+          const list = data.entries.filter((e) => e.stage === k && e.status === "approved" && inPeriod(e) && isRej(e));
+          const paper = comparison[period]?.[k],
             diff = paper == null ? "No comparison" : list.length - paper;
-          return [
-            title,
-            paper ?? "No comparison",
-            list.length,
-            diff === 0
-              ? "Agrees"
-              : typeof diff === "number"
-                ? "Differs by " + (diff > 0 ? "+" : "") + diff
-                : diff,
-            list.map((e) => "#" + e.id).join(", ") || "—",
-          ];
+          return [title, paper ?? "No comparison", list.length,
+            diff === 0 ? "Agrees" : typeof diff === "number" ? "Differs by " + (diff > 0 ? "+" : "") + diff : diff,
+            list.map((e) => "#" + e.id).join(", ") || "—"];
         });
       }
       function comparisonNotice(rows) {
-        const differences = rows.filter((row) =>
-          String(row[3]).startsWith("Differs"),
-        ).length;
+        const differences = rows.filter((row) => String(row[3]).startsWith("Differs")).length;
         const available = rows.every((row) => row[3] !== "No comparison");
-        const label = !available
-          ? "No reference totals for this month"
-          : differences
-            ? differences + " of 6 sheet totals differ"
-            : "All 6 sheet totals agree";
-        return `<a class="comparison-link ${differences ? "variance" : ""}" href="#reconciliation"><strong>${esc(label)}</strong><span>View comparison ↓</span></a>`;
+        const text = !available ? "No reference totals for this month" : differences ? differences + " of 6 sheet totals differ" : "All 6 sheet totals agree";
+        return '<a class="comparison-link ' + (differences ? "variance" : "") + '" href="#reconciliation"><strong>' + esc(text) + "</strong><span>View comparison ↓</span></a>";
       }
       function compareSheets(rows) {
         return (
           '<div id="reconciliation" tabindex="-1">' +
           panel(
             "Compare with the synthetic sheets",
-            '<p class="note">The reference totals are fixed at the opening exercise. Approve, amend or reverse an entry to see which stage changes.</p>' +
-              table(
-                [
-                  "Sheet",
-                  "Fixture total",
-                  "Posted sheet total",
-                  "Result",
-                  "Counted entries",
-                ],
-                rows,
-                "Monthly reconciliation",
-              ),
+            '<p class="note">The reference totals are fixed at the opening exercise. Approve or return an entry to see which stage changes.</p>' +
+              table(["Sheet", "Fixture total", "Approved sheet total", "Result", "Counted entries"], rows, "Monthly reconciliation"),
           ) +
           "</div>"
         );
       }
-      function summaryQueue(list) {
-        const sums = new Map();
-        for (const e of list) {
-          const key = [
-            e.kind,
-            e.machine,
-            e.model,
-            e.cavity,
-            e.cause || e.defect,
-          ];
-          const id = JSON.stringify(key);
-          if (!sums.has(id)) sums.set(id, { key, n: 0 });
-          sums.get(id).n += e.qty ?? 1;
-        }
-        return (
-          "<details><summary>Summary by action, machine, model, cavity and defect</summary>" +
-          table(
-            [
-              "Action",
-              "Machine",
-              "Model",
-              "Cavity",
-              "Defect or operation",
-              "Quantity",
-            ],
-            [...sums.values()].map((x) => [...x.key, x.n]),
-            "Entries awaiting this decision",
-          ) +
-          "</details>"
-        );
-      }
       function crosswalk(s) {
-        function col(n) {
-          return n <= 26
-            ? String.fromCharCode(64 + n)
-            : "A" + String.fromCharCode(64 + n - 26);
-        }
+        const col = (n) => (n <= 26 ? String.fromCharCode(64 + n) : "A" + String.fromCharCode(64 + n - 26));
         const mr = s === "mr",
           first = mr ? 5 : 3;
         const rows = columns(s).map((name, i) => [
           col(first + i),
           name,
           name === "Warm-Up" && s === "post"
-            ? "Source awaiting plant confirmation"
+            ? "Not booked at Post Operations (Warm-Up only at GDC)"
             : name === "Warm-Up" || name === "SETTING"
               ? "Shown separately from the sheet total"
-              : "One posted reject at this stage",
+              : "One approved reject at this stage",
         ]);
         rows.push(
           ...(mr
-            ? [
-                [
-                  "D",
-                  "Received from casting",
-                  "Approved receipt quantity by date and model",
-                ],
-                ["Y", "Rej. Qty", "Sum of defects excluding Setting"],
-                [
-                  "Z",
-                  "%",
-                  "Rej. Qty ÷ received; zero or missing exposure is unassessed",
-                ],
-              ]
-            : [
-                [
-                  col(first + columns(s).length),
-                  "Total",
-                  s === "gdc" || s === "post"
-                    ? "Sum of defects excluding Warm-Up"
-                    : "Sum of CRAM defects at detection stage",
-                ],
-              ]),
+            ? [["D", "Received from casting", "Approved receipt quantity by date and model"], ["Y", "Rej. Qty", "Sum of defects excluding Setting"],
+               ["Z", "%", "Rej. Qty ÷ received; zero or missing exposure is unassessed"]]
+            : [[col(first + columns(s).length), "Total", s === "gdc" || s === "post" ? "Sum of defects excluding Warm-Up" : "Sum of CRAM defects at detection stage"]]),
         );
-        return (
-          "<details><summary>Sheet column mapping</summary>" +
-          table(["Column", "Heading", "Source or rule"], rows, stages[s]) +
-          "</details>"
-        );
+        return "<details><summary>Sheet column mapping</summary>" + table(["Column", "Heading", "Source or rule"], rows, stages[s]) + "</details>";
       }
       function stageChart(entries) {
-        const amounts = Object.entries(stages).map(([id, title]) => ({
-          id,
-          title,
-          qty: entries.filter((e) => e.stage === id && counted(e)).length,
-        }));
+        const amounts = Object.entries(stages).map(([id, title]) => ({ id, title, qty: entries.filter((e) => e.stage === id && isRej(e)).length }));
         const max = Math.max(1, ...amounts.map((x) => x.qty));
-        return `<section id="stage-chart"><h2>Rejected wheels by booking stage</h2><p class="note">Sheet totals for ${esc(period)}, excluding warm-up and setting. Select a stage for its sheet.</p><div class="bars">${amounts.map((x) => `<button type="button" class="barrow" data-stage="${x.id}" aria-pressed="${x.id === reportStage}" aria-description="Rejected wheels"><span>${esc(x.title)}</span><span class="track" aria-hidden="true"><span class="fill" style="width:${(100 * x.qty) / max}%"></span></span><b>${x.qty}</b></button>`).join("")}</div></section>`;
-      }
-      function reports() {
-        const comparisonRows = reconciliationRows();
-        const p = data.entries.filter(
-            (e) => e.status === "posted" && inPeriod(e),
-          ),
-          reworks = p.filter((e) => e.kind === "Rework"),
-          losses = p.filter((e) => e.kind === "Reject");
-        const worked = new Map();
-        for (const e of reworks) {
-          const last = worked.get(e.wheel);
-          if (
-            !last ||
-            e.date > last.date ||
-            (e.date === last.date && e.id > last.id)
-          )
-            worked.set(e.wheel, e);
-        }
-        const recovered = [...worked].filter(
-          ([w, op]) =>
-            op.outcome === "OK" && !losses.some((e) => e.wheel === w),
-        ).length;
-        const pending = data.entries.filter(
-          (e) =>
-            inPeriod(e) &&
-            (["local", "submitted", "verified", "returned"].includes(
-              e.status,
-            ) ||
-              e.proposal),
+        return (
+          '<section id="stage-chart"><h2>Approved rejected wheels by booking stage</h2><p class="note">Sheet totals for ' + esc(period) +
+          ", booked to the stage, date and shift where first detected; excluding Warm-Up, setting and held entries. Select a stage for its sheet.</p><div class=\"bars\">" +
+          amounts
+            .map(
+              (x) =>
+                '<button type="button" class="barrow" data-stage="' + x.id + '" aria-pressed="' + (x.id === reportStage) + '" aria-description="Rejected wheels"><span>' +
+                esc(x.title) + '</span><span class="track" aria-hidden="true"><span class="fill" style="width:' + (100 * x.qty) / max + '%"></span></span><b>' + x.qty + "</b></button>",
+            )
+            .join("") +
+          "</div></section>"
         );
+      }
+      function countedAs(e) {
+        if (e.status === "returned") return "Returned – not counted";
+        if (e.status === "local") return "On tablet – not counted";
+        if (e.status === "held") return "Held – not in MR or CRAM";
+        const fin = e.status === "approved" ? "approved" : "awaiting sign-off";
+        if (e.kind === "Receipt") return "MR received quantity (" + fin + ")";
+        if (e.kind === "Rework") return (e.operation === "RCM welding" ? "RCM welding operation" : "Rework operation") + " (" + fin + ")";
+        if (e.defect === "Warm-Up") return "Warm-Up, separate (" + fin + ")";
+        if (e.defect === "SETTING") return "Setting, separate (" + fin + ")";
+        return "Rejected wheel (" + fin + ")";
+      }
+      function management() {
+        const list = data.entries.filter(inPeriod),
+          f = figures(list),
+          approvedList = list.filter((e) => e.status === "approved"),
+          comparisonRows = reconciliationRows();
+        const pend = f.pendVerify + f.pendApprove + f.pendReturned;
         return (
           panel(
-            "Monthly figures",
+            "Morning meeting figures",
             '<div class="fields report-filter">' +
-              label(
-                "Booking month",
-                '<input type="month" id="period" value="' + esc(period) + '">',
-              ) +
-              label(
-                "Sheet view",
-                select("reportStage", Object.entries(stages), reportStage),
-              ) +
-              '</div><p class="month-scope">All stages · ' +
-              esc(period) +
-              '</p><div class="metrics">' +
-              metric(
-                "Rejected wheels (incl. warm-up and setting)",
-                new Set(losses.map((e) => e.wheel)).size,
-              ) +
-              metric("Rework operations", reworks.length) +
-              metric("Recovered wheels", recovered) +
-              metric("Entries pending", pending.length) +
+              label("Booking month", '<input type="month" id="period" value="' + esc(period) + '">') +
+              label("Sheet view", select("reportStage", Object.entries(stages), reportStage)) +
+              '</div><p class="month-scope">All stages · ' + esc(period) + " · approved and pending shown separately</p>" +
+              '<div class="metrics">' +
+              metricBox("rejected", "Finally rejected wheels", [
+                ["approved", "Approved", plural(f.rejApproved, "wheel", "wheels")],
+                ["awaiting", "Awaiting sign-off", plural(f.rejAwaiting, "wheel", "wheels")],
+                ["warmup", "Warm-Up · shown separately, not in the total (placeholder)", plural(f.warmUp, "wheel", "wheels")],
+                ["setting", "Setting · no new rejected wheel (calculation unchanged)", plural(f.setting, "wheel", "wheels")],
+              ]) +
+              metricBox("rework", "Rework operations", [
+                ["approved", "Approved", plural(f.opsApproved, "operation", "operations")],
+                ["awaiting", "Awaiting sign-off", plural(f.opsAwaiting, "operation", "operations")],
+                ["rcm", "RCM welding approved · shown separately (placeholder)", plural(f.rcmApproved, "operation", "operations")],
+                ["rcmawaiting", "RCM welding awaiting sign-off", plural(f.rcmAwaiting, "operation", "operations")],
+              ], "Counts operations, not wheels.") +
+              metricBox("pending", "Pending entries", [
+                ["total", "Total pending", plural(pend, "entry", "entries")],
+                ["verify", "Awaiting verification", plural(f.pendVerify, "entry", "entries")],
+                ["approve", "Awaiting approval", plural(f.pendApprove, "entry", "entries")],
+                ["returned", "Returned for correction", plural(f.pendReturned, "entry", "entries")],
+              ], "Also " + plural(f.held, "entry", "entries") + " held for joint check (not in MR or CRAM) and " + f.local + " on tablets, not yet delivered.") +
               "</div>" +
               comparisonNotice(comparisonRows) +
-              stageChart(p) +
-              "<h2>" +
-              esc(stages[reportStage]) +
-              ' · Sheet detail</h2><p class="note">' +
+              stageChart(approvedList) +
+              "<h2>" + esc(stages[reportStage]) + ' · Sheet detail</h2><p class="note">' +
               esc(
                 reportStage === "mr"
-                  ? "MR Rej. Qty excludes Setting. The sheet rate uses quantity received from casting."
+                  ? "MR Rej. Qty excludes Setting. The sheet rate uses quantity received from casting. Held entries are not counted."
                   : reportStage === "gdc" || reportStage === "post"
-                    ? "Workbook Total excludes Warm-Up. Shift A, B and C are combined by model and cavity."
-                    : "CRAM is shown at its detection stage. A leak is booked to the casting day in this rehearsal.",
+                    ? "Workbook Total excludes Warm-Up. Shifts S1 and S2 are combined by model and cavity."
+                    : "CRAM is shown at the stage, date and shift where it was first detected.",
               ) +
-              "</p>" +
-              sheet(reportStage) +
-              crosswalk(reportStage),
+              "</p>" + sheet(reportStage) + crosswalk(reportStage),
           ) +
           compareSheets(comparisonRows) +
           panel(
-            "Trace and reconcile",
-            '<p class="note">Each posted punch counts once. Rework NG remains an operation until a separate reject is approved. Follow-ups contribute no extra rejected wheel.</p>' +
-              cards(
-                data.entries.filter(
-                  (e) => inPeriod(e) && e.stage === reportStage,
-                ),
-                (e) => card(e, ""),
+            "Underlying entries · " + period,
+            '<p class="note">Every figure above is the sum of these rows.</p>' +
+              table(
+                ["Entry", "Stage", "Date · shift", "Model", "Defect / operation", "Qty", "Status", "Counted as"],
+                list.map((e) => ["#" + e.id, stageShort[e.stage], e.date + " · " + e.shift, e.model, defectLabel(e), qtyText(e), states[e.status], countedAs(e)]),
+                "All entries detected in " + period,
               ),
-          )
+          ) +
+          ptfi(true) +
+          queuesPanel()
         );
       }
-      function revisions() {
-        const isVerifier = screen === "Verifier";
-        const requests = data.entries.filter(
-          (e) => e.status === "posted" && (isVerifier || e.proposal),
-        );
+
+      /* ---------- Worked example PT → FI ---------- */
+      const ptfiOutcomes = [
+        ["awaiting", "Still awaiting FI decision"],
+        ["accepted", "Accepted after rework"],
+        ["scrap", "Declared scrap"],
+      ];
+      function ptfi(inManagement = false) {
+        const o = data.ptfi || "awaiting";
+        const outcome = { awaiting: "Not decided yet", accepted: "Accepted after rework (wheel after rework OK)", scrap: "Declared scrap (wheel after rework NG)" }[o];
+        const figs = {
+          awaiting: [["Rejected wheels", "0 rejected wheels so far"], ["Rework operations", "2 operations"],
+            ["Booking", "No rejection booked yet"], ["Outstanding decision", "FI disposition of the welded wheel · owner: FI inspector (placeholder), then Section Incharge verification and HOD approval"]],
+          accepted: [["Rejected wheels", "0 rejected wheels"], ["Rework operations", "2 operations"],
+            ["Booking", "No rejection booked. The two welds stay as rework operations."], ["Outstanding decision", "None"]],
+          scrap: [["Rejected wheels", "1 rejected wheel"], ["Rework operations", "2 operations"],
+            ["First detection", "PT · 2026-12-03 · S1 (proposed DPR booking: PT on PT's date)"], ["Final disposition", "FI · 2026-12-04 · S1"],
+            ["Outstanding decision", "Sign-off of the DPR booking rule (plant decision 14)"]],
+        }[o];
         return panel(
-          isVerifier
-            ? "Amend or reverse a posted punch"
-            : "Posted entries awaiting a second decision",
-          '<p class="note">The original figures stay posted until a separate approver decides the request.</p>' +
-            "<details" +
-            (isVerifier ? "" : " open") +
-            "><summary>" +
-            requests.length +
-            " posted entries</summary>" +
-            cards(requests, (e) => {
-              if (e.proposal) {
-                const p = e.proposal;
-                return card(
-                  e,
-                  '<p class="warn">' +
-                    esc(
-                      p.action +
-                        " requested · " +
-                        p.reason +
-                        (p.defect ? " · " + p.defect : ""),
-                    ) +
-                    "</p>" +
-                    (isVerifier
-                      ? ""
-                      : '<div class="row">' +
-                        button("Accept request", "accept-proposal", e.id) +
-                        button("Decline request", "decline-proposal", e.id) +
-                        "</div>"),
-                );
-              }
-              return card(
-                e,
-                '<div class="fields">' +
-                  label(
-                    "Proposed defect or operation",
-                    select(
-                      "proposalDefect" + e.id,
-                      choices(e.stage, e.kind),
-                      e.defect,
-                    ),
-                  ) +
-                  label(
-                    "Reason for change",
-                    '<input id="reason' + e.id + '" maxlength="120">',
-                  ) +
-                  '</div><div class="row">' +
-                  (e.kind === "Receipt"
-                    ? ""
-                    : button("Request amendment", "amend", e.id)) +
-                  button("Request reversal", "reverse", e.id) +
-                  "</div>",
-              );
-            }) +
-            "</details>",
+          "Worked example · PT detects → welded twice → FI inspects next day",
+          '<p class="note">Scripted synthetic sequence for one Demo Rear wheel. The rehearsal does not match wheels automatically by model, date or shift.' +
+            (inManagement ? " Kept out of the morning figures above." : "") + "</p>" +
+            table(["Step", "When", "Where", "Record"], [
+              ["1", "2026-12-03 · S1 · 10:40", "PT", "First detection: POROSITY, one wheel"],
+              ["2", "2026-12-03 · S1 · 11:30", "PT rework", "Weld 1 · 1 rework operation"],
+              ["3", "2026-12-03 · S1 · 14:05", "PT rework", "Weld 2 · 1 rework operation"],
+              ["4", "2026-12-04 · S1 · 09:15", "FI", "FI inspects the welded wheel · " + outcome],
+            ], "PT → FI sequence") +
+            '<div class="fields report-filter">' + label("FI outcome", select("ptfiOutcome", ptfiOutcomes, o)) + "</div>" +
+            '<dl class="outcome-figures" id="ptfiResult" aria-live="polite">' +
+            figs.map(([t, v]) => '<div data-k="' + esc(t) + '"><dt>' + esc(t) + "</dt><dd>" + esc(v) + "</dd></div>").join("") + "</dl>",
+          inManagement ? "ptfiMgmt" : "ptfi",
         );
       }
-      function handover() {
-        const pending = data.entries.filter(
-          (e) =>
-            ["local", "submitted", "verified", "returned"].includes(e.status) ||
-            e.proposal,
-        );
-        return panel(
-          "Pending at handover",
-          table(
-            [
-              "Entry",
-              "Stage",
-              "Machine",
-              "Model / cavity",
-              "Defect",
-              "Qty",
-              "Day / shift",
-              "Next action by",
-            ],
-            pending.map((e) => [
-              "#" + e.id,
-              stages[e.stage],
-              e.machine,
-              e.model + " / " + e.cavity,
-              e.cause || e.defect,
-              e.qty ?? 1,
-              e.date + " / " + e.shift,
-              e.proposal
-                ? "Approver · " + e.proposal.action
-                : owner[e.status] + " · " + states[e.status],
-            ]),
-            "All synthetic shifts",
-          ),
+      function decisionsView() {
+        return (
+          panel(
+            "Open questions for the plant",
+            '<ol class="qlist" id="questions">' +
+              questions.map(([q, a]) => "<li><strong>" + esc(q) + '</strong><p><span class="assume">My assumption for now:</span> ' + esc(a) + "</p></li>").join("") +
+              "</ol>",
+          ) +
+          panel(
+            "Worked example · ten punches in one summary row",
+            '<p class="note">Ten one-wheel Cold Shot CR punches on Demo Front, GDC, 2026-12-05 S1 form one Verifier row with Qty 10. The note on #19 shows a gas block, so return #19 as Wrong Entry · Wrong defect. The row then shows 9 awaiting · 1 returned, and the queues show where all ten stand.</p>',
+          ) +
+          ptfi(false)
         );
       }
-      const queueCount = (status) => data.entries.filter((e) => e.status === status).length;
-      function render(focus = false) {
-        const headings = {
-          Maker: [
-            "Book a wheel",
-            "Record production losses at the station.",
-            queueCount("local") + " on tablet",
-          ],
-          Verifier: [
-            "Verify punches",
-            "Check the recorded defect and physical disposition.",
-            queueCount("submitted") + " to verify",
-          ],
-          Approver: [
-            "Approve bookings",
-            "Review verified punches before posting.",
-            queueCount("verified") + " to post",
-          ],
-          Management: [
-            "Monthly rejection review",
-            "Trace posted losses to their stage and source punch.",
-            "Read only",
-          ],
-          Questions: [
-            "Plant decisions",
-            "Rehearse alternative booking rules with Sam and Quality.",
-            "Discussion",
-          ],
+
+      /* ---------- Shell ---------- */
+      const roles = [
+        ["Maker", "Maker", "Process Engineer"],
+        ["Verifier", "Verifier", "Section Incharge"],
+        ["Approver", "Approver", "HOD"],
+        ["Management", "Management", ""],
+        ["Questions", "Plant decisions", ""],
+      ];
+      function headings() {
+        return {
+          Maker: ["Maker · Process Engineer", "Book rejections and rework at the station. Shifts S1 and S2.", count("local") + " on this tablet"],
+          Verifier: ["Verifier · Section Incharge", "Check each booking in a summary row. Mark it Correct Entry or Wrong Entry.", count("submitted") + " to verify"],
+          Approver: ["Approver · HOD", "Approve verified records by entry or by whole row.", count("verified") + " to approve"],
+          Management: ["Management", "Approved and pending figures, booked where first detected.", "Read only"],
+          Questions: ["Plant decisions", "Open questions with the assumption used in this rehearsal.", questions.length + " open questions"],
         };
-        const [title, lead, count] = headings[screen];
+      }
+      function render(focus = false) {
+        const [title, lead, n] = headings()[screen];
         $("screen-title").textContent = title;
         $("screen-lead").textContent = lead;
-        $("screen-count").textContent = count;
-        $("nav").innerHTML =
-          roles
-            .map(
-              (r) =>
-                '<button data-screen="' +
-                r +
-                '"' +
-                (screen === r ? ' aria-current="page"' : "") +
-                ">" +
-                r +
-                "</button>",
-            )
-            .join("") +
-          '<button data-screen="Questions"' +
-          (screen === "Questions" ? ' aria-current="page"' : "") +
-          ">Plant decisions</button>";
+        $("screen-count").textContent = n;
+        $("nav").innerHTML = roles
+          .map(
+            ([id, name, sub]) =>
+              '<button data-screen="' + id + '"' + (screen === id ? ' aria-current="page"' : "") + ">" + esc(name) +
+              (sub ? '<span class="sub"> · ' + esc(sub) + "</span>" : "") + "</button>",
+          )
+          .join("");
         $("view").innerHTML =
-          screen === "Maker"
-            ? maker()
-            : screen === "Verifier"
-              ? review() + handover() + revisions()
-              : screen === "Approver"
-                ? review() + handover() + revisions()
-                : screen === "Management"
-                  ? reports() + handover()
-                  : panel(
-                      "Decisions for Sam and plant Quality",
-                      "<dl>" +
-                        decisions
-                          .map(
-                            ([a, b]) =>
-                              "<dt>" + esc(a) + "</dt><dd>" + esc(b) + "</dd>",
-                          )
-                          .join("") +
-                        '</dl><p class="warn">Worked example: W-101 and W-102 pass rework. W-103 fails and reaches FI. Confirm who books the final loss and how many wheels and operations each sheet should show.</p>',
-                    ) + wheelTrial() + workshop();
-        formMode();
+          screen === "Maker" ? maker() : screen === "Verifier" ? verifier() : screen === "Approver" ? approver() : screen === "Management" ? management() : decisionsView();
         if (focus) $("screen-title").focus({ preventScroll: true });
       }
-      function sync() {
-        if (data.offline) return;
-        for (const e of data.entries.filter((e) => e.status === "local")) {
-          if (!e.delivered) {
-            e.delivered = true;
-            log(e, "Maker", "Received by mock server under original number");
-          }
-          if (data.loseAnswer) {
-            data.loseAnswer = false;
-            log(e, "Maker", "Answer lost; retry same entry number");
-            continue;
-          }
-          e.status = "submitted";
+      function leaveEdit() {
+        if (data.editId) {
+          data.draft = data.draftBackup || blankDraft(data.draft);
+          data.draftBackup = null;
+          data.editId = null;
         }
-      }
-      function formMode() {
-        if (!$("kind")) return;
-        const receipt = $("kind").value === "Receipt";
-        for (const id of ["wheel", "cavity", "cast", "received", "cause"]) {
-          const show =
-            id === "cause"
-              ? $("kind").value === "Rework"
-              : id === "received"
-                ? receipt
-                : !receipt;
-          $(id).parentElement.hidden = !show;
-          $(id).disabled = !show;
-        }
-        $("received").required = receipt;
-        $("punch-basis").textContent = receipt
-          ? "Record the number of wheels received from casting."
-          : $("kind").value === "Follow-up"
-            ? "Link this observation to the wheel’s original punch."
-            : "Each punch records one wheel.";
       }
       function changeScreen(s) {
         screen = s;
-        editId = null;
+        leaveEdit();
+        save();
         message("");
         render(true);
       }
+      const rerenderOn = ["person", "point", "kind", "msClass", "model"];
+      document.addEventListener("input", (ev) => {
+        const f = ev.target.dataset?.f;
+        if (!f || screen !== "Maker") return;
+        data.draft[f] = ev.target.value;
+        save();
+      });
       document.addEventListener("change", (ev) => {
-        const id = ev.target.id;
-        if (["trialOutcome", "trialStage", "trialDay"].includes(id)) {
-          const outcome = $("trialOutcome").value;
-          $("trialRules").hidden = outcome !== "Scrap approved";
-          $("trialTrace").innerHTML = wheelTrace(outcome, $("trialStage").value, $("trialDay").value);
+        const t = ev.target,
+          id = t.id,
+          f = t.dataset?.f;
+        if (f && screen === "Maker") {
+          data.draft[f] = t.value;
+          if (f === "point") Object.assign(data.draft, { machine: "", location: "", msClass: "", defect: "", operation: "", cause: "", afterRework: "", castDate: "", castShift: "", received: "", kind: data.draft.kind === "Receipt" ? "Reject" : data.draft.kind });
+          if (f === "kind" || f === "msClass") Object.assign(data.draft, { defect: "", operation: "", cause: "", afterRework: "" });
+          if (f === "model") data.draft.cavity = "";
+          save();
+          if (rerenderOn.includes(f)) {
+            render();
+            $(id)?.focus();
+          }
           return;
         }
-        if (ev.target.dataset.case !== undefined) {
-          const i = Number(ev.target.dataset.case);
-          $("answer" + i).textContent =
-            workshopCases[i][2][Number(ev.target.value)][1];
+        if (id === "clock") {
+          if (!clockRe.test(t.value)) return message("Enter a full date and time for the rehearsal clock.");
+          data.clock = t.value;
+          save();
+          render();
+          $("clock").focus();
+          return message("Rehearsal clock " + t.value.replace("T", " ") + " · production day " + shiftOf(t.value).date + " · " + shiftOf(t.value).shift);
+        }
+        if (t.dataset?.pick) {
+          const n = Number(t.dataset.pick);
+          ui.picks = t.checked ? [...new Set([...ui.picks, n])] : ui.picks.filter((x) => x !== n);
+          $("trialSel").innerHTML = trialSelection(ui.picks.map(find).filter((e) => e && e.status === "submitted"));
           return;
         }
-        if (id === "stage") {
-          stage = $("stage").value;
-          $("cause").innerHTML = opt(columns(stage));
-          $("machine").innerHTML = opt(machines[stage]);
-          $("kind").innerHTML = opt(kinds(stage), $("kind").value);
+        if (["vDate", "vModel", "vDefect"].includes(id)) {
+          ui.vf[{ vDate: "date", vModel: "model", vDefect: "defect" }[id]] = t.value;
+          render();
+          $(id).focus();
+          return;
         }
-        if (id === "stage" || id === "kind") {
-          $("defect").innerHTML = opt(
-            choices($("stage").value, $("kind").value),
-          );
-          formMode();
+        if (id === "vPerson" || id === "aPerson") {
+          signed[id === "vPerson" ? "Verifier" : "Approver"] = t.value;
+          render();
+          $(id).focus();
+          return message("Signed in as " + t.value + " · " + people[t.value]);
         }
-        if (id === "model")
-          $("cavity").innerHTML = opt([...models[$("model").value], "Unknown"]);
+        if (id === "ptfiOutcome") {
+          data.ptfi = t.value;
+          save();
+          render();
+          $(id).focus();
+          return;
+        }
         if (id === "reportStage" || id === "period") {
           reportStage = $("reportStage").value;
           period = $("period").value || period;
@@ -2122,200 +2217,160 @@
       });
       document.addEventListener("submit", (ev) => {
         ev.preventDefault();
-        if (screen !== "Maker" || ev.target.id !== "punch") return;
-        const read = (id) => $(id).value;
-        const wheel = read("wheel").toUpperCase(),
-          kind = read("kind"),
-          model = read("model"),
-          cavity = read("cavity");
-        if (kind !== "Receipt" && read("cast") > read("date"))
-          return message("Casting day must be on or before detection.");
-        const existing = data.entries.filter(
-          (e) =>
-            e.wheel === wheel &&
-            e.id !== editId &&
-            !["reversed", "void"].includes(e.status),
-        );
-        if (kind === "Follow-up" && !existing.length)
-          return message(
-            "Choose a wheel with an existing entry for this follow-up.",
-          );
-        if (
-          kind !== "Receipt" &&
-          existing.some(
-            (e) =>
-              e.model !== model ||
-              (cavity !== "Unknown" &&
-                e.cavity !== "Unknown" &&
-                e.cavity !== cavity),
-          )
-        )
-          return message(
-            "This wheel reference already has a different model or cavity.",
-          );
-        if (kind === "Reject" && existing.some((e) => e.kind === "Reject"))
-          return message(
-            "This wheel already has a rejection. Choose Follow-up to record another sighting.",
-          );
-        const fields = {
-          cause: kind === "Rework" ? read("cause") : "",
-          wheel: kind === "Receipt" ? "—" : wheel,
-          qty: kind === "Receipt" ? Number(read("received")) : 1,
-          customer: "Demo customer",
-          kind,
-          stage: read("stage"),
-          machine: read("machine"),
-          defect: read("defect"),
-          model,
-          cavity: kind === "Receipt" ? "—" : cavity,
-          date: read("date"),
-          cast: kind === "Receipt" ? read("date") : read("cast"),
-          shift: read("shift"),
-        };
-        let e;
-        if (editId) {
-          e = data.entries.find((x) => x.id === editId);
-          if (!e || e.status !== "returned") return;
-          Object.assign(e, fields, {
-            status: "local",
-            delivered: false,
-            outcome: "",
-            note: "",
-            revision: e.revision + 1,
-          });
-          log(e, "Maker", "Corrected", JSON.stringify(fields));
-        } else {
-          e = entry(
-            data.next++,
-            wheel,
-            fields.stage,
-            kind,
-            fields.defect,
-            "local",
-            fields,
-          );
-          data.entries.push(e);
-        }
-        editId = null;
-        sync();
-        save();
-        render();
-        message("Entry #" + e.id + " · " + states[e.status]);
+        if (screen === "Maker" && ev.target.id === "punch") submitPunch();
       });
+      function readReason(prefix, id) {
+        const reason = $(prefix + id).value,
+          text = $(prefix + "text" + id).value.trim();
+        if (!reason) {
+          $(prefix + id).focus();
+          return { error: "Choose a reason for entry #" + id + " first." };
+        }
+        if (reason === "Other" && !text) {
+          $(prefix + "text" + id).focus();
+          return { error: "Type the reason for Other on entry #" + id + "." };
+        }
+        return { reason, text };
+      }
       document.addEventListener("click", (ev) => {
         const b = ev.target.closest("button");
         if (!b) return;
         if (b.dataset.stage && screen === "Management") {
           reportStage = b.dataset.stage;
           render();
-          document
-            .querySelector(`.barrow[data-stage="${reportStage}"]`)
-            .focus({ preventScroll: true });
+          document.querySelector('.barrow[data-stage="' + reportStage + '"]').focus({ preventScroll: true });
           return;
         }
         if (b.dataset.screen) return changeScreen(b.dataset.screen);
         const a = b.dataset.act;
         if (!a) return;
-        const e = data.entries.find((x) => x.id === Number(b.dataset.id));
-        if (a === "network" && screen === "Maker") {
-          data.offline = !data.offline;
-          sync();
-        } else if (a === "retry" && screen === "Maker") {
-          sync();
-        } else if (a === "lose" && screen === "Maker") {
-          data.loseAnswer = !data.loseAnswer;
-        } else if (
-          a === "edit" &&
-          screen === "Maker" &&
-          e?.status === "returned"
-        ) {
-          editId = e.id;
-        } else if (a === "cancel-edit") editId = null;
-        else if (
-          screen === "Verifier" &&
-          e?.status === "posted" &&
-          !e.proposal &&
-          ["amend", "reverse"].includes(a)
-        ) {
-          const reason = $("reason" + e.id).value.trim(),
-            defect = $("proposalDefect" + e.id).value;
-          if (!reason)
-            return message("Enter the reason for changing this posted entry.");
-          if (a === "amend" && defect === e.defect)
-            return message("Choose the corrected defect or operation.");
-          e.proposal = {
-            action: a === "amend" ? "Amendment" : "Reversal",
-            reason,
-            defect: a === "amend" ? defect : null,
-          };
-          log(e, screen, e.proposal.action + " requested", reason);
-        } else if (
-          screen === "Approver" &&
-          e?.status === "posted" &&
-          e.proposal &&
-          ["accept-proposal", "decline-proposal"].includes(a)
-        ) {
-          const p = e.proposal;
-          log(
-            e,
-            screen,
-            p.action + (a === "accept-proposal" ? " accepted" : " declined"),
-            [p.reason, e.defect, p.defect].filter(Boolean).join(" · "),
-          );
-          if (a === "accept-proposal") {
-            e.revision++;
-            if (p.action === "Reversal") e.status = "reversed";
-            else e.defect = p.defect;
+        const e = find(Number(b.dataset.id));
+        let msg = "";
+        if (screen === "Maker") {
+          if (["network", "retry", "lose"].includes(a)) {
+            if (a === "network") data.offline = !data.offline;
+            if (a === "lose") data.loseAnswer = !data.loseAnswer;
+            const cleared = a === "lose" ? false : sync();
+            save();
+            refreshMaker(a);
+            return message(
+              cleared
+                ? "Entry #" + cleared.id + " · " + (cleared.status === "held" ? "Held for joint check." : "Submitted for verification.") + " The form is cleared for the next wheel."
+                : data.loseAnswer
+                  ? "Next delivery answer will be lost. Retry the same number."
+                  : data.offline
+                    ? "Mock tablet offline."
+                    : "Mock tablet online.",
+            );
           }
-          delete e.proposal;
-        } else if (
-          e &&
-          ((screen === "Verifier" && e.status === "submitted") ||
-            (screen === "Approver" && e.status === "verified"))
-        ) {
-          const note = $("note" + e.id).value.trim();
-          if (a === "return" || a === "void") {
-            if (!note) {
-              $("note" + e.id).focus();
-              return message("Enter the reason first.");
+          if (a === "edit" && e && ["returned", "held"].includes(e.status)) {
+            leaveEdit();
+            data.draftBackup = data.draft;
+            data.draft = {
+              person: e.maker, point: pointOf(e.stage), machine: e.machine, location: e.location,
+              msClass: pointOf(e.stage) === "ms" && e.kind !== "Receipt" ? e.stage : "", model: e.model, cavity: e.cavity === "—" ? "" : e.cavity,
+              kind: e.kind, defect: e.kind === "Reject" ? e.defect : "", operation: e.operation, cause: e.kind === "Rework" ? e.defect : "",
+              afterRework: e.afterRework, castDate: e.castDate, castShift: e.castShift, received: e.kind === "Receipt" ? String(e.qty) : "",
+              note: e.note, fixDate: e.date, fixShift: e.shift, fixReason: "",
+            };
+            data.editId = e.id;
+            save();
+            render();
+            $("formPanel").scrollIntoView({ block: "start" });
+            $("point").focus({ preventScroll: true });
+            return message("Correcting entry #" + e.id + ". " + (e.ret ? retText(e) : "Choose MR or CRAM after the joint check."));
+          }
+          if (a === "cancel-edit") {
+            leaveEdit();
+            save();
+            render();
+            return message("Correction cancelled.");
+          }
+          return;
+        }
+        if (screen === "Verifier") {
+          const person = signed.Verifier;
+          if (a === "vopen") {
+            ui.vOpen = ui.vOpen === b.dataset.id ? "" : b.dataset.id;
+            ui.trial = false;
+            ui.picks = [];
+          } else if (a === "trial") {
+            ui.trial = !ui.trial;
+            ui.picks = [];
+          } else if (a === "trialconfirm") {
+            const picked = ui.picks.map(find).filter((x) => x && x.status === "submitted");
+            if (!picked.length) return message("Tick at least one booking first.");
+            const refused = picked.map((x) => refusal(x, person, "Verifier")).filter(Boolean);
+            if (refused.length) return message(refused.join(" "));
+            for (const x of picked) {
+              x.status = "verified";
+              x.verifier = person;
+              log(x, person, "Correct Entry (group confirm trial)", "with " + picked.map((y) => "#" + y.id).join(", "));
             }
-            e.note = note;
-            e.status = a === "return" ? "returned" : "void";
-          } else if (a === "verify" && screen === "Verifier") {
-            if (e.kind === "Rework") {
-              const v = document.querySelector(
-                `input[name="outcome${e.id}"]:checked`,
-              )?.value;
-              if (!v) {
-                document.querySelector(`input[name="outcome${e.id}"]`).focus();
-                return message("Choose OK or NG for this rework entry.");
-              }
-              e.outcome = v;
+            msg = "Confirmed " + plural(picked.length, "booking", "bookings") + " as Correct Entry together (trial): " + picked.map((y) => "#" + y.id).join(", ") + " · total " + plural(sumQty(picked), "wheel", "wheels") + ".";
+            ui.picks = [];
+          } else if ((a === "correct" || a === "wrong") && e) {
+            if (e.status !== "submitted") return message("Entry #" + e.id + " is not awaiting verification.");
+            const no = refusal(e, person, "Verifier");
+            if (no) return message(no);
+            if (a === "correct") {
+              e.status = "verified";
+              e.verifier = person;
+              log(e, person, "Correct Entry");
+              msg = "Entry #" + e.id + " · Correct Entry · sent for HOD approval.";
+            } else {
+              const r = readReason("why", e.id);
+              if (r.error) return message(r.error);
+              e.status = "returned";
+              e.ret = { by: person, role: "Verifier", reason: r.reason, text: r.text };
+              log(e, person, "Wrong Entry · returned to maker", r.reason + (r.text ? " · " + r.text : ""));
+              ui.picks = ui.picks.filter((x) => x !== e.id);
+              msg = "Entry #" + e.id + " · Wrong Entry · returned to " + e.maker + " (" + r.reason + "). Other bookings in the row keep their own status.";
             }
-            e.status = "verified";
-          } else if (a === "approve" && screen === "Approver") {
-            e.status = "posted";
           } else return;
-          log(e, screen, states[e.status], note || e.outcome);
+        } else if (screen === "Approver") {
+          const person = signed.Approver;
+          if (a === "aopen") {
+            ui.aOpen = ui.aOpen === b.dataset.id ? "" : b.dataset.id;
+          } else if (a === "approve" && e) {
+            if (e.status !== "verified") return message("Only verified entries can be approved. #" + e.id + " is " + states[e.status].toLowerCase() + ".");
+            const no = refusal(e, person, "Approver");
+            if (no) return message(no);
+            e.status = "approved";
+            e.approver = person;
+            log(e, person, "Approved");
+            msg = "Entry #" + e.id + " · Approved.";
+          } else if (a === "areturn" && e) {
+            if (e.status !== "verified") return message("Entry #" + e.id + " is not awaiting approval.");
+            const no = refusal(e, person, "Approver");
+            if (no) return message(no);
+            const r = readReason("awhy", e.id);
+            if (r.error) return message(r.error);
+            e.status = "returned";
+            e.ret = { by: person, role: "Approver", reason: r.reason, text: r.text };
+            log(e, person, "Returned to maker", r.reason + (r.text ? " · " + r.text : ""));
+            msg = "Entry #" + e.id + " · returned to " + e.maker + " (" + r.reason + ").";
+          } else if (a === "arow") {
+            const row = rowsOf(data.entries.filter((x) => x.status === "verified")).find((r) => r.key === b.dataset.id);
+            if (!row) return message("No verified entries in this row.");
+            const refused = [],
+              done = [];
+            for (const x of row.list) {
+              const no = refusal(x, person, "Approver");
+              if (no) refused.push(no);
+              else {
+                x.status = "approved";
+                x.approver = person;
+                log(x, person, "Approved (whole row)");
+                done.push(x);
+              }
+            }
+            msg = (done.length ? "Approved " + plural(done.length, "entry", "entries") + " in this row: " + done.map((x) => "#" + x.id).join(", ") + "." : "") + (refused.length ? " " + refused.join(" ") : "");
+          } else return;
         } else return;
         save();
-        if (screen === "Maker" && ["network", "retry", "lose"].includes(a)) {
-          const queue = document.querySelector(".punch-layout .side");
-          queue.innerHTML = makerQueue();
-          $("screen-count").textContent = queueCount("local") + " on tablet";
-          queue.querySelector(`[data-act="${a}"]`).focus({ preventScroll: true });
-        } else {
-          render();
-        }
-        message(
-          e
-            ? "Entry #" + e.id + " · " + states[e.status]
-            : data.loseAnswer
-              ? "Next delivery answer will be lost. Retry the same number."
-              : data.offline
-                ? "Mock tablet offline."
-                : "Mock tablet online.",
-        );
+        render();
+        message(msg);
       });
       if (writeWarning) save();
       render();
