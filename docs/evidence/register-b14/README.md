@@ -2,7 +2,7 @@
 
 ## R56 check (7 Dec 2026): Astra's R55 findings
 
-The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, at commit `__RUNSHA__`. Everything is synthetic. `dashboard_upload.json` is unchanged: R56 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, at commit `2fbefb2` (the code is unchanged since then; later commits add evidence only). Everything is synthetic. `dashboard_upload.json` is unchanged: R56 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.
 
 Astra's verdict on R55 (`693960a`): fit for an isolated synthetic rehearsal; plant-server install, parallel run and live capture on hold. The finding → fix → test table is in the *Round R56* section of the [register README](../../register/README.md).
 
@@ -10,8 +10,8 @@ Astra's verdict on R55 (`693960a`): fit for an isolated synthetic rehearsal; pla
 
 | Check | Result |
 |---|---|
-| Synthetic walkthrough (`tools/register/e2e`, Chromium, `Register:ApprovalLevels` = 1) | __WALK__ |
-| `b14_recovery.js`, now with the seven R56 checks (`r56_workflow.js`) after the four R55 checks | __RECOVERY__ |
+| Synthetic walkthrough (`tools/register/e2e`, Chromium, `Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens with no serious or critical violation |
+| `b14_recovery.js`, now with the seven R56 checks (`r56_workflow.js`) after the four R55 checks | pass (four R55 checks and seven R56 checks) |
 | R56 screen checks on R55's screens (`693960a`) and on R56 (`r56_before_after.txt`) | 7 of 7 fail on R55, 7 of 7 pass on R56 |
 | Integration on SQL Server (adds `RegisterR56Tests`, 8: rebook ×2, adjustments, amendment queue with 1000 older bookings, signer trigger by direct SQL, casting rules ×2, db/19–db/20 rerun and a drifted scratch database) | 125 pass |
 | Unit | 535 pass |
