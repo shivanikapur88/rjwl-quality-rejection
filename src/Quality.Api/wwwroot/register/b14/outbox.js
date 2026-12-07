@@ -48,8 +48,10 @@ const Outbox = (() => {
   const BLOCKED_MS = 4000;
   let pending = null, blockedNow = false, blockedByWindow = false;
   const blockedFns = [];
+  // R53 (Astra M3): every opening of the queue is announced (opened = true), also when no wait was shown before it: a first open
+  // that failed and a retry that succeeded at once must clear the screen's "cannot store" alert
   function setBlocked(waiting, opened = false, otherWindow = false) {
-    if (blockedNow === waiting && blockedByWindow === otherWindow) return;
+    if (blockedNow === waiting && blockedByWindow === otherWindow && !opened) return;
     blockedNow = waiting;
     blockedByWindow = otherWindow;
     blockedFns.forEach(fn => { try { fn(waiting, opened, otherWindow); } catch { } });
@@ -392,5 +394,7 @@ const Outbox = (() => {
     r.onsuccess = () => { const v = r.result.version; r.result.close(); done(v); }; r.onerror = () => done(null); r.onblocked = () => done(null);
   });
   const isBlocked = () => blockedNow;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
+  const isOutdated = () => outdated;
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

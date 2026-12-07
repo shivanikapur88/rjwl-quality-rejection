@@ -801,7 +801,7 @@ public sealed class RegisterService
         if (returned > 0) ex.Add($"{returned} returned for correction");
         if (missing > 0) ex.Add($"{missing} machine{(missing > 1 ? "s" : "")} without a production count");
         if (unconfirmed > 0) ex.Add($"{unconfirmed} machine{(unconfirmed > 1 ? "s" : "")} ran with no rejects punched and none confirmed");
-        if (unsynced > 0) ex.Add($"{unsynced} saved on a device and not yet confirmed by the server");
+        if (unsynced > 0) ex.Add($"{unsynced} saved on a tablet and not yet confirmed by the server");
         // B3 (Astra H4): every operator who worked this shop-shift hands over: their tablet reported nothing of the shift left on
         // it, or a Quality Manager confirmed the handover with a reason. Until then the shift cannot be closed.
         var attendance = await _store.ListAttendanceAsync(null, shopId, date, shift);

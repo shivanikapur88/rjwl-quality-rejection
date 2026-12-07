@@ -229,6 +229,7 @@ async function browserChecks() {
     await blocked.close();
     await require('./shop_handover')(browser, base);
     await require('./reviewer_cover')(browser, base);
+    await require('./r53_regressions')(browser, base);
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
@@ -238,5 +239,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers');
+  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list');
 })().catch(e => { console.error(e); process.exitCode = 1; });

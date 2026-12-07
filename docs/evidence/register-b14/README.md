@@ -1,8 +1,80 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R53 check (7 Dec 2026): Astra's R52 findings and the remaining UI/UX findings
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run. That run was at commit `4fe0ddf` plus this evidence. The R52 section below describes the round before.
+
+The first full run of this round stopped at check 244. Four failures were in the tests: the *Details for IT* section was left closed (the capture's init script observed the document element before it existed), and two checks expected the old Discard wording. The fifth was a real defect, the handover redraw race now covered by `h2back`. All five are fixed; the run above is the rerun.
+
+Astra reviewed PR #51 at `c50e0aa`. Their verdict: fit for the separate synthetic test instance and a supervised one-tablet diagnostic trial; dashboard store version 49 fit for the morning quality meeting; plant-server install, parallel run and live capture stay on hold. This round fixes their seven findings and the UI/UX findings that R52 left open. The dashboard is unchanged (store version 49).
+
+### Astra's R52 findings
+
+Each finding has a check in `tools/register/e2e/r53_regressions.js` (run by `b14_recovery.js`, real screens and IndexedDB, synthetic loopback answers). Every check was run alone against the B14 screens at `c50e0aa` and failed, then against R53 and passed (`r53_before_after.txt`).
+
+| Finding | Fix | Check (fails on `c50e0aa`, passes now) |
+|---|---|---|
+| H1: the Start screen keeps a stale calendar after the shift boundary | *Start my shift* reads the calendar again first. If the day or shift turned and the person left the defaults, the screen is drawn again with the new day and shift chosen (machines kept) and a note asks them to press Start again; nothing is started. A day or shift chosen on purpose is kept. | `h1`: shift A → B while open; no start sent, B chosen, then started as B. Deliberate C stays C. |
+| H2: a delayed Close answer replaces the form being typed in | A Close's answer redraws only the handover card or the shift screen, and only while it is on screen; a form is never replaced. The note waits for the shift screen. A handover drawing also gives way when the person presses Back meanwhile (found by the walkthrough this round). | `h2`: value typed stays, note shown after Cancel. `h2back`: Back during the redraw keeps the shift screen. |
+| M1: a confirmed Close can return the operator to an ended shift | The closed stint is retired on the tablet at once, also in the kept context. If the next read fails, *Handover complete* is shown with *Try again*, never the old shift. | `m1`: no punch buttons, *Try again* opens Start. |
+| M2: Repair reports success for an incomplete or unrelated bundle | Success only when the worker answers `qr-build` with its build and version, every file checked and none missing, and is still live. Otherwise the missing files are named, or the result is "could not be confirmed". | `m2`: missing file named; no build, other version and redundant worker unconfirmed; complete bundle reported. |
+| M3: the cannot-store alert stays after storage recovers | The queue is tried again every 5 s while the alert shows; `setBlocked` always reports an opened queue. | `m3`: first opens fail, then succeed; the alert goes. |
+| M4: a failed server read shows as "No count yet" and 0 rejects | Board and list say *Server figures unavailable*; tablet-only figures are marked "(tablet only)". | `m4`: no "No count yet", the unavailable notes shown. |
+| L1: the settled-Close note should name the shop as the Close recorded it | `closeShop(mark)` | walkthrough R52 UI/UX check (screenshot 76) |
+
+### UI/UX findings F03–F05, F08, F09, F11–F34
+
+| Finding | Change |
+|---|---|
+| F03 | The held-upgrade banner is a numbered list of steps with a primary *Try again*; the same steps are in *About this tablet*. New screenshot 77a. |
+| F04 | See M4. |
+| F05 | The unrecorded-cancel save error says first that the values are still here, then what to press. |
+| F08 | *Repair the offline app* is the primary button when the offline app needs it; the header's *This tablet* button carries a mark. |
+| F09 | While a Close has no answer, *Close my shift* for the same Close reads "send the same Close again"; otherwise a hint explains what the press does. (Not disabled: the B14 cross-shop flow depends on it.) |
+| F11 | Refused entries are counted separately, in red; offline with nothing waiting says so. |
+| F12 | The offline note and the red list-error banner are no longer shown together. |
+| F13, F28 | *Send now* and *Check now* are off while offline and say the entries go when the network returns. |
+| F14 | An old screen says one thing: write the values on the paper slip and reload. |
+| F15 | The start-up guard screens: a plain heading, a primary *Reload* button, the IT detail as a hint. |
+| F16 | The cutover inventory is a list of cards; full numbers kept for the checklist. |
+| F17 | Tables wider than their card get "Swipe the table sideways to see every column." |
+| F18 | Capture browser runs in `en_IN`: native dates are day/month/year. |
+| F19 | The company wordmark is hidden in the captures. |
+| F20 | One explanation above the held entries; each card has a short line. |
+| F21 | Shift tiles three across on phones; "now" on the current shift; dates without the stray comma. |
+| F22 | The defect list no longer scrolls inside a box. |
+| F23 | Form errors share one alert style. |
+| F24 | Movement and leak-test labels made consistent ("Send back", "Leak test · wheel N · Fail"). The sign-in "this device" wording and the capitalised *Close* (a numbered record) are kept. |
+| F25, F26 | Handover card: tiles not repeated as bullets, "Shop-shift" chip, renamed tile, and the machine table says it counts approved entries only. |
+| F27 | Entry and Close numbers shown as their last 8 characters, with *Show the whole number*. |
+| F29 | *About this tablet*: operator rows first; versions, database and bundle under *Details for IT*; offline is an amber *Note*. |
+| F30 | Header shows *Online*/*Offline*, compact on phones. |
+| F31 | Entry status chips sit in one place. |
+| F32 | "CR (casting rejection)". The thin Hindi font is the capture machine's font, not the app. |
+| F33 | A refused discard leaves a note on the shift screen, not only a toast. |
+| F34 | Morning and Period: full rate names, chips for count missing and no production, chips in the WIP boundary cells. |
+
+Not changed: tabs of older builds that are already open cannot be changed (F14); tab counts appear once the lists have loaded (F24); the `http` artefact in F29 belongs to the capture set-up.
+
+### Basic suite
+
+| Check | Result |
+|---|---|
+| Bundle | `bundle.js --write`, then `--check`: 14 files, bundle `f78982b2ae23fcc8` |
+| Unit | 528 passed |
+| Integration on SQL Server (local container) | 113 passed |
+| Die tool | 2 passed |
+| Hindi | 527 screen sentences and 91 server refusals, all with Hindi; `hindi_review.csv` regenerated (853 sentences) |
+| Recovery (`b14_recovery.js`) | passed, now including the seven R53 checks (`r53_regressions.js`) |
+| Synthetic walkthrough | 286 of 286 checks; 91 screenshots (77a new); axe on 15 screens, no serious or critical violation |
+| Register export through dashboard *Upload sheets* | figures match; publish completes; no page errors |
+| Mutation | not run (owner's instruction) |
+
+Still open after R53: the three R52 code-review Lows (an unlisted 4xx answer shown as "no answer"; a storage failure reported as a download failure; QM directory names) and dashboard QA items 3, 5–9 and 11–13 (the dashboard is unchanged this round). The release-signed Android trial, the screen-reader pass and the first plant reconciliation remain outstanding.
+
 ## R52 check (7 Dec 2026): three Fable reviews, fixes and the basic suite
 
-The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run. That run was at commit `8f76291` plus this evidence. The sections further down describe earlier commits.
+The evidence files of R52 were replaced by R53's run (above). R52's final run was at commit `8f76291`. The sections further down describe earlier commits.
 
 Three independent Fable reviews ran from written briefs: the B14 code diff, the register screens (90 fresh screenshots at phone, tablet portrait and landscape and desktop sizes, in English and Hindi) and dashboard v39. Each finding was checked in the code before anything was changed.
 

@@ -1,0 +1,10 @@
+R53 regression checks (tools/register/e2e/r53_regressions.js), each run alone
+against the B14 screens (commit c50e0aa) and against the R53 screens:
+old h1: locator.waitFor: Timeout 30000ms exceeded.   (no "day or shift changed" note; stale shift started)
+old h2: AssertionError: the form is not replaced by the late answer
+old h2back: AssertionError: the shift screen stays   (a late handover redraw covers the shift screen after Back)
+old m1: locator.waitFor: Timeout 30000ms exceeded.   (no "Handover complete"; the ended shift stays punchable)
+old m2: AssertionError: "The offline app is complete again: 0 of 0 files checked." for a bundle missing b14/outbox.js
+old m3: locator.waitFor: Timeout 15000ms exceeded.   (the cannot-store alert never goes)
+old m4: locator.waitFor: Timeout 30000ms exceeded.   (no "Server figures unavailable"; "No count yet" shown)
+new h1, h2, h2back, m1, m2, m3, m4: R53 PASS (all seven)

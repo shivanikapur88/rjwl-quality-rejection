@@ -14,17 +14,17 @@
 'use strict';
 const BUILD = 'B14';
 // BUNDLE-BEGIN (written by tools/register/bundle.js --write; do not edit by hand)
-const BUNDLE_ID = '979ef4b674dcca32';
+const BUNDLE_ID = 'f78982b2ae23fcc8';
 const BUNDLE = {
-  'index.html': '761d04c663d1713237b459d25d07a46ce814e7b9b59338114040fd003f84eddb',
-  'register.css': 'd8cf57f56685e9cca6b1d65a058bdafd29028859e38209b0d75791df0f3ed838',
-  'b14/i18n.js': '5130d2e1cee55274f47c1c6793fa4a5a2ecdef779c24d4d40de2a8514b6d5626',
-  'b14/outbox.js': '6df14ad0b5897a988ff5860e6ad919b190fa8841d6e4f49ca4facd514eaa28af',
-  'b14/register.js': '7665cd1b919bd5e8536ad41e6366183070733b082b9ab4095c852f84a6f7ce0a',
-  'stale.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
-  'i18n.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
-  'outbox.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
-  'register.js': 'bd9d5d652a9ac553eb3763fe9f43df136c64027ef3a542066a0867406ea9d29f',
+  'index.html': '1e5e85fdf48cf9a43bd66115b61ff5ab77b0f56af7010a60a66e7d8caa4df6c0',
+  'register.css': '79d2867710fb7a803dad6d572a11f1a3466eb5f9f3adcb64c5e61ad15625bbb1',
+  'b14/i18n.js': 'd6e82d1f5ca02392c476a77c1ea33ea0c3454093145284af8c9853dac61607ac',
+  'b14/outbox.js': '39d62fe316170b3e5d4ee645c37cb3e65b31c65bc3156e625c687b398f73137d',
+  'b14/register.js': '83e5095b75a2e5bb390b27a21a3d506fdbe915c7e11a6238d8254d6980ff5b3f',
+  'stale.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
+  'i18n.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
+  'outbox.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
+  'register.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
   'manifest.webmanifest': '5db461c5683059676de6196f47322811ed9835532a7e40bd13fa34ad1c4b1893',
   '../dashboard/icons/icon-192.png': 'd0074adf4d9e4278f984ff6f9b0bd30e23a95376609db120a915bc033b052aaa',
   '../dashboard/icons/icon-512.png': '8b0e19d22a747c32d26494eba803282333e6d84e5c9a1316cd0743130eb7a560',

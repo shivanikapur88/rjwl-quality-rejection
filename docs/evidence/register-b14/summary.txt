@@ -242,6 +242,7 @@ PASS  R52 UI/UX: the earlier Close's outcome stays on the handover card and name
 PASS  layout: 76_b14_h1_earlier_close_settled_after_shop_change fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B14 H1 (T28h a): a GDC Close whose answer was lost, then a Close at MC-LINE (another shop): the earlier Close is not sent again for the new shop; it is settled by its number with its own shop (done), said, and a new Close (new number, CNC stint, current app) closes the CNC shift
 PASS  B14 H1 (T28h b): a GDC Close that never reached the server, then a Close at MC-LINE: nothing is sent for the new shop and the earlier Close keeps its mark ("no answer yet"); Cancel the Close settles it (cancelled on the server), then a new Close closes the CNC shift
+PASS  layout: 77a_b14_m3_upgrade_held_note fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  layout: 77_b14_m3_upgrade_held_by_another_window fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site's data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes
 PASS  layout: 78_b14_h2_offline_app_refused_file_named fits the Android tablet portrait 800×1280 without sideways scrolling
@@ -284,4 +285,4 @@ PASS  no script errors in the op.two (B14 Close and shop change) session
 PASS  no script errors in the op.gdc (B14 blocked upgrade) session
 PASS  no script errors in the op.gdc (B14 offline app) session
 
-285 of 285 checks passed; 90 screenshots; axe run on 15 screens.
+286 of 286 checks passed; 91 screenshots; axe run on 15 screens.
