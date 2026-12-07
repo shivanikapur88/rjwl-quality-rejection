@@ -99,7 +99,10 @@ GO
 -- One final decision (approve or void) per submission; at most one decision per version.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Final' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_Final ON qa.RegisterDecisions (SubmissionId) WHERE Decision IN (N'Approve', N'Void');
+-- R56 (Astra R55 M3): 20_upgrade_master_register_verification.sql replaces this index with one decision of EACH KIND per version
+-- (a version is verified, then approved). A rerun of this script after 20 must not bring the old index back.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Version' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
+   AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_VersionDecision' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_Version ON qa.RegisterDecisions (SubmissionId, VersionNo);
 GO
 IF OBJECT_ID(N'qa.ShiftCloses', N'U') IS NULL

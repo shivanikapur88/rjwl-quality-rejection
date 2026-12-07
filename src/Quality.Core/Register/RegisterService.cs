@@ -7,7 +7,11 @@ namespace Quality.Core.Register;
 
 /// <summary>Limit 0: every matching entry (server-side aggregation: handover, period, morning, DPR export). Filters apply before
 /// the limit (B3, Astra H9). OldestFirst: the review queue works from the oldest waiting entry.</summary>
-public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false);
+/// <param name="Amendments">R56 (Astra R55 H4): true = amendments and reversals only, false = ordinary entries only, null = both;
+/// applied in SQL BEFORE the limit, so a queue of one kind is never pushed out by the other.</param>
+/// <param name="Skip">R56: the entries skipped before the page (the next page of a long queue).</param>
+public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false,
+    bool? Amendments = null, int Skip = 0);
 /// <summary>How many entries a shop-shift holds in one status (complete: counted in SQL, never from a page of rows).</summary>
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
@@ -151,6 +155,9 @@ public sealed record CloseSettlement(Guid CloseId, string Outcome, Guid? Attenda
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
 public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
 public sealed record DecideRequest(int Version, string Decision, string? Note, Guid? DuplicateOf, string? ReasonCode = null);
+/// <summary>R56 (Astra R55 H2): move a returned entry to the right station, day or shift. <paramref name="SubmissionId"/> is the
+/// replacement's new number (proposed by the tablet, so a lost answer is retried safely).</summary>
+public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, string? Note);
 public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText);
 public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Pending, int Returned, int MissingCounts, int UnconfirmedZero,
     int Unsynced, DateTime? LastSync, IReadOnlyList<MachineShiftRow> Machines, IReadOnlyList<string> Exceptions, IReadOnlyList<int> Supervisors, IReadOnlyList<ShiftAttendance> Attendance,
@@ -174,9 +181,14 @@ public sealed record ReviewEntry(Guid SubmissionId, int Version, string Status, 
 /// <summary>R55: one review summary row: date, model and defect, kept apart by booking point, shift, action and status.</summary>
 public sealed record ReviewGroup(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
     string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries);
-public sealed record ReviewSummary(string Status, bool TwoLevel, IReadOnlyList<ReviewGroup> Groups, int Entries, bool Truncated);
+/// <summary>R56: <paramref name="Total"/> is every entry matching the filter (counted in SQL); <paramref name="Entries"/> the ones shown.</summary>
+public sealed record ReviewSummary(string Status, bool TwoLevel, IReadOnlyList<ReviewGroup> Groups, int Entries, bool Truncated, int Total);
+/// <summary>R56 (Astra R55 H3): <paramref name="RejectedAwaitingSignOff"/>, <paramref name="AwaitingVerification"/> and
+/// <paramref name="AwaitingApproval"/> count NEW bookings only. A pending amendment or reversal changes an entry that is already
+/// counted as approved: it adds no wheels, the approved figure keeps the posted entry until the adjustment is approved, and it
+/// waits for the HOD (plant Quality Manager), who alone decides it: <paramref name="AdjustmentsAwaitingApproval"/>.</summary>
 public sealed record HeadlineFigures(int RejectedApproved, int RejectedAwaitingSignOff, int WarmUpApproved, int SettingApproved,
-    int ReworkOperationsApproved, int RcmOperationsApproved, int AwaitingVerification, int AwaitingApproval, int Returned, bool TwoLevel);
+    int ReworkOperationsApproved, int RcmOperationsApproved, int AwaitingVerification, int AwaitingApproval, int Returned, bool TwoLevel, int AdjustmentsAwaitingApproval);
 
 /// <summary>What a register screen needs after sign-in: the person's register role, their stations with the machines in
 /// service on the day (operators), their open shift (to resume after a reload), the shops they review and the alternates
@@ -273,6 +285,20 @@ public sealed class RegisterService
         var shopRoster = await RosterAsync(station.ShopId, date, shift);
         if (!shopRoster.Contains(mid)) return ("machine_retired", "This machine was not in service on that day.");
         if (!StationMachines.AtStation(then, all, shopRoster).Contains(mid)) return ("machine_not_at_station", "This machine does not work at this station.");
+        return null;
+    }
+
+    /// <summary>R56 (Astra R55 M1): a reject found at PT or FI names when the wheel was CAST. With two levels (the plant's request)
+    /// the casting date and shift are required, on a new entry and on a correction; at any level the casting shift must be one of
+    /// the plant's shifts and the wheel cannot be cast after the day it was found. Null when the entry is acceptable.</summary>
+    private async Task<(string Code, string Message)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate)
+    {
+        if (kind != RegisterKinds.Rejection || station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
+        if (_options.TwoLevel && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
+            return ("casting_required", "Give the casting date and shift of the wheel.");
+        if (p.CastingShift is { } cs && !(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == cs))
+            return ("casting_shift_unknown", "Choose the casting shift from the plant's shifts.");
+        if (p.CastingDate is DateOnly cd && cd > productionDate) return ("casting_after_detection", "The casting date is after the day the reject was found.");
         return null;
     }
 
@@ -410,7 +436,7 @@ public sealed class RegisterService
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
-            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId);
+            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
             if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -580,7 +606,7 @@ public sealed class RegisterService
             SubmissionStatus.Verified => "Verified (correct entry), awaiting approval",
             SubmissionStatus.Returned => "Returned for correction",
             SubmissionStatus.Approved => s.AmendsSubmissionId is null ? "Approved and posted" : s.IsReversal ? "Reversal approved" : "Amendment approved",
-            SubmissionStatus.Voided => "Voided as a duplicate",
+            SubmissionStatus.Voided => IsRebooked(s) ? "Rebooked as a new entry" : "Voided as a duplicate",
             _ => s.Status,
         };
         return new SubmissionView(s, changes, text);
@@ -604,6 +630,8 @@ public sealed class RegisterService
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
                 return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
+            if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate) is { } badCast)
+                return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message);
         }
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
         // B3 (Astra H8): a correction meets the same one-count-per-machine-shift rule as a new entry, under the shift lock.
@@ -616,6 +644,77 @@ public sealed class RegisterService
             return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
         });
     }
+
+    /// <summary>R56: an entry its maker closed by booking it again elsewhere (a Void by the maker, linked to the new entry).</summary>
+    public static bool IsRebooked(Submission s) => s.Status == SubmissionStatus.Voided
+        && s.Decisions.LastOrDefault(d => d.Decision == Decisions.Void) is { } v && v.DecidedBy == s.CreatedBy && v.DuplicateOf is not null;
+
+    /// <summary>R56 (Astra R55 H2): a returned entry booked at the wrong station, day or shift is booked again at the right one.
+    /// The station, day and shift are part of an entry's identity and never change, so the maker's replacement is a NEW entry,
+    /// linked both ways: the original is closed by the maker's own Void decision naming the replacement ("Rebooked at …"), and
+    /// the replacement's reason names the original. Both are written in one transaction under the target shift's lock; the
+    /// replacement then goes through verification and approval like any new entry. The original keeps every version and
+    /// decision. Unlike a live punch it needs no stint in the target shift (the maker is correcting a booking, not punching),
+    /// but it meets every other rule of a new entry, and a closed target shift is refused (the Quality Manager reopens it).</summary>
+    public async Task<ServiceResult<SubmissionView>> RebookAsync(CurrentUser u, Guid id, RebookRequest r)
+    {
+        if (_options.Refusal(u) is { } off) return Fail<SubmissionView>(ErrorKind.Forbidden, off.Code, off.Message);
+        if (r.SubmissionId == Guid.Empty || r.SubmissionId == id) return Fail<SubmissionView>(ErrorKind.Validation, "submission_id_required", "The new entry needs its own number.");
+        var s = await _store.GetAsync(id);
+        if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        if (s.CreatedBy != u.Id || RoleOf(u) != RegisterRoles.Operator) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_owner", "Only the person who punched this entry books it again.");
+        if (await _store.GetAsync(r.SubmissionId) is { } already)   // a retry after a lost answer
+            return IsRebooked(s) && s.Decisions.Last(d => d.Decision == Decisions.Void).DuplicateOf == r.SubmissionId
+                ? ServiceResult<SubmissionView>.Ok(V(already))
+                : Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry.");
+        if (s.AmendsSubmissionId is not null || s.IsReversal) return Fail<SubmissionView>(ErrorKind.Validation, "not_rebookable", "An amendment or reversal is not booked again; the plant Quality Manager handles it.");
+        if (s.Status != SubmissionStatus.Returned) return Fail<SubmissionView>(ErrorKind.Conflict, "not_rebookable", "Only an entry returned for correction is booked again.");
+        if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
+        var station = (await _store.GetStationsAsync()).FirstOrDefault(x => x.Code == r.StationCode && x.IsActive);
+        if (station is null) return Fail<SubmissionView>(ErrorKind.NotFound, "station_not_found", "Station not found.");
+        if (!(await _store.GetUserStationsAsync(u.Id)).Contains(station.Code) || !(await _master.GetUserShopIdsAsync(u.Id)).Contains(station.ShopId))
+            return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
+        if (!station.Kinds.Contains(s.Kind)) return Fail<SubmissionView>(ErrorKind.Validation, "action_not_at_station", "This action is not done at this station.");
+        if (station.Code == s.StationCode && r.ProductionDate == s.ProductionDate && r.ShiftCode == s.ShiftCode)
+            return Fail<SubmissionView>(ErrorKind.Validation, "rebook_same_place", "The station, day and shift are unchanged. Use Correct to change the values.");
+        if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmissionView>(ErrorKind.Validation, "future_date", "The production day is in the future.");
+        if (!(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == r.ShiftCode && x.IsActive)) return Fail<SubmissionView>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        var errors = RegisterValidation.Validate(s.Kind, r.Payload);
+        if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
+        if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
+        if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+        if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
+            return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
+        var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
+        var note = r.Note?.Trim() is { Length: > 0 } n ? n : null;
+        try
+        {
+            return await _store.InShiftLockAsync(station.ShopId, r.ProductionDate, r.ShiftCode, async () =>
+            {
+                if (ShiftCloseStatus.IsFinal((await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode))?.Status))
+                    return Fail<SubmissionView>(ErrorKind.Conflict, "shift_closed", "That shift is closed. Ask the Quality Manager to reopen it, then book the entry again.");
+                if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmissionView>(ErrorKind.Conflict, "id_retired", IdRetired);
+                if (s.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, null))
+                    return Fail<SubmissionView>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
+                var now = Now;
+                var fresh = new Submission
+                {
+                    SubmissionId = r.SubmissionId, Kind = s.Kind, StationCode = station.Code, ShopId = station.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
+                    CreatedBy = u.Id, CreatedAt = now, Status = SubmissionStatus.Submitted, CurrentVersion = 1,
+                    Reason = $"Rebooked from entry {id} ({s.StationCode} · {s.ProductionDate:yyyy-MM-dd} · shift {s.ShiftCode})",
+                    Versions = [new SubmissionVersion(1, r.Payload, u.Id, now, note)],
+                };
+                if (!await _store.TryInsertAsync(fresh)) throw new RebookAbort(Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry."));
+                var close = new SubmissionDecision(s.CurrentVersion, Decisions.Void, u.Id, now, note is null ? $"Rebooked at {where}." : $"Rebooked at {where}: {note}", null, r.SubmissionId);
+                if (!await _store.TryDecideAsync(id, SubmissionStatus.Returned, s.CurrentVersion, close, SubmissionStatus.Voided))
+                    throw new RebookAbort(Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", "This entry changed meanwhile. Refresh to see it."));
+                return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(r.SubmissionId))!));
+            });
+        }
+        catch (RebookAbort a) { return a.Result; }   // the transaction is rolled back: neither the new entry nor the Void is kept
+    }
+
+    private sealed class RebookAbort(ServiceResult<SubmissionView> result) : Exception("rebook aborted") { public ServiceResult<SubmissionView> Result { get; } = result; }
 
     public async Task<ServiceResult<SubmissionView>> DecideAsync(CurrentUser u, Guid id, DecideRequest r)
     {
@@ -714,7 +813,9 @@ public sealed class RegisterService
         status ??= _options.TwoLevel && role == RegisterRoles.PlantQualityManager ? SubmissionStatus.Verified : SubmissionStatus.Submitted;
         if (status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned)) return Fail<ReviewSummary>(ErrorKind.Validation, "status_invalid", "Choose entries awaiting verification, awaiting approval or returned.");
         const int Cap = 2000;
-        var listed = await ListAsync(u, new RegisterQuery(shopId is int sid ? [sid] : null, from, to, null, status, null, Cap + 1, true));
+        // R56 (Astra R55 H4): amendments are left out IN SQL before the cap (two levels), never after it
+        var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, null, status, null, Cap + 1, true, _options.TwoLevel ? false : null);
+        var listed = await ListAsync(u, query);
         if (!listed.IsSuccess) return ServiceResult<ReviewSummary>.Fail(listed.Error!);
         var views = listed.Value!.Take(Cap).ToList();
         var names = new Dictionary<int, string>();
@@ -724,6 +825,7 @@ public sealed class RegisterService
         {
             var x = v.Submission; var p = x.Current;
             // R55: amendments and reversals skip verification and go to the approver's own list, never into the summary
+            // (R56: they are already left out by the query; kept as a guard)
             if (_options.TwoLevel && x.AmendsSubmissionId is not null) continue;
             var (label, qty) = x.Kind switch
             {
@@ -746,7 +848,9 @@ public sealed class RegisterService
             return new ReviewGroup(g.Key, x.ShopId, x.StationCode, x.ProductionDate, x.ShiftCode, x.Kind, p.ModelId, g.First().Label, x.Kind == RegisterKinds.Rejection ? p.Category : null, x.Status,
                 g.Sum(m => m.E.Quantity), x.Kind switch { RegisterKinds.Rejection => "wheels", RegisterKinds.Rework => "operations", _ => "entries" }, g.Select(m => m.E).OrderBy(e => e.CreatedAt).ToList());
         }).OrderBy(g => g.ProductionDate).ThenBy(g => g.ShiftCode).ThenBy(g => g.StationCode).ThenBy(g => g.Defect, StringComparer.Ordinal).ToList();
-        return ServiceResult<ReviewSummary>.Ok(new ReviewSummary(status, _options.TwoLevel, groups, members.Count, listed.Value!.Count > Cap));
+        var truncated = listed.Value!.Count > Cap;
+        var total = truncated && (await CountsAsync(u, query with { Limit = 0 })) is { IsSuccess: true } c ? c.Value!.Sum(x => x.Count) : members.Count;
+        return ServiceResult<ReviewSummary>.Ok(new ReviewSummary(status, _options.TwoLevel, groups, members.Count, truncated, total));
     }
 
     /// <summary>B3 (Astra H9): complete counts of the entries the reader may see, by shop, day, shift and status, counted in SQL.
@@ -1198,19 +1302,22 @@ public sealed class RegisterService
         int Count(string status) => counts.Where(c => c.Status == status).Sum(c => c.Count);
         return ServiceResult<MorningReport>.Ok(new MorningReport(date, source, provisional, provisional ? "Provisional: some shifts are not closed; figures may still change." : "Every expected shift is closed or confirmed as not worked.",
             rates, open, top, Count(SubmissionStatus.Submitted) + Count(SubmissionStatus.Verified), Count(SubmissionStatus.Returned), LeakageRules.Summarize(facts), ReworkRules.Operations(facts),
-            Headline(facts, waiting, Count(SubmissionStatus.Submitted), Count(SubmissionStatus.Verified), Count(SubmissionStatus.Returned))));
+            Headline(facts, waiting, Count(SubmissionStatus.Returned))));
     }
 
     /// <summary>R55: the plant's three headline figures from the posted facts and the entries still awaiting review.</summary>
-    public HeadlineFigures Headline(IReadOnlyList<PostedFact> facts, IReadOnlyList<Submission> waiting, int submitted, int verified, int returned)
+    public HeadlineFigures Headline(IReadOnlyList<PostedFact> facts, IReadOnlyList<Submission> waiting, int returned)
     {
         static bool Wheel(RegisterPayload p) => p.Category is not (RejectCategory.WarmUp or RejectCategory.Setting);
         var rej = facts.Where(f => f.Kind == RegisterKinds.Rejection).Select(f => f.Payload).ToList();
         var rework = facts.Where(f => f.Kind == RegisterKinds.Rework).Select(f => f.Payload).ToList();
-        int awaitingWheels = waiting.Where(x => x.Kind == RegisterKinds.Rejection && Wheel(x.Current)).Sum(x => x.Current.Quantity ?? 0);
+        var fresh = waiting.Where(x => x.AmendsSubmissionId is null && SubmissionStatus.IsAwaitingReview(x.Status)).ToList();
+        var adjustments = waiting.Count(x => x.AmendsSubmissionId is not null && SubmissionStatus.IsAwaitingReview(x.Status));
+        int awaitingWheels = fresh.Where(x => x.Kind == RegisterKinds.Rejection && Wheel(x.Current)).Sum(x => x.Current.Quantity ?? 0);
+        int submitted = fresh.Count(x => x.Status == SubmissionStatus.Submitted), verified = fresh.Count(x => x.Status == SubmissionStatus.Verified);
         return new HeadlineFigures(rej.Where(Wheel).Sum(p => p.Quantity ?? 0), awaitingWheels,
             rej.Where(p => p.Category == RejectCategory.WarmUp).Sum(p => p.Quantity ?? 0), rej.Where(p => p.Category == RejectCategory.Setting).Sum(p => p.Quantity ?? 0),
             rework.Where(p => p.ReworkStage != Stages.Gdc).Sum(p => p.Operations ?? 0), rework.Where(p => p.ReworkStage == Stages.Gdc).Sum(p => p.Operations ?? 0),
-            _options.TwoLevel ? submitted : 0, _options.TwoLevel ? verified : submitted, returned, _options.TwoLevel);
+            _options.TwoLevel ? submitted : 0, _options.TwoLevel ? verified : submitted, returned, _options.TwoLevel, adjustments);
     }
 }
