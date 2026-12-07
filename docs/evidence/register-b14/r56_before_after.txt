@@ -1,0 +1,16 @@
+== R56 checks on R55 screens (693960a)
+FAIL signedContents QualityManager: the count itself is shown, not "× 1": Production count × 1
+FAIL rebook locator.waitFor: Timeout 3000ms exceeded.
+FAIL adjustments locator.waitFor: Timeout 3000ms exceeded.
+FAIL amendmentQueue locator.waitFor: Timeout 5000ms exceeded.
+FAIL machineKept the machine the reject was booked against is kept: {"category":"CRAM","quantity":2,"defect":"Synthetic PT Defect","modelId":1,"dieId":11,"castingDate":"2031-05-30","castingShift":"S2","detectionStage":"PT","sourceStage":"GDC"}
+FAIL filterReset after the day changed: Bookings to verify (0)
+FAIL correctionToast locator.waitFor: Timeout 3000ms exceeded.
+== R56 checks on R56 screens
+PASS signedContents
+PASS rebook
+PASS adjustments
+PASS amendmentQueue
+PASS machineKept
+PASS filterReset
+PASS correctionToast
