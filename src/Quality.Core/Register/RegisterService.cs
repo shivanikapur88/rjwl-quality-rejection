@@ -195,6 +195,8 @@ public sealed class RegisterService
         StationMachines.During(await _store.GetStationsAsync(), await _store.GetStationMapChangesAsync(), fromUtc, toUtc);
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+    /// <summary>R52: the plant's production day now (its shift calendar: the day starts at the first shift); the UTC date without one.</summary>
+    private async Task<DateOnly> ProductionDayAsync() => _calendar is null ? DateOnly.FromDateTime(Now) : (await _calendar.GetAsync()).Resolve(Now).ProductionDate;
     private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg) => ServiceResult<T>.Fail(k, code, msg);
     private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg, params string[] args) => ServiceResult<T>.Fail(k, code, msg, args);
     public static string RoleOf(CurrentUser u) => RegisterRoleMap.For(u.Role);
@@ -668,7 +670,10 @@ public sealed class RegisterService
         if (role == RegisterRoles.Operator && RegisterApp.Check(app) is { } bad)
             return Fail<ShiftAttendance>(ErrorKind.Conflict, bad.Code, bad.Older ? AppOutOfDateAction : AppNotSupportedAction);
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive)) return Fail<ShiftAttendance>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
-        if (date > DateOnly.FromDateTime(Now).AddDays(1) || date < DateOnly.FromDateTime(Now).AddDays(-1)) return Fail<ShiftAttendance>(ErrorKind.Validation, "date_out_of_range", "A shift is started on its own production day.");
+        // R52: the range is around the plant's CURRENT production day (the tablet offers it and the day before), not the UTC
+        // calendar date: between midnight UTC and the first shift (05:30 to 06:00 in India) the UTC date is already a day ahead
+        var today = await ProductionDayAsync();
+        if (date > today.AddDays(1) || date < today.AddDays(-1)) return Fail<ShiftAttendance>(ErrorKind.Validation, "date_out_of_range", "A shift is started on its own production day.");
         int shop; string? code = null; var machines = (machineIds ?? []).Distinct().ToList();
         if (role == RegisterRoles.Operator)
         {
