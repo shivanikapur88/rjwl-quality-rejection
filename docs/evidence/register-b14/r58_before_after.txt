@@ -1,0 +1,33 @@
+R58 server tests (RegisterR58Tests) against the R57 server code at c3fe78c (before):
+FAIL R58_M3
+FAIL R58_M7
+FAIL R58_H5
+FAIL R58_M6
+FAIL R58_M4
+FAIL R58_M5
+  6 of 6 fail. R58_M4 fails on R57 because R57 has no race hook (RebookBeforeLock), not by showing a wrong replay.
+  R58_M6 was run before its VIEW DEFINITION step was added (see the evidence README).
+
+R58 server tests against R58 (after): 6 of 6 pass, in the full integration run (138 of 138).
+
+R58 checks against the R57 screens at c3fe78c (before):
+FAIL versionChanged locator.waitFor: Timeout 4000ms exceeded.
+FAIL receiptCheck locator.waitFor: Timeout 4000ms exceeded.
+FAIL categoryAsked locator.click: Timeout 30000ms exceeded.
+FAIL returnedPaged locator.waitFor: Timeout 5000ms exceeded.
+FAIL storageFails locator.waitFor: Timeout 4000ms exceeded.
+FAIL lateAnswer the form the person moved to is still there (rebook)
+FAIL backdatedRoster The input did not match the regular expression /\/stations\/MC-SYN\/machines\?date=2032-02-27&shift=S2$/. Input:
+FAIL arrivedBehind locator.waitFor: Timeout 4000ms exceeded.
+FAIL oneLevelWords locator.waitFor: Timeout 3000ms exceeded.
+
+R58 checks against the R58 screens (after):
+PASS versionChanged
+PASS receiptCheck
+PASS categoryAsked
+PASS returnedPaged
+PASS storageFails
+PASS lateAnswer
+PASS backdatedRoster
+PASS arrivedBehind
+PASS oneLevelWords

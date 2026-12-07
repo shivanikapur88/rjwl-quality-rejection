@@ -26,7 +26,8 @@ const catalogue = {
   [pt.code]: [{ category: 'CRAM', name: 'Synthetic PT Defect', stage: 'PT', sourceSheet: 'SYN-PT' }],
   [gdc.code]: [{ category: 'Casting', name: 'Synthetic Casting Defect', stage: 'GDC', sourceSheet: 'SYN-GDC' }],
 };
-const shot = async (page, name) => { if (process.env.R58_SHOTS) await page.screenshot({ path: require('node:path').join(process.env.R58_SHOTS, name + '.jpg'), type: 'jpeg', quality: 80, fullPage: true }); };
+// a page with 200 amendments is too tall to encode whole: that one is taken as the first screen (fullPage false)
+const shot = async (page, name, fullPage = true) => { if (process.env.R58_SHOTS) await page.evaluate(() => window.scrollTo(0, 0)).then(() => page.screenshot({ path: require('node:path').join(process.env.R58_SHOTS, name + '.jpg'), type: 'jpeg', quality: 80, fullPage })); };
 const ctxOpts = () => ({ serviceWorkers: 'block', viewport: { width: 1280, height: 800 }, deviceScaleFactor: process.env.R58_SHOTS ? 2 : 1 });
 const until = async (page, test, what, ms = 8000) => {
   for (let t = 0; t < ms; t += 50) { if (await test()) return; await page.waitForTimeout(50); }
@@ -181,10 +182,11 @@ async function categoryAsked(browser, base) {
     await form.getByRole('button', { name: 'Book again' }).click();
     await form.getByText('Choose what was rejected.', { exact: true }).waitFor({ timeout: 3000 });
     assert.equal(st.posts.length, 0, 'nothing is sent without a category');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, 'r58_maker_rebook_gdc_category');   // as asked: no category chosen, the die kept
     await form.locator('input[name="category"][value="Casting"]').check({ force: true });
     assert.equal(await form.locator('input[name="dieId"][value="11"]').isChecked(), true, 'the die is kept');
     await form.locator('input[name="defect"][value="Synthetic Casting Defect"]').check({ force: true });
-    await shot(page, 'r58_maker_rebook_gdc_category');
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the request');
     const b = st.posts[0].body.payload;
@@ -358,7 +360,8 @@ async function arrivedBehind(browser, base) {
     await note.waitFor({ timeout: 4000 });
     const read = st.reads.filter(r => r.includes('/review/summary')).pop();
     assert.equal(new URL('http://x' + read).searchParams.get('since'), readAt, 'the first page\'s read time is sent: ' + read);
-    await shot(page, 'r58_hod_summary_new_work_behind');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await shot(page, 'r58_hod_summary_new_work_behind', false);
     // the amendments' own page 2: their first page was last read with the summary's page 2 (read at 09:05), so that is the time sent
     const sec = page.locator('section', { has: page.getByRole('heading', { name: 'Amendments and reversals to approve (205)' }) });
     await sec.getByRole('button', { name: 'Next' }).click();
