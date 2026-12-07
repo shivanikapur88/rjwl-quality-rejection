@@ -1,59 +1,114 @@
 {
- "what": "Shared dashboard page v39: Astra's seven corrections to v38",
- "authorized": "the owner, 3 Dec 2026 ('merge and publish'; choice: dashboard v39 as store version 47)",
+ "what": "Shared dashboard page v39, round R52: WIP partial-cell, tab-focus and file-hover colours readable in both themes; calendar day buttons read their full label once (Fable dashboard QA)",
+ "authorized": "the owner's scheduled R52 task, 7 Dec 2026 ('make the fixes ... update branch and PR and dashboard')",
  "order": [
-  "1. 3 new parts (rj-2.2012a7c9.js, rj-3.4e12aafe.js, rj-5.ba9dc5a0.js); rj.db1d39fa.css, rj-1.320c309a.js and rj-4.b16328df.js were already in the store from v38",
-  "2. files/index.html pinned to version 46 (read back first: equal to the v38 build), now 47; in one atomic batch",
-  "3. read back: all 7 files of build/ in the store with their SHA-256"
+  "1. read back files/index.html first: version 48, equal to the v39 build published as store version 47 (sha256 2930380033…)",
+  "2. 2 new parts (rj.5edf31d7.css, rj-5.0a33ce0b.js); rj-1.320c309a.js, rj-2.2012a7c9.js, rj-3.4e12aafe.js and rj-4.b16328df.js already in the store, each read back equal to the manifest",
+  "3. files/index.html pinned to version 48, now 49; the 3 writes in one atomic batch",
+  "4. read back: all 7 files of build/ in the store with their SHA-256"
  ],
- "datasets": "unchanged (die tables at version 7); no plant figures written",
+ "datasets": "unchanged; no plant figures written; the CBA leak-testing plan is not on the dashboard",
  "page": {
-  "store_version_before": 46,
-  "store_version_after": 47,
+  "store_version_before": 48,
+  "store_version_after": 49,
   "documents": [
    {
     "name": "index.html",
-    "sha256": "293038003304c572ef18c27cdc7a1c40b48f05054849f424920a3f80e8b193d1",
-    "stored_bytes": 47929,
+    "sha256": "bef6ac39ccf9102ef5acc4655725ffd4fc490697a0998de3bd945b30bf917f92",
     "written": true
    },
    {
-    "name": "rj.db1d39fa.css",
-    "sha256": "db1d39fa81f7e50a374ff3a1fb7ec575cf0d88bde4eb35e47007ea22f763bf36",
-    "stored_bytes": 35063,
-    "written": false
+    "name": "rj.5edf31d7.css",
+    "sha256": "5edf31d76cb4c3ce35e881fc796ad6b1ce4ef8cd61e25a51f9a1df32d4b58a20",
+    "written": true
    },
    {
     "name": "rj-1.320c309a.js",
     "sha256": "320c309a379fdc076c006f796fb3ab5a048f6588891411997bda5e4ad561b8c9",
-    "stored_bytes": 25495,
     "written": false
    },
    {
     "name": "rj-2.2012a7c9.js",
     "sha256": "2012a7c994c9b4ffc190b577883db599fee59e8969a809a41677268c27106e34",
-    "stored_bytes": 22711,
-    "written": true
+    "written": false
    },
    {
     "name": "rj-3.4e12aafe.js",
     "sha256": "4e12aafe04f543bd811039e07c106bbe2a6238f642934dc007d476e4a70ed826",
-    "stored_bytes": 59923,
-    "written": true
+    "written": false
    },
    {
     "name": "rj-4.b16328df.js",
     "sha256": "b16328df3d54ff9d1180e4ef2fb8df4ad6b0df9281e121fce639ffab720bb841",
-    "stored_bytes": 3251,
     "written": false
    },
    {
-    "name": "rj-5.ba9dc5a0.js",
-    "sha256": "ba9dc5a00f01a20426b5958f51686c11919feddaa388591fb1a377d9e9a043aa",
-    "stored_bytes": 122359,
+    "name": "rj-5.0a33ce0b.js",
+    "sha256": "0a33ce0be1a80e689b3e11e9e40d5b974243c187009e56a4f48ae6d06f79da85",
     "written": true
    }
   ]
  },
- "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+ "verify": "verified: all 7 files of the build are in the store with their SHA-256",
+ "earlier": [
+  {
+   "what": "Shared dashboard page v39: Astra's seven corrections to v38",
+   "authorized": "the owner, 3 Dec 2026 ('merge and publish'; choice: dashboard v39 as store version 47)",
+   "order": [
+    "1. 3 new parts (rj-2.2012a7c9.js, rj-3.4e12aafe.js, rj-5.ba9dc5a0.js); rj.db1d39fa.css, rj-1.320c309a.js and rj-4.b16328df.js were already in the store from v38",
+    "2. files/index.html pinned to version 46 (read back first: equal to the v38 build), now 47; in one atomic batch",
+    "3. read back: all 7 files of build/ in the store with their SHA-256"
+   ],
+   "datasets": "unchanged (die tables at version 7); no plant figures written",
+   "page": {
+    "store_version_before": 46,
+    "store_version_after": 47,
+    "documents": [
+     {
+      "name": "index.html",
+      "sha256": "293038003304c572ef18c27cdc7a1c40b48f05054849f424920a3f80e8b193d1",
+      "stored_bytes": 47929,
+      "written": true
+     },
+     {
+      "name": "rj.db1d39fa.css",
+      "sha256": "db1d39fa81f7e50a374ff3a1fb7ec575cf0d88bde4eb35e47007ea22f763bf36",
+      "stored_bytes": 35063,
+      "written": false
+     },
+     {
+      "name": "rj-1.320c309a.js",
+      "sha256": "320c309a379fdc076c006f796fb3ab5a048f6588891411997bda5e4ad561b8c9",
+      "stored_bytes": 25495,
+      "written": false
+     },
+     {
+      "name": "rj-2.2012a7c9.js",
+      "sha256": "2012a7c994c9b4ffc190b577883db599fee59e8969a809a41677268c27106e34",
+      "stored_bytes": 22711,
+      "written": true
+     },
+     {
+      "name": "rj-3.4e12aafe.js",
+      "sha256": "4e12aafe04f543bd811039e07c106bbe2a6238f642934dc007d476e4a70ed826",
+      "stored_bytes": 59923,
+      "written": true
+     },
+     {
+      "name": "rj-4.b16328df.js",
+      "sha256": "b16328df3d54ff9d1180e4ef2fb8df4ad6b0df9281e121fce639ffab720bb841",
+      "stored_bytes": 3251,
+      "written": false
+     },
+     {
+      "name": "rj-5.ba9dc5a0.js",
+      "sha256": "ba9dc5a00f01a20426b5958f51686c11919feddaa388591fb1a377d9e9a043aa",
+      "stored_bytes": 122359,
+      "written": true
+     }
+    ]
+   },
+   "verify": "verified: all 7 files of the build are in the store with their SHA-256"
+  }
+ ]
 }

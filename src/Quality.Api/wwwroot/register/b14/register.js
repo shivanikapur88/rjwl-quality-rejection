@@ -2028,13 +2028,18 @@
     const pressed = new Date().toISOString();
     const failed = s => T('The offline app could not be repaired: {0} ({1}). The saved entries were not touched. Reload the register with the network on and try again; if this stays, tell IT.', s.file || '?', whyFile(s));
     const noAnswer = { ok: false, text: tr('The offline app did not answer. The saved entries were not touched. Reload the register with the network on and try again.') };
+    // R52: the worker that was active before the press. Any other worker found below is a fresh install (also one that finished
+    // while register() or update() was waiting): its outcome is read from the install record, and it is not asked to repair again
+    let before = null;
+    try { before = (await navigator.serviceWorker.getRegistration()) || null; } catch { }
+    const beforeActive = before ? before.active : null;
     let reg = null;
     try { reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); } catch { }
     // R52: the server's worker is checked first. When the server has a NEWER bundle (an earlier install of it failed), that worker
     // installs and checks its own files: the worker of this page cannot repair its bundle against the newer files (each would be
     // "not the file of this version")
-    if (reg) { try { await reg.update(); } catch { } }
-    const fresh = reg && (reg.installing || reg.waiting);
+    if (reg && beforeActive) { try { await reg.update(); } catch { } }
+    const fresh = reg && (reg.installing || reg.waiting || (reg.active && reg.active !== beforeActive ? reg.active : null));
     // the server's worker is the one that serves this page (or one is active but does not control it after a hard reload,
     // R52): it downloads its own bundle again and checks every file
     const own = !fresh && (navigator.serviceWorker.controller || (reg && reg.active));
