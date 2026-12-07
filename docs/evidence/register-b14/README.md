@@ -1,5 +1,37 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R55 check (7 Dec 2026): the plant's two-level review, placeholders and questions
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, at commit `a37cf8a`. Everything is synthetic. `dashboard_upload.json` is unchanged from R54: R55 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.
+
+What R55 is: [docs/register/PLANT_DECISIONS_R55.md](../../register/PLANT_DECISIONS_R55.md) (roles, confirmed rules, placeholders, the requirement → implementation → test table and the 22 questions with *My assumption for now*) and the *Round R55* section of the [register README](../../register/README.md).
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Synthetic walkthrough (`tools/register/e2e`, Chromium, `Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens with no serious or critical violation |
+| `b14_recovery.js`, now with the four R55 checks (`r55_workflow.js`: verifier, approver, management, maker, run with two levels) | pass |
+| Integration on SQL Server (adds `RegisterVerificationTests`, 4) | 117 pass |
+| Unit (adds the PT/FI casting date and shift rule) | 535 pass |
+| `db/20` on a fresh set of test databases, then run again | both pass (idempotent) |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --write`, then `--check`) | 14 files, bundle `ff3c39e539f480bb` |
+| Hindi (`i18n_check.js`) | 593 screen sentences and 102 server refusals, every one with Hindi; `hindi_review.csv` regenerated (947) |
+| Password, plant-identifier and brand-name scans of every changed and new file | 0 hits |
+
+**First full run: 285 of 286.** The walkthrough's stray-text check found a line reading "null" under the subtitle of every new booking form (screenshots 03, 20, 47 and 51). `form.append()` is the browser's own append, which prints a null as the text "null"; the empty *Saved* note was passed to it. `a37cf8a` filters the parts first. The R55 maker check now asserts no stray line on a new form and on the form opened again after a save: it fails on `1981443` and passes on `a37cf8a` (`r55_before_after.txt`). The final run above is at `a37cf8a`.
+
+**Screenshots.** The reject and rework forms show the new *Save and book the next* button (03, 20 and the forms in 47, 51). The other screens of the one-level walkthrough are unchanged in content; their files differ only in rendering bytes. `screenshots/r55/` adds the six R55 screens (verifier summary with drill-down, Wrong Entry with a reason, approver, management's three figures, maker summary with a returned entry, the form cleared after a save) and the five rehearsal screens (Maker, Verifier, Approver, Management, Plant decisions).
+
+### Not done, waiting on the plant
+
+- Whether the HOD approves summary rows or single entries (question 13).
+- A Hold state.
+- Group verify on the live screens. It is shown in the rehearsal only (question 10).
+- Post Ops booking (question 4).
+- Switching S1/S2 on. `db/21` is a template with placeholder times (question 1).
+
 ## R54 check (7 Dec 2026): Astra's R53 findings
 
 The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run, at commit `7324a7c` (the fixes are `dcde7c8`; `7324a7c` adds Astra's exact M2 case to the `m2` check). Everything is synthetic.
