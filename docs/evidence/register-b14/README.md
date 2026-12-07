@@ -1,5 +1,44 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R54 check (7 Dec 2026): Astra's R53 findings
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run, at commit `7324a7c` (the fixes are `dcde7c8`; `7324a7c` adds Astra's exact M2 case to the `m2` check). Everything is synthetic.
+
+The first full run of this round passed 284 of 286. The two failures were in the Quality Manager's review steps, which R54 does not touch: *the Quality Manager records being on the shift* read the page before the shift banner was drawn again (the handover capture of the same run shows "You are on shift here since …"), and the handover view was still being drawn when *day 1 shift A in GDC is Closed* was checked. The run followed a restart of this machine's Docker and SQL Server. The same code and tests were then run again unchanged and passed 286 of 286; that run is the one in this folder. The first run's results are not kept here.
+
+Astra reviewed PR #52 at `42d1da6`. Their verdict: proceed with the separate synthetic test instance and a supervised diagnostic trial on one release-signed tablet; hold the plant-server install, the parallel run and live capture. The plant's sheets stay in use. Nothing in this round is merged, deployed or connected to the plant.
+
+### Astra's R53 findings
+
+Each finding has a check in `tools/register/e2e/r54_regressions.js` (run by `b14_recovery.js`, real screens and IndexedDB, synthetic loopback answers). Every check was run alone against the R53 screens at `42d1da6` and failed, then against R54 and passed (`r54_before_after.txt`).
+
+| Finding | Fix | Check (fails on `42d1da6`, passes now) |
+|---|---|---|
+| H1: a form kept open across a successful Close sends its punch with no stint | A new punch form takes its stint (attendance id) when it opens, like its day and shift, and the outbox item carries it to the server. Save checks it first: if that stint was handed over on this tablet, the existing "you handed over this shift" refusal; if another stint is now open (or none), a new refusal says the form's shift is no longer the one open. Either way the values stay on screen and nothing is queued or sent. | `h1Close`: Close answered "done" while the form is open; Save is refused, no POST, nothing queued, 17 still shown. `h1Other` (Astra's second case): after reconnecting, the context names stint B at the same station; the form stays and its Save is refused. |
+| H2: reconnecting discards an unsaved count | After an offline reload, the `online` event calls `start({ keepForm: true })`: the context, header, kept context and queue are refreshed, and a form on screen is never replaced (while typing or while Save runs). If the context still cannot be read, the form simply stays. | `h2Typing`: the typed 31 stays; Save sends it under the stint the form was opened for. `h2Saving`: Save waits on the server about an earlier Close while the network returns; the form stays and shows why the entry was not saved. |
+| H3: an offline reload after a Close offers the closed shift again | `Outbox.endClose` now records the closed stint and retires it from the kept offline context in one IndexedDB transaction. The offline restore in `start()` also drops an open stint that is in the closed-stint record (covers a context kept by an older build). | `h3`: Close done, next read held, reload offline: the Start screen, no punch buttons. Then a kept context that still names the stint is written back and the page reloaded: still the Start screen. |
+| M1: a failed calendar recheck still starts the old shift | When the recheck gets no answer, nothing is started; the choices stay and a note asks the person to check the day and shift and press *Start my shift* again (that second press, for the same day and shift, starts). The day and the shift each remember whether the person chose them: one left as offered follows the calendar when it turns; one chosen is kept (also across the redraw). | `m1`: recheck fails, first press starts nothing and keeps the choices, second press starts the chosen shift. Second case: yesterday chosen, shift left as offered, the shift turns A → B: redrawn with B and yesterday kept; nothing starts until Start is pressed again. |
+| M2: a failed second list read still shows "No count yet" | Every failed read of the list marks server figures unavailable (not only the first). Rows of the last successful read of the same person and shift are kept in the list, labelled with that read's time; the machine board counts only this tablet's own entries until a read succeeds. | `m2`: a count of 50 read once, the next read fails: the board shows "Server figures unavailable", not 50 or "Ran; confirm…", and the list names the last read time. Astra's case (empty board, second read fails via *Change station or machines* → *Start*): no "No count yet". |
+| M3: Repair can report success from a worker that became redundant | After the final `qr-build` answer the registration is read again: the worker that answered must still be the active one (or, for a fresh install, the active, waiting or installing one) and not redundant. Otherwise: "The offline app changed while it was being checked". When `register()` or `update()` failed, a successful repair says separately that the server could not be asked for a newer version. | `m3`: a worker replaced during the final check is not reported as repaired; a failed update check is named in the success text; a normal repair says neither. |
+| L1: the Close note disappears on the next redraw | The note stays on every redraw of that stint's shift screen and handover card until its Close is settled (by number, or the stint ends), a newer Close message replaces it, or the person presses *OK*. It is announced (`role="alert"`) only the first time it is drawn. The visit and stint checks are unchanged. | `l1`: the note survives a form opened and cancelled and a trip to the handover card, without `role="alert"` the second time; *OK* removes it for good. |
+
+### The suite
+
+- Synthetic walkthrough: **286 of 286** checks, 91 screenshots, axe on 15 screens with no serious or critical violation.
+- `b14_recovery.js`: pass, including the seven R53 checks and the nine R54 checks (`h1Close`, `h1Other`, `h2Typing`, `h2Saving`, `h3`, `m1`, `m2`, `m3`, `l1`). Each R54 check fails alone on `42d1da6` and passes on R54 (`r54_before_after.txt`).
+- Integration on SQL Server: 113 pass (`integration_tests.txt`). Unit: 528 pass (`unit_tests.txt`). Die tool: 2 pass.
+- Bundle: `bundle.js --write`, then `--check`: 14 files, bundle `1359f556dc28f06b`.
+- Hindi: 532 screen sentences and 91 server refusals, every one has Hindi (`i18n_check.txt`); `hindi_review.csv` regenerated (859 sentences). Six new sentences this round.
+- Register export through the dashboard's *Upload sheets*: the figures match the register and the publish completes (`dashboard_upload.json`).
+- Screenshots that changed on purpose: 50 (M2: after a failed re-read the board no longer shows the earlier figures as current, and the list names the time of the last read) and 52, 60, 61, 66, 72, 73, 76 (L1: the Close note stays, with an *OK* button). The other differences from R53 are clock times and the scroll position of the inventory in 70.
+- No mutation run (the owner's standing instruction).
+
+### Not changed, with reasons
+
+- Corrections of refused tablet entries keep the stint of the entry they replace (as before); only new punch forms take the stint open when the form opens.
+- A *Start my shift* confirmed after a failed calendar check still goes to the server, which checks the production day; the server cannot tell shift A from B on the same day, so the person's explicit second press is the confirmation Astra asked for.
+- The R52 code-review Lows are still open: an unlisted 4xx answer shown as "no answer"; a storage failure reported as a download failure; QM directory names.
+
 ## R53 check (7 Dec 2026): Astra's R52 findings and the remaining UI/UX findings
 
 The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`, `dashboard_upload.json`) and the unit, integration and Hindi logs now come from this round's final run. That run was at commit `4fe0ddf` plus this evidence. The R52 section below describes the round before.

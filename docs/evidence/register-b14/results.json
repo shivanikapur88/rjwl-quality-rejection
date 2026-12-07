@@ -295,7 +295,7 @@
     {
       "name": "reviewer: day 1 shift A in the machining shop is Closed",
       "ok": true,
-      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 12:21 pm. Handover and shift close Shop-shift: Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran, but rejects not entered or confirmed 0 Entries still on tablets Last entry received 12:21 pm Machines (approved entries only: entries awaiting approval or returned are not counted here) Machine State Count Rejects SYN-M1 Ran with rejects 80 4 SYN-M2 Confirmed zero production 0 0 Who worked this shift Person Station Machines From To Handover Synthetic Operator Machining MC-LINE SYN-M1, SYN-M2 12:21 pm 12:21 pm Handed over 12:21 pm Synthetic Operator Machining LEAK SYN-L1, SYN-L2 12:21 pm 12:21 pm Handed over 12:21 pm Synthetic Operator Machining REWORK – 12:21 pm 12:21 pm Handed over 12:21 pm"
+      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 01:28 pm. Handover and shift close Shop-shift: Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran, but rejects not entered or confirmed 0 Entries still on tablets Last entry received 01:28 pm Machines (approved entries only: entries awaiting approval or returned are not counted here) Machine State Count Rejects SYN-M1 Ran with rejects 80 4 SYN-M2 Confirmed zero production 0 0 Who worked this shift Person Station Machines From To Handover Synthetic Operator Machining MC-LINE SYN-M1, SYN-M2 01:28 pm 01:28 pm Handed over 01:28 pm Synthetic Operator Machining LEAK SYN-L1, SYN-L2 01:28 pm 01:28 pm Handed over 01:28 pm Synthetic Operator Machining REWORK – 01:28 pm 01:28 pm Handed over 01:28 pm"
     },
     {
       "name": "reviewer: the five day-2 entries are approved (the day-2 shifts stay open)",
@@ -445,7 +445,7 @@
     {
       "name": "B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays \"Awaiting server confirmation\", never refused",
       "ok": true,
-      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B4-H6 GDC-CAST · saved 12:22 p"
+      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B4-H6 GDC-CAST · saved 01:29 p"
     },
     {
       "name": "layout: 29_b4_h6_awaiting_confirmation fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -460,7 +460,7 @@
     {
       "name": "B5 H1: the page was closed during the send (the server stored it); the resend is refused and the look-up is down: the entry stays \"Awaiting server confirmation\", no correction offered",
       "ok": true,
-      "detail": "refused 1, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-CLOSED GDC-CAST · saved 12:"
+      "detail": "refused 1, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-CLOSED GDC-CAST · saved 01:"
     },
     {
       "name": "layout: 33_b5_h1_closed_during_send fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -475,7 +475,7 @@
     {
       "name": "B5 H1: a 502 came back after the server stored the entry; the resend is refused and the look-up is down: \"Awaiting server confirmation\", no correction offered",
       "ok": true,
-      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-502 GDC-CAST · saved 12:22 "
+      "detail": "posts 2, look-ups 1: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B5-502 GDC-CAST · saved 01:29 "
     },
     {
       "name": "B5 H1: after the 502, the entry is stored once under its own id",
@@ -485,7 +485,7 @@
     {
       "name": "B6 H1 (Web Locks): while tab A's send is on its way, tab B sends nothing and offers no correction; the entry waits for confirmation",
       "ok": true,
-      "detail": "A posts 1, B posts 0: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B6-TWOTABS GDC-CAST · saved 12"
+      "detail": "A posts 1, B posts 0: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B6-TWOTABS GDC-CAST · saved 01"
     },
     {
       "name": "layout: 38_b6_h1_second_tab_waits fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -505,7 +505,7 @@
     {
       "name": "B6 H1 (no Web Locks): while tab A's send is on its way, tab B sends nothing and offers no correction; the entry waits for confirmation",
       "ok": true,
-      "detail": "A posts 1, B posts 0: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B6-NOLOCKS GDC-CAST · saved 12"
+      "detail": "A posts 1, B posts 0: Reject · Casting defect: Cold Shot × 1 Awaiting server confirmation Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B6-NOLOCKS GDC-CAST · saved 01"
     },
     {
       "name": "B6 H1 (no Web Locks): once tab A's send arrives, the entry is stored once",
@@ -560,7 +560,7 @@
     {
       "name": "B7 H1 (T18): a 502, the clock 130 s on, then a refused resend: the tablet has the server settle the entry number; it is retired, so the entry can be corrected or discarded",
       "ok": true,
-      "detail": "posts 2, refused 1, settles 1: Reject · Casting defect: Cold Shot × 1 Not accepted Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B7-LATE GDC-CAST · saved 12:23 pm Synthetic re"
+      "detail": "posts 2, refused 1, settles 1: Reject · Casting defect: Cold Shot × 1 Not accepted Machine SYN-G1 · Model SYN-MODEL-A, die S1 Found at GDC (casting), made at GDC (casting) Remarks: SYN-B7-LATE GDC-CAST · saved 01:30 pm Synthetic re"
     },
     {
       "name": "layout: 42_b7_h1_entry_number_retired fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -575,7 +575,7 @@
     {
       "name": "B7 H2 (T17): with tab A's screen refresh still held after its send, the outbox lock is free; after the handover an entry saved in tab B is sent at once",
       "ok": true,
-      "detail": "refresh held 1, locks held [qr.register.tab.kfvlxff2mxcwzcf8, qr.register.tab.ol49ipqqmxcwzdh3], B posts 1, sent true"
+      "detail": "refresh held 1, locks held [qr.register.tab.co85n0oomxczd1io, qr.register.tab.suy04nicmxczd2nf], B posts 1, sent true"
     },
     {
       "name": "layout: 43_b7_h2_lock_free_after_handover fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -620,7 +620,7 @@
     {
       "name": "B7 H4 (T19): a delayed broadcast of a sign-out that happened before this sign-in (clock moved back 5 s) does not sign out the newer session",
       "ok": true,
-      "detail": "generation mxcwzqq3.ttr562, who \"Synthetic Operator Machining · Operator\""
+      "detail": "generation mxczdggc.7j60v4, who \"Synthetic Operator Machining · Operator\""
     },
     {
       "name": "B7 H4 (T19): a broadcast of a sign-out the session never knew of ends it, whatever its time",
@@ -630,7 +630,7 @@
     {
       "name": "B7 M2 (no Web Locks): two tabs told to send at the same moment: one claims the entry (one IndexedDB transaction), the other sends nothing; stored once",
       "ok": true,
-      "detail": "A posts 0, B posts 1, stored 1"
+      "detail": "A posts 1, B posts 0, stored 1"
     },
     {
       "name": "B8 H1 (T20): a refused entry left by the B6 app is corrected only after the server settles its old number (nothing opens while it cannot answer); the original request then arrives and is refused: one entry",
@@ -675,7 +675,7 @@
     {
       "name": "B8 M2: a late broadcast of a sign-out the tab had already seen (storage key) before its sign-in began does not refuse that sign-in (register and dashboard); an unseen one still does",
       "ok": true,
-      "detail": "register true, unseen ends true, dashboard true, generation mxcx05wd.c69uhi"
+      "detail": "register true, unseen ends true, dashboard true, generation mxczdw1f.x7ipkd"
     },
     {
       "name": "layout: 49_b9_h1_old_app_form_cannot_save fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -685,7 +685,7 @@
     {
       "name": "B9 H1 (T23): a correction form left open in a tab of the older app cannot save once the new app has opened the tablet's queue; the old app's own entry is refused as out of date, kept, held after the upgrade (B10) and sent once the operator presses Send; one correction stored",
       "ok": true,
-      "detail": "old app entry refused/app_out_of_date, after the upgrade held inherited (stored 0), after Send stored 1; old form \"Not saved: this tablet could not store the entry, so it is N\"; retired f36368c4-62e3-4145-8214-cd960520dd0d; stored 1 under 95ddae50-ab54-4fa6-a831-981c428474d6; shown \"Synthetic Operator GDC · Operator\""
+      "detail": "old app entry refused/app_out_of_date, after the upgrade held inherited (stored 0), after Send stored 1; old form \"Not saved: this tablet could not store the entry, so it is N\"; retired f902c036-47d5-4105-bde6-2671da5db4c1; stored 1 under f557f3ae-64f3-401a-af4f-7b2fc7f11420; shown \"Synthetic Operator GDC · Operator\""
     },
     {
       "name": "layout: 50_b9_h2_stale_discard_keeps_correction fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -695,7 +695,7 @@
     {
       "name": "B9 H2 (T24): a Discard question left open does not remove a correction saved meanwhile in another tab (offline, same number); the correction is sent; a stale \"Send again\" writes nothing",
       "ok": true,
-      "detail": "copy saved/11, after Discard kept, toast \"Not discarded: this entry changed on this tablet (corrected or sent again in another tab). Check your entries again.\", stored 1 (c3a2cecb-23bc-4f6d-9e8c-22652e8ad1e6)"
+      "detail": "copy saved/11, after Discard kept, toast \"Not discarded: this entry changed on this tablet (corrected or sent again in another tab). Check your entries again.\", stored 1 (9168cff0-0b10-4224-8994-d3926438b7b8)"
     },
     {
       "name": "layout: 51_b9_h4_save_completion_keeps_next_form fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -705,7 +705,7 @@
     {
       "name": "B9 H4 (T25): a Save of operator A that completes after B signed in and opened a form leaves B's form and typed value; A's entry is saved on the tablet for A and sent when A signs in",
       "ok": true,
-      "detail": "held 1, B form true, kept true, typed \"17\", shown \"Synthetic Operator Machining · Operator\", A's entry 64582d49-8a5d-4e7c-9564-719ac1c213c9"
+      "detail": "held 1, B form true, kept true, typed \"17\", shown \"Synthetic Operator Machining · Operator\", A's entry a9e1e717-c022-4f60-800a-8447d7536a05"
     },
     {
       "name": "layout: 52_b9_h3_close_rechecks_the_tablet fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -715,7 +715,7 @@
     {
       "name": "B9 H3 (T26): Close counts the tablet again when pressed: an entry another tab saved after the handover screen opened keeps the shift open (no close sent); while a Close is in progress, a save of that shift in another tab is refused with its values kept",
       "ok": true,
-      "detail": "close enabled true, close requests 0, toast true, note true, close off true, stored 1, held-save entry 1, mark {\"left\":0,\"token\":\"fae41ebf-31d4-4501-838c-440cb4771e38\",\"mark\":{\"token\":\"fae41ebf-31d4-4501-838c-440cb4771e38\",\"at\":\"2026-12-07T06:54:42.976Z\",\"productionDate\":\"2026-12-07\",\"shiftCode\":\"B\",\"visit\":null,\"shopId\":null,\"shopLabel\":null}}, message \"Your shift is being closed in another tab of this tablet, so\", saved during close false, then stored 1"
+      "detail": "close enabled true, close requests 0, toast true, note true, close off true, stored 1, held-save entry 1, mark {\"left\":0,\"token\":\"af11c112-3c25-41f3-954b-f852abe2f125\",\"mark\":{\"token\":\"af11c112-3c25-41f3-954b-f852abe2f125\",\"at\":\"2026-12-07T08:01:23.101Z\",\"productionDate\":\"2026-12-07\",\"shiftCode\":\"B\",\"visit\":null,\"shopId\":null,\"shopLabel\":null}}, message \"Your shift is being closed in another tab of this tablet, so\", saved during close false, then stored 1"
     },
     {
       "name": "B9 M1: a retire answer of 200 \"{}\" settles nothing (no form, no new number, the entry unchanged); an entry marked only uncertain is settled by the server before it is discarded",
@@ -735,7 +735,7 @@
     {
       "name": "B9 M4: a sign-out the tab already saw, delivered again as a storage event during a held sign-in, does not refuse it (register and dashboard); an unseen one still does",
       "ok": true,
-      "detail": "register true, unseen ends true, dashboard true, generation mxcx0xt3.okh9r5"
+      "detail": "register true, unseen ends true, dashboard true, generation mxczeobl.jcsvem"
     },
     {
       "name": "B3 H4: the operator cannot close while an entry is still being resent",
@@ -760,7 +760,7 @@
     {
       "name": "B3 H4: after the handover the QM closes the shift",
       "ok": true,
-      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 12:25 pm. Handover and shift close Shop-shift: Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran, but rejects not entered or confirmed 0 Entries still on tablets Last entry received 12:25 pm Machi"
+      "detail": "To review (0) Returned (0) Posted Handover & close Morning Period Shop GDC Shop CNC Shop Production day Shift Shift A Shift B Shift C You are on shift here since 01:31 pm. Handover and shift close Shop-shift: Closed 0 Awaiting approval 0 Returned for correction 0 Machines without a count 0 Ran, but rejects not entered or confirmed 0 Entries still on tablets Last entry received 01:31 pm Machi"
     },
     {
       "name": "B3 H4: the resent entry is stored once",
@@ -950,12 +950,12 @@
     {
       "name": "B5 H3: with the dashboard's worker installed after the register's, the register's saved files are kept and it opens with no network",
       "ok": true,
-      "detail": "qr-register-v15-f78982b2ae23fcc8, qr-status, qr-dashboard-v39"
+      "detail": "qr-register-v15-1359f556dc28f06b, qr-status, qr-dashboard-v39"
     },
     {
       "name": "B5 H6: the unchanged register month, checked and published through the dashboard's buttons, is published",
       "ok": true,
-      "detail": "Published register 2026-12: revision 2526d5e8."
+      "detail": "Published register 2026-12: revision 1fe64316."
     },
     {
       "name": "B5 H6: a month amended between the check and the publish is refused (\"changed since it was checked\")",
@@ -970,7 +970,7 @@
     {
       "name": "B10 H1 (T27): two corrections of one entry saved by the older version before the upgrade are both held (neither sent on its own) with a same-details warning; the operator discards one and sends the other: exactly one stored, under its own number",
       "ok": true,
-      "detail": "old database version 2; tablet aeba2023-26d0-4513-9eee-925447fbe062 (9) held inherited, a9b85d5a-6555-4c40-9f67-4d560c2670dc (11) held inherited; stored before a person acted 0; after Discard of aeba2023-26d0-4513-9eee-925447fbe062 and Send of a9b85d5a-6555-4c40-9f67-4d560c2670dc: server rows a9b85d5a-6555-4c40-9f67-4d560c2670dc qty 11, rows of aeba2023-26d0-4513-9eee-925447fbe062 0"
+      "detail": "old database version 2; tablet 0e3e696b-c79b-451f-8255-f3f986f31fb7 (9) held inherited, 2bdf885d-bd5f-4aa1-9f2d-22dc76601255 (11) held inherited; stored before a person acted 0; after Discard of 0e3e696b-c79b-451f-8255-f3f986f31fb7 and Send of 2bdf885d-bd5f-4aa1-9f2d-22dc76601255: server rows 2bdf885d-bd5f-4aa1-9f2d-22dc76601255 qty 11, rows of 0e3e696b-c79b-451f-8255-f3f986f31fb7 0"
     },
     {
       "name": "layout: 55_b10_h4_incomplete_receipt_stays_awaiting fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -980,7 +980,7 @@
     {
       "name": "B10 H4 (T30): a POST the server stored but answered \"201 {}\" leaves the entry awaiting under its own number (no correction offered); the next send is answered with the stored entry and the tablet copy goes; one row on the server",
       "ok": true,
-      "detail": "server answered 201, tablet showed 201 {}; tablet 5f60fe25-28b9-4f0e-bf15-d4f37e9cbe27 awaiting; correct offered 0; server rows 5f60fe25-28b9-4f0e-bf15-d4f37e9cbe27"
+      "detail": "server answered 201, tablet showed 201 {}; tablet a8f9b430-155c-4bda-8d16-a4b721270832 awaiting; correct offered 0; server rows a8f9b430-155c-4bda-8d16-a4b721270832"
     },
     {
       "name": "B10 M2: a Discard question opened on one revision does not remove a newer revision saved under the same number with the same clock time (the revision token decides, not savedAt)",
@@ -990,7 +990,7 @@
     {
       "name": "B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected",
       "ok": true,
-      "detail": "original 23c101b4-37ae-4736-8098-a4206d891d5e, attempt 0ca274bd-3555-4de1-92d7-0cb28fad23f3, sent 577de1dd-97e6-49f5-9826-e77ac6aa7327 (replaces 23c101b4-37ae-4736-8098-a4206d891d5e, attempt 0ca274bd-3555-4de1-92d7-0cb28fad23f3); server rows 577de1dd-97e6-49f5-9826-e77ac6aa7327; second correction 409 already_corrected"
+      "detail": "original 89344e20-d375-4d0d-a356-1cd53af36689, attempt 12070c58-2e2b-4dc4-bddc-ffeb66d2f721, sent 3327ac9f-40d4-466e-a774-ada89bca00b7 (replaces 89344e20-d375-4d0d-a356-1cd53af36689, attempt 12070c58-2e2b-4dc4-bddc-ffeb66d2f721); server rows 3327ac9f-40d4-466e-a774-ada89bca00b7; second correction 409 already_corrected"
     },
     {
       "name": "layout: 56_b10_h2_second_close_refused fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1020,7 +1020,7 @@
     {
       "name": "B11 H1 (T27): an old queue opened once by B9 (database version 3) before B11: both older copies are held (neither sent by B9 or B11 on its own); the operator discards one and sends the other: exactly one stored, under its own number",
       "ok": true,
-      "detail": "database versions B8 2, after B9 opened it 3 (entries left unmarked by B9: 2), B11 7; tablet c0b34aa1-7186-4d8d-b4b5-f0b342c43eda (9) held inherited from 3, 3dba828d-c592-49b4-aa3a-86aea8e5cffa (11) held inherited; stored before a person acted 0; after Discard of c0b34aa1-7186-4d8d-b4b5-f0b342c43eda and Send of 3dba828d-c592-49b4-aa3a-86aea8e5cffa: server rows 3dba828d-c592-49b4-aa3a-86aea8e5cffa qty 11, rows of c0b34aa1-7186-4d8d-b4b5-f0b342c43eda 0"
+      "detail": "database versions B8 2, after B9 opened it 3 (entries left unmarked by B9: 2), B11 7; tablet 1c3c1166-290e-4d30-a1f6-f597b48eb868 (9) held inherited from 3, 5e52301f-933e-42d1-90ad-bfdb6c4035d5 (11) held inherited; stored before a person acted 0; after Discard of 1c3c1166-290e-4d30-a1f6-f597b48eb868 and Send of 5e52301f-933e-42d1-90ad-bfdb6c4035d5: server rows 5e52301f-933e-42d1-90ad-bfdb6c4035d5 qty 11, rows of 1c3c1166-290e-4d30-a1f6-f597b48eb868 0"
     },
     {
       "name": "layout: 59_b11_h2_partial_receipt_stays_awaiting fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1030,7 +1030,7 @@
     {
       "name": "B11 H2 (T30): a 201 whose receipt has the right number, person, place, day, shift and version but an empty payload, and a 201 naming different content, with the look-ups absent: each stays awaiting under its own number (no \"different entry\", no correction); the next send is answered with the stored entry; one row each, same numbers",
       "ok": true,
-      "detail": "server answered 201,201; tablet 9e151691-cad4-4660-b5ac-fd741b53670c awaiting (undefined), dd120e3d-4413-4953-bdf7-8bff1236ce24 awaiting (undefined); correct offered 0/0; server rows 9e151691-cad4-4660-b5ac-fd741b53670c qty 9 | dd120e3d-4413-4953-bdf7-8bff1236ce24 qty 4"
+      "detail": "server answered 201,201; tablet c96a296b-98af-448d-a85a-46d00f8fa589 awaiting (undefined), d794690e-ff16-4a06-93ab-158aa776fdc1 awaiting (undefined); correct offered 0/0; server rows c96a296b-98af-448d-a85a-46d00f8fa589 qty 9 | d794690e-ff16-4a06-93ab-158aa776fdc1 qty 4"
     },
     {
       "name": "layout: 60_b11_h3_close_without_answer fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1040,12 +1040,12 @@
     {
       "name": "B11 H3 (T28): a Close whose answer is lost keeps its number; a form in another tab cannot save meanwhile (values kept); Check asks the server about that Close (not seen); Cancel settles it as never done on the server, and the form then saves once",
       "ok": true,
-      "detail": "close sent 1 (number c4f64cce-ca78-47db-8c7a-88b0880348a1, stint d628c8a2-e372-43d8-8ea8-2be16479a668); mark c4f64cce-ca78-47db-8c7a-88b0880348a1; other tab \"Your Close of this shift has no answer from the server yet, \", quantity kept \"2\", saved false; check \"The server has not received that Close yet. It may\"; cancel toast true; server Cancelled; stored after 1"
+      "detail": "close sent 1 (number f182f01d-aa7a-4aad-8953-55d7d1429e2b, stint 257ba770-18df-4fe2-bc15-841da03f1f6d); mark f182f01d-aa7a-4aad-8953-55d7d1429e2b; other tab \"Your Close of this shift has no answer from the server yet, \", quantity kept \"2\", saved false; check \"The server has not received that Close yet. It may\"; cancel toast true; server Cancelled; stored after 1"
     },
     {
       "name": "B11 H3 (T28): a Close done on the server whose answer was lost is sent again under the same number when pressed again; the server answers it (one Close), the tablet ends on the start screen, and a form open across it cannot save",
       "ok": true,
-      "detail": "close requests 2, numbers 5893c282-f1df-4029-bdaa-38edfb2d1d7f / 5893c282-f1df-4029-bdaa-38edfb2d1d7f; start screen true; server Closed for stint d628c8a2-e372-43d8-8ea8-2be16479a668; form \"You handed over this shift at this station, so thi\", rows 0"
+      "detail": "close requests 2, numbers fe1789cd-10a5-45e5-8b59-4a9741462a52 / fe1789cd-10a5-45e5-8b59-4a9741462a52; start screen true; server Closed for stint 257ba770-18df-4fe2-bc15-841da03f1f6d; form \"You handed over this shift at this station, so thi\", rows 0"
     },
     {
       "name": "layout: 62_b11_h3_close_done_answer_lost_check fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1055,12 +1055,12 @@
     {
       "name": "B11 H3 (T28), network up: a Close done on the server whose answer was lost leaves the tablet on the start screen with that Close shown; \"Check the Close\" finds it done and settles its mark",
       "ok": true,
-      "detail": "close requests 1; start screen true, Close shown 1 (number 06773aa9-1b21-40d0-8804-8063a136cb1c); check toast true; mark after false, shown after 0"
+      "detail": "close requests 1; start screen true, Close shown 1 (number 0719e41d-ff3f-4dbb-bb0f-7db57e7cbc8b); check toast true; mark after false, shown after 0"
     },
     {
       "name": "B11 M1 (T28): a sign-out in another tab during a Close does not strand the close lock: the Close request finishes and the lock is released; signed in again, the operator starts and closes a shift normally",
       "ok": true,
-      "detail": "close requests 1; locks held after release [\"qr.register.tab.986tdg4smxcx3pwj\",\"qr.register.tab.d7b3ptvbmxcx3lgy\"]; mark left false; start screen after sign-in true; next Close requests 1, closed true, \"already being closed\" false"
+      "detail": "close requests 1; locks held after release [\"qr.register.tab.c9nac2itmxczhh3c\",\"qr.register.tab.y38mktawmxczhcmy\"]; mark left false; start screen after sign-in true; next Close requests 1, closed true, \"already being closed\" false"
     },
     {
       "name": "layout: 61_b11_h3_no_web_locks_second_close_waits fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1100,7 +1100,7 @@
     {
       "name": "B13 H2 (T27c c-e): once everything downloads the B13 worker serves its whole bundle; B13 holds both older copies (database version 6) and sends nothing; an offline reload comes from that bundle and This tablet says so; a page of another build offered by the network is not used",
       "ok": true,
-      "detail": "(c) worker B14 14/14, after reload B14; database 7; d29f929b-a310-47fa-bfb2-683f1ed4b473 held inherited from 4, 012b3fed-83bd-40f6-95ba-f5b64083f971 held inherited; POSTs 0, server rows 0; (d) offline reload page B14, panel names the build true and the worker's checked bundle true, lists both numbers true, remarks shown false; (e) B15 page offered by the network, its files asked for 0×, page still B14, worker B14 14/14"
+      "detail": "(c) worker B14 14/14, after reload B14; database 7; a2a4e0a8-ddf1-4f50-bcbf-39559f11edd0 held inherited from 4, f2fc8bf2-d90e-4fd2-9f73-7134448aa763 held inherited; POSTs 0, server rows 0; (d) offline reload page B14, panel names the build true and the worker's checked bundle true, lists both numbers true, remarks shown false; (e) B15 page offered by the network, its files asked for 0×, page still B14, worker B14 14/14"
     },
     {
       "name": "B13 L1: an entry from a B11 or B12 screen (app 11, 12) is refused as out of date, one from an unknown version (app 14) as not supported; none is stored",
@@ -1115,17 +1115,17 @@
     {
       "name": "B12 H2 (T30c): a receipt and look-ups that leave out only the remark the tablet sent: the entry stays awaiting under its number (no \"different entry\", no Correct); once the answers are whole, it is confirmed: one row, same number, quantity 9",
       "ok": true,
-      "detail": "POSTs 3, look-ups 2; tablet 85968f1c-d406-41a2-a444-80f2fdee746c awaiting (undefined); Correct offered 0; server rows while answers were partial 1, after 85968f1c-d406-41a2-a444-80f2fdee746c qty 9"
+      "detail": "POSTs 3, look-ups 2; tablet bc1d0116-342e-4c23-86bc-0042a176b2ae awaiting (undefined); Correct offered 0; server rows while answers were partial 1, after bc1d0116-342e-4c23-86bc-0042a176b2ae qty 9"
     },
     {
       "name": "B14: 204 retains the Close number, committed=false",
       "ok": true,
-      "detail": "54854e4b-5398-4bdc-b3f3-8b801f28e14c"
+      "detail": "3ccf554f-f52b-42d7-83a1-1f7f2d2a6531"
     },
     {
       "name": "B14: 204 retains the Close number, committed=true",
       "ok": true,
-      "detail": "074a7cc8-df85-4eb6-97a5-bb203186285e"
+      "detail": "8fdcf0a6-7b49-42e6-84dc-5a84184784a9"
     },
     {
       "name": "layout: 66_b12_h3_settle_names_another_close fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1135,7 +1135,7 @@
     {
       "name": "B12 H3 (T28e): a Close answered 200 {} keeps its mark (the stint is still open); a save elsewhere waits for that Close instead of \"handed over\"; a settle answer naming another close number settles nothing; Cancel the Close settles it and the form then saves once",
       "ok": true,
-      "detail": "close answered 200 {} 1×, toast true; mark 0fb7e127-508e-48d5-ac3e-ded5e5c9af0a kept, server stint still open true; save \"Your Close of this shift has no answer from the se\"; wrong-number settle 1×: \"The server's answer was about another Close, so no\", mark kept true; save \"Your Close of this shift has no answer f\" saved false; cancel true; rows 1"
+      "detail": "close answered 200 {} 1×, toast true; mark d8ca7292-9bca-4207-8c58-0dd99063c71d kept, server stint still open true; save \"Your Close of this shift has no answer from the se\"; wrong-number settle 1×: \"The server's answer was about another Close, so no\", mark kept true; save \"Your Close of this shift has no answer f\" saved false; cancel true; rows 1"
     },
     {
       "name": "layout: 70_b13_h1_m4_inventory_of_b11_and_b12_entries fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1165,7 +1165,7 @@
     {
       "name": "B13 M1 (T28f): a Close receipt with the right number, stint and Closed but another day and shift keeps the mark (the stint is open); a Closed settle answer for another shift settles nothing; Cancel the Close then settles it",
       "ok": true,
-      "detail": "close answered 1×1, toast true; mark e819e35c-73db-4ecd-b453-00e770a32406 (request e819e35c-73db-4ecd-b453-00e770a32406); server stint open true; settle 1×: \"The server's answer was about another Close, so no\", mark kept true; cancelled true"
+      "detail": "close answered 1×1, toast true; mark 5ca8b9df-5614-4b4e-be73-931b48932e9a (request 5ca8b9df-5614-4b4e-be73-931b48932e9a); server stint open true; settle 1×: \"The server's answer was about another Close, so no\", mark kept true; cancelled true"
     },
     {
       "name": "layout: 73_b13_m2_cancelled_on_server_not_recorded fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1205,7 +1205,7 @@
     {
       "name": "R52 UI/UX: the earlier Close's outcome stays on the handover card and names its shop (not a number) and the station still open",
       "ok": true,
-      "detail": "card note \"An earlier Close on this tablet (GDC, Mon, 7 Dec 2026, shift C) is settled: it was done. Your shift at Machining line is still open: press \"Close my shift\" again to close it.\""
+      "detail": "card note \"An earlier Close on this tablet (GDC, Mon, 7 Dec 2026, shift C) is settled: it was done. Your shift at Machining line is still open: press \"Close my shift\" again to close it. OK\""
     },
     {
       "name": "layout: 76_b14_h1_earlier_close_settled_after_shop_change fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1215,12 +1215,12 @@
     {
       "name": "B14 H1 (T28h a): a GDC Close whose answer was lost, then a Close at MC-LINE (another shop): the earlier Close is not sent again for the new shop; it is settled by its number with its own shop (done), said, and a new Close (new number, CNC stint, current app) closes the CNC shift",
       "ok": true,
-      "detail": "lost Close: toast true, mark 75eeb264-a9d5-48f3-850b-b95bebda7732 shop 1 stint true; first press at CNC: close requests 0, settles 1 (its own number), toast true, mark left false, its card gone true, CNC stint open true; second press: toast true, new number true, shop 2, stint true, app 14, open after false; server on the first number: Closed shop 1"
+      "detail": "lost Close: toast true, mark 21787468-9716-4b25-9602-9c49fb7c975a shop 1 stint true; first press at CNC: close requests 0, settles 1 (its own number), toast true, mark left false, its card gone true, CNC stint open true; second press: toast true, new number true, shop 2, stint true, app 14, open after false; server on the first number: Closed shop 1"
     },
     {
       "name": "B14 H1 (T28h b): a GDC Close that never reached the server, then a Close at MC-LINE: nothing is sent for the new shop and the earlier Close keeps its mark (\"no answer yet\"); Cancel the Close settles it (cancelled on the server), then a new Close closes the CNC shift",
       "ok": true,
-      "detail": "lost Close true, mark 6ec6127b-6ab5-4512-ba05-09db87cec893; press at CNC: toast true, close requests 0, mark kept true; cancel true; new Close true (shop 2, stint true); server on the first number Cancelled"
+      "detail": "lost Close true, mark f2334117-142d-432a-b1c8-6355edfd6cd7; press at CNC: toast true, close requests 0, mark kept true; cancel true; new Close true (shop 2, stint true); server on the first number Cancelled"
     },
     {
       "name": "layout: 77a_b14_m3_upgrade_held_note fits the Android tablet portrait 800×1280 without sideways scrolling",
@@ -1235,7 +1235,7 @@
     {
       "name": "B14 M3 (T27h): an upgrade held by another window: after a bounded wait the register says to close the other windows, reopen and retry, and to keep the site's data; This tablet answers instead of waiting; when the window lets go the queue opens (version 7) with its entry held, and the note goes",
       "ok": true,
-      "detail": "held at 6; note after 4350 ms true: \"The register is still waiting to open the saved entries. Another register window\"; panel in 64 ms true, says not open yet false, database row held false, inventory waits false; after the window let go: note gone true, database 7, entry held inherited from 6"
+      "detail": "held at 6; note after 4373 ms true: \"The register is still waiting to open the saved entries. Another register window\"; panel in 111 ms true, says not open yet false, database row held false, inventory waits false; after the window let go: note gone true, database 7, entry held inherited from 6"
     },
     {
       "name": "layout: 78_b14_h2_offline_app_refused_file_named fits the Android tablet portrait 800×1280 without sideways scrolling",
