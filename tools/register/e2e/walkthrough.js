@@ -2420,17 +2420,19 @@ async function main() {
     await t1.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }); await settle(t1);
     await startShift(t1, { station: 'MC-LINE', shift: 'C', date: D2, machines: [M['SYN-M1']] });
     const cncStint = (await openTwo() || {}).id;
-    // The old GDC receipt reaches Save while the operator is working in CNC.
+    // The GDC Close's answer is still unknown while the operator works in CNC. Since the handover is scoped to the shop being closed
+    // (83df15b), the GDC Close's mark does not hold a CNC entry: the CNC Save goes through (even with the tablet unable to record a
+    // Close outcome), the GDC mark stays for its own settlement below, and the CNC shift stays open. (R52: B14's check expected
+    // this Save to be refused under the GDC mark, which the shop-scoped handover no longer does.)
     const cncForm = await newPage(u14); await signIn(cncForm, 'op.two');
     await fillReject(cncForm, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 3, model: 'SYN-MODEL-A' });
     await breakWrites(cncForm);
     await cncForm.locator('#app form button[type=submit]').click();
-    await cncForm.getByText(/This entry was not saved/).waitFor();
+    const cncSaved = await sent(cncForm).then(() => true, () => false);
     const scoped = await formMsg(cncForm);
-    check('B14: CNC Save identifies the GDC Close when the local receipt write fails',
-      scoped.includes('Close completed for GDC,') && scoped.includes('shift C')
-      && !scoped.includes('your shift is closed') && (await openTwo())?.id === cncStint
-      && (await markTwo(t1))?.token === aMark.token && await cncForm.locator('input[name=quantity]').inputValue() === '3', scoped);
+    check('B14 + shop-scoped handover: a CNC Save while the GDC Close has no answer is saved and sent for CNC; the GDC Close keeps its mark and the CNC shift stays open',
+      cncSaved && !/not saved/i.test(scoped) && (await openTwo())?.id === cncStint && (await markTwo(t1))?.token === aMark.token,
+      `saved and sent ${cncSaved}; form message "${scoped}"; CNC stint open ${(await openTwo())?.id === cncStint}; GDC mark kept ${(await markTwo(t1))?.token === (aMark && aMark.token)}`);
     await cncForm.close();
     await closeMyShift(t1);
     const n0 = closes.length, s0 = settlesTwo.length;
@@ -2584,6 +2586,17 @@ async function main() {
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {
     check('walkthrough ran to the end', false, e.stack || e.message);
+    // R52: where each screen stood when the walkthrough stopped (synthetic data only): its heading, buttons and a screenshot
+    for (const a of actors) for (const [i, pg] of a.ctx.pages().entries()) {
+      try {
+        if (pg.isClosed()) continue;
+        const where = await pg.evaluate(() => ({ h2: [...document.querySelectorAll('#app h2')].map(h => h.textContent.trim()),
+          buttons: [...document.querySelectorAll('#app button')].filter(b => b.offsetParent).map(b => b.textContent.trim()).slice(0, 12),
+          notes: [...document.querySelectorAll('.note, .toast, [role=alert]')].filter(n => n.offsetParent).map(n => n.textContent.trim().slice(0, 160)).slice(0, 6) }));
+        console.log(`stopped (${a.user}, page ${i + 1}):`, JSON.stringify(where));
+        await pg.screenshot({ path: path.join(OUT, `stopped_${a.user.replace(/[^a-z0-9]+/gi, '_')}_${i + 1}.png`) });
+      } catch { }
+    }
     for (const a of actors) if (a.errors.length) console.log(`page errors (${a.user}):`, a.errors.slice(0, 5).join(' | '));
   } finally {
     await browser.close();

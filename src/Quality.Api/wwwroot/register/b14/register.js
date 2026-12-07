@@ -800,7 +800,9 @@
     });
     app.replaceChildren(form);
     closeBanner();
-    if (!S.durable) app.prepend(el('p', { class: 'note bad', role: 'alert', text: 'This tablet cannot store entries, so Save will not work. Use the installed register app in Chrome, or write entries on the paper slip.' }));
+    // R52: while the saved entries are still opening (a slow or held upgrade: see the note at the top) the tablet CAN store
+    // entries; only a queue that failed to open is reported as unable to store
+    if (!S.durable && !Outbox.isBlocked()) app.prepend(el('p', { id: 'noStore', class: 'note bad', role: 'alert', text: 'This tablet cannot store entries, so Save will not work. Use the installed register app in Chrome, or write entries on the paper slip.' }));
   }
 
   /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
@@ -2001,8 +2003,8 @@
   const APP_VERSION = 'B14 · qr-register-v15';
   /** B13 (Astra H2): which build the worker serving this page has, and whether its whole bundle is saved; null without a worker.
    *  B14 (Astra H2, L1): the worker checks each saved file against its content hash (saved = files present AND correct). */
-  function workerAsk(msg, ms) {
-    const c = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null;
+  function workerAsk(msg, ms, worker) {
+    const c = worker || ('serviceWorker' in navigator ? navigator.serviceWorker.controller : null);
     if (!c) return Promise.resolve(null);
     return new Promise(res => {
       const ch = new MessageChannel(), t = setTimeout(() => res({}), ms);
@@ -2023,23 +2025,36 @@
    *  install failed) the worker is registered again, which downloads and checks the bundle. The saved entries are never touched. */
   async function repairOffline() {
     if (!('serviceWorker' in navigator) || !window.isSecureContext) return { ok: false, text: tr('This browser cannot keep the register for offline use.') };
-    if (navigator.serviceWorker.controller) {
-      const r = await workerAsk({ type: 'qr-repair' }, 120000);
-      if (r && r.ok) return { ok: true, text: T('The offline app is complete again: {0} of {1} files checked. The saved entries were not touched.', fmtN(r.saved || 0), fmtN(r.total || 0)) };
-      if (r && r.file) return { ok: false, text: T('The offline app could not be repaired: {0} ({1}). The saved entries were not touched. Reload the register with the network on and try again; if this stays, tell IT.', r.file, whyFile(r)) };
-      return { ok: false, text: tr('The offline app did not answer. The saved entries were not touched. Reload the register with the network on and try again.') };
-    }
+    const pressed = new Date().toISOString();
+    const failed = s => T('The offline app could not be repaired: {0} ({1}). The saved entries were not touched. Reload the register with the network on and try again; if this stays, tell IT.', s.file || '?', whyFile(s));
+    const noAnswer = { ok: false, text: tr('The offline app did not answer. The saved entries were not touched. Reload the register with the network on and try again.') };
     let reg = null;
     try { reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); } catch { }
-    if (reg) await new Promise(res => {
-      const w = reg.installing || reg.waiting || reg.active; if (!w || w.state === 'activated') { res(); return; }
+    // R52: the server's worker is checked first. When the server has a NEWER bundle (an earlier install of it failed), that worker
+    // installs and checks its own files: the worker of this page cannot repair its bundle against the newer files (each would be
+    // "not the file of this version")
+    if (reg) { try { await reg.update(); } catch { } }
+    const fresh = reg && (reg.installing || reg.waiting);
+    // the server's worker is the one that serves this page (or one is active but does not control it after a hard reload,
+    // R52): it downloads its own bundle again and checks every file
+    const own = !fresh && (navigator.serviceWorker.controller || (reg && reg.active));
+    if (own) {
+      const r = await workerAsk({ type: 'qr-repair' }, 120000, own);
+      if (r && r.ok) return { ok: true, text: T('The offline app is complete again: {0} of {1} files checked. The saved entries were not touched.', fmtN(r.saved || 0), fmtN(r.total || 0)) };
+      if (r && r.file) return { ok: false, text: failed(r) };
+      return noAnswer;
+    }
+    if (fresh) await new Promise(res => {
+      const done = () => ['installed', 'activated', 'redundant'].includes(fresh.state);
+      if (done()) { res(); return; }
       const t = setTimeout(res, 120000);
-      w.addEventListener('statechange', () => { if (w.state === 'activated' || w.state === 'redundant') { clearTimeout(t); res(); } });
+      fresh.addEventListener('statechange', () => { if (done()) { clearTimeout(t); res(); } });
     });
+    // R52: only the outcome of THIS install counts (a record from before the button was pressed is not an answer)
     const s = await installStatus();
-    if (s && s.ok && s.build === BUILD) return { ok: true, text: T('The offline app is saved: version {0}, {1} files checked. Reload the register to use it. The saved entries were not touched.', s.build, fmtN(s.total || 0)) };
-    if (s && !s.ok) return { ok: false, text: T('The offline app could not be repaired: {0} ({1}). The saved entries were not touched. Reload the register with the network on and try again; if this stays, tell IT.', s.file || '?', whyFile(s)) };
-    return { ok: false, text: tr('The offline app did not answer. The saved entries were not touched. Reload the register with the network on and try again.') };
+    if (!s || !s.at || s.at < pressed) return noAnswer;
+    if (s.ok) return { ok: true, text: T('The offline app is saved: version {0}, {1} files checked. Reload the register to use it. The saved entries were not touched.', s.build, fmtN(s.total || 0)) };
+    return { ok: false, text: failed(s) };
   }
   async function aboutTablet() {
     // B9 (Astra M3): the panel belongs to the person and visit that opened it; its counts come from one read of the queue
@@ -2154,7 +2169,12 @@
   // is told what to do, and that the saved entries stay (the site's data must not be cleared). The note goes when the queue opens.
   Outbox.onBlocked((b, opened, otherWindow) => {
     const n = $('dbBlocked');
-    if (!b) { if (n) { n.remove(); if (opened) toast('The entries saved on this tablet are open again.'); } return; }
+    if (!b) {
+      if (n) { n.remove(); if (opened) toast('The entries saved on this tablet are open again.'); }
+      // R52: the queue opened late: the tablet can store entries after all (the start screen's alert goes) and the count is read again
+      if (opened) { S.durable = true; const a = $('noStore'); if (a) a.remove(); renderOutboxCount(); }
+      return;
+    }
     if (n) n.remove();
     if (!otherWindow) {
       document.body.prepend(el('div', { id: 'dbBlocked', class: 'note', role: 'status', style: 'margin:0;border-radius:0' },
