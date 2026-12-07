@@ -418,6 +418,12 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
         if (q.Amendments is true) s = s.Where(x => x.AmendsSubmissionId != null);
         else if (q.Amendments is false) s = s.Where(x => x.AmendsSubmissionId == null);
+        // R57 (Astra R56 M1): a page starts AFTER the last entry shown (its time and number, in the list's own order), not at a
+        // count: an entry decided meanwhile on an earlier page no longer shifts the next page past one that is still waiting.
+        // (Counts take it too: "how many are left after this page".)
+        if (q.AfterAt is DateTime at && q.AfterId is Guid aid)
+            s = q.OldestFirst ? s.Where(x => x.CreatedAt > at || (x.CreatedAt == at && x.SubmissionId.CompareTo(aid) > 0))
+                              : s.Where(x => x.CreatedAt < at || (x.CreatedAt == at && x.SubmissionId.CompareTo(aid) > 0));
         return s;
     }
 
