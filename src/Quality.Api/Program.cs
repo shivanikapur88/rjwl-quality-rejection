@@ -70,7 +70,18 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     // R59 revised (plant rules, 7 Dec): one wheel per punch and the MR/CRAM cavity follow the plant workflow unless set here
     builder.Configuration.GetValue<bool?>("Register:OneWheelPerPunch"), builder.Configuration.GetValue<bool?>("Register:CavityRequired"),
     builder.Configuration.GetValue("Register:UnreadableCavityAllowed", false),
-    builder.Configuration.GetValue<bool?>("Register:LeakNoRetest"));   // R59 revised: a leak-test reject is never retested (plant workflow)
+    builder.Configuration.GetValue<bool?>("Register:LeakNoRetest"),   // R59 revised: a leak-test reject is never retested (plant workflow)
+    // R59 revised: the month-end lock point (plant decision 7; off when not set) and the dated GDC <-> Machine Shop verifier cover
+    builder.Configuration.GetValue<int?>("Register:MonthEndLockDays"),
+    builder.Configuration.GetSection("Register:ReciprocalCover").GetChildren().Select(c => new Quality.Core.Register.ReciprocalCover(c["ShopA"] ?? "", c["ShopB"] ?? "",
+        DateOnly.Parse(c["From"] ?? throw new InvalidOperationException("Register:ReciprocalCover needs From (yyyy-MM-dd)."), System.Globalization.CultureInfo.InvariantCulture),
+        string.IsNullOrWhiteSpace(c["To"]) ? null : DateOnly.Parse(c["To"]!, System.Globalization.CultureInfo.InvariantCulture))).ToList(),
+    // R59 revised: the report mapping of old A/B/C shifts to S1/S2 (plant decision 1; unmapped shifts are reported as Unresolved)
+    new Quality.Core.Register.ShiftMapOptions(
+        string.IsNullOrWhiteSpace(builder.Configuration["Register:ShiftCutover"]) ? null : DateOnly.Parse(builder.Configuration["Register:ShiftCutover"]!, System.Globalization.CultureInfo.InvariantCulture),
+        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key, c => c.Value!.Trim(), StringComparer.Ordinal)));
+if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
+    throw new InvalidOperationException(string.Join(" ", mapProblems));
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)
 if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, registerOptions.ReviewTeams) is { Count: > 0 } bpProblems)
     throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));

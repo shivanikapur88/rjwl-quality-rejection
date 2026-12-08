@@ -401,7 +401,8 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         await using var tx = await BeginAsync();
         var q = _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion);
-        var n = newStatus == SubmissionStatus.Approved
+        // R59 revised: a rework result keeps the status (newStatus == expectedStatus); it never re-signs an approved entry
+        var n = newStatus == SubmissionStatus.Approved && expectedStatus != SubmissionStatus.Approved
             ? await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus).SetProperty(x => x.ApprovedVersion, d.VersionNo).SetProperty(x => x.ApprovedBy, d.DecidedBy)
                 .SetProperty(x => x.ApprovedAt, d.DecidedAt).SetProperty(x => x.Signature, d.Signature))
             : await q.ExecuteUpdateAsync(u => u.SetProperty(x => x.Status, newStatus));
@@ -412,20 +413,38 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
+    /// <summary>a OR b over one row parameter (EF translates the combined body as one WHERE).</summary>
+    private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Or(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a, System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> b)
+    {
+        var body = new ParamSwap(b.Parameters[0], a.Parameters[0]).Visit(b.Body)!;
+        return System.Linq.Expressions.Expression.Lambda<Func<RegisterSubmissionRow, bool>>(System.Linq.Expressions.Expression.OrElse(a.Body, body), a.Parameters[0]);
+    }
+    private sealed class ParamSwap(System.Linq.Expressions.ParameterExpression from, System.Linq.Expressions.ParameterExpression to) : System.Linq.Expressions.ExpressionVisitor
+    {
+        protected override System.Linq.Expressions.Expression VisitParameter(System.Linq.Expressions.ParameterExpression node) => node == from ? to : base.VisitParameter(node);
+    }
+
     private IQueryable<RegisterSubmissionRow> Filter(RegisterQuery q, bool status = true)
     {
         var s = _db.Set<RegisterSubmissionRow>().AsQueryable();
         if (q.ShopIds is not null)
         {
             var ids = q.ShopIds.ToList();
+            System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> pred = x => ids.Contains(x.ShopId);
             // R58 (Astra R57 H5): a covered shop's entry counts only for the day and shift the cover names, decided here, before any limit
             if (q.CoverUserId is int cu && q.CoverShopIds is { Count: > 0 })
             {
                 var cov = q.CoverShopIds.ToList();
                 var covers = _db.Set<ShiftCoverRow>().Where(c => c.UserId == cu);
-                s = s.Where(x => ids.Contains(x.ShopId) || (cov.Contains(x.ShopId) && covers.Any(c => c.ShopId == x.ShopId && c.ProductionDate == x.ProductionDate && c.ShiftCode == x.ShiftCode)));
+                pred = Or(pred, x => cov.Contains(x.ShopId) && covers.Any(c => c.ShopId == x.ShopId && c.ProductionDate == x.ProductionDate && c.ShiftCode == x.ShiftCode));
             }
-            else s = s.Where(x => ids.Contains(x.ShopId));
+            // R59 revised: a dated reciprocal cover adds the other shop's entries of the cover's production days only
+            foreach (var d in q.DatedShops ?? [])
+            {
+                var (sid, from, to) = (d.ShopId, d.From, d.To ?? DateOnly.MaxValue);
+                pred = Or(pred, x => x.ShopId == sid && x.ProductionDate >= from && x.ProductionDate <= to);
+            }
+            s = s.Where(pred);
         }
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);

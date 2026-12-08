@@ -68,6 +68,11 @@ public sealed class HealthController : ControllerBase
         -- R59: db/22 (booking points, rework matrix, queue watermark). Its last step adds this column.
         SELECT N'qa.RegisterSubmissions RowVerNum (db/22)' WHERE OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NULL
         UNION ALL
+        -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
+        SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
+                AND definition LIKE N'%''ReworkPass''%' AND definition LIKE N'%''ReworkFail''%' AND is_disabled = 0)
+        UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
         -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
         -- the expected keys, both unique
@@ -639,6 +644,10 @@ public sealed class RegisterController : ApiControllerBase
     [HttpPost("submissions/{id:guid}/decision")]
     public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) => Map(await _svc.DecideAsync(Me, id, r));
 
+    /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
+    [HttpPost("decisions/group")]
+    public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r) => Map(await _svc.GroupDecideAsync(Me, r));
+
     [HttpGet("shifts/handover")]
     public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>
         Map(await _svc.HandoverAsync(Me, shopId, productionDate, shiftCode, unsyncedOnDevice));
@@ -664,6 +673,10 @@ public sealed class RegisterController : ApiControllerBase
 
     [HttpPost("shifts/cover")]
     public async Task<IActionResult> Cover([FromBody] CoverBody b) => Map(await _svc.AssignCoverAsync(Me, b.ShopId, b.ProductionDate, b.ShiftCode, b.UserId, b.AlternateLogin));
+
+    /// <summary>R59 revised: booked A/B/C and S1/S2 shifts reported as S1/S2, with the Unresolved bucket and the totals check.</summary>
+    [HttpGet("reports/shift-map")]
+    public async Task<IActionResult> ShiftMap([FromQuery] DateOnly from, [FromQuery] DateOnly to) => Map(await _svc.ShiftMapAsync(Me, from, to));
 
     [HttpGet("reports/period")]
     public async Task<IActionResult> Period([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] DateTime? asOf) =>

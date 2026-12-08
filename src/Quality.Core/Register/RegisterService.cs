@@ -18,7 +18,15 @@ namespace Quality.Core.Register;
 public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false,
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
     DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null,
-    IReadOnlyCollection<string>? StationCodes = null);
+    IReadOnlyCollection<string>? StationCodes = null, IReadOnlyList<DatedShop>? DatedShops = null);
+/// <summary>R59 revised: a shop read for a dated window only (reciprocal verifier cover): its entries of production days From..To.</summary>
+public sealed record DatedShop(int ShopId, DateOnly From, DateOnly? To);
+/// <summary>R59 revised (plant rule, 7 Dec): the Section Incharges of two shops (GDC and Machine Shop) verify for each other from
+/// <see cref="From"/> to <see cref="To"/> (production days; open-ended when To is empty). Configuration <c>Register:ReciprocalCover</c>.</summary>
+public sealed record ReciprocalCover(string ShopA, string ShopB, DateOnly From, DateOnly? To)
+{
+    public bool Covers(DateOnly d) => d >= From && (To is not DateOnly t || d <= t);
+}
 /// <summary>How many entries a shop-shift holds in one status (complete: counted in SQL, never from a page of rows).</summary>
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
@@ -114,8 +122,18 @@ public interface IRegisterStore
 /// </summary>
 public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null, int ApprovalLevels = 1,
     IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null,
-    bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false, bool? LeakNoRetestSetting = null)
+    bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false, bool? LeakNoRetestSetting = null,
+    int? MonthEndLockDays = null, IReadOnlyList<ReciprocalCover>? ReciprocalCovers = null, ShiftMapOptions? ShiftMapSetting = null)
 {
+    /// <summary>R59 revised: how booked A/B/C shifts are reported as S1/S2 (none mapped until the plant agrees: decision 1).</summary>
+    public ShiftMapOptions ShiftMap => ShiftMapSetting ?? ShiftMapOptions.None;
+    /// <summary>R59 revised (plant rule, 7 Dec; lock point = plant decision 7): from the production day <c>MonthEndLockDays</c> days
+    /// after the 1st of the next month (0 = the 1st itself), a month is CLOSED: only the HOD changes its figures, by an amendment or
+    /// reversal with a reason (never approved by the HOD who made it). Bookings, corrections and rebooks into it are refused.
+    /// Off when not set (<c>Register:MonthEndLockDays</c>).</summary>
+    public DateOnly? LockedFrom(DateOnly productionDate) => MonthEndLockDays is int n && n >= 0
+        ? new DateOnly(productionDate.Year, productionDate.Month, 1).AddMonths(1).AddDays(n) : null;
+    public IReadOnlyList<ReciprocalCover> Reciprocal => ReciprocalCovers ?? [];
     /// <summary>R59 revised (plant rule, 7 Dec): a leak-test reject is never retested. On with the plant workflow unless
     /// <c>Register:LeakNoRetest</c> says otherwise: a leak test of a wheel that already has a FAIL is refused. Older retest records stay
     /// and count once (one failed wheel).</summary>
@@ -186,6 +204,13 @@ public sealed record CloseSettlement(Guid CloseId, string Outcome, Guid? Attenda
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
 public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
 public sealed record DecideRequest(int Version, string Decision, string? Note, Guid? DuplicateOf, string? ReasonCode = null);
+/// <summary>R59 revised (plant rule, 7 Dec): one decision on a group of entries the reviewer saw together. <paramref name="Items"/>
+/// are the entries and the exact versions shown (frozen when the screen drew them); <paramref name="GroupId"/> is proposed by the
+/// screen, so a retry after a lost answer is recognised.</summary>
+public sealed record GroupDecideRequest(Guid GroupId, string Decision, IReadOnlyList<GroupItem> Items, string? Note);
+public sealed record GroupItem(Guid SubmissionId, int Version);
+/// <summary>The entries as they stand after a group decision; <paramref name="Replayed"/> when this group had already been decided.</summary>
+public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries);
 /// <summary>R56 (Astra R55 H2): move a returned entry to the right station, day or shift. <paramref name="SubmissionId"/> is the
 /// replacement's new number (proposed by the tablet, so a lost answer is retried safely).</summary>
 public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, string? Note);
@@ -212,7 +237,8 @@ public sealed record MorningReport(DateOnly Date, string Source, bool Provisiona
 /// RCM (rework at the casting stage) is shown apart (placeholder). Pending entries are split by who must act.</summary>
 /// <summary>R55: one booking inside a review summary row.</summary>
 public sealed record ReviewEntry(Guid SubmissionId, int Version, string Status, string StatusText, DateTime CreatedAt, int CreatedBy, string MakerName, string StationCode, int? MachineId,
-    int Quantity, DateOnly? CastingDate, int? VerifiedBy, string? VerifierName, string? ReturnReason, string? ReturnNote, int Versions, RegisterPayload Payload);
+    int Quantity, DateOnly? CastingDate, int? VerifiedBy, string? VerifierName, string? ReturnReason, string? ReturnNote, int Versions, RegisterPayload Payload,
+    string? ReworkOutcome = null, string? OutcomeByName = null, DateTime? OutcomeAt = null);
 /// <summary>R55: one review summary row: date, model and defect, kept apart by booking point, shift, action and status.</summary>
 public sealed record ReviewGroup(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
     string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries, string? BookingPoint = null);
@@ -296,6 +322,27 @@ public sealed class RegisterService
         _ => Array.Empty<int>(),
     };
 
+    /// <summary>R59 revised: is the month of this production day closed (month-end lock passed, by the plant's production day)?</summary>
+    private async Task<bool> MonthClosedAsync(DateOnly productionDate) => _options.LockedFrom(productionDate) is DateOnly at && await ProductionDayAsync() >= at;
+    private static string MonthClosed(DateOnly d) =>
+        $"{d.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} is closed (month-end). Only the HOD changes its figures now, by an amendment with a reason.";
+
+    /// <summary>R59 revised: the shops this Section Incharge verifies for under a dated reciprocal cover (never one of their own).</summary>
+    private async Task<IReadOnlyList<DatedShop>> ReciprocalShopsAsync(CurrentUser u)
+    {
+        if (_options.Reciprocal.Count == 0 || RoleOf(u) != RegisterRoles.QualityManager) return [];
+        var own = await _master.GetUserShopIdsAsync(u.Id);
+        var byCode = (await _master.GetAllShopsAsync()).ToDictionary(x => x.ShopCode, x => x.Id, StringComparer.OrdinalIgnoreCase);
+        var list = new List<DatedShop>();
+        foreach (var c in _options.Reciprocal)
+            if (byCode.TryGetValue(c.ShopA, out var a) && byCode.TryGetValue(c.ShopB, out var b))
+            {
+                if (own.Contains(a) && !own.Contains(b)) list.Add(new DatedShop(b, c.From, c.To));
+                if (own.Contains(b) && !own.Contains(a)) list.Add(new DatedShop(a, c.From, c.To));
+            }
+        return list;
+    }
+
     /// <summary>May this user ratify in this shop-shift? Plant QM: always; a supervisor: their shops, or a shift they cover.</summary>
     private async Task<bool> MayReviewAsync(CurrentUser u, int shopId, DateOnly date, string shift)
     {
@@ -303,6 +350,8 @@ public sealed class RegisterService
         if (role == RegisterRoles.PlantQualityManager) return true;
         if (role != RegisterRoles.QualityManager) return false;
         if ((await _master.GetUserShopIdsAsync(u.Id)).Contains(shopId)) return true;
+        // R59 revised: the dated reciprocal cover (GDC <-> Machine Shop), for the entry's own production day
+        if ((await ReciprocalShopsAsync(u)).Any(d => d.ShopId == shopId && date >= d.From && (d.To is not DateOnly t || date <= t))) return true;
         return (await _store.GetCoversAsync(shopId, date, shift)).Any(c => c.UserId == u.Id);
     }
 
@@ -513,6 +562,9 @@ public sealed class RegisterService
                 return Fail<SubmitResult>(ErrorKind.Validation, "attendance_mismatch", AttendanceMismatch);
         }
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
+        // R59 revised (plant rule, 7 Dec): after month-end only the HOD changes a closed month (an amendment or reversal), by every route
+        if (await MonthClosedAsync(r.ProductionDate) && !(amendment && role == RegisterRoles.PlantQualityManager))
+            return Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate));
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && s.IsActive)) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (!r.IsReversal)
         {
@@ -712,6 +764,7 @@ public sealed class RegisterService
         if (RoleOf(u) == RegisterRoles.Operator && !(await MyStationsAsync(u)).Value!.Any(x => x.Code == s.StationCode))
             return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "This station is no longer assigned to you, so this entry cannot be corrected by you. Book it again at your station if that is where it belongs, or ask the Quality Manager.");
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
+        if (await MonthClosedAsync(s.ProductionDate)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
         if (!s.IsReversal)
         {
             var errors = RegisterValidation.Validate(s.Kind, r.Payload);
@@ -780,6 +833,8 @@ public sealed class RegisterService
         if (station.Code == s.StationCode && r.ProductionDate == s.ProductionDate && r.ShiftCode == s.ShiftCode)
             return Fail<SubmissionView>(ErrorKind.Validation, "rebook_same_place", "The station, day and shift are unchanged. Use Correct to change the values.");
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmissionView>(ErrorKind.Validation, "future_date", "The production day is in the future.");
+        foreach (var day in new[] { s.ProductionDate, r.ProductionDate })
+            if (await MonthClosedAsync(day)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(day));
         if (!(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == r.ShiftCode && x.IsActive)) return Fail<SubmissionView>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         var errors = RegisterValidation.Validate(s.Kind, r.Payload);
         if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
@@ -861,9 +916,128 @@ public sealed class RegisterService
     {
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
+        if (Decisions.IsOutcome(r.Decision)) return await ReworkOutcomeAsync(u, s, r);
+        var (err, d, newStatus) = await CheckDecisionAsync(u, s, r, Now, r.Note?.Trim() is { Length: > 0 } n ? n : null);
+        if (err is not null) return ServiceResult<SubmissionView>.Fail(err);
+        if (!await _store.TryDecideAsync(id, s.Status, s.CurrentVersion, d!, newStatus!))
+        {
+            var now = (await _store.GetAsync(id))!;
+            return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", $"Another decision was recorded first: {V(now).StatusText.ToLowerInvariant()} (version {now.CurrentVersion}).", V(now).StatusText, now.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
+    }
+
+    /// <summary>
+    /// R59 revised (plant rule, 7 Dec): the Section Incharge (the verifier of the shop that booked the rework) records whether the
+    /// rework PASSED or FAILED, with who and when. It is kept apart from Correct Entry / Wrong Entry (was it booked right?): the
+    /// entry's status does not change and no figure changes. A wheel scrapped after a failed rework is booked as a rejection where it
+    /// is found (for example at FI, on the FI date and shift); the operations stay counted. Final Inspection is not the default signer.
+    /// One result per version: the same press again is answered with the result already recorded; a different result needs a
+    /// correction of the booking first (a new version).
+    /// </summary>
+    private async Task<ServiceResult<SubmissionView>> ReworkOutcomeAsync(CurrentUser u, Submission s, DecideRequest r)
+    {
+        if (s.Kind != RegisterKinds.Rework) return Fail<SubmissionView>(ErrorKind.Validation, "outcome_rework_only", "A rework result (PASS or FAIL) is recorded on a rework booking only.");
+        if (RoleOf(u) != RegisterRoles.QualityManager) return Fail<SubmissionView>(ErrorKind.Forbidden, "outcome_section_incharge", "The Section Incharge (verifier) of this shop records the rework result.");
         if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift.");
-        if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager.");
-        if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot decide on an entry you made or changed.");
+        if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot record the result of rework you booked or changed.");
+        if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Approved))
+            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_closed", $"This booking is {V(s).StatusText.ToLowerInvariant()}; no rework result is recorded on it.", V(s).StatusText);
+        if (r.Version != s.CurrentVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.", r.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), s.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var note = r.Note?.Trim() is { Length: > 0 } n ? n : null;
+        if (note is { Length: > NoteMax }) return Fail<SubmissionView>(ErrorKind.Validation, "note_too_long", $"Keep the note to {NoteMax} characters.", NoteMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        ServiceResult<SubmissionView>? Recorded(Submission x)
+        {
+            var done = x.Decisions.FirstOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == x.CurrentVersion);
+            if (done is null) return null;
+            if (done.Decision == r.Decision && done.DecidedBy == u.Id) return ServiceResult<SubmissionView>.Ok(V(x));
+            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {x.CurrentVersion} is already recorded: {(done.Decision == Decisions.ReworkPass ? "PASS" : "FAIL")}. A different result needs a correction of the booking first.",
+                done.Decision == Decisions.ReworkPass ? "PASS" : "FAIL");
+        }
+        if (Recorded(s) is { } already) return already;
+        var d = new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, Now, note, null, null);
+        if (!await _store.TryDecideAsync(s.SubmissionId, s.Status, s.CurrentVersion, d, s.Status))
+        {
+            var now = (await _store.GetAsync(s.SubmissionId))!;
+            if (now.CurrentVersion == s.CurrentVersion && Recorded(now) is { } meanwhile) return meanwhile;
+            return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", $"The booking changed first: {V(now).StatusText.ToLowerInvariant()} (version {now.CurrentVersion}).", V(now).StatusText, now.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(s.SubmissionId))!));
+    }
+
+    public const int GroupMax = 200;
+    private sealed class GroupAbort(ServiceError error) : Exception("aborted") { public ServiceError Error { get; } = error; }
+    /// <summary>The note every decision of one group carries (each entry keeps its own decision record, signed for its own version).</summary>
+    public static string GroupNote(Guid groupId, int count, string? note) =>
+        $"Group {groupId:N} ({count} {(count == 1 ? "entry" : "entries")})" + (string.IsNullOrWhiteSpace(note) ? "" : ": " + note.Trim());
+
+    /// <summary>
+    /// R59 revised (plant rule, 7 Dec): the Section Incharge verifies, and the HOD approves, a group of entries in one action. The
+    /// screen sends the entries and the versions it showed; the server checks every entry again exactly as a single decision (reviewer,
+    /// maker, verifier, version, status) and records each entry's own decision, in one transaction: all or nothing. One entry that
+    /// changed, was decided meanwhile or may not be decided by this person refuses the whole group and is named. Only "Correct Entry"
+    /// (Verify) and approval are grouped; a return needs its own reason, entry by entry.
+    /// </summary>
+    public async Task<ServiceResult<GroupDecideResult>> GroupDecideAsync(CurrentUser u, GroupDecideRequest r)
+    {
+        if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<GroupDecideResult>(ErrorKind.Forbidden, "not_reviewer", "Group decisions are for verifiers and approvers.");
+        if (r.Decision is not (Decisions.Verify or Decisions.Approve)) return Fail<GroupDecideResult>(ErrorKind.Validation, "group_decision_unknown", "Only Correct Entry (verify) and approval are given to a group; return each wrong entry on its own.");
+        if (r.GroupId == Guid.Empty) return Fail<GroupDecideResult>(ErrorKind.Validation, "group_id_required", "The group number is missing.");
+        var items = r.Items ?? [];
+        if (items.Count == 0 || items.Count > GroupMax) return Fail<GroupDecideResult>(ErrorKind.Validation, "group_size", $"A group decision covers 1 to {GroupMax} entries.");
+        if (items.Select(i => i.SubmissionId).Distinct().Count() != items.Count) return Fail<GroupDecideResult>(ErrorKind.Validation, "group_duplicate", "An entry is listed twice in the group.");
+        if (r.Note is { Length: > 300 }) return Fail<GroupDecideResult>(ErrorKind.Validation, "note_too_long", "Keep the note under 300 characters.");
+        var tag = $"Group {r.GroupId:N} (";
+        var note = GroupNote(r.GroupId, items.Count, r.Note);
+        // a retry of a group already recorded (lost answer) is answered with the entries as they stand
+        var before = new List<Submission>();
+        foreach (var i in items) if (await _store.GetAsync(i.SubmissionId) is { } x) before.Add(x);
+        // the same group exactly (same number, same decision, same count of entries, each entry carrying it) is a replay; the number
+        // seen on any of these entries otherwise means it was used for another set
+        var exact = GroupNote(r.GroupId, items.Count, null);
+        bool Tagged(Submission x, string prefix) => x.Decisions.Any(d => d.DecidedBy == u.Id && d.Decision == r.Decision && d.Note is not null && d.Note.StartsWith(prefix, StringComparison.Ordinal)
+            && (prefix == tag || d.Note.Length == prefix.Length || d.Note[prefix.Length] == ':'));
+        if (before.Count == items.Count && before.All(x => Tagged(x, exact)))
+            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, before.Select(V).ToList()));
+        if (before.Any(x => x.Decisions.Any(d => d.Note is not null && d.Note.StartsWith(tag, StringComparison.Ordinal)))) return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was used for other entries.");
+        var at = Now;
+        try
+        {
+            await _store.InTransactionAsync(async () =>
+            {
+                for (var k = 0; k < items.Count; k++)
+                {
+                    var i = items[k];
+                    string Which(Submission? x) => x is null ? $"entry {k + 1} of {items.Count}" : $"entry {k + 1} of {items.Count} ({Describe(x)})";
+                    var s = await _store.GetAsync(i.SubmissionId);
+                    if (s is null || !await MayReadAsync(u, s)) throw new GroupAbort(new ServiceError(ErrorKind.NotFound, "not_found", $"Nothing was decided: {Which(null)} was not found.", [i.SubmissionId.ToString()]));
+                    var (err, d, status) = await CheckDecisionAsync(u, s, new DecideRequest(i.Version, r.Decision, null, null), at, note);
+                    if (err is not null) throw new GroupAbort(new ServiceError(err.Kind, err.Code, $"Nothing was decided: {Which(s)}: {err.Message}", [i.SubmissionId.ToString()]));
+                    if (!await _store.TryDecideAsync(s.SubmissionId, s.Status, s.CurrentVersion, d!, status!))
+                        throw new GroupAbort(new ServiceError(ErrorKind.Conflict, "decided_meanwhile", $"Nothing was decided: {Which(s)} was decided or changed meanwhile.", [i.SubmissionId.ToString()]));
+                }
+                return true;
+            });
+        }
+        catch (GroupAbort a) { return ServiceResult<GroupDecideResult>.Fail(a.Error); }
+        var after = new List<SubmissionView>();
+        foreach (var i in items) after.Add(V((await _store.GetAsync(i.SubmissionId))!));
+        return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after));
+    }
+
+    /// <summary>A short floor description of an entry, for a refusal that names it.</summary>
+    private static string Describe(Submission s) => $"{s.Kind} at {s.StationCode}, {s.ProductionDate:yyyy-MM-dd} shift {s.ShiftCode}" +
+        (s.Current.Defect is { Length: > 0 } df ? $", {df}" : "") + (s.Current.Quantity is int q ? $", {q}" : "");
+
+    /// <summary>Every rule of one decision on one entry (the reviewer, maker, verifier and version checks), without writing anything:
+    /// the single decision and each entry of a group decision run exactly these checks. Answers the refusal, or the decision record
+    /// and the status it leads to.</summary>
+    private async Task<(ServiceError? Error, SubmissionDecision? Decision, string? NewStatus)> CheckDecisionAsync(CurrentUser u, Submission s, DecideRequest r, DateTime at, string? note)
+    {
+        static (ServiceError?, SubmissionDecision?, string?) E(ServiceResult<SubmissionView> f) => (f.Error, null, null);
+        if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift."));
+        if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager."));
+        if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot decide on an entry you made or changed."));
         // R55: with two levels (the plant's maker -> verifier -> approver), a submitted entry is VERIFIED ("Correct Entry") or
         // RETURNED ("Wrong Entry", with a reason) by the verifier, and only a VERIFIED version is approved, by the approver (plant
         // Quality Manager / HOD), who is neither its maker nor its verifier. Amendments and reversals keep their own route: the
@@ -872,50 +1046,44 @@ public sealed class RegisterService
         var verifiedBy = s.Status == SubmissionStatus.Verified
             ? s.Decisions.LastOrDefault(x => x.Decision == Decisions.Verify && x.VersionNo == s.CurrentVersion)?.DecidedBy : null;
         var awaiting = twoLevel ? s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified : s.Status == SubmissionStatus.Submitted;
-        if (!awaiting) return Fail<SubmissionView>(ErrorKind.Conflict, "already_decided", $"This entry is already {V(s).StatusText.ToLowerInvariant()}.", V(s).StatusText);
-        if (r.Version != s.CurrentVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.", r.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), s.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        if (!awaiting) return E(Fail<SubmissionView>(ErrorKind.Conflict, "already_decided", $"This entry is already {V(s).StatusText.ToLowerInvariant()}.", V(s).StatusText));
+        if (r.Version != s.CurrentVersion) return E(Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.", r.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), s.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var isApprover = RoleOf(u) == RegisterRoles.PlantQualityManager;
-        var at = Now; string newStatus; string? signature = null; string? reason = null;
+        string newStatus; string? signature = null; string? reason = null;
         switch (r.Decision)
         {
             case Decisions.Verify:
-                if (!twoLevel) return Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "This server approves entries in one step; there is no separate verification.");
-                if (s.Status != SubmissionStatus.Submitted) return Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified and is awaiting approval.");
+                if (!twoLevel) return E(Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "This server approves entries in one step; there is no separate verification."));
+                if (s.Status != SubmissionStatus.Submitted) return E(Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified and is awaiting approval."));
                 newStatus = SubmissionStatus.Verified; break;
             case Decisions.Approve:
                 if (twoLevel)
                 {
-                    if (s.Status != SubmissionStatus.Verified) return Fail<SubmissionView>(ErrorKind.Conflict, "not_verified", "Only a verified entry can be approved. This entry has not been verified yet.");
-                    if (!isApprover) return Fail<SubmissionView>(ErrorKind.Forbidden, "approver_only", "Final approval is given by the approver (HOD).");
-                    if (verifiedBy == u.Id) return Fail<SubmissionView>(ErrorKind.Forbidden, "verifier_cannot_approve", "You verified this entry, so another person must approve it.");
+                    if (s.Status != SubmissionStatus.Verified) return E(Fail<SubmissionView>(ErrorKind.Conflict, "not_verified", "Only a verified entry can be approved. This entry has not been verified yet."));
+                    if (!isApprover) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "approver_only", "Final approval is given by the approver (HOD)."));
+                    if (verifiedBy == u.Id) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "verifier_cannot_approve", "You verified this entry, so another person must approve it."));
                 }
-                newStatus = SubmissionStatus.Approved; signature = ApprovalSignature.Compute(id, s.CurrentVersion, s.Current, u.Id, at); break;
+                newStatus = SubmissionStatus.Approved; signature = ApprovalSignature.Compute(s.SubmissionId, s.CurrentVersion, s.Current, u.Id, at); break;
             case Decisions.Return:
                 if (twoLevel)
                 {
-                    if (s.Status == SubmissionStatus.Verified && !isApprover) return Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified; the approver (HOD) may return it.");
-                    if (r.ReasonCode is null || !ReturnReasons.All.Contains(r.ReasonCode)) return Fail<SubmissionView>(ErrorKind.Validation, "reason_required", "Choose why the entry is wrong.");
-                    if (r.ReasonCode == ReturnReasons.Other && string.IsNullOrWhiteSpace(r.Note)) return Fail<SubmissionView>(ErrorKind.Validation, "note_required", "Say what needs correcting.");
+                    if (s.Status == SubmissionStatus.Verified && !isApprover) return E(Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified; the approver (HOD) may return it."));
+                    if (r.ReasonCode is null || !ReturnReasons.All.Contains(r.ReasonCode)) return E(Fail<SubmissionView>(ErrorKind.Validation, "reason_required", "Choose why the entry is wrong."));
+                    if (r.ReasonCode == ReturnReasons.Other && string.IsNullOrWhiteSpace(r.Note)) return E(Fail<SubmissionView>(ErrorKind.Validation, "note_required", "Say what needs correcting."));
                     reason = r.ReasonCode;
                 }
-                else if (string.IsNullOrWhiteSpace(r.Note)) return Fail<SubmissionView>(ErrorKind.Validation, "note_required", "Say what needs correcting.");
+                else if (string.IsNullOrWhiteSpace(r.Note)) return E(Fail<SubmissionView>(ErrorKind.Validation, "note_required", "Say what needs correcting."));
                 newStatus = SubmissionStatus.Returned; break;
             case Decisions.Void:
-                if (s.Status != SubmissionStatus.Submitted) return Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified; return it instead.");
-                if (string.IsNullOrWhiteSpace(r.Note) || r.DuplicateOf is null) return Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_required", "Give the reason and the entry this one duplicates.");
+                if (s.Status != SubmissionStatus.Submitted) return E(Fail<SubmissionView>(ErrorKind.Conflict, "already_verified", "This entry is already verified; return it instead."));
+                if (string.IsNullOrWhiteSpace(r.Note) || r.DuplicateOf is null) return E(Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_required", "Give the reason and the entry this one duplicates."));
                 var dup = await _store.GetAsync(r.DuplicateOf.Value);
-                if (dup is null || dup.SubmissionId == id || dup.ShopId != s.ShopId || dup.Kind != s.Kind || dup.Status == SubmissionStatus.Voided)
-                    return Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_invalid", "The linked entry must be another entry of the same action in the same shop that is not voided.");
+                if (dup is null || dup.SubmissionId == s.SubmissionId || dup.ShopId != s.ShopId || dup.Kind != s.Kind || dup.Status == SubmissionStatus.Voided)
+                    return E(Fail<SubmissionView>(ErrorKind.Validation, "duplicate_link_invalid", "The linked entry must be another entry of the same action in the same shop that is not voided."));
                 newStatus = SubmissionStatus.Voided; break;
-            default: return Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "Unknown decision.");
+            default: return E(Fail<SubmissionView>(ErrorKind.Validation, "decision_unknown", "Unknown decision."));
         }
-        var d = new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, at, r.Note?.Trim() is { Length: > 0 } n ? n : null, signature, r.DuplicateOf, reason);
-        if (!await _store.TryDecideAsync(id, s.Status, s.CurrentVersion, d, newStatus))
-        {
-            var now = (await _store.GetAsync(id))!;
-            return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", $"Another decision was recorded first: {V(now).StatusText.ToLowerInvariant()} (version {now.CurrentVersion}).", V(now).StatusText, now.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        }
-        return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
+        return (null, new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, at, note, signature, r.DuplicateOf, reason), newStatus);
     }
 
     private async Task<RegisterQuery?> ScopeAsync(CurrentUser u, RegisterQuery q)
@@ -933,6 +1101,14 @@ public sealed class RegisterService
             scoped = scoped with { CoverUserId = others.Count > 0 ? u.Id : null, CoverShopIds = others.Count > 0 ? others : null };
         }
         else scoped = scoped with { CoverUserId = null, CoverShopIds = null };
+        // R59 revised: a dated reciprocal cover reads the other shop's entries of the cover's days, chosen in SQL before the limit
+        // (rows, counts and group actions alike), for every shop asked for, or for all when none is named
+        if (role == RegisterRoles.QualityManager)
+        {
+            var dated = (await ReciprocalShopsAsync(u)).Where(d => q.ShopIds is null || q.ShopIds.Contains(d.ShopId)).ToList();
+            scoped = scoped with { DatedShops = dated.Count > 0 ? dated : null };
+        }
+        else scoped = scoped with { DatedShops = null };
         return role == RegisterRoles.Management ? scoped with { Status = SubmissionStatus.Approved } : scoped;
     }
 
@@ -1004,10 +1180,12 @@ public sealed class RegisterService
             };
             var verifiedBy = x.Decisions.LastOrDefault(d => d.Decision == Decisions.Verify && d.VersionNo == x.CurrentVersion)?.DecidedBy;
             var returned = x.Status == SubmissionStatus.Returned ? x.Decisions.LastOrDefault(d => d.Decision == Decisions.Return) : null;
+            var outcome = x.Decisions.LastOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == x.CurrentVersion);
             var point = BookingPoints.Of(_options.Points, x.Kind, p)?.Code;
             var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), x.Status, point);
             members.Add((key, label, new ReviewEntry(x.SubmissionId, x.CurrentVersion, x.Status, v.StatusText, x.CreatedAt, x.CreatedBy, await Name(x.CreatedBy), x.StationCode, p.MachineId, qty, p.CastingDate,
-                verifiedBy, verifiedBy is int vb ? await Name(vb) : null, returned?.ReasonCode, returned?.Note, x.Versions.Count, p), x));
+                verifiedBy, verifiedBy is int vb ? await Name(vb) : null, returned?.ReasonCode, returned?.Note, x.Versions.Count, p,
+                outcome?.Decision, outcome is null ? null : await Name(outcome.DecidedBy), outcome?.DecidedAt), x));
         }
         var groups = members.GroupBy(m => m.Key).Select(g =>
         {
@@ -1137,6 +1315,9 @@ public sealed class RegisterService
         var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
         // A Close can be settled after an operator moves station. Supply labels only for their assigned stations' shops.
         var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
+        // R59 revised: a shop verified under a dated reciprocal cover that has started is offered in the shop list too
+        if (role == RegisterRoles.QualityManager && contextShopIds is not null && (await ReciprocalShopsAsync(u)).Where(d => d.From <= date).Select(d => d.ShopId).ToList() is { Count: > 0 } partner)
+            contextShopIds = contextShopIds.Union(partner).ToHashSet();
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (contextShopIds is null || contextShopIds.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
         var alternates = new List<PersonRef>();
@@ -1440,6 +1621,18 @@ public sealed class RegisterService
         var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
             ? WipRules.ForPeriod(facts, from, to) : [];
         return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, rates, missing, dies, wip));
+    }
+
+    /// <summary>R59 revised: approved rejections and rework of a period by BOOKED shift and by REPORTED shift (S1/S2, or the
+    /// Unresolved bucket), with the check that the mapping only relabels: the totals agree. Stored records are never changed.</summary>
+    public async Task<ServiceResult<ShiftMapReport>> ShiftMapAsync(CurrentUser u, DateOnly from, DateOnly to)
+    {
+        var role = RoleOf(u);
+        if (role is not (RegisterRoles.Management or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ShiftMapReport>(ErrorKind.Forbidden, "not_reader", "Reports are for Quality Managers and Management.");
+        if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<ShiftMapReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
+        var shops = await ReadableShopsAsync(u);
+        var all = await _store.ListAsync(new RegisterQuery(shops, from, to, null, null, null, 0));
+        return ServiceResult<ShiftMapReport>.Ok(ShiftMapRules.Build(PostedView.Resolve(all, null), from, to, _options.ShiftMap));
     }
 
     /// <summary>B3 (Astra M2): the shifts of the day EXPECTED to report that are not yet final: a casting or machining shop with

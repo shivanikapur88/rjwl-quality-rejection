@@ -61,6 +61,12 @@ IF COL_LENGTH(N'qa.RegisterDefects', N'ExportAlias') IS NULL ALTER TABLE qa.Regi
 IF COL_LENGTH(N'qa.RegisterDefects', N'CatalogueVersion') IS NULL ALTER TABLE qa.RegisterDefects ADD CatalogueVersion int NULL;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDefects_StableKey' AND object_id = OBJECT_ID(N'qa.RegisterDefects'))
     EXEC (N'CREATE UNIQUE INDEX UX_RegisterDefects_StableKey ON qa.RegisterDefects (StableKey) WHERE StableKey IS NOT NULL;');
+-- 1b. R59 revised (plant rule, 7 Dec): the Section Incharge's rework result, PASS or FAIL, is a decision of its own kind (one per
+--     version; it changes no status). The decision list gains the two kinds; nothing stored is changed.
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_Decision' AND definition NOT LIKE N'%ReworkFail%')
+    ALTER TABLE qa.RegisterDecisions DROP CONSTRAINT CK_RegisterDecisions_Decision;
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_Decision')
+    ALTER TABLE qa.RegisterDecisions ADD CONSTRAINT CK_RegisterDecisions_Decision CHECK (Decision IN (N'Verify', N'Approve', N'Return', N'Void', N'ReworkPass', N'ReworkFail'));
 -- 2. The commit watermark of the reviewer's queue (LAST: readiness reads RowVerNum)
 IF COL_LENGTH(N'qa.RegisterSubmissions', N'RowVer') IS NULL ALTER TABLE qa.RegisterSubmissions ADD RowVer rowversion;
 IF COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NULL
@@ -72,6 +78,7 @@ COMMIT TRANSACTION;
 GO
 IF COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDefects', N'StableKey') IS NOT NULL
    AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDefects_Stage' AND definition LIKE N'%G3B4%')
+   AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_Decision' AND definition LIKE N'%ReworkFail%')
     PRINT N'22_upgrade_master_register_r59.sql completed. Run 15_api_permissions.sql again.';
 ELSE
     PRINT N'22_upgrade_master_register_r59.sql did NOT complete: read the error above.';

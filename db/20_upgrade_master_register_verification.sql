@@ -34,7 +34,8 @@ IF EXISTS (SELECT 1 FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, 
     THROW 50021, N'Stopped before any change: some register versions carry more than one decision of the same kind. List them with: SELECT SubmissionId, VersionNo, Decision, COUNT(*) FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1. Resolve them with the database owner, then run this script again.', 1;
 IF EXISTS (SELECT 1 FROM qa.RegisterSubmissions WHERE Status NOT IN (N'Submitted', N'Verified', N'Returned', N'Approved', N'Voided'))
     THROW 50022, N'Stopped before any change: some register entries have an unknown status.', 1;
-IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void'))
+-- R59 revised: the rework results db/22 allows (ReworkPass, ReworkFail) are known kinds when this script is run again
+IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void', N'ReworkPass', N'ReworkFail'))
     THROW 50023, N'Stopped before any change: some register decisions have an unknown kind.', 1;
 -- R57 (Astra R56 M5): decisions already stored that break the distinct-signer rule. The trigger below checks new decisions only,
 -- so an installation carrying such a decision would otherwise be certified as complete. The entries are listed for the owner.

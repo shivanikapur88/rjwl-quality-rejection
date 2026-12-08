@@ -35,6 +35,29 @@ It summarises **business rules only**. The plant's replies, worksheets, staff de
 | Are Post Operations, MC CRAM and FI handled by the same people as GDC, MC MR and PT? | Not answered | Assumption kept (yes) |
 | Can a shift be closed while entries wait? | Not answered | Assumption kept (yes; entries wait for the verifier) |
 
+## D. Built in the revised round (brief of 8 Dec)
+
+The owner authorised building the 7 Dec answers on this branch. Rules from those answers that are now in the code:
+
+| Rule (plant answer) | Where it is enforced | Setting | Test |
+|---|---|---|---|
+| One ordinary rejection punch is one wheel | `PunchRules` on submit, correct and rebook | `Register:OneWheelPerPunch` (on with two levels) | `R59rev_one_punch_is_one_wheel_…` |
+| Cavity required for MR and CRAM; unreadable cavity refused until the exception rule is set (decision 3) | `PunchRules` | `Register:CavityRequired`, `Register:UnreadableCavityAllowed` | `R59rev_one_punch_…`, `R59rev_an_unreadable_cavity_…` |
+| Warm-Up counted once in total rejection; setting adds 0; RCM inside total rework | `HeadlineFigures`, sheet views, bridge | — | `R59rev_the_headline_counts_…` |
+| A leak-test reject is never retested; tester failures reconciled with Air Leakage (MC CRAM), and differences flagged | `LeakRetestAsync`, `LeakRule` | `Register:LeakNoRetest` (on with two levels) | `R59rev_a_leak_test_reject_is_never_retested_…` |
+| "Correct Entry" for several entries at once; the HOD approves summary rows | `POST /api/register/decisions/group`: each entry is checked again at the version shown. All or nothing. Each entry keeps its own decision record, naming the group | — | `R59rev_group_verify_and_group_approve_…` |
+| The Section Incharge records rework PASS/FAIL (who, when), apart from Correct/Wrong Entry | Decisions `ReworkPass`/`ReworkFail` (db/22 widens the decision check). One per version. No status or figure changes. A failed wheel is booked as a reject where it is found | — | `R59rev_the_Section_Incharge_records_rework_PASS_or_FAIL_…` |
+| GDC ↔ Machine Shop verifier cover | Dated, both ways, in the read scope (SQL, before the limit), single and group decisions, and the shop list. Outside the dates, the other shop's entries are not visible | `Register:ReciprocalCover:n:ShopA/ShopB/From/To` | `R59rev_a_dated_reciprocal_cover_…` |
+| After month close only the HOD corrects | From the lock point, new bookings, corrections, rebooks and a Section Incharge's amendments to a closed month are refused (`month_closed`). The HOD amends or reverses with a reason, and another HOD signs it | `Register:MonthEndLockDays` (off when not set; decision 7) | `R59rev_after_month_end_only_the_HOD_…` |
+| S1 06:00 to before 18:00, S2 18:00 to before 06:00 (Asia/Kolkata), S2 on the date it started | One resolver, `ShiftCalendar`, built from `PlantShifts.Definitions`. `db/21` sets the two shifts at the cutover. Boundaries tested: 05:59/06:00, 17:59/18:00, midnight, month-end, year-end | Run `db/21` at 06:00 on the agreed day; `Register:ShiftCutover` | unit `RegisterPlantShiftTests` |
+| Report old A/B/C shifts as S1/S2 | `GET /api/register/reports/shift-map`: approved wheels, operations and bookings by booked shift and by reported shift. An old shift with no agreed mapping goes to the **Unresolved** bucket, never split or re-dated. The report checks that the booked and reported totals agree | `Register:ShiftMap:A = S1`, `Register:ShiftMap:C = S2` (none mapped by default; decision 1) | unit `RegisterPlantShiftTests`, `R59rev_the_shift_map_reports_…` |
+| Everything clears after Save | After "Save and book the next", the form no longer preselects a category or rework stage when there are several | — | mocked `r59_workflow` |
+
+Known limits:
+- A wrong entry returned in a month that has since closed cannot be corrected by its maker. The HOD adjusts the figure by amendment.
+- Decisions on entries still pending at month-end remain allowed (verification and approval do not edit a booking).
+- The legacy `ReportService` still counts machine setting in CR; the register's own figures do not.
+
 ## C. Still to ask
 
 1. The A/B/C → S1/S2 mapping for reports, in particular shift B, and the effective date of S1/S2.

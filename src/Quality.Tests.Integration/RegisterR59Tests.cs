@@ -235,7 +235,8 @@ public sealed partial class RegisterTests
                 "19_upgrade_master_shopfloor_register");
             // fresh install: db/20 and db/22 report completion; readiness finds nothing missing
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "20_upgrade_master_register_verification")));
-            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)"], await Missing());
+            // R59 revised: db/22 also widens the decision kinds (the Section Incharge's rework result)
+            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)"], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             Assert.Empty(await Missing());
             // rerun: the correct index is kept, not rebuilt

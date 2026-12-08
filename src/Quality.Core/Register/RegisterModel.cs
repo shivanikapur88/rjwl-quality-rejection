@@ -53,7 +53,14 @@ public static class SubmissionStatus
 
 /// <summary>Verify = "Correct Entry" (two-level workflow); Return = "Wrong Entry" / returned for correction; Approve = final
 /// approval of the exact version; Void = a duplicate.</summary>
-public static class Decisions { public const string Verify = "Verify", Approve = "Approve", Return = "Return", Void = "Void"; }
+public static class Decisions
+{
+    public const string Verify = "Verify", Approve = "Approve", Return = "Return", Void = "Void";
+    /// <summary>R59 revised (plant rule, 7 Dec): the Section Incharge's rework result (PASS or FAIL), one per version of a rework
+    /// booking. It records who decided and when; it is NOT a status decision (Correct Entry / Wrong Entry) and changes no figure.</summary>
+    public const string ReworkPass = "ReworkPass", ReworkFail = "ReworkFail";
+    public static bool IsOutcome(string d) => d is ReworkPass or ReworkFail;
+}
 
 /// <summary>R55: why an entry was returned ("Wrong Entry"). The list is the plant's to confirm (docs/register/PLANT_DECISIONS_R55.md, question 11).</summary>
 public static class ReturnReasons

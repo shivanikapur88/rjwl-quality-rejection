@@ -1210,7 +1210,7 @@
       }
     } else {
       const s = item.v.submission;
-      const last = s.decisions[s.decisions.length - 1];
+      const last = statusDecisions(s).pop();
       // R55: a wrong entry comes back with its reason (and a note when the reason is Other or the reviewer added one)
       if (s.status === 'Returned' && last && (last.note || last.reasonCode)) li.append(el('p', { class: 'note bad', text: T('Returned by {0}: {1}', (S.ctx.people || []).some(p => p.id === last.decidedBy) || (S.session && last.decidedBy === S.session.userId) ? personName(last.decidedBy) : tr('the Quality Manager'), [last.reasonCode ? reasonLabel(last.reasonCode) : null, last.note].filter(Boolean).join(' · ')) }));
       if (item.v.changesFromPrevious && item.v.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', item.v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
@@ -1354,7 +1354,7 @@
     if (!orig || orig.submissionId !== origId || orig.createdBy !== uid || (rec.kind && orig.kind !== rec.kind) || !Number.isInteger(orig.currentVersion)) return { state: 'unknown', why: 'mismatch' };
     const kind = orig.kind;
     if (orig.status === 'Returned') return { state: !knownVersion(rec) ? 'unproven' : orig.currentVersion === rec.expectedVersion ? 'open' : 'stale', orig, kind };
-    const ds = orig.decisions || [], last = ds[ds.length - 1];
+    const ds = statusDecisions(orig), last = ds[ds.length - 1];
     const linked = orig.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === orig.createdBy ? last.duplicateOf : null;
     if (linked && linked === rec.id) {
       if (knownVersion(rec) && Number.isInteger(last.versionNo) && last.versionNo !== rec.expectedVersion) return { state: 'unknown', why: 'mismatch' };
@@ -1746,7 +1746,8 @@
           const pts = pointsAt(station.stage);
           // R58 (Astra R57 H3): a rebook asks for the category when the target books several and the old one is not among them
           if (v.category && !cats.includes(v.category)) v.category = null;
-          if (!v.category && (!opts.rebook || cats.length === 1)) v.category = cats[0];
+          // R59 revised (plant rule, 7 Dec): after a durable save every choice is made again; nothing is pre-chosen where there is a choice
+          if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (station.stage === 'PT' || station.stage === 'FI') {
             fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
@@ -1768,7 +1769,7 @@
           const ops = opts2.filter(o => o.category === 'ReworkOperation');
           if (ops.some(o => isGroup(o.stage))) { drawMatrix(ops); break; }
           const stages = [...new Set(ops.map(o => o.stage))];
-          if (!v.reworkStage) v.reworkStage = stages[0];
+          if (!v.reworkStage && (stages.length === 1 || !opts.saved)) v.reworkStage = stages[0];
           fields.append(radios('Stage where the rework was done', 'reworkStage', stages.map(s => ({ value: s, label: reworkStageLabel(s) })), v.reworkStage, x => { v.reworkStage = x; v.reworkOperation = null; v.defect = null; draw(); }));
           const here = ops.filter(o => o.stage === v.reworkStage);
           if (!here.some(o => o.operation === v.reworkOperation)) v.reworkOperation = here.length ? here[0].operation : null;
@@ -2526,7 +2527,7 @@
       const head = { Submitted: 'Bookings to verify', Verified: 'Verified bookings to approve', Returned: 'Bookings returned as wrong entries' }[q.rStatus];
       card.replaceChildren(el('h2', { id: 'rsTitle', text: T('{0} ({1})', tr(head), fmtN(groups.reduce((a, g) => a + g.entries.length, 0))) }),
         el('p', { class: 'muted', text: q.rStatus === 'Submitted'
-          ? 'Check each booking against the wheels. Correct Entry passes it to the HOD for approval; Wrong Entry returns it to the maker with the reason. Each booking is decided on its own.'
+          ? 'Check each booking against the wheels. Correct Entry passes it to the HOD for approval; Wrong Entry returns it to the maker with the reason. A whole row can be marked correct at once: the server checks every booking in it again, and if one has changed nothing is recorded.'
           : q.rStatus === 'Verified' ? 'Each booking here was verified as a correct entry. Approving signs the exact version that was verified. Nobody approves a booking they verified.'
             : 'Returned bookings wait for the maker to correct them; a corrected booking comes back for verification.' }));
       const paged = r.truncated || rPages.length > 1;
@@ -2549,12 +2550,52 @@
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
             el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
-          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
+          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
           return rows;
         }).flat()))));
       if (pager.childNodes.length) card.append(pager);
     }
     draw();
+  }
+
+  /** R59 revised (plant rule, 7 Dec): Correct Entry (Section Incharge) or approval (HOD) for every booking of an open row at once.
+   *  The ids and versions are frozen when the row is drawn; the server checks each one again and records each booking's own decision,
+   *  all or nothing. Bookings this person made (or verified, for approval) are left out and named. A retry of the same frozen list
+   *  sends the same group number, so a lost answer is never recorded twice. */
+  const groupIds = new Map();
+  function groupBar(g) {
+    if (!twoLevel()) return '';
+    const me = S.session.userId;
+    const verify = q => q.status === 'Submitted', approve = q => q.status === 'Verified' && isPlantQm();
+    const kind = g.entries.some(verify) ? 'Verify' : g.entries.some(approve) ? 'Approve' : null;
+    if (!kind) return '';
+    const fits = e => (kind === 'Verify' ? verify(e) : approve(e)) && e.createdBy !== me && !(kind === 'Approve' && e.verifiedBy === me);
+    const items = g.entries.filter(fits).map(e => ({ submissionId: e.submissionId, version: e.version }));
+    const left = g.entries.length - items.length;
+    const bar = el('div', { class: 'row groupbar' });
+    if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', text: Tn(items.length, kind === 'Verify' ? 'Correct Entry for this booking' : 'Approve this booking', kind === 'Verify' ? 'Correct Entry for all {0} bookings' : 'Approve all {0} bookings'), onclick: () => groupDecide(g, kind, items) }));
+    if (left) bar.append(el('p', { class: 'note', text: Tn(left, '{0} booking in this row is not included (you made or verified it, or it is not waiting for you): decide it below.', '{0} bookings in this row are not included (you made or verified them, or they are not waiting for you): decide them below.') }));
+    return bar;
+  }
+  async function groupDecide(g, decision, items) {
+    const qty = g.entries.filter(e => items.some(i => i.submissionId === e.submissionId)).reduce((a, e) => a + (e.quantity || 0), 0);
+    const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
+    const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
+      body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind)) }),
+        el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
+        el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' })] });
+    if (!ok) return;
+    const sig = decision + '|' + items.map(i => i.submissionId + ':' + i.version).join(',');
+    if (!groupIds.has(sig)) groupIds.set(sig, Outbox.newId());
+    try {
+      await call('/api/register/decisions/group', { method: 'POST', body: { groupId: groupIds.get(sig), decision, items, note: null } });
+      groupIds.delete(sig);
+      toast(decision === 'Verify' ? T('{0} bookings verified as correct entries.', fmtN(items.length)) : T('{0} bookings approved and signed.', fmtN(items.length)));
+    } catch (x) {
+      if (x.status) groupIds.delete(sig);   // answered: a new attempt is a new group; a lost answer keeps the number for the retry
+      toast(x.status ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.' : x.message);
+    }
+    go('review');
   }
 
   /** R59: the cavity drill-down of a reject row: each cavity (or "unreadable") with its wheels and bookings. A cavity is never a shift. */
@@ -2583,6 +2624,8 @@
     li.append(el('p', { class: 'meta', text: facts.join(' · ') }));
     if (e.verifierName) li.append(el('p', { class: 'meta', text: T('Verified as a correct entry by {0}', e.verifierName) }));
     if (e.returnReason) li.append(el('p', { class: 'note bad', text: T('Wrong entry: {0}', reasonLabel(e.returnReason)) + (e.returnNote ? ' · ' + e.returnNote : '') }));
+    // R59 revised (plant rule, 7 Dec): the Section Incharge's rework result (who and when), apart from Correct / Wrong Entry
+    if (e.reworkOutcome) li.append(el('p', { class: 'meta outcome', text: T(e.reworkOutcome === 'ReworkPass' ? 'Rework PASS recorded by {0} at {1}' : 'Rework FAIL recorded by {0} at {1}', e.outcomeByName || '–', fmtTime(e.outcomeAt)) }));
     const hist = el('div');
     li.append(hist);
     const row = el('div', { class: 'row' });
@@ -2597,19 +2640,25 @@
         el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => decideOne('Approve') }),
         el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decideOne('Return') }));
     } else if (e.status === 'Verified') li.append(el('p', { class: 'note', text: 'Verified: the HOD approves it.' }));
+    if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
+      el('button', { type: 'button', class: 'btn', text: 'Rework PASS', onclick: () => decideOne('ReworkPass') }),
+      el('button', { type: 'button', class: 'btn', text: 'Rework FAIL', onclick: () => decideOne('ReworkFail') }));
     if (e.versions > 1 || e.status === 'Verified') row.append(el('button', { type: 'button', class: 'btn', text: 'History', onclick: async ev => {
       ev.target.disabled = true;
       try {
         const v = await call(`/api/register/submissions/${e.submissionId}`);
         const s = v.submission;
         hist.replaceChildren(el('ol', { class: 'history' }, s.versions.map(x => el('li', { text: T('Version {0} by {1} at {2}', x.versionNo, personName(x.submittedBy), fmtTime(x.submittedAt)) + (x.note ? ` (“${x.note}”)` : '') })),
-          s.decisions.map(d => el('li', { text: T(d.decision === 'Verify' ? 'Verified by {0} at {1}' : d.decision === 'Approve' ? 'Approved by {0} at {1}' : d.decision === 'Return' ? 'Returned by {0} at {1}' : 'Voided by {0} at {1}', personName(d.decidedBy), fmtTime(d.decidedAt)) + (d.reasonCode ? ' · ' + reasonLabel(d.reasonCode) : '') + (d.note ? ' · ' + d.note : '') }))));
+          s.decisions.map(d => el('li', { text: T(d.decision === 'Verify' ? 'Verified by {0} at {1}' : d.decision === 'Approve' ? 'Approved by {0} at {1}' : d.decision === 'Return' ? 'Returned by {0} at {1}' : d.decision === 'ReworkPass' ? 'Rework PASS recorded by {0} at {1}' : d.decision === 'ReworkFail' ? 'Rework FAIL recorded by {0} at {1}' : 'Voided by {0} at {1}', personName(d.decidedBy), fmtTime(d.decidedAt)) + (d.reasonCode ? ' · ' + reasonLabel(d.reasonCode) : '') + (d.note ? ' · ' + d.note : '') }))));
         if (v.changesFromPrevious && v.changesFromPrevious.length) hist.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
       } catch (x) { toast(x.message); ev.target.disabled = false; }
     } }));
     if (row.childNodes.length) li.append(row);
     return li;
   }
+
+  /** R59 revised: the decisions that set a status, in order (a rework result is recorded beside them, never one of them). */
+  function statusDecisions(s) { return (s.decisions || []).filter(d => d.decision !== 'ReworkPass' && d.decision !== 'ReworkFail'); }
 
   async function reviewDecide(e, decision, g) {
     let values = {};
@@ -2623,6 +2672,13 @@
           el('label', { for: nid2, text: 'Note for the maker (required for Other)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
         validate: v => !v.reason ? 'Choose the reason.' : v.reason === 'Other' && !(v.note || '').trim() ? 'Say what is wrong.' : null });
       if (!values) return;
+    } else if (decision === 'ReworkPass' || decision === 'ReworkFail') {
+      const nid3 = nid('ro');
+      values = await ask({ title: decision === 'ReworkPass' ? 'Record rework PASS' : 'Record rework FAIL', okText: decision === 'ReworkPass' ? 'Record PASS' : 'Record FAIL', okClass: decision === 'ReworkPass' ? 'ok' : 'danger',
+        body: [...signed, el('p', { text: decision === 'ReworkPass' ? 'The reworked wheel passed. This records your name and the time; the booking and its figures do not change.'
+          : 'The reworked wheel failed. The operations stay counted. Book the scrapped wheel as a rejection where it is found, on that date and shift.' }),
+          el('label', { for: nid3, text: 'Note (optional)' }), el('textarea', { id: nid3, name: 'note', maxLength: 500 })] });
+      if (!values) return;
     } else if (decision === 'Approve') {
       values = await ask({ title: T('Approve version {0}?', e.version), okText: 'Approve', okClass: 'ok',
         body: [...signed, el('p', { text: 'Approving records your signature on the exact version that was verified. A posted entry is never edited; a later change needs an amendment.' })] });
@@ -2630,7 +2686,7 @@
     }
     try {
       await call(`/api/register/submissions/${e.submissionId}/decision`, { method: 'POST', body: { version: e.version, decision, note: (values.note || '').trim() || null, duplicateOf: null, reasonCode: values.reason || null } });
-      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : 'Returned to the maker.');
+      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : decision === 'ReworkPass' ? 'Rework PASS recorded.' : decision === 'ReworkFail' ? 'Rework FAIL recorded.' : 'Returned to the maker.');
     } catch (x) { toast(x.message); }
     go('review');
   }
@@ -2727,7 +2783,7 @@
       : T('{0} · punched by {1} at {2}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt)) }));
     if (s.amendsSubmissionId) li.append(el('p', { class: 'note warn', text: T(s.isReversal ? 'Reverses a posted entry. Reason: {0}. The plant QM approves it.' : 'Amends a posted entry. Reason: {0}. The plant QM approves it.', s.reason || '–') }));
     if (view0.changesFromPrevious && view0.changesFromPrevious.length && s.currentVersion > 1) li.append(el('p', { class: 'diff', text: T('Changed: {0}', view0.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ') + (cur.note ? ` (“${cur.note}”)` : '')) }));
-    const last = s.decisions[s.decisions.length - 1];
+    const last = statusDecisions(s).pop();
     if (last && (s.status !== 'Submitted')) li.append(el('p', { class: 'meta', text: T(last.decision === 'Approve' ? 'Approved by {0} at {1}' : last.decision === 'Return' ? 'Returned by {0} at {1}' : last.decision === 'Verify' ? 'Verified by {0} at {1}' : 'Voided by {0} at {1}', personName(last.decidedBy), fmtTime(last.decidedAt)) + (last.reasonCode ? ' · ' + reasonLabel(last.reasonCode) : '') + (last.note ? ' · ' + last.note : '') }));
     const row = el('div', { class: 'row' });
     const me = S.session.userId;
@@ -2914,6 +2970,17 @@
     }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
     body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates)));
+    // R59 revised: the plant's S1/S2 shifts; old A/B/C bookings by the agreed mapping, the rest in "Unresolved" (never split)
+    try {
+      const m = await call(`/api/register/reports/shift-map?from=${q.from}&to=${q.to}`);
+      if (S.view === 'period' && m.byReported.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Shifts reported as S1 / S2' }),
+        el('p', { class: 'muted', text: 'Approved figures. Old A/B/C bookings keep their shift; they are reported by the agreed mapping. A shift with no agreed mapping is shown as Unresolved, never split.' }),
+        el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Reported shift', 'Wheels rejected', 'Rework operations', 'Bookings'].map((c, i) => el('th', { scope: 'col', class: i ? 'num' : null, text: c })))),
+          el('tbody', {}, m.byReported.map(t => el('tr', {}, el('th', { scope: 'row', text: t.shift === 'Unresolved' ? tr('Unresolved') : t.shift }),
+            el('td', { class: 'num', text: fmtN(t.wheels) }), el('td', { class: 'num', text: fmtN(t.operations) }), el('td', { class: 'num', text: fmtN(t.bookings) })))))),
+        el('p', { class: 'note' + (m.balanced ? '' : ' bad'), text: m.balanced ? 'The reported totals equal the booked totals.' : 'The reported totals do not equal the booked totals: report this.' }),
+        ...m.notes.map(n => el('p', { class: 'note warn', text: n }))));
+    } catch { /* the period figures above stand on their own */ }
     if (r.excluded.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Left out of the rates' }), el('ul', {}, r.excluded.map(x => el('li', { text: x })))));
     if (r.dies.length) body.append(el('section', { class: 'card' }, el('h2', { text: 'Dies: casting-origin rejects against wheels cast' }),
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),

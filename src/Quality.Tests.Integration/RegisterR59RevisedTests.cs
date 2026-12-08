@@ -168,4 +168,205 @@ public sealed partial class RegisterTests
         Assert.Equal((1, 1, true), (after.Failed, after.Booked, after.Agrees));
         Assert.DoesNotContain("Flag:", after.Notes);
     }
+
+    [Fact]
+    public async Task R59rev_group_verify_and_group_approve_check_every_entry_again_all_or_nothing()
+    {
+        var D = new DateOnly(2034, 3, 9);
+        await using var fl = await FloorAsync(D, "R59R6", levels: 2, plantPunch: true);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        var ids = new List<Guid>();
+        for (var k = 0; k < 3; k++) ids.Add(await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1)));
+        async Task<Res> Group(HttpClient c, Guid g, string decision, IEnumerable<(Guid Id, int V)> items) =>
+            await Read(await c.PostAsJsonAsync("/api/register/decisions/group", new GroupDecideRequest(g, decision, items.Select(x => new GroupItem(x.Id, x.V)).ToList(), null)));
+        async Task<JsonElement> Sub(Guid id) => (await Get(fl.Pqm, $"/api/register/submissions/{id}")).Body.GetProperty("submission");
+
+        // only verify and approve are grouped; a verifier cannot approve a group
+        Assert.Equal("group_decision_unknown", (await Group(fl.SupA, Guid.NewGuid(), Decisions.Return, ids.Select(x => (x, 1)))).Code);
+        Assert.Equal("not_verified", (await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, ids.Select(x => (x, 1)))).Code);   // not verified yet
+
+        // one entry corrected after the screen showed version 1: nothing is recorded, and that entry is named
+        Assert.Equal(HttpStatusCode.OK, (await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{ids[2]}/versions",
+            new CorrectRequest(1, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die2), "die")))).Status);
+        var stale = await Group(fl.SupA, Guid.NewGuid(), Decisions.Verify, ids.Select(x => (x, 1)));
+        Assert.Equal((HttpStatusCode.Conflict, "stale_version"), (stale.Status, stale.Code));
+        Assert.StartsWith("Nothing was decided: entry 3 of 3", Title(stale));
+        foreach (var id in ids) Assert.Equal(SubmissionStatus.Submitted, (await Sub(id)).GetProperty("status").GetString());
+
+        // the versions now shown: every entry verified, each with its own decision record naming the group
+        var g1 = Guid.NewGuid();
+        var shown = new[] { (ids[0], 1), (ids[1], 1), (ids[2], 2) };
+        var ok = await Group(fl.SupA, g1, Decisions.Verify, shown);
+        Assert.Equal(HttpStatusCode.OK, ok.Status);
+        Assert.False(ok.Body.GetProperty("replayed").GetBoolean());
+        foreach (var id in ids)
+        {
+            var sub = await Sub(id);
+            Assert.Equal(SubmissionStatus.Verified, sub.GetProperty("status").GetString());
+            var dec = sub.GetProperty("decisions").EnumerateArray().Single();
+            Assert.StartsWith($"Group {g1:N} (3 entries)", dec.GetProperty("note").GetString());
+        }
+        // a retry after a lost answer is recognised (nothing recorded twice); the same number for other entries is refused
+        var again = await Group(fl.SupA, g1, Decisions.Verify, shown);
+        Assert.True(again.Body.GetProperty("replayed").GetBoolean());
+        Assert.Equal("group_id_reused", (await Group(fl.SupA, g1, Decisions.Verify, shown.Take(2))).Code);
+
+        // the verifier may not approve; the HOD approves the group, each entry signed at its own version
+        Assert.Equal(HttpStatusCode.Forbidden, (await Group(fl.SupA, Guid.NewGuid(), Decisions.Approve, shown)).Status);
+        var appr = await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, shown);
+        Assert.Equal(HttpStatusCode.OK, appr.Status);
+        foreach (var id in ids)
+        {
+            var sub = await Sub(id);
+            Assert.Equal(SubmissionStatus.Approved, sub.GetProperty("status").GetString());
+            Assert.Equal(2, sub.GetProperty("decisions").GetArrayLength());
+        }
+    }
+
+    [Fact]
+    public async Task R59rev_the_Section_Incharge_records_rework_PASS_or_FAIL_apart_from_Correct_Entry()
+    {
+        var D = new DateOnly(2034, 3, 10);
+        await using var fl = await FloorAsync(D, "R59R7", levels: 2, plantPunch: true);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        // the worked example: PT finds it, two welds; the result is recorded on the rework booking, the scrap (if any) where it is found
+        var w = await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 2", 2, fl.Model, Stages.Machining) with { CatalogueVersion = 59 });
+        Assert.Equal(HttpStatusCode.Created, w.Status);
+        var rej = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1));
+        async Task<JsonElement> Sub(Guid id) => (await Get(fl.Pqm, $"/api/register/submissions/{id}")).Body.GetProperty("submission");
+        static IEnumerable<JsonElement> Outcomes(JsonElement s) => s.GetProperty("decisions").EnumerateArray().Where(d => d.GetProperty("decision").GetString() is Decisions.ReworkPass or Decisions.ReworkFail);
+
+        Assert.Equal("outcome_rework_only", (await Decide(fl.SupA, rej, 1, Decisions.ReworkPass)).Code);
+        Assert.Equal("outcome_section_incharge", (await Decide(fl.OpM, w.Id, 1, Decisions.ReworkPass)).Code);   // the maker
+        Assert.Equal("outcome_section_incharge", (await Decide(fl.Pqm, w.Id, 1, Decisions.ReworkPass)).Code);   // the HOD approves; the SI records
+        Assert.Equal("stale_version", (await Decide(fl.SupA, w.Id, 2, Decisions.ReworkFail)).Code);
+
+        // FAIL recorded with who and when; the status (Correct / Wrong Entry) is untouched
+        var fail = await Decide(fl.SupA, w.Id, 1, Decisions.ReworkFail, "scrapped at FI");
+        Assert.True(fail.Status == HttpStatusCode.OK, fail.ToString());
+        var s1 = await Sub(w.Id);
+        Assert.Equal(SubmissionStatus.Submitted, s1.GetProperty("status").GetString());
+        var o = Assert.Single(Outcomes(s1));
+        Assert.Equal((fl.SupAId, 1, "scrapped at FI"), (o.GetProperty("decidedBy").GetInt32(), o.GetProperty("versionNo").GetInt32(), o.GetProperty("note").GetString()));
+        // the same press again is answered with what is recorded; another result needs a correction first
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, w.Id, 1, Decisions.ReworkFail)).Status);
+        Assert.Single(Outcomes(await Sub(w.Id)));
+        var other = await Decide(fl.SupA, w.Id, 1, Decisions.ReworkPass);
+        Assert.Equal((HttpStatusCode.Conflict, "outcome_recorded"), (other.Status, other.Code));
+
+        // the reviewer's row shows the result and who recorded it
+        var day = $"from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}";
+        var row = (await Get(fl.SupA, $"/api/register/review/summary?{day}")).Body.GetProperty("groups").EnumerateArray()
+            .SelectMany(g => g.GetProperty("entries").EnumerateArray()).Single(e => e.GetProperty("submissionId").GetGuid() == w.Id);
+        Assert.Equal(Decisions.ReworkFail, row.GetProperty("reworkOutcome").GetString());
+        Assert.False(string.IsNullOrEmpty(row.GetProperty("outcomeByName").GetString()));
+
+        // Correct Entry and approval follow their own path; an approved booking keeps its signature and result
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, w.Id, 1, Decisions.Verify)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, w.Id, 1, Decisions.Approve)).Status);
+        var s2 = await Sub(w.Id);
+        Assert.Equal(SubmissionStatus.Approved, s2.GetProperty("status").GetString());
+        Assert.Equal(3, s2.GetProperty("decisions").GetArrayLength());
+        Assert.Equal(Decisions.ReworkFail, Assert.Single(Outcomes(s2)).GetProperty("decision").GetString());
+    }
+
+    [Fact]
+    public async Task R59rev_after_month_end_only_the_HOD_changes_a_closed_month_and_never_signs_it_alone()
+    {
+        var D = new DateOnly(2034, 3, 28);
+        await using var fl = await FloorAsync(D, "R59R8", levels: 2, plantPunch: true, extra: new Dictionary<string, string?> { ["Register:MonthEndLockDays"] = "2" });
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        RegisterPayload P(string defect) => Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, defect, model: fl.Model, die: fl.Die1);
+        var posted = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P("CHATTERING"));
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, posted, 1, Decisions.Verify)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, posted, 1, Decisions.Approve)).Status);
+        var wrong = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P("CHATTERING"));
+        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, wrong, 1, Decisions.Return, ReturnReasons.WrongDefect)).Status);
+
+        // the lock point is the 3rd of April (1st + 2 days, plant production day): on the 2nd the month is still open
+        fl.Clock.Now = new DateTimeOffset(2034, 4, 2, 9, 0, 0, TimeSpan.Zero);
+        Assert.Equal(HttpStatusCode.OK, (await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{wrong}/versions", new CorrectRequest(1, P("DIMENSION NG"), "defect")))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, wrong, 2, Decisions.Return, ReturnReasons.WrongDefect)).Status);
+
+        // closed: a late booking, a correction, a rebook and a Section Incharge's amendment are all refused
+        fl.Clock.Now = new DateTimeOffset(2034, 4, 3, 9, 0, 0, TimeSpan.Zero);
+        var late = await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P("CHATTERING"));
+        Assert.Equal((HttpStatusCode.Forbidden, "month_closed"), (late.Status, late.Code));
+        Assert.StartsWith("March 2034 is closed (month-end).", Title(late));
+        Assert.Equal("month_closed", (await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{wrong}/versions", new CorrectRequest(2, P("CHATTERING"), "defect")))).Code);
+        Assert.Equal("month_closed", (await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{wrong}/rebook",
+            new RebookRequest(Guid.NewGuid(), 2, "MC-LINE", D.AddDays(-1), "A", P("CHATTERING"), "day")))).Code);
+        Assert.Equal("month_closed", (await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rejection, P("DIMENSION NG"), amends: posted, reason: "recount")).Code);
+
+        // the HOD adjusts it with a reason (before/after, reason, month, actor and time are the amendment's own record) and cannot
+        // approve that adjustment; another HOD signs it
+        var adj = await Submit(fl.Pqm, "MC-LINE", D, "A", RegisterKinds.Rejection, P("DIMENSION NG"), amends: posted, reason: "month-end recount");
+        Assert.True(adj.Status == HttpStatusCode.Created, adj.ToString());
+        Assert.Equal("self_approval", (await Decide(fl.Pqm, adj.Id, 1, Decisions.Approve)).Code);
+        var hod2 = await F.CreateUserAsync("PlantQualityManager", "GDC", "CNC");
+        var hod2c = ClientFor(fl.App, await F.LoginAsync(hod2.Username, hod2.Password));
+        Assert.Equal(HttpStatusCode.OK, (await Decide(hod2c, adj.Id, 1, Decisions.Approve)).Status);
+        var a = (await Get(fl.Pqm, $"/api/register/submissions/{adj.Id}")).Body.GetProperty("submission");
+        Assert.Equal((posted, "month-end recount", fl.PqmId), (a.GetProperty("amendsSubmissionId").GetGuid(), a.GetProperty("reason").GetString(), a.GetProperty("createdBy").GetInt32()));
+    }
+
+    [Fact]
+    public async Task R59rev_a_dated_reciprocal_cover_lets_a_GDC_Section_Incharge_verify_the_Machine_Shop_on_its_days_only()
+    {
+        var D = new DateOnly(2034, 3, 12);
+        await using var fl = await FloorAsync(D, "R59R9", levels: 2, plantPunch: true, extra: new Dictionary<string, string?>
+        {
+            ["Register:ReciprocalCover:0:ShopA"] = "GDC", ["Register:ReciprocalCover:0:ShopB"] = "CNC",
+            ["Register:ReciprocalCover:0:From"] = $"{D.AddDays(1):yyyy-MM-dd}", ["Register:ReciprocalCover:0:To"] = $"{D.AddDays(1):yyyy-MM-dd}",
+        });
+        var gdcOnly = await F.CreateUserAsync("Supervisor", "GDC");
+        var si = ClientFor(fl.App, await F.LoginAsync(gdcOnly.Username, gdcOnly.Password));
+        var cnc = fl.Shops["CNC"].Id;
+        RegisterPayload P() => Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1);
+        // the cover runs for the 13th only: an entry of the 12th stays with the Machine Shop's own verifiers
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        var before = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P());
+        fl.Clock.Now = fl.Clock.Now.AddDays(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D.AddDays(1), "A", fl.M1)).Status);
+        var on = await Punch(fl.OpM, "MC-LINE", D.AddDays(1), "A", RegisterKinds.Rejection, P());
+        D = D.AddDays(1);
+
+        // the Machine Shop is offered, its entries of the cover's day are read, listed and counted; the day before is not
+        var ctx = (await Get(si, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context");
+        Assert.Contains(ctx.GetProperty("shops").EnumerateArray(), x => x.GetProperty("id").GetInt32() == cnc);
+        Assert.Equal(HttpStatusCode.OK, (await Get(si, $"/api/register/submissions/{on}")).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Get(si, $"/api/register/submissions/{before}")).Status);
+        var sum = (await Get(si, $"/api/register/review/summary?shopId={cnc}&from={D.AddDays(-1):yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
+        var listed = sum.GetProperty("groups").EnumerateArray().SelectMany(g => g.GetProperty("entries").EnumerateArray()).Select(e => e.GetProperty("submissionId").GetGuid()).ToList();
+        Assert.Equal(new[] { on }, listed);
+
+        // single and group decisions follow the same dated rule
+        Assert.Equal(HttpStatusCode.NotFound, (await Decide(si, before, 1, Decisions.Verify)).Status);   // outside the cover it is not even visible
+        var grp = await Read(await si.PostAsJsonAsync("/api/register/decisions/group", new GroupDecideRequest(Guid.NewGuid(), Decisions.Verify, [new GroupItem(on, 1), new GroupItem(before, 1)], null)));
+        Assert.NotEqual(HttpStatusCode.OK, grp.Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(si, on, 1, Decisions.Verify)).Status);
+    }
+
+    [Fact]
+    public async Task R59rev_the_shift_map_reports_old_shifts_as_S1_S2_with_an_Unresolved_bucket_and_the_totals_kept()
+    {
+        var D = new DateOnly(2034, 3, 14);
+        await using var fl = await FloorAsync(D, "R59R10", levels: 2, plantPunch: true, extra: new Dictionary<string, string?>
+            { ["Register:ShiftMap:A"] = "S1", ["Register:ShiftCutover"] = "2034-04-01" });
+        foreach (var sh in new[] { "A", "B" })
+        {
+            Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, sh, fl.M1)).Status);
+            for (var k = 0; k < (sh == "A" ? 2 : 3); k++)
+                await Punch(fl.OpM, "MC-LINE", D, sh, RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1));
+            await VerifyThenApproveAll(fl.SupA, fl.Pqm, fl.Cnc, D, sh);
+        }
+        var r = (await Get(fl.Mgmt, $"/api/register/reports/shift-map?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
+        Assert.True(r.GetProperty("balanced").GetBoolean());
+        var rep = r.GetProperty("byReported").EnumerateArray().ToDictionary(t => t.GetProperty("shift").GetString()!, t => t.GetProperty("wheels").GetInt32());
+        Assert.Equal(2, rep["S1"]);
+        Assert.Equal(3, rep["Unresolved"]);              // B has no agreed mapping: kept whole, never split
+        var booked = r.GetProperty("byBooked").EnumerateArray().ToDictionary(t => t.GetProperty("shift").GetString()!, t => t.GetProperty("wheels").GetInt32());
+        Assert.Equal((2, 3), (booked["A"], booked["B"]));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Get(fl.OpM, $"/api/register/reports/shift-map?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Status);
+    }
 }
