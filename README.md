@@ -33,6 +33,7 @@ An Android app (.NET MAUI), an ASP.NET Core Web API and SQL Server, used to reco
 | [TEST_EVIDENCE.md](docs/TEST_EVIDENCE.md) / [evidence/](docs/evidence/) | What ran, where, the results, and what is not tested |
 | [READINESS.md](docs/READINESS.md) | Implemented / built / tested / accepted / blocked, per area |
 | [BUSINESS_DECISIONS.md](docs/BUSINESS_DECISIONS.md) | Open questions for RJWL |
+| [register/README.md](docs/register/README.md), [register/DECISIONS_R59.md](docs/register/DECISIONS_R59.md), [register/CATALOGUE.md](docs/register/CATALOGUE.md) | Shop-floor register: rounds, booking points, the plant's decisions (built, answered, open), the private catalogue |
 | [API_EXAMPLES.md](docs/API_EXAMPLES.md), [import_report.md](docs/import_report.md) | Supplied, extended |
 | [Phase2_Design.md](docs/Phase2_Design.md), [TEST_RESULTS.md](docs/TEST_RESULTS.md) | Supplied, kept for the record (superseded/historical) |
 

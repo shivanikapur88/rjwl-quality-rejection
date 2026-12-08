@@ -155,7 +155,8 @@ public sealed partial class RegisterTests
         // awaiting: it is with its maker), the warm-up apart, and the queues by who must act
         foreach (var id in ids.Where(x => x != ids[6])) Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, id, 1, Decisions.Approve)).Status);
         var f = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("figures");
-        Assert.Equal((9, 0, 0, 1, 0, 1), (f.GetProperty("rejectedApproved").GetInt32(), f.GetProperty("rejectedAwaitingSignOff").GetInt32(), f.GetProperty("warmUpApproved").GetInt32(),
+        // R59 revised: Warm-Up is in total rejection, so the 2 warm-up wheels still to verify are awaiting sign-off
+        Assert.Equal((9, 2, 0, 1, 0, 1), (f.GetProperty("rejectedApproved").GetInt32(), f.GetProperty("rejectedAwaitingSignOff").GetInt32(), f.GetProperty("warmUpApproved").GetInt32(),
             f.GetProperty("awaitingVerification").GetInt32(), f.GetProperty("awaitingApproval").GetInt32(), f.GetProperty("returned").GetInt32()));
         var posted = await SqlFixture.Scalar<int>(F.MasterCs, $"SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE Status = N'Approved' AND ProductionDate = '{D:yyyy-MM-dd}' AND ShopId = {fl.Gdc}");
         Assert.Equal(9, posted);

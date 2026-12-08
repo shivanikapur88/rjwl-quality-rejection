@@ -1,0 +1,293 @@
+{
+  "synthetic": true,
+  "day": "2026-12-08",
+  "shift": "B",
+  "bookings": [
+    "1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
+    "1 GDC · Warm-Up wheel 2 of 3 (outside the printed defect Total)",
+    "1 GDC · Warm-Up wheel 3 of 3 (outside the printed defect Total)",
+    "1 GDC · Rim Non Filling wheel 1 of 2, cavity S1",
+    "1 GDC · Rim Non Filling wheel 2 of 2, cavity S1",
+    "2 Post Operations · Post-op fault 1, cavity S2",
+    "2 Post Operations · cavity cannot be read (explicit, no die)",
+    "3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)",
+    "3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)",
+    "3B Machining CRAM · AIR LEAKAGE 1",
+    "3B rework · Welding · Weld fault 1 · 2 operations, 1 booking",
+    "4 PT CRAM · POROSITY 1 (casting day and shift kept)",
+    "worked example: PT finds a defect · two welds (4 · Welding · Weld fault 2)",
+    "5 FI CRAM · PAINT PEEL OFF 1"
+  ],
+  "status": "complete",
+  "unresolved": [],
+  "sheets": [
+    {
+      "point": "1",
+      "name": "GDC",
+      "totalRule": "Total = the defect columns; Warm-Up (column C) is not in Total",
+      "rows": [
+        {
+          "cavity": "S1",
+          "total": 2,
+          "bookings": 2,
+          "warmUp": 3
+        }
+      ]
+    },
+    {
+      "point": "2",
+      "name": "Post Operations",
+      "totalRule": "Total = the defect columns",
+      "rows": [
+        {
+          "cavity": "S2",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        },
+        {
+          "cavity": "unreadable",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        }
+      ]
+    },
+    {
+      "point": "3A",
+      "name": "Machining MR",
+      "totalRule": "Total = the MR columns; SETTING is usage and adds 0",
+      "rows": [
+        {
+          "cavity": "S2",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        },
+        {
+          "cavity": "not recorded",
+          "total": 0,
+          "bookings": 0,
+          "warmUp": null
+        }
+      ]
+    },
+    {
+      "point": "3B",
+      "name": "Machining CRAM",
+      "totalRule": "Total = the defect columns",
+      "rows": [
+        {
+          "cavity": "S1",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        }
+      ]
+    },
+    {
+      "point": "4",
+      "name": "PT CRAM",
+      "totalRule": "Total = the defect columns",
+      "rows": [
+        {
+          "cavity": "S2",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        }
+      ]
+    },
+    {
+      "point": "5",
+      "name": "FI CRAM",
+      "totalRule": "Total = the defect columns",
+      "rows": [
+        {
+          "cavity": "S1",
+          "total": 1,
+          "bookings": 1,
+          "warmUp": null
+        }
+      ]
+    }
+  ],
+  "rework": [
+    {
+      "group": "G3B4",
+      "groupName": "Rework 3B–4",
+      "bookingPoint": "3B",
+      "operation": "WELD",
+      "operationName": "Welding",
+      "optionNo": 1,
+      "phenomenon": "Weld fault 1",
+      "phenomenonNo": 1,
+      "operations": 2,
+      "bookings": 1,
+      "dpr": "unmapped"
+    },
+    {
+      "group": "G3B4",
+      "groupName": "Rework 3B–4",
+      "bookingPoint": "4",
+      "operation": "WELD",
+      "operationName": "Welding",
+      "optionNo": 1,
+      "phenomenon": "Weld fault 2",
+      "phenomenonNo": 2,
+      "operations": 2,
+      "bookings": 1,
+      "dpr": "unmapped"
+    }
+  ],
+  "bridge": [
+    {
+      "measure": "Warm-Up",
+      "printed": "GDC column C (Warm-Up)",
+      "printedQty": 3,
+      "headline": "Warm-Up (in CR)",
+      "headlineQty": 3,
+      "dprMeasure": "Rej. Trends: Warm-up; GDC Stage: Warm-up",
+      "dprQty": 3,
+      "agrees": true,
+      "note": "Warm-Up is not in the GDC sheet's Total; it is part of CR and shown on its own."
+    },
+    {
+      "measure": "GDC casting defects",
+      "printed": "GDC Total (AE)",
+      "printedQty": 2,
+      "headline": "Casting defects found at GDC (in CR)",
+      "headlineQty": 2,
+      "dprMeasure": "GDC Stage defect columns",
+      "dprQty": 2,
+      "agrees": true,
+      "note": "The GDC Total adds the defect columns only (D:AD)."
+    },
+    {
+      "measure": "Post Operations casting defects",
+      "printed": "Post Operations Total (AD)",
+      "printedQty": 2,
+      "headline": "Casting defects found at Post Operations (in CR)",
+      "headlineQty": 2,
+      "dprMeasure": "GDC Stage, under each option's DPR heading",
+      "dprQty": 2,
+      "agrees": true,
+      "note": "Post Operations has no Warm-Up. Its defects go to the GDC Stage sheet under the DPR heading set in the catalogue (plant decision)."
+    },
+    {
+      "measure": "Setting usage",
+      "printed": "Machining MR column SETTING (H)",
+      "printedQty": 1,
+      "headline": "Machine setting usage (adds 0)",
+      "headlineQty": 1,
+      "dprMeasure": "\"Setting usage\" sheet; Rej. Trends Machine setting and MR SETTING are 0",
+      "dprQty": 0,
+      "agrees": true,
+      "note": "An operational count of wheels used to set machines: it adds 0 to MR, CR and total rejection (plant rule)."
+    },
+    {
+      "measure": "MR",
+      "printed": "Machining MR Total (W)",
+      "printedQty": 1,
+      "headline": "MR",
+      "headlineQty": 1,
+      "dprMeasure": "Rej. Trends: MR",
+      "dprQty": 1,
+      "agrees": true,
+      "note": "The MR Total adds the MR defect columns only; SETTING is not in it."
+    },
+    {
+      "measure": "CR",
+      "printed": "Warm-Up + GDC Total + Post Operations Total",
+      "printedQty": 7,
+      "headline": "CR",
+      "headlineQty": 7,
+      "dprMeasure": "Rej. Trends: CR",
+      "dprQty": 7,
+      "agrees": true,
+      "note": "CR = Warm-Up + casting defects (GDC and Post Operations); setting adds 0."
+    },
+    {
+      "measure": "CRAM at machining",
+      "printed": "Machining CRAM Total",
+      "printedQty": 1,
+      "headline": "CRAM (machining)",
+      "headlineQty": 1,
+      "dprMeasure": "Machine shop CRAM",
+      "dprQty": 1,
+      "agrees": true,
+      "note": ""
+    },
+    {
+      "measure": "CRAM at PT",
+      "printed": "PT CRAM Total",
+      "printedQty": 1,
+      "headline": "CRAM (PT)",
+      "headlineQty": 1,
+      "dprMeasure": "PT",
+      "dprQty": 1,
+      "agrees": true,
+      "note": ""
+    },
+    {
+      "measure": "CRAM at FI",
+      "printed": "FI CRAM Total (AI)",
+      "printedQty": 1,
+      "headline": "CRAM (FI)",
+      "headlineQty": 1,
+      "dprMeasure": "FI",
+      "dprQty": 1,
+      "agrees": true,
+      "note": ""
+    },
+    {
+      "measure": "Total rejection",
+      "printed": "Warm-Up + every sheet's Total",
+      "printedQty": 11,
+      "headline": "Total rejection approved (wheels, Warm-Up included once)",
+      "headlineQty": 11,
+      "dprMeasure": "Rej. Trends: CR + MR + CRAM",
+      "dprQty": 11,
+      "agrees": true,
+      "note": "Each printed Total leaves Warm-Up out (3 on GDC); the headline adds it once. Setting usage adds 0."
+    },
+    {
+      "measure": "RCM",
+      "printed": "Rework 1–2 operations",
+      "printedQty": 0,
+      "headline": "of which RCM (rework at the casting shop)",
+      "headlineQty": 0,
+      "dprMeasure": "Detailed Rework Data: RCM columns",
+      "dprQty": null,
+      "agrees": true,
+      "note": "Operations, not wheels; inside total rework once (plant rule), never in a rejection total. The morning dashboard v39 rework total leaves RCM out."
+    },
+    {
+      "measure": "Rework operations",
+      "printed": "Rework report total",
+      "printedQty": 4,
+      "headline": "Total rework approved (operations, RCM included)",
+      "headlineQty": 4,
+      "dprMeasure": "Detailed Rework Data (mapped columns)",
+      "dprQty": 0,
+      "agrees": true,
+      "note": "4 operations are unmapped (no Detailed Rework Data column yet); they stay in the register and are listed in the notes."
+    },
+    {
+      "measure": "Leak test vs Air Leakage",
+      "printed": "Leak tester failures (wheels, a retest counted once)",
+      "printedQty": 0,
+      "headline": "Air Leakage rejections at machining (CRAM, wheels)",
+      "headlineQty": 1,
+      "dprMeasure": "Machine shop CRAM: Air Leakage",
+      "dprQty": 1,
+      "agrees": false,
+      "note": "A wheel that fails the leak test is never retested; it is one rejection, booked as Air Leakage, never as a second wheel. How the tester failure becomes the scrap booking is plant decision 5."
+    }
+  ],
+  "notes": [
+    "Rework 3B–4 · Welding · Weld fault 1: 2 operations have no Detailed Rework Data column yet (unmapped; plant decision). They count in the register.",
+    "Rework 3B–4 · Welding · Weld fault 2: 2 operations have no Detailed Rework Data column yet (unmapped; plant decision). They count in the register.",
+    "Flag: 1 Air Leakage rejection(s) are approved at machining but the leak tester recorded 0 failed wheel(s): 1 booking(s) with no tester failure in the register."
+  ]
+}

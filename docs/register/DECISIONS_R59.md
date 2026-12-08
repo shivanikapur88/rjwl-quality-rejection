@@ -1,0 +1,75 @@
+# R59 decision log: what is built, what the plant has answered, what is still open
+
+This log follows [PLANT_DECISIONS_R55.md](PLANT_DECISIONS_R55.md). It records:
+- how R59 treats each decision that Section 10 of the R59 brief left open;
+- the plant's answers that arrived after R59's code was written (replies to the 22 questions, received 7 Dec 2026, evening);
+- what is still to be asked.
+
+It summarises **business rules only**. The plant's replies, worksheets, staff details and screenshots stay outside Git, and every figure, model and name in the repository is synthetic. Sections A and B list answers that are **received but not yet built**: R59 keeps the treatment in its own column until the owner authorises the change (planned as R60). Plant answers never require rereading old bookings: historical records keep the meaning they were stored with.
+
+## A. Section 10 decisions: R59 treatment and the plant's answer
+
+| Decision | R59 treatment (built and tested) | Plant's answer (7 Dec, evening) | Next step |
+|---|---|---|---|
+| S1/S2 times, effective date, overnight production day, G-shift cover | Synthetic rehearsal settings, labelled as such. `21_shifts_s1_s2_TEMPLATE.sql` is still a template; old A/B/C shifts are kept | **S1 06:00–18:00, S2 18:00–06:00.** An S2 entry after midnight belongs to the day the shift **started**. If the GDC Section Incharge is absent, the Machine Shop Section Incharge verifies, and the other way round. S2 entries wait for the verifier and are booked on the detection date | Set the template's times to 06:00/18:00. Add GDC ↔ Machine Shop verifier cover. Still needed: the effective date |
+| Old A/B/C records | Kept as A/B/C; reports show them as stored | **Report them as S1 and S2** | Ask: the mapping (A→S1, C→S2, and **B**, which spans both?). Then map in reports only; stored shift codes stay |
+| Rework list by detection point, booking point or work location | The numbered groups (1–2, 3A, 3B–4, 5) follow the **booking point**. The work location is recorded separately. Routing is configuration (`BookingPoints`) | Not answered | Still open |
+| Post Operations locations and DPR destination | Distinct booking point 2 with a synthetic list and a synthetic DPR mapping, marked pending | Not answered (the revised PO worksheet is still to come) | Still open |
+| Unreadable cavity | Explicit "cavity cannot be read" state with no die. Never inferred from the shift | **Cavity is needed at MR and at CRAM** | Make the cavity (or the explicit unreadable state) required at 3A as well as at the CRAM points |
+| Meaning of Filling, ID, OD, R2/R3/Dome, grooving; extending "Others" | Wording kept as supplied. Catalogue changes go through the private catalogue file ([CATALOGUE.md](CATALOGUE.md)) | Paint Peel Off, Over DFT and Air Leakage: "as in today's working", which matches R59 (Air Leakage at 3B, Paint Peel Off and Over DFT at 5) | Labels still open |
+| When an operation is recorded; two observations from one operation | Each performed operation counts once (`operations` on the booking). Multi-phenomenon attribution is pending | **One punch per wheel** (Q7). The Section Incharge records the outcome after rework (Q12) | Ask whether quantity is then always 1, Warm-Up included. Add the verifier's rework outcome (passed / failed) |
+| PT-origin wheel scrapped at FI; leak fail then retest pass | Both rehearsal outcomes shown (`A8_worked_example_…`). Reporting stage and date are pending | **A scrapped wheel is booked at the stage that scraps it, on that stage's date**: FI in the PT-weld-FI example. **A leak-test reject is never retested** | Book the scrap at FI on FI's date. Remove the retest path from the rehearsal |
+| Warm-Up and Setting bridge; RCM in the morning headline; new rework DPR columns | Separate quantities with their mapping status. The GDC printed Total excludes Warm-Up. The MR Total includes SETTING. RCM is a separate line. Published reporting is unchanged | **Warm-Up is included in "Total rejected wheels".** **RCM welding counts in total rework.** **Setting wheels are not a rejection**: they were already booked as casting scrap. A daily count of setting wheels may be kept, outside the rejection figures | The biggest change. GDC Total includes Warm-Up. SETTING leaves the MR Total and the CR. RCM joins total rework. The bridge and the DPR export change with them. Confirm Q15 and Q17 together before building |
+| Bulk verification, row approval, Hold, changes after month close | Per-entry authority and audit history kept. The alternatives are shown in the rehearsal | **"Correct Entry" may be ticked for several entries at once.** A wrong entry is returned on its own, with a reason. The HOD approves summary rows that open to show the entries. **After month close, only the HOD corrects** | Add bulk Correct and row approval (each entry still gets its own decision record). Add the HOD-only correction after close. Hold: not answered |
+
+## B. The other answers in the same reply
+
+| Question | Answer | Effect |
+|---|---|---|
+| Can one person verify and approve the same entry? | No. Cover comes from the other shop's Section Incharge | As built (signer trigger and index) |
+| What clears after Save? | **Everything**, to avoid duplicates | Change: R55 kept the person, stage and shift. The person stays signed in; the form clears every field |
+| Can the maker change the detection date or shift? | No. Only through a correction with a reason | As built |
+| Return reasons | Confirmed as listed | As built |
+| What the HOD sees first | Summary rows that open to show the entries | As built (`review/summary`) |
+| Morning meeting figures | Both: total rejection, rework and the pending entries, clearly labelled | As built: approved figures, plus pending counts named |
+| Are Post Operations, MC CRAM and FI handled by the same people as GDC, MC MR and PT? | Not answered | Assumption kept (yes) |
+| Can a shift be closed while entries wait? | Not answered | Assumption kept (yes; entries wait for the verifier) |
+
+## D. Built in the revised round (brief of 8 Dec)
+
+The owner authorised building the 7 Dec answers on this branch. Rules from those answers that are now in the code:
+
+| Rule (plant answer) | Where it is enforced | Setting | Test |
+|---|---|---|---|
+| One ordinary rejection punch is one wheel | `PunchRules` on submit, correct and rebook | `Register:OneWheelPerPunch` (on with two levels) | `R59rev_one_punch_is_one_wheel_…` |
+| Cavity required for MR and CRAM; unreadable cavity refused until the exception rule is set (decision 3) | `PunchRules` | `Register:CavityRequired`, `Register:UnreadableCavityAllowed` | `R59rev_one_punch_…`, `R59rev_an_unreadable_cavity_…` |
+| Warm-Up counted once in total rejection; setting adds 0; RCM inside total rework | `HeadlineFigures`, sheet views, bridge | — | `R59rev_the_headline_counts_…` |
+| A leak-test reject is never retested; tester failures reconciled with Air Leakage (MC CRAM), and differences flagged | `LeakRetestAsync`, `LeakRule` | `Register:LeakNoRetest` (on with two levels) | `R59rev_a_leak_test_reject_is_never_retested_…` |
+| "Correct Entry" for several entries at once; the HOD approves summary rows | `POST /api/register/decisions/group`: each entry is checked again at the version shown. All or nothing. Each entry keeps its own decision record, naming the group | — | `R59rev_group_verify_and_group_approve_…` |
+| The Section Incharge records rework PASS/FAIL (who, when), apart from Correct/Wrong Entry | Decisions `ReworkPass`/`ReworkFail` (db/22 widens the decision check). One per version. No status or figure changes. A failed wheel is booked as a reject where it is found | — | `R59rev_the_Section_Incharge_records_rework_PASS_or_FAIL_…` |
+| GDC ↔ Machine Shop verifier cover | Dated, both ways, in the read scope (SQL, before the limit), single and group decisions, and the shop list. Outside the dates, the other shop's entries are not visible | `Register:ReciprocalCover:n:ShopA/ShopB/From/To` | `R59rev_a_dated_reciprocal_cover_…` |
+| After month close only the HOD corrects | From the lock point, new bookings, corrections, rebooks and a Section Incharge's amendments to a closed month are refused (`month_closed`). The HOD amends or reverses with a reason, and another HOD signs it | `Register:MonthEndLockDays` (off when not set; decision 7) | `R59rev_after_month_end_only_the_HOD_…` |
+| S1 06:00 to before 18:00, S2 18:00 to before 06:00 (Asia/Kolkata), S2 on the date it started | One resolver, `ShiftCalendar`, built from `PlantShifts.Definitions`. `db/21` sets the two shifts at the cutover. Boundaries tested: 05:59/06:00, 17:59/18:00, midnight, month-end, year-end | Run `db/21` at 06:00 on the agreed day; `Register:ShiftCutover` | unit `RegisterPlantShiftTests` |
+| Report old A/B/C shifts as S1/S2 | `GET /api/register/reports/shift-map`: approved wheels, operations and bookings by booked shift and by reported shift. An old shift with no agreed mapping goes to the **Unresolved** bucket, never split or re-dated. The report checks that the booked and reported totals agree | `Register:ShiftMap:A = S1`, `Register:ShiftMap:C = S2` (none mapped by default; decision 1) | unit `RegisterPlantShiftTests`, `R59rev_the_shift_map_reports_…` |
+| Everything clears after Save | After "Save and book the next", the form no longer preselects a category or rework stage when there are several | — | mocked `r59_workflow` |
+
+Known limits:
+- A wrong entry returned in a month that has since closed cannot be corrected by its maker. The HOD adjusts the figure by amendment.
+- Decisions on entries still pending at month-end remain allowed (verification and approval do not edit a booking).
+- The legacy `ReportService` still counts machine setting in CR; the register's own figures do not.
+
+## C. The seven decisions the plant still has to make
+
+Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
+
+| # | Decision | Default until answered | Where it is set |
+|---|---|---|---|
+| 1 | The date S1/S2 starts, and how old shifts A, B and C are reported as S1/S2 (shift B in particular) | Bookings keep A/B/C. The shift map reports every old shift as **Unresolved**; nothing is split or re-dated | `db/21` at 06:00 on the agreed day; `Register:ShiftCutover`; `Register:ShiftMap:<old> = S1` or `S2` |
+| 2 | Closing a shift with entries still undecided: who owns them | The shift closes as "Shift ended — exceptions open" with the counts per queue (awaiting verification, awaiting approval, adjustments, returned). Those entries stay in the review queues across shifts | Owner per queue: to be agreed; the counts are already on the close view |
+| 3 | An unreadable cavity at MR or CRAM | Refused: the maker keeps the draft and Quality is told the cavity is missing | `Register:UnreadableCavityAllowed` |
+| 4 | Cover for the PT+FI Section Incharge and for the HOD | No cover. Only the dated GDC ↔ Machine Shop cover is built | Same form as `Register:ReciprocalCover:n:*` once agreed |
+| 5 | Post Operations locations and DPR line; "AT PT" routing; rework operations with no DPR column; whether a leak-tester failure is a scrap | PO is its own booking point with no DPR line; unmapped rework is listed as "unmapped"; a tester failure is reconciled against Air Leakage at MC CRAM and differences are flagged, not booked | Private catalogue file ([CATALOGUE.md](CATALOGUE.md)); DPR layout |
+| 6 | One worked example of the machining rejection percentage | The current calculation (MR rejects over machining production) is kept unchanged. The screens do not yet mark it as awaiting the example | — |
+| 7 | The month-end lock point, and who signs an HOD adjustment | Off. When set, after the lock day only the HOD amends a closed month, and another HOD signs it (never the same person) | `Register:MonthEndLockDays`; second signer to be agreed |
+
+For decision 1 or 5, one traced shift settles most questions: *"Please pick one finished shift and send, with names removed: the punches (or sheet rows) for that shift, the totals on each stage sheet, and the DPR line for that shift. We will check that the three agree."*

@@ -53,7 +53,14 @@ public static class SubmissionStatus
 
 /// <summary>Verify = "Correct Entry" (two-level workflow); Return = "Wrong Entry" / returned for correction; Approve = final
 /// approval of the exact version; Void = a duplicate.</summary>
-public static class Decisions { public const string Verify = "Verify", Approve = "Approve", Return = "Return", Void = "Void"; }
+public static class Decisions
+{
+    public const string Verify = "Verify", Approve = "Approve", Return = "Return", Void = "Void";
+    /// <summary>R59 revised (plant rule, 7 Dec): the Section Incharge's rework result (PASS or FAIL), one per version of a rework
+    /// booking. It records who decided and when; it is NOT a status decision (Correct Entry / Wrong Entry) and changes no figure.</summary>
+    public const string ReworkPass = "ReworkPass", ReworkFail = "ReworkFail";
+    public static bool IsOutcome(string d) => d is ReworkPass or ReworkFail;
+}
 
 /// <summary>R55: why an entry was returned ("Wrong Entry"). The list is the plant's to confirm (docs/register/PLANT_DECISIONS_R55.md, question 11).</summary>
 public static class ReturnReasons
@@ -62,23 +69,33 @@ public static class ReturnReasons
     public static readonly IReadOnlyList<string> All = [WrongDefect, WrongQuantity, WrongModel, WrongStage, WrongDateShift, Other];
 }
 
-/// <summary>Reject categories. CR = warm-up + machine setting + casting defects (setting is booked ONCE, under CR, traced to its machine).</summary>
+/// <summary>Reject categories. CR = warm-up + casting defects. R59 revised (plant rule, 7 Dec): machine setting is an OPERATIONAL
+/// count of wheels used to set a machine. It adds ZERO to MR, CR and total rejection (those wheels are already counted among the
+/// casting defects), so it is kept apart from every rejection figure and reported only as "setting usage".</summary>
 public static class RejectCategory
 {
     public const string WarmUp = "WarmUp", Setting = "Setting", Casting = "Casting", MR = "MR", CRAM = "CRAM";
     public static readonly IReadOnlyList<string> All = [WarmUp, Setting, Casting, MR, CRAM];
-    public static bool IsCr(string? c) => c is WarmUp or Setting or Casting;
+    public static bool IsCr(string? c) => c is WarmUp or Casting;
+    /// <summary>R59 revised: whether a booking of this category counts in rejection figures (every category but setting usage).</summary>
+    public static bool CountsAsRejection(string? c) => c is not Setting;
 }
 
 /// <summary>Where a defect was FOUND (detection stage) is kept apart from where it was MADE (source stage).</summary>
 public static class Stages
 {
     public const string Gdc = "GDC", Machining = "MC", PreTreatment = "PT", Final = "FI", Leak = "LEAK", HeatTreatment = "HT";
-    /// <summary>Stages where rejects are punched (each has its own defect sheet in the DPR).</summary>
-    public static readonly IReadOnlyList<string> Detection = [Gdc, Machining, PreTreatment, Final];
+    /// <summary>R59: Post Operations (booking point 2): casting defects found after casting and before machining; its own list, no warm-up.</summary>
+    public const string PostOps = "PO";
+    /// <summary>Stages where rejects are punched (each has its own defect sheet). R59: Post Operations added.</summary>
+    public static readonly IReadOnlyList<string> Detection = [Gdc, PostOps, Machining, PreTreatment, Final];
+    /// <summary>R59: stages where no machine is booked on a reject (the casting date and shift may be recorded instead).</summary>
+    public static bool NoMachine(string? s) => s is PostOps or PreTreatment or Final;
     public static readonly IReadOnlyList<string> Rework = [Gdc, Machining, PreTreatment, Final];
     public static readonly IReadOnlyList<string> Source = [Gdc, Machining];
     public static readonly IReadOnlyList<string> Locations = [Gdc, HeatTreatment, Machining, PreTreatment, Final, "STORE", "CUSTOMER"];
+    /// <summary>R59: where a rework operation was physically done (kept apart from the booking point that booked it).</summary>
+    public static readonly IReadOnlyList<string> WorkLocations = [Gdc, PostOps, HeatTreatment, Machining, PreTreatment, Final, "RCM", "STORE"];
 }
 
 /// <summary>One punched fact. Which fields are required depends on the kind (<see cref="RegisterValidation"/>).</summary>
@@ -115,6 +132,16 @@ public sealed record RegisterPayload
     public string? WipBoundary { get; init; }
     public int? CountedQuantity { get; init; }
     public string? Remarks { get; init; }
+    /// <summary>R59: the booking point (1, 2, 3A, 3B, 4, 5) a matrix rework was booked at; on a reject, if sent, it must be the one its
+    /// stage and category give. Old bookings have none.</summary>
+    public string? BookingPoint { get; init; }
+    /// <summary>R59: the catalogue version the maker's screen offered (kept with the booking; a later catalogue never rewrites it).</summary>
+    public int? CatalogueVersion { get; init; }
+    /// <summary>R59: where a rework operation was physically done, apart from the booking point.</summary>
+    public string? WorkLocation { get; init; }
+    /// <summary>R59: the cavity number on the wheel could not be read. The reject is booked against the model with no die, and is
+    /// reported as "cavity unreadable" (never as a die). Kept apart from the shift.</summary>
+    public bool? CavityUnreadable { get; init; }
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public string ToJson() => JsonSerializer.Serialize(this, Json);
@@ -151,7 +178,16 @@ public sealed record Station(string Code, int ShopId, string Name, IReadOnlyList
 
 /// <summary>One option an operator may punch: a defect column of a DPR stage sheet (Category Casting / MR / Setting / CRAM), or a
 /// rework operation or cause of Detailed Rework Data. SourceSheet and SourceColumn say which workbook column it replaces.</summary>
-public sealed record DefectOption(int Id, string Stage, string Category, string? Operation, string Name, int SortOrder, string SourceSheet, string SourceColumn, bool RequiresRemark, int? PhenomenonId, bool IsActive = true);
+/// <summary>A catalogue option. R59 (db/22): StableKey is the option's id across databases and label changes; OptionNo the number
+/// shown to the maker (restarting per rework group and per operation); ExportAlias the plant sheet's heading when it differs from
+/// the label; CatalogueVersion the catalogue version that introduced or last changed it. A blank SourceColumn is an option with no
+/// column in the DPR workbook (a new rework operation): it is reported as unmapped, never dropped.</summary>
+public sealed record DefectOption(int Id, string Stage, string Category, string? Operation, string Name, int SortOrder, string SourceSheet, string SourceColumn, bool RequiresRemark, int? PhenomenonId, bool IsActive = true,
+    string? StableKey = null, int? OptionNo = null, string? ExportAlias = null, int? CatalogueVersion = null)
+{
+    /// <summary>The heading the plant's sheet uses for this option.</summary>
+    public string Heading => string.IsNullOrWhiteSpace(ExportAlias) ? Name : ExportAlias;
+}
 
 public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note);
 

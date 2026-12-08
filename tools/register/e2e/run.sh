@@ -4,7 +4,8 @@
 #   SQLCMD="sqlcmd -S localhost,14333 -U sa -P '...' -C" QR_SQL="Server=localhost,14333;User Id=sa;Password=...;TrustServerCertificate=True" \
 #     tools/register/e2e/run.sh <out-dir> [axe.min.js]
 # Creates QRREG_Master/_Gdc/_Cnc, starts the API on port 5091 with Register:SyntheticData=true, seeds synthetic accounts,
-# machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium) and stops the API.
+# machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium), then restarts the API with two approval levels for
+# r59_screens.js (R59: booking points, rework matrix, rejection sheets) and stops the API.
 set -euo pipefail
 OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
 mkdir -p "$OUT"
@@ -34,3 +35,12 @@ if [ -n "${DASHBOARD_PAGE:-}" ]; then
   X=$(ls "$OUT"/Register_DPR_*_SYNTHETIC.xlsx | head -1)
   node "$ROOT/tools/register/e2e/dashboard_upload.js" "$DASHBOARD_PAGE" "$X" "$OUT/register_export_expected.json" > "$OUT/dashboard_upload.json"
 fi
+# R59: the six booking points, the rework matrix and the revised rejection sheets through the two-level screens (the Section
+# Incharge verifies, the HOD approves): the API is restarted with Register:ApprovalLevels = 2 on the same synthetic databases.
+kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+export Register__ApprovalLevels=2
+(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r59.log" 2>&1) & API=$!
+for _ in $(seq 1 90); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
+done
+node "$ROOT/tools/register/e2e/r59_screens.js" http://127.0.0.1:5091 "$OUT" "$AXE"

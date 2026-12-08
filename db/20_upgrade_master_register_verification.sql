@@ -34,7 +34,8 @@ IF EXISTS (SELECT 1 FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, 
     THROW 50021, N'Stopped before any change: some register versions carry more than one decision of the same kind. List them with: SELECT SubmissionId, VersionNo, Decision, COUNT(*) FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1. Resolve them with the database owner, then run this script again.', 1;
 IF EXISTS (SELECT 1 FROM qa.RegisterSubmissions WHERE Status NOT IN (N'Submitted', N'Verified', N'Returned', N'Approved', N'Voided'))
     THROW 50022, N'Stopped before any change: some register entries have an unknown status.', 1;
-IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void'))
+-- R59 revised: the rework results db/22 allows (ReworkPass, ReworkFail) are known kinds when this script is run again
+IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void', N'ReworkPass', N'ReworkFail'))
     THROW 50023, N'Stopped before any change: some register decisions have an unknown kind.', 1;
 -- R57 (Astra R56 M5): decisions already stored that break the distinct-signer rule. The trigger below checks new decisions only,
 -- so an installation carrying such a decision would otherwise be certified as complete. The entries are listed for the owner.
@@ -69,9 +70,7 @@ IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Version
     DROP INDEX UX_RegisterDecisions_Version ON qa.RegisterDecisions;
 -- R57 (Astra R56 M5): an index of that name with other keys, or not unique, is rebuilt (the preflight showed the data fits)
 IF EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_VersionDecision' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions')
-             AND (i.is_unique = 0 OR i.has_filter = 1 OR i.is_disabled = 1 OR ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic
-                    JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
-                    WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,Decision'))
+             AND (i.is_unique = 0 OR i.has_filter = 1 OR i.is_disabled = 1 OR ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,Decision'))
     DROP INDEX UX_RegisterDecisions_VersionDecision ON qa.RegisterDecisions;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_VersionDecision' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_VersionDecision ON qa.RegisterDecisions (SubmissionId, VersionNo, Decision);
@@ -93,11 +92,13 @@ END;');
 -- also a unique index: two sessions writing at once cannot both pass the trigger (each not yet seeing the other's row).
 ENABLE TRIGGER qa.TR_RegisterDecisions_Signers ON qa.RegisterDecisions;
 -- R58 (Astra R57 M6): an index of that name that does not hold the rule (other keys or key order, another filter, not unique, or
--- disabled) is rebuilt here, in this transaction; only the exact definition is kept
+-- disabled) is rebuilt here, in this transaction; only the exact definition is kept.
+-- R59: SQL formatting (spaces, tabs, line breaks, brackets) is ignored but the quoted values are compared as written: exactly two
+-- literals, N'Verify' and N'Approve', so a literal with a space inside it does not pass. A descending key is a different index.
 IF EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_Signer' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions')
              AND (i.is_unique = 0 OR i.has_filter = 0 OR i.is_disabled = 1
-                  OR NOT (REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')'))
-                  OR ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,DecidedBy'))
+                  OR NOT (ISNULL(i.filter_definition, N'') <> N'' AND (REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')') AND LEN(REPLACE(i.filter_definition, N'''', N'''''')) - LEN(i.filter_definition) = 4 AND CHARINDEX(N'N''Verify''', i.filter_definition) > 0 AND CHARINDEX(N'N''Approve''', i.filter_definition) > 0))
+                  OR ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') <> N'SubmissionId,VersionNo,DecidedBy'))
     DROP INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions (SubmissionId, VersionNo, DecidedBy) WHERE Decision IN (N'Verify', N'Approve');
@@ -117,8 +118,13 @@ IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'20b_register_distinct_signers');
 COMMIT TRANSACTION;
 GO
+-- R59: the final message applies the same checks as the repair above and the API's readiness: both indexes by what they hold
 IF EXISTS (SELECT 1 FROM sys.triggers WHERE object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_Signers') AND is_disabled = 0)
-   AND EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Signer' AND object_id = OBJECT_ID(N'qa.RegisterDecisions') AND is_disabled = 0)
+   AND EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_Signer' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
+               AND (REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')') AND LEN(REPLACE(i.filter_definition, N'''', N'''''')) - LEN(i.filter_definition) = 4 AND CHARINDEX(N'N''Verify''', i.filter_definition) > 0 AND CHARINDEX(N'N''Approve''', i.filter_definition) > 0)
+               AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo,DecidedBy')
+   AND EXISTS (SELECT 1 FROM sys.indexes i WHERE i.name = N'UX_RegisterDecisions_VersionDecision' AND i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.is_unique = 1 AND i.has_filter = 0 AND i.is_disabled = 0
+               AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo,Decision')
    AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NOT NULL
     PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
 ELSE

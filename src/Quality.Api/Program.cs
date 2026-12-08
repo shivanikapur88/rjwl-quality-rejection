@@ -54,14 +54,38 @@ builder.Services.AddScoped<Quality.Core.Analysis.IAnalysisDatasetStore, Quality.
 builder.Services.AddScoped<Quality.Core.Analysis.AnalysisService>();
 builder.Services.AddScoped<Quality.Data.EfRegisterStore>();   // db/19: shop-floor register
 builder.Services.AddScoped<Quality.Core.Register.IRegisterStore>(sp => sp.GetRequiredService<Quality.Data.EfRegisterStore>());
-builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
+var registerOptions = new Quality.Core.Register.RegisterOptions(
     DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase),
     // B7 (Astra H7): off unless switched on; an optional list of trial participants (employee codes)
     string.Equals(builder.Configuration["Register:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
     Quality.Core.Register.RegisterOptions.ParseParticipants(builder.Configuration["Register:Participants"]),
     // R55: 2 = maker -> verifier (Section Incharge) -> approver (HOD); 1 = a Quality Manager approves directly
-    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2)));
+    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2),
+    // R59: the booking points and review groups (the plant's 8 Dec layout when not configured)
+    builder.Configuration.GetSection("Register:BookingPoints").GetChildren().Select(c => new Quality.Core.Register.BookingPoint(c["Code"] ?? "", c["Name"] ?? "", c["Stage"] ?? "",
+        c.GetSection("Categories").GetChildren().Select(x => x.Value ?? "").ToList(), c["ReviewGroup"] ?? "", c["ReworkGroup"] ?? "")).ToList(),
+    builder.Configuration.GetSection("Register:ReviewGroups").GetChildren().Select(c => new Quality.Core.Register.ReviewTeam(c["Code"] ?? "", c["Name"] ?? "",
+        c.GetSection("Stages").GetChildren().Select(x => x.Value ?? "").ToList())).ToList(),
+    // R59 revised (plant rules, 7 Dec): one wheel per punch and the MR/CRAM cavity follow the plant workflow unless set here
+    builder.Configuration.GetValue<bool?>("Register:OneWheelPerPunch"), builder.Configuration.GetValue<bool?>("Register:CavityRequired"),
+    builder.Configuration.GetValue("Register:UnreadableCavityAllowed", false),
+    builder.Configuration.GetValue<bool?>("Register:LeakNoRetest"),   // R59 revised: a leak-test reject is never retested (plant workflow)
+    // R59 revised: the month-end lock point (plant decision 7; off when not set) and the dated GDC <-> Machine Shop verifier cover
+    builder.Configuration.GetValue<int?>("Register:MonthEndLockDays"),
+    builder.Configuration.GetSection("Register:ReciprocalCover").GetChildren().Select(c => new Quality.Core.Register.ReciprocalCover(c["ShopA"] ?? "", c["ShopB"] ?? "",
+        DateOnly.Parse(c["From"] ?? throw new InvalidOperationException("Register:ReciprocalCover needs From (yyyy-MM-dd)."), System.Globalization.CultureInfo.InvariantCulture),
+        string.IsNullOrWhiteSpace(c["To"]) ? null : DateOnly.Parse(c["To"]!, System.Globalization.CultureInfo.InvariantCulture))).ToList(),
+    // R59 revised: the report mapping of old A/B/C shifts to S1/S2 (plant decision 1; unmapped shifts are reported as Unresolved)
+    new Quality.Core.Register.ShiftMapOptions(
+        string.IsNullOrWhiteSpace(builder.Configuration["Register:ShiftCutover"]) ? null : DateOnly.Parse(builder.Configuration["Register:ShiftCutover"]!, System.Globalization.CultureInfo.InvariantCulture),
+        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key, c => c.Value!.Trim(), StringComparer.Ordinal)));
+if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
+    throw new InvalidOperationException(string.Join(" ", mapProblems));
+// R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)
+if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, registerOptions.ReviewTeams) is { Count: > 0 } bpProblems)
+    throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));
+builder.Services.AddSingleton(registerOptions);
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
 builder.Services.AddSingleton<Quality.Core.Register.RegisterReadHook>();   // B4 test seam: empty in production

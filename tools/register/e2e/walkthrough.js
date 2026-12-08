@@ -474,10 +474,11 @@ async function main() {
     // ======================================================== Management: morning screen and period (read only)
     const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
     await signIn(xp, 'mgmt');
-    check('management: read only — only the Morning and Period views, no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Sheets');
+    check('management: read only — Morning, Period, the booking-point sheets (R59) and Sheets; no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Booking points,Sheets');
     t = await text(xp);
-    check('morning (day 1): overall 7 ÷ 100 = 7.00%', /Overall\s+7\.00%[\s\S]*?7 ÷ 100 = 7\.00%/.test(t));
-    check('morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)', /4 ÷ 100 = 4\.00%/.test(t));
+    // R59 revised (plant rule, 7 Dec): machine setting is usage and adds 0, so day 1 is 6 rejects (it was 7 with setting in CR)
+    check('morning (day 1): overall 6 ÷ 100 = 6.00%', /Overall\s+6\.00%[\s\S]*?6 ÷ 100 = 6\.00%/.test(t));
+    check('morning (day 1): CR 3 ÷ 100 = 3.00% (2 warm-up + 1 casting; setting adds 0)', /3 ÷ 100 = 3\.00%/.test(t));
     check('morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%', /1 ÷ 80 = 1\.25%/.test(t) && /2 ÷ 80 = 2\.50%/.test(t));
     check('morning (day 1): above the 5% target is said in words', /Above the 5% target/.test(t));
     check('morning (day 1): leakage by casting date and rework in operations are shown', /Air leakage, by casting date/.test(t) && /Rework, in operations/.test(t));
@@ -487,14 +488,14 @@ async function main() {
     await xp.locator('nav.tabs button', { hasText: 'Period' }).click(); await settle(xp);
     const from = xp.getByLabel('From'); if ((await from.inputValue()) !== D1) { await from.fill(D1); await settle(xp); }
     t = await text(xp);
-    check('period (day 1–2): overall 8 ÷ 100 = 8.00%', /8 ÷ 100 = 8\.00%/.test(t));
+    check('period (day 1–2): overall 7 ÷ 100 = 7.00%', /7 ÷ 100 = 7\.00%/.test(t));
     check('period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional', /SYN-MODEL-A S1\s+100\s+6\s+6\.00%\s+Provisional/.test(t));
     await shot(xp, '18_period', 'desktop', 'Period report: Σ rejects ÷ Σ production, and die-wise casting-origin rejects with exposure.');
     await shot(xp, '18_period', 'phone', 'Period report on a phone.');
     await axe(xp, 'period report');
     const per = (await call(tok.mgmt, 'GET', `/api/register/reports/period?from=${D1}&to=${D2}`)).body;
     const ov = per.rates.find(r => r.name === 'Overall');
-    check('server: the period API gives 8 rejects ÷ 100 = 8.00 % overall', ov && ov.rejects === 8 && ov.production === 100 && Number(ov.rate).toFixed(2) === '8.00');
+    check('server: the period API gives 7 rejects ÷ 100 = 7.00 % overall', ov && ov.rejects === 7 && ov.production === 100 && Number(ov.rate).toFixed(2) === '7.00');
 
     // ======================================================== Hindi: operator and Quality Manager screens
     await gp.getByRole('button', { name: /Hindi|हिन्दी/ }).click(); await gp.waitForSelector('#outboxCount'); await settle(gp);
@@ -1434,7 +1435,7 @@ async function main() {
     const exportFile = path.join(OUT, `Register_DPR_${month}_SYNTHETIC.xlsx`); await dl.saveAs(exportFile); await settle(kp);
     t = await text(kp);
     check('B3 sheets: the plant QM downloads the register month as a DPR workbook; only day 1 (every shift final) is filled', dl.suggestedFilename() === `Register_DPR_${month}_SYNTHETIC.xlsx` && /downloaded: 1 complete day \(/.test(t), t.match(/Register_DPR[^\n]*/) ? t.match(/Register_DPR[^\n]*/)[0] : '');
-    fs.writeFileSync(path.join(OUT, 'register_export_expected.json'), JSON.stringify({ days: { [D1]: { gdc_production: 100, cr: 4, mshop_production: 80, mr: 1, cram: 2, warm_up: 2, machine_setting: 1 } } }, null, 1));
+    fs.writeFileSync(path.join(OUT, 'register_export_expected.json'), JSON.stringify({ days: { [D1]: { gdc_production: 100, cr: 3, mshop_production: 80, mr: 1, cram: 2, warm_up: 2, machine_setting: 0 } } }, null, 1));
     // the plant's sheet is the same as the register: reconciled, every figure agrees, and the run is kept
     await kp.setInputFiles('input[type=file]', exportFile);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();

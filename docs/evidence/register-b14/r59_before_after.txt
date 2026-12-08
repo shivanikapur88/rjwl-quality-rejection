@@ -1,0 +1,27 @@
+R59 part 1 fixes Astra's R58 findings. Each check below was run against R58 (bad0708, "before") and against this branch ("after").
+
+R59 server tests (RegisterR59Tests, part 1) against the R58 server code at bad0708 (before):
+FAIL R59_P1  NullReferenceException: no competing copy is ever made. R58 has no seam between the two reads.
+             To compile on R58, the property RebookBetweenReads was declared on RegisterReadHook; R58 never calls it.
+FAIL R59_Q1  KeyNotFoundException: the summary answer has no "watermark" (R58 decides "earlier pages" by the clock)
+FAIL R59_S1  readiness lists differ: R58 has no db/22 and accepts lookalike signer-index filters
+FAIL R59_E1  expected (Forbidden, "station_not_assigned"): R58 accepts a correction to a station the maker no longer holds
+PASS R59_Q2  regression test of R58's unchanged cover filter (night shift of another shop); expected to pass on R58
+PASS R59_E2  regression test: R58 already checks a backdated rebook against that day's station
+  4 of 6 fail on R58. The 2 that pass are documented as tests of behaviour R58 already had.
+  The test helper SqlFixture.RunScriptMessages (test code only) was added to the R58 tree so R59_S1 compiles.
+
+R59 server tests against this branch (after): 6 of 6 pass, in the full integration run.
+
+R59 screen checks (tools/register/e2e/r59_workflow.js, mocked server) against the R58 screens at bad0708 (before):
+PASS directedMoves  acceptance test 4 (booking-point moves); not an R58 finding
+FAIL legacyUnknown  locator.waitFor: Timeout 5000ms exceeded.
+FAIL lookupGuards   an empty 200 answer: locator.waitFor: Timeout 5000ms exceeded.
+FAIL receiptRules   an unrequested remark: locator.waitFor: Timeout 4000ms exceeded.
+FAIL twoTabs        timed out waiting for tab A asks about the first booking
+FAIL reloadMidSend  locator.waitFor: Timeout 5000ms exceeded.
+FAIL lateAnswers    the correction stays open
+FAIL pagesUnchecked locator.waitFor: Timeout 4000ms exceeded.
+  7 of the 7 R58-finding checks fail on R58.
+
+R59 screen checks against this branch (after): 8 of 8 pass.
