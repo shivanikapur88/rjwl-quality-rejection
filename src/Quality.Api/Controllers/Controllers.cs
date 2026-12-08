@@ -74,9 +74,14 @@ public sealed class HealthController : ControllerBase
             AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
                 AND definition LIKE N'%''ReworkPass''%' AND definition LIKE N'%''ReworkFail''%' AND is_disabled = 0)
         UNION ALL
-        -- R60 (Astra R59 H1): db/23 keeps one rework result per version (a unique filtered index), and records group decisions
+        -- R60 (Astra R59 H1): db/23 keeps one rework result per version (a unique filtered index), and records group decisions.
+        -- R61 (Astra R60 M5): checked for what it holds, as UX_RegisterDecisions_Signer below: keys exactly (SubmissionId, VersionNo),
+        -- neither descending; the filter with whitespace and brackets ignored but its quoted values exactly N'ReworkPass' and
+        -- N'ReworkFail' as written. The same predicate is in db/23's repair and its check of the result (50042).
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'UX_RegisterDecisions_OneOutcome' AND is_unique = 1 AND has_filter = 1 AND is_disabled = 0)
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_OneOutcome' AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
+                AND (REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''ReworkPass'',N''ReworkFail''))', N'(DecisionIN(N''ReworkFail'',N''ReworkPass''))', N'(Decision=N''ReworkPass''ORDecision=N''ReworkFail'')', N'(Decision=N''ReworkFail''ORDecision=N''ReworkPass'')') AND LEN(REPLACE(i.filter_definition, N'''', N'''''')) - LEN(i.filter_definition) = 4 AND CHARINDEX(N'N''ReworkPass''', i.filter_definition) > 0 AND CHARINDEX(N'N''ReworkFail''', i.filter_definition) > 0)
+                AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo')
         UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
         -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
@@ -120,10 +125,12 @@ public sealed class HealthController : ControllerBase
         if (components["shifts"] == "ok")
         {
             var shiftCutover = HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>().ShiftMap.Cutover;
-            var plantToday = calendar.Resolve(HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime).ProductionDate;
-            if (Quality.Core.Register.PlantShifts.CutoverProblem(calendar, shiftCutover, plantToday) is { } cutProblem)
+            // R61 (Astra R60 M4): compared with the instant the S1/S2 day of the cutover starts (06:00 plant time), not with the
+            // production date of the calendar in use: a legacy calendar whose day starts at 08:00 is still on the day before at 07:00.
+            var nowUtc = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+            if (Quality.Core.Register.PlantShifts.CutoverProblem(calendar, shiftCutover, nowUtc) is { } cutProblem)
             { components["shifts"] = "not_s1_s2"; warnings.Add("shifts: " + cutProblem); }
-            else if (Quality.Core.Register.PlantShifts.RanEarly(calendar, shiftCutover, plantToday))
+            else if (Quality.Core.Register.PlantShifts.RanEarly(calendar, shiftCutover, nowUtc))
                 warnings.Add($"shifts: S1/S2 are active before Register:ShiftCutover ({shiftCutover:yyyy-MM-dd}); entries are already stamped S1/S2.");
         }
         foreach (var key in router.Keys)
