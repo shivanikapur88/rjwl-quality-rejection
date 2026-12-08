@@ -223,6 +223,8 @@ const I18N = (() => {
     "The three figures": "तीन आँकड़े",
     "One punch is one wheel. Punch again for each rejected wheel.": "एक पंच एक व्हील है। हर रिजेक्ट व्हील के लिए फिर से पंच करें।",
     "Wheels used for setting": "सेटिंग में लगे व्हील",
+    "A wheel that fails is never tested again: keep it aside as a reject.": "फेल हुआ व्हील दोबारा टेस्ट नहीं होता: उसे रिजेक्ट के रूप में अलग रखें।",
+    "This wheel already failed the leak test. A leak-test reject is never tested again: keep it aside as a reject.": "यह व्हील लीक टेस्ट में पहले ही फेल हो चुका है। लीक टेस्ट का रिजेक्ट दोबारा टेस्ट नहीं होता: उसे रिजेक्ट के रूप में अलग रखें।",
     "One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).": "एक पंच एक व्हील है: हर रिजेक्ट व्हील के लिए फिर से पंच करें (10 व्हील = 10 पंच)।",
     "MR and CRAM rejects need the die (cavity no.). Choose it.": "MR और CRAM रिजेक्ट के लिए डाई (कैविटी नं.) ज़रूरी है। उसे चुनें।",
     "The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).": "कैविटी पढ़ी नहीं जा सकती: व्हील अलग रखें। MR और CRAM के लिए कैविटी ज़रूरी है, इसलिए यह क्वालिटी के लिए इसी स्क्रीन पर ड्राफ़्ट रहेगा (अपवाद का नियम प्लांट तय करेगा)।",

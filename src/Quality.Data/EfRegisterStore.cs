@@ -466,6 +466,19 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public Task<int> CountAsync(RegisterQuery q) => Filter(q).CountAsync();
 
+    /// <summary>R59 revised: leak-test failures of one wheel. The SQL narrows to leak tests (not voided) whose current version holds a
+    /// FAIL; the wheel number is compared on the parsed payload (JSON may escape characters of a number, so never matched in SQL).</summary>
+    public async Task<IReadOnlyList<(Guid Id, DateOnly Date)>> LeakFailuresAsync(string wheelId)
+    {
+        var w = wheelId.Trim();
+        var rows = await (from s in _db.Set<RegisterSubmissionRow>()
+                          join v in _db.Set<RegisterVersionRow>() on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                          where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(v.Payload, "%\"leakResult\":\"Fail\"%")
+                          select new { s.SubmissionId, s.ProductionDate, v.Payload }).ToListAsync();
+        return rows.Where(r => string.Equals(RegisterPayload.FromJson(r.Payload).WheelId?.Trim(), w, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(r => r.ProductionDate).Select(r => (r.SubmissionId, r.ProductionDate)).ToList();
+    }
+
     /// <summary>R59: the database's lowest active rowversion. Every change committed before this call has a lower RowVerNum; a change
     /// by a transaction still open now gets this number or a higher one when it commits.</summary>
     public async Task<long> WatermarkAsync() =>

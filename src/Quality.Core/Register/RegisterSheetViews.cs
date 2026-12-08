@@ -136,6 +136,11 @@ public static class RegisterSheetViews
         var rcm = reworkFacts.Where(f => RcmRule.IsRcm(f.Payload)).Sum(f => f.Payload.Operations ?? 0);
         var rwAll = reworkFacts.Sum(f => f.Payload.Operations ?? 0);
         var rwMapped = rework.Where(r => r.Dpr != Unmapped).Sum(r => r.Operations);
+        // R59 revised (plant rule, 7 Dec): a leak-test reject is never retested; the failed wheel is one rejection (Air Leakage at
+        // machining), never a second wheel. Tester failures (wheels with a FAIL, counted once) are reconciled with those bookings.
+        var leakFailed = facts.Where(f => f.Kind == RegisterKinds.LeakTest && f.Payload.LeakResult == "Fail" && !string.IsNullOrWhiteSpace(f.Payload.WheelId))
+            .Select(f => f.Payload.WheelId!.Trim().ToUpperInvariant()).Distinct().Count();
+        var hAirLeak = Q(f => LeakRule.IsAirLeakage(f.Payload));
         var bridge = new List<BridgeLine>
         {
             new("Warm-Up", "GDC column C (Warm-Up)", warmUp, "Warm-Up (in CR)", hWarm, "Rej. Trends: Warm-up; GDC Stage: Warm-up", hWarm, warmUp == hWarm,
@@ -159,7 +164,25 @@ public static class RegisterSheetViews
             new("Rework operations", "Rework report total", rework.Sum(r => r.Operations), "Total rework approved (operations, RCM included)", rwAll, "Detailed Rework Data (mapped columns)", rwMapped, rework.Sum(r => r.Operations) == rwAll,
                 rwAll == rwMapped ? "Operations, not wheels: no unique-wheel or first-pass-yield figure is drawn from them." : $"{rwAll - rwMapped} operations are unmapped (no Detailed Rework Data column yet); they stay in the register and are listed in the notes."),
         };
+        // the leak line is a reconciliation flag between two records (the tester and the booking), not a gap in the sheets
+        var leakLine = new BridgeLine(LeakRule.Measure, "Leak tester failures (wheels, a retest counted once)", leakFailed, "Air Leakage rejections at machining (CRAM, wheels)", hAirLeak,
+            "Machine shop CRAM: Air Leakage", hAirLeak, leakFailed == hAirLeak,
+            "A wheel that fails the leak test is never retested; it is one rejection, booked as Air Leakage, never as a second wheel. How the tester failure becomes the scrap booking is plant decision 5.");
         foreach (var b in bridge.Where(b => !b.Agrees)) unresolved.Add($"Bridge \"{b.Measure}\": the sheet shows {b.PrintedQty}, the register {b.HeadlineQty}.");
+        bridge.Add(leakLine);
+        if (!leakLine.Agrees) notes.Add(LeakRule.Flag(leakFailed, hAirLeak));
         return new SheetViews(from, to, unresolved.Count == 0 ? SheetViews.Complete : SheetViews.Incomplete, unresolved, views, rework, bridge, notes, synthetic);
     }
+}
+
+/// <summary>R59 revised (plant rule, 7 Dec): a leak-test reject is never retested. The tester's failures are reconciled with the Air
+/// Leakage rejections booked at machining (CRAM); a difference is flagged by name, never filled in with a second wheel.</summary>
+public static class LeakRule
+{
+    public const string Measure = "Leak test vs Air Leakage", AirLeakage = "AIR LEAKAGE";
+    public static bool IsAirLeakage(RegisterPayload p) => p.Category == RejectCategory.CRAM && p.DetectionStage == Stages.Machining
+        && string.Equals(p.Defect?.Trim(), AirLeakage, StringComparison.OrdinalIgnoreCase);
+    public static string Flag(int failed, int booked) => failed > booked
+        ? $"Flag: the leak tester failed {failed} wheel(s) but {booked} Air Leakage rejection(s) are approved at machining: {failed - booked} failure(s) not yet booked as scrap."
+        : $"Flag: {booked} Air Leakage rejection(s) are approved at machining but the leak tester recorded {failed} failed wheel(s): {booked - failed} booking(s) with no tester failure in the register.";
 }

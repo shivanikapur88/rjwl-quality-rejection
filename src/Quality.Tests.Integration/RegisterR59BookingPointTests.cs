@@ -112,8 +112,12 @@ public sealed partial class RegisterTests
         // the rework report counts operations beside bookings
         var weld = done.GetProperty("rework").EnumerateArray().Single(r => r.GetProperty("operation").GetString() == "WELD");
         Assert.Equal(("3B", 2, 1), (weld.GetProperty("bookingPoint").GetString(), weld.GetProperty("operations").GetInt32(), weld.GetProperty("bookings").GetInt32()));
-        // the bridge agrees on every line for a clean day
-        Assert.All(done.GetProperty("bridge").EnumerateArray(), b => Assert.True(b.GetProperty("agrees").GetBoolean(), b.GetProperty("measure").GetString()));
+        // the bridge agrees on every line for a clean day; the Air Leakage booking has no leak-tester record here, so the R59 revised
+        // reconciliation line flags it (a note) without making the sheets incomplete
+        Assert.All(done.GetProperty("bridge").EnumerateArray().Where(b => b.GetProperty("measure").GetString() != LeakRule.Measure),
+            b => Assert.True(b.GetProperty("agrees").GetBoolean(), b.GetProperty("measure").GetString()));
+        Assert.False(done.GetProperty("bridge").EnumerateArray().Single(b => b.GetProperty("measure").GetString() == LeakRule.Measure).GetProperty("agrees").GetBoolean());
+        Assert.Equal("complete", done.GetProperty("status").GetString());
     }
 
     [Fact]

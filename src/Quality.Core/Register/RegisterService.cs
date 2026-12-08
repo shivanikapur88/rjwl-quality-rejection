@@ -80,6 +80,9 @@ public interface IRegisterStore
     Task<int> CountAsync(RegisterQuery q);
     /// <summary>R59: the commit watermark (the database's lowest active rowversion). Stores without one answer null.</summary>
     Task<long> WatermarkAsync() => Task.FromResult(0L);
+    /// <summary>R59 revised (plant rule, 7 Dec: a leak-test reject is never retested): the entries (not voided) whose current version
+    /// records a leak-test FAIL of this wheel (number compared trimmed, case ignored), with their production day.</summary>
+    Task<IReadOnlyList<(Guid Id, DateOnly Date)>> LeakFailuresAsync(string wheelId) => Task.FromResult<IReadOnlyList<(Guid Id, DateOnly Date)>>([]);
     /// <summary>R59: the numbers and current versions of the entries a query matches (at most max).</summary>
     Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max) => Task.FromResult<IReadOnlyList<(Guid Id, int Version)>>([]);
     /// <summary>Entries by shop, day, shift and status (all filters except Status applied in SQL; complete).</summary>
@@ -111,8 +114,12 @@ public interface IRegisterStore
 /// </summary>
 public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null, int ApprovalLevels = 1,
     IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null,
-    bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false)
+    bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false, bool? LeakNoRetestSetting = null)
 {
+    /// <summary>R59 revised (plant rule, 7 Dec): a leak-test reject is never retested. On with the plant workflow unless
+    /// <c>Register:LeakNoRetest</c> says otherwise: a leak test of a wheel that already has a FAIL is refused. Older retest records stay
+    /// and count once (one failed wheel).</summary>
+    public bool LeakNoRetest => LeakNoRetestSetting ?? TwoLevel;
     /// <summary>R59 revised (plant rule, 7 Dec): an ordinary rejection punch is one wheel (10 wheels = 10 punches). On with the plant
     /// workflow (two levels) unless <c>Register:OneWheelPerPunch</c> says otherwise; the one-level workflow keeps quantities.</summary>
     public bool OneWheelPerPunch => OneWheelPerPunchSetting ?? TwoLevel;
@@ -240,7 +247,7 @@ public sealed record HeadlineFigures(int RejectedApproved, int RejectedAwaitingS
 public sealed record RegisterContext(string RegisterRole, int UserId, string DisplayName, string Source, bool Synthetic, DateOnly Date,
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
     IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null,
-    bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false);
+    bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false);
 /// <summary>R59: the booking points, review groups and rework groups the screens use (configuration, not figures).</summary>
 public sealed record RegisterLayout(IReadOnlyList<BookingPoint> BookingPoints, IReadOnlyList<ReviewTeam> ReviewGroups, IReadOnlyList<ReworkGroup> ReworkGroups);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
@@ -448,6 +455,17 @@ public sealed class RegisterService
         return ServiceResult<(int, int)>.Ok(await _store.AddDiesAsync(clean));
     }
 
+    public const string LeakRetest = "This wheel already failed the leak test. A leak-test reject is never tested again: keep it aside as a reject.";
+    /// <summary>R59 revised (plant rule, 7 Dec): a leak test of a wheel that already failed is refused under the plant workflow. The
+    /// entry being corrected (and the attempts a correction replaces) are not "earlier"; a correction that keeps the wheel number of
+    /// an older record (<paramref name="before"/>) is kept, so records made before the rule stay correctable.</summary>
+    private async Task<string?> LeakRetestAsync(string kind, RegisterPayload p, Guid? self, RegisterPayload? before = null, Guid? attempt = null)
+    {
+        if (!_options.LeakNoRetest || kind != RegisterKinds.LeakTest || string.IsNullOrWhiteSpace(p.WheelId)) return null;
+        if (before is not null && string.Equals(before.WheelId?.Trim(), p.WheelId.Trim(), StringComparison.OrdinalIgnoreCase)) return null;
+        return (await _store.LeakFailuresAsync(p.WheelId)).Any(f => f.Id != self && f.Id != attempt) ? LeakRetest : null;
+    }
+
     public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
     {
         // B7 (Astra H7): the register switch and the trial list are enforced here as well as on every register endpoint
@@ -503,6 +521,7 @@ public sealed class RegisterService
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
             if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+            if (!amendment && await LeakRetestAsync(r.Kind, r.Payload, r.ReplacesSubmissionId, null, r.ReplacesAttemptId) is { } leak) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leak);
             var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
             if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message);
         }
@@ -701,6 +720,7 @@ public sealed class RegisterService
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
             if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+            if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
                 return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
             if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate) is { } badCast)
@@ -766,6 +786,7 @@ public sealed class RegisterService
         if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
         if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
+        if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
         if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
             return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
         var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
@@ -1141,7 +1162,7 @@ public sealed class RegisterService
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
-            new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed));
+            new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));

@@ -124,4 +124,48 @@ public sealed partial class RegisterTests
         Assert.Equal(["POROSITY", "RUN OUT"], At("PT-INSP"));
         Assert.Equal(["OVER DFT", "OVER DIE COAT", "PAINT PEEL OFF", "POROSITY"], At("FI-INSP"));
     }
+
+    [Fact]
+    public async Task R59rev_a_leak_test_reject_is_never_retested_and_reconciles_with_Air_Leakage()
+    {
+        var D = new DateOnly(2034, 3, 6);
+        await using var fl = await FloorAsync(D, "R59R5", levels: 2, plantPunch: true);
+        Assert.True((await Get(fl.OpM, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context").GetProperty("leakNoRetest").GetBoolean());
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
+        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        var fail = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-W-501", "Fail"));
+        var pass = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-W-502", "Pass"));
+        // the failed wheel is never tested again, whatever the result or the way the number is typed
+        foreach (var (wheel, result) in new[] { ("syn-w-501 ", "Pass"), ("SYN-W-501", "Fail") })
+        {
+            var again = await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak(wheel, result));
+            Assert.Equal((HttpStatusCode.BadRequest, "leak_retest"), (again.Status, again.Code));
+            Assert.Contains(RegisterService.LeakRetest, Title(again));
+        }
+        // a correction of the failed record itself is kept; a correction that turns another test into a retest is refused
+        var keep = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{fail}/versions", new CorrectRequest(1, Leak("SYN-W-501", "Fail") with { Remarks = "tester 2" }, "remark")));
+        Assert.Equal(HttpStatusCode.OK, keep.Status);
+        var into = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{pass}/versions", new CorrectRequest(1, Leak("SYN-W-501", "Pass"), "wheel")));
+        Assert.Equal((HttpStatusCode.BadRequest, "leak_retest"), (into.Status, into.Code));
+
+        // reconciliation: one failed wheel against the Air Leakage rejections approved at machining (flagged until it is booked)
+        await VerifyThenApproveAll(fl.SupA, fl.Pqm, fl.Cnc, D, "A");
+        async Task<(int Failed, int Booked, bool Agrees, string Notes)> Line()
+        {
+            var v = (await Get(fl.Pqm, $"/api/register/sheets/views?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
+            var l = v.GetProperty("bridge").EnumerateArray().Single(b => b.GetProperty("measure").GetString() == LeakRule.Measure);
+            return (l.GetProperty("printedQty").GetInt32(), l.GetProperty("headlineQty").GetInt32(), l.GetProperty("agrees").GetBoolean(),
+                string.Join(" | ", v.GetProperty("notes").EnumerateArray().Select(n => n.GetString())));
+        }
+        var before = await Line();
+        Assert.Equal((1, 0, false), (before.Failed, before.Booked, before.Agrees));
+        Assert.Contains("1 failure(s) not yet booked as scrap", before.Notes);
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.CRAM, "MC", "GDC", 1, "AIR LEAKAGE", model: fl.Model, die: fl.Die1));
+        await VerifyThenApproveAll(fl.SupA, fl.Pqm, fl.Cnc, D, "A");
+        var after = await Line();
+        Assert.Equal((1, 1, true), (after.Failed, after.Booked, after.Agrees));
+        Assert.DoesNotContain("Flag:", after.Notes);
+    }
 }

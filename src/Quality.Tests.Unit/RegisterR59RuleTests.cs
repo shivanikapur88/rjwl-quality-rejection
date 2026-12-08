@@ -253,7 +253,33 @@ public sealed class RegisterR59RuleTests
         Assert.Equal(5, v.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty);   // MR 2 + CRAM 3; setting 0
         Assert.Equal([1, 1, 1], new[] { "3B", "4", "5" }.Select(p => v.Views.Single(x => x.Point == p).TotalRow.Total.Qty));
         Assert.True(v.Views.Single(x => x.Point == "4").CastingDayShift);
-        Assert.All(v.Bridge, x => Assert.True(x.Agrees, x.Measure));
+        Assert.All(v.Bridge.Where(x => x.Measure != LeakRule.Measure), x => Assert.True(x.Agrees, x.Measure));
+        // no leak-tester record here: the one Air Leakage booking at 3B is flagged (a note), the sheets stay complete
+        Assert.Equal((0, 1, false), v.Bridge.Single(b => b.Measure == LeakRule.Measure) is var l ? (l.PrintedQty, l.HeadlineQty, l.Agrees) : default);
+        Assert.Contains(v.Notes, n => n.StartsWith("Flag: 1 Air Leakage", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void R59rev_leak_tester_failures_reconcile_with_Air_Leakage_once_per_wheel()
+    {
+        // wheel W1 failed, was re-run before the rule and passed (an older record): one failed wheel; W2 passed. One Air Leakage booking.
+        var facts = new[]
+        {
+            F(RegisterKinds.LeakTest, new RegisterPayload { WheelId = "SYN-W1", CastingDate = D, LeakResult = "Fail" }),
+            F(RegisterKinds.LeakTest, new RegisterPayload { WheelId = " syn-w1", CastingDate = D, LeakResult = "Pass" }),
+            F(RegisterKinds.LeakTest, new RegisterPayload { WheelId = "SYN-W2", CastingDate = D, LeakResult = "Pass" }),
+            Rej(Stages.Machining, RejectCategory.CRAM, "Air Leakage", 1),   // the defect name matches case-insensitively
+        };
+        var v = Views(facts);
+        var leak = v.Bridge.Single(b => b.Measure == LeakRule.Measure);
+        Assert.Equal((1, 1, true), (leak.PrintedQty, leak.HeadlineQty, leak.Agrees));
+        Assert.DoesNotContain(v.Notes, n => n.StartsWith("Flag:", StringComparison.Ordinal));
+        Assert.Equal(1, LeakageRules.Summarize(facts).Single().WheelsFailed);   // the retest counts once
+        // a second failure with no booking is flagged, never filled in with a wheel
+        var v2 = Views([.. facts, F(RegisterKinds.LeakTest, new RegisterPayload { WheelId = "SYN-W3", CastingDate = D, LeakResult = "Fail" })]);
+        Assert.Equal((2, 1, false), v2.Bridge.Single(b => b.Measure == LeakRule.Measure) is var l2 ? (l2.PrintedQty, l2.HeadlineQty, l2.Agrees) : default);
+        Assert.Contains(v2.Notes, n => n.Contains("1 failure(s) not yet booked as scrap", StringComparison.Ordinal));
+        Assert.Equal(SheetViews.Complete, v2.Status);   // a flag, not a gap in the sheets
     }
 
     [Fact]

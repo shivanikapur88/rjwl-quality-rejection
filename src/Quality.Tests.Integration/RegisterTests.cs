@@ -62,14 +62,16 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         return c;
     }
 
-    /// <param name="plantPunch">R59 revised: the plant's punch rules of 7 Dec (one wheel per punch; MR and CRAM need the cavity), which
+    /// <param name="plantPunch">R59 revised: the plant's punch rules of 7 Dec (one wheel per punch; MR and CRAM need the cavity; a leak-test
+    /// reject is never retested), which
     /// the API turns on with two levels. Tests written before them book several wheels in one punch to exercise the review workflow,
     /// so they keep the earlier punch rules (false); the tests of the punch rules pass true; the end-to-end run uses the API default.</param>
     private async Task<Floor> FloorAsync(DateOnly day, string tag, int levels = 1, bool plantPunch = false, IDictionary<string, string?>? extra = null)
     {
         var clock = new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
         var cfg = new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true", ["Register:ApprovalLevels"] = levels.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["Register:OneWheelPerPunch"] = plantPunch ? "true" : "false", ["Register:CavityRequired"] = plantPunch ? "true" : "false" };
+            ["Register:OneWheelPerPunch"] = plantPunch ? "true" : "false", ["Register:CavityRequired"] = plantPunch ? "true" : "false",
+            ["Register:LeakNoRetest"] = plantPunch ? "true" : "false" };
         foreach (var (k, v) in extra ?? new Dictionary<string, string?>()) cfg[k] = v;
         var app = F.CreateFactory(cfg)
             .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); }));
@@ -210,7 +212,9 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model));
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "AIR LEAKAGE", model: fl.Model, die: fl.Die1));
 
-        // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel)
+        // leak test: wheel 1 clean; wheel 2 fails, is re-run and passes (still one failed wheel). R59 revised: the plant workflow never
+        // retests a leak-test reject (Register:LeakNoRetest, R59rev_a_leak_test_reject_is_never_retested_…); this one-level walkthrough
+        // keeps the re-run as an older record, which still counts as one failed wheel
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D1, "A")).Status);
         foreach (var (wheel, result) in new[] { ("SYN-W-001", "Pass"), ("SYN-W-002", "Fail"), ("syn-w-002 ", "Pass") })

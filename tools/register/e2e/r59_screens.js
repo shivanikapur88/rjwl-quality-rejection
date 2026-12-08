@@ -85,12 +85,20 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
   const model = ok(await call(admin, 'GET', '/api/register/models'), 'models').find(m => m.modelName === R59M);
   const die = Object.fromEntries(model.dies.map(d => [d.cavityNo, d.id]));
   const cal = ok(await call(admin, 'GET', '/api/reports/calendar'), 'calendar');
-  const day = cal.productionDate, shift = cal.currentShift, castDay = new Date(Date.parse(day + 'T00:00:00Z') - 2 * 864e5).toISOString().slice(0, 10);
+  const day = cal.productionDate, castDay = new Date(Date.parse(day + 'T00:00:00Z') - 2 * 864e5).toISOString().slice(0, 10);
   const tok = {}; for (const u of [...PEOPLE.map(p => p.username), 'qm.a', 'pqm', 'mgmt']) tok[u] = await login(u);
 
   // ---- bookings at the six booking points (through the API, as the screens send them)
+  // the earlier walkthrough may have closed the current shift at GDC on this day (it depends on the time of the run): R59 books in
+  // the first shift of the day that GDC has not closed, so its sheet totals stay exact
+  let shift = null;
+  for (const c of [cal.currentShift, ...cal.shifts.map(x => x.shiftCode).filter(x => x !== cal.currentShift)]) {
+    const r = await call(tok['op59.gdc'], 'POST', '/api/register/shift/start', { stationCode: 'GDC-CAST', productionDate: day, shiftCode: c, machineIds: [machines['SYN-G2']], app: 14 });
+    if (r.status === 200) { shift = c; break; }
+    if (!(r.status === 409 && r.body && r.body.code === 'shift_final')) { check('op59.gdc starts a shift at GDC-CAST', false, r.status + ' ' + JSON.stringify(r.body).slice(0, 200)); break; }
+  }
+  check(`op59.gdc starts the shift at GDC-CAST (shift ${shift}, the first not closed on ${day})`, !!shift);
   const start = async (u, station, m) => { const r = await call(tok[u], 'POST', '/api/register/shift/start', { stationCode: station, productionDate: day, shiftCode: shift, machineIds: m, app: 14 }); check(`${u} starts the shift at ${station}`, r.status === 200, r.status + ' ' + JSON.stringify(r.body).slice(0, 200)); };
-  await start('op59.gdc', 'GDC-CAST', [machines['SYN-G2']]);
   await start('op59.po', 'PO-INSP', []);
   await start('op59.mc', 'MC-LINE', [machines['SYN-M2']]);
   await start('op59.pt', 'PT-INSP', []);

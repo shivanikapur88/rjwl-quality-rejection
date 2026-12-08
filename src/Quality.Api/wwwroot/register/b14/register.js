@@ -1784,6 +1784,8 @@
           fields.append(field('Wheel number', el('input', { name: 'wheelId', value: v.wheelId || '', autocapitalize: 'characters', spellcheck: false, oninput: e => { v.wheelId = e.target.value; } })));
           fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
           fields.append(radios('Result', 'leakResult', [{ value: 'Pass', label: 'Pass' }, { value: 'Fail', label: 'Fail' }], v.leakResult, x => { v.leakResult = x; }));
+          // R59 revised (plant rule, 7 Dec): a leak-test reject is never retested; the server refuses a test of a wheel that already failed
+          if (S.ctx && S.ctx.leakNoRetest) fields.append(el('p', { class: 'note', id: 'leakNoRetest', text: 'A wheel that fails is never tested again: keep it aside as a reject.' }));
           break;
         }
         case 'Transfer': {
