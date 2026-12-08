@@ -1,0 +1,40 @@
+R60 fixes Astra's review of R59 revised. Each check below was run against R59 revised (2a8d85d, "before") and this branch ("after").
+Everything is synthetic: generated databases, invented models (SYN-MODEL-*), machines, accounts and defect labels.
+
+R60 server tests (RegisterR60Tests, 11) against the R59 server code at 2a8d85d (before):
+FAIL R60_PASS_and_FAIL_pressed_at_once...                 expected 1 stored result, R59 stores 2 (no one-result index)
+FAIL R60_the_Section_Incharge_records_the_first_result... the awaiting-result list also returns the MR reject (R59 ignores awaitingOutcome)
+FAIL R60_after_month_end_the_HOD_corrects_a_returned...   expected "reason_required", R59 answers "not_owner" (only the maker corrects)
+FAIL R60_an_approved_booking_of_a_retired_shift...        400 "shift_unknown": R59 refuses the amendment of a switched-off shift's booking
+FAIL R60_a_group_number_is_answered_from_its_record...    Invalid object name 'qa.RegisterDecisionGroups' (R59 keeps no group record)
+FAIL R60_correct_and_rebook_cannot_turn_setting_usage...  expected 400, R59 answers 200 (the exception survives a change of category)
+FAIL R60_two_leak_bookings_of_one_wheel_at_once...        expected 1 booking, R59 books the wheel twice
+FAIL R60_the_shop_picker_drops_a_covered_shop...          the covered shop is still offered the day after the cover ends
+FAIL R60_readiness_reports_the_shift_calendar_not_ready... expected 503, R59 answers 200 with A/B/C active after the cutover
+FAIL Db21_sets_S1_order_1_and_S2_order_2...                R59's db/21 leaves "S1@06:00#4 S2@18:00#5" (sort orders after A/B/C)
+FAIL Setting_usage_on_and_after_the_plant_rule_date...     R59's legacy reports move the 3 setting wheels into CR (2, 3) instead of (2, 0)
+  11 of 11 fail on R59.
+  To compile on R59, scaffolding was added to the R59 tree only: the record SettingUsageDto and an optional ReportDto.SettingUsage
+  (never filled by R59), and PlantShifts.CutoverProblem/RanEarly stubs (returning null/false, never called by R59).
+
+R60 unit tests (RegisterR60RuleTests, 3) against R59 (before):
+FAIL The_older_record_exception_does_not_survive_a_change_of_category   R59 returns no refusal
+FAIL Every_shift_map_key_is_checked_and_named                            R59 accepts AA, a, S1 and blank keys silently
+FAIL The_cutover_requires_exactly_S1_and_S2_in_order                     R59 has no cutover check (the scaffolding stub answers null)
+  3 of 3 fail on R59.
+
+R60 server and unit tests against this branch (after): 11 of 11 and 3 of 3 pass, in the full runs.
+
+R60 screen checks (tools/register/e2e/r60_workflow.js, mocked server) against the R59 screens at 2a8d85d (before):
+FAIL groupBatches  locator.waitFor: Timeout 4000ms exceeded.   (R59 offers no batch: a row of 205 bookings is sent as one group, over the server's limit)
+FAIL groupPending  locator.waitFor: Timeout 4000ms exceeded.   (R59 shows no pending confirmation after a lost answer)
+PASS groupRefused  a refused group is reported as refused; R59 already did this. A regression check, not an R59 finding
+FAIL outcomeList   locator.waitFor: Timeout 4000ms exceeded.   (R59 has no list of rework awaiting a result)
+  3 of the 3 finding checks fail on R59.
+
+R60 screen checks against this branch (after): 4 of 4 pass.
+
+L2 (axe on open dialogs and the populated shift-map table, r59_screens.js, real API):
+  The first run on this branch failed one new check: "management period with the populated shift-map table (phone)",
+  axe scrollable-region-focusable (3 tables that scroll sideways could not be reached from the keyboard). Fixed in register.js:
+  every scrolling table is focusable and named by its card's heading. After the fix: 97 of 97 checks pass, 15 screenshots.

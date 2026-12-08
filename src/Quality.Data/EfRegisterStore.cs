@@ -29,6 +29,7 @@ public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int
 public sealed class StationMachineHistoryRow { public long Id { get; set; } public int MachineId { get; set; } public string? StationCode { get; set; } public string? PreviousStation { get; set; } public DateTime EffectiveFrom { get; set; } public int ChangedBy { get; set; } public DateTime ChangedAt { get; set; } }
 public sealed class ReconciliationRow { public long Id { get; set; } public string Month { get; set; } = ""; public int RunBy { get; set; } public DateTime RunAt { get; set; } public string FileName { get; set; } = ""; public string FileSha256 { get; set; } = ""; public string Source { get; set; } = ""; public int Agree { get; set; } public int Differs { get; set; } public int RegisterOnly { get; set; } public int SheetOnly { get; set; } public string Verdict { get; set; } = ""; public string Lines { get; set; } = "";
     public string Scope { get; set; } = "Plant"; public bool MonthComplete { get; set; } public int Controls { get; set; } }
+public sealed class RegisterDecisionGroupRow { public Guid GroupId { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public int MemberCount { get; set; } public string Members { get; set; } = ""; }
 public sealed class ShiftCoverRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int UserId { get; set; } public int AssignedBy { get; set; } public DateTime AssignedAt { get; set; } }
 
 public static class RegisterModelConfig
@@ -49,6 +50,7 @@ public static class RegisterModelConfig
         b.Entity<ShiftAttendanceRow>(e => { e.ToTable("ShiftAttendance"); e.HasKey(x => x.Id); e.Property(x => x.ProductionDate).HasColumnType("date"); });
         b.Entity<StationMachineHistoryRow>(e => { e.ToTable("RegisterStationMachineHistory"); e.HasKey(x => x.Id); });
         b.Entity<ReconciliationRow>(e => { e.ToTable("RegisterReconciliations"); e.HasKey(x => x.Id); e.Property(x => x.Month).IsFixedLength().HasMaxLength(7).IsUnicode(false); e.Property(x => x.FileSha256).IsFixedLength().HasMaxLength(64).IsUnicode(false); });
+        b.Entity<RegisterDecisionGroupRow>(e => { e.ToTable("RegisterDecisionGroups", t => t.HasTrigger("TR_RegisterDecisionGroups_AppendOnly")); e.HasKey(x => x.GroupId); e.Property(x => x.GroupId).ValueGeneratedNever(); });
         b.Entity<ShiftCoverRow>(e => { e.ToTable("ShiftCovers"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.UserId }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
     }
 }
@@ -413,6 +415,52 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
+    public async Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision d)
+    {
+        await using var tx = await BeginAsync();
+        try
+        {
+            // the booking row is locked (UPDLOCK, HOLDLOCK) and read, never updated: an approved booking stays exactly as signed
+            var eligible = (await _db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(*) AS [Value] FROM qa.RegisterSubmissions WITH (UPDLOCK, HOLDLOCK) WHERE SubmissionId = {0} AND CurrentVersion = {1} AND Status IN (N'Submitted', N'Verified', N'Approved')",
+                id, expectedVersion).ToListAsync()).Single();
+            if (eligible != 1) { await tx.RollbackAsync(); return OutcomeWrite.Changed; }
+            _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note });
+            await _db.SaveChangesAsync();
+            await tx.CommitAsync();
+            return OutcomeWrite.Added;
+        }
+        catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601)   // db/23: one result per version
+        {
+            await tx.RollbackAsync();
+            return OutcomeWrite.Taken;
+        }
+        finally { _db.ChangeTracker.Clear(); }
+    }
+
+    public async Task HoldKeyAsync(string resource)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("HoldKeyAsync runs inside the caller's transaction.");
+        var rc = (await _db.Database.SqlQueryRaw<int>(
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", resource).ToListAsync()).Single();
+        if (rc < 0) throw new RegisterShiftBusyException();
+    }
+
+    public async Task<DecisionGroup?> GetDecisionGroupAsync(Guid groupId) =>
+        await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().Where(x => x.GroupId == groupId)
+            .Select(x => new DecisionGroup(x.GroupId, x.Decision, x.DecidedBy, DateTime.SpecifyKind(x.DecidedAt, DateTimeKind.Utc), x.Note, x.MemberCount, x.Members)).FirstOrDefaultAsync();
+
+    public async Task<bool> TryAddDecisionGroupAsync(DecisionGroup g)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("TryAddDecisionGroupAsync runs inside the group's transaction.");
+        // the group number's lock first: a second copy of the same group waits here, then finds the row
+        await HoldKeyAsync($"qr-register-group:{g.GroupId:D}");
+        if (await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
+        _db.Set<RegisterDecisionGroupRow>().Add(new RegisterDecisionGroupRow { GroupId = g.GroupId, Decision = g.Decision, DecidedBy = g.DecidedBy, DecidedAt = g.DecidedAt, Note = g.Note, MemberCount = g.MemberCount, Members = g.Members });
+        await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        return true;
+    }
+
     /// <summary>a OR b over one row parameter (EF translates the combined body as one WHERE).</summary>
     private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Or(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a, System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> b)
     {
@@ -449,6 +497,14 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
+        // R60 (Astra R59 H2): rework bookings whose current version has no PASS/FAIL yet, also once approved (the Section Incharge's list)
+        if (q.AwaitingOutcome)
+        {
+            var dec = _db.Set<RegisterDecisionRow>();
+            s = s.Where(x => x.Kind == RegisterKinds.Rework && x.AmendsSubmissionId == null && !x.IsReversal
+                && (x.Status == SubmissionStatus.Submitted || x.Status == SubmissionStatus.Verified || x.Status == SubmissionStatus.Approved)
+                && !dec.Any(d => d.SubmissionId == x.SubmissionId && d.VersionNo == x.CurrentVersion && (d.Decision == Decisions.ReworkPass || d.Decision == Decisions.ReworkFail)));
+        }
         if (q.StationCodes is { } st) { var codes = st.ToList(); s = s.Where(x => codes.Contains(x.StationCode)); }
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);

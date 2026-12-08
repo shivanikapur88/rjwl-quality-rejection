@@ -58,6 +58,22 @@ Known limits:
 - Decisions on entries still pending at month-end remain allowed (verification and approval do not edit a booking).
 - The legacy `ReportService` still counts machine setting in CR; the register's own figures do not.
 
+## E. R60: Astra's review of R59 revised
+
+Astra found R59 revised fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial on the test instance. Plant-server installation, parallel running and live capture stay on hold. What R60 changed in the rules above:
+
+| Rule | R60 change | Setting | Test |
+|---|---|---|---|
+| The Section Incharge records rework PASS/FAIL | **One result per version**, whoever records it (unique index from `db/23`). A second press is refused with the stored result. The first result may be recorded after the HOD's approval; the approval and the booked operations are unchanged. A list of rework bookings awaiting a result (`awaitingOutcome=true`) | — | `R60_PASS_and_FAIL_…`, `R60_the_Section_Incharge_records_the_first_result_…` |
+| After month close only the HOD corrects | A booking **returned** before the lock and still open: the HOD corrects it with a reason. It then needs another HOD's approval (no Section Incharge verification; the correcting HOD cannot sign). This closes the known limit of section D | `Register:MonthEndLockDays` | `R60_after_month_end_the_HOD_corrects_…` |
+| S1/S2 at the cutover | An amendment of an approved A/B/C booking keeps its own shift after A/B/C are switched off. `db/21` checks its result and rolls back on a wrong one. After `Register:ShiftCutover`, readiness is not ready until S1/S2 are active | `Register:ShiftCutover` | `R60_an_approved_booking_of_a_retired_shift_…`, `Db21_…`, `R60_readiness_…` |
+| "Correct Entry" for several entries at once | Each group decision is recorded (`qa.RegisterDecisionGroups`): the same press is answered from the record; any other use of the number is refused. The screen keeps a pending group across a lost answer or a reload, and sends more than 200 entries in batches of 200 | — | `R60_a_group_number_is_answered_from_its_record_…`, mocked `groupPending`, `groupBatches` |
+| One ordinary punch is one wheel | The legacy exception on correct and rebook holds only within the same category, so setting usage cannot become a several-wheel MR reject | `Register:OneWheelPerPunch` | `R60_correct_and_rebook_cannot_turn_setting_usage_…` |
+| A leak-test reject is never retested | The check holds a lock on the wheel number across shifts and stations | `Register:LeakNoRetest` | `R60_two_leak_bookings_of_one_wheel_…` |
+| Setting adds 0 | Also in the legacy reports (`/api/reports`) from the plant rule's date: setting usage leaves every figure and is returned apart (`settingUsage`). Earlier days keep the 30 Nov treatment. This closes the known limit of section D for the figures; the legacy dashboard screens do not display `settingUsage` yet, and the entries drill-down still lists setting entries | `Reports:SettingNotRejectionFrom` (default 2026-12-07) | `Setting_usage_on_and_after_the_plant_rule_date_…` |
+| Reconciliation with the tester and the DPR | The sheet views report the stage sheets, the leak line and the DPR coverage of rework apart. The status is `awaiting_reconciliation` while the sheets agree but a leak difference or unmapped rework remains (decision 5) | — | unit `RegisterR59RuleTests`, `R59_B2`, `R59_B4` |
+| Report old A/B/C shifts as S1/S2 | Every `Register:ShiftMap` entry is checked at start-up (key A, B or C; value S1 or S2) | `Register:ShiftMap:<A/B/C>` | unit `RegisterR60RuleTests` |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.

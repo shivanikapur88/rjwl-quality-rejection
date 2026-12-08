@@ -610,7 +610,7 @@
 
 <script>
   // ---------- calculations (readers see these in Sources) ----------
-  // Plant rule (Samarth, 30 Nov): machine-setting wheels are casting rejections used in setting, and they are booked in CR ONLY, every
+  // Plant rule (confirmed by the plant, 30 Nov): machine-setting wheels are casting rejections used in setting, and they are booked in CR ONLY, every
   // day. The register booked them into CR on some days only (1–13 Nov): on the other days that day's setting is added to its CR.
   // A day counts as already booked when its register CR is closer to warm-up + casting defects + setting than to warm-up + casting defects.
   window.RJCRRULE = (daily, md) => { const gdcRej = {}; for (const r of md) if (r.stage === 'GDC (CR)') gdcRej[r.date] = (gdcRej[r.date] || 0) + +r.rejected;

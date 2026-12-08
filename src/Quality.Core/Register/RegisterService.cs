@@ -18,7 +18,7 @@ namespace Quality.Core.Register;
 public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false,
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
     DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null,
-    IReadOnlyCollection<string>? StationCodes = null, IReadOnlyList<DatedShop>? DatedShops = null);
+    IReadOnlyCollection<string>? StationCodes = null, IReadOnlyList<DatedShop>? DatedShops = null, bool AwaitingOutcome = false);
 /// <summary>R59 revised: a shop read for a dated window only (reciprocal verifier cover): its entries of production days From..To.</summary>
 public sealed record DatedShop(int ShopId, DateOnly From, DateOnly? To);
 /// <summary>R59 revised (plant rule, 7 Dec): the Section Incharges of two shops (GDC and Machine Shop) verify for each other from
@@ -68,6 +68,18 @@ public interface IRegisterStore
     Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
     Task<bool> TryDecideAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionDecision decision, string newStatus);
+    /// <summary>R60 (Astra R59 H1/H2): appends a rework result (PASS or FAIL) to the version <paramref name="expectedVersion"/> of a
+    /// booking that is submitted, verified or approved, without updating the booking row (an approved booking never changes). The row
+    /// is locked for the check and the insert; the database keeps one result per version whichever kind (db/23), so of two results
+    /// pressed at once one is stored and the other answers <see cref="OutcomeWrite.Taken"/>.</summary>
+    Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision decision) => throw new NotSupportedException();
+    /// <summary>R60 (Astra R59 H6): inside the caller's transaction, takes an exclusive lock named <paramref name="resource"/>, held to
+    /// commit (sp_getapplock). Throws <see cref="RegisterShiftBusyException"/> when it is not granted in time.</summary>
+    Task HoldKeyAsync(string resource) => Task.CompletedTask;
+    /// <summary>R60 (Astra R59 H4): the stored record of a group decision (db/23), or null.</summary>
+    Task<DecisionGroup?> GetDecisionGroupAsync(Guid groupId) => Task.FromResult<DecisionGroup?>(null);
+    /// <summary>R60 (Astra R59 H4): inside the group's transaction, records the group; false when the number is already recorded.</summary>
+    Task<bool> TryAddDecisionGroupAsync(DecisionGroup g) => Task.FromResult(true);
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
     Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift);
     /// <summary>B8: the shift codes with a shift record (close, not worked, reopen) for the shop and day.</summary>
@@ -209,6 +221,15 @@ public sealed record DecideRequest(int Version, string Decision, string? Note, G
 /// screen, so a retry after a lost answer is recognised.</summary>
 public sealed record GroupDecideRequest(Guid GroupId, string Decision, IReadOnlyList<GroupItem> Items, string? Note);
 public sealed record GroupItem(Guid SubmissionId, int Version);
+/// <summary>R60 (Astra R59 H4): one group decision as recorded (db/23): its exact members, "entry id:version" sorted by entry id.</summary>
+public sealed record DecisionGroup(Guid GroupId, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, int MemberCount, string Members)
+{
+    public static string MembersOf(IEnumerable<GroupItem> items) =>
+        string.Join(",", items.OrderBy(i => i.SubmissionId.ToString("D"), StringComparer.Ordinal).Select(i => $"{i.SubmissionId:D}:{i.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
+    public static string? NoteOf(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+}
+/// <summary>R60: the result of <see cref="IRegisterStore.TryAddOutcomeAsync"/>.</summary>
+public enum OutcomeWrite { Added, Changed, Taken }
 /// <summary>The entries as they stand after a group decision; <paramref name="Replayed"/> when this group had already been decided.</summary>
 public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries);
 /// <summary>R56 (Astra R55 H2): move a returned entry to the right station, day or shift. <paramref name="SubmissionId"/> is the
@@ -515,6 +536,18 @@ public sealed class RegisterService
         return (await _store.LeakFailuresAsync(p.WheelId)).Any(f => f.Id != self && f.Id != attempt) ? LeakRetest : null;
     }
 
+    /// <summary>R60 (Astra R59 H6): the no-retest check again INSIDE the write's transaction, after the wheel's own lock
+    /// ('qr-register-wheel:&lt;number&gt;', trimmed, upper case): two leak tests of one wheel from any shift or station are written one
+    /// after the other, so a FAIL being stored is always seen by the test that follows it.</summary>
+    private async Task<string?> LeakRetestLockedAsync(string kind, RegisterPayload p, Guid? self, RegisterPayload? before = null, Guid? attempt = null)
+    {
+        if (!_options.LeakNoRetest || kind != RegisterKinds.LeakTest || string.IsNullOrWhiteSpace(p.WheelId)) return null;
+        var wheel = p.WheelId.Trim().ToUpperInvariant();
+        if (wheel.Length > 180) wheel = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(wheel)));
+        await _store.HoldKeyAsync("qr-register-wheel:" + wheel);
+        return await LeakRetestAsync(kind, p, self, before, attempt);
+    }
+
     public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
     {
         // B7 (Astra H7): the register switch and the trial list are enforced here as well as on every register endpoint
@@ -565,7 +598,8 @@ public sealed class RegisterService
         // R59 revised (plant rule, 7 Dec): after month-end only the HOD changes a closed month (an amendment or reversal), by every route
         if (await MonthClosedAsync(r.ProductionDate) && !(amendment && role == RegisterRoles.PlantQualityManager))
             return Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate));
-        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && s.IsActive)) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        // R60 (Astra R59 H3): an amendment keeps its original's shift, also an A/B/C shift retired at the S1/S2 cutover
+        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && (s.IsActive || amendment))) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (!r.IsReversal)
         {
             var errors = RegisterValidation.Validate(r.Kind, r.Payload);
@@ -598,6 +632,8 @@ public sealed class RegisterService
             // B10 (Astra M3): the proposed id is read again under its lock, before anything is linked: an entry stored meanwhile under
             // it (another request) is answered as a retry, never linked to this correction's predecessor
             if (await _store.GetAsync(r.SubmissionId) is not null) return null;
+            if (!amendment && !r.IsReversal && await LeakRetestLockedAsync(r.Kind, r.Payload, r.ReplacesSubmissionId, null, r.ReplacesAttemptId) is { } leakNow)
+                return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakNow);
             if (!r.IsReversal && r.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, r.AmendsSubmissionId))
                 return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
             // B9 (Astra H1): a correction of a retired id is linked to it in this transaction, under that id's lock: one correction per
@@ -740,6 +776,7 @@ public sealed class RegisterService
         var changes = prev is null ? (IReadOnlyList<FieldChange>)[] : RegisterPayload.Diff(prev.Payload, s.Current);
         var text = s.Status switch
         {
+            SubmissionStatus.Submitted when IsHodResolution(s) => "Corrected by the HOD after month-end, awaiting another HOD",
             SubmissionStatus.Submitted => twoLevel && s.AmendsSubmissionId is null ? "Awaiting verification" : "Submitted for approval",
             SubmissionStatus.Verified => "Verified (correct entry), awaiting approval",
             SubmissionStatus.Returned => "Returned for correction",
@@ -752,19 +789,35 @@ public sealed class RegisterService
 
     private SubmissionView V(Submission s) => View(s, _options.TwoLevel);
 
+    /// <summary>R60 (Astra R59 H3): the current version was made by someone other than the maker. Only the HOD's month-end resolution
+    /// of a returned booking does that (the maker alone corrects otherwise); <see cref="SubmittedByHodAsync"/> confirms the role.</summary>
+    public static bool IsHodResolution(Submission s) => s.AmendsSubmissionId is null && s.Status == SubmissionStatus.Submitted
+        && s.Versions.FirstOrDefault(v => v.VersionNo == s.CurrentVersion) is { } cur && cur.SubmittedBy != s.CreatedBy;
+    private async Task<bool> SubmittedByHodAsync(Submission s)
+    {
+        var by = s.Versions.First(v => v.VersionNo == s.CurrentVersion).SubmittedBy;
+        return await _master.GetUserAsync(by) is { } who && RegisterRoleMap.For(who.Role?.RoleName ?? "") == RegisterRoles.PlantQualityManager;
+    }
+
     public async Task<ServiceResult<SubmissionView>> CorrectAsync(CurrentUser u, Guid id, CorrectRequest r)
     {
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
-        if (s.CreatedBy != u.Id) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_owner", "Only the person who punched this entry corrects it.");
+        // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking, and only a posted booking can be
+        // amended; the HOD resolves it: corrects the returned booking with a reason, and ANOTHER HOD signs the corrected version
+        var closed = await MonthClosedAsync(s.ProductionDate);
+        var hodFix = s.CreatedBy != u.Id && closed && RoleOf(u) == RegisterRoles.PlantQualityManager && s.Status == SubmissionStatus.Returned && s.AmendsSubmissionId is null && !s.IsReversal;
+        if (s.CreatedBy != u.Id && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_owner", "Only the person who punched this entry corrects it.");
         if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Returned)) return Fail<SubmissionView>(ErrorKind.Conflict, "not_correctable", "This entry is already decided; a change now needs an amendment.");
+        if (hodFix && string.IsNullOrWhiteSpace(r.Note)) return Fail<SubmissionView>(ErrorKind.Validation, "reason_required", "Give the reason for correcting this returned booking after month-end.");
+        if (r.Note is { Length: > NoteMax }) return Fail<SubmissionView>(ErrorKind.Validation, "note_too_long", $"Keep the note to {NoteMax} characters.", NoteMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
         // R58 (Astra R57 M7): one rule on the screen and here: an operator corrects an entry only at a station still assigned to them
         // (the screen hides Correct there); a booking at a former station is booked again at their own station, or the Quality Manager handles it
         // R59: the screen's rule exactly (MyStationsAsync): an active station, assigned to the operator, in a shop assigned to them
         if (RoleOf(u) == RegisterRoles.Operator && !(await MyStationsAsync(u)).Value!.Any(x => x.Code == s.StationCode))
             return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "This station is no longer assigned to you, so this entry cannot be corrected by you. Book it again at your station if that is where it belongs, or ask the Quality Manager.");
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
-        if (await MonthClosedAsync(s.ProductionDate)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
+        if (closed && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
         if (!s.IsReversal)
         {
             var errors = RegisterValidation.Validate(s.Kind, r.Payload);
@@ -785,6 +838,8 @@ public sealed class RegisterService
         {
             if (!s.IsReversal && s.Kind == RegisterKinds.Production && await ProductionClashAsync(s.ShopId, s.ProductionDate, s.ShiftCode, r.Payload, s.SubmissionId, s.AmendsSubmissionId))
                 return Fail<SubmissionView>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
+            if (!s.IsReversal && await LeakRetestLockedAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leakNow)
+                return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leakNow);
             var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, Now, r.Note?.Trim());
             if (!await _store.TryAddVersionAsync(id, s.Status, s.CurrentVersion, next)) return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", "A decision was recorded on this entry meanwhile. Refresh to see it.");
             return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
@@ -858,6 +913,8 @@ public sealed class RegisterService
                 if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmissionView>(ErrorKind.Conflict, "id_retired", IdRetired);
                 if (s.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, null))
                     return Fail<SubmissionView>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
+                if (await LeakRetestLockedAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leakNow)
+                    return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leakNow);
                 var now = Now;
                 var fresh = new Submission
                 {
@@ -956,7 +1013,11 @@ public sealed class RegisterService
         }
         if (Recorded(s) is { } already) return already;
         var d = new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, Now, note, null, null);
-        if (!await _store.TryDecideAsync(s.SubmissionId, s.Status, s.CurrentVersion, d, s.Status))
+        // R60 (Astra R59 H1/H2): the result is appended under the booking row's lock, without updating the booking (an approved
+        // booking stays exactly as signed), and the database keeps one result per version whatever its kind (db/23): of PASS and
+        // FAIL pressed at once by two Section Incharges, one is stored and the other is shown the stored one
+        var write = await _store.TryAddOutcomeAsync(s.SubmissionId, s.CurrentVersion, d);
+        if (write != OutcomeWrite.Added)
         {
             var now = (await _store.GetAsync(s.SubmissionId))!;
             if (now.CurrentVersion == s.CurrentVersion && Recorded(now) is { } meanwhile) return meanwhile;
@@ -967,6 +1028,7 @@ public sealed class RegisterService
 
     public const int GroupMax = 200;
     private sealed class GroupAbort(ServiceError error) : Exception("aborted") { public ServiceError Error { get; } = error; }
+    private sealed class GroupRecorded() : Exception("group recorded first");
     /// <summary>The note every decision of one group carries (each entry keeps its own decision record, signed for its own version).</summary>
     public static string GroupNote(Guid groupId, int count, string? note) =>
         $"Group {groupId:N} ({count} {(count == 1 ? "entry" : "entries")})" + (string.IsNullOrWhiteSpace(note) ? "" : ": " + note.Trim());
@@ -989,22 +1051,35 @@ public sealed class RegisterService
         if (r.Note is { Length: > 300 }) return Fail<GroupDecideResult>(ErrorKind.Validation, "note_too_long", "Keep the note under 300 characters.");
         var tag = $"Group {r.GroupId:N} (";
         var note = GroupNote(r.GroupId, items.Count, r.Note);
-        // a retry of a group already recorded (lost answer) is answered with the entries as they stand
-        var before = new List<Submission>();
-        foreach (var i in items) if (await _store.GetAsync(i.SubmissionId) is { } x) before.Add(x);
-        // the same group exactly (same number, same decision, same count of entries, each entry carrying it) is a replay; the number
-        // seen on any of these entries otherwise means it was used for another set
-        var exact = GroupNote(r.GroupId, items.Count, null);
-        bool Tagged(Submission x, string prefix) => x.Decisions.Any(d => d.DecidedBy == u.Id && d.Decision == r.Decision && d.Note is not null && d.Note.StartsWith(prefix, StringComparison.Ordinal)
-            && (prefix == tag || d.Note.Length == prefix.Length || d.Note[prefix.Length] == ':'));
-        if (before.Count == items.Count && before.All(x => Tagged(x, exact)))
-            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, before.Select(V).ToList()));
-        if (before.Any(x => x.Decisions.Any(d => d.Note is not null && d.Note.StartsWith(tag, StringComparison.Ordinal)))) return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was used for other entries.");
+        // R60 (Astra R59 H4): a group is recorded (db/23) with its signer, decision, note and exact members (entry id and version);
+        // a retry of exactly that group (a lost answer) is answered from the record, after the entries' current read scope is checked;
+        // the number with anything else changed (versions, note, members, decision, signer) is refused
+        var members = DecisionGroup.MembersOf(items);
+        var groupNote = DecisionGroup.NoteOf(r.Note);
+        async Task<ServiceResult<GroupDecideResult>> FromRecord(DecisionGroup g)
+        {
+            if (g.DecidedBy != u.Id || g.Decision != r.Decision || g.Members != members || !string.Equals(g.Note, groupNote, StringComparison.Ordinal))
+                return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was already used for another decision or another set of entries. Nothing was decided now.");
+            var views = new List<SubmissionView>();
+            foreach (var i in items)
+            {
+                var x = await _store.GetAsync(i.SubmissionId);
+                if (x is null || !await MayReadAsync(u, x)) return Fail<GroupDecideResult>(ErrorKind.NotFound, "not_found", "This group was recorded, but you can no longer see all of its entries.");
+                views.Add(V(x));
+            }
+            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, views));
+        }
+        if (await _store.GetDecisionGroupAsync(r.GroupId) is { } stored) return await FromRecord(stored);
+        // a number seen on decisions recorded before db/23 (no group record) is never reused
+        foreach (var i in items)
+            if (await _store.GetAsync(i.SubmissionId) is { } x && x.Decisions.Any(d => d.Note is not null && d.Note.StartsWith(tag, StringComparison.Ordinal)))
+                return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was already used for another decision or another set of entries. Nothing was decided now.");
         var at = Now;
         try
         {
             await _store.InTransactionAsync(async () =>
             {
+                if (!await _store.TryAddDecisionGroupAsync(new DecisionGroup(r.GroupId, r.Decision, u.Id, at, groupNote, items.Count, members))) throw new GroupRecorded();
                 for (var k = 0; k < items.Count; k++)
                 {
                     var i = items[k];
@@ -1020,6 +1095,11 @@ public sealed class RegisterService
             });
         }
         catch (GroupAbort a) { return ServiceResult<GroupDecideResult>.Fail(a.Error); }
+        catch (GroupRecorded)   // a copy of this request (or another use of the number) was recorded first
+        {
+            return await _store.GetDecisionGroupAsync(r.GroupId) is { } won ? await FromRecord(won)
+                : Fail<GroupDecideResult>(ErrorKind.Conflict, "group_id_reused", "This group number was already used. Nothing was decided now.");
+        }
         var after = new List<SubmissionView>();
         foreach (var i in items) after.Add(V((await _store.GetAsync(i.SubmissionId))!));
         return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after));
@@ -1037,12 +1117,15 @@ public sealed class RegisterService
         static (ServiceError?, SubmissionDecision?, string?) E(ServiceResult<SubmissionView> f) => (f.Error, null, null);
         if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift."));
         if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager."));
+        // R60 (Astra R59 H3): a returned booking the HOD corrected after month-end is decided by ANOTHER HOD, directly (no verification)
+        var hodFix = IsHodResolution(s) && await SubmittedByHodAsync(s);
+        if (hodFix && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "hod_resolution_needs_hod", "The HOD corrected this booking after month-end; another HOD signs it."));
         if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot decide on an entry you made or changed."));
         // R55: with two levels (the plant's maker -> verifier -> approver), a submitted entry is VERIFIED ("Correct Entry") or
         // RETURNED ("Wrong Entry", with a reason) by the verifier, and only a VERIFIED version is approved, by the approver (plant
         // Quality Manager / HOD), who is neither its maker nor its verifier. Amendments and reversals keep their own route: the
         // plant Quality Manager decides them directly. With one level a reviewer approves a submitted entry directly.
-        var twoLevel = _options.TwoLevel && s.AmendsSubmissionId is null;
+        var twoLevel = _options.TwoLevel && s.AmendsSubmissionId is null && !hodFix;
         var verifiedBy = s.Status == SubmissionStatus.Verified
             ? s.Decisions.LastOrDefault(x => x.Decision == Decisions.Verify && x.VersionNo == s.CurrentVersion)?.DecidedBy : null;
         var awaiting = twoLevel ? s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified : s.Status == SubmissionStatus.Submitted;
@@ -1315,8 +1398,9 @@ public sealed class RegisterService
         var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
         // A Close can be settled after an operator moves station. Supply labels only for their assigned stations' shops.
         var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
-        // R59 revised: a shop verified under a dated reciprocal cover that has started is offered in the shop list too
-        if (role == RegisterRoles.QualityManager && contextShopIds is not null && (await ReciprocalShopsAsync(u)).Where(d => d.From <= date).Select(d => d.ShopId).ToList() is { Count: > 0 } partner)
+        // R59 revised: a shop verified under a dated reciprocal cover is offered in the shop list too. R60 (Astra R59 M3): only on the
+        // cover's own days, From to To inclusive (the rule the entry list applies in SQL), so the picker and the list never disagree
+        if (role == RegisterRoles.QualityManager && contextShopIds is not null && (await ReciprocalShopsAsync(u)).Where(d => d.From <= date && (d.To is not DateOnly to || date <= to)).Select(d => d.ShopId).ToList() is { Count: > 0 } partner)
             contextShopIds = contextShopIds.Union(partner).ToHashSet();
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.IsActive && (contextShopIds is null || contextShopIds.Contains(s.Id)))
             .Select(s => new ShopRef(s.Id, s.ShopCode, s.ShopName)).ToList();
