@@ -113,7 +113,7 @@ public static class RegisterSheetViews
         rework = rework.OrderBy(r => BookingPoints.ReworkGroups.Select(x => x.Code).ToList().IndexOf(r.Group) is var i && i < 0 ? 99 : i).ThenBy(r => r.Group).ThenBy(r => r.OptionNo ?? 999).ThenBy(r => r.Operation)
             .ThenBy(r => r.PhenomenonNo ?? 999).ThenBy(r => r.Phenomenon, StringComparer.Ordinal).ToList();
         foreach (var u in rework.Where(r => r.Dpr == Unmapped))
-            notes.Add($"Rework {u.GroupName} · {u.OperationName} · {u.Phenomenon}: {u.Operations} operations have no Detailed Rework Data column yet (unmapped; plant decision). They count in the register.");
+            notes.Add($"{u.GroupName} · {u.OperationName} · {u.Phenomenon}: {u.Operations} operations have no Detailed Rework Data column yet (unmapped; plant decision). They count in the register.");
 
         // the bridge: each printed total → the register headline → the DPR measure, computed apart and compared
         int Q(Func<PostedFact, bool> w) => rejects.Where(w).Sum(f => f.Payload.Quantity ?? 0);

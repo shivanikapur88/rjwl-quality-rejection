@@ -238,6 +238,8 @@ const I18N = (() => {
     "You verified this booking, so another approver signs it.": "यह बुकिंग आपने सत्यापित की है, इसलिए कोई दूसरा अनुमोदक इस पर हस्ताक्षर करेगा।",
     "{0} awaiting verification · {1} awaiting approval · {2} returned for correction": "{0} सत्यापन बाकी · {1} स्वीकृति बाकी · {2} सुधार के लिए लौटाई गई",
     "{0} entries": "{0} एंट्री",
+    "{0} entry": "{0} एंट्री",
+    "{0} wheel": "{0} व्हील",
     "{0} wheels": "{0} व्हील",
     "{0} × {1}, booked by {2}": "{0} × {1}, {2} द्वारा बुक",
     "{0} ({1})": "{0} ({1})",
@@ -1102,6 +1104,12 @@ const I18N = (() => {
 
   /** Server sentences with numbers in them (handover exceptions, sources). */
   const PATTERNS = [
+    // R59: what still waits in the range of the rejection sheets (the sheets are not complete until it is decided)
+    [/^(\d+) bookings? awaiting verification$/, m => `${m[1]} बुकिंग सत्यापन बाकी`],
+    [/^(\d+) bookings? awaiting sign-off \(verified\)$/, m => `${m[1]} बुकिंग स्वीकृति बाकी (सत्यापित)`],
+    [/^(\d+) adjustments? awaiting approval$/, m => `${m[1]} समायोजन स्वीकृति बाकी`],
+    [/^(\d+) bookings? awaiting approval$/, m => `${m[1]} बुकिंग स्वीकृति बाकी`],
+    [/^(\d+) bookings? returned to (its maker|their makers)$/, m => `${m[1]} बुकिंग बनाने वाले को लौटाई गई`],
     [/^(\d+) awaiting approval$/, m => `${m[1]} मंज़ूरी बाकी`],
     // R57 (Astra R56 M4): the handover lists adjustments for the HOD apart from bookings awaiting verification
     [/^(\d+) awaiting verification$/, m => `${m[1]} सत्यापन बाकी`],

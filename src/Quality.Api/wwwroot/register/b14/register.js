@@ -2372,7 +2372,7 @@
     const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'], unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
     body.append(el('section', { class: 'card', 'aria-labelledby': 'shStatus' }, el('h2', { id: 'shStatus', text: 'Status' }),
       el('p', { class: 'note ' + state[0], role: 'status', text: tr(state[1]) + (r.synthetic ? ' ' + tr('Synthetic data (not plant figures).') : '') }),
-      r.unresolved.length ? el('ul', {}, r.unresolved.map(u => el('li', { text: u }))) : ''));
+      r.unresolved.length ? el('ul', {}, r.unresolved.map(u => { return el('li', { text: tr(u) }); })) : ''));
     if (r.status === 'unavailable') return;
     for (const v of r.views) {
       const cols = v.columns.filter(c => v.totalRow.cells[c] && v.totalRow.cells[c].qty > 0);
@@ -2384,7 +2384,7 @@
         el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
         el('p', { class: 'hint', text: tr(v.totalRule) + (v.castingDayShift ? ' · ' + tr('No machine; the casting day and shift are recorded.') : '') }),
         v.rows.length ? el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('caption', { text: T('{0}: wheels (bookings)', tr(v.name)) }),
-          el('thead', {}, el('tr', {}, head.map(h => el('th', { scope: 'col', text: tr(h) })))),
+          el('thead', {}, el('tr', {}, head.map((h, i) => el('th', { scope: 'col', class: i >= 2 ? 'num' : null, text: tr(h) })))),   // figures and their headings both right-aligned
           el('tbody', {}, v.rows.map(x => row(x, false)), row({ ...v.totalRow, model: tr('Total'), cavity: '' }, true))))
           : el('p', { class: 'muted', text: 'No approved bookings in this range.' })));
     }
@@ -2535,7 +2535,7 @@
           const open = q.rOpen === g.key;
           const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || '–' }), el('td', { text: g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
-            el('td', { class: 'num', text: T(g.unit === 'wheels' ? '{0} wheels' : g.unit === 'operations' ? '{0} operations' : '{0} entries', fmtN(g.quantity)) }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
+            el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
           if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
           return rows;
