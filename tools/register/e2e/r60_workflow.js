@@ -14,6 +14,10 @@ const { reviewerPage, uuid, date, until, summaryEntry, group, rej, mc } = H;
 
 const shot = async (page, name) => { if (process.env.R60_SHOTS) await page.evaluate(() => window.scrollTo(0, 0)).then(() => page.screenshot({ path: require('node:path').join(process.env.R60_SHOTS, name + '.jpg'), type: 'jpeg', quality: 80, fullPage: true })); };
 const summaryOf = list => ({ status: 'Verified', twoLevel: true, entries: list.length, truncated: false, total: list.length, before: 0, groups: [group('a', 'Synthetic Defect A', list)], watermark: '3000', arrivedBehind: 0 });
+// R61 (Astra R60 H1): a receipt names its group, decision and frozen membership as recorded (DecisionGroup.MembersOf: "id:version",
+// sorted by entry id, joined with ","); the tablet settles a pending group only on a receipt for exactly that group
+const membersOf = items => items.map(i => `${i.submissionId.toLowerCase()}:${i.version}`).sort().join(',');
+const receiptFor = (b, replayed = false) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: [], members: membersOf(b.items) });
 const pendingKeys = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-pending:')));
 /** Routes the group decision; each answer comes from `answer(body, n)` ({status, json}); every request body is kept. */
 async function routeGroup(page, st, answer) {
@@ -33,7 +37,7 @@ async function groupBatches(browser, base) {
   const list = Array.from({ length: 205 }, (_, i) => summaryEntry(100 + i, rej('Synthetic Defect A')));
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, { summary: () => summaryOf(list) });
   try {
-    await routeGroup(page, st, () => ({ json: { groupId: 'x', decision: 'Approve', replayed: false, entries: [] } }));
+    await routeGroup(page, st, b => ({ json: receiptFor(b) }));
     await page.getByRole('button', { name: 'Open' }).click();
     const btn = page.getByRole('button', { name: 'Approve the next 200 bookings' });
     await btn.waitFor({ timeout: 4000 });
@@ -55,7 +59,7 @@ async function groupPending(browser, base) {
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, { summary: () => summaryOf(list) });
   try {
     // first send: the server recorded it but the answer is a 503; the second send is answered from the record (replayed)
-    await routeGroup(page, st, (b, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } } : { json: { groupId: b.groupId, decision: b.decision, replayed: true, entries: [] } });
+    await routeGroup(page, st, (b, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } } : { json: receiptFor(b, true) });
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Approve all 2 bookings' }).click();
     await page.locator('#dlgOk').click();
@@ -125,3 +129,4 @@ async function outcomeList(browser, base) {
 const checks = { groupBatches, groupPending, groupRefused, outcomeList };
 module.exports = async function r60(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+module.exports.helpers = { membersOf, receiptFor, pendingKeys, routeGroup, summaryOf };
