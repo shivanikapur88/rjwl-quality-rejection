@@ -1910,10 +1910,12 @@
           return;
         } else if (opts.correct) {
           const sess0 = S.session;
-          await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
+          const fixed = await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
           if (S.session !== sess0) return;
-          // R56 (Astra R55 L1): with two-level review an ordinary booking goes back to the verifier, not to approval
-          toast(twoLevel() && !opts.correct.amendsSubmissionId ? 'Correction sent for verification.' : 'Correction sent for approval.');
+          // R56 (Astra R55 L1): with two-level review an ordinary booking goes back to the verifier, not to approval.
+          // R61 (Astra R60 H3): the server says where it waits; a month-end correction by the HOD waits for ANOTHER HOD
+          const waits = fixed && fixed.awaiting;
+          toast(waits === 'another_hod' ? 'Corrected. Another HOD approves or returns it now.' : waits === 'verification' || (!waits && twoLevel() && !opts.correct.amendsSubmissionId) ? 'Correction sent for verification.' : 'Correction sent for approval.');
           if (!form.isConnected) return;   // R58 (Astra R57 M2): the person has left this form: the answer does not move their screen
           if (S.ctx.registerRole === 'Operator') await operatorHome(); else go('returned');
         } else {
@@ -2544,7 +2546,7 @@
     body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), groupsCfg.length ? f('Review group', rGroup) : '', f('Model', model), f('Defect', defect))));
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
-    if (isPlantQm()) await amendmentsWaiting(body, r.watermark);
+    if (isPlantQm()) { await hodResolutionsWaiting(body); await amendmentsWaiting(body, r.watermark); }
     else if (S.ctx.registerRole === 'QualityManager') await reworkAwaitingOutcome(body);
     function draw() {
       const groups = r.groups.filter(g => (!q.rModel || String(g.modelId) === String(q.rModel)) && (!q.rDefect || g.defect === q.rDefect));
@@ -2801,11 +2803,11 @@
     const signed = [el('p', { class: 'meta', text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Version {0}, booked by {1}', e.version, e.makerName) })];
     if (decision === 'Return') {
       const rid = nid('rr'), nid2 = nid('rn');
-      values = await ask({ title: decision === 'Return' && e.status === 'Verified' ? 'Return to the maker' : 'Wrong Entry', okText: 'Return to the maker', okClass: 'danger',
+      values = await ask({ title: decision === 'Return' && (e.status === 'Verified' || e.hodFix) ? 'Return to the maker' : 'Wrong Entry', okText: 'Return to the maker', okClass: 'danger',
         body: [...signed,
           el('label', { for: rid, text: 'What is wrong?' }), el('select', { id: rid, name: 'reason' }, el('option', { value: '', text: 'Choose the reason' }), RETURN_REASONS.map(([v, t]) => el('option', { value: v, text: t }))),
           el('label', { for: nid2, text: 'Note for the maker (required for Other)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
-        validate: v => !v.reason ? 'Choose the reason.' : v.reason === 'Other' && !(v.note || '').trim() ? 'Say what is wrong.' : null });
+        validate: v => !v.reason ? 'Choose the reason.' : (v.reason === 'Other' || e.hodFix) && !(v.note || '').trim() ? 'Say what is wrong.' : null });
       if (!values) return;
     } else if (decision === 'ReworkPass' || decision === 'ReworkFail') {
       const nid3 = nid('ro');
@@ -2816,7 +2818,8 @@
       if (!values) return;
     } else if (decision === 'Approve') {
       values = await ask({ title: T('Approve version {0}?', e.version), okText: 'Approve', okClass: 'ok',
-        body: [...signed, el('p', { text: 'Approving records your signature on the exact version that was verified. A posted entry is never edited; a later change needs an amendment.' })] });
+        body: [...signed, el('p', { text: e.hodFix ? 'Approving records your signature on this exact version, corrected by another HOD after month-end. A posted entry is never edited; a later change needs an amendment.'
+          : 'Approving records your signature on the exact version that was verified. A posted entry is never edited; a later change needs an amendment.' })] });
       if (!values) return;
     }
     if (await groupFirst()) return;   // R61 (Astra R60 H2): a group reserved in another tab while the question was open goes first
@@ -2869,6 +2872,48 @@
     if (pages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { pages.pop(); go('review'); } }));
     const lastV = list[list.length - 1];
     if (list.length === AMEND_PAGE && lastV) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { pages.push({ n: skip + list.length, at: lastV.submission.createdAt, id: lastV.submission.submissionId }); go('review'); } }));
+    if (pager.childNodes.length) sec.append(pager);
+    body.append(sec);
+  }
+
+  /** R61 (Astra R60 H3): the HOD's queue of bookings another HOD corrected after month-end. They are never verified (they are not in
+   *  the verification groups): an HOD who did not correct them approves or returns them. Pages follow on from the last booking shown. */
+  const HOD_PAGE = 100;
+  async function hodResolutionsWaiting(body) {
+    const q = S.q;
+    const key = `${q.shopId}|${q.rFrom}|${q.rTo}`;
+    if (!q.hPages || q.hPages.key !== key) q.hPages = Object.assign([{ n: 0 }], { key });
+    const pages = q.hPages, cur = pages[pages.length - 1], skip = cur.n;
+    const after = cur.at ? `&afterAt=${encodeURIComponent(cur.at)}&afterId=${cur.id}` : '';
+    let list;
+    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=Submitted&hodRoute=true&order=oldest&limit=${HOD_PAGE}${after}`); }
+    catch (x) { if (S.view === 'review') body.append(el('section', { class: 'card' }, el('h2', { text: 'Corrected after month-end, awaiting another HOD' }), el('p', { class: 'note bad', role: 'status', text: T('This list could not be read: {0}', x.message) }))); return; }
+    if (S.view !== 'review' || !Array.isArray(list) || (!list.length && pages.length === 1)) return;
+    const me = S.session.userId;
+    const more = list.length >= HOD_PAGE, last = list[list.length - 1];
+    const sec = el('section', { class: 'card', 'aria-labelledby': 'hrTitle' }, el('h2', { id: 'hrTitle', text: T('Corrected after month-end, awaiting another HOD ({0})', more || pages.length > 1 ? fmtN(skip + list.length) + (more ? '+' : '') : fmtN(list.length)) }),
+      el('p', { class: 'muted', text: 'An HOD corrected each of these bookings after the month closed, with a reason. They are not verified: an HOD who did not correct the booking approves it or returns it.' }));
+    if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
+      : T(more ? 'Showing {0}–{1}, oldest first. More are waiting: press Next.' : 'Showing {0}–{1}, oldest first.', fmtN(skip + 1), fmtN(skip + list.length)) }));
+    sec.append(el('ul', { class: 'list' }, list.map(v => {
+      const s = v.submission, p = currentPayload(s), d = describe(s.kind, p);
+      const cv = s.versions.find(x => x.versionNo === s.currentVersion) || {};
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
+      d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
+      li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
+      li.append(el('p', { class: 'meta', text: T('Corrected by {0} at {1}', personName(cv.submittedBy), fmtTime(cv.submittedAt)) + (cv.note ? ` (“${cv.note}”)` : '') }));
+      if (v.changesFromPrevious && v.changesFromPrevious.length) li.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
+      const mine = cv.submittedBy === me;
+      const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status, hodFix: true };
+      if (mine) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
+      else li.append(el('div', { class: 'row' },
+        el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }) }),
+        el('button', { type: 'button', class: 'btn danger', text: 'Return', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }) })));
+      return li;
+    })));
+    const pager = el('div', { class: 'row' });
+    if (pages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { pages.pop(); go('review'); } }));
+    if (more && last) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { pages.push({ n: skip + list.length, at: last.submission.createdAt, id: last.submission.submissionId }); go('review'); } }));
     if (pager.childNodes.length) sec.append(pager);
     body.append(sec);
   }
@@ -2941,12 +2986,14 @@
   function managementFigures(f) {
     if (!f) return null;
     const k = (n, label, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: label }));
-    const pending = (f.awaitingVerification || 0) + (f.awaitingApproval || 0) + (f.adjustmentsAwaitingApproval || 0);
+    const pending = (f.awaitingVerification || 0) + (f.awaitingApproval || 0) + (f.adjustmentsAwaitingApproval || 0) + (f.awaitingAnotherHod || 0);
     return el('section', { class: 'card', 'aria-labelledby': 'mfTitle' }, el('h2', { id: 'mfTitle', text: 'The three figures' }),
       el('div', { class: 'kpis' }, k(f.rejectedApproved, 'Total rejection, approved (wheels)'), k(f.reworkOperationsApproved, 'Total rework, approved (operations)'), k(pending, 'Entries pending (bookings)')),
       el('p', { class: 'muted', text: T('Of which Warm-Up: {0} wheels. Of which RCM: {1} operations. Machine setting usage: {2} wheels (adds 0). Pending entries: {3} to verify, {4} to approve, {5} adjustments; {6} returned.',
         fmtN(f.warmUpApproved), fmtN(f.rcmOperationsApproved), fmtN(f.settingApproved), fmtN(f.awaitingVerification), fmtN(f.awaitingApproval), fmtN(f.adjustmentsAwaitingApproval || 0), fmtN(f.returned)) }),
       // R56 (Astra R55 H3): an amendment or reversal changes the approved figure only once the HOD approves it
+      // R61 (Astra R60 H3): month-end corrections by an HOD wait for another HOD, counted apart from the verifier's work
+      f.awaitingAnotherHod ? el('p', { class: 'note warn', role: 'status', text: T(f.awaitingAnotherHod === 1 ? '{0} booking corrected by an HOD after month-end awaits another HOD.' : '{0} bookings corrected by an HOD after month-end await another HOD.', fmtN(f.awaitingAnotherHod)) }) : null,
       f.adjustmentsAwaitingApproval ? el('p', { class: 'note warn', role: 'status', text: T(f.adjustmentsAwaitingApproval === 1 ? '{0} amendment or reversal awaits HOD approval; the approved figure changes when it is approved.' : '{0} amendments or reversals await HOD approval; the approved figure changes when they are approved.', fmtN(f.adjustmentsAwaitingApproval)) }) : null);
   }
 
@@ -3127,7 +3174,8 @@
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
       el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect === 'WarmUp' ? catLabel('WarmUp') : t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
-      el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: m.figures && m.figures.twoLevel ? T('{0} awaiting verification · {1} awaiting approval · {2} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.returned)) : T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
+      el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: m.figures && m.figures.twoLevel ? (m.figures.awaitingAnotherHod ? T('{0} awaiting verification · {1} awaiting approval · {2} awaiting another HOD · {3} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.figures.awaitingAnotherHod), fmtN(m.returned))
+          : T('{0} awaiting verification · {1} awaiting approval · {2} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.returned))) : T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
       el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
         m.leakage.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Air leakage, by casting date (each wheel once)' }),
           el('thead', {}, el('tr', {}, el('th', { text: 'Cast on' }), el('th', { class: 'num', text: 'Wheels tested' }), el('th', { class: 'num', text: 'Failed' }), el('th', { class: 'num', text: 'Runs' }), el('th', { class: 'num', text: '% of tested' }))),

@@ -13,6 +13,8 @@
 //   amendmentUnreadable  H2: storage that cannot be read refuses the amendment decision and the group: no request is made
 //   outcomePaged         M2: 100+ rework bookings awaiting PASS/FAIL page on with Next (afterAt/afterId, oldest first) and Previous
 //   summaryRegion        L1: the populated review table's scroll wrapper is a region named by the card's heading, after a redraw too
+//   hodQueue             H3: a month-end correction by HOD A waits in the queue of the HODs (status=Submitted&hodRoute=true): HOD A
+//                        is told another HOD signs it and has no buttons; HOD B approves version 2 or returns it with a reason and note
 'use strict';
 const assert = require('node:assert/strict');
 const { helpers: H } = require('./r58_workflow.js');
@@ -354,6 +356,59 @@ async function summaryRegion(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { receiptUnidentified, receiptOutOfScope, refusedReused, transientKept, tabsNoOverwrite, tabsNoCrossClear, storageWriteFails, amendmentWaits, amendmentUnreadable, outcomePaged, summaryRegion };
+/** H3: two HODs. HOD A corrected a returned booking after month-end; HOD B approves or returns it from the HOD queue. */
+async function hodQueue(browser, base) {
+  const at = `${date}T11:00:00Z`;
+  const fixed = { submission: { submissionId: uuid(7300), createdBy: 7, kind: 'Rejection', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', currentVersion: 2,
+    createdAt: `${date}T07:00:00Z`, amendsSubmissionId: null, isReversal: false,
+    versions: [{ versionNo: 1, payload: rej('Synthetic Defect A'), submittedBy: 7, submittedAt: `${date}T07:00:00Z` },
+      { versionNo: 2, payload: rej('Synthetic Defect B'), submittedBy: 43, submittedAt: at, note: 'month-end: wrong defect (synthetic)', route: 'HodResolution' }],
+    decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${date}T08:00:00Z`, versionNo: 1, reasonCode: 'WrongDefect' }] },
+    statusText: 'Corrected by the HOD after month-end, awaiting another HOD', awaiting: 'another_hod', changesFromPrevious: [{ field: 'Defect', before: 'Synthetic Defect A', after: 'Synthetic Defect B' }] };
+  const routes = { summary: () => twoRows([], []), list: u => u.searchParams.get('hodRoute') === 'true' && u.searchParams.get('status') === 'Submitted' ? [fixed] : [] };
+  const heading = /^Corrected after month-end, awaiting another HOD/;
+  // HOD A, who corrected it: listed, told another HOD signs it, no decision buttons
+  const stA = { errors: [] };
+  const A = await reviewerPage(browser, base, stA, 'PlantQualityManager', 43, routes);
+  try {
+    const sec = A.page.locator('section', { has: A.page.getByRole('heading', { name: heading }) });
+    await sec.waitFor({ timeout: 4000 });
+    assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Corrected after month-end, awaiting another HOD (1)');
+    await sec.getByText('You corrected this booking: another HOD approves or returns it.').waitFor({ timeout: 2000 });
+    assert.equal(await sec.getByRole('button', { name: /Approve|Return/ }).count(), 0, 'the HOD who corrected it cannot sign it');
+    assert.ok(stA.reads.some(r => r.includes('status=Submitted') && r.includes('hodRoute=true') && r.includes('order=oldest')), 'the HOD queue is read by its route');
+    assert.equal(await sec.getAttribute('aria-labelledby'), 'hrTitle');
+    assert.deepEqual(stA.errors, []);
+  } finally { await A.context.close(); }
+  // HOD B: approves version 2, then (again) returns it with a reason and a note
+  const stB = { errors: [] };
+  const B = await reviewerPage(browser, base, stB, 'PlantQualityManager', 44, routes);
+  try {
+    const sh = newShared(b => ({ json: receiptFor(b) }));
+    await routeDecisions(B.page, sh, 'B');
+    const sec = B.page.locator('section', { has: B.page.getByRole('heading', { name: heading }) });
+    await sec.waitFor({ timeout: 4000 });
+    await sec.getByText('Corrected by').first().waitFor({ timeout: 2000 });
+    await sec.getByRole('button', { name: 'Approve' }).click();
+    await B.page.getByText('Approving records your signature on this exact version, corrected by another HOD after month-end.', { exact: false }).waitFor({ timeout: 4000 });
+    await B.page.locator('#dlgOk').click();
+    await until(B.page, () => sh.singles.length === 1, 'the approval');
+    assert.deepEqual([sh.singles[0].body.decision, sh.singles[0].body.version], ['Approve', 2]);
+    await sec.getByRole('button', { name: 'Return' }).waitFor({ timeout: 4000 });
+    await B.page.locator('section', { has: B.page.getByRole('heading', { name: heading }) }).getByRole('button', { name: 'Return' }).click();
+    await B.page.locator('#dlg select[name="reason"]').selectOption('WrongModel');
+    await B.page.locator('#dlgOk').click();
+    await B.page.getByText('Say what is wrong.').waitFor({ timeout: 4000 });     // the note is required for an HOD correction
+    assert.equal(sh.singles.length, 1, 'nothing sent without the note');
+    await B.page.locator('#dlg textarea[name="note"]').fill('model was right before (synthetic)');
+    await B.page.locator('#dlgOk').click();
+    await until(B.page, () => sh.singles.length === 2, 'the return');
+    assert.deepEqual([sh.singles[1].body.decision, sh.singles[1].body.version, sh.singles[1].body.reasonCode], ['Return', 2, 'WrongModel']);
+    assert.equal(sh.groups.length, 0, 'never part of a group');
+    assert.deepEqual(stB.errors, []);
+  } finally { await B.context.close(); }
+}
+
+const checks = { receiptUnidentified, receiptOutOfScope, refusedReused, transientKept, tabsNoOverwrite, tabsNoCrossClear, storageWriteFails, amendmentWaits, amendmentUnreadable, outcomePaged, summaryRegion, hodQueue };
 module.exports = async function r61(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
