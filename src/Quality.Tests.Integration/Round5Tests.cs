@@ -48,8 +48,8 @@ public sealed class Round5Tests(SqlFixture f) : SqlTest(f)
             public Task<IReadOnlyList<EntryAggregateRow>> AggregateAsync(int shopId, DateOnly from, DateOnly to, string? shift) => throw error();
             public Task<QualityRejectionEntry?> ApplyCorrectionAsync(int shopId, long entryId, long correctionId, DateTime nowUtc, QualityRejectionEntry? r) =>
                 s.ApplyCorrectionAsync(shopId, entryId, correctionId, nowUtc, r);
-            public Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly from, DateOnly to, string? shift, int? m, int? p, int limit) =>
-                s.ListForReportAsync(shopId, from, to, shift, m, p, limit);
+            public Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly from, DateOnly to, string? shift, int? m, int? p, int limit, UsageFilter? usage = null) =>
+                s.ListForReportAsync(shopId, from, to, shift, m, p, limit, usage);
         }
     }
 

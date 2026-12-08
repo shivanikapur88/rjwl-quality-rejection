@@ -48,8 +48,8 @@ builder.Services.AddScoped<MachineAdminService>();
 builder.Services.AddScoped<UserAdminService>();
 builder.Services.AddScoped<EntryCorrectionService>();
 // R60 (Astra R59 M1): the first production day on which machine-setting usage is not a rejection (plant rule, 7 Dec 2026)
-builder.Services.AddSingleton(new ReportOptions(DateOnly.TryParse(builder.Configuration["Reports:SettingNotRejectionFrom"], System.Globalization.CultureInfo.InvariantCulture, out var settingFrom)
-    ? settingFrom : ReportOptions.PlantRuleDate));
+// R61 (Astra R60 reviewer note): absent keeps the plant rule date; a present value that is not yyyy-MM-dd stops start-up
+builder.Services.AddSingleton(ReportSettings.Options(builder.Configuration[ReportSettings.SettingNotRejectionFromKey]));
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<MachineLookupService>();
 builder.Services.AddScoped<ProductionCountService>();   // round 3
