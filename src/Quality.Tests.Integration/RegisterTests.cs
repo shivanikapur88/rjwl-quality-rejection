@@ -175,7 +175,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
 
     // ---------- §7: the synthetic two-day walkthrough ----------
     [Fact]
-    public async Task Walkthrough_day_one_is_7_percent_day_two_brings_the_period_to_8_percent()
+    public async Task Walkthrough_day_one_is_6_percent_day_two_brings_the_period_to_7_percent()
     {
         var D1 = new DateOnly(2031, 3, 3); var D2 = D1.AddDays(1);
         await using var fl = await FloorAsync(D1, "WALK");
@@ -200,7 +200,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal("stale_version", (await Decide(fl.SupA, cast, 1, Decisions.Approve)).Code);   // the reviewer must see version 2
 
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Production, Prod(m, 80, fl.Model));
-        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));       // booked once, under CR
+        await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.Setting, "MC", "MC", 1, model: fl.Model));       // usage: adds 0
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model));
         await Punch(fl.OpM, "MC-LINE", D1, "A", RegisterKinds.Rejection, Rej(m, RejectCategory.CRAM, "MC", "GDC", 2, "AIR LEAKAGE", model: fl.Model, die: fl.Die1));
 
@@ -255,8 +255,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(-8, ht.GetProperty("figures").GetProperty("adjustment").GetInt32());
         Assert.Empty((await Get(fl.SupA, periodUrl)).Body.GetProperty("wip").EnumerateArray());
         var r1 = Rates(morning1.Body);
-        Assert.Equal("Overall: 7 / 100 = 7.00%", r1["Overall"].GetProperty("text").GetString());
-        Assert.Equal((4, 100), (r1["CR"].GetProperty("rejects").GetInt32(), r1["CR"].GetProperty("production").GetInt32()));   // 2 warm-up + 1 setting + 1 casting
+        Assert.Equal("Overall: 6 / 100 = 6.00%", r1["Overall"].GetProperty("text").GetString());   // R59 revised: setting adds 0
+        Assert.Equal((3, 100), (r1["CR"].GetProperty("rejects").GetInt32(), r1["CR"].GetProperty("production").GetInt32()));   // 2 warm-up + 1 casting; setting adds 0
         Assert.Equal((1, 80), (r1["MR"].GetProperty("rejects").GetInt32(), r1["MR"].GetProperty("production").GetInt32()));
         Assert.Equal((2, 80), (r1["CRAM"].GetProperty("rejects").GetInt32(), r1["CRAM"].GetProperty("production").GetInt32()));
         var leak = Assert.Single(morning1.Body.GetProperty("leakage").EnumerateArray());
@@ -284,7 +284,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var period = await Get(fl.Mgmt, $"/api/register/reports/period?from={D1:yyyy-MM-dd}&to={D2:yyyy-MM-dd}");
         Assert.Equal(HttpStatusCode.OK, period.Status);
         var p = Rates(period.Body);
-        Assert.Equal("Overall: 8 / 100 = 8.00%", p["Overall"].GetProperty("text").GetString());   // Σ rejects / Σ production
+        Assert.Equal("Overall: 7 / 100 = 7.00%", p["Overall"].GetProperty("text").GetString());   // Σ rejects / Σ production
         Assert.Equal((3, 100), (p["CRAM"].GetProperty("rejects").GetInt32(), p["CRAM"].GetProperty("production").GetInt32()));
         Assert.Empty(period.Body.GetProperty("excluded").EnumerateArray());
         // die-wise: the die cast 100 wheels; its casting-origin rejects are 2 warm-up + 1 casting + 3 CRAM (MR and setting are not the die's)
@@ -1069,8 +1069,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var book = Xlsx.Read(new MemoryStream(file));
         var tr = book.Sheet(DprSheets.Trends);
         var row = 40 + D.Day - 1;
-        // GDC production, CR (warm-up + casting + setting), machining net of setting, MR, CRAM, warm-up, setting
-        Assert.Equal([100d, 4d, 80d, 0d, 1d, 2d, 1d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => tr[row, c] is double v ? v : -1));
+        // GDC production, CR (warm-up + casting), machining (net), MR, CRAM, warm-up, machine setting (0: setting adds 0)
+        Assert.Equal([100d, 3d, 80d, 0d, 1d, 2d, 0d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => tr[row, c] is double v ? v : -1));
         Assert.Null(tr[row + 1, 1]);                                                                    // the open day: blank
         Assert.Contains(book.Sheet("Register export").Cells.Values.OfType<string>(), x => x.Contains("4 Jun") && x.Contains("shifts not final"));
 

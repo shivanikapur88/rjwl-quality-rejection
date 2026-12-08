@@ -4,8 +4,8 @@ namespace Quality.Tests.Unit;
 
 /// <summary>
 /// Shop-floor register (db/19): the plant measurement rules on small hand-worked SYNTHETIC cases, including the round's shift
-/// walkthrough (100 cast, 80 machined; 2 warm-up, 1 setting, 1 casting defect, 1 MR, 2 CRAM = 7/100 = 7.00 %; next day no
-/// casting, 20 machined, 1 CRAM = 8/100 = 8.00 %).
+/// walkthrough (100 cast, 80 machined; 2 warm-up, 1 setting, 1 casting defect, 1 MR, 2 CRAM). R59 revised (plant rule, 7 Dec):
+/// setting usage adds 0, so 6/100 = 6.00 %; next day no casting, 20 machined, 1 CRAM = 7/100 = 7.00 %.
 /// </summary>
 public sealed class RegisterRuleTests
 {
@@ -42,22 +42,22 @@ public sealed class RegisterRuleTests
     }
 
     [Fact]
-    public void Walkthrough_day_one_is_7_percent_with_CR_MR_CRAM_split()
+    public void Walkthrough_day_one_is_6_percent_with_CR_MR_CRAM_split_and_setting_adding_0()
     {
         var r = RegisterRates.Period(DayOne(), Casting, Machining).ToDictionary(x => x.Name);
-        Assert.Equal((4, 100, 4.00m), (r["CR"].Rejects, r["CR"].Production!.Value, r["CR"].Rate!.Value));
+        Assert.Equal((3, 100, 3.00m), (r["CR"].Rejects, r["CR"].Production!.Value, r["CR"].Rate!.Value));   // 2 warm-up + 1 casting; setting 0
         Assert.Equal((1, 80), (r["MR"].Rejects, r["MR"].Production!.Value));
         Assert.Equal((2, 80), (r["CRAM"].Rejects, r["CRAM"].Production!.Value));
-        Assert.Equal((7, 100, 7.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));
-        Assert.Equal("Overall: 7 / 100 = 7.00%", r["Overall"].Text);
+        Assert.Equal((6, 100, 6.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));
+        Assert.Equal("Overall: 6 / 100 = 6.00%", r["Overall"].Text);
     }
 
     [Fact]
-    public void Walkthrough_day_two_without_casting_keeps_its_CRAM_in_the_period_8_percent()
+    public void Walkthrough_day_two_without_casting_keeps_its_CRAM_in_the_period_7_percent()
     {
         var facts = DayOne(); facts.AddRange([Prod(Gdc, D2, 0, 11), Prod(Cnc, D2, 20, 21), Rej(D2, RejectCategory.CRAM, 1)]);
         var r = RegisterRates.Period(facts, Casting, Machining).ToDictionary(x => x.Name);
-        Assert.Equal((8, 100, 8.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // Σ rejects / Σ production
+        Assert.Equal((7, 100, 7.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // Σ rejects / Σ production
         Assert.Equal((3, 100), (r["CRAM"].Rejects, r["CRAM"].Production!.Value));
         // the day alone: no casting, so its Overall rate is not assessed (never 0.00 % and never infinite)
         var day2 = RegisterRates.Period(facts.Where(f => f.ProductionDate == D2).ToList(), Casting, Machining).First(x => x.Name == "Overall");
@@ -288,7 +288,7 @@ public sealed class RegisterRuleTests
         facts.Add(Rej(D1, RejectCategory.Casting, 3, 12));
         var (kept, excluded) = UncountedRejects.Exclude(facts, new HashSet<(int, int, DateOnly, string)> { (Gdc, 12, D1, "A") });
         var r = RegisterRates.Period(kept, Casting, Machining, excluded).ToDictionary(x => x.Name);
-        Assert.Equal((7, 100, 7.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // not 10/100
+        Assert.Equal((6, 100, 6.00m), (r["Overall"].Rejects, r["Overall"].Production!.Value, r["Overall"].Rate!.Value));   // not 9/100 (setting adds 0)
         Assert.Contains("3 rejects without a production count, left out", Assert.Single(excluded));
     }
 

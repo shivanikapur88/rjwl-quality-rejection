@@ -1486,10 +1486,13 @@ public sealed class RegisterService
         }
     }
 
-    /// <summary>R55: the plant's three headline figures from the posted facts and the entries still awaiting review.</summary>
+    /// <summary>R55: the plant's three headline figures from the posted facts and the entries still awaiting review.
+    /// R59 revised (plant rules, 7 Dec): total rejection counts wheels with Warm-Up included once and machine setting at 0 (setting
+    /// usage is reported apart); total rework counts operations with RCM included once (<see cref="HeadlineFigures.RcmOperationsApproved"/>
+    /// is "of which RCM"); pending is a count of bookings, split into to verify, to approve and adjustments.</summary>
     public HeadlineFigures Headline(IReadOnlyList<PostedFact> facts, IReadOnlyList<Submission> waiting, int returned)
     {
-        static bool Wheel(RegisterPayload p) => p.Category is not (RejectCategory.WarmUp or RejectCategory.Setting);
+        static bool Wheel(RegisterPayload p) => RejectCategory.CountsAsRejection(p.Category);
         var rej = facts.Where(f => f.Kind == RegisterKinds.Rejection).Select(f => f.Payload).ToList();
         var rework = facts.Where(f => f.Kind == RegisterKinds.Rework).Select(f => f.Payload).ToList();
         var fresh = waiting.Where(x => x.AmendsSubmissionId is null && SubmissionStatus.IsAwaitingReview(x.Status)).ToList();
@@ -1499,7 +1502,7 @@ public sealed class RegisterService
         return new HeadlineFigures(rej.Where(Wheel).Sum(p => p.Quantity ?? 0), awaitingWheels,
             rej.Where(p => p.Category == RejectCategory.WarmUp).Sum(p => p.Quantity ?? 0), rej.Where(p => p.Category == RejectCategory.Setting).Sum(p => p.Quantity ?? 0),
             // R59: RCM is rework at the casting shop: the earlier GDC rework and the matrix's group 1–2 (GDC and Post Operations)
-            rework.Where(p => !IsRcm(p)).Sum(p => p.Operations ?? 0), rework.Where(IsRcm).Sum(p => p.Operations ?? 0),
+            rework.Sum(p => p.Operations ?? 0), rework.Where(IsRcm).Sum(p => p.Operations ?? 0),
             _options.TwoLevel ? submitted : 0, _options.TwoLevel ? verified : submitted, returned, _options.TwoLevel, adjustments);
     }
 }

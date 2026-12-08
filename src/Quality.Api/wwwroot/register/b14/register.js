@@ -1757,7 +1757,7 @@
           if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c), small: pts.length > 1 && pointFor(station.stage, c) ? pointLabel(pointFor(station.stage, c).code) : null })), v.category, x => { v.category = x; v.defect = null; draw(); }));
           if (['Casting', 'MR', 'CRAM'].includes(v.category)) fields.append(defectPick(opts2.filter(o => o.category === v.category)));
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
-          else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting rejects have no defect name. They count once, in CR (casting rejection).' }));
+          else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting usage has no defect name. It is an operational count: it adds 0 to MR, CR and total rejection.' }));
           fields.append(field('Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(['WarmUp', 'Casting', 'CRAM'].includes(v.category)));
           break;
@@ -2690,14 +2690,17 @@
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));
   }
 
-  /** R55: the three figures management reads first (wheels rejected and signed off, wheels still awaiting sign-off, rework operations). */
+  /** R55: the three figures management reads first. R59 revised (plant rules): approved total rejection in wheels (Warm-Up included
+   *  once, setting usage adds 0), approved total rework in operations (RCM included once), and pending entries as a count of bookings
+   *  split into to verify, to approve and adjustments. */
   function managementFigures(f) {
     if (!f) return null;
     const k = (n, label, cls) => el('div', { class: 'kpi' + (cls ? ' ' + cls : '') }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: label }));
+    const pending = (f.awaitingVerification || 0) + (f.awaitingApproval || 0) + (f.adjustmentsAwaitingApproval || 0);
     return el('section', { class: 'card', 'aria-labelledby': 'mfTitle' }, el('h2', { id: 'mfTitle', text: 'The three figures' }),
-      el('div', { class: 'kpis' }, k(f.rejectedApproved, 'Rejected wheels, approved'), k(f.rejectedAwaitingSignOff, 'Rejected wheels awaiting sign-off'), k(f.reworkOperationsApproved, 'Rework operations, approved')),
-      el('p', { class: 'muted', text: T('Warm-up {0} and setting {1} wheels are counted apart. RCM operations (GDC rework): {2}. Waiting: {3} to verify, {4} to approve, {5} returned.',
-        fmtN(f.warmUpApproved), fmtN(f.settingApproved), fmtN(f.rcmOperationsApproved), fmtN(f.awaitingVerification), fmtN(f.awaitingApproval), fmtN(f.returned)) }),
+      el('div', { class: 'kpis' }, k(f.rejectedApproved, 'Total rejection, approved (wheels)'), k(f.reworkOperationsApproved, 'Total rework, approved (operations)'), k(pending, 'Entries pending (bookings)')),
+      el('p', { class: 'muted', text: T('Of which Warm-Up: {0} wheels. Of which RCM: {1} operations. Machine setting usage: {2} wheels (adds 0). Pending entries: {3} to verify, {4} to approve, {5} adjustments; {6} returned.',
+        fmtN(f.warmUpApproved), fmtN(f.rcmOperationsApproved), fmtN(f.settingApproved), fmtN(f.awaitingVerification), fmtN(f.awaitingApproval), fmtN(f.adjustmentsAwaitingApproval || 0), fmtN(f.returned)) }),
       // R56 (Astra R55 H3): an amendment or reversal changes the approved figure only once the HOD approves it
       f.adjustmentsAwaitingApproval ? el('p', { class: 'note warn', role: 'status', text: T(f.adjustmentsAwaitingApproval === 1 ? '{0} amendment or reversal awaits HOD approval; the approved figure changes when it is approved.' : '{0} amendments or reversals await HOD approval; the approved figure changes when they are approved.', fmtN(f.adjustmentsAwaitingApproval)) }) : null);
   }

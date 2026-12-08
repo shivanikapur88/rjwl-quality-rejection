@@ -62,12 +62,16 @@ public static class ReturnReasons
     public static readonly IReadOnlyList<string> All = [WrongDefect, WrongQuantity, WrongModel, WrongStage, WrongDateShift, Other];
 }
 
-/// <summary>Reject categories. CR = warm-up + machine setting + casting defects (setting is booked ONCE, under CR, traced to its machine).</summary>
+/// <summary>Reject categories. CR = warm-up + casting defects. R59 revised (plant rule, 7 Dec): machine setting is an OPERATIONAL
+/// count of wheels used to set a machine. It adds ZERO to MR, CR and total rejection (those wheels are already counted among the
+/// casting defects), so it is kept apart from every rejection figure and reported only as "setting usage".</summary>
 public static class RejectCategory
 {
     public const string WarmUp = "WarmUp", Setting = "Setting", Casting = "Casting", MR = "MR", CRAM = "CRAM";
     public static readonly IReadOnlyList<string> All = [WarmUp, Setting, Casting, MR, CRAM];
-    public static bool IsCr(string? c) => c is WarmUp or Setting or Casting;
+    public static bool IsCr(string? c) => c is WarmUp or Casting;
+    /// <summary>R59 revised: whether a booking of this category counts in rejection figures (every category but setting usage).</summary>
+    public static bool CountsAsRejection(string? c) => c is not Setting;
 }
 
 /// <summary>Where a defect was FOUND (detection stage) is kept apart from where it was MADE (source stage).</summary>

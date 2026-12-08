@@ -24,10 +24,11 @@ public static class DprSheets
     public static string ForOption(DefectOption o) => o.SourceSheet;
 }
 
-/// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + machine setting (setting is booked once, under CR).
-/// Machining production is NET of setting, as the register counts it and as "Rej. Trends" keeps it.</summary>
+/// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + the "Machine setting" column. R59 revised (plant rule): the
+/// register books setting as usage that adds 0, so a day built from the register carries 0 in <see cref="MachineSetting"/> and the
+/// usage apart in <see cref="SettingUsage"/>; a plant workbook's column is read as it stands. Machining production is NET.</summary>
 public sealed record DprDay(DateOnly Date, int? GdcProduction, int? WarmUp, int? CastingDefects, int? MachineSetting, int? MachiningProduction, int? Mr,
-    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false)
+    int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false, int? SettingUsage = null)
 {
     /// <summary>CR as the register computes it, or (read from a workbook, <see cref="FromSheet"/>) exactly as "Rej. Trends" records
     /// it: B4 (Astra H1) a blank CR cell stays blank, it is never filled in from the other cells.</summary>
@@ -58,9 +59,11 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 }
 
 /// <summary>One model row of a stage sheet on one day. Processed = column D (GDC production; "received" in machining, which is
-/// net production + setting). Defects are keyed by the sheet's column heading.</summary>
+/// net production + setting). Defects are keyed by the sheet's column heading. R59 revised: a row built from the register has
+/// Setting 0 (setting adds 0 to rejection) and the wheels used to set machines in <see cref="SettingUsage"/>.</summary>
 public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, int? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
+    public int SettingUsage { get; init; }
     public int Rejected => Defects.Values.Sum() + (Sheet == DprSheets.Gdc ? WarmUp : 0);
 }
 
@@ -145,12 +148,13 @@ public static class RegisterDpr
                 gdcProd.Count > 0 ? gdcProd.Sum(f => f.Payload.Produced ?? 0) : null,
                 gdcAny ? Sum(Cat(RejectCategory.WarmUp)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.Casting)) : null,
-                mcAny ? Sum(Cat(RejectCategory.Setting)) : null,
+                mcAny ? 0 : null,   // R59 revised: setting adds 0 to rejection (its usage is SettingUsage below)
                 mcProd.Count > 0 ? mcProd.Sum(f => f.Payload.Produced ?? 0) : null,
                 mcAny ? Sum(Cat(RejectCategory.MR)) : null,
                 mcAny ? Sum(Cat(RejectCategory.CRAM, Stages.Machining)) : null,
                 mcAny || ptAny ? Sum(Cat(RejectCategory.CRAM, Stages.PreTreatment)) : null,
-                mcAny || ptAny || fiAny ? Sum(Cat(RejectCategory.CRAM, Stages.Final)) : null));
+                mcAny || ptAny || fiAny ? Sum(Cat(RejectCategory.CRAM, Stages.Final)) : null,
+                SettingUsage: mcAny ? Sum(Cat(RejectCategory.Setting)) : null));
 
             // stage-sheet rows: one per model and sheet
             var keys = new HashSet<(string Sheet, string Model)>();
@@ -164,16 +168,16 @@ public static class RegisterDpr
                 var defects = mine.Where(f => f.Payload.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM)
                     .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0));
                 var warm = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.WarmUp).Sum(f => f.Payload.Quantity ?? 0) : 0;
-                var setting = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
+                var usage = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
                 int? processed = sheet switch
                 {
                     DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => f.Payload.Produced ?? 0) : null,
-                    // "received" in machining: net production + the setting rejects of the model that day (net = received - setting)
-                    DprSheets.Mr or DprSheets.CramMc => mcProd.Where(Mine).ToList() is { Count: > 0 } m
-                        ? m.Sum(f => f.Payload.Produced ?? 0) + rej.Where(f => Mine(f) && f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : null,
+                    // "received" in machining: net production (R59 revised: setting adds 0, so the SETTING column is 0 and
+                    // net = received - 0; the setting usage is reported apart)
+                    DprSheets.Mr or DprSheets.CramMc => mcProd.Where(Mine).ToList() is { Count: > 0 } m ? m.Sum(f => f.Payload.Produced ?? 0) : null,
                     _ => null,
                 };
-                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, setting));
+                rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage });
             }
             foreach (var f in day.Where(f => f.Kind == RegisterKinds.Rework))
                 rework.Add(new DprReworkRow(date, f.Payload.ReworkStage ?? "", f.Payload.ReworkOperation ?? "", string.IsNullOrWhiteSpace(f.Payload.Defect) ? null : f.Payload.Defect, f.Payload.Operations ?? 0));

@@ -28,7 +28,7 @@ public static class RegisterValidation
                 // R59: casting defects are also found at Post Operations (its own list); warm-up only at GDC
                 if (p.Category == RejectCategory.WarmUp) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up is booked at GDC only.");
                 if (p.Category == RejectCategory.Casting) Need(p.SourceStage == Stages.Gdc && p.DetectionStage is Stages.Gdc or Stages.PostOps, "Casting defects are made at casting and found at GDC or Post Operations.");
-                if (p.Category == RejectCategory.Setting) Need(p.DetectionStage == Stages.Machining && p.SourceStage == Stages.Machining, "Machine setting rejects are punched in machining (they count once, under CR).");
+                if (p.Category == RejectCategory.Setting) Need(p.DetectionStage == Stages.Machining && p.SourceStage == Stages.Machining, "Machine setting usage is punched in machining (an operational count: it adds 0 to MR, CR and total rejection).");
                 if (p.Category == RejectCategory.MR) Need(p.SourceStage == Stages.Machining && p.DetectionStage == Stages.Machining, "An MR reject is made and found in machining.");
                 if (p.Category == RejectCategory.CRAM) Need(p.SourceStage == Stages.Gdc && p.DetectionStage is Stages.Machining or Stages.PreTreatment or Stages.Final, "A CRAM reject is a casting defect found after casting (machining, PT or final).");
                 if (p.Category is RejectCategory.Casting or RejectCategory.MR or RejectCategory.CRAM) Need(!string.IsNullOrWhiteSpace(p.Defect), "Choose the defect.");
@@ -129,12 +129,13 @@ public static class RegisterRates
         var prod = facts.Where(f => f.Kind == RegisterKinds.Production).ToList();
         int gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0), mc = prod.Where(f => machiningShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0);
         var hasGdc = prod.Any(f => castingShops.Contains(f.ShopId)); var hasMc = prod.Any(f => machiningShops.Contains(f.ShopId));
-        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Setting) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
+        // R59 revised: setting usage adds 0 (plant rule); the machining denominator is unchanged (pending a signed example)
+        int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
         var excl = (missingCounts ?? []).ToList();
         PeriodRate Make(string n, int r, int? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
         return [
             Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
-            Make("CR", cr, hasGdc ? gdc : null, "warm-up + setting + casting defects over GDC production"),
+            Make("CR", cr, hasGdc ? gdc : null, "warm-up + casting defects over GDC production (setting usage adds 0)"),
             Make("MR", mr, hasMc ? mc : null, "machining rejects over machining production"),
             Make("CRAM", cram, hasMc ? mc : null, "casting defects found after casting over machining production"),
         ];

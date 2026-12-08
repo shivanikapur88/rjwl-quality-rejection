@@ -105,8 +105,8 @@ public sealed partial class RegisterTests
         Assert.Equal("complete", done.GetProperty("status").GetString());
         var views = done.GetProperty("views").EnumerateArray().ToDictionary(v => v.GetProperty("point").GetString()!);
         Assert.Equal(["1", "2", "3A", "3B", "4", "5"], views.Keys.Order().ToArray());
-        // MR sheet: the Total includes SETTING (2 + 1); the CRAM sheet holds the air leakage
-        Assert.Equal(3, views["3A"].GetProperty("totalRow").GetProperty("total").GetProperty("qty").GetInt32());
+        // MR sheet: R59 revised, SETTING is usage and adds 0, so the Total is the MR 2; the CRAM sheet holds the air leakage
+        Assert.Equal(2, views["3A"].GetProperty("totalRow").GetProperty("total").GetProperty("qty").GetInt32());
         Assert.True(views["3A"].GetProperty("hasSetting").GetBoolean());
         Assert.Equal(1, views["3B"].GetProperty("totalRow").GetProperty("total").GetProperty("qty").GetInt32());
         // the rework report counts operations beside bookings

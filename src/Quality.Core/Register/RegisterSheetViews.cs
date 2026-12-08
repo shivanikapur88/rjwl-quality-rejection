@@ -81,8 +81,8 @@ public static class RegisterSheetViews
             if (setting) cols.Add(SettingColumn);
             string? ColOf(PostedFact f) => f.Payload.Category == RejectCategory.Setting ? SettingColumn : defectCats.Contains(f.Payload.Category!) ? f.Payload.Defect ?? "" : null;
             SheetCell Cell(IEnumerable<PostedFact> x) { var l = x.ToList(); return new SheetCell(l.Sum(f => f.Payload.Quantity ?? 0), l.Select(f => f.SubmissionId).Distinct().Count()); }
-            // the printed Total: every defect column (SETTING included on MR), never Warm-Up
-            bool InTotal(PostedFact f) => f.Payload.Category != RejectCategory.WarmUp;
+            // the printed Total: every defect column, never Warm-Up and (R59 revised, plant rule) never SETTING: setting usage adds 0
+            bool InTotal(PostedFact f) => f.Payload.Category is not (RejectCategory.WarmUp or RejectCategory.Setting);
             SheetRow Row(string model, string cav, IReadOnlyList<PostedFact> x) => new(model, cav,
                 cols.ToDictionary(c => c, c => Cell(x.Where(f => ColOf(f) == c)), StringComparer.Ordinal),
                 Cell(x.Where(InTotal)), warm ? Cell(x.Where(f => f.Payload.Category == RejectCategory.WarmUp)) : null);
@@ -90,7 +90,7 @@ public static class RegisterSheetViews
                 .OrderBy(g => g.Key.M, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Key.C == CavityUnreadable || g.Key.C == CavityNotRecorded ? 1 : 0).ThenBy(g => g.Key.C, StringComparer.OrdinalIgnoreCase)
                 .Select(g => Row(g.Key.M, g.Key.C, g.ToList())).ToList();
             var rule = warm ? "Total = the defect columns; Warm-Up (column C) is not in Total"
-                : setting ? "Total = the MR columns and SETTING"
+                : setting ? "Total = the MR columns; SETTING is usage and adds 0"
                 : "Total = the defect columns";
             views.Add(new SheetView(bp.Code, bp.Name, bp.Stage, cols, rule, rows, Row("Total", "", mine), warm, setting, Stages.NoMachine(bp.Stage)));
         }
@@ -129,8 +129,11 @@ public static class RegisterSheetViews
         var hSetting = Q(f => f.Payload.Category == RejectCategory.Setting);
         var hMr = Q(f => f.Payload.Category == RejectCategory.MR);
         int hCram(string s) => Q(f => f.Payload.Category == RejectCategory.CRAM && f.Payload.DetectionStage == s);
-        var hCr = hWarm + hCastGdc + hCastPo + hSetting;
-        var rcm = reworkFacts.Where(f => f.Payload.ReworkStage == BookingPoints.G12 || f.Payload.ReworkStage == Stages.Gdc).Sum(f => f.Payload.Operations ?? 0);
+        // R59 revised (plant rule, 7 Dec): setting usage adds 0 to MR, CR and total rejection; Warm-Up is in total rejection once
+        var hCr = hWarm + hCastGdc + hCastPo;
+        var hTotal = hCr + hMr + hCram(Stages.Machining) + hCram(Stages.PreTreatment) + hCram(Stages.Final);
+        var printedTotal = warmUp + Tot(gdc) + Tot(po) + Tot(mr) + Tot(cramMc) + Tot(cramPt) + Tot(cramFi);
+        var rcm = reworkFacts.Where(f => RcmRule.IsRcm(f.Payload)).Sum(f => f.Payload.Operations ?? 0);
         var rwAll = reworkFacts.Sum(f => f.Payload.Operations ?? 0);
         var rwMapped = rework.Where(r => r.Dpr != Unmapped).Sum(r => r.Operations);
         var bridge = new List<BridgeLine>
@@ -141,17 +144,19 @@ public static class RegisterSheetViews
                 "The GDC Total adds the defect columns only (D:AD)."),
             new("Post Operations casting defects", "Post Operations Total (AD)", Tot(po), "Casting defects found at Post Operations (in CR)", hCastPo, "GDC Stage, under each option's DPR heading", hCastPo, Tot(po) == hCastPo,
                 "Post Operations has no Warm-Up. Its defects go to the GDC Stage sheet under the DPR heading set in the catalogue (plant decision)."),
-            new("Setting", "Machining MR column SETTING (H)", settingQ, "Machine setting (in CR, not MR)", hSetting, "Rej. Trends: Machine setting; Machine shop MR: SETTING", hSetting, settingQ == hSetting,
-                "SETTING is inside the MR sheet's Total but counts once, under CR."),
-            new("MR", "Machining MR Total (W) − SETTING", Tot(mr) - settingQ, "MR", hMr, "Rej. Trends: MR", hMr, Tot(mr) - settingQ == hMr,
-                $"The MR sheet's Total ({Tot(mr)}) includes SETTING ({settingQ}); the register's MR does not."),
-            new("CR", "Warm-Up + GDC Total + Post Operations Total + SETTING", warmUp + Tot(gdc) + Tot(po) + settingQ, "CR", hCr, "Rej. Trends: CR", hCr, warmUp + Tot(gdc) + Tot(po) + settingQ == hCr, "CR = Warm-Up + casting defects (GDC and Post Operations) + setting."),
+            new("Setting usage", "Machining MR column SETTING (H)", settingQ, "Machine setting usage (adds 0)", hSetting, "\"Setting usage\" sheet; Rej. Trends Machine setting and MR SETTING are 0", 0, settingQ == hSetting,
+                "An operational count of wheels used to set machines: it adds 0 to MR, CR and total rejection (plant rule)."),
+            new("MR", "Machining MR Total (W)", Tot(mr), "MR", hMr, "Rej. Trends: MR", hMr, Tot(mr) == hMr,
+                "The MR Total adds the MR defect columns only; SETTING is not in it."),
+            new("CR", "Warm-Up + GDC Total + Post Operations Total", warmUp + Tot(gdc) + Tot(po), "CR", hCr, "Rej. Trends: CR", hCr, warmUp + Tot(gdc) + Tot(po) == hCr, "CR = Warm-Up + casting defects (GDC and Post Operations); setting adds 0."),
             new("CRAM at machining", "Machining CRAM Total", Tot(cramMc), "CRAM (machining)", hCram(Stages.Machining), "Machine shop CRAM", hCram(Stages.Machining), Tot(cramMc) == hCram(Stages.Machining), ""),
             new("CRAM at PT", "PT CRAM Total", Tot(cramPt), "CRAM (PT)", hCram(Stages.PreTreatment), "PT", hCram(Stages.PreTreatment), Tot(cramPt) == hCram(Stages.PreTreatment), ""),
             new("CRAM at FI", "FI CRAM Total (AI)", Tot(cramFi), "CRAM (FI)", hCram(Stages.Final), "FI", hCram(Stages.Final), Tot(cramFi) == hCram(Stages.Final), ""),
-            new("RCM", "Rework 1–2 operations", rcm, "RCM operations (rework at the casting shop)", rcm, "Detailed Rework Data: RCM columns", null, true,
-                "Operations, not wheels; not in any rejection total. The dashboard's rework total leaves RCM out."),
-            new("Rework operations", "Rework report total", rework.Sum(r => r.Operations), "Rework operations approved", rwAll, "Detailed Rework Data (mapped columns)", rwMapped, rework.Sum(r => r.Operations) == rwAll,
+            new("Total rejection", "Warm-Up + every sheet's Total", printedTotal, "Total rejection approved (wheels, Warm-Up included once)", hTotal, "Rej. Trends: CR + MR + CRAM", hTotal, printedTotal == hTotal,
+                $"Each printed Total leaves Warm-Up out ({warmUp} on GDC); the headline adds it once. Setting usage adds 0."),
+            new("RCM", "Rework 1–2 operations", rcm, "of which RCM (rework at the casting shop)", rcm, "Detailed Rework Data: RCM columns", null, true,
+                "Operations, not wheels; inside total rework once (plant rule), never in a rejection total. The morning dashboard v39 rework total leaves RCM out."),
+            new("Rework operations", "Rework report total", rework.Sum(r => r.Operations), "Total rework approved (operations, RCM included)", rwAll, "Detailed Rework Data (mapped columns)", rwMapped, rework.Sum(r => r.Operations) == rwAll,
                 rwAll == rwMapped ? "Operations, not wheels: no unique-wheel or first-pass-yield figure is drawn from them." : $"{rwAll - rwMapped} operations are unmapped (no Detailed Rework Data column yet); they stay in the register and are listed in the notes."),
         };
         foreach (var b in bridge.Where(b => !b.Agrees)) unresolved.Add($"Bridge \"{b.Measure}\": the sheet shows {b.PrintedQty}, the register {b.HeadlineQty}.");

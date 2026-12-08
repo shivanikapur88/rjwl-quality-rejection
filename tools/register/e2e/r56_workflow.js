@@ -141,7 +141,8 @@ async function adjustments(browser, base) {
   try {
     const card = page.locator('section', { has: page.getByRole('heading', { name: 'The three figures' }) });
     await card.waitFor();
-    assert.match(await card.locator('.kpi').nth(0).innerText(), /4[\s\S]*Rejected wheels, approved/);
+    assert.match(await card.locator('.kpi').nth(0).innerText(), /4[\s\S]*Total rejection, approved \(wheels\)/);
+    assert.match(await card.locator('.kpi').nth(2).innerText(), /3[\s\S]*Entries pending \(bookings\)/);   // 1 to verify + 2 adjustments
     await card.getByText('2 amendments or reversals await HOD approval; the approved figure changes when they are approved.').waitFor({ timeout: 3000 });
     await shot(page, 'r56_management_adjustments_apart');
     assert.deepEqual(st.errors, []);

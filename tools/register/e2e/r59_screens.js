@@ -108,7 +108,7 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 1', modelId: M, dieId: die.S2, bookingPoint: '2' }, '2 Post Operations · Post-op fault 1, cavity S2');
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 2', modelId: M, cavityUnreadable: true, bookingPoint: '2' }, '2 Post Operations · cavity cannot be read (explicit, no die)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1');
-  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'Setting', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, modelId: M, bookingPoint: '3A' }, '3A Machining MR · SETTING 1 (inside the MR Total, counted once in CR)');
+  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'Setting', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, modelId: M, bookingPoint: '3A' }, '3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, bookingPoint: '3B' }, '3B Machining CRAM · AIR LEAKAGE 1');
   await book('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, modelId: M }, '3B rework · Welding · Weld fault 1 · 2 operations, 1 booking');
   await book('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'POROSITY', modelId: M, dieId: die.S2, castingDate: castDay, castingShift: 'A', bookingPoint: '4' }, '4 PT CRAM · POROSITY 1 (casting day and shift kept)');
@@ -198,12 +198,14 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     check('sheet 1 (GDC): Warm-Up 3 beside a printed defect Total of 2 for the R59 model, cavity S1', gdcS1 && gdcS1.warmUp && gdcS1.warmUp.qty === 3 && gdcS1.total.qty === 2, JSON.stringify(gdcS1 && { warm: gdcS1.warmUp, total: gdcS1.total }));
     check('sheet 2 (Post Operations): cavity S2 and an explicit "unreadable" row, no Warm-Up column', mine('2').some(r => r.cavity === 'S2') && mine('2').some(r => /unreadable/i.test(r.cavity)) && !v['2'].hasWarmUp, mine('2').map(r => r.cavity).join(','));
     const mr = mine('3A')[0];
-    check('sheet 3A (MR): the Total includes SETTING (1 + 1)', mr && mr.total.qty === 2 && v['3A'].hasSetting, JSON.stringify(mr && mr.total));
+    // R59 revised (plant rule, 7 Dec): SETTING is usage shown in its column and adds 0 to the MR Total
+    check('sheet 3A (MR): SETTING 1 shown, the Total is the MR 1 only (setting adds 0)', mr && mr.total.qty === 1 && mr.cells.SETTING && mr.cells.SETTING.qty === 1 && v['3A'].hasSetting, JSON.stringify(mr && { total: mr.total, setting: mr.cells.SETTING }));
     check('sheets 3B, 4 and 5: Air Leakage at 3B, Porosity at 4 (PT), Paint Peel Off at 5 (FI)', (mine('3B')[0] || {}).total?.qty === 1 && (mine('4')[0] || {}).total?.qty === 1 && (mine('5')[0] || {}).total?.qty === 1);
     const rw = after.rework.filter(r => r.operation === 'WELD');
     check('rework report: 3B two welds (1 booking) and the PT example two welds (1 booking), operations beside bookings', rw.some(r => r.bookingPoint === '3B' && r.operations === 2 && r.bookings === 1) && rw.some(r => r.bookingPoint === '4' && r.operations === 2 && r.bookings === 1), JSON.stringify(rw.map(r => [r.bookingPoint, r.operations, r.bookings, r.dpr])));
     const bridge = Object.fromEntries(after.bridge.map(b => [b.measure, b]));
-    check('bridge: Warm-Up, Setting and RCM are separate lines that name their DPR measure', ['Warm-Up', 'Setting', 'RCM'].every(k => Object.keys(bridge).some(m => m.startsWith(k))), Object.keys(bridge).join(' | '));
+    check('bridge: Warm-Up, Setting usage, Total rejection and RCM are separate lines that name their DPR measure', ['Warm-Up', 'Setting usage', 'Total rejection', 'RCM'].every(k => Object.keys(bridge).some(m => m.startsWith(k))), Object.keys(bridge).join(' | '));
+    check('bridge: setting usage adds 0 (its DPR measure is 0) and total rework counts RCM once ("of which RCM")', bridge['Setting usage'] && bridge['Setting usage'].dprQty === 0 && /of which RCM/.test((bridge.RCM || {}).headline || '') && /RCM included/.test((bridge['Rework operations'] || {}).headline || ''));
 
     // ---- Management: the six sheets, rework report and bridge
     const mg = await actor(browser, 'desktop'); const gp = mg.page;
@@ -211,7 +213,7 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     await gp.getByRole('button', { name: 'Booking points', exact: true }).click(); await settle(gp);
     t = await appText(gp);
     check('management: the Booking points view shows six sheets, the rework report and the bridge', (await gp.locator('#app table').count()) >= 8 && /Rework/.test(t) && /Warm-Up/.test(t));
-    await shot(gp, 'r59_management_six_booking_points', 'desktop', 'Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; MR Total with SETTING), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR');
+    await shot(gp, 'r59_management_six_booking_points', 'desktop', 'Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; SETTING usage outside the MR Total), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR');
     await shot(gp, 'r59_management_six_booking_points', 'tablet', 'The same view on a tablet');
     await axe(gp, 'management booking points');
     await gp.getByRole('button', { name: /Hindi|हिन्दी/ }).click(); await settle(gp);

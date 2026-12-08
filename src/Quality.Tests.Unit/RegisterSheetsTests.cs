@@ -120,13 +120,14 @@ public sealed class RegisterSheetsTests
         var m = Month();
         Assert.Equal([D1, D2], m.Days.Select(d => d.Date));
         var d1 = m.Days[0];
-        Assert.Equal((160, 4, 3, 2), (d1.GdcProduction!.Value, d1.WarmUp!.Value, d1.CastingDefects!.Value, d1.MachineSetting!.Value));
-        Assert.Equal(4 + 3 + 2, d1.Cr);                                   // CR = warm-up + casting defects + setting
+        // R59 revised (plant rule): setting adds 0 to rejection; its usage (2 wheels) is kept apart
+        Assert.Equal((160, 4, 3, 0, 2), (d1.GdcProduction!.Value, d1.WarmUp!.Value, d1.CastingDefects!.Value, d1.MachineSetting!.Value, d1.SettingUsage!.Value));
+        Assert.Equal(4 + 3, d1.Cr);                                       // CR = warm-up + casting defects
         Assert.Equal((130, 1, 4), (d1.MachiningProduction!.Value, d1.Mr!.Value, d1.Cram!.Value));
         Assert.Equal(0, m.Days[1].GdcProduction);                         // no casting: a confirmed 0, not blank
         Assert.Contains(m.Notes, n => n.Contains("left out") && n.Contains("shifts not final"));
         var mr = m.Rows.Single(r => r.Date == D1 && r.Sheet == DprSheets.Mr && r.Model == "SYN-MODEL-A");
-        Assert.Equal((82, 2), (mr.Processed!.Value, mr.Setting));         // received = net 80 + setting 2
+        Assert.Equal((80, 0, 2), (mr.Processed!.Value, mr.Setting, mr.SettingUsage));   // received = net 80; setting 0, usage 2
     }
 
     [Fact]
@@ -153,9 +154,9 @@ public sealed class RegisterSheetsTests
     {
         var book = Xlsx.Read(new MemoryStream(DprWorkbook.Write(Month(), Layout, "Synthetic test").File));
         var tr = book.Sheet(DprSheets.Trends);
-        // Rej. Trends from row 41: B GDC production, C CR (setting included), G machining net of setting, H MR, K CRAM, R warm-up, S setting
+        // Rej. Trends from row 41: B GDC production, C CR, G machining (net), H MR, K CRAM, R warm-up, S machine setting (0: adds 0)
         Assert.Equal(Xlsx.Serial(D1), (double)tr[40, 0]!);
-        Assert.Equal([160d, 9d, 130d, 1d, 4d, 4d, 2d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => (double)tr[40, c]!));
+        Assert.Equal([160d, 7d, 130d, 1d, 4d, 4d, 0d], new[] { 1, 2, 6, 7, 10, 17, 18 }.Select(c => (double)tr[40, c]!));
         Assert.Null(tr[44, 1]);                                           // day 5 not exported: its date only, every count blank
         Assert.Equal(Xlsx.Serial(D5), (double)tr[44, 0]!);
         var gdc = book.Sheet(DprSheets.Gdc);
@@ -164,11 +165,15 @@ public sealed class RegisterSheetsTests
         Assert.Equal("SYN-MODEL-A", gdc.Text(4 + 39, 2));                 // day 2 starts its own 39-row block
         var mr = book.Sheet(DprSheets.Mr);
         Assert.Equal(("Received", "SYN-MR-A", "SETTING", "Rej. Qty"), (mr.Text(2, 3), mr.Text(2, 4), mr.Text(2, 5), mr.Text(2, 6)));
-        Assert.Equal((82d, 1d, 2d, 1d), ((double)mr[4, 3]!, (double)mr[4, 4]!, (double)mr[4, 5]!, (double)mr[4, 6]!));   // Rej. Qty leaves setting out
+        Assert.Equal((80d, 1d, null, 1d), ((double)mr[4, 3]!, (double)mr[4, 4]!, mr[4, 5], (double)mr[4, 6]!));   // SETTING blank: setting adds 0
+        // the usage is on its own sheet, which the dashboard does not read
+        var su = book.Sheet(DprWorkbook.SettingUsageSheet);
+        Assert.Equal(("Wheels used for setting", "SYN-MODEL-A", 2d), (su.Text(2, 2), su.Text(3, 1), (double)su[3, 2]!));
+        Assert.Contains(book.Sheet("Register export").Cells.Values.OfType<string>(), s => s.Contains("Machine setting usage: 2 wheels"));
         var rw = book.Sheet(DprSheets.Rework);
         Assert.Equal(("RCM Welding", "Rework Qty", "Welding", "Casting Rework", "SYN-CAUSE-2"), (rw.Text(3, 3), rw.Text(4, 3), rw.Text(3, 9), rw.Text(3, 14), rw.Text(4, 16)));
         Assert.Equal((2d, 3d), ((double)rw[5, 9]!, (double)rw[36, 26]!));   // PT welding on day 1 (row 6); the month total in row 37
-        // the dashboard's checks: CR = warm-up + casting defects + setting; net machining = received - setting; CRAM = the three CRAM sheets
+        // the dashboard's checks: CR = warm-up + casting defects + setting (0); net machining = received - setting (0); CRAM = the three CRAM sheets
         double Sum(string sheet, int col) => Enumerable.Range(4, 39 * 31).Sum(r => book.Sheet(sheet)[r, col] is double d ? d : 0);
         Assert.Equal((double)tr[40, 2]! + (double)tr[41, 2]!, Sum(DprSheets.Gdc, 30) + (double)tr[40, 18]!);
         Assert.Equal((double)tr[40, 6]! + (double)tr[41, 6]!, Sum(DprSheets.Mr, 3) - Sum(DprSheets.Mr, 5));
@@ -230,7 +235,8 @@ public sealed class RegisterSheetsTests
         Assert.Equal((new DateOnly(2031, 5, 1), new DateOnly(2031, 5, 31), D2), (b.PeriodFrom, b.PeriodTo, b.DataThrough));
         Assert.Equal(2, b.Register.Count);
         Assert.True(b.Register[1].NoCastingConfirmed);
-        Assert.Equal(9, b.Register[0].CrRegister);
+        Assert.Equal(7, b.Register[0].CrRegister);   // setting adds 0
+        Assert.DoesNotContain(b.StageDefects, s => s.DefectClass == DefectClasses.MachineSetting);
         Assert.Equal(160, b.Volumes.Where(v => v.Date == D1 && v.Basis == VolumeBases.Cast).Sum(v => v.Quantity));
         Assert.Equal(130, b.Volumes.Where(v => v.Date == D1 && v.Basis == VolumeBases.MachiningProcessed).Sum(v => v.Quantity));   // net of setting
         Assert.Equal(4, b.StageDefects.Where(s => s.Date == D1 && s.DefectClass == DefectClasses.WarmUp).Sum(s => s.Quantity));
@@ -375,8 +381,8 @@ public sealed class RegisterSheetsTests
     [Fact]
     public void B5_H4_M3_Rej_Trends_footers_and_numeric_dates_are_checked()
     {
-        // days are rows 41-71; GDC production 160 + 0, CR 9 + 0
-        var r = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total\""), ("B73", "999"), ("C73", "9"), ("A74", "\"Avg\""), ("B74", "80"), ("A75", "3"), ("B75", "5")));
+        // days are rows 41-71; GDC production 160 + 0, CR 7 + 0 (setting adds 0)
+        var r = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total\""), ("B73", "999"), ("C73", "7"), ("A74", "\"Avg\""), ("B74", "80"), ("A75", "3"), ("B75", "5")));
         Assert.Contains(r.Controls, c => c.Kind == DprControl.Fails && c.Where == "Rej. Trends!B73" && c.Recorded == "999" && c.Expected == "160");
         Assert.DoesNotContain(r.Controls, c => c.Where is "Rej. Trends!C73" or "Rej. Trends!B74");
         Assert.Contains(r.Controls, c => c.Kind == DprControl.Unknown && c.Where == "Rej. Trends!B75" && c.What.Contains("holds 3, which is not a date"));
@@ -455,7 +461,7 @@ public sealed class RegisterSheetsTests
         Assert.Contains("Late adjustment", c.What);
         var pct = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total rejection %\""), ("C73", "0.0562")));
         Assert.True(pct.AllAgree, string.Join("; ", pct.Controls.Select(x => x.Where + " " + x.What)));
-        var total = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Grand Total\""), ("B73", "160"), ("C73", "9")));
+        var total = CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Grand Total\""), ("B73", "160"), ("C73", "7")));
         Assert.True(total.AllAgree, string.Join("; ", total.Controls.Select(x => x.Where + " " + x.What)));
         // a note in the label cell is not a recognised label: its figure is named
         Assert.Single(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"see target\""), ("B73", "22"))).Controls);
@@ -824,7 +830,8 @@ public sealed class RegisterSheetsTests
         var many = Month() with { Rows = [.. Month().Rows, .. Enumerable.Range(0, 40).Select(i => new DprStageRow(D1, DprSheets.Fi, $"SYN-MODEL-{i:00}", null, 0, new Dictionary<string, int> { ["SYN-CRAM-A"] = 1 }, 0))] };
         Assert.Contains(DprWorkbook.Write(many, Layout, "x").Problems, p => p.StartsWith("FI, 1 May: more than 39 models"));
         var noSetting = DprLayout.FromOptions(Options.Where(o => o.Category != RejectCategory.Setting).ToList());
-        Assert.Contains(DprWorkbook.Write(Month(), noSetting, "x").Problems, p => p.Contains("no SETTING column"));
+        // R59 revised: setting adds 0, so a layout with no SETTING column can still hold the month (the usage has its own sheet)
+        Assert.DoesNotContain(DprWorkbook.Write(Month(), noSetting, "x").Problems, p => p.Contains("no SETTING column"));
         var crowded = Month() with { Rows = [.. Month().Rows, new DprStageRow(D1, DprSheets.Gdc, "SYN-MODEL-A", null, 0, Enumerable.Range(0, 30).ToDictionary(i => $"SYN-RETIRED-{i:00}", _ => 1), 0)] };
         Assert.Contains(DprWorkbook.Write(crowded, Layout, "x").Problems, p => p.StartsWith("GDC Stage: no free defect column"));
         var noCause = Month() with { Rework = [.. Month().Rework, new DprReworkRow(D2, "FI", "Casting", null, 2)] };
@@ -834,7 +841,8 @@ public sealed class RegisterSheetsTests
     [Fact]
     public void B4_M5_the_RCM_welding_the_dashboard_leaves_out_is_named_beside_the_export()
     {
-        Assert.Contains(DprWorkbook.Write(Month(), Layout, "x").Notes, n => n.StartsWith("RCM welding at the casting shop: 1 operation this month") && n.Contains("question 13"));
+        // R59 revised (plant rule): the register's total rework includes RCM once; the note names the dashboard v39 difference
+        Assert.Contains(DprWorkbook.Write(Month(), Layout, "x").Notes, n => n.StartsWith("RCM welding at the casting shop: 1 operation this month") && n.Contains("of which RCM") && n.Contains("differ by exactly this figure"));
     }
 
     /// <summary>B4 M1: two names on one side that compare as the same are ambiguous, not silently added together.</summary>

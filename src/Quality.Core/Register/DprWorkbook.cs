@@ -86,6 +86,9 @@ public static class DprWorkbook
     /// <returns>Problems: B4 (Astra H8) anything the workbook cannot hold (a day with more models than its block, a defect with
     /// no free column, setting with no SETTING column, rework with no cause where the sheet books by cause, a column past the
     /// last one the reader looks at). The caller refuses an export with problems: it would not represent every row.</returns>
+    /// <summary>R59 revised: the export's sheet of machine-setting usage (operational, not a rejection).</summary>
+    public const string SettingUsageSheet = "Setting usage";
+
     public static (byte[] File, IReadOnlyList<string> Notes, IReadOnlyList<string> Problems) Write(DprMonth m, DprLayout layout, string source, bool sharedStrings = false)
     {
         var notes = new List<string>(m.Notes); var problems = new List<string>();
@@ -172,7 +175,7 @@ public static class DprWorkbook
                 rcols.Add(new DprReworkColumn(col, cat, x.Cause ?? DprLayout.ReworkQty, x.Stage, x.Operation, x.Cause));
             }
         var rcm = m.Rework.Where(x => x.Stage == "GDC" && x.Operation == "Welding").Sum(x => x.Operations);
-        if (rcm > 0) notes.Add($"RCM welding at the casting shop: {rcm} operation{(rcm == 1 ? "" : "s")} this month, in Detailed Rework Data's RCM Welding column. The morning dashboard's rework total leaves that column out (plant question 13); the register counts them.");
+        if (rcm > 0) notes.Add($"RCM welding at the casting shop: {rcm} operation{(rcm == 1 ? "" : "s")} this month, in Detailed Rework Data's RCM Welding column. The register's total rework includes them once (\"of which RCM\", plant rule 7 Dec); the morning dashboard v39 leaves that column out of its rework total, so the two differ by exactly this figure.");
         string? lastCat = null;
         foreach (var c in rcols.OrderBy(c => c.Col))
         {
@@ -186,11 +189,22 @@ public static class DprWorkbook
         foreach (var c in rcols) rw.Set(DprLayout.ReworkTotalRow, c.Col, m.Rework.Where(x => ColFor(x) == c).Sum(x => x.Operations));
         rw.Set(DprLayout.ReworkTotalRow, DprLayout.ReworkDateCol, "Total");
         sheets.Add(rw);
+        // R59 revised (plant rule, 7 Dec): machine setting adds 0 to MR, CR and total rejection. Rej. Trends "Machine setting" and the
+        // MR sheet's SETTING column therefore carry 0; the wheels used to set machines are an operational count on their own sheet,
+        // which the morning dashboard does not read (it reads its sheets by name).
+        var usageRows = m.Rows.Where(r => r.SettingUsage > 0).OrderBy(r => r.Date).ThenBy(r => r.Model, StringComparer.OrdinalIgnoreCase).ToList();
+        var su = new Xlsx.SheetBuilder(SettingUsageSheet);
+        su.Set(0, 0, "Machine setting usage: an operational count, not a rejection (adds 0 to MR, CR and total rejection)");
+        foreach (var (c, t) in new[] { (0, "Date"), (1, "Model"), (2, "Wheels used for setting") }) su.Set(2, c, t);
+        for (var i = 0; i < usageRows.Count; i++) su.Set(3 + i, 0, usageRows[i].Date).Set(3 + i, 1, usageRows[i].Model).Set(3 + i, 2, usageRows[i].SettingUsage);
+        su.Set(3 + usageRows.Count, 0, "Total").Set(3 + usageRows.Count, 2, usageRows.Sum(r => r.SettingUsage));
+        sheets.Add(su);
+        if (usageRows.Count > 0) notes.Add($"Machine setting usage: {usageRows.Sum(r => r.SettingUsage)} wheels this month, on the \"{SettingUsageSheet}\" sheet. Setting adds 0 to MR, CR and total rejection (plant rule), so Rej. Trends \"Machine setting\" and the MR SETTING column are 0.");
         var info = new Xlsx.SheetBuilder("Register export");
         var lines = new List<string> { "Exported from the shop-floor register", source, $"Month: {m.Month}",
             $"Days exported: {(m.Days.Count == 0 ? "none" : string.Join(", ", m.Days.Select(d => d.Date.Day.ToString(CultureInfo.InvariantCulture))))}",
             "A day is exported once every expected shift of the casting and machining shops is closed or confirmed as not worked.",
-            "Empty cells: nothing recorded (never 0). Machining production is net of machine setting; CR includes setting.", "" };
+            "Empty cells: nothing recorded (never 0). CR = warm-up + casting defects; machine setting adds 0 (its usage is on the \"" + SettingUsageSheet + "\" sheet).", "" };
         lines.AddRange(notes.Count == 0 ? ["No notes."] : notes);
         for (var i = 0; i < lines.Count; i++) info.Set(i, 0, lines[i]);
         sheets.Add(info);

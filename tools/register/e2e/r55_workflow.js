@@ -139,10 +139,11 @@ async function management(browser, base) {
     await card.waitFor();
     const kpis = card.locator('.kpi');
     assert.equal(await kpis.count(), 3);
-    assert.match(await kpis.nth(0).innerText(), /12[\s\S]*Rejected wheels, approved/);
-    assert.match(await kpis.nth(1).innerText(), /5[\s\S]*Rejected wheels awaiting sign-off/);
-    assert.match(await kpis.nth(2).innerText(), /9[\s\S]*Rework operations, approved/);
-    assert.match(await card.innerText(), /Warm-up 2 and setting 1 wheels are counted apart\. RCM operations \(GDC rework\): 4\. Waiting: 3 to verify, 2 to approve, 1 returned\./);
+    // R59 revised (plant rules): total rejection (wheels, Warm-Up in it), total rework (operations, RCM in it), pending bookings
+    assert.match(await kpis.nth(0).innerText(), /12[\s\S]*Total rejection, approved \(wheels\)/);
+    assert.match(await kpis.nth(1).innerText(), /9[\s\S]*Total rework, approved \(operations\)/);
+    assert.match(await kpis.nth(2).innerText(), /5[\s\S]*Entries pending \(bookings\)/);   // 3 to verify + 2 to approve + 0 adjustments
+    assert.match(await card.innerText(), /Of which Warm-Up: 2 wheels\. Of which RCM: 4 operations\. Machine setting usage: 1 wheels \(adds 0\)\. Pending entries: 3 to verify, 2 to approve, 0 adjustments; 1 returned\./);
     await page.getByText('3 awaiting verification · 2 awaiting approval · 1 returned for correction').waitFor();
     await shot(page, 'r55_management_three_figures');
     assert.deepEqual(st.errors, []);

@@ -216,6 +216,11 @@ public sealed class RegisterR59RuleTests
         Assert.False(v.Views.Single(x => x.Point == "2").HasWarmUp);   // Post Operations: no Warm-Up
         var cr = v.Bridge.Single(b => b.Measure == "CR");
         Assert.Equal((5, 5, true), (cr.PrintedQty, cr.HeadlineQty, cr.Agrees));
+        // R59 revised: the printed GDC subtotal is 2; the total-rejection headline adds Warm-Up once: 5. Setting usage would add 0.
+        var total = v.Bridge.Single(b => b.Measure == "Total rejection");
+        Assert.Equal((5, 5, true), (total.PrintedQty, total.HeadlineQty, total.Agrees));
+        var withSetting = Views(Rej(Stages.Gdc, RejectCategory.WarmUp, null, 3), Rej(Stages.Gdc, RejectCategory.Casting, "Pin Deep", 2), Rej(Stages.Machining, RejectCategory.Setting, null, 4));
+        Assert.Equal((5, 5), (withSetting.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty, withSetting.Bridge.Single(b => b.Measure == "CR").HeadlineQty));
         Assert.Equal(SheetViews.Complete, v.Status);
         // detail rows come first, then the Total row
         Assert.Equal(["SYN-M1"], gdc.Rows.Select(r => r.Model));
@@ -233,16 +238,19 @@ public sealed class RegisterR59RuleTests
     }
 
     [Fact]
-    public void A8_MR_printed_Total_includes_SETTING_and_the_register_counts_setting_once_in_CR()
+    public void A8_R59rev_MR_SETTING_is_usage_that_adds_0_to_MR_CR_and_total_rejection()
     {
         var v = Views(Rej(Stages.Machining, RejectCategory.MR, "CHATTERING", 2), Rej(Stages.Machining, RejectCategory.Setting, null, 1),
             Rej(Stages.Machining, RejectCategory.CRAM, "AIR LEAKAGE", 1), Rej(Stages.PreTreatment, RejectCategory.CRAM, "POROSITY", 1), Rej(Stages.Final, RejectCategory.CRAM, "OVER DFT", 1));
         var mr = v.Views.Single(x => x.Point == "3A");
         Assert.True(mr.HasSetting);
         Assert.Equal(RegisterSheetViews.SettingColumn, mr.Columns[^1]);
-        Assert.Equal(3, mr.TotalRow.Total.Qty);   // MR 2 + SETTING 1
+        Assert.Equal(1, mr.TotalRow.Cells[RegisterSheetViews.SettingColumn].Qty);   // the usage is shown in its column ...
+        Assert.Equal(2, mr.TotalRow.Total.Qty);                                       // ... and is not in the MR Total
         Assert.Equal((2, 2, true), v.Bridge.Single(b => b.Measure == "MR") is var b ? (b.PrintedQty, b.HeadlineQty, b.Agrees) : default);
-        Assert.Equal(1, v.Bridge.Single(b => b.Measure == "CR").HeadlineQty);
+        Assert.Equal(0, v.Bridge.Single(b => b.Measure == "CR").HeadlineQty);
+        Assert.Equal((1, 1, 0), v.Bridge.Single(b => b.Measure == "Setting usage") is var s ? (s.PrintedQty, s.HeadlineQty, s.DprQty) : default);
+        Assert.Equal(5, v.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty);   // MR 2 + CRAM 3; setting 0
         Assert.Equal([1, 1, 1], new[] { "3B", "4", "5" }.Select(p => v.Views.Single(x => x.Point == p).TotalRow.Total.Qty));
         Assert.True(v.Views.Single(x => x.Point == "4").CastingDayShift);
         Assert.All(v.Bridge, x => Assert.True(x.Agrees, x.Measure));
@@ -260,6 +268,8 @@ public sealed class RegisterR59RuleTests
         var scrapped = Views(welds, Rej(Stages.Final, RejectCategory.CRAM, "POROSITY", 1));
         Assert.Equal(2, scrapped.Rework.Single().Operations);
         Assert.Equal(1, scrapped.Bridge.Single(b => b.Measure == "CRAM at FI").HeadlineQty);
+        Assert.Equal((1, 2), (scrapped.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty, scrapped.Bridge.Single(b => b.Measure == "Rework operations").HeadlineQty));
+        Assert.Equal(0, accepted.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty);
         // operations are not wheels: the rework report's line is "unmapped" until the plant gives it a DPR column
         Assert.Equal(RegisterSheetViews.Unmapped, scrapped.Rework.Single().Dpr);
         Assert.Contains(scrapped.Notes, n => n.Contains("no Detailed Rework Data column yet"));
