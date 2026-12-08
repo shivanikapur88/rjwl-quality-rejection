@@ -241,6 +241,30 @@ public static class ReworkRules
 /// The operator chooses from the stage's own options only (the DPR stage sheet's defect columns); free text is never a defect.
 /// A reject is punched at the stage of the station (a PT inspector punches PT's list); "Others" needs a remark.
 /// </summary>
+/// <summary>R59 revised (plant rules, 7 Dec): what a punch may hold under the plant workflow. An ordinary rejection punch is ONE
+/// wheel; rework is counted in operations; machine-setting usage is an operational count and keeps its quantity. MR and CRAM need the
+/// die (cavity). A correction of an older record (<paramref name="before"/>) keeps the quantity and the missing cavity it already had.</summary>
+public static class PunchRules
+{
+    public const string OneWheel = "One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).";
+    public const string CavityNeeded = "MR and CRAM rejects need the die (cavity no.). Choose it.";
+    public const string CavityUnreadable = "The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).";
+
+    public static IReadOnlyList<string> Check(RegisterOptions o, string kind, RegisterPayload p, RegisterPayload? before = null)
+    {
+        var e = new List<string>();
+        if (kind != RegisterKinds.Rejection) return e;
+        if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(before is not null && before.Quantity == p.Quantity))
+            e.Add(OneWheel);
+        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(before is not null && before.DieId is null))
+        {
+            if (p.CavityUnreadable != true) e.Add(CavityNeeded);
+            else if (!o.UnreadableCavityAllowed) e.Add(CavityUnreadable);
+        }
+        return e;
+    }
+}
+
 /// <summary>Model and die on an entry: casting production (when it ran), warm-up, casting and CRAM rejects carry the model and
 /// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
 public static class RegisterMasterRules

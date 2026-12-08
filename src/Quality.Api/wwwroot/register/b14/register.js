@@ -1519,7 +1519,7 @@
       if (!p.category && cats.length === 1) p.category = cats[0];
       if (noMachineStage(station.stage)) delete p.machineId;
       if (!ptFi) { delete p.castingDate; delete p.castingShift; }
-      if (p.category && !['WarmUp', 'Casting', 'CRAM'].includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
+      if (p.category && !dieCats().includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
     if (kind === 'Rework') {
       delete p.catalogueVersion;
@@ -1758,8 +1758,10 @@
           if (['Casting', 'MR', 'CRAM'].includes(v.category)) fields.append(defectPick(opts2.filter(o => o.category === v.category)));
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
           else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting usage has no defect name. It is an operational count: it adds 0 to MR, CR and total rejection.' }));
-          fields.append(field('Quantity rejected', num('quantity', v.quantity, 1)));
-          fields.append(modelPick(['WarmUp', 'Casting', 'CRAM'].includes(v.category)));
+          // R59 revised: one punch is one wheel (10 wheels = 10 punches); machine-setting usage keeps a count
+          if (oneWheel() && v.category !== 'Setting') { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
+          else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
+          fields.append(modelPick(dieCats().includes(v.category)));
           break;
         }
         case 'Rework': {
@@ -1943,7 +1945,7 @@
       case 'Rejection':
         put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
         put('modelId', v.modelId);
-        if (['WarmUp', 'Casting', 'CRAM'].includes(v.category)) { if (v.cavityUnreadable) p.cavityUnreadable = true; else put('dieId', v.dieId); }
+        if (dieCats().includes(v.category)) { if (v.cavityUnreadable) p.cavityUnreadable = true; else put('dieId', v.dieId); }
         put('castingDate', v.castingDate); put('castingShift', v.castingShift);
         break;
       case 'Rework':
@@ -1985,7 +1987,10 @@
         if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
         if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
         if (!p.modelId) return 'Choose the model.';
-        if (['WarmUp', 'Casting', 'CRAM'].includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
+        if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
+        if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
+        // R59 revised: MR and CRAM need the cavity; an unreadable one stays here as a draft for Quality (exception rule: plant decision)
+        if (cavityStrict(p.category) && p.cavityUnreadable) return 'The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).';
         break;
       case 'Rework':
         if (isGroup(p.reworkStage) || (S.catalogue[station.code] || []).some(o => isGroup(o.stage))) {
@@ -2459,6 +2464,11 @@
   // (verify), what happened to the wheel (the entry itself), and sign-off (approve). Every entry is decided on its own; the summary
   // groups bookings of one day, shift, model and defect so a reviewer sees ten bookings as one line and opens it to decide each.
   const twoLevel = () => !!S.ctx && (S.ctx.approvalLevels || 1) >= 2;
+  /** R59 revised (plant rules, 7 Dec): an ordinary rejection punch is one wheel (setting usage keeps its count); MR and CRAM need the
+   *  die (cavity). Both follow the server's context (the plant workflow), so the screen never offers what the server would refuse. */
+  const oneWheel = () => !!(S.ctx && S.ctx.oneWheelPerPunch);
+  const dieCats = () => (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
+  const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
   const modelLabel = id => id ? ((modelOf(id) || {}).modelName || String(id)) : '–';

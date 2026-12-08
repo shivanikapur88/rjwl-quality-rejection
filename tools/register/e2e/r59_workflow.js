@@ -308,6 +308,7 @@ async function directedMoves() {
   const cut = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, 'register.js: ' + from); return src.slice(a, b); };
   const helpers = cut('  const POINTS0 = ', '  /** R59: the catalogue version');
   const fit = cut('  function fitFor(kind, p0, station, machines) {', '  /** Sends one rebook request');
+  const dies = cut('  const dieCats = ', '  const cavityStrict');   // R59 revised: MR joins the die categories under the plant workflow
   const opt = (stage, category, name, extra) => ({ stage, category, name, ...extra });
   const catalogue = {
     'GDC-1': [opt('GDC', 'Casting', 'Cold Shot'), opt('GDC', 'Casting', 'Shared casting'), opt('GDC', 'ReworkCause', 'Rcm fault 1', { operation: 'WELD' })].map(o => o.category === 'ReworkCause' ? { ...o, stage: 'G12' } : o),
@@ -319,7 +320,7 @@ async function directedMoves() {
   };
   const sb = { S: { ctx: {}, catalogue }, tr: x => x, T: x => x };
   vm.createContext(sb);
-  vm.runInContext(helpers + fit + '\nthis.fitFor = fitFor; this.catsAt = catsAt;', sb);
+  vm.runInContext(helpers + dies + fit + '\nthis.fitFor = fitFor; this.catsAt = catsAt;', sb);
   const st = { GDC: { code: 'GDC-1', stage: 'GDC', machines: [{ id: 11 }] }, PO: { code: 'PO-1', stage: 'PO', machines: [] },
     MC: { code: 'MC-1', stage: 'MC', machines: [{ id: 21 }] }, PT: { code: 'PT-1', stage: 'PT', machines: [] }, FI: { code: 'FI-1', stage: 'FI', machines: [] } };
   const from = {

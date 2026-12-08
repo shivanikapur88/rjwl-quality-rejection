@@ -66,7 +66,10 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     builder.Configuration.GetSection("Register:BookingPoints").GetChildren().Select(c => new Quality.Core.Register.BookingPoint(c["Code"] ?? "", c["Name"] ?? "", c["Stage"] ?? "",
         c.GetSection("Categories").GetChildren().Select(x => x.Value ?? "").ToList(), c["ReviewGroup"] ?? "", c["ReworkGroup"] ?? "")).ToList(),
     builder.Configuration.GetSection("Register:ReviewGroups").GetChildren().Select(c => new Quality.Core.Register.ReviewTeam(c["Code"] ?? "", c["Name"] ?? "",
-        c.GetSection("Stages").GetChildren().Select(x => x.Value ?? "").ToList())).ToList());
+        c.GetSection("Stages").GetChildren().Select(x => x.Value ?? "").ToList())).ToList(),
+    // R59 revised (plant rules, 7 Dec): one wheel per punch and the MR/CRAM cavity follow the plant workflow unless set here
+    builder.Configuration.GetValue<bool?>("Register:OneWheelPerPunch"), builder.Configuration.GetValue<bool?>("Register:CavityRequired"),
+    builder.Configuration.GetValue("Register:UnreadableCavityAllowed", false));
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)
 if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, registerOptions.ReviewTeams) is { Count: > 0 } bpProblems)
     throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));

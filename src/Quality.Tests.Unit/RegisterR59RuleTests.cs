@@ -317,4 +317,30 @@ public sealed class RegisterR59RuleTests
         Assert.Contains("N'PO'", sql);
         Assert.DoesNotContain("DELETE", sql, StringComparison.OrdinalIgnoreCase);   // retire, never delete
     }
+    /// <summary>R59 revised (plant rules, 7 Dec): one punch is one wheel and MR and CRAM need the cavity under the plant workflow;
+    /// setting usage keeps its count; a correction of an older record keeps the quantity and the missing cavity it had; the
+    /// one-level workflow keeps the earlier rules.</summary>
+    [Fact]
+    public void R59rev_punch_rules_one_wheel_and_cavity_with_older_records_kept()
+    {
+        var plant = new RegisterOptions(null, true, ApprovalLevels: 2);
+        var oneLevel = new RegisterOptions(null, true);
+        RegisterPayload R(string cat, int q, int? die = null, bool unread = false) => new() { Category = cat, Quantity = q, DieId = die, CavityUnreadable = unread ? true : null };
+        Assert.True(plant.OneWheelPerPunch && plant.CavityRequired && !oneLevel.OneWheelPerPunch && !oneLevel.CavityRequired);
+        Assert.Equal([PunchRules.OneWheel], PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.Casting, 10)));
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.Setting, 4)));
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rework, new RegisterPayload { Operations = 2 }));
+        Assert.Equal([PunchRules.CavityNeeded], PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.MR, 1)));
+        Assert.Equal([PunchRules.CavityUnreadable], PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.CRAM, 1, unread: true)));
+        Assert.Empty(PunchRules.Check(plant with { UnreadableCavityAllowed = true }, RegisterKinds.Rejection, R(RejectCategory.CRAM, 1, unread: true)));
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.MR, 1, die: 7)));
+        // an older record of 3 wheels with no cavity keeps both when corrected; it cannot be raised to 4
+        var old = R(RejectCategory.MR, 3);
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.MR, 3), old));
+        Assert.Equal([PunchRules.OneWheel], PunchRules.Check(plant, RegisterKinds.Rejection, R(RejectCategory.MR, 4), old));
+        // one level: as before
+        Assert.Empty(PunchRules.Check(oneLevel, RegisterKinds.Rejection, R(RejectCategory.MR, 5)));
+        // configuration wins over the workflow default
+        Assert.False((plant with { OneWheelPerPunchSetting = false }).OneWheelPerPunch);
+    }
 }

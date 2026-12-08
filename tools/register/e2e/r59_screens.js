@@ -103,11 +103,12 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     return r;
   };
   const M = model.id, G = machines['SYN-G2'], MC = machines['SYN-M2'];
-  await book('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'WarmUp', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 3, modelId: M, dieId: die.S1, bookingPoint: '1' }, '1 GDC · Warm-Up 3 (outside the printed defect Total)');
-  await book('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'Casting', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 2, defect: 'Rim Non Filling', modelId: M, dieId: die.S1, bookingPoint: '1' }, '1 GDC · Rim Non Filling 2, cavity S1');
+  // R59 revised (plant rule): one punch is one wheel, so 3 warm-up wheels are 3 punches and 2 defect wheels are 2 punches
+  for (let i = 1; i <= 3; i++) await book('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'WarmUp', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 1, modelId: M, dieId: die.S1, bookingPoint: '1' }, `1 GDC · Warm-Up wheel ${i} of 3 (outside the printed defect Total)`);
+  for (let i = 1; i <= 2; i++) await book('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'Casting', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 1, defect: 'Rim Non Filling', modelId: M, dieId: die.S1, bookingPoint: '1' }, `1 GDC · Rim Non Filling wheel ${i} of 2, cavity S1`);
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 1', modelId: M, dieId: die.S2, bookingPoint: '2' }, '2 Post Operations · Post-op fault 1, cavity S2');
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 2', modelId: M, cavityUnreadable: true, bookingPoint: '2' }, '2 Post Operations · cavity cannot be read (explicit, no die)');
-  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1');
+  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, dieId: die.S2, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'Setting', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, modelId: M, bookingPoint: '3A' }, '3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, bookingPoint: '3B' }, '3B Machining CRAM · AIR LEAKAGE 1');
   await book('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, modelId: M }, '3B rework · Welding · Weld fault 1 · 2 operations, 1 booking');
@@ -121,6 +122,10 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
   };
   await refused('op59.po', 'PO-INSP', 'Rejection', { category: 'WarmUp', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, modelId: M, dieId: die.S1 }, 'Post Operations books no Warm-Up', /Warm-?up/i);
   await refused('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'A' }, 'Air Leakage is not on the PT CRAM sheet', /retired/);
+  // R59 revised (plant rules): one punch is one wheel; MR and CRAM need the cavity; an unreadable MR/CRAM cavity waits for the plant's exception rule
+  await refused('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'Casting', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 2, defect: 'Rim Non Filling', modelId: M, dieId: die.S1 }, 'a punch of 2 wheels (one punch is one wheel)', /One punch is one wheel/);
+  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M }, 'an MR reject without the cavity', /need the die/);
+  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, cavityUnreadable: true }, 'a CRAM reject whose cavity cannot be read (the exception rule is a plant decision)', /cannot be read/);
   await refused('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Fill fault 1', operations: 1 }, 'a phenomenon of another operation', /not a phenomenon of Welding/);
 
   const browser = await chromium.launch();
@@ -149,6 +154,12 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     await mp.getByRole('button', { name: 'Reject', exact: true }).click(); await settle(mp);
     t = await appText(mp);
     check('maker: the reject form names the booking point of each category (3A for MR and SETTING, 3B for CRAM)', /3A/.test(t) && /3B/.test(t));
+    await mp.getByLabel(/^Machining defect \(MR\)/).check(); await settle(mp);
+    t = await appText(mp);
+    check('maker: an MR punch is one wheel (no quantity box) and asks for the die', /One punch is one wheel/.test(t) && !(await mp.locator('input[name=quantity]').count()) && /die|cavity/i.test(t));
+    await mp.getByLabel(/^Machine setting/).check(); await settle(mp);
+    check('maker: SETTING keeps a count of the wheels used for setting', (await mp.locator('input[name=quantity]').count()) === 1 && /Wheels used for setting/.test(await appText(mp)));
+    await mp.getByLabel(/^Machining defect \(MR\)/).check(); await settle(mp);
     await shot(mp, 'r59_maker_reject_points_3a_3b', 'tablet', 'Maker at machining: a reject names its booking point: MR and SETTING at 3A, CRAM at 3B');
     check('no script errors in the maker session', mk.errors.length === 0, mk.errors.join(' | '));
     await mk.ctx.close();
@@ -197,9 +208,9 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     const gdcS1 = mine('1').find(r => r.cavity === 'S1');
     check('sheet 1 (GDC): Warm-Up 3 beside a printed defect Total of 2 for the R59 model, cavity S1', gdcS1 && gdcS1.warmUp && gdcS1.warmUp.qty === 3 && gdcS1.total.qty === 2, JSON.stringify(gdcS1 && { warm: gdcS1.warmUp, total: gdcS1.total }));
     check('sheet 2 (Post Operations): cavity S2 and an explicit "unreadable" row, no Warm-Up column', mine('2').some(r => r.cavity === 'S2') && mine('2').some(r => /unreadable/i.test(r.cavity)) && !v['2'].hasWarmUp, mine('2').map(r => r.cavity).join(','));
-    const mr = mine('3A')[0];
+    const r3a = mine('3A'), sum3a = f => r3a.reduce((a, r) => a + (f(r) || 0), 0);
     // R59 revised (plant rule, 7 Dec): SETTING is usage shown in its column and adds 0 to the MR Total
-    check('sheet 3A (MR): SETTING 1 shown, the Total is the MR 1 only (setting adds 0)', mr && mr.total.qty === 1 && mr.cells.SETTING && mr.cells.SETTING.qty === 1 && v['3A'].hasSetting, JSON.stringify(mr && { total: mr.total, setting: mr.cells.SETTING }));
+    check('sheet 3A (MR): SETTING 1 shown, the Total is the MR 1 only (setting adds 0); the MR row has cavity S2', sum3a(r => r.total.qty) === 1 && sum3a(r => r.cells.SETTING && r.cells.SETTING.qty) === 1 && v['3A'].hasSetting && r3a.some(r => r.cavity === 'S2' && r.total.qty === 1), JSON.stringify(r3a.map(r => ({ cavity: r.cavity, total: r.total, setting: r.cells.SETTING }))));
     check('sheets 3B, 4 and 5: Air Leakage at 3B, Porosity at 4 (PT), Paint Peel Off at 5 (FI)', (mine('3B')[0] || {}).total?.qty === 1 && (mine('4')[0] || {}).total?.qty === 1 && (mine('5')[0] || {}).total?.qty === 1);
     const rw = after.rework.filter(r => r.operation === 'WELD');
     check('rework report: 3B two welds (1 booking) and the PT example two welds (1 booking), operations beside bookings', rw.some(r => r.bookingPoint === '3B' && r.operations === 2 && r.bookings === 1) && rw.some(r => r.bookingPoint === '4' && r.operations === 2 && r.bookings === 1), JSON.stringify(rw.map(r => [r.bookingPoint, r.operations, r.bookings, r.dpr])));

@@ -110,8 +110,16 @@ public interface IRegisterStore
 /// Cutover stays a reporting rule (which period the register's figures speak for); it does not decide who may record.
 /// </summary>
 public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null, int ApprovalLevels = 1,
-    IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null)
+    IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null,
+    bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false)
 {
+    /// <summary>R59 revised (plant rule, 7 Dec): an ordinary rejection punch is one wheel (10 wheels = 10 punches). On with the plant
+    /// workflow (two levels) unless <c>Register:OneWheelPerPunch</c> says otherwise; the one-level workflow keeps quantities.</summary>
+    public bool OneWheelPerPunch => OneWheelPerPunchSetting ?? TwoLevel;
+    /// <summary>R59 revised: MR and CRAM rejects need the die (cavity). On with the plant workflow unless <c>Register:CavityRequired</c>
+    /// says otherwise. An unreadable cavity is refused (the draft stays with the maker for Quality) until the plant's exception rule
+    /// is set: <c>Register:UnreadableCavityAllowed</c> (plant decision 3).</summary>
+    public bool CavityRequired => CavityRequiredSetting ?? TwoLevel;
     /// <summary>R59: the booking points and review groups (configuration <c>Register:BookingPoints</c>, <c>Register:ReviewGroups</c>;
     /// the plant's 8 Dec layout when not set).</summary>
     public IReadOnlyList<BookingPoint> Points => BookingPointTable is { Count: > 0 } t ? t : BookingPoints.Default;
@@ -231,7 +239,8 @@ public sealed record HeadlineFigures(int RejectedApproved, int RejectedAwaitingS
 /// they may hand a shift to (Quality Managers). Nothing here is a figure.</summary>
 public sealed record RegisterContext(string RegisterRole, int UserId, string DisplayName, string Source, bool Synthetic, DateOnly Date,
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
-    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null);
+    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null,
+    bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false);
 /// <summary>R59: the booking points, review groups and rework groups the screens use (configuration, not figures).</summary>
 public sealed record RegisterLayout(IReadOnlyList<BookingPoint> BookingPoints, IReadOnlyList<ReviewTeam> ReviewGroups, IReadOnlyList<ReworkGroup> ReworkGroups);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
@@ -492,6 +501,7 @@ public sealed class RegisterService
             var errors = RegisterValidation.Validate(r.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
+            if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
             if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message);
@@ -689,6 +699,7 @@ public sealed class RegisterService
             var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
+            if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
                 return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
@@ -753,6 +764,7 @@ public sealed class RegisterService
         var errors = RegisterValidation.Validate(s.Kind, r.Payload);
         if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
         if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
+        if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
         if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
             return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
@@ -1129,7 +1141,7 @@ public sealed class RegisterService
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
-            new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups)));
+            new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
