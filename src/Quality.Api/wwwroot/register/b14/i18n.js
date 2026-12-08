@@ -10,6 +10,21 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R59: one kept request per booking ("Pending rebooks"), requests without their version, conflicts, earlier pages not checked
+    "Pending rebooks ({0})": "लंबित दोबारा बुकिंग ({0})",
+    "Requests to book a returned booking again that the server has not confirmed yet. Each stays on this tablet until the server says what became of it.": "लौटाई गई बुकिंग को फिर से बुक करने के अनुरोध जिनकी सर्वर ने अभी पुष्टि नहीं की है। हर अनुरोध इस टैबलेट पर तब तक रहता है जब तक सर्वर न बताए कि उसका क्या हुआ।",
+    "Entry {0}: book again at {1} · quantity {2}": "एंट्री {0}: {1} पर फिर से बुक करें · मात्रा {2}",
+    "Kept by an earlier version of the register without the version it was made from, so it is never sent as it is. Check it to compare it with the booking now.": "रजिस्टर के पिछले संस्करण ने इसे उस संस्करण के बिना रखा जिससे यह बना था, इसलिए इसे ऐसे ही कभी नहीं भेजा जाता। अभी की बुकिंग से मिलाने के लिए इसे जाँचें।",
+    "The server holds entry {0} under this request with other values. Check that entry with the Quality Manager.": "सर्वर पर इस अनुरोध के नंबर पर एंट्री {0} दूसरे मानों के साथ है। उस एंट्री को क्वालिटी मैनेजर के साथ जाँचें।",
+    "The server holds entry {1} at {0} under this request, but its values are not the ones on this tablet. Check that entry with the Quality Manager.": "सर्वर पर इस अनुरोध के नंबर पर {0} पर एंट्री {1} है, लेकिन इसके मान इस टैबलेट वाले नहीं हैं। उस एंट्री को क्वालिटी मैनेजर के साथ जाँचें।",
+    "The server's answer was not about this booking and request, so the request stays on this tablet. Check it again later, or show it to the Quality Manager.": "सर्वर का जवाब इस बुकिंग और अनुरोध के बारे में नहीं था, इसलिए अनुरोध इस टैबलेट पर रहता है। बाद में फिर जाँचें, या क्वालिटी मैनेजर को दिखाएँ।",
+    "Your request to book this again at {0} (quantity {1}) was kept by an earlier version of the register without the version it was made from. The booking is now version {2} (quantity {3}). That request is not sent: start again from this booking.": "{0} पर इसे फिर से बुक करने का आपका अनुरोध (मात्रा {1}) रजिस्टर के पिछले संस्करण ने उस संस्करण के बिना रखा था जिससे यह बना था। बुकिंग अब संस्करण {2} (मात्रा {3}) है। वह अनुरोध नहीं भेजा जाता: इस बुकिंग से फिर से शुरू करें।",
+    "A request to book this again at {0} (quantity {1}) was kept without the version it was made from, so it is not sent. Press \"Check rebook\" to compare it with this booking.": "{0} पर इसे फिर से बुक करने का अनुरोध (मात्रा {1}) उस संस्करण के बिना रखा गया था जिससे यह बना था, इसलिए नहीं भेजा जाता। इस बुकिंग से मिलाने के लिए \"दोबारा बुकिंग जाँचें\" दबाएँ।",
+    "I have checked that entry": "मैंने वह एंट्री जाँच ली है",
+    "Earlier pages could not be checked for work that arrived after they were read.": "पिछले पेज पढ़े जाने के बाद आए काम के लिए उन्हें जाँचा नहीं जा सका।",
+    "Retry": "फिर कोशिश करें",
+    "The server answered, but not with the entry this request asked for, so the request is kept on this tablet. Press \"Check rebook\" under \"Pending rebooks\" to see what the server holds.": "सर्वर ने जवाब दिया, लेकिन इस अनुरोध वाली एंट्री के साथ नहीं, इसलिए अनुरोध इस टैबलेट पर रखा गया है। सर्वर पर क्या है यह देखने के लिए \"लंबित दोबारा बुकिंग\" में \"दोबारा बुकिंग जाँचें\" दबाएँ।",
+    "No answer from the server, so it is not known whether this was booked. Your request is kept on this tablet: press \"Check rebook\" under \"Pending rebooks\" to see what the server holds.": "सर्वर से जवाब नहीं मिला, इसलिए पता नहीं कि यह बुक हुई या नहीं। आपका अनुरोध इस टैबलेट पर रखा है: सर्वर पर क्या है यह देखने के लिए \"लंबित दोबारा बुकिंग\" में \"दोबारा बुकिंग जाँचें\" दबाएँ।",
     // R58: kept rebook requests (version, receipt, Check rebook, storage), category asked again, returned pages, work behind a page
     "Booked again at {0} (entry {1}), but its values are not the ones on this tablet. Check that entry.": "{0} पर फिर से बुक की गई (एंट्री {1}), लेकिन इसके मान इस टैबलेट वाले नहीं हैं। उस एंट्री को जाँचें।",
     "Booked again at {0} (entry {1}).": "{0} पर फिर से बुक की गई (एंट्री {1})।",

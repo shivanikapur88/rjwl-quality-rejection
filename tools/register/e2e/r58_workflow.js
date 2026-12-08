@@ -47,8 +47,8 @@ const receipt = body => ({ submission: { submissionId: body.submissionId, create
 /** The maker's screen (synthetic answers). `returned` (array or function of the URL) answers the "Returned" list; `rebook` and
  *  `versions` answer each request ('abort', { status, json }, or a promise of either); `one` answers GET submissions/{id};
  *  `machines` answers a station's machines for a day and shift. */
-async function makerPage(browser, base, st, { open = date, returned = [], shiftList = [], rebook, versions, one, machines, levels = 2, stations = [mc, pt, gdc], init } = {}) {
-  const context = await browser.newContext(ctxOpts());
+async function makerPage(browser, base, st, { open = date, returned = [], shiftList = [], rebook, versions, one, machines, levels = 2, stations = [mc, pt, gdc], init, ctx } = {}) {
+  const context = ctx || await browser.newContext(ctxOpts());
   const page = await context.newPage();
   page.on('pageerror', e => st.errors.push(String(e)));
   await page.addInitScript(() => sessionStorage.setItem('qr.register.session', JSON.stringify({ userId: 7, token: 'synthetic', role: 'Inspector', gen: '0' })));
@@ -90,7 +90,10 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
   await page.goto(base + '/register/');
   return { context, page };
 }
-const kept = page => page.evaluate(() => JSON.parse(localStorage.getItem('rjwl.register.rebook.7') || '{}'));
+// R59: one record per request (rjwl.register.rb2.<host>.<maker>.<original>); read back as { original: record } like the R58 map
+const kept = page => page.evaluate(() => { const p = `rjwl.register.rb2.${location.host}.7.`, out = {};
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith(p)) out[k.slice(p.length)] = JSON.parse(localStorage.getItem(k)); }
+  return out; });
 
 /** H1: the first request (version 1, quantity 4) gets no answer; the booking is then corrected and returned again (version 2,
  *  quantity 5). The kept request is not sent again with version 2: both quantities are shown and a new request starts on purpose. */
@@ -152,11 +155,9 @@ async function receiptCheck(browser, base) {
     await until(page, () => st.posts.length === 1, 'the request');
     await form.getByText(/The server answered, but not with the entry this request asked for, so the request is kept on this tablet\./).waitFor({ timeout: 4000 });
     assert.equal(Object.keys(await kept(page)).length, 1, 'the request is still kept');
+    // R59: back on the list, every kept request is asked about at once (not only on "Check rebook"): the original is closed and
+    // linked to this request's number, whose entry matches: settled
     await form.getByRole('button', { name: 'Cancel' }).click();
-    const check = page.getByRole('button', { name: 'Check rebook' });
-    await check.waitFor({ timeout: 4000 });
-    await shot(page, 'r58_maker_check_rebook');
-    await check.click();
     const id8 = stored.submission.submissionId.slice(0, 8);
     await page.getByText(new RegExp(`Booked again at MC-SYN · .* · shift S2 \\(entry ${id8}\\)\\.`)).waitFor({ timeout: 4000 });
     assert.ok(st.reads.some(r => r.endsWith('/submissions/' + ret.submission.submissionId)), 'the original was read');
@@ -230,7 +231,7 @@ async function storageFails(browser, base) {
   const ret = returnedView(640, mc, date, 'S1', mcReject, 'WrongDateShift');
   const { context, page } = await makerPage(browser, base, st, { returned: [ret], shiftList: [ret], init: () => {
     const set = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('rjwl.register.rebook')) throw new DOMException('QuotaExceededError (synthetic)', 'QuotaExceededError'); return set.call(this, k, v); };
+    Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('rjwl.register.rb')) throw new DOMException('QuotaExceededError (synthetic)', 'QuotaExceededError'); return set.call(this, k, v); };
   } });
   try {
     const dlg = page.locator('#dlg'), form = page.locator('#app form');
@@ -322,6 +323,7 @@ async function reviewerPage(browser, base, st, role, userId, routes = {}) {
     if (p.endsWith('/models')) return route.fulfill({ json: models });
     if (p.endsWith('/review/summary') && routes.summary) return route.fulfill({ json: routes.summary(url) });
     if (p.endsWith('/submissions/counts') && routes.counts) return route.fulfill({ json: routes.counts(url) });
+    if (p.endsWith('/submissions/behind') && routes.behind) { const a = await routes.behind(url); return a && a.status ? route.fulfill({ status: a.status, json: a.json }) : route.fulfill({ json: a }); }
     if (p.endsWith('/submissions') && method === 'GET' && routes.list) return route.fulfill({ json: routes.list(url) });
     return route.fulfill({ json: [] });
   });
@@ -345,12 +347,14 @@ async function arrivedBehind(browser, base) {
   const all = Array.from({ length: 205 }, (_, i) => am(i));
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, {
     summary: u => u.searchParams.get('afterId')
-      ? { status: 'Verified', twoLevel: true, entries: 1, truncated: false, total: 3, before: 2, groups: [group('z', 'Synthetic Defect Z', p2)], readAt: `${date}T09:05:00Z`, arrivedBehind: u.searchParams.get('since') === readAt ? 1 : 0 }
-      : { status: 'Verified', twoLevel: true, entries: 2, truncated: true, total: 3, before: 0, nextAt: p1[1].createdAt, nextId: p1[1].submissionId, groups: [group('a', 'Synthetic Defect A', p1)], readAt, arrivedBehind: 0 },
+      // R59: by commit watermark; the server lists two, one of them shown on page 1 at the same version (left out by the screen)
+      ? { status: 'Verified', twoLevel: true, entries: 1, truncated: false, total: 3, before: 2, groups: [group('z', 'Synthetic Defect Z', p2)], readAt: `${date}T09:05:00Z`, watermark: '1005',
+        ...(u.searchParams.get('fromWatermark') === '1000' ? { arrivedBehind: 2, behind: [{ submissionId: p1[0].submissionId, version: 1 }, { submissionId: uuid(50), version: 1 }] } : { arrivedBehind: 0 }) }
+      : { status: 'Verified', twoLevel: true, entries: 2, truncated: true, total: 3, before: 0, nextAt: p1[1].createdAt, nextId: p1[1].submissionId, groups: [group('a', 'Synthetic Defect A', p1)], readAt, watermark: '1000', arrivedBehind: 0 },
     list: u => { if (u.searchParams.get('amendments') !== 'true') return []; const at = u.searchParams.get('afterId'); const i = at ? all.findIndex(v => v.submission.submissionId === at) + 1 : 0; return all.slice(i, i + 200); },
-    counts: u => u.searchParams.get('amendments') !== 'true' ? []
-      : u.searchParams.get('enteredSince') ? (u.searchParams.get('enteredSince') === `${date}T09:05:00Z` && u.searchParams.get('upToId') === all[199].submission.submissionId ? [{ shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', count: 2 }] : [])
-        : [{ shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', count: 205 }],
+    counts: u => u.searchParams.get('amendments') !== 'true' ? [] : [{ shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', count: 205 }],
+    behind: u => u.searchParams.get('changedFrom') === '1005' && u.searchParams.get('upToId') === all[199].submission.submissionId
+      ? [{ submissionId: all[0].submission.submissionId, version: 1 }, { submissionId: uuid(30001), version: 1 }, { submissionId: uuid(30002), version: 1 }] : [],
   });
   try {
     await page.getByText('Showing bookings 1–2 of 3, oldest first.').waitFor({ timeout: 5000 });
@@ -359,7 +363,7 @@ async function arrivedBehind(browser, base) {
     const note = page.getByText('New work arrived on an earlier page (1). Refresh from the first page to see it.');
     await note.waitFor({ timeout: 4000 });
     const read = st.reads.filter(r => r.includes('/review/summary')).pop();
-    assert.equal(new URL('http://x' + read).searchParams.get('since'), readAt, 'the first page\'s read time is sent: ' + read);
+    assert.equal(new URL('http://x' + read).searchParams.get('fromWatermark'), '1000', 'the first page\'s watermark is sent: ' + read);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot(page, 'r58_hod_summary_new_work_behind', false);
     // the amendments' own page 2: their first page was last read with the summary's page 2 (read at 09:05), so that is the time sent
@@ -398,3 +402,5 @@ module.exports = async function r58(browser, base) {
   for (const f of Object.values(checks)) await f(browser, base);
 };
 module.exports.checks = checks;
+// R59: the synthetic screens and answers, shared with r59_workflow.js
+module.exports.helpers = { makerPage, reviewerPage, returnedView, receipt, uuid, mcReject, ptReject, mc, pt, gdc, date, other, earlier, until, kept, summaryEntry, group, rej, ctxOpts };
