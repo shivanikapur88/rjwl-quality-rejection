@@ -1,3 +1,4 @@
+using Quality.Core.Services;
 using Quality.Core.Register;
 using Xunit;
 
@@ -35,6 +36,26 @@ public class RegisterPlantShiftTests
         Assert.Equal((Utc(2026, 12, 7, 18, 0), Utc(2026, 12, 8, 6, 0)), cal.ShiftWindow(new DateOnly(2026, 12, 7), PlantShifts.S2));
         Assert.Equal((Utc(2026, 12, 7, 6, 0), Utc(2026, 12, 7, 18, 0)), cal.ShiftWindow(new DateOnly(2026, 12, 7), PlantShifts.S1));
         Assert.Equal((Utc(2026, 12, 7, 6, 0), Utc(2026, 12, 8, 6, 0)), cal.DayWindow(new DateOnly(2026, 12, 7)));
+    }
+
+    /// <summary>R61 (Astra R60 M7): after the cutover A, B and C are switched off; an amendment keeps its A/B/C shift and is checked
+    /// against that shift's own historical hours (the calendar A 06:00 / B 14:00 / C 22:00 they formed), not the whole day.</summary>
+    [Fact]
+    public void A_retired_A_B_C_shift_keeps_its_own_historical_window_after_the_cutover()
+    {
+        var old = ShiftCalendar.Default(Ist).Shifts.Select(s => new Quality.Core.Entities.ShiftDefinition { ShiftCode = s.ShiftCode, ShiftName = s.ShiftName, StartTime = s.StartTime, SortOrder = s.SortOrder, IsActive = false });
+        var cal = new ShiftCalendar(PlantShifts.Definitions.Concat(old), Ist);
+        var d = new DateOnly(2026, 12, 6);
+        Assert.Equal(new[] { PlantShifts.S1, PlantShifts.S2 }, cal.Shifts.Select(s => s.ShiftCode));
+        Assert.True(cal.HasWindow("C") && cal.HasWindow(PlantShifts.S2) && !cal.HasWindow("Z"));
+        Assert.Equal((Utc(2026, 12, 6, 6, 0), Utc(2026, 12, 6, 14, 0)), cal.ShiftWindow(d, "A"));
+        Assert.Equal((Utc(2026, 12, 6, 14, 0), Utc(2026, 12, 6, 22, 0)), cal.ShiftWindow(d, "B"));
+        Assert.Equal((Utc(2026, 12, 6, 22, 0), Utc(2026, 12, 7, 6, 0)), cal.ShiftWindow(d, "C"));   // not the whole production day
+        Assert.Equal(cal.DayWindow(d), cal.ShiftWindow(d, "Z"));                                     // an unknown code: the day
+        // one retired shift alone has no end of its own: the whole day, as before
+        var one = new ShiftCalendar(PlantShifts.Definitions.Append(new Quality.Core.Entities.ShiftDefinition { ShiftCode = "C", ShiftName = "C", StartTime = new(22, 0), SortOrder = 3, IsActive = false }), Ist);
+        Assert.False(one.HasWindow("C"));
+        Assert.Equal(one.DayWindow(d), one.ShiftWindow(d, "C"));
     }
 
     private static PostedFact F(string kind, DateOnly d, string shift, RegisterPayload p) => new(Guid.NewGuid(), kind, 1, d, shift, p, DateTime.UtcNow);

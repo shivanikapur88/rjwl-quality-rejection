@@ -56,7 +56,8 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
             (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL),
-            (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL)
+            (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL),
+            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -68,6 +69,11 @@ public sealed class HealthController : ControllerBase
         UNION ALL
         -- R59: db/22 (booking points, rework matrix, queue watermark). Its last step adds this column.
         SELECT N'qa.RegisterSubmissions RowVerNum (db/22)' WHERE OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NULL
+        UNION ALL
+        -- R61 (Astra R60 H4): db/24 records the route of each version (the HOD's month-end resolution) and is checked switched on
+        SELECT N'qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)' WHERE OBJECT_ID(N'qa.RegisterVersions', N'U') IS NOT NULL
+            AND (COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
+                 OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0))
         UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
@@ -618,18 +624,18 @@ public sealed class RegisterController : ApiControllerBase
     /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
     public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order,
-        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] bool? awaitingOutcome) =>
+        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] bool? awaitingOutcome, [FromQuery] bool? hodRoute) =>
         Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0),
-            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AwaitingOutcome: awaitingOutcome == true)));
+            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AwaitingOutcome: awaitingOutcome == true, HodRoute: hodRoute)));
 
     /// <summary>Complete counts by shop, day, shift and status (counted in SQL).
     [HttpGet("submissions/counts")]
     /// R58 (Astra R57 M5): with enteredSince and upToAt/upToId (and order=oldest), how many entered or changed since a time at or before
     /// the cursor of a later page: work that arrived behind it.</summary>
     public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments,
-        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId, [FromQuery] long? changedFrom) =>
+        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId, [FromQuery] long? changedFrom, [FromQuery] bool? hodRoute) =>
         Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, order == "oldest", amendments,
-            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom)));
+            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom, HodRoute: hodRoute)));
 
     /// <summary>R59: the commit watermark a screen keeps with the first page of a list (taken before that page is read).</summary>
     [HttpGet("submissions/watermark")]
