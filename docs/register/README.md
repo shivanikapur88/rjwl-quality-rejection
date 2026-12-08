@@ -479,6 +479,63 @@ Release position at the start of R59: the isolated synthetic rehearsal and the s
 
 **Upgrade (part 1):** run `db/20` again, then the new `db/22_upgrade_master_register_r59.sql`, then `db/15`. `db/22` is safe to run again; it stops with 50031 if `db/19` or `db/20` has not run. Readiness reports `qa.RegisterSubmissions RowVerNum (db/22)` until it has run.
 
+### R59 part 2: six booking points, the revised rejection sheets and the rework matrix
+
+The plant's workbooks of 8 Dec define **six booking points**. The register now books, reviews and reports by them:
+
+| Point | Sheet | Stage and categories | Reviewed in | Rework group |
+|---|---|---|---|---|
+| 1 | GDC | GDC: Warm-Up, casting defects | GDC+PO | 1–2 (`G12`) |
+| 2 | Post Operations | PO: casting defects (no Warm-Up, no machine) | GDC+PO | 1–2 (`G12`) |
+| 3A | Machining MR | MC: MR, SETTING | MR+CRAM | 3A (`G3A`) |
+| 3B | Machining CRAM | MC: CRAM (Air Leakage here) | MR+CRAM | 3B–4 (`G3B4`) |
+| 4 | PT CRAM | PT: CRAM (Porosity here; casting day and shift, no machine) | PT+FI | 3B–4 (`G3B4`) |
+| 5 | FI CRAM | FI: CRAM (Paint Peel Off, Over DFT here; casting day and shift) | PT+FI | 5 (`G5`) |
+
+The table is configuration (`BookingPoints`, sent with the context as `layout`). `BookingPointRules.Problems` refuses a table with a point listed twice, an unknown stage or group, or a stage and category booked at two points.
+
+| Workbook requirement | Implementation | Test | Result |
+|---|---|---|---|
+| A distinct Post Operations booking point | `db/22` adds station `PO-INSP` (stage `PO`, kinds Rejection, Rework, Transfer) with its own list. Warm-Up is refused there; no machine | `A2_warm_up_only_at_GDC_…`, `R59_B3_…`, r59_screens (Warm-Up at PO refused) | pass |
+| Each reject belongs to exactly one booking point | The server derives the point from stage and category and refuses a different one (`A MR reject at MC is booked at booking point 3A, not 3B`) | `A4_every_reject_has_one_booking_point` (10 cases), `R59_B1_…` | pass |
+| Stage-specific CRAM defects | Air Leakage only at MC (3B); Porosity only at PT (4), retired from MC; Paint Peel Off and Over DFT only at FI (5). A retired option is refused by name ("was retired from the …") | `A5_stage_specific_CRAM_defects_…`, catalogue asserts in `RegisterTests`, `R59_B1_…`, r59_screens (Air Leakage at PT refused) | pass |
+| Rework matrix: group → operation → phenomenon, with local numbering | `qa.RegisterDefects` rows `ReworkOperation` and `ReworkCause` per group, `OptionNo` restarting in each group and each operation, a `StableKey`, `CatalogueVersion`. The server checks point → group → operation → phenomenon, the count of operations (1 or more) and the work location. The screen offers only the station's groups, then that group's numbered operations, then their phenomena | `A6_every_allowed_rework_pair_…` (67 pairs and a disallowed pair per group), `R59_B1_…` (six refusals), r59_screens (cause picker) | pass |
+| Rework counted in operations beside bookings | The rework report lists operations and bookings per point, operation and phenomenon, with its DPR column or "unmapped" | `A7_rework_counts_operations_…`, `R59_B2_…`, `R59_B4_…` | pass |
+| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total includes SETTING. *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
+| Cavity and shift kept apart; unreadable cavity explicit | `cavityUnreadable` is a state with no die, never inferred from the shift. A row "cavity cannot be read" on the sheet | `A3_…` (two tests), r59_screens (PO unreadable row) | pass |
+| Incomplete ranges named | A range with waiting bookings, a removed source or an unmapped operation is `incomplete`. Each item is named once, with the right plural ("4 bookings awaiting approval", "1 booking returned to its maker") | `A11_an_incomplete_range_…`, `R59_B2_…`, r59_screens | pass |
+| Bridge to the headline and the DPR | Separate lines for Warm-Up, GDC and PO casting defects, Setting, MR, CR, CRAM at MC/PT/FI, RCM and rework operations, each naming its DPR measure and whether it agrees | `R59_B2_…`, r59_screens | pass |
+| Review by group | `review/summary` takes `reviewGroup` (`GDC+PO`, `MR+CRAM`, `PT+FI`); an unknown group is `400 review_group_invalid`. The verifier's screen has a *Review group* filter | `R59_B1_…`, r59_screens (MR+CRAM and GDC+PO screenshots) | pass |
+| Historical compatibility | Stored bookings keep their stage, category and label. The DPR layout v1 keeps the machining headings; v2 uses the PT and FI lists. `db/22` retires exactly the options the stage rules remove | `A10_…` (two tests), walkthrough (286) | pass |
+| A private approved catalogue | `tools/register/catalogue/catalogue_sql.js` turns a private JSON file into idempotent SQL; only the synthetic file and its SQL are in Git ([CATALOGUE.md](CATALOGUE.md)) | `R59_B3_…` (seed run twice, census unchanged), `A9_a_choice_retired_between_save_and_sync_…` | pass |
+
+**Upgrade (part 2):** `db/22` (run again: it adds the PO station, the booking-point columns and the catalogue columns, and retires the moved options), then the plant's private catalogue SQL. On a test database, `db/seed/register_catalogue_synthetic.sql` instead.
+
+### R59 part 3: Section 9 acceptance tests
+
+| # | Acceptance test | Where | Result |
+|---|---|---|---|
+| 1 | Stage and role assignment; the night cover sees the exact list, count and summary | `A1_…`, `R59_B1_…` (summary by review group), `R59_Q2_…` (cover of another shop's night shift) | pass |
+| 2 | Warm-Up 3 + casting 2 → GDC sheet shows 3 and 2, Total 2; no Warm-Up at PO | `A2_…` (two), r59_screens (real screens, two levels) | pass |
+| 3 | Cavity apart from shift | `A3_…` (two) | pass |
+| 4 | The 12 directed moves among GDC, MC, PT and FI, and PO and MR/CRAM | `A4_…` (server: one point per stage and category); `directedMoves` in `r59_workflow.js` runs the screen's own `fitFor` from `register.js` for all 12 moves, the PO moves, MR/CRAM and rework group moves | pass |
+| 5 | Stage-specific defects; a rework phenomenon is not a reject choice | `A5_…`, `R59_B1_…`, r59_screens refusals | pass |
+| 6 | Rework matrix: every pair, a disallowed pair per group, local numbering, client and server | `A6_…`, `R59_B1_…`, r59_screens (picker numbered 1–4, seven phenomena) | pass |
+| 7 | Two operations · one booking → returned → corrected to one → verified → approved; report shows one; history kept | `R59_B4_…` (two levels; the HOD can approve neither before verification nor the returned version) | pass |
+| 8 | Across shifts: S2 after midnight, G-shift verifier, HOD approves the exact version; shifts survive export | Partly. The exact-version approval: `R59_B4_…`, `RegisterVerificationTests`. The night-shift cover: `R59_Q2_…`. The production-day convention for night shifts (A/B/C) is in the walkthrough. **Not tested:** S1/S2 with the plant's times, since those are still a template (`db/21`) | partial |
+| 9 | Catalogue change between save and sync; offline recovery | `A9_…` (a retired choice is named), recovery checks R55–R59 | pass |
+| 10 | Historical compatibility | `A10_…` (two), walkthrough | pass |
+| 11 | Incomplete reconciliation, then resolved | `A11_…`, `R59_B2_…`, r59_screens (incomplete with the count, then complete) | pass |
+| 12 | Accessibility and language: roles in EN/HI at phone and tablet | axe on the new maker, verifier and management screens; Hindi for the *Booking points* view at phone width; `i18n_check.js` | pass |
+
+`tools/register/e2e/r59_screens.js` runs after the walkthrough in `run.sh`. It restarts the API with `Register:ApprovalLevels = 2` on the same synthetic databases, then:
+- books at all six points on its own synthetic model `SYN-MODEL-R59`, so the walkthrough's bookings on the same day do not disturb its totals;
+- drives the maker's cause picker, the verifier's summary by review group, and the Section Incharge → HOD flow;
+- checks the sheets;
+- writes `r59_reconciliation.json` and `r59_screens.json`.
+
+The decisions still open, with the plant's answers received after R59 was written, are in [DECISIONS_R59.md](DECISIONS_R59.md).
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

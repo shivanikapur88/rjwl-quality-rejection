@@ -298,6 +298,78 @@ async function pagesUnchecked(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { legacyUnknown, lookupGuards, receiptRules, twoTabs, reloadMidSend, lateAnswers, pagesUnchecked };
+/** Section 9 A4: the 12 directed moves among GDC, MC, PT and FI, and the moves into and out of Post Operations and between MR
+ *  and CRAM, through the screen's own fitFor (the form a rebook opens at the target station), extracted from register.js and run
+ *  in a sandbox with a synthetic catalogue. Each move must leave only what the target books: its categories, its own defect list,
+ *  machines only where the stage has them, the casting day and shift only at PT and FI, and Warm-Up only at GDC. */
+async function directedMoves() {
+  const vm = require('node:vm');
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../../src/Quality.Api/wwwroot/register/b14/register.js'), 'utf8');
+  const cut = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a); assert.ok(a > 0 && b > a, 'register.js: ' + from); return src.slice(a, b); };
+  const helpers = cut('  const POINTS0 = ', '  /** R59: the catalogue version');
+  const fit = cut('  function fitFor(kind, p0, station, machines) {', '  /** Sends one rebook request');
+  const opt = (stage, category, name, extra) => ({ stage, category, name, ...extra });
+  const catalogue = {
+    'GDC-1': [opt('GDC', 'Casting', 'Cold Shot'), opt('GDC', 'Casting', 'Shared casting'), opt('GDC', 'ReworkCause', 'Rcm fault 1', { operation: 'WELD' })].map(o => o.category === 'ReworkCause' ? { ...o, stage: 'G12' } : o),
+    'PO-1': [opt('PO', 'Casting', 'Post-op fault 1'), opt('PO', 'Casting', 'Shared casting')],
+    'MC-1': [opt('MC', 'MR', 'CHATTERING'), opt('MC', 'CRAM', 'AIR LEAKAGE'), opt('MC', 'CRAM', 'Shared CRAM'),
+      opt('G3A', 'ReworkCause', 'Chatter fault 1', { operation: 'GROOVE' }), opt('G3B4', 'ReworkCause', 'Weld fault 1', { operation: 'WELD' })],
+    'PT-1': [opt('PT', 'CRAM', 'POROSITY'), opt('PT', 'CRAM', 'Shared CRAM'), opt('G3B4', 'ReworkCause', 'Weld fault 1', { operation: 'WELD' })],
+    'FI-1': [opt('FI', 'CRAM', 'PAINT PEEL OFF'), opt('FI', 'CRAM', 'Shared CRAM'), opt('G5', 'ReworkCause', 'Weld fault 1', { operation: 'WELD' })],
+  };
+  const sb = { S: { ctx: {}, catalogue }, tr: x => x, T: x => x };
+  vm.createContext(sb);
+  vm.runInContext(helpers + fit + '\nthis.fitFor = fitFor; this.catsAt = catsAt;', sb);
+  const st = { GDC: { code: 'GDC-1', stage: 'GDC', machines: [{ id: 11 }] }, PO: { code: 'PO-1', stage: 'PO', machines: [] },
+    MC: { code: 'MC-1', stage: 'MC', machines: [{ id: 21 }] }, PT: { code: 'PT-1', stage: 'PT', machines: [] }, FI: { code: 'FI-1', stage: 'FI', machines: [] } };
+  const from = {
+    GDC: { category: 'Casting', defect: 'Shared casting', machineId: 11, modelId: 1, dieId: 5, quantity: 1, detectionStage: 'GDC', sourceStage: 'GDC', bookingPoint: '1' },
+    MC: { category: 'CRAM', defect: 'Shared CRAM', machineId: 21, modelId: 1, dieId: 5, quantity: 1, detectionStage: 'MC', sourceStage: 'GDC', bookingPoint: '3B' },
+    PT: { category: 'CRAM', defect: 'POROSITY', modelId: 1, dieId: 5, castingDate: '2032-03-01', castingShift: 'S1', quantity: 1, detectionStage: 'PT', sourceStage: 'GDC', bookingPoint: '4' },
+    FI: { category: 'CRAM', defect: 'Shared CRAM', modelId: 1, dieId: 5, castingDate: '2032-03-01', castingShift: 'S2', quantity: 1, detectionStage: 'FI', sourceStage: 'GDC', bookingPoint: '5' },
+  };
+  const invariant = (label, t, r) => {
+    const cats = [...sb.catsAt(t)];
+    assert.ok(!r.category || cats.includes(r.category), `${label}: category ${r.category} is booked at ${t}`);
+    assert.ok(!r.defect || catalogue[st[t].code].some(o => o.category === r.category && o.name === r.defect), `${label}: defect ${r.defect} is on ${t}'s list`);
+    assert.ok(!['PO', 'PT', 'FI'].includes(t) || r.machineId === undefined, `${label}: no machine at ${t}`);
+    assert.ok(r.machineId === undefined || st[t].machines.some(m => m.id === r.machineId), `${label}: only a machine of ${t}`);
+    assert.ok(['PT', 'FI'].includes(t) || (r.castingDate === undefined && r.castingShift === undefined), `${label}: casting day and shift only at PT and FI`);
+    assert.ok(r.category !== 'WarmUp' || t === 'GDC', `${label}: Warm-Up only at GDC`);
+    assert.equal(r.detectionStage, undefined); assert.equal(r.sourceStage, undefined); assert.equal(r.bookingPoint, undefined, `${label}: the booking point is derived again`);
+    assert.equal(r.quantity, 1); assert.equal(r.modelId, 1);
+  };
+  const four = ['GDC', 'MC', 'PT', 'FI']; let n = 0;
+  for (const a of four) for (const b of four) if (a !== b) { invariant(`${a}→${b}`, b, sb.fitFor('Rejection', from[a], st[b])); n++; }
+  assert.equal(n, 12, 'twelve directed moves');
+  const R = (a, b) => sb.fitFor('Rejection', from[a] || a, st[b]);
+  // specific outcomes
+  assert.equal(R('PT', 'GDC').category, undefined, 'PT → GDC asks again: never becomes Warm-Up');
+  assert.equal(R('PT', 'FI').defect, undefined, 'POROSITY is not on the FI list');
+  assert.equal(R('MC', 'PT').defect, 'Shared CRAM', 'a CRAM defect both lists hold is kept');
+  assert.equal(R('GDC', 'MC').category, undefined, 'casting is not booked at machining: asked again');
+  assert.equal(R('GDC', 'MC').dieId, 5, 'the die is kept until a category is chosen');
+  assert.equal(R('MC', 'GDC').machineId, undefined, 'a machining machine is not a GDC machine');
+  assert.equal(R('FI', 'PT').castingShift, 'S2', 'PT and FI keep the casting day and shift');
+  // Post Operations
+  const warm = { ...from.GDC, category: 'WarmUp', defect: undefined };
+  const toPo = sb.fitFor('Rejection', warm, st.PO); invariant('GDC Warm-Up→PO', 'PO', toPo);
+  assert.equal(toPo.category, 'Casting', 'PO books casting only: Warm-Up becomes the one category asked');
+  const castToPo = sb.fitFor('Rejection', from.GDC, st.PO); invariant('GDC→PO', 'PO', castToPo); assert.equal(castToPo.defect, 'Shared casting');
+  const poToGdc = sb.fitFor('Rejection', { ...from.GDC, defect: 'Post-op fault 1', machineId: undefined, bookingPoint: '2', detectionStage: 'PO' }, st.GDC);
+  invariant('PO→GDC', 'GDC', poToGdc); assert.equal(poToGdc.category, 'Casting'); assert.equal(poToGdc.defect, undefined, 'a PO-only fault is not on the GDC list');
+  // MR and CRAM: a machining booking keeps its own category; an MR booking taken to PT is asked again as CRAM without its MR defect
+  const mr = { ...from.MC, category: 'MR', defect: 'CHATTERING', dieId: undefined, bookingPoint: '3A' };
+  const mrToPt = sb.fitFor('Rejection', mr, st.PT); invariant('MR→PT', 'PT', mrToPt); assert.equal(mrToPt.category, 'CRAM'); assert.equal(mrToPt.defect, undefined);
+  const mrStays = sb.fitFor('Rejection', mr, st.MC); assert.equal(mrStays.category, 'MR'); assert.equal(mrStays.defect, 'CHATTERING');
+  // rework: kept only where the target books the same rework group with the same operation and phenomenon
+  const rw = { reworkStage: 'G3B4', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, bookingPoint: '3B', modelId: 1 };
+  const rwPt = sb.fitFor('Rework', rw, st.PT); assert.equal(rwPt.reworkStage, 'G3B4'); assert.equal(rwPt.bookingPoint, '4', '3B → 4: same group, point derived again');
+  for (const t of ['GDC', 'FI', 'PO']) { const r = sb.fitFor('Rework', rw, st[t]); assert.equal(r.reworkStage, undefined, `G3B4 rework is not booked at ${t}`); assert.equal(r.defect, undefined); assert.equal(r.operations, 2); }
+  const g3a = { reworkStage: 'G3A', reworkOperation: 'GROOVE', defect: 'Chatter fault 1', operations: 1, bookingPoint: '3A' };
+  for (const t of ['GDC', 'PT', 'FI']) assert.equal(sb.fitFor('Rework', g3a, st[t]).reworkStage, undefined, `G3A rework stays at machining, not ${t}`);
+}
+
+const checks = { directedMoves, legacyUnknown, lookupGuards, receiptRules, twoTabs, reloadMidSend, lateAnswers, pagesUnchecked };
 module.exports = async function r59(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;

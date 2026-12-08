@@ -129,4 +129,34 @@ public sealed partial class RegisterTests
         Assert.Equal(before, await SqlFixture.Scalar<string>(F.MasterCs, Census));
         Assert.StartsWith("231/221/", before);
     }
+
+    [Fact]
+    public async Task R59_B4_two_level_repeated_work_is_returned_corrected_to_one_operation_verified_and_approved_at_that_version()
+    {
+        // Section 9 test 7: two operations in one booking; the Section Incharge returns it, the maker corrects it to one; the
+        // corrected version is verified and the HOD approves that exact version; the rework report shows one; the history keeps both
+        var D = new DateOnly(2034, 2, 5);
+        await using var fl = await FloorAsync(D, "R59K", levels: 2);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        var id = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 1", 2, fl.Model, Stages.Machining));
+        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, id, 1, Decisions.Return, ReturnReasons.WrongQuantity, "one weld, not two")).Status);
+        var fixedV = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{id}/versions", new CorrectRequest(1, Matrix("G3B4", "3B", "WELD", "Weld fault 1", 1, fl.Model, Stages.Machining), "one weld")));
+        Assert.True(fixedV.Status == HttpStatusCode.OK, fixedV.ToString());
+        // the HOD cannot approve before verification, nor approve the version that was returned
+        Assert.NotEqual(HttpStatusCode.OK, (await Decide(fl.Pqm, id, 2, Decisions.Approve)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, id, 2, Decisions.Verify)).Status);
+        Assert.NotEqual(HttpStatusCode.OK, (await Decide(fl.Pqm, id, 1, Decisions.Approve)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, id, 2, Decisions.Approve)).Status);
+
+        var s = (await Get(fl.OpM, $"/api/register/submissions/{id}")).Body.GetProperty("submission");
+        Assert.Equal((SubmissionStatus.Approved, 2), (s.GetProperty("status").GetString(), s.GetProperty("currentVersion").GetInt32()));
+        Assert.Equal([2, 1], s.GetProperty("versions").EnumerateArray().Select(v => v.GetProperty("payload").GetProperty("operations").GetInt32()).ToArray());
+        Assert.Equal([(Decisions.Return, 1), (Decisions.Verify, 2), (Decisions.Approve, 2)],
+            s.GetProperty("decisions").EnumerateArray().Select(d => (d.GetProperty("decision").GetString(), d.GetProperty("versionNo").GetInt32())).ToArray());
+
+        var views = (await Get(fl.Pqm, $"/api/register/sheets/views?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
+        Assert.Equal("complete", views.GetProperty("status").GetString());
+        var weld = views.GetProperty("rework").EnumerateArray().Single(r => r.GetProperty("operation").GetString() == "WELD");
+        Assert.Equal(("3B", 1, 1), (weld.GetProperty("bookingPoint").GetString(), weld.GetProperty("operations").GetInt32(), weld.GetProperty("bookings").GetInt32()));
+    }
 }
