@@ -58,15 +58,18 @@ Known limits:
 - Decisions on entries still pending at month-end remain allowed (verification and approval do not edit a booking).
 - The legacy `ReportService` still counts machine setting in CR; the register's own figures do not.
 
-## C. Still to ask
+## C. The seven decisions the plant still has to make
 
-1. The A/B/C → S1/S2 mapping for reports, in particular shift B, and the effective date of S1/S2.
-2. With one punch per wheel, is quantity always 1, Warm-Up included?
-3. Confirm the two counting rules together: Warm-Up **in** the GDC total, while setting wheels are **outside** every rejection figure (MR, CR and the DPR).
-4. Post Operations locations and the DPR destination; label meanings; the "Others" extension; Hold.
-5. The traced shift (question 22). Rephrased: *"Please pick one finished shift and send, with names removed:*
-   - *the punches (or sheet rows) for that shift;*
-   - *the totals on each stage sheet;*
-   - *the DPR line for that shift.*
+Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
 
-   *We will check that the three agree."*
+| # | Decision | Default until answered | Where it is set |
+|---|---|---|---|
+| 1 | The date S1/S2 starts, and how old shifts A, B and C are reported as S1/S2 (shift B in particular) | Bookings keep A/B/C. The shift map reports every old shift as **Unresolved**; nothing is split or re-dated | `db/21` at 06:00 on the agreed day; `Register:ShiftCutover`; `Register:ShiftMap:<old> = S1` or `S2` |
+| 2 | Closing a shift with entries still undecided: who owns them | The shift closes as "Shift ended — exceptions open" with the counts per queue (awaiting verification, awaiting approval, adjustments, returned). Those entries stay in the review queues across shifts | Owner per queue: to be agreed; the counts are already on the close view |
+| 3 | An unreadable cavity at MR or CRAM | Refused: the maker keeps the draft and Quality is told the cavity is missing | `Register:UnreadableCavityAllowed` |
+| 4 | Cover for the PT+FI Section Incharge and for the HOD | No cover. Only the dated GDC ↔ Machine Shop cover is built | Same form as `Register:ReciprocalCover:n:*` once agreed |
+| 5 | Post Operations locations and DPR line; "AT PT" routing; rework operations with no DPR column; whether a leak-tester failure is a scrap | PO is its own booking point with no DPR line; unmapped rework is listed as "unmapped"; a tester failure is reconciled against Air Leakage at MC CRAM and differences are flagged, not booked | Private catalogue file ([CATALOGUE.md](CATALOGUE.md)); DPR layout |
+| 6 | One worked example of the machining rejection percentage | The current calculation (MR rejects over machining production) is kept unchanged. The screens do not yet mark it as awaiting the example | — |
+| 7 | The month-end lock point, and who signs an HOD adjustment | Off. When set, after the lock day only the HOD amends a closed month, and another HOD signs it (never the same person) | `Register:MonthEndLockDays`; second signer to be agreed |
+
+For decision 1 or 5, one traced shift settles most questions: *"Please pick one finished shift and send, with names removed: the punches (or sheet rows) for that shift, the totals on each stage sheet, and the DPR line for that shift. We will check that the three agree."*

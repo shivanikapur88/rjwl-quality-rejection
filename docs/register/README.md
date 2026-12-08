@@ -536,6 +536,24 @@ The table is configuration (`BookingPoints`, sent with the context as `layout`).
 
 The decisions still open, with the plant's answers received after R59 was written, are in [DECISIONS_R59.md](DECISIONS_R59.md).
 
+### R59 revised: the plant's answers of 7 Dec, built (brief of 8 Dec)
+
+What each answer became, where it is enforced, its setting and its test are in [DECISIONS_R59.md](DECISIONS_R59.md), section D. The seven decisions the plant still has to make, and the register's behaviour until then, are in section C.
+
+Acceptance test 8 (S1/S2 with the plant's times) is now covered by the shared resolver: unit `RegisterPlantShiftTests` checks 05:59/06:00, 17:59/18:00, midnight, 02:00 (S2 of the day before), month-end and year-end. The S1/S2 start date is still the plant's decision 1.
+
+**Upgrade (revised round):**
+1. Run `db/22` again. It widens `CK_RegisterDecisions_Decision` to accept `ReworkPass` and `ReworkFail`. Readiness reports `qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)` until it has run. `db/20` run again accepts the two new decisions.
+2. Settings, all off or empty unless set:
+   - `Register:MonthEndLockDays`
+   - `Register:ReciprocalCover:n:ShopA`, `:ShopB`, `:From`, `:To`
+   - `Register:ShiftCutover`
+   - `Register:ShiftMap:<old shift>` = `S1` or `S2`
+   - `Register:OneWheelPerPunch`, `Register:CavityRequired`, `Register:UnreadableCavityAllowed`, `Register:LeakNoRetest`
+
+   A shift map entry that does not map an old shift to `S1` or `S2` stops the API at start-up, naming the entry.
+3. S1/S2 itself: `db/21` at 06:00 on the agreed day, once the plant names it.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -549,12 +567,13 @@ The decisions still open, with the plant's answers received after R59 was writte
 | GET | `stations/{code}/machines?date=&shift=` (R58): the station's machines in service on that day and shift |
 | GET | `review/summary?shopId=&from=&to=&status=` (R55): the verifier's and approver's summary by date, shift, station, model and defect, each row with its entries. In two-level mode amendments are left out (they skip verification). R57: `shift` filters in SQL; `afterAt`/`afterId` read the page after that entry; a capped page returns `truncated`, `nextAt`, `nextId`, `total` and `before` (bookings before this page). R58: the answer carries `readAt`; a later page with `since` (the first page's `readAt`) also answers `arrivedBehind`, the bookings that entered before its cursor since then. R59: the answer carries `watermark`, taken before the read; a later page with `fromWatermark` answers `arrivedBehind` and `behind` (number and version), decided by commit, not by the clock (`since` still works) |
 | POST | `submissions/{id}/rebook` (R56): `{submissionId, expectedVersion, stationCode, productionDate, shiftCode, payload, note}`. The maker's own returned entry is booked again as a new entry at another station, day or shift; the original is closed by the maker's `Void` naming it. Refusals: `not_owner`, `not_rebookable`, `stale_version`, `rebook_same_place`, `station_not_assigned`, `action_not_at_station`, `shift_unknown`, `future_date`, `shift_closed`, `submission_id_reused`. R57: the same request again returns the stored entry; a changed request under that number is `409 rebook_differs`, a second rebook under another number `409 already_rebooked` (both with `args` [station, day, shift, entry]); `note_too_long` (over 500). R58: the replay compares the normalized note too, also after a lost race |
-| POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note) |
+| POST | `submissions/{id}/versions`, `submissions/{id}/decision` (R55: decision `Verify` in two-level mode; `Return` carries `reasonCode`, one of `ReturnReasons`, and `Other` needs a note; R59 revised: `ReworkPass` / `ReworkFail` on a rework entry, by its Section Incharge, one per version, with no change of status or figures) |
+| POST | `decisions/group` (R59 revised): `{groupId, decision, items:[{submissionId, version}], note}`. Verify or Approve several entries as shown on the summary; each is checked again at its version, all or none, and each keeps its own decision record naming the group. The same group again is answered as done; a group number reused for other entries is `409 group_id_reused` |
 | POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
 | POST | `shifts/close` (B11: an operator's Close carries `attendanceId`, the stint it closes (`400 attendance_required`, `attendance_mismatch`, `stint_changed`), and `closeId`, its close number: a repeat is answered without closing again; `close_cancelled`, `close_id_reused`. B12: the answer carries `close`, the Close's receipt (`closeId`, `attendanceId`, `outcome`, `shopId`, `productionDate`, `shiftCode`; `null` for a Close without a number); a repeat must name the same stint, shop, day and shift. B14: a new Close carries `app`, exactly the current one (`409 app_out_of_date` / `app_not_supported`); a repeat of a Close that was done is answered whatever the version), `shifts/reopen`, `shifts/cover` |
 | POST | `shifts/close/{closeId}/settle` `{cancel}` (B11, operators): what became of a Close: `Closed`, `Cancelled` or `Unknown`, with its `closeId` (B12: the tablet accepts only an answer naming its own number and, for `Closed`, its stint; B13: and its shop, day and shift; B14: no app version needed); with `cancel: true` a Close the server has not seen is recorded as cancelled and can never close later |
-| GET | `reports/morning`, `reports/period` |
+| GET | `reports/morning`, `reports/period`, `reports/shift-map?from=&to=` (R59 revised: approved wheels, operations and bookings by booked and by reported shift, with the **Unresolved** bucket; 93 days at most) |
 | POST | `admin/dies` |
 | PUT | `admin/users/{id}/stations`, `admin/stations/{code}/machines`, `admin/dies/{id}/active` |
 | POST | `shifts/not-worked`, `shifts/handover/confirm` (B3) |

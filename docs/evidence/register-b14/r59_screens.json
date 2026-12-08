@@ -3,37 +3,52 @@
   "synthetic": true,
   "checks": [
     {
-      "name": "op59.gdc starts the shift at GDC-CAST",
-      "ok": true,
-      "detail": "200 {\"id\":\"dabec158-7ddb-4427-b7fb-05de7ff697e9\",\"userId\":8,\"shopId\":1,\"stationCode\":\"GDC-CAST\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"A\",\"machineIds\":[2],\"startedAt\":\"2026-12-08T08:05:31.4528698Z\",\"e"
-    },
-    {
-      "name": "op59.po starts the shift at PO-INSP",
-      "ok": true,
-      "detail": "200 {\"id\":\"9081a6c5-a9d9-44b1-9077-53113fe7ac36\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-08T08:05:31.5370099Z\",\"end"
-    },
-    {
-      "name": "op59.mc starts the shift at MC-LINE",
-      "ok": true,
-      "detail": "200 {\"id\":\"fd3b8a01-e339-492a-803b-934d5aa98da1\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-08T08:05:31.5747995Z\",\"e"
-    },
-    {
-      "name": "op59.pt starts the shift at PT-INSP",
-      "ok": true,
-      "detail": "200 {\"id\":\"c9c3dca9-2cdc-48bd-b15b-0dee3fc75002\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-08T08:05:31.6009657Z\",\"en"
-    },
-    {
-      "name": "op59.fi starts the shift at FI-INSP",
-      "ok": true,
-      "detail": "200 {\"id\":\"36b3cdc3-33dc-4f16-89eb-1aa12a099b15\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-08T08:05:31.6252286Z\",\"en"
-    },
-    {
-      "name": "booked: 1 GDC · Warm-Up 3 (outside the printed defect Total)",
+      "name": "op59.gdc starts the shift at GDC-CAST (shift B, the first not closed on 2026-12-08)",
       "ok": true,
       "detail": ""
     },
     {
-      "name": "booked: 1 GDC · Rim Non Filling 2, cavity S1",
+      "name": "op59.po starts the shift at PO-INSP",
+      "ok": true,
+      "detail": "200 {\"id\":\"0b5fe16e-5a4f-441a-bd00-20e3e56f0313\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:54.9394124Z\",\"end"
+    },
+    {
+      "name": "op59.mc starts the shift at MC-LINE",
+      "ok": true,
+      "detail": "200 {\"id\":\"75a9304b-2026-4ba4-a014-3229f62eb9a9\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-08T10:07:54.9888925Z\",\"e"
+    },
+    {
+      "name": "op59.pt starts the shift at PT-INSP",
+      "ok": true,
+      "detail": "200 {\"id\":\"c4d035b8-b69a-4e51-b23c-b39b34a7dccc\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:55.0213286Z\",\"en"
+    },
+    {
+      "name": "op59.fi starts the shift at FI-INSP",
+      "ok": true,
+      "detail": "200 {\"id\":\"333e3159-29b6-43e4-b09f-a671c9558353\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:55.0580329Z\",\"en"
+    },
+    {
+      "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: 1 GDC · Warm-Up wheel 2 of 3 (outside the printed defect Total)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: 1 GDC · Warm-Up wheel 3 of 3 (outside the printed defect Total)",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: 1 GDC · Rim Non Filling wheel 1 of 2, cavity S1",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: 1 GDC · Rim Non Filling wheel 2 of 2, cavity S1",
       "ok": true,
       "detail": ""
     },
@@ -48,12 +63,12 @@
       "detail": ""
     },
     {
-      "name": "booked: 3A Machining MR · CHATTERING 1",
+      "name": "booked: 3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)",
       "ok": true,
       "detail": ""
     },
     {
-      "name": "booked: 3A Machining MR · SETTING 1 (inside the MR Total, counted once in CR)",
+      "name": "booked: 3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)",
       "ok": true,
       "detail": ""
     },
@@ -91,6 +106,21 @@
       "name": "refused: Air Leakage is not on the PT CRAM sheet",
       "ok": true,
       "detail": "400 \"AIR LEAKAGE\" was retired from the PT CRAM list; choose one in use now."
+    },
+    {
+      "name": "refused: a punch of 2 wheels (one punch is one wheel)",
+      "ok": true,
+      "detail": "400 One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches)."
+    },
+    {
+      "name": "refused: an MR reject without the cavity",
+      "ok": true,
+      "detail": "400 MR and CRAM rejects need the die (cavity no.). Choose it."
+    },
+    {
+      "name": "refused: a CRAM reject whose cavity cannot be read (the exception rule is a plant decision)",
+      "ok": true,
+      "detail": "400 The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision)."
     },
     {
       "name": "refused: a phenomenon of another operation",
@@ -148,6 +178,16 @@
       "detail": ""
     },
     {
+      "name": "maker: an MR punch is one wheel (no quantity box) and asks for the die",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "maker: SETTING keeps a count of the wheels used for setting",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "layout: r59_maker_reject_points_3a_3b fits the tablet without sideways scrolling",
       "ok": true,
       "detail": ""
@@ -170,7 +210,7 @@
     {
       "name": "verifier: the 3B rework row shows 2 operations from 1 booking",
       "ok": true,
-      "detail": "Tue, 8 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
+      "detail": "Tue, 8 Dec 2026 B 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",
@@ -208,19 +248,64 @@
       "detail": ""
     },
     {
+      "name": "verifier (browser): an opened row offers \"Correct Entry for all 2 bookings\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r59_verifier_group_correct_entry_desktop.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "verifier (browser): the row's 2 bookings are verified, each with its own record naming the group",
+      "ok": true,
+      "detail": "2 grouped"
+    },
+    {
+      "name": "verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r59_verifier_rework_pass_desktop.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "no script errors in the verifier session",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "HOD (browser): the verified row offers \"Approve all 2 bookings\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r59_hod_group_approve_desktop.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "HOD (browser): the row's 2 bookings are approved, each signed with its own record naming the group",
+      "ok": true,
+      "detail": "2 grouped"
+    },
+    {
+      "name": "no script errors in the HOD session",
       "ok": true,
       "detail": ""
     },
     {
       "name": "sheets: incomplete while bookings wait, and the waiting count is named",
       "ok": true,
-      "detail": "11 bookings awaiting verification"
+      "detail": "12 bookings awaiting verification"
     },
     {
       "name": "approval: every R59 booking verified by its Section Incharge and approved by the HOD",
       "ok": true,
-      "detail": "11 approved"
+      "detail": "14 approved"
     },
     {
       "name": "sheets: complete once approved (no other waiting booking that day)",
@@ -235,7 +320,7 @@
     {
       "name": "sheet 1 (GDC): Warm-Up 3 beside a printed defect Total of 2 for the R59 model, cavity S1",
       "ok": true,
-      "detail": "{\"warm\":{\"qty\":3,\"bookings\":1},\"total\":{\"qty\":2,\"bookings\":1}}"
+      "detail": "{\"warm\":{\"qty\":3,\"bookings\":3},\"total\":{\"qty\":2,\"bookings\":2}}"
     },
     {
       "name": "sheet 2 (Post Operations): cavity S2 and an explicit \"unreadable\" row, no Warm-Up column",
@@ -243,9 +328,9 @@
       "detail": "S2,unreadable"
     },
     {
-      "name": "sheet 3A (MR): the Total includes SETTING (1 + 1)",
+      "name": "sheet 3A (MR): SETTING 1 shown, the Total is the MR 1 only (setting adds 0); the MR row has cavity S2",
       "ok": true,
-      "detail": "{\"qty\":2,\"bookings\":2}"
+      "detail": "[{\"cavity\":\"S2\",\"total\":{\"qty\":1,\"bookings\":1},\"setting\":{\"qty\":0,\"bookings\":0}},{\"cavity\":\"not recorded\",\"total\":{\"qty\":0,\"bookings\":0},\"setting\":{\"qty\":1,\"bookings\":1}}]"
     },
     {
       "name": "sheets 3B, 4 and 5: Air Leakage at 3B, Porosity at 4 (PT), Paint Peel Off at 5 (FI)",
@@ -258,9 +343,14 @@
       "detail": "[[\"3B\",2,1,\"unmapped\"],[\"4\",2,1,\"unmapped\"]]"
     },
     {
-      "name": "bridge: Warm-Up, Setting and RCM are separate lines that name their DPR measure",
+      "name": "bridge: Warm-Up, Setting usage, Total rejection and RCM are separate lines that name their DPR measure",
       "ok": true,
-      "detail": "Warm-Up | GDC casting defects | Post Operations casting defects | Setting | MR | CR | CRAM at machining | CRAM at PT | CRAM at FI | RCM | Rework operations"
+      "detail": "Warm-Up | GDC casting defects | Post Operations casting defects | Setting usage | MR | CR | CRAM at machining | CRAM at PT | CRAM at FI | Total rejection | RCM | Rework operations | Leak test vs Air Leakage"
+    },
+    {
+      "name": "bridge: setting usage adds 0 (its DPR measure is 0) and total rework counts RCM once (\"of which RCM\")",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "management: the Booking points view shows six sheets, the rework report and the bridge",
@@ -340,9 +430,24 @@
       "desc": "Verifier, review group GDC+PO: GDC (Warm-Up apart) and Post Operations bookings"
     },
     {
+      "file": "r59_verifier_group_correct_entry_desktop.jpg",
+      "view": "desktop",
+      "desc": "Section Incharge, GDC+PO: the opened row offers Correct Entry for all its bookings at the versions shown"
+    },
+    {
+      "file": "r59_verifier_rework_pass_desktop.jpg",
+      "view": "desktop",
+      "desc": "Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry"
+    },
+    {
+      "file": "r59_hod_group_approve_desktop.jpg",
+      "view": "desktop",
+      "desc": "HOD: a verified summary row opened, with Approve all its bookings at the verified versions"
+    },
+    {
       "file": "r59_management_six_booking_points_desktop.jpg",
       "view": "desktop",
-      "desc": "Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; MR Total with SETTING), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR"
+      "desc": "Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; SETTING usage outside the MR Total), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR"
     },
     {
       "file": "r59_management_six_booking_points_tablet.jpg",

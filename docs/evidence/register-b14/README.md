@@ -1,5 +1,64 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R59 revised check (8 Dec 2026): the plant's answers of 7 Dec, built
+
+This round builds the plant's confirmed rules. Rule → code → setting → test: [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section D. The seven open plant decisions and the register's behaviour until each is answered: section C.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/` except `r59/` and `r55/`) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json` and `screenshots/r59/r59_*` (the booking-point screens) come from `r59_screens.js` run alone on fresh databases, after the browser steps for group decisions and rework PASS were added. The four other `screenshots/r59/` files are from part 1. `screenshots/r55/r55_rehearsal_*` are the rehearsal mock-up, regenerated. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds `RegisterPlantShiftTests`: S1/S2 at 05:59/06:00, 17:59/18:00, midnight, 02:00, month-end, year-end; A/B/C mapping with the Unresolved bucket) | **591 pass** |
+| Integration on SQL Server (adds `RegisterR59RevisedTests`: counting rules, one wheel per punch, cavity, leak, group verify and approve, rework PASS/FAIL, dated reciprocal cover, month-end HOD-only lock, shift map) | **158 pass** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels. Run inside the full run (70 of 70, before the new browser steps) and alone with them | **79 of 79**, 12 screenshots |
+| Mocked screen checks `r55_workflow`, `r56_workflow`, `r59_workflow` | 4, 7 and 8 pass |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Dashboard upload of the register's DPR export (`dashboard_upload.js`, dashboard v39 synthetic build, store mocked) | pass: read, figures match (CR 3, setting 0), publish completes |
+| Bundle (`bundle.js --check`) | 14 files, bundle `4bccd7ec94b67524` |
+| Hindi (`i18n_check.js`) | 740 screen sentences and 125 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1171) |
+| Password, plant-identifier, brand-name and workbook scans of every changed and new file | 0 hits. The workbook scan finds no model term |
+
+### R58 findings: before and after (`r59_before_after.txt`)
+
+| Check | On R58 (`bad0708`) | On this branch |
+|---|---|---|
+| Part-1 server tests (`R59_P1`, `Q1`, `S1`, `E1`) | 4 of 4 fail | pass |
+| `R59_Q2`, `R59_E2` (regression tests of behaviour R58 already had) | pass | pass |
+| Part-1 screen checks (`legacyUnknown`, `lookupGuards`, `receiptRules`, `twoTabs`, `reloadMidSend`, `lateAnswers`, `pagesUnchecked`) | 7 of 7 fail | 7 of 7 pass |
+
+To compile on R58, two pieces of scaffolding were added to the R58 tree only: the test helper `SqlFixture.RunScriptMessages`, and the hook property `RebookBetweenReads`, declared but never called. So `R59_P1` on R58 fails because the race cannot be staged, not by showing a wrong replay.
+
+### Shift-to-DPR reconciliation (`r59_reconciliation.json`, one synthetic shift, everything approved)
+
+| Line | Printed sheet | Headline | DPR | Agrees |
+|---|---|---|---|---|
+| Warm-Up | 3 | 3 (in CR) | 3 | yes |
+| GDC casting defects | 2 | 2 | 2 | yes |
+| Post Operations casting defects | 2 | 2 | 2 | yes |
+| Setting usage | 1 (shown) | 1 (shown) | **0** (adds nothing) | yes |
+| CR | 7 | 7 | 7 | yes |
+| MR, CRAM at MC / PT / FI | 1, 1 / 1 / 1 | same | same | yes |
+| Total rejection | 11 | 11 | 11 | yes |
+| Rework operations (RCM inside, "of which RCM") | 4 | 4 | no DPR column yet (decision 5) | yes |
+| Leak tester failures vs Air Leakage | 0 | 1 | 1 | **flagged**: one Air Leakage reject was booked with no tester failure. The rule shows such a difference instead of hiding it |
+
+### New in the browser (`r59_screens.js`)
+
+- The Section Incharge confirms a whole summary row: *Correct Entry for all 2 bookings*. The 2 bookings are verified, each with its own record naming the group.
+- The Section Incharge records **Rework PASS** on the 3B weld. Their name and the time are shown. The booking still waits for Correct Entry.
+- The HOD approves the verified row: *Approve all 2 bookings*. Each booking is signed at its verified version, with its own record.
+- The period screen shows **Shifts reported as S1 / S2**. With no mapping set, every A/B/C booking is Unresolved, and the totals agree. See `18_period_*`.
+
+### Not covered here, or limits
+
+- The month-end lock and the reciprocal cover are tested through the API (integration), not in the browser.
+- The rehearsal mock-up is English only. Its rules now match the live register: Warm-Up in the total, setting 0, RCM in rework, no leak retest, group confirm as live, Section Incharge PASS/FAIL, the FI scrap booked at FI. The live screens are English and Hindi.
+- Dashboard v39 still labels CR as "warm-up + casting defects + all machine setting". With setting exported as 0 its figures agree. Changing the dashboard is outside this round (store version 49 and the B6 package are not touched).
+- `ReportService` (the older report path) still counts machine setting in CR. The register's figures do not.
+
 ## R59 check (8 Dec 2026): R58 fixes, six booking points, rework matrix, Section 9 acceptance tests
 
 The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/` except `r59/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run on branch `claude/shopfloor-register-r59`. Everything is synthetic: invented models (`SYN-MODEL-A`, `SYN-MODEL-R59`), machines, accounts, defect labels ("Post-op fault 1", "Weld fault 2") and the synthetic catalogue. No plant workbook, row, figure, name or screenshot is in Git. `dashboard_upload.json` is unchanged: the DPR export layout read by the dashboard is unchanged for the bookings the walkthrough makes.

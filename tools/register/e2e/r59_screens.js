@@ -192,8 +192,43 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     t = await appText(vp);
     check('verifier: GDC+PO shows the GDC and Post Operations bookings, including the unreadable cavity', /Rim Non Filling/.test(t) && /Post-op fault 1/.test(t) && /WARM|Warm/i.test(t));
     await shot(vp, 'r59_verifier_gdc_po_group', 'desktop', 'Verifier, review group GDC+PO: GDC (Warm-Up apart) and Post Operations bookings');
+    // R59 revised (browser): "Correct Entry" for a whole summary row. Each booking is checked again at its version, all or none,
+    // and each keeps its own decision record naming the group
+    const listOf = async (who, shopCode, status) => ok(await call(tok[who], 'GET', `/api/register/submissions?shopId=${shops[shopCode].id}&from=${day}&to=${day}&status=${status}`), 'list');
+    const grouped = (list, decision) => list.filter(x => (x.submission.decisions || []).some(d => d.decision === decision && /^Group /.test(d.note || '')));
+    await vp.locator('table.summary > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).getByRole('button', { name: 'Open' }).click(); await settle(vp);
+    const allVerify = vp.getByRole('button', { name: 'Correct Entry for all 2 bookings' });
+    check('verifier (browser): an opened row offers "Correct Entry for all 2 bookings"', (await allVerify.count()) === 1);
+    await shot(vp, 'r59_verifier_group_correct_entry', 'desktop', 'Section Incharge, GDC+PO: the opened row offers Correct Entry for all its bookings at the versions shown');
+    await allVerify.click(); await vp.locator('#dlgOk').click(); await settle(vp);
+    const gVerified = grouped(await listOf('qm.a', 'GDC', 'Verified'), 'Verify');
+    check('verifier (browser): the row\'s 2 bookings are verified, each with its own record naming the group', gVerified.length === 2, gVerified.length + ' grouped');
+    // R59 revised (browser): the Section Incharge records rework PASS, apart from Correct Entry; status and figures do not change
+    await vp.getByLabel('Shop').selectOption(String(shops.CNC.id)); await settle(vp);
+    await vp.getByLabel('Review group').selectOption('MR+CRAM'); await settle(vp);
+    await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp);
+    await vp.getByRole('button', { name: 'Rework PASS', exact: true }).click(); await vp.locator('#dlgOk').click(); await settle(vp);
+    if (!(await vp.getByText(/Rework PASS recorded by/).count())) { await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp); }
+    check('verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry', (await vp.getByText(/Rework PASS recorded by Synthetic/).count()) >= 1 &&
+      (await listOf('qm.a', 'CNC', 'Submitted')).some(x => (x.submission.decisions || []).some(d => d.decision === 'ReworkPass')));
+    await shot(vp, 'r59_verifier_rework_pass', 'desktop', 'Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry');
     check('no script errors in the verifier session', vq.errors.length === 0, vq.errors.join(' | '));
     await vq.ctx.close();
+
+    // R59 revised (browser): the HOD approves a verified summary row; each booking is signed at the version that was verified
+    const hq = await actor(browser, 'desktop'); const hp = hq.page;
+    await signIn(hp, 'pqm');
+    await hp.locator('nav.tabs button', { hasText: /^To approve/ }).click(); await settle(hp);
+    await hp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(hp);
+    await hp.locator('table.summary > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).getByRole('button', { name: 'Open' }).click(); await settle(hp);
+    const allApprove = hp.getByRole('button', { name: 'Approve all 2 bookings' });
+    check('HOD (browser): the verified row offers "Approve all 2 bookings"', (await allApprove.count()) === 1);
+    await shot(hp, 'r59_hod_group_approve', 'desktop', 'HOD: a verified summary row opened, with Approve all its bookings at the verified versions');
+    await allApprove.click(); await hp.locator('#dlgOk').click(); await settle(hp);
+    const gApproved = grouped(await listOf('pqm', 'GDC', 'Approved'), 'Approve');
+    check('HOD (browser): the row\'s 2 bookings are approved, each signed with its own record naming the group', gApproved.length === 2, gApproved.length + ' grouped');
+    check('no script errors in the HOD session', hq.errors.length === 0, hq.errors.join(' | '));
+    await hq.ctx.close();
 
     // ---- approval (each shop's reviewer), then the sheets: incomplete before, complete after
     const views = async () => ok(await call(tok.mgmt, 'GET', `/api/register/sheets/views?from=${day}&to=${day}`), 'sheet views');
@@ -205,7 +240,7 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
       for (const v of list) { const s = v.submission; const r = await call(tok[who], 'POST', `/api/register/submissions/${s.submissionId}/decision`, { version: s.currentVersion, decision }); if (r.status !== 200) throw new Error(`${decision} ${r.status} ${JSON.stringify(r.body)}`); }
       return list.length;
     };
-    let n = 0;
+    let n = gApproved.length;   // approved in the browser above
     for (const [who, shop] of [['qm.a', 'GDC'], ['qm.a', 'CNC'], ['qm59.pf', 'PRE'], ['qm59.pf', 'FINAL']]) { await decideAll(who, shop, 'Submitted', 'Verify'); n += await decideAll('pqm', shop, 'Verified', 'Approve'); }
     check('approval: every R59 booking verified by its Section Incharge and approved by the HOD', n >= booked.length, `${n} approved`);
     const after = await views();

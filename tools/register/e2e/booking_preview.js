@@ -10,9 +10,9 @@ const KEY = "rjwl.synthetic.booking.preview.v2";
 // Customer and model names must never appear on the page. The list is the plant's and stays outside Git: pass its file (one
 // regular expression) in RJWL_NAME_SCAN. Without it the name check is reported as NOT RUN in the final line.
 const BANNED = process.env.RJWL_NAME_SCAN ? new RegExp(fs.readFileSync(process.env.RJWL_NAME_SCAN, "utf8").trim(), "i") : null;
-const SHIFT_NOTE = "Shift timings: S1 06:00–18:00, S2 18:00–06:00 (placeholder, awaiting plant confirmation)";
-const TRIAL = "Trial for Quality's decision – not in the live register";
-const AFTER = "Recorded by FI inspector (placeholder, awaiting plant)";
+const SHIFT_NOTE = "Shift timings: S1 06:00–18:00, S2 18:00–06:00 (confirmed by the plant; start date awaiting)";
+const TRIAL = "As in the live register: each entry is checked again at the version shown, all or none";
+const AFTER = "In the live register the Section Incharge records rework PASS/FAIL (who and when), apart from Correct Entry";
 const ROLES = ["Maker · Process Engineer", "Verifier · Section Incharge", "Approver · HOD", "Management", "Plant decisions"];
 const n = (k, one, many) => k + " " + (k === 1 ? one : many);
 
@@ -222,7 +222,7 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many);
     assert.equal(await page.locator("#trialList").innerText(), "Selected bookings: #15, #16, #17");
     assert.equal(await page.locator("#trialTotal").innerText(), "Total quantity: 3 wheels");
     await page.getByRole("button", { name: "Confirm selected as Correct Entry" }).click();
-    assert.match(await msg(), /Confirmed 3 bookings as Correct Entry together \(trial\): #15, #16, #17 · total 3 wheels/);
+    assert.match(await msg(), /Confirmed 3 bookings as Correct Entry together: #15, #16, #17 · total 3 wheels/);
     for (const id of [18, 20, 21, 22, 23, 24]) await act(id, "Correct Entry");
     assert.equal((await cold().locator("td").allTextContents())[7], "9 verified · 1 returned");
     const paint = row("", "Paint rework");
@@ -293,9 +293,9 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many);
       const list = st.entries.filter((e) => e.date.startsWith("2026-12"));
       const q = (f) => list.filter(f).reduce((s, e) => s + (e.qty ?? 1), 0);
       const c = (s) => list.filter((e) => e.status === s).length;
-      const rej = (e) => e.kind === "Reject" && !["Warm-Up", "SETTING"].includes(e.defect);
+      const rej = (e) => e.kind === "Reject" && e.defect !== "SETTING";   // R59: Warm-Up in the total, setting adds 0
       const rcm = (e) => e.kind === "Rework" && e.operation === "RCM welding";
-      const ops = (e) => e.kind === "Rework" && e.operation !== "RCM welding";
+      const ops = (e) => e.kind === "Rework";   // R59: RCM inside total rework
       const pend = ["submitted", "verified"];
       const expect = {
         "rejected approved": n(q((e) => rej(e) && e.status === "approved"), "wheel", "wheels"),
@@ -313,7 +313,7 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many);
       return { list, c };
     }
     let { list, c } = await checkFigures();
-    assert.equal(await dd("rejected", "approved"), "15 wheels");
+    assert.equal(await dd("rejected", "approved"), "16 wheels");   // R59: 15 + the approved Warm-Up wheel (setting adds 0)
     assert.equal(await dd("rejected", "warmup"), "1 wheel");
     assert.equal(await dd("rework", "rcm"), "1 operation");
     assert.deepEqual([c("submitted"), c("verified"), c("returned"), c("held")], [3, 1, 1, 1]);
@@ -354,19 +354,19 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many);
     const qs = page.locator("#questions > li");
     assert.equal(await qs.count(), 22);
     for (const li of await qs.all()) assert.match(await li.innerText(), /My assumption for now:/);
-    assert.ok((await qs.first().innerText()).includes("S1 06:00–18:00 and S2 18:00–06:00 (12-hour shifts; S2 runs overnight like C)"));
+    assert.ok((await qs.first().innerText()).includes("S1 06:00–18:00 and S2 18:00–06:00 (confirmed 7 Dec; S2 runs overnight). The start date is still to be named."));
     const res = (k) => page.locator(`#ptfiResult [data-k="${k}"] dd`).innerText();
     assert.equal(await res("Rejected wheels"), "0 rejected wheels so far");
     assert.equal(await res("Rework operations"), "2 operations");
-    assert.match(await res("Outstanding decision"), /owner: FI inspector/);
+    assert.match(await res("Outstanding decision"), /Section Incharge records rework PASS\/FAIL/);
     await pick("ptfiOutcome", "accepted");
     assert.equal(await res("Rejected wheels"), "0 rejected wheels");
     assert.equal(await res("Rework operations"), "2 operations");
     await pick("ptfiOutcome", "scrap");
     assert.equal(await res("Rejected wheels"), "1 rejected wheel");
     assert.equal(await res("Rework operations"), "2 operations");
-    assert.match(await res("First detection"), /^PT · 2026-12-03 · S1 \(proposed DPR booking: PT on PT's date\)$/);
-    assert.match(await res("Final disposition"), /^FI · 2026-12-04 · S1$/);
+    assert.match(await res("First detection"), /^PT · 2026-12-03 · S1 \(the two welds are booked here as rework\)$/);
+    assert.match(await res("Final disposition"), /^FI · 2026-12-04 · S1 \(the reject is booked here, on FI's date and shift\)$/);
     await role("Management");
     assert.equal(await page.locator('#ptfiMgmt [data-k="Rejected wheels"] dd').innerText(), "1 rejected wheel");
     await checkFigures();
@@ -409,7 +409,7 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many);
     assert.deepEqual(errors, []);
     assert.deepEqual(network, []);
     console.log(
-      "PASS: S1/S2 clock incl. after-midnight S2, no wheel field, Post Ops location, PT/FI casting date+shift, clear-after-save, offline keep-and-retry, maker summary, verifier row of 10 with filters/return/trial group confirm, separation of duties, row approval, correction history, held entry, management figures vs entries, PT→FI outcomes, six sheet layouts, responsive and contrast, no page errors, no network." + (BANNED ? " Name check: run." : " Name check: NOT RUN (set RJWL_NAME_SCAN)."),
+      "PASS: S1/S2 clock incl. after-midnight S2, no wheel field, Post Ops location, PT/FI casting date+shift, clear-after-save, offline keep-and-retry, maker summary, verifier row of 10 with filters/return/trial group confirm (as live), separation of duties, row approval, correction history, held entry, management figures vs entries, PT→FI outcomes, six sheet layouts, responsive and contrast, no page errors, no network." + (BANNED ? " Name check: run." : " Name check: NOT RUN (set RJWL_NAME_SCAN)."),
     );
   } finally {
     await browser.close();
