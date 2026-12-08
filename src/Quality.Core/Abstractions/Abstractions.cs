@@ -199,8 +199,14 @@ public interface IEntryStore
     Task<QualityRejectionEntry?> ApplyCorrectionAsync(int shopId, long entryId, long correctionId, DateTime nowUtc, QualityRejectionEntry? replacement);
 
     /// <summary>NON-reversed entries of one shop for production days fromDate..toDate (drill-down list), newest first, at most <paramref name="limit"/>.</summary>
-    Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly fromDate, DateOnly toDate, string? shiftCode, int? machineId, int? phenomenonId, int limit);
+    /// <param name="usage">R61 (Astra R60 M6): the machine-setting usage rule, applied in the query BEFORE the limit. With
+    /// <c>Only = false</c> usage rows (a setting phenomenon on or after <c>From</c>) are left out; with <c>Only = true</c> only they are listed.</param>
+    Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly fromDate, DateOnly toDate, string? shiftCode, int? machineId, int? phenomenonId, int limit,
+        UsageFilter? usage = null);
 }
+
+/// <summary>R61: machine-setting usage (plant rule of 7 Dec 2026) as a list filter: the setting phenomena and the first production day the rule applies.</summary>
+public sealed record UsageFilter(IReadOnlyCollection<int> PhenomenonIds, DateOnly From, bool Only);
 
 public sealed record EntryAggregateRow(DateOnly ProductionDate, string ShiftCode, int MachineId, string MachineCode, string MachineName,
     int PhenomenonId, string PhenomenonName, int Quantity, int Entries);

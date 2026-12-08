@@ -305,28 +305,37 @@ public sealed class ReportService
     /// <param name="excludeShops">Astra recheck: shop codes the totals left out (unreadable in either period). They are left out
     /// HERE, before the newest-first limit, so the list shows the same population as the headline and is never filled up by
     /// rows of excluded shops. They are reported back in <c>UnavailableShops</c>.</param>
-    public async Task<ServiceResult<ReportEntriesDto>> EntriesAsync(CurrentUser user, ReportQuery q, int? limit, IReadOnlyCollection<string>? excludeShops = null)
+    /// <param name="settingUsage">R61 (Astra R60 M6): false (the default) lists the rejections behind the totals, with machine-setting
+    /// usage (plant rule of 7 Dec 2026) left out IN THE QUERY, before the limit, exactly as the totals leave it out. True lists only that
+    /// usage, from the same shops and filters as the dashboard's "Machine setting usage" figure.</param>
+    public async Task<ServiceResult<ReportEntriesDto>> EntriesAsync(CurrentUser user, ReportQuery q, int? limit, IReadOnlyCollection<string>? excludeShops = null,
+        bool settingUsage = false)
     {
         var (scope, err) = await ScopeAsync(user, q);
         if (err is not null) return ServiceResult<ReportEntriesDto>.Fail(err);
         var max = Math.Clamp(limit ?? 100, 1, MaxEntries);
         var all = new List<QualityRejectionEntry>(); var unavailable = new List<string>();
         var excluded = new HashSet<string>(excludeShops ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
-        foreach (var s in scope!.Shops)
+        var (settingIds, _, sources, _) = await SettingScopeAsync(user, scope!.Shops, q);
+        var ruleFrom = _options.SettingNotRejectionFrom;
+        // The same rule as RangeAsync's Usage(): a setting phenomenon on a production day on or after the rule date.
+        UsageFilter? rule = settingIds.Count == 0 ? null : new UsageFilter(settingIds, ruleFrom, Only: settingUsage);
+        if (settingUsage && (rule is null || scope.To < ruleFrom)) return ServiceResult<ReportEntriesDto>.Ok(new ReportEntriesDto(Array.Empty<EntryDto>(), false, unavailable));
+        foreach (var s in scope.Shops)
         {
             if (excluded.Contains(s.ShopCode)) { unavailable.Add(s.ShopCode); continue; }
-            try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, max + 1)); }
+            try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, q.MachineId, q.PhenomenonId, max + 1, rule)); }
             catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex))   /* a deadlock goes to the GET retry */ { DbErrors.LogShopUnavailable(_log, s.ShopCode, "report entries", ex); unavailable.Add(s.ShopCode); }
         }
         // Astra, PR #13: the setting rejections counted in CR in this view (booked in machining shops the viewer may access) are listed
-        // too, before the newest-first limit; each keeps its booking shop.
-        var (settingIds, _, sources, _) = await SettingScopeAsync(user, scope.Shops, q);
+        // too, before the newest-first limit; each keeps its booking shop. R61: as rejections only for production days before the
+        // usage rule; from it on they are usage, listed only in the usage view.
         foreach (var s in sources)
         {
             if (excluded.Contains(s.ShopCode)) continue;
             foreach (var pid in settingIds.Where(id => q.PhenomenonId is null || q.PhenomenonId == id))
             {
-                try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, null, pid, max + 1)); }
+                try { all.AddRange(await _router.For(s.EntryStoreKey).ListForReportAsync(s.Id, scope.From, scope.To, scope.Shift, null, pid, max + 1, rule)); }
                 catch (Exception ex) when (ex is not OperationCanceledException && !DbErrors.IsDeadlock(ex)) { DbErrors.LogShopUnavailable(_log, s.ShopCode, "report entries (setting)", ex); if (!unavailable.Contains(s.ShopCode)) unavailable.Add(s.ShopCode); }
             }
         }

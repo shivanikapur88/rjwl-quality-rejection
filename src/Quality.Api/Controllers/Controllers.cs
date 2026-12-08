@@ -429,13 +429,14 @@ public sealed class ReportsController : ApiControllerBase
         [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] bool compare = false) =>
         Map(await _reports.RangeAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, top, machineId, phenomenonId, compare)));
 
-    /// <summary>Round 3 drill-down: the entries behind a selection (same filters as totals; reversed excluded), newest first.</summary>
+    /// <summary>Round 3 drill-down: the entries behind a selection (same filters as totals; reversed excluded), newest first.
+    /// R61: <c>settingUsage=true</c> lists the machine-setting usage of the selection instead (not a rejection from 7 Dec 2026).</summary>
     [HttpGet("entries")]
     [ProducesResponseType(typeof(ReportEntriesDto), 200)]
     public async Task<IActionResult> Entries([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] int? shopId, [FromQuery] string? shiftCode,
-        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops) =>
+        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops, [FromQuery] bool settingUsage = false) =>
         Map(await _reports.EntriesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId), limit,
-            excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+            excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), settingUsage));
 
     /// <summary>Mobile redesign §4 (observation mode): entries that may be one rejection saved twice: same shop, inspector,
     /// machine, phenomenon and quantity within 10 minutes under different submission ids. Supervisor/administrator; read-only.</summary>
