@@ -58,7 +58,7 @@ PASS  operator: the machining shift is handed over once every entry reached the 
 PASS  reviewer: the twelve machining-shop entries of day 1 are approved
 PASS  reviewer: day 1 shift A in the machining shop is Closed
 PASS  reviewer: the five day-2 entries are approved (the day-2 shifts stay open)
-PASS  management: read only — only the Morning and Period views, no review or close
+PASS  management: read only — Morning, Period, the booking-point sheets (R59) and Sheets; no review or close
 PASS  morning (day 1): overall 7 ÷ 100 = 7.00%
 PASS  morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)
 PASS  morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%
