@@ -75,7 +75,7 @@ async function verifier(browser, base) {
     const cards = page.locator('tr.drill li.entry');
     assert.equal(await cards.count(), 10);
     // the opened row spans the whole table (the bookings are laid out across it, not squeezed under the date)
-    assert.equal(await page.locator('tr.drill > td').evaluate(td => td.colSpan), 8);
+    assert.equal(await page.locator('tr.drill > td').evaluate(td => td.colSpan), 9);   // R59: nine columns with the booking point
     await shot(page, 'r55_verifier_summary_drilldown');
     // Correct Entry on booking #15
     await cards.nth(0).getByRole('button', { name: 'Correct Entry' }).click();

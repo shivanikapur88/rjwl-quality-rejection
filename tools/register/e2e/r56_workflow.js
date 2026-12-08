@@ -210,7 +210,7 @@ async function rebook(browser, base) {
     const { path, body } = st.posts[0];
     assert.match(path, new RegExp(`/submissions/${uuid(500)}/rebook$`));
     assert.deepEqual([body.stationCode, body.productionDate, body.shiftCode, body.expectedVersion, body.note], [mc.code, date, 'S2', 1, 'punched on the wrong shift']);
-    assert.deepEqual(body.payload, mcReject, 'the values are kept as booked');
+    assert.deepEqual(body.payload, { ...mcReject, bookingPoint: '3A' }, 'the values are kept as booked (R59: the booking point of the stage and category is recorded)');
     assert.match(body.submissionId, /^[0-9a-f-]{36}$/); assert.notEqual(body.submissionId, uuid(500));
     await page.getByText(/Booked again at MC-SYN · .* · shift S2\. It goes to verification\./).waitFor();
     assert.deepEqual(st.errors, []);

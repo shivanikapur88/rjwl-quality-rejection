@@ -3,6 +3,7 @@ using Quality.Core.Common;
 using Quality.Core.Entities;
 using Quality.Core.Services;
 
+using static Quality.Core.Register.RcmRule;
 namespace Quality.Core.Register;
 
 /// <summary>Limit 0: every matching entry (server-side aggregation: handover, period, morning, DPR export). Filters apply before
@@ -16,7 +17,8 @@ namespace Quality.Core.Register;
 /// <param name="UpToAt">R58: with <paramref name="UpToId"/>, only entries at or before this one in the list's order (the pages already read).</param>
 public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false,
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
-    DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null);
+    DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null,
+    IReadOnlyCollection<string>? StationCodes = null);
 /// <summary>How many entries a shop-shift holds in one status (complete: counted in SQL, never from a page of rows).</summary>
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
@@ -107,8 +109,13 @@ public interface IRegisterStore
 /// that holds real data (synthetic mode off) before a cutover is set, the list is required: an empty list refuses everyone.
 /// Cutover stays a reporting rule (which period the register's figures speak for); it does not decide who may record.
 /// </summary>
-public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null, int ApprovalLevels = 1)
+public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null, int ApprovalLevels = 1,
+    IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null)
 {
+    /// <summary>R59: the booking points and review groups (configuration <c>Register:BookingPoints</c>, <c>Register:ReviewGroups</c>;
+    /// the plant's 8 Dec layout when not set).</summary>
+    public IReadOnlyList<BookingPoint> Points => BookingPointTable is { Count: > 0 } t ? t : BookingPoints.Default;
+    public IReadOnlyList<ReviewTeam> ReviewTeams => ReviewTeamTable is { Count: > 0 } t ? t : BookingPoints.DefaultReview;
     /// <summary>R55: 2 = the plant's maker -> verifier (Section Incharge) -> approver (HOD) workflow; 1 = a Quality Manager
     /// approves directly (the earlier workflow). Set with Register:ApprovalLevels.</summary>
     public bool TwoLevel => ApprovalLevels >= 2;
@@ -193,7 +200,7 @@ public sealed record ReviewEntry(Guid SubmissionId, int Version, string Status, 
     int Quantity, DateOnly? CastingDate, int? VerifiedBy, string? VerifierName, string? ReturnReason, string? ReturnNote, int Versions, RegisterPayload Payload);
 /// <summary>R55: one review summary row: date, model and defect, kept apart by booking point, shift, action and status.</summary>
 public sealed record ReviewGroup(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
-    string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries);
+    string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries, string? BookingPoint = null);
 /// <summary>R56: <paramref name="Total"/> is every entry matching the filter (counted in SQL); <paramref name="Entries"/> the ones shown.</summary>
 /// R57 (Astra R56 M2): when more match than one page holds, <paramref name="NextAt"/> and <paramref name="NextId"/> are the last
 /// entry of this page: the next page starts after it (<c>afterAt</c>, <c>afterId</c>), and <paramref name="Before"/> counts the
@@ -211,6 +218,11 @@ public sealed record BehindEntry(Guid SubmissionId, int Version);
 /// <paramref name="AwaitingApproval"/> count NEW bookings only. A pending amendment or reversal changes an entry that is already
 /// counted as approved: it adds no wheels, the approved figure keeps the posted entry until the adjustment is approved, and it
 /// waits for the HOD (plant Quality Manager), who alone decides it: <paramref name="AdjustmentsAwaitingApproval"/>.</summary>
+public static class RcmRule
+{
+    /// <summary>R59: rework at the casting shop (RCM): the earlier GDC rework stage and the matrix's rework group 1–2.</summary>
+    public static bool IsRcm(RegisterPayload p) => p.ReworkStage is Stages.Gdc or BookingPoints.G12;
+}
 public sealed record HeadlineFigures(int RejectedApproved, int RejectedAwaitingSignOff, int WarmUpApproved, int SettingApproved,
     int ReworkOperationsApproved, int RcmOperationsApproved, int AwaitingVerification, int AwaitingApproval, int Returned, bool TwoLevel, int AdjustmentsAwaitingApproval);
 
@@ -219,7 +231,9 @@ public sealed record HeadlineFigures(int RejectedApproved, int RejectedAwaitingS
 /// they may hand a shift to (Quality Managers). Nothing here is a figure.</summary>
 public sealed record RegisterContext(string RegisterRole, int UserId, string DisplayName, string Source, bool Synthetic, DateOnly Date,
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
-    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1);
+    IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null);
+/// <summary>R59: the booking points, review groups and rework groups the screens use (configuration, not figures).</summary>
+public sealed record RegisterLayout(IReadOnlyList<BookingPoint> BookingPoints, IReadOnlyList<ReviewTeam> ReviewGroups, IReadOnlyList<ReworkGroup> ReworkGroups);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
 public sealed record ShopMachineRef(int Id, int ShopId, string Code, string Name, string? StationCode, bool IsActive);
 public sealed record StationContext(string Code, int ShopId, string Name, string Stage, IReadOnlyList<string> Kinds, IReadOnlyList<MachineRef> Machines);
@@ -397,7 +411,7 @@ public sealed class RegisterService
         if (role == RegisterRoles.None) return Fail<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
         var all = await _store.GetDefectsAsync();
         var stations = role == RegisterRoles.Operator ? (await MyStationsAsync(u)).Value! : (await _store.GetStationsAsync()).Where(s => s.IsActive).ToList();
-        return ServiceResult<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>.Ok(stations.ToDictionary(s => s.Code, s => RegisterCatalogue.ForStation(all, s)));
+        return ServiceResult<IReadOnlyDictionary<string, IReadOnlyList<DefectOption>>>.Ok(stations.ToDictionary(s => s.Code, s => RegisterCatalogue.ForStation(all, s, _options.Points)));
     }
 
     /// <summary>The model and die master, for every register role (the operator chooses from it).</summary>
@@ -476,7 +490,7 @@ public sealed class RegisterService
         if (!r.IsReversal)
         {
             var errors = RegisterValidation.Validate(r.Kind, r.Payload);
-            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
@@ -673,7 +687,7 @@ public sealed class RegisterService
         {
             var errors = RegisterValidation.Validate(s.Kind, r.Payload);
             var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
-            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
@@ -737,7 +751,7 @@ public sealed class RegisterService
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmissionView>(ErrorKind.Validation, "future_date", "The production day is in the future.");
         if (!(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == r.ShiftCode && x.IsActive)) return Fail<SubmissionView>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         var errors = RegisterValidation.Validate(s.Kind, r.Payload);
-        if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload);
+        if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
         if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
         if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
@@ -903,7 +917,7 @@ public sealed class RegisterService
     /// decisions are never merged. Each group lists its entries, so one wrong booking among ten is found and returned on its own.
     /// Quantities: rejections in wheels, rework in operations, anything else in entries.</summary>
     public async Task<ServiceResult<ReviewSummary>> ReviewSummaryAsync(CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? status,
-        string? shift = null, DateTime? afterAt = null, Guid? afterId = null, DateTime? since = null, long? fromWatermark = null)
+        string? shift = null, DateTime? afterAt = null, Guid? afterId = null, DateTime? since = null, long? fromWatermark = null, string? reviewGroup = null)
     {
         var readAt = Now;   // taken before the reads: anything written during them counts as arriving after
         // R59: the commit watermark, also taken BEFORE the reads. A later page sends back page one's watermark: an entry behind its
@@ -915,11 +929,19 @@ public sealed class RegisterService
         status ??= _options.TwoLevel && role == RegisterRoles.PlantQualityManager ? SubmissionStatus.Verified : SubmissionStatus.Submitted;
         if (status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned)) return Fail<ReviewSummary>(ErrorKind.Validation, "status_invalid", "Choose entries awaiting verification, awaiting approval or returned.");
         const int cap = SummaryCap;
+        // R59: a review group (GDC+PO, MR+CRAM, PT+FI) narrows the summary IN SQL to the stations of its stages
+        IReadOnlyCollection<string>? stationCodes = null;
+        if (!string.IsNullOrWhiteSpace(reviewGroup))
+        {
+            var team = _options.ReviewTeams.FirstOrDefault(t => string.Equals(t.Code, reviewGroup, StringComparison.OrdinalIgnoreCase));
+            if (team is null) return Fail<ReviewSummary>(ErrorKind.Validation, "review_group_invalid", "Choose a review group from the list.");
+            stationCodes = (await _store.GetStationsAsync()).Where(s => team.Stages.Contains(s.Stage)).Select(s => s.Code).ToList();
+        }
         // R56 (Astra R55 H4): amendments are left out IN SQL before the cap (two levels), never after it
         // R57 (Astra R56 M2): the shift is chosen in SQL too, and the bookings beyond one page are reached by paging (after the last
         // entry of the page before), so booking 2,001 of one day is found while the 2,000 older ones still wait
         var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, string.IsNullOrWhiteSpace(shift) ? null : shift, status, null, cap + 1, true, _options.TwoLevel ? false : null,
-            0, afterAt, afterId);
+            0, afterAt, afterId) { StationCodes = stationCodes };
         var listed = await ListAsync(u, query);
         if (!listed.IsSuccess) return ServiceResult<ReviewSummary>.Fail(listed.Error!);
         // (R58: covered shops' entries come from the same SQL page, in the same order)
@@ -927,6 +949,9 @@ public sealed class RegisterService
         var names = new Dictionary<int, string>();
         async Task<string> Name(int id) { if (!names.TryGetValue(id, out var n)) names[id] = n = (await _master.GetUserAsync(id))?.DisplayName ?? $"user {id}"; return n; }
         var members = new List<(string Key, string Label, ReviewEntry E, Submission S)>();
+        IReadOnlyList<DefectOption>? catalogue = null;
+        async Task<string> OpName(string group, string? op) =>
+            (catalogue ??= await _store.GetDefectsAsync()).FirstOrDefault(o => o.Category == "ReworkOperation" && o.Stage == group && o.Operation == op)?.Name ?? op ?? "";
         foreach (var v in views)
         {
             var x = v.Submission; var p = x.Current;
@@ -936,6 +961,8 @@ public sealed class RegisterService
             var (label, qty) = x.Kind switch
             {
                 RegisterKinds.Rejection => (p.Defect ?? p.Category ?? "", p.Quantity ?? 0),
+                // R59: a matrix rework reads "operation · phenomenon" (its booking point is a column of its own)
+                RegisterKinds.Rework when BookingPoints.IsReworkGroup(p.ReworkStage) => ($"{await OpName(p.ReworkStage!, p.ReworkOperation)} · {p.Defect}", p.Operations ?? 0),
                 RegisterKinds.Rework => ($"{p.ReworkStage} {p.ReworkOperation}".Trim() + (string.IsNullOrWhiteSpace(p.Defect) ? "" : $" · {p.Defect}"), p.Operations ?? 0),
                 RegisterKinds.LeakTest => ($"Leak test {p.LeakResult}", 1),
                 RegisterKinds.Production => ("Production count", 1),
@@ -944,7 +971,8 @@ public sealed class RegisterService
             };
             var verifiedBy = x.Decisions.LastOrDefault(d => d.Decision == Decisions.Verify && d.VersionNo == x.CurrentVersion)?.DecidedBy;
             var returned = x.Status == SubmissionStatus.Returned ? x.Decisions.LastOrDefault(d => d.Decision == Decisions.Return) : null;
-            var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), x.Status);
+            var point = BookingPoints.Of(_options.Points, x.Kind, p)?.Code;
+            var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), x.Status, point);
             members.Add((key, label, new ReviewEntry(x.SubmissionId, x.CurrentVersion, x.Status, v.StatusText, x.CreatedAt, x.CreatedBy, await Name(x.CreatedBy), x.StationCode, p.MachineId, qty, p.CastingDate,
                 verifiedBy, verifiedBy is int vb ? await Name(vb) : null, returned?.ReasonCode, returned?.Note, x.Versions.Count, p), x));
         }
@@ -952,7 +980,8 @@ public sealed class RegisterService
         {
             var x = g.First().S; var p = x.Current;
             return new ReviewGroup(g.Key, x.ShopId, x.StationCode, x.ProductionDate, x.ShiftCode, x.Kind, p.ModelId, g.First().Label, x.Kind == RegisterKinds.Rejection ? p.Category : null, x.Status,
-                g.Sum(m => m.E.Quantity), x.Kind switch { RegisterKinds.Rejection => "wheels", RegisterKinds.Rework => "operations", _ => "entries" }, g.Select(m => m.E).OrderBy(e => e.CreatedAt).ToList());
+                g.Sum(m => m.E.Quantity), x.Kind switch { RegisterKinds.Rejection => "wheels", RegisterKinds.Rework => "operations", _ => "entries" }, g.Select(m => m.E).OrderBy(e => e.CreatedAt).ToList(),
+                BookingPoints.Of(_options.Points, x.Kind, p)?.Code);
         }).OrderBy(g => g.ProductionDate).ThenBy(g => g.ShiftCode).ThenBy(g => g.StationCode).ThenBy(g => g.Defect, StringComparer.Ordinal).ToList();
         var truncated = listed.Value!.Count > cap;
         var paged = afterAt is not null && afterId is not null;
@@ -1099,7 +1128,8 @@ public sealed class RegisterService
             }
         }
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
-        return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1));
+        return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
+            new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups)));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
@@ -1468,7 +1498,8 @@ public sealed class RegisterService
         int submitted = fresh.Count(x => x.Status == SubmissionStatus.Submitted), verified = fresh.Count(x => x.Status == SubmissionStatus.Verified);
         return new HeadlineFigures(rej.Where(Wheel).Sum(p => p.Quantity ?? 0), awaitingWheels,
             rej.Where(p => p.Category == RejectCategory.WarmUp).Sum(p => p.Quantity ?? 0), rej.Where(p => p.Category == RejectCategory.Setting).Sum(p => p.Quantity ?? 0),
-            rework.Where(p => p.ReworkStage != Stages.Gdc).Sum(p => p.Operations ?? 0), rework.Where(p => p.ReworkStage == Stages.Gdc).Sum(p => p.Operations ?? 0),
+            // R59: RCM is rework at the casting shop: the earlier GDC rework and the matrix's group 1–2 (GDC and Post Operations)
+            rework.Where(p => !IsRcm(p)).Sum(p => p.Operations ?? 0), rework.Where(IsRcm).Sum(p => p.Operations ?? 0),
             _options.TwoLevel ? submitted : 0, _options.TwoLevel ? verified : submitted, returned, _options.TwoLevel, adjustments);
     }
 }

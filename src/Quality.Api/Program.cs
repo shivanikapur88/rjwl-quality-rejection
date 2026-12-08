@@ -54,14 +54,23 @@ builder.Services.AddScoped<Quality.Core.Analysis.IAnalysisDatasetStore, Quality.
 builder.Services.AddScoped<Quality.Core.Analysis.AnalysisService>();
 builder.Services.AddScoped<Quality.Data.EfRegisterStore>();   // db/19: shop-floor register
 builder.Services.AddScoped<Quality.Core.Register.IRegisterStore>(sp => sp.GetRequiredService<Quality.Data.EfRegisterStore>());
-builder.Services.AddSingleton(new Quality.Core.Register.RegisterOptions(
+var registerOptions = new Quality.Core.Register.RegisterOptions(
     DateOnly.TryParse(builder.Configuration["Register:Cutover"], System.Globalization.CultureInfo.InvariantCulture, out var registerCutover) ? registerCutover : null,
     string.Equals(builder.Configuration["Register:SyntheticData"], "true", StringComparison.OrdinalIgnoreCase),
     // B7 (Astra H7): off unless switched on; an optional list of trial participants (employee codes)
     string.Equals(builder.Configuration["Register:Enabled"], "true", StringComparison.OrdinalIgnoreCase),
     Quality.Core.Register.RegisterOptions.ParseParticipants(builder.Configuration["Register:Participants"]),
     // R55: 2 = maker -> verifier (Section Incharge) -> approver (HOD); 1 = a Quality Manager approves directly
-    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2)));
+    Math.Clamp(builder.Configuration.GetValue("Register:ApprovalLevels", 1), 1, 2),
+    // R59: the booking points and review groups (the plant's 8 Dec layout when not configured)
+    builder.Configuration.GetSection("Register:BookingPoints").GetChildren().Select(c => new Quality.Core.Register.BookingPoint(c["Code"] ?? "", c["Name"] ?? "", c["Stage"] ?? "",
+        c.GetSection("Categories").GetChildren().Select(x => x.Value ?? "").ToList(), c["ReviewGroup"] ?? "", c["ReworkGroup"] ?? "")).ToList(),
+    builder.Configuration.GetSection("Register:ReviewGroups").GetChildren().Select(c => new Quality.Core.Register.ReviewTeam(c["Code"] ?? "", c["Name"] ?? "",
+        c.GetSection("Stages").GetChildren().Select(x => x.Value ?? "").ToList())).ToList());
+// R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)
+if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, registerOptions.ReviewTeams) is { Count: > 0 } bpProblems)
+    throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));
+builder.Services.AddSingleton(registerOptions);
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
 builder.Services.AddSingleton<Quality.Core.Register.RegisterReadHook>();   // B4 test seam: empty in production

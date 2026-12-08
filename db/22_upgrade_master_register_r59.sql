@@ -11,6 +11,15 @@
         ExportAlias  the heading the plant sheet uses for the option, when it differs from the label;
         CatalogueVersion  the catalogue version that introduced or last changed the option.
       Options of earlier catalogues stay as they are (IsActive 0 when retired): stored entries keep their codes.
+      The revised sheets' stage rules (owner, 8 Dec) retire these CRAM options where the stage no longer books them:
+        Machining CRAM: Porosity, Over Die Coat, Paint Peel Off, Over DFT;
+        PT CRAM:        Air Leakage, Over Die Coat, Paint Peel Off, Over DFT;
+        FI CRAM:        Air Leakage, Run Out.
+      The approved catalogue itself (Post Operations list, rework matrix, labels, aliases) is plant configuration: generate its
+      SQL privately with tools/register/catalogue/catalogue_sql.js (see docs/register/CATALOGUE.md) and keep it outside Git.
+      qa.RegisterStations accepts stage PO. A Post Operations station (PO-INSP, casting shop) is added when missing, and the
+      default reject stations of db/19 (GDC-CAST, MC-LINE, PT-INSP, FI-INSP) also offer Rework: rework is booked at the booking
+      point through the matrix (the REWORK bay keeps the earlier operations for old bookings).
    2. qa.RegisterSubmissions gets a rowversion (RowVer) and its number (RowVerNum). The verifier's summary takes the database's
       lowest active rowversion BEFORE it reads page one; an entry changed by a transaction that had not committed then has a
       RowVerNum at or above that mark, so "arrived on an earlier page" is decided by commit, not by a clock. Added LAST: the API's
@@ -31,6 +40,21 @@ IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDefects
     ALTER TABLE qa.RegisterDefects DROP CONSTRAINT CK_RegisterDefects_Stage;
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDefects_Stage')
     ALTER TABLE qa.RegisterDefects ADD CONSTRAINT CK_RegisterDefects_Stage CHECK (Stage IN (N'GDC', N'PO', N'MC', N'PT', N'FI', N'G12', N'G3A', N'G3B4', N'G5'));
+IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterStations_Stage' AND definition NOT LIKE N'%''PO''%')
+    ALTER TABLE qa.RegisterStations DROP CONSTRAINT CK_RegisterStations_Stage;
+IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterStations_Stage')
+    ALTER TABLE qa.RegisterStations ADD CONSTRAINT CK_RegisterStations_Stage CHECK (Stage IN (N'GDC', N'PO', N'HT', N'MC', N'LEAK', N'REWORK', N'PT', N'FI'));
+INSERT INTO qa.RegisterStations (StationCode, ShopId, StationName, Kinds, Stage)
+SELECT N'PO-INSP', s.Id, N'Post operations inspection', N'Rejection,Rework,Transfer', N'PO'
+FROM qa.Shops s WHERE s.ShopCode = N'GDC' AND NOT EXISTS (SELECT 1 FROM qa.RegisterStations r WHERE r.StationCode = N'PO-INSP');
+UPDATE qa.RegisterStations SET Kinds = Kinds + N',Rework'
+WHERE StationCode IN (N'GDC-CAST', N'MC-LINE', N'PT-INSP', N'FI-INSP') AND (N',' + Kinds + N',') NOT LIKE N'%,Rework,%';
+UPDATE d SET IsActive = 0
+FROM qa.RegisterDefects d
+JOIN (VALUES (N'MC', N'POROSITY'), (N'MC', N'OVER DIE COAT'), (N'MC', N'PAINT PEEL OFF'), (N'MC', N'OVER DFT'),
+             (N'PT', N'AIR LEAKAGE'), (N'PT', N'OVER DIE COAT'), (N'PT', N'PAINT PEEL OFF'), (N'PT', N'OVER DFT'),
+             (N'FI', N'AIR LEAKAGE'), (N'FI', N'RUN OUT')) r(Stage, Name) ON r.Stage = d.Stage AND UPPER(LTRIM(RTRIM(d.Name))) = r.Name
+WHERE d.Category = N'CRAM' AND d.IsActive = 1;
 IF COL_LENGTH(N'qa.RegisterDefects', N'StableKey') IS NULL ALTER TABLE qa.RegisterDefects ADD StableKey nvarchar(60) NULL;
 IF COL_LENGTH(N'qa.RegisterDefects', N'OptionNo') IS NULL ALTER TABLE qa.RegisterDefects ADD OptionNo int NULL;
 IF COL_LENGTH(N'qa.RegisterDefects', N'ExportAlias') IS NULL ALTER TABLE qa.RegisterDefects ADD ExportAlias nvarchar(200) NULL;

@@ -407,9 +407,29 @@
   const modelOf = id => S.models.find(m => m.id === id);
   const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
   const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
-  const stageLabel = s => tr({ GDC: 'GDC (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
+  const stageLabel = s => tr({ GDC: 'GDC (casting)', PO: 'Post Operations', RCM: 'RCM (casting rework)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
   const stockTiming = value => tr(value === 'Opening' ? 'Start of production day' : value === 'Closing' ? 'End of production day' : 'During the shift');
-  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final' })[s] || s;
+  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final', G12: 'Rework 1–2', G3A: 'Rework 3A', G3B4: 'Rework 3B–4', G5: 'Rework 5' })[s] || s;
+  // R59: the six booking points, the review groups and the rework groups come with the context (configuration); these are the
+  // plant's 8 Dec layout, used when a context saved by an earlier version has none
+  const POINTS0 = [{ code: '1', name: 'GDC', stage: 'GDC', categories: ['WarmUp', 'Casting'], reviewGroup: 'GDC+PO', reworkGroup: 'G12' },
+    { code: '2', name: 'Post Operations', stage: 'PO', categories: ['Casting'], reviewGroup: 'GDC+PO', reworkGroup: 'G12' },
+    { code: '3A', name: 'Machining MR', stage: 'MC', categories: ['MR', 'Setting'], reviewGroup: 'MR+CRAM', reworkGroup: 'G3A' },
+    { code: '3B', name: 'Machining CRAM', stage: 'MC', categories: ['CRAM'], reviewGroup: 'MR+CRAM', reworkGroup: 'G3B4' },
+    { code: '4', name: 'PT CRAM', stage: 'PT', categories: ['CRAM'], reviewGroup: 'PT+FI', reworkGroup: 'G3B4' },
+    { code: '5', name: 'FI CRAM', stage: 'FI', categories: ['CRAM'], reviewGroup: 'PT+FI', reworkGroup: 'G5' }];
+  const layoutOf = () => (S.ctx && S.ctx.layout && S.ctx.layout.bookingPoints && S.ctx.layout.bookingPoints.length ? S.ctx.layout : { bookingPoints: POINTS0, reviewGroups: [], reworkGroups: [] });
+  const pointsAt = stage => layoutOf().bookingPoints.filter(b => b.stage === stage);
+  const catsAt = stage => { const c = []; pointsAt(stage).forEach(b => b.categories.forEach(x => { if (!c.includes(x)) c.push(x); })); return c; };
+  const pointFor = (stage, cat) => pointsAt(stage).find(b => b.categories.includes(cat)) || null;
+  const pointLabel = code => { const b = layoutOf().bookingPoints.find(x => x.code === code); return b ? T('Booking point {0} · {1}', b.code, tr(b.name)) : T('Booking point {0}', code); };
+  const isGroup = s => s === 'G12' || s === 'G3A' || s === 'G3B4' || s === 'G5';
+  /** R59: PO, PT and FI book no machine on a reject (PT and FI record when the wheel was cast instead). */
+  const noMachineStage = s => s === 'PO' || s === 'PT' || s === 'FI';
+  /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
+  const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
+  const opName = (group, op) => { for (const l of Object.values(S.catalogue || {})) { const o = (l || []).find(x => x.category === 'ReworkOperation' && x.stage === group && x.operation === op); if (o) return o.name; } return op; };
+  const numbered = o => (o.optionNo ? o.optionNo + '. ' : '') + o.name;
   const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
   const kindLabel = k => tr({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k;
 
@@ -427,7 +447,8 @@
       case 'Rejection':
         title = T('Reject · {0} × {1}', catLabel(p.category) + (p.defect ? ': ' + p.defect : ''), fmtN(p.quantity));
         if (p.machineId) lines.push(T('Machine {0}', machineName(p.machineId)) + (md ? ' · ' + md : '')); else if (md) lines.push(md);
-        lines.push(T('Found at {0}, made at {1}', stageLabel(p.detectionStage), stageLabel(p.sourceStage)));
+        if (p.cavityUnreadable) lines.push(tr('Cavity number could not be read'));
+        lines.push(T('Found at {0}, made at {1}', stageLabel(p.detectionStage), stageLabel(p.sourceStage)) + (pointFor(p.detectionStage, p.category) ? ' · ' + pointLabel(pointFor(p.detectionStage, p.category).code) : ''));
         if (p.castingDate) lines.push(T('Cast on {0}', fmtDate(p.castingDate)) + (p.castingShift ? ' · ' + T('Shift {0}', p.castingShift) : ''));
         break;
       case 'LeakTest':
@@ -435,8 +456,15 @@
         lines.push(p.machineId ? T('Cast {0} · tester {1}', p.castingDate ? fmtDate(p.castingDate) : '–', machineName(p.machineId)) : T('Cast {0}', p.castingDate ? fmtDate(p.castingDate) : '–'));
         break;
       case 'Rework':
-        title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
-        if (p.defect) lines.push(T('Cause: {0}', p.defect));
+        if (isGroup(p.reworkStage)) {
+          // R59: booking point → operation → phenomenon, counted in operations (never wheels)
+          title = T(p.operations === 1 ? 'Rework · {0} × {1} operation' : 'Rework · {0} × {1} operations', opName(p.reworkStage, p.reworkOperation), fmtN(p.operations));
+          if (p.defect) lines.push(T('Phenomenon: {0}', p.defect));
+          lines.push(pointLabel(p.bookingPoint) + ' · ' + reworkStageLabel(p.reworkStage) + (p.workLocation ? ' · ' + T('done at {0}', stageLabel(p.workLocation)) : ''));
+        } else {
+          title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
+          if (p.defect) lines.push(T('Cause: {0}', p.defect));
+        }
         break;
       case 'Transfer':
         title = T(p.direction === 'Return' ? 'Sent back · {0} from {1} to {2}' : 'Transfer · {0} from {1} to {2}', fmtN(p.quantity), stageLabel(p.fromLocation), stageLabel(p.toLocation));
@@ -1481,15 +1509,27 @@
     const cat = S.catalogue[station.code] || [];
     if (p.machineId && !mine.includes(p.machineId)) delete p.machineId;
     if (kind === 'Rejection') {
+      // R59: the categories of the target's booking points (GDC: Warm-Up and casting; PO: casting; MC: MR, setting, CRAM; PT, FI: CRAM).
+      // A category the target does not book is asked again (PT → GDC never becomes Warm-Up); its booking point is derived again.
       const ptFi = station.stage === 'PT' || station.stage === 'FI';
-      const cats = { GDC: ['WarmUp', 'Casting'], MC: ['MR', 'Setting', 'CRAM'], PT: ['CRAM'], FI: ['CRAM'] }[station.stage] || [];
+      const cats = catsAt(station.stage);
+      delete p.bookingPoint; delete p.catalogueVersion;
       if (!cats.includes(p.category)) { delete p.category; delete p.defect; }
       else if (p.defect && !cat.some(o => o.category === p.category && o.name === p.defect)) delete p.defect;
       if (!p.category && cats.length === 1) p.category = cats[0];
-      if (ptFi) delete p.machineId; else { delete p.castingDate; delete p.castingShift; }
-      if (p.category && !['WarmUp', 'Casting', 'CRAM'].includes(p.category)) delete p.dieId;
+      if (noMachineStage(station.stage)) delete p.machineId;
+      if (!ptFi) { delete p.castingDate; delete p.castingShift; }
+      if (p.category && !['WarmUp', 'Casting', 'CRAM'].includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
-    if (kind === 'Rework' && !cat.some(o => o.category === 'ReworkOperation' && o.stage === p.reworkStage && o.operation === p.reworkOperation)) { delete p.reworkStage; delete p.reworkOperation; delete p.defect; }
+    if (kind === 'Rework') {
+      delete p.catalogueVersion;
+      if (isGroup(p.reworkStage)) {
+        // R59: kept only where the target books the same rework group and offers the same operation and phenomenon
+        const bp = pointsAt(station.stage).find(b => b.reworkGroup === p.reworkStage);
+        const ok = bp && cat.some(o => o.category === 'ReworkCause' && o.stage === p.reworkStage && o.operation === p.reworkOperation && o.name === p.defect);
+        if (ok) p.bookingPoint = bp.code; else { delete p.reworkStage; delete p.reworkOperation; delete p.defect; delete p.bookingPoint; }
+      } else if (!cat.some(o => o.category === 'ReworkOperation' && o.stage === p.reworkStage && o.operation === p.reworkOperation)) { delete p.reworkStage; delete p.reworkOperation; delete p.defect; }
+    }
     return p;
   }
 
@@ -1674,10 +1714,14 @@
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
       const dieBox = el('div');
       function drawDie() {
-        if (!needDie) { dieBox.replaceChildren(); return; }
+        if (!needDie) { dieBox.replaceChildren(); v.cavityUnreadable = null; return; }
         const m = modelOf(v.modelId);
         if (!m) { dieBox.replaceChildren(el('p', { class: 'hint', text: 'Choose the model to see its dies.' })); return; }
-        dieBox.replaceChildren(radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }));
+        // R59: a cavity number that cannot be read is booked as such (never guessed); the cavity is not the shift
+        const unread = kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
+          onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
+        dieBox.replaceChildren(v.cavityUnreadable ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
+          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }), unread || '');
       }
       drawDie();
       box.append(field('Model', sel), dieBox);
@@ -1698,7 +1742,8 @@
           break;
         }
         case 'Rejection': {
-          const cats = { GDC: ['WarmUp', 'Casting'], MC: ['MR', 'Setting', 'CRAM'], PT: ['CRAM'], FI: ['CRAM'] }[station.stage] || [];
+          const cats = catsAt(station.stage);
+          const pts = pointsAt(station.stage);
           // R58 (Astra R57 H3): a rebook asks for the category when the target books several and the old one is not among them
           if (v.category && !cats.includes(v.category)) v.category = null;
           if (!v.category && (!opts.rebook || cats.length === 1)) v.category = cats[0];
@@ -1706,8 +1751,10 @@
           if (station.stage === 'PT' || station.stage === 'FI') {
             fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
             fields.append(radios('Casting shift', 'castingShift', S.cal.shifts.map(x => ({ value: x.shiftCode, label: T('Shift {0}', x.shiftCode) })), v.castingShift, x => { v.castingShift = x; }));
-          } else fields.append(machinePick());
-          if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c) })), v.category, x => { v.category = x; v.defect = null; draw(); }));
+          } else if (!noMachineStage(station.stage)) fields.append(machinePick());
+          // R59: where a station has two booking points (machining: 3A MR and setting, 3B CRAM) each category names its point
+          if (pts.length === 1) fields.append(el('p', { class: 'note', text: pointLabel(pts[0].code) }));
+          if (cats.length > 1) fields.append(radios('What was rejected', 'category', cats.map(c => ({ value: c, label: catLabel(c), small: pts.length > 1 && pointFor(station.stage, c) ? pointLabel(pointFor(station.stage, c).code) : null })), v.category, x => { v.category = x; v.defect = null; draw(); }));
           if (['Casting', 'MR', 'CRAM'].includes(v.category)) fields.append(defectPick(opts2.filter(o => o.category === v.category)));
           else if (!v.category) fields.append(el('p', { class: 'note warn', text: 'Choose what was rejected: this station books it differently from where it was booked.' }));
           else fields.append(el('p', { class: 'note', text: v.category === 'WarmUp' ? 'Warm-up shots have no defect name. They count in CR (casting rejection).' : 'Machine setting rejects have no defect name. They count once, in CR (casting rejection).' }));
@@ -1717,6 +1764,7 @@
         }
         case 'Rework': {
           const ops = opts2.filter(o => o.category === 'ReworkOperation');
+          if (ops.some(o => isGroup(o.stage))) { drawMatrix(ops); break; }
           const stages = [...new Set(ops.map(o => o.stage))];
           if (!v.reworkStage) v.reworkStage = stages[0];
           fields.append(radios('Stage where the rework was done', 'reworkStage', stages.map(s => ({ value: s, label: reworkStageLabel(s) })), v.reworkStage, x => { v.reworkStage = x; v.reworkOperation = null; v.defect = null; draw(); }));
@@ -1761,6 +1809,34 @@
       if (opts.rebook) fields.append(field('Note (optional)', el('textarea', { name: 'note', maxLength: 500, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.correct) fields.append(field('What did you change? (optional)', el('input', { name: 'note', maxLength: 200, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
+    }
+    /** R59: the rework matrix. Booking point → operation → phenomenon → number of operations; where it was done is separate.
+     *  Option numbers restart in each rework group and in each operation, as on the plant's matrix. Nothing is pre-chosen. */
+    function drawMatrix(ops) {
+      const pts = pointsAt(station.stage).filter(b => ops.some(o => o.stage === b.reworkGroup));
+      if (!pts.some(b => b.code === v.bookingPoint)) v.bookingPoint = pts.length === 1 ? pts[0].code : null;
+      if (pts.length > 1) fields.append(radios('Booking point', 'bookingPoint', pts.map(b => ({ value: b.code, label: T('Booking point {0}', b.code), small: tr(b.name) + ' · ' + reworkStageLabel(b.reworkGroup) })), v.bookingPoint,
+        x => { v.bookingPoint = x; v.reworkOperation = null; v.defect = null; draw(); }));
+      else if (pts.length === 1) fields.append(el('p', { class: 'note', text: pointLabel(pts[0].code) + ' · ' + reworkStageLabel(pts[0].reworkGroup) }));
+      const bp = pts.find(b => b.code === v.bookingPoint);
+      if (!bp) { v.reworkStage = null; fields.append(el('p', { class: 'note warn', text: 'Choose the booking point.' })); }
+      else {
+        v.reworkStage = bp.reworkGroup;
+        const here = ops.filter(o => o.stage === bp.reworkGroup);
+        if (!here.some(o => o.operation === v.reworkOperation)) { v.reworkOperation = null; v.defect = null; }
+        fields.append(radios('Rework operation', 'reworkOperation', here.map(o => ({ value: o.operation, label: numbered(o) })), v.reworkOperation, x => { v.reworkOperation = x; v.defect = null; draw(); }));
+        if (v.reworkOperation) {
+          const phen = opts2.filter(o => o.category === 'ReworkCause' && o.stage === bp.reworkGroup && o.operation === v.reworkOperation);
+          if (!phen.some(o => o.name === v.defect)) v.defect = null;
+          fields.append(el('fieldset', {}, el('legend', { text: T('Phenomenon ({0} for {1})', phen.length, opName(bp.reworkGroup, v.reworkOperation)) }),
+            el('div', { class: 'choices defects' }, phen.map(o => el('label', { class: 'choice' },
+              el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: numbered(o) }))))));
+        }
+      }
+      fields.append(field('Number of operations', num('operations', v.operations ?? 1, 1), 'Rework is counted in operations: one wheel welded twice is 2.'));
+      const locs = ['', 'GDC', 'PO', 'HT', 'MC', 'PT', 'FI', 'RCM', 'STORE'];
+      fields.append(field('Where it was done (optional)', el('select', { name: 'workLocation', onchange: e => { v.workLocation = e.target.value || null; } },
+        locs.map(l => el('option', { value: l, text: l ? stageLabel(l) : tr('Same as the booking point'), selected: (v.workLocation || '') === l })))));
     }
     function currentOption() {
       if (kind === 'Rejection' && v.defect) return opts2.find(o => o.category === v.category && o.name === v.defect);
@@ -1866,10 +1942,14 @@
       case 'Production': put('produced', v.produced); if (v.produced !== 0) { put('modelId', v.modelId); put('dieId', v.dieId); if (v.noRejectsConfirmed) p.noRejectsConfirmed = true; } break;
       case 'Rejection':
         put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
-        put('modelId', v.modelId); if (['WarmUp', 'Casting', 'CRAM'].includes(v.category)) put('dieId', v.dieId);
+        put('modelId', v.modelId);
+        if (['WarmUp', 'Casting', 'CRAM'].includes(v.category)) { if (v.cavityUnreadable) p.cavityUnreadable = true; else put('dieId', v.dieId); }
         put('castingDate', v.castingDate); put('castingShift', v.castingShift);
         break;
-      case 'Rework': put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1); delete p.machineId; break;
+      case 'Rework':
+        put('reworkStage', v.reworkStage); put('reworkOperation', v.reworkOperation); put('defect', v.defect); put('operations', v.operations ?? 1);
+        if (isGroup(v.reworkStage)) { put('bookingPoint', v.bookingPoint); put('workLocation', v.workLocation); }
+        delete p.machineId; break;
       case 'LeakTest': put('wheelId', (v.wheelId || '').trim().toUpperCase()); put('castingDate', v.castingDate); put('leakResult', v.leakResult); break;
       case 'Transfer': put('direction', v.direction); put('fromLocation', v.fromLocation); put('toLocation', v.toLocation); put('quantity', v.quantity); delete p.machineId; break;
       case 'WipCount': put('wipLocation', v.wipLocation); put('wipBoundary', v.wipBoundary); put('countedQuantity', v.countedQuantity); delete p.machineId; break;
@@ -1880,13 +1960,20 @@
   /** The same checks the server makes, in the same words, so the operator sees them before saving. */
   function check(kind, p, station, machines, keepMachine) {
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
-    const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !ptFi;
+    const noMach = kind === 'Rejection' && noMachineStage(station.stage);
+    const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
     if (needMachine && !p.machineId) return 'Choose the machine.';
-    if (ptFi) { if (!keepMachine) delete p.machineId; if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
+    if (noMach && !keepMachine) delete p.machineId;
+    if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
+      // R59: the booking point follows from the station's stage and the category (the server checks the same rule)
+      const bp = pointFor(station.stage, p.category);
+      if (bp) p.bookingPoint = bp.code;
     }
+    // R59: the catalogue version this screen's lists came from (a choice retired since is named on Save, never rewritten)
+    if ((kind === 'Rejection' || kind === 'Rework') && catVersion(station.code)) p.catalogueVersion = catVersion(station.code);
     switch (kind) {
       case 'Production':
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
@@ -1898,9 +1985,15 @@
         if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
         if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
         if (!p.modelId) return 'Choose the model.';
-        if (['WarmUp', 'Casting', 'CRAM'].includes(p.category) && !p.dieId) return 'Choose the die that cast the wheel.';
+        if (['WarmUp', 'Casting', 'CRAM'].includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
         break;
-      case 'Rework': if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
+      case 'Rework':
+        if (isGroup(p.reworkStage) || (S.catalogue[station.code] || []).some(o => isGroup(o.stage))) {
+          if (!p.bookingPoint || !isGroup(p.reworkStage)) return 'Choose the booking point.';
+          if (!p.reworkOperation) return 'Choose the rework operation.';
+          if (!p.defect) return 'Choose the phenomenon (what was reworked).';
+        }
+        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
       case 'LeakTest': if (!p.wheelId) return 'Enter the wheel number.'; if (!p.castingDate) return "Enter the wheel's casting date."; if (!p.leakResult) return 'Choose Pass or Fail.'; break;
       case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; break;
       case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; break;
@@ -2217,8 +2310,8 @@
   const isPlantQm = () => S.ctx.registerRole === 'PlantQualityManager';
 
   const tabItems = () => isReviewer()
-    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ...(isPlantQm() ? [['sheets', 'Sheets']] : [])]
-    : S.ctx.registerRole === 'Management' ? [['morning', 'Morning'], ['period', 'Period'], ['sheets', 'Sheets']] : [];
+    ? [['review', 'To review'], ['returned', 'Returned'], ['posted', 'Posted'], ['handover', 'Handover & close'], ['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ...(isPlantQm() ? [['sheets', 'Sheets']] : [])]
+    : S.ctx.registerRole === 'Management' ? [['morning', 'Morning'], ['period', 'Period'], ['rejsheets', 'Booking points'], ['sheets', 'Sheets']] : [];
   /** B4: a screen named in the address (#view=…, the dashboard's register tabs), if this role has it; otherwise none. */
   function hashView() {
     const v = new URLSearchParams(location.hash.slice(1)).get('view');
@@ -2255,8 +2348,62 @@
       } else if (view === 'morning') await renderMorning(body);
       else if (view === 'period') await renderPeriod(body);
       else if (view === 'sheets') await renderSheets(body);
+      else if (view === 'rejsheets') await renderRejectionSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
+  }
+
+  /** R59: the six revised rejection sheets, the rework report and the bridge, from APPROVED bookings. Detail rows come first; each
+   *  figure shows its bookings beside it. "Complete" only when nothing in the range still waits; otherwise every unresolved item is
+   *  named; a source that could not be read says "unavailable". Operations are never shown as wheels. */
+  async function renderRejectionSheets(body) {
+    const q = S.q;
+    if (!q.sFrom) q.sFrom = q.date;
+    if (!q.sTo) q.sTo = q.date;
+    const f = (label, input) => { input.id = nid('s'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
+    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; if (q.sTo < q.sFrom) q.sTo = q.sFrom; go('rejsheets'); } } });
+    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; if (q.sFrom > q.sTo) q.sFrom = q.sTo; go('rejsheets'); } } });
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rejection sheets' }), el('div', { class: 'filters' }, f('From', from), f('To', to)),
+      el('p', { class: 'muted', text: 'The six booking points laid out as the plant\'s revised sheets, from approved bookings. Each figure shows the bookings it comes from.' })));
+    const sess = S.session, v0 = S.visit;
+    const r = await call(`/api/register/sheets/views?from=${q.sFrom}&to=${q.sTo}`);
+    if (S.session !== sess || S.visit !== v0 || S.view !== 'rejsheets') return;
+    const cell = c => c && c.qty ? T('{0} ({1})', fmtN(c.qty), fmtN(c.bookings)) : '–';
+    const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'], unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shStatus' }, el('h2', { id: 'shStatus', text: 'Status' }),
+      el('p', { class: 'note ' + state[0], role: 'status', text: tr(state[1]) + (r.synthetic ? ' ' + tr('Synthetic data (not plant figures).') : '') }),
+      r.unresolved.length ? el('ul', {}, r.unresolved.map(u => el('li', { text: u }))) : ''));
+    if (r.status === 'unavailable') return;
+    for (const v of r.views) {
+      const cols = v.columns.filter(c => v.totalRow.cells[c] && v.totalRow.cells[c].qty > 0);
+      const shown = cols.length ? cols : [];
+      const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown, 'Total'];
+      const row = (x, th) => el('tr', {}, el(th ? 'th' : 'td', { scope: th ? 'row' : null, text: x.model }), el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
+        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: cell(x.total) }));
+      body.append(el('section', { class: 'card', 'aria-labelledby': 'sh' + v.point.replace(/\W/g, '') },
+        el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
+        el('p', { class: 'hint', text: tr(v.totalRule) + (v.castingDayShift ? ' · ' + tr('No machine; the casting day and shift are recorded.') : '') }),
+        v.rows.length ? el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('caption', { text: T('{0}: wheels (bookings)', tr(v.name)) }),
+          el('thead', {}, el('tr', {}, head.map(h => el('th', { scope: 'col', text: tr(h) })))),
+          el('tbody', {}, v.rows.map(x => row(x, false)), row({ ...v.totalRow, model: tr('Total'), cavity: '' }, true))))
+          : el('p', { class: 'muted', text: 'No approved bookings in this range.' })));
+    }
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shRw' }, el('h2', { id: 'shRw', text: 'Rework report (operations)' }),
+      el('p', { class: 'hint', text: 'Rework is counted in operations, not wheels: no unique-wheel or first-pass-yield figure is drawn from it.' }),
+      r.rework.length ? el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+        el('thead', {}, el('tr', {}, ['Group', 'Point', 'Operation', 'Phenomenon', 'Operations', 'Bookings', 'DPR column'].map((h, i) => el('th', { scope: 'col', class: i === 4 || i === 5 ? 'num' : null, text: tr(h) })))),
+        el('tbody', {}, r.rework.map(x => el('tr', {}, el('td', { text: tr(x.groupName) }), el('td', { text: x.bookingPoint || '–' }), el('td', { text: (x.optionNo ? x.optionNo + '. ' : '') + x.operationName }),
+          el('td', { text: (x.phenomenonNo ? x.phenomenonNo + '. ' : '') + (x.phenomenon || '–') }), el('td', { class: 'num', text: fmtN(x.operations) }), el('td', { class: 'num', text: fmtN(x.bookings) }),
+          el('td', { class: x.dpr === 'unmapped' ? 'warn' : null, text: x.dpr === 'unmapped' ? tr('unmapped') : x.dpr }))))))
+        : el('p', { class: 'muted', text: 'No approved rework in this range.' })));
+    body.append(el('section', { class: 'card', 'aria-labelledby': 'shBr' }, el('h2', { id: 'shBr', text: 'Bridge: sheet total → register → DPR' }),
+      el('div', { class: 'scroll' }, el('table', { class: 'summary' },
+        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Agrees'].map((h, i) => el('th', { scope: 'col', class: [2, 4, 6].includes(i) ? 'num' : null, text: tr(h) })))),
+        el('tbody', {}, r.bridge.map(b => el('tr', {}, el('th', { scope: 'row', text: tr(b.measure) }), el('td', { text: tr(b.printed) }), el('td', { class: 'num', text: fmtN(b.printedQty) }),
+          el('td', { text: tr(b.headline) }), el('td', { class: 'num', text: fmtN(b.headlineQty) }), el('td', { text: tr(b.dprMeasure) }), el('td', { class: 'num', text: b.dprQty === null ? '–' : fmtN(b.dprQty) }),
+          el('td', { text: b.agrees ? tr('Yes') : tr('No') }))))),
+      el('ul', { class: 'hint' }, r.bridge.filter(b => b.note).map(b => el('li', { text: `${tr(b.measure)}: ${tr(b.note)}` })))),
+      r.notes.length ? el('ul', {}, r.notes.map(n => el('li', { text: n }))) : ''));
   }
 
   function qmShiftBanner() {
@@ -2331,6 +2478,11 @@
     // each following on from the last booking of the page before (time and number), so every booking of the range is reachable
     const rShift = el('select', { onchange: e => { q.rShift = e.target.value || null; q.rOpen = null; q.rPages = null; go('review'); } },
       el('option', { value: '', text: 'All shifts' }), ((S.cal && S.cal.shifts) || []).map(s => el('option', { value: s.shiftCode, text: T('Shift {0}', s.shiftCode), selected: s.shiftCode === q.rShift })));
+    // R59: a Section Incharge verifies one review group (GDC+PO, MR+CRAM, PT+FI); the server narrows the list to its stations
+    const groupsCfg = layoutOf().reviewGroups || [];
+    if (q.rGroup && !groupsCfg.some(g => g.code === q.rGroup)) q.rGroup = null;
+    const rGroup = el('select', { onchange: e => { q.rGroup = e.target.value || null; q.rOpen = null; q.rPages = null; go('review'); } },
+      el('option', { value: '', text: 'All review groups' }), groupsCfg.map(g => el('option', { value: g.code, text: `${g.code} · ${tr(g.name)}`, selected: g.code === q.rGroup })));
     const rPages = q.rPages || (q.rPages = [{}]);
     const rCur = rPages[rPages.length - 1];
     // R58 (Astra R57 M5): a later page asks for the bookings that entered the queue behind its cursor after the first page was read
@@ -2339,7 +2491,7 @@
     // read); a later page sends it, and the server lists the bookings at or before the cursor that changed at or after it. Those this
     // screen already showed at the same version are left out (a booking committed before the read but after the watermark).
     const r = await call(`/api/register/review/summary?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=${q.rStatus}`
-      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (rCur.at ? `&afterAt=${encodeURIComponent(rCur.at)}&afterId=${rCur.id}` : '')
+      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : '') + (rCur.at ? `&afterAt=${encodeURIComponent(rCur.at)}&afterId=${rCur.id}` : '')
       + (rCur.at && rPages[0].watermark ? `&fromWatermark=${encodeURIComponent(rPages[0].watermark)}` : ''));
     if (S.view !== 'review') return;
     if (rPages.length === 1) { rPages[0].watermark = r.watermark || null; rPages[0].readAt = r.readAt; }
@@ -2353,7 +2505,7 @@
     if (q.rDefect != null && !defects.includes(q.rDefect)) q.rDefect = null;
     const model = el('select', { onchange: e => { q.rModel = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All models' }), models.map(m => el('option', { value: m, text: modelLabel(m), selected: String(m) === String(q.rModel) })));
     const defect = el('select', { onchange: e => { q.rDefect = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All defects' }), defects.map(d => el('option', { value: d, text: d || '–', selected: d === q.rDefect })));
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), f('Model', model), f('Defect', defect))));
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), groupsCfg.length ? f('Review group', rGroup) : '', f('Model', model), f('Defect', defect))));
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
     if (isPlantQm()) await amendmentsWaiting(body, r.watermark);
@@ -2378,19 +2530,31 @@
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
       card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary' },
-        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => el('th', { scope: 'col', class: i === 5 || i === 6 ? 'num' : null, text: c })))),
+        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })))),
         el('tbody', {}, groups.map(g => {
           const open = q.rOpen === g.key;
-          const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.stationCode }),
+          const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || '–' }), el('td', { text: g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
             el('td', { class: 'num', text: T(g.unit === 'wheels' ? '{0} wheels' : g.unit === 'operations' ? '{0} operations' : '{0} entries', fmtN(g.quantity)) }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
-          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 8 }, el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
+          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
           return rows;
         }).flat()))));
       if (pager.childNodes.length) card.append(pager);
     }
     draw();
+  }
+
+  /** R59: the cavity drill-down of a reject row: each cavity (or "unreadable") with its wheels and bookings. A cavity is never a shift. */
+  function cavityLine(g) {
+    if (g.kind !== 'Rejection') return '';
+    const by = new Map();
+    for (const e of g.entries) {
+      const p = e.payload || {};
+      const c = p.cavityUnreadable ? tr('unreadable') : p.dieId ? (dieCavity(p.modelId, p.dieId) || T('die {0}', p.dieId)) : tr('not recorded');
+      const x = by.get(c) || { q: 0, n: 0 }; x.q += e.quantity; x.n++; by.set(c, x);
+    }
+    return el('p', { class: 'meta', text: T('By cavity: {0}', [...by].map(([c, x]) => T(x.n === 1 ? '{0}: {1} wheels ({2} booking)' : '{0}: {1} wheels ({2} bookings)', c, fmtN(x.q), fmtN(x.n))).join(' · ')) });
   }
 
   function reviewEntryCard(g, e) {

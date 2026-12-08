@@ -144,9 +144,10 @@ public sealed class RegisterSheetsService
         if (!MayReadAll(u)) return Fail<DprExport>(ErrorKind.Forbidden, "not_plant_reader", "The DPR export is for the plant Quality Manager, Management and the administrator.");
         if (!TryMonth(month, out var first)) return Fail<DprExport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
         if (await BuildMonthAsync(first) is not { } rm) return Fail<DprExport>(ErrorKind.Conflict, "register_busy", Busy);
-        var m = rm.Month;
+        var layout = DprLayout.FromOptions(await _store.GetDefectsAsync());
+        var m = RegisterDpr.ForLayout(rm.Month, layout);
         var source = (_options.Synthetic ? "Synthetic data (not plant figures). " : "") + $"Shop-floor register, approved entries, {first:MMMM yyyy}, {RegisterDpr.RateBasis}; exported {_time.GetUtcNow().UtcDateTime:yyyy-MM-dd HH:mm} UTC.";
-        var (file, notes, problems) = DprWorkbook.Write(m, DprLayout.FromOptions(await _store.GetDefectsAsync()), source);
+        var (file, notes, problems) = DprWorkbook.Write(m, layout, source);
         // B4 (Astra H8): a workbook that cannot represent every row is not handed out
         if (problems.Count > 0)
             return Fail<DprExport>(ErrorKind.Validation, "export_incomplete",
@@ -178,7 +179,7 @@ public sealed class RegisterSheetsService
             return Fail<ReconcileOutcome>(ErrorKind.Validation, "month_mismatch", $"This workbook is for {sheet.First:MMMM yyyy}, not {chosen:MMMM yyyy}. Choose the workbook of {chosen:MMMM yyyy}, or change the month.",
                 sheet.Month, chosen.ToString("yyyy-MM", CultureInfo.InvariantCulture));
         if (await BuildMonthAsync(chosen, RegisterDpr.BookedBasis) is not { } rm) return Fail<ReconcileOutcome>(ErrorKind.Conflict, "register_busy", Busy);
-        var register = rm.Month;
+        var register = RegisterDpr.ForLayout(rm.Month, layout);
         var summary = DprReconcile.Compare(register, sheet);
         summary = summary with { Notes = [.. register.Notes.Select(n => "Register: " + n), .. summary.Notes] };
         var at = _time.GetUtcNow().UtcDateTime;
@@ -189,6 +190,42 @@ public sealed class RegisterSheetsService
             JsonSerializer.Serialize(new { summary.Lines, summary.Notes, summary.DaysCompared, summary.DaysWithDifferences, summary.Coverage, summary.Controls, summary.MonthComplete, summary.PeriodComplete, summary.CoveredPeriod, summary.CoveredKind, summary.CoveredHeadline, summary.WorkbookOnlyDays, summary.NotSelectedDays, summary.Status, summary.Verdict, summary.AllAgree, summary.NothingToCompare, Basis = register.Basis }, Json),
             PlantScope, summary.MonthComplete, summary.Controls.Count));
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
+    }
+
+    /// <summary>
+    /// R59: the six revised rejection sheets and the rework report for a range (up to 31 days), built from APPROVED bookings, with the
+    /// bridge to the register's headlines and the DPR measures. For the plant Quality Manager, Quality Managers, Management and the
+    /// administrator. A dependency that cannot be read gives "unavailable" naming it (never empty sheets that look complete).
+    /// </summary>
+    public async Task<ServiceResult<SheetViews>> SheetViewsAsync(CurrentUser u, DateOnly from, DateOnly to)
+    {
+        if (!MayReadAll(u) && RegisterService.RoleOf(u) != RegisterRoles.QualityManager)
+            return Fail<SheetViews>(ErrorKind.Forbidden, "not_sheet_reader", "The rejection sheets are for Quality Managers, Management and the administrator.");
+        if (to < from || to.DayNumber - from.DayNumber > 31) return Fail<SheetViews>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        IReadOnlyList<DefectOption> catalogue; IReadOnlyList<ModelInfo> models; IReadOnlyList<PostedFact> facts;
+        try { catalogue = await _store.GetDefectsAsync(); }
+        catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The catalogue (booking points' defect lists) could not be read: unavailable.", _options.Synthetic)); }
+        try { models = await _store.GetModelsAsync(); }
+        catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The model and die master could not be read: unavailable.", _options.Synthetic)); }
+        try { facts = (await _register.PeriodFactsAsync(null, from, to)).Booked; }
+        catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The approved bookings could not be read: unavailable.", _options.Synthetic)); }
+        // what is still waiting in the range: each kind named with its count (the sheets are not complete until it is decided)
+        var waiting = new List<string>();
+        // (the store's count groups by status and leaves the status filter to the caller)
+        async Task Waiting(string status, bool? amendments, string one, string many)
+        {
+            var n = (await _store.CountByShiftAsync(new RegisterQuery(null, from, to, null, status, null, 0, Amendments: amendments))).Where(c => c.Status == status).Sum(c => c.Count);
+            if (n > 0) waiting.Add($"{n} {(n == 1 ? one : many)}");
+        }
+        if (_options.TwoLevel)
+        {
+            await Waiting(SubmissionStatus.Submitted, false, "booking awaiting verification", "bookings awaiting verification");
+            await Waiting(SubmissionStatus.Verified, null, "booking awaiting sign-off (verified)", "bookings awaiting sign-off (verified)");
+            await Waiting(SubmissionStatus.Submitted, true, "adjustment awaiting approval", "adjustments awaiting approval");
+        }
+        else await Waiting(SubmissionStatus.Submitted, null, "booking awaiting approval", "bookings awaiting approval");
+        await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
+        return ServiceResult<SheetViews>.Ok(RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic));
     }
 
     public async Task<ServiceResult<IReadOnlyList<ReconciliationListItem>>> ListReconciliationsAsync(CurrentUser u, string? month)

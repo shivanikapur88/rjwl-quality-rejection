@@ -24,6 +24,7 @@
   <ItemGroup>
     <None Include="..\..\db\*.sql" Link="db\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\db\seed\phenomena_seed.json" Link="db\seed\phenomena_seed.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\db\seed\register_catalogue_synthetic.sql" Link="db\seed\register_catalogue_synthetic.sql" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

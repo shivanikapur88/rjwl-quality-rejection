@@ -474,7 +474,7 @@ async function main() {
     // ======================================================== Management: morning screen and period (read only)
     const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
     await signIn(xp, 'mgmt');
-    check('management: read only — only the Morning and Period views, no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Sheets');
+    check('management: read only — Morning, Period, the booking-point sheets (R59) and Sheets; no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Booking points,Sheets');
     t = await text(xp);
     check('morning (day 1): overall 7 ÷ 100 = 7.00%', /Overall\s+7\.00%[\s\S]*?7 ÷ 100 = 7\.00%/.test(t));
     check('morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)', /4 ÷ 100 = 4\.00%/.test(t));

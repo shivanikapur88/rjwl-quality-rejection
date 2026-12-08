@@ -74,11 +74,17 @@ public static class RejectCategory
 public static class Stages
 {
     public const string Gdc = "GDC", Machining = "MC", PreTreatment = "PT", Final = "FI", Leak = "LEAK", HeatTreatment = "HT";
-    /// <summary>Stages where rejects are punched (each has its own defect sheet in the DPR).</summary>
-    public static readonly IReadOnlyList<string> Detection = [Gdc, Machining, PreTreatment, Final];
+    /// <summary>R59: Post Operations (booking point 2): casting defects found after casting and before machining; its own list, no warm-up.</summary>
+    public const string PostOps = "PO";
+    /// <summary>Stages where rejects are punched (each has its own defect sheet). R59: Post Operations added.</summary>
+    public static readonly IReadOnlyList<string> Detection = [Gdc, PostOps, Machining, PreTreatment, Final];
+    /// <summary>R59: stages where no machine is booked on a reject (the casting date and shift may be recorded instead).</summary>
+    public static bool NoMachine(string? s) => s is PostOps or PreTreatment or Final;
     public static readonly IReadOnlyList<string> Rework = [Gdc, Machining, PreTreatment, Final];
     public static readonly IReadOnlyList<string> Source = [Gdc, Machining];
     public static readonly IReadOnlyList<string> Locations = [Gdc, HeatTreatment, Machining, PreTreatment, Final, "STORE", "CUSTOMER"];
+    /// <summary>R59: where a rework operation was physically done (kept apart from the booking point that booked it).</summary>
+    public static readonly IReadOnlyList<string> WorkLocations = [Gdc, PostOps, HeatTreatment, Machining, PreTreatment, Final, "RCM", "STORE"];
 }
 
 /// <summary>One punched fact. Which fields are required depends on the kind (<see cref="RegisterValidation"/>).</summary>
@@ -115,6 +121,16 @@ public sealed record RegisterPayload
     public string? WipBoundary { get; init; }
     public int? CountedQuantity { get; init; }
     public string? Remarks { get; init; }
+    /// <summary>R59: the booking point (1, 2, 3A, 3B, 4, 5) a matrix rework was booked at; on a reject, if sent, it must be the one its
+    /// stage and category give. Old bookings have none.</summary>
+    public string? BookingPoint { get; init; }
+    /// <summary>R59: the catalogue version the maker's screen offered (kept with the booking; a later catalogue never rewrites it).</summary>
+    public int? CatalogueVersion { get; init; }
+    /// <summary>R59: where a rework operation was physically done, apart from the booking point.</summary>
+    public string? WorkLocation { get; init; }
+    /// <summary>R59: the cavity number on the wheel could not be read. The reject is booked against the model with no die, and is
+    /// reported as "cavity unreadable" (never as a die). Kept apart from the shift.</summary>
+    public bool? CavityUnreadable { get; init; }
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public string ToJson() => JsonSerializer.Serialize(this, Json);
@@ -151,7 +167,16 @@ public sealed record Station(string Code, int ShopId, string Name, IReadOnlyList
 
 /// <summary>One option an operator may punch: a defect column of a DPR stage sheet (Category Casting / MR / Setting / CRAM), or a
 /// rework operation or cause of Detailed Rework Data. SourceSheet and SourceColumn say which workbook column it replaces.</summary>
-public sealed record DefectOption(int Id, string Stage, string Category, string? Operation, string Name, int SortOrder, string SourceSheet, string SourceColumn, bool RequiresRemark, int? PhenomenonId, bool IsActive = true);
+/// <summary>A catalogue option. R59 (db/22): StableKey is the option's id across databases and label changes; OptionNo the number
+/// shown to the maker (restarting per rework group and per operation); ExportAlias the plant sheet's heading when it differs from
+/// the label; CatalogueVersion the catalogue version that introduced or last changed it. A blank SourceColumn is an option with no
+/// column in the DPR workbook (a new rework operation): it is reported as unmapped, never dropped.</summary>
+public sealed record DefectOption(int Id, string Stage, string Category, string? Operation, string Name, int SortOrder, string SourceSheet, string SourceColumn, bool RequiresRemark, int? PhenomenonId, bool IsActive = true,
+    string? StableKey = null, int? OptionNo = null, string? ExportAlias = null, int? CatalogueVersion = null)
+{
+    /// <summary>The heading the plant's sheet uses for this option.</summary>
+    public string Heading => string.IsNullOrWhiteSpace(ExportAlias) ? Name : ExportAlias;
+}
 
 public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note);
 

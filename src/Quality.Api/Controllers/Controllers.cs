@@ -625,8 +625,8 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
     [HttpGet("review/summary")]
     public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status,
-        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since, [FromQuery] long? fromWatermark) =>
-        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since), fromWatermark));
+        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since, [FromQuery] long? fromWatermark, [FromQuery] string? reviewGroup) =>
+        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since), fromWatermark, reviewGroup));
 
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]
@@ -719,6 +719,11 @@ public sealed class RegisterController : ApiControllerBase
         await using var s = file.OpenReadStream();
         return Map(await sheets.ReconcileAsync(Me, s, file.FileName, month));
     }
+
+    /// <summary>R59: the six revised rejection sheets, the rework report and the bridge, from approved bookings.</summary>
+    [HttpGet("sheets/views")]
+    public async Task<IActionResult> SheetViews([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
+        Map(await sheets.SheetViewsAsync(Me, from, to));
 
     [HttpGet("reconciliations")]
     public async Task<IActionResult> Reconciliations([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>

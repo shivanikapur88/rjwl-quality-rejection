@@ -24,28 +24,53 @@ public sealed class DprLayout
     /// <summary>Defect headings by sheet: heading → 0-based column.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<(string Heading, int Col)>> Stage { get; init; } = new Dictionary<string, IReadOnlyList<(string, int)>>();
     public IReadOnlyList<DprReworkColumn> Rework { get; init; } = [];
+    /// <summary>R59: the mapping version. 2 (current): PT and FI have their own defect lists (the revised sheets); 1: PT and FI use
+    /// the Machine shop CRAM headings, as exports made before R59 did (kept to read and re-create old exports).</summary>
+    public int Version { get; init; } = 2;
+    /// <summary>R59: by DPR sheet, an option's label (normalised) → the sheet heading it is exported under (its ExportAlias), e.g. a
+    /// Post Operations defect booked on the GDC Stage sheet under the GDC heading the plant chose.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Aliases { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, string>>();
+    /// <summary>R59: rework operations of the matrix that have no Detailed Rework Data column (stage, operation) → label. They are
+    /// reported as unmapped, never dropped silently and never put in a column the dashboard reads as something else.</summary>
+    public IReadOnlyDictionary<(string Stage, string Operation), string> UnmappedRework { get; init; } = new Dictionary<(string, string), string>();
+    public const int CurrentVersion = 2;
 
-    public static DprLayout FromOptions(IReadOnlyList<DefectOption> options)
+    public static DprLayout FromOptions(IReadOnlyList<DefectOption> options, int version = CurrentVersion)
     {
         var stage = new Dictionary<string, IReadOnlyList<(string, int)>>();
         (string, int) H(DefectOption o) => (o.Name, Xlsx.ColIndex(o.SourceColumn));
-        stage[DprSheets.Gdc] = options.Where(o => o.Category == RejectCategory.Casting && o.SourceSheet == DprSheets.Gdc).OrderBy(o => o.SortOrder).Select(H).ToList();
-        stage[DprSheets.Mr] = options.Where(o => o.Category is RejectCategory.MR or RejectCategory.Setting && o.SourceSheet == DprSheets.Mr).OrderBy(o => o.SortOrder)
+        static bool Mapped(DefectOption o) => !string.IsNullOrWhiteSpace(o.SourceColumn);
+        options = options.Where(o => Mapped(o) || o.Category is "ReworkOperation" or "ReworkCause" || !string.IsNullOrWhiteSpace(o.ExportAlias)).ToList();
+        var placed = options.Where(Mapped).ToList();
+        stage[DprSheets.Gdc] = placed.Where(o => o.Category == RejectCategory.Casting && o.Stage == Stages.Gdc && o.SourceSheet == DprSheets.Gdc).OrderBy(o => o.SortOrder).Select(H).ToList();
+        stage[DprSheets.Mr] = placed.Where(o => o.Category is RejectCategory.MR or RejectCategory.Setting && o.SourceSheet == DprSheets.Mr).OrderBy(o => o.SortOrder)
             .Select(o => o.Category == RejectCategory.Setting ? (Setting, Xlsx.ColIndex(o.SourceColumn)) : H(o)).ToList();
-        var cram = options.Where(o => o.Category == RejectCategory.CRAM && o.SourceSheet == DprSheets.CramMc).OrderBy(o => o.SortOrder).Select(H).ToList();
+        var cram = placed.Where(o => o.Category == RejectCategory.CRAM && o.SourceSheet == DprSheets.CramMc).OrderBy(o => o.SortOrder).Select(H).ToList();
         stage[DprSheets.CramMc] = cram;
-        // CRAM found at PT and at final inspection is booked on the PT and FI sheets with the same CRAM headings
-        stage[DprSheets.Pt] = cram; stage[DprSheets.Fi] = cram;
+        // v1 (before R59): CRAM found at PT and at final inspection was booked on the PT and FI sheets with the Machine shop CRAM
+        // headings. v2: each has its own list (its catalogue rows, retired ones included so old columns are still read).
+        List<(string, int)> Own(string sheet, string st) => placed.Where(o => o.Category == RejectCategory.CRAM && o.Stage == st && o.SourceSheet == sheet).OrderBy(o => o.SortOrder).Select(H).ToList();
+        stage[DprSheets.Pt] = version >= 2 && Own(DprSheets.Pt, Stages.PreTreatment) is { Count: > 0 } pt ? pt : cram;
+        stage[DprSheets.Fi] = version >= 2 && Own(DprSheets.Fi, Stages.Final) is { Count: > 0 } fi ? fi : cram;
+        var aliases = new Dictionary<string, Dictionary<string, string>>();
+        foreach (var o in options.Where(o => !string.IsNullOrWhiteSpace(o.ExportAlias) && o.Category is not ("ReworkOperation" or "ReworkCause")))
+            if (DprSheets.ForReject(o.Category, o.Stage) is string sh)
+                (aliases.TryGetValue(sh, out var a) ? a : aliases[sh] = new Dictionary<string, string>(StringComparer.Ordinal))[DprReconcile.Norm(o.Name)] = o.ExportAlias!;
+        var unmapped = new Dictionary<(string, string), string>();
         var rework = new List<DprReworkColumn>();
         foreach (var op in options.Where(o => o.Category == "ReworkOperation").OrderBy(o => o.SortOrder))
         {
+            // R59: a matrix operation with no column of its own is unmapped (plant decision), reported, never guessed
+            if (!Mapped(op)) { unmapped[(op.Stage, op.Operation!)] = op.Name; continue; }
             var causes = options.Where(o => o.Category == "ReworkCause" && o.Stage == op.Stage && o.Operation == op.Operation).OrderBy(o => o.SortOrder).ToList();
             // RCM welding at the casting shop has its own column; "Welding" alone is PT welding (as the dashboard reads it)
             var category = op.Stage == "GDC" && !op.Name.StartsWith("RCM", StringComparison.OrdinalIgnoreCase) ? "RCM " + op.Name : op.Name;
+            causes = causes.Where(Mapped).ToList();
             if (causes.Count == 0) rework.Add(new DprReworkColumn(Xlsx.ColIndex(op.SourceColumn), category, ReworkQty, op.Stage, op.Operation!, null));
             else rework.AddRange(causes.Select(c => new DprReworkColumn(Xlsx.ColIndex(c.SourceColumn), category, c.Name, op.Stage, op.Operation!, c.Name)));
         }
-        return new DprLayout { Stage = stage, Rework = rework.OrderBy(c => c.Col).ToList() };
+        return new DprLayout { Stage = stage, Rework = rework.OrderBy(c => c.Col).ToList(), Version = version, UnmappedRework = unmapped,
+            Aliases = aliases.ToDictionary(x => x.Key, x => (IReadOnlyDictionary<string, string>)x.Value) };
     }
 }
 

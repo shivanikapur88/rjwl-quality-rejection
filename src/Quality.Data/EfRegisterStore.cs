@@ -7,7 +7,9 @@ namespace Quality.Data;
 public sealed class RegisterStationRow { public string StationCode { get; set; } = ""; public int ShopId { get; set; } public string StationName { get; set; } = ""; public string Kinds { get; set; } = ""; public string Stage { get; set; } = ""; public bool IsActive { get; set; } }
 public sealed class RegisterModelRow { public int Id { get; set; } public string ModelName { get; set; } = ""; public bool IsActive { get; set; } = true; }
 public sealed class RegisterDieRow { public int Id { get; set; } public int ModelId { get; set; } public string CavityNo { get; set; } = ""; public bool IsActive { get; set; } = true; }
-public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; } }
+public sealed class RegisterDefectRow { public int Id { get; set; } public string Stage { get; set; } = ""; public string Category { get; set; } = ""; public string? Operation { get; set; } public string Name { get; set; } = ""; public int SortOrder { get; set; } public string SourceSheet { get; set; } = ""; public string SourceColumn { get; set; } = ""; public bool RequiresRemark { get; set; } public int? PhenomenonId { get; set; } public bool IsActive { get; set; }
+    // R59 (db/22)
+    public string? StableKey { get; set; } public int? OptionNo { get; set; } public string? ExportAlias { get; set; } public int? CatalogueVersion { get; set; } }
 public sealed class StationMachineRow { public int MachineId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class UserStationRow { public int UserId { get; set; } public string StationCode { get; set; } = ""; }
 public sealed class RegisterSubmissionRow
@@ -197,7 +199,7 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task<IReadOnlyList<DefectOption>> GetDefectsAsync() =>
         (await _db.Set<RegisterDefectRow>().AsNoTracking().OrderBy(x => x.SortOrder).ToListAsync())
-        .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive)).ToList();
+        .Select(x => new DefectOption(x.Id, x.Stage, x.Category, x.Operation, x.Name, x.SortOrder, x.SourceSheet, x.SourceColumn, x.RequiresRemark, x.PhenomenonId, x.IsActive, x.StableKey, x.OptionNo, x.ExportAlias, x.CatalogueVersion)).ToList();
 
     public async Task<IReadOnlyList<ModelInfo>> GetModelsAsync()
     {
@@ -428,6 +430,7 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
+        if (q.StationCodes is { } st) { var codes = st.ToList(); s = s.Where(x => codes.Contains(x.StationCode)); }
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
         if (q.Amendments is true) s = s.Where(x => x.AmendsSubmissionId != null);

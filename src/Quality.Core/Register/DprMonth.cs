@@ -92,6 +92,28 @@ public sealed record DprMonth(string Month, IReadOnlyList<DprDay> Days, IReadOnl
 /// <summary>Builds the DPR month from the register's approved (posted) facts.</summary>
 public static class RegisterDpr
 {
+    /// <summary>
+    /// R59: the register month in the DPR workbook's terms. A defect with an export alias (a Post Operations defect booked on the GDC
+    /// Stage sheet under the heading the plant chose) is counted under that heading; rework of the matrix whose operation has no
+    /// Detailed Rework Data column is taken out of the workbook's figures and named in the notes as unmapped, with its operations,
+    /// so nothing is dropped silently or put in a column the dashboard reads as something else.
+    /// </summary>
+    public static DprMonth ForLayout(DprMonth m, DprLayout layout)
+    {
+        var rows = m.Rows.Select(r => layout.Aliases.TryGetValue(r.Sheet, out var a) && r.Defects.Keys.Any(k => a.ContainsKey(DprReconcile.Norm(k)))
+            ? r with { Defects = r.Defects.GroupBy(kv => a.TryGetValue(DprReconcile.Norm(kv.Key), out var h) ? h : kv.Key).ToDictionary(g => g.Key, g => g.Sum(kv => kv.Value)) }
+            : r).ToList();
+        bool Unmapped(DprReworkRow x) => BookingPoints.IsReworkGroup(x.Stage) && !layout.Rework.Any(c => c.Stage == x.Stage && c.Operation == x.Operation);
+        var notes = new List<string>(m.Notes);
+        foreach (var g in m.Rework.Where(Unmapped).GroupBy(x => (x.Stage, x.Operation, x.Cause)).OrderBy(g => g.Key.Stage).ThenBy(g => g.Key.Operation).ThenBy(g => g.Key.Cause))
+        {
+            var name = layout.UnmappedRework.TryGetValue((g.Key.Stage, g.Key.Operation), out var n) ? n : g.Key.Operation;
+            var ops = g.Sum(x => x.Operations);
+            notes.Add($"Unmapped rework (no Detailed Rework Data column yet; plant decision): {BookingPoints.ReworkGroups.FirstOrDefault(r => r.Code == g.Key.Stage)?.Name ?? g.Key.Stage} · {name}{(g.Key.Cause is null ? "" : " · " + g.Key.Cause)}: {ops} operation{(ops == 1 ? "" : "s")} on {string.Join(", ", g.Select(x => x.Date.Day).Distinct().Order())} {m.First:MMM}. Counted in the register, not in this workbook.");
+        }
+        return m with { Rows = rows, Rework = m.Rework.Where(x => !Unmapped(x)).ToList(), Notes = notes };
+    }
+
     public const string NoModel = "(no model)";
     /// <summary>The figures the rejection rate uses (rejects of a machine-shift with no production count left out), as the morning
     /// screen: the DPR export and the analysis dataset. Booked: every approved reject, as the plant's sheets book them (reconciliation).</summary>
