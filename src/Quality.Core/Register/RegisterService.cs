@@ -230,8 +230,11 @@ public sealed record DecisionGroup(Guid GroupId, string Decision, int DecidedBy,
 }
 /// <summary>R60: the result of <see cref="IRegisterStore.TryAddOutcomeAsync"/>.</summary>
 public enum OutcomeWrite { Added, Changed, Taken }
-/// <summary>The entries as they stand after a group decision; <paramref name="Replayed"/> when this group had already been decided.</summary>
-public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries);
+/// <summary>The entries as they stand after a group decision; <paramref name="Replayed"/> when this group had already been decided.
+/// R61 (Astra R60 H1): the receipt names the group, decision and frozen membership (<paramref name="Members"/>, "entry id:version" sorted
+/// by entry id, as recorded), so the tablet clears its pending group only on a receipt for exactly that group. <paramref name="OutOfScope"/>:
+/// the group IS recorded, but the signer can no longer see all of its entries, so none are returned (<paramref name="Entries"/> is empty).</summary>
+public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries, string Members = "", bool OutOfScope = false);
 /// <summary>R56 (Astra R55 H2): move a returned entry to the right station, day or shift. <paramref name="SubmissionId"/> is the
 /// replacement's new number (proposed by the tablet, so a lost answer is retried safely).</summary>
 public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, string? Note);
@@ -1064,10 +1067,11 @@ public sealed class RegisterService
             foreach (var i in items)
             {
                 var x = await _store.GetAsync(i.SubmissionId);
-                if (x is null || !await MayReadAsync(u, x)) return Fail<GroupDecideResult>(ErrorKind.NotFound, "not_found", "This group was recorded, but you can no longer see all of its entries.");
+                // R61 (Astra R60 H1): recorded, but outside the signer's scope now: confirmed as recorded, without any entry's details
+                if (x is null || !await MayReadAsync(u, x)) return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, [], g.Members, OutOfScope: true));
                 views.Add(V(x));
             }
-            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, views));
+            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, views, g.Members));
         }
         if (await _store.GetDecisionGroupAsync(r.GroupId) is { } stored) return await FromRecord(stored);
         // a number seen on decisions recorded before db/23 (no group record) is never reused
@@ -1102,7 +1106,7 @@ public sealed class RegisterService
         }
         var after = new List<SubmissionView>();
         foreach (var i in items) after.Add(V((await _store.GetAsync(i.SubmissionId))!));
-        return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after));
+        return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after, members));
     }
 
     /// <summary>A short floor description of an entry, for a refusal that names it.</summary>
