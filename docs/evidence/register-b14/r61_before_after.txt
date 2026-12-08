@@ -1,0 +1,50 @@
+R61 fixes Astra's review of R60. Each check below was run against R60 (7b0e677, "before") and this branch ("after").
+Everything is synthetic: generated databases, invented models (SYN-MODEL-*), machines, accounts and defect labels.
+
+R61 server and database tests (RegisterR61Tests and RegisterR61DbTests, 12) against the R60 code at 7b0e677 (before):
+FAIL R61_H3_H4_a_month_end_HOD_correction_waits_for_another_HOD...   KeyNotFoundException: R60 returns no "awaiting" on the correction
+FAIL R61_H5_a_leak_amendment_to_another_wheel_is_checked...           Strings differ: R60 accepts the amendment to a wheel that already failed
+FAIL R61_H6_a_correction_or_rebook_crossing_the_month_end_lock...     Values differ: R60 commits the correction after the lock moved
+FAIL R61_M1_reversed_and_amendment_rows_are_neither_listed...         Strings differ: R60 lists the reversed row for a rework result
+FAIL R61_M3_db21_failures_leave_shift_rows_constraints_and_indexes... Strings differ: R60's db/21 leaves part of its change after a failure
+FAIL R61_M4_readiness_uses_the_cutover_instant...                     Collections differ: R60 reads the cutover by date, not by instant
+FAIL R61_M4_a_shift_read_spanning_the_cutover_is_not_cached           Values differ: R60 caches a read that spans the cutover
+FAIL R61_M5_db23_after_a_failed_prerequisite_changes_nothing...       Values differ: R60's db/23 creates objects after its failed check
+FAIL R61_M5_a_wrong_one_outcome_index_is_reported...                  Collections differ: R60's readiness accepts a wrong index
+FAIL R61_M6_drill_down_leaves_setting_usage_out_before_the_limit      Values differ: R60 lists setting usage among the rejections
+FAIL R61_M8_a_group_number_used_before_db23_is_reserved...            FileNotFoundException: R60 has no db/24 (no reserved group numbers)
+FAIL R61_a_malformed_SettingNotRejectionFrom_stops_the_API...         Assert.Throws: R60 starts with a malformed date
+  12 of 12 fail on R60.
+
+Updated R60 test for H1 (R60_a_group_number_is_answered_from_its_record_only_for_the_same_signer...), against R60 (before):
+FAIL  Values differ: R60 answers 404 not_found to a recorded group outside the signer's scope, with no frozen membership
+  1 of 1 fails on R60.
+
+R61 unit test for M7 (RegisterPlantShiftTests), against R60 (before):
+FAIL A_retired_A_B_C_shift_keeps_its_own_historical_window_after_the_cutover   R60 has no window for a retired shift
+  1 of 13 fails on R60 (the other 12 are earlier tests that already passed).
+  RegisterR61ReadinessTests (unit, M4) calls ReportSettings and PlantShifts.CutoverStartsUtc, which R60 does not have, so it
+  was left out of the R60 tree rather than stubbed.
+
+To compile on R60, scaffolding was added to the R60 tree only: the VersionRoutes and Awaiting constants (RegisterModel.cs),
+a CorrectBeforeLock test hook (RegisterSheets.cs) and a HasWindow stub that knows active shifts only (ShiftCalendar.cs).
+R60 never calls any of them.
+
+After (this branch): 12 of 12, 1 of 1 and the unit tests pass, inside the full runs (integration 181, unit 605).
+
+R61 screen checks (tools/register/e2e/r61_workflow.js, mocked server) against the R60 screens at 7b0e677 (before):
+FAIL receiptUnidentified    locator.waitFor: Timeout 4000ms exceeded.   (H1: R60 settles a group on any answer)
+FAIL receiptOutOfScope      locator.waitFor: Timeout 4000ms exceeded.   (H1)
+PASS refusedReused          (a regression check of behaviour R60 already had)
+FAIL transientKept          locator.click: Timeout 30000ms exceeded.     (H1)
+FAIL tabsNoOverwrite        locator.waitFor: Timeout 4000ms exceeded.   (H2: one pending slot per tab)
+FAIL tabsNoCrossClear       A's receipt for G1 does not clear B's G2     (H2)
+FAIL storageWriteFails      locator.waitFor: Timeout 4000ms exceeded.   (H2)
+FAIL amendmentWaits         timed out waiting for A's group, sent again from B first (H2)
+FAIL amendmentUnreadable    locator.waitFor: Timeout 4000ms exceeded.   (H2)
+FAIL outcomePaged           locator.waitFor: Timeout 2000ms exceeded.   (M2: R60 shows one page of 100)
+FAIL summaryRegion          locator.waitFor: Timeout 4000ms exceeded.   (L1)
+FAIL hodQueue               locator.waitFor: Timeout 4000ms exceeded.   (H3: R60 has no another-HOD queue)
+  11 of 12 fail on R60; refusedReused passes on both.
+
+After (this branch): 12 of 12 pass.
