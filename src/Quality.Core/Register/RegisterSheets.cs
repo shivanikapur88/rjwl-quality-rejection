@@ -44,6 +44,9 @@ public sealed class RegisterReadHook
     /// <summary>R58 (Astra R57 M4): runs in a rebook after its checks and before the shift lock, where a second copy of the same request
     /// can overtake it.</summary>
     public Func<Task>? RebookBeforeLock { get; set; }
+    /// <summary>R59: runs in a rebook between its read of the original and its read of the new entry number, where a competing copy
+    /// can commit.</summary>
+    public Func<Task>? RebookBetweenReads { get; set; }
 }
 
 /// <summary>

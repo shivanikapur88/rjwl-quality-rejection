@@ -16,6 +16,8 @@ public sealed class RegisterSubmissionRow
     public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public int CreatedBy { get; set; } public DateTime CreatedAt { get; set; }
     public string Status { get; set; } = ""; public int CurrentVersion { get; set; } public int? ApprovedVersion { get; set; } public int? ApprovedBy { get; set; } public DateTime? ApprovedAt { get; set; }
     public string? Signature { get; set; } public Guid? AmendsSubmissionId { get; set; } public bool IsReversal { get; set; } public string? Reason { get; set; }
+    /// <summary>R59 (db/22): the row's rowversion as a number, computed by SQL Server; it rises with every committed change of the row.</summary>
+    public long RowVerNum { get; set; }
 }
 public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; } }
 public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } }
@@ -37,7 +39,8 @@ public static class RegisterModelConfig
         b.Entity<RegisterDieRow>(e => { e.ToTable("RegisterDies"); e.HasKey(x => x.Id); });
         b.Entity<StationMachineRow>(e => { e.ToTable("RegisterStationMachines"); e.HasKey(x => x.MachineId); });
         b.Entity<UserStationRow>(e => { e.ToTable("UserStations"); e.HasKey(x => new { x.UserId, x.StationCode }); });
-        b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)"); });
+        b.Entity<RegisterSubmissionRow>(e => { e.ToTable("RegisterSubmissions", t => t.HasTrigger("TR_RegisterSubmissions_Final")); e.HasKey(x => x.SubmissionId); e.Property(x => x.ProductionDate).HasColumnType("date"); e.Property(x => x.Signature).HasColumnType("char(64)");
+            e.Property(x => x.RowVerNum).ValueGeneratedOnAddOrUpdate().Metadata.SetAfterSaveBehavior(Microsoft.EntityFrameworkCore.Metadata.PropertySaveBehavior.Ignore); });
         b.Entity<RegisterVersionRow>(e => { e.ToTable("RegisterVersions", t => t.HasTrigger("TR_RegisterVersions_AppendOnly")); e.HasKey(x => new { x.SubmissionId, x.VersionNo }); });
         b.Entity<RegisterDecisionRow>(e => { e.ToTable("RegisterDecisions", t => t.HasTrigger("TR_RegisterDecisions_AppendOnly")); e.HasKey(x => x.Id); e.Property(x => x.Signature).HasColumnType("char(64)"); });
         b.Entity<ShiftCloseRow>(e => { e.ToTable("ShiftCloses"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
@@ -439,6 +442,8 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.UpToAt is DateTime ut && q.UpToId is Guid uid)
             s = q.OldestFirst ? s.Where(x => x.CreatedAt < ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0))
                               : s.Where(x => x.CreatedAt > ut || (x.CreatedAt == ut && x.SubmissionId.CompareTo(uid) <= 0));
+        // R59: changed by a transaction that had not committed when the first page was read (its watermark), whatever its clock time
+        if (q.ChangedFromRv is long rv) s = s.Where(x => x.RowVerNum >= rv);
         if (q.EnteredSince is DateTime es)
         {
             var versions = _db.Set<RegisterVersionRow>(); var decisions = _db.Set<RegisterDecisionRow>();
@@ -457,6 +462,16 @@ public sealed class EfRegisterStore : IRegisterStore
     }
 
     public Task<int> CountAsync(RegisterQuery q) => Filter(q).CountAsync();
+
+    /// <summary>R59: the database's lowest active rowversion. Every change committed before this call has a lower RowVerNum; a change
+    /// by a transaction still open now gets this number or a higher one when it commits.</summary>
+    public async Task<long> WatermarkAsync() =>
+        (await _db.Database.SqlQueryRaw<long>("SELECT CONVERT(bigint, MIN_ACTIVE_ROWVERSION()) AS [Value]").ToListAsync()).Single();
+
+    /// <summary>R59: the entries (number and current version) matching a query, at most <paramref name="max"/>, in the list's order.</summary>
+    public async Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max) =>
+        (await (q.OldestFirst ? Filter(q).OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : Filter(q).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId))
+            .Take(max).Select(x => new { x.SubmissionId, x.CurrentVersion }).ToListAsync()).Select(x => (x.SubmissionId, x.CurrentVersion)).ToList();
 
     public async Task<IReadOnlyList<RegisterCount>> CountByShiftAsync(RegisterQuery q) =>
         (await Filter(q, status: false).GroupBy(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.Status })

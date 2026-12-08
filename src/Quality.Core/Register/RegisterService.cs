@@ -16,7 +16,7 @@ namespace Quality.Core.Register;
 /// <param name="UpToAt">R58: with <paramref name="UpToId"/>, only entries at or before this one in the list's order (the pages already read).</param>
 public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? From, DateOnly? To, string? ShiftCode, string? Status, int? CreatedBy, int Limit = 200, bool OldestFirst = false,
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
-    DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null);
+    DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null);
 /// <summary>How many entries a shop-shift holds in one status (complete: counted in SQL, never from a page of rows).</summary>
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
@@ -76,6 +76,10 @@ public interface IRegisterStore
     Task<T> InShiftLockAsync<T>(int shopId, DateOnly date, string shift, Func<Task<T>> work);
     /// <summary>The number of entries that match (all filters applied in SQL).</summary>
     Task<int> CountAsync(RegisterQuery q);
+    /// <summary>R59: the commit watermark (the database's lowest active rowversion). Stores without one answer null.</summary>
+    Task<long> WatermarkAsync() => Task.FromResult(0L);
+    /// <summary>R59: the numbers and current versions of the entries a query matches (at most max).</summary>
+    Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max) => Task.FromResult<IReadOnlyList<(Guid Id, int Version)>>([]);
     /// <summary>Entries by shop, day, shift and status (all filters except Status applied in SQL; complete).</summary>
     Task<IReadOnlyList<RegisterCount>> CountByShiftAsync(RegisterQuery q);
     /// <summary>Records the handover acknowledgement on these attendance records (only those not yet acknowledged). Returns how many.</summary>
@@ -198,7 +202,11 @@ public sealed record ReviewGroup(string Key, int ShopId, string StationCode, Dat
 /// ReadAt) counts in <paramref name="ArrivedBehind"/> the bookings that entered or changed since then at or before the cursor:
 /// work that a forward page can no longer show (the screen says "New work arrived — refresh from the first page").
 public sealed record ReviewSummary(string Status, bool TwoLevel, IReadOnlyList<ReviewGroup> Groups, int Entries, bool Truncated, int Total,
-    DateTime? NextAt = null, Guid? NextId = null, int Before = 0, DateTime? ReadAt = null, int ArrivedBehind = 0);
+    DateTime? NextAt = null, Guid? NextId = null, int Before = 0, DateTime? ReadAt = null, int ArrivedBehind = 0,
+    string? Watermark = null, IReadOnlyList<BehindEntry>? Behind = null);
+/// <summary>R59: an entry at or before a later page's cursor that changed after the first page was read (its watermark): the screen
+/// leaves out any it already showed at this same version.</summary>
+public sealed record BehindEntry(Guid SubmissionId, int Version);
 /// <summary>R56 (Astra R55 H3): <paramref name="RejectedAwaitingSignOff"/>, <paramref name="AwaitingVerification"/> and
 /// <paramref name="AwaitingApproval"/> count NEW bookings only. A pending amendment or reversal changes an entry that is already
 /// counted as approved: it adds no wheels, the approved figure keeps the posted entry until the adjustment is approved, and it
@@ -657,7 +665,8 @@ public sealed class RegisterService
         if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Returned)) return Fail<SubmissionView>(ErrorKind.Conflict, "not_correctable", "This entry is already decided; a change now needs an amendment.");
         // R58 (Astra R57 M7): one rule on the screen and here: an operator corrects an entry only at a station still assigned to them
         // (the screen hides Correct there); a booking at a former station is booked again at their own station, or the Quality Manager handles it
-        if (RoleOf(u) == RegisterRoles.Operator && !(await _store.GetUserStationsAsync(u.Id)).Contains(s.StationCode))
+        // R59: the screen's rule exactly (MyStationsAsync): an active station, assigned to the operator, in a shop assigned to them
+        if (RoleOf(u) == RegisterRoles.Operator && !(await MyStationsAsync(u)).Value!.Any(x => x.Code == s.StationCode))
             return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "This station is no longer assigned to you, so this entry cannot be corrected by you. Book it again at your station if that is where it belongs, or ask the Quality Manager.");
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
         if (!s.IsReversal)
@@ -704,8 +713,15 @@ public sealed class RegisterService
         if (s.CreatedBy != u.Id || RoleOf(u) != RegisterRoles.Operator) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_owner", "Only the person who punched this entry books it again.");
         if (r.Note is { Length: > NoteMax }) return Fail<SubmissionView>(ErrorKind.Validation, "note_too_long", $"Keep the note to {NoteMax} characters.", NoteMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var note = r.Note?.Trim() is { Length: > 0 } n ? n : null;
+        if (_hook?.RebookBetweenReads is { } between) await between();
         if (await _store.GetAsync(r.SubmissionId) is { } already)   // a retry after a lost answer
-            return Replay(s, already, r, note) ?? Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry.");
+        {
+            // R59: the original is read again AFTER the new entry was found. The new entry and the original's Void are written in one
+            // transaction, so a replacement that is visible means its link is visible too: the replay rule always sees a consistent
+            // pair, also when a competing copy committed between this request's first read of the original and this read
+            var pair = await _store.GetAsync(id) ?? s;
+            return Replay(pair, already, r, note) ?? Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry.");
+        }
         if (IsRebooked(s) && s.Decisions.Last(d => d.Decision == Decisions.Void).DuplicateOf is Guid other && await _store.GetAsync(other) is { } elsewhere)
             return RebookedElsewhere("already_rebooked", elsewhere, "This entry was already booked again at {0} · {1} · shift {2} (entry {3}).");
         if (s.AmendsSubmissionId is not null || s.IsReversal) return Fail<SubmissionView>(ErrorKind.Validation, "not_rebookable", "An amendment or reversal is not booked again; the plant Quality Manager handles it.");
@@ -732,6 +748,9 @@ public sealed class RegisterService
         {
             return await _store.InShiftLockAsync(station.ShopId, r.ProductionDate, r.ShiftCode, async () =>
             {
+                // R59: one replay rule BEFORE any conflict: a copy of this request stored while this one waited for the lock is answered
+                // by the replay rule (below, after the rollback), never by "shift closed", "changed meanwhile" or "number used"
+                if (await _store.GetAsync(r.SubmissionId) is not null) throw new RebookAbort(Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry."));
                 if (ShiftCloseStatus.IsFinal((await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode))?.Status))
                     return Fail<SubmissionView>(ErrorKind.Conflict, "shift_closed", "That shift is closed. Ask the Quality Manager to reopen it, then book the entry again.");
                 if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmissionView>(ErrorKind.Conflict, "id_retired", IdRetired);
@@ -757,7 +776,7 @@ public sealed class RegisterService
         {
             // R58 (Astra R57 M4): two copies of the same request racing (a retry while the first is still being written) are one
             // request: the one that lost reads again and gets the same answer a later retry would get, not "number already used"
-            if (await _store.GetAsync(id) is { } latest && await _store.GetAsync(r.SubmissionId) is { } won && Replay(latest, won, r, note) is { } replay) return replay;
+            if (await _store.GetAsync(r.SubmissionId) is { } won && await _store.GetAsync(id) is { } latest && Replay(latest, won, r, note) is { } replay) return replay;
             return a.Result;
         }
     }
@@ -884,9 +903,12 @@ public sealed class RegisterService
     /// decisions are never merged. Each group lists its entries, so one wrong booking among ten is found and returned on its own.
     /// Quantities: rejections in wheels, rework in operations, anything else in entries.</summary>
     public async Task<ServiceResult<ReviewSummary>> ReviewSummaryAsync(CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? status,
-        string? shift = null, DateTime? afterAt = null, Guid? afterId = null, DateTime? since = null)
+        string? shift = null, DateTime? afterAt = null, Guid? afterId = null, DateTime? since = null, long? fromWatermark = null)
     {
         var readAt = Now;   // taken before the reads: anything written during them counts as arriving after
+        // R59: the commit watermark, also taken BEFORE the reads. A later page sends back page one's watermark: an entry behind its
+        // cursor whose row changed at or above it was changed by a transaction that had not committed when page one was read
+        var watermark = await _store.WatermarkAsync();
         var role = RoleOf(u);
         if (role is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewSummary>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
         if (to < from || to.DayNumber - from.DayNumber > 31) return Fail<ReviewSummary>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
@@ -940,10 +962,34 @@ public sealed class RegisterService
         var before = paged ? Math.Max(0, total - members.Count - (truncated ? (await CountsAsync(u, query with { Limit = 0, AfterAt = last!.CreatedAt, AfterId = last.SubmissionId })).Value?.Sum(x => x.Count) ?? 0 : 0)) : 0;
         // R58 (Astra R57 M5): a page after the first reports the bookings that entered (or changed) behind its cursor since the first
         // page was read: a returned booking corrected meanwhile goes back to its old place in the queue, which forward pages never revisit
-        var behind = paged && since is DateTime t
-            ? (await CountsAsync(u, query with { Limit = 0, AfterAt = null, AfterId = null, EnteredSince = t, UpToAt = afterAt, UpToId = afterId })).Value?.Sum(x => x.Count) ?? 0 : 0;
-        return ServiceResult<ReviewSummary>.Ok(new ReviewSummary(status, _options.TwoLevel, groups, members.Count, truncated, total, last?.CreatedAt, last?.SubmissionId, before, readAt, behind));
+        int behind = 0; IReadOnlyList<BehindEntry>? behindList = null;
+        if (paged && fromWatermark is long wm)
+        {
+            var bq = query with { Limit = 0, AfterAt = null, AfterId = null, ChangedFromRv = wm, UpToAt = afterAt, UpToId = afterId };
+            behind = (await CountsAsync(u, bq)).Value?.Sum(x => x.Count) ?? 0;
+            behindList = (await BehindAsync(u, bq)).Value;
+        }
+        else if (paged && since is DateTime t)   // R58 screens still send a time
+            behind = (await CountsAsync(u, query with { Limit = 0, AfterAt = null, AfterId = null, EnteredSince = t, UpToAt = afterAt, UpToId = afterId })).Value?.Sum(x => x.Count) ?? 0;
+        return ServiceResult<ReviewSummary>.Ok(new ReviewSummary(status, _options.TwoLevel, groups, members.Count, truncated, total, last?.CreatedAt, last?.SubmissionId, before, readAt, behind,
+            watermark.ToString(System.Globalization.CultureInfo.InvariantCulture), behindList));
     }
+
+    /// <summary>R59: the most entries a "behind the cursor" list names (the count beside it is complete).</summary>
+    public const int BehindCap = 200;
+
+    /// <summary>R59: the entries (number and current version) a query matches, scoped like the list, at most <see cref="BehindCap"/>.
+    /// With changedFrom and upToAt/upToId: what changed behind a later page's cursor after page one was read.</summary>
+    public async Task<ServiceResult<IReadOnlyList<BehindEntry>>> BehindAsync(CurrentUser u, RegisterQuery q)
+    {
+        if (await ScopeAsync(u, q) is not { } scoped) return Fail<IReadOnlyList<BehindEntry>>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+        return ServiceResult<IReadOnlyList<BehindEntry>>.Ok((await _store.KeysAsync(scoped, BehindCap)).Select(k => new BehindEntry(k.Id, k.Version)).ToList());
+    }
+
+    /// <summary>R59: the commit watermark a screen keeps with its first page of any list (see <see cref="ReviewSummaryAsync"/>).</summary>
+    public async Task<ServiceResult<string>> WatermarkAsync(CurrentUser u) => RoleOf(u) == RegisterRoles.None
+        ? Fail<string>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.")
+        : ServiceResult<string>.Ok((await _store.WatermarkAsync()).ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     /// <summary>B3 (Astra H9): complete counts of the entries the reader may see, by shop, day, shift and status, counted in SQL.
     /// The screens show "showing N of M" from these when a list reaches its limit.</summary>

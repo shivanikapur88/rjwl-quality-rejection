@@ -53,7 +53,7 @@ public sealed class SqlFixture : IAsyncLifetime
         }
         await RunScripts(MasterCs, "01_master_schema", "02c_entries_schema_PRE_FINAL", "03_seed_reference", "04_seed_phenomena",
             "05_DEV_ONLY_placeholder_machines",   // test database only: the workflow needs machines
-            "08_upgrade_master_review_fixes", "09_upgrade_entries_indexes", "11_upgrade_master_shifts_corrections", "12_upgrade_entries_shift_reversal", "13_upgrade_master_production_counts", "16_upgrade_master_login_known_clients", "17_upgrade_master_phenomenon_report_class", "18_upgrade_master_analysis_datasets", "19_upgrade_master_shopfloor_register", "20_upgrade_master_register_verification");
+            "08_upgrade_master_review_fixes", "09_upgrade_entries_indexes", "11_upgrade_master_shifts_corrections", "12_upgrade_entries_shift_reversal", "13_upgrade_master_production_counts", "16_upgrade_master_login_known_clients", "17_upgrade_master_phenomenon_report_class", "18_upgrade_master_analysis_datasets", "19_upgrade_master_shopfloor_register", "20_upgrade_master_register_verification", "22_upgrade_master_register_r59");
         await RunScripts(GdcCs, "02a_entries_schema_GDC_AndonDB", "09_upgrade_entries_indexes", "12_upgrade_entries_shift_reversal");
         await RunScripts(CncCs, "02b_entries_schema_MachineShopDB", "09_upgrade_entries_indexes", "12_upgrade_entries_shift_reversal");
         await using (var c = new SqlConnection(Server))
@@ -116,6 +116,18 @@ public sealed class SqlFixture : IAsyncLifetime
         foreach (var n in names)
             foreach (var batch in Go.Split(await File.ReadAllTextAsync(Path.Combine(DbDir, n + ".sql"))).Where(b => b.Trim().Length > 0))
                 await Exec(c, batch);
+    }
+
+    /// <summary>R59: runs a script and returns what it PRINTs (its final message).</summary>
+    public static async Task<List<string>> RunScriptMessages(string cs, string name)
+    {
+        var msgs = new List<string>();
+        await using var c = new SqlConnection(cs);
+        c.InfoMessage += (_, e) => msgs.Add(e.Message);
+        await c.OpenAsync();
+        foreach (var batch in Go.Split(await File.ReadAllTextAsync(Path.Combine(DbDir, name + ".sql"))).Where(b => b.Trim().Length > 0))
+            await Exec(c, batch);
+        return msgs;
     }
 
     public static async Task Exec(SqlConnection c, string sql)
