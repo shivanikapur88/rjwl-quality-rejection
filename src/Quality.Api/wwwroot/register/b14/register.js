@@ -23,6 +23,16 @@
       else n[k] = v;
     }
     for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(tr(String(c))));
+    // R60 (Astra L2, axe scrollable-region-focusable): a table that scrolls sideways on a phone can be reached and scrolled from
+    // the keyboard, and is announced by its card's heading
+    if (n.classList.contains('scroll')) n.tabIndex = 0;
+    if (tag === 'section') {
+      const h = n.querySelector(':scope > h2, :scope > h3');
+      if (h) for (const w of n.querySelectorAll('.scroll:not([aria-labelledby])')) {
+        if (!h.id) h.id = 'h-' + Math.random().toString(36).slice(2, 10);
+        w.setAttribute('role', 'region'); w.setAttribute('aria-labelledby', h.id);
+      }
+    }
     return n;
   }
   let uid = 0; const nid = p => `${p}-${++uid}`;
@@ -1812,7 +1822,8 @@
       const remarksRequired = currentOption() && currentOption().requiresRemark;
       fields.append(field(remarksRequired ? 'Remarks (required: say what it was)' : 'Remarks (optional)', el('textarea', { name: 'remarks', maxLength: 500, value: v.remarks || '', oninput: e => { v.remarks = e.target.value; } })));
       if (opts.rebook) fields.append(field('Note (optional)', el('textarea', { name: 'note', maxLength: 500, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
-      if (opts.correct) fields.append(field('What did you change? (optional)', el('input', { name: 'note', maxLength: 200, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
+      // R60 (Astra R59 H3): the HOD's correction of a returned booking of a closed month carries its reason (required)
+      if (opts.correct) fields.append(field(opts.hodFix ? 'Reason for correcting it after month-end (required)' : 'What did you change? (optional)', el('input', { name: 'note', maxLength: 200, required: !!opts.hodFix, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
     }
     /** R59: the rework matrix. Booking point → operation → phenomenon → number of operations; where it was done is separate.
@@ -2377,9 +2388,17 @@
     const r = await call(`/api/register/sheets/views?from=${q.sFrom}&to=${q.sTo}`);
     if (S.session !== sess || S.visit !== v0 || S.view !== 'rejsheets') return;
     const cell = c => c && c.qty ? T('{0} ({1})', fmtN(c.qty), fmtN(c.bookings)) : '–';
-    const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'], unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
+    const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'],
+      awaiting_reconciliation: ['warn', 'Awaiting Quality reconciliation: the stage sheets agree, but a leak difference or unmapped rework is still open.'],
+      unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
     body.append(el('section', { class: 'card', 'aria-labelledby': 'shStatus' }, el('h2', { id: 'shStatus', text: 'Status' }),
       el('p', { class: 'note ' + state[0], role: 'status', text: tr(state[1]) + (r.synthetic ? ' ' + tr('Synthetic data (not plant figures).') : '') }),
+      // R60 (Astra R59 M4): the three results apart: the stage sheets, the leak reconciliation and the DPR coverage of rework
+      r.checks ? el('ul', { class: 'checks' }, [
+        el('li', { text: T('Stage sheets: {0}', tr(r.checks.stageSheets === 'agree' ? 'agree with the register' : 'not complete yet')) }),
+        el('li', { text: T('Leak tester vs Air Leakage: {0}', tr(r.checks.leak === 'agree' ? 'agree' : 'differ (Quality reconciles)')) }),
+        el('li', { text: r.checks.dprCoverage === 'mapped' ? tr('Rework operations: every operation has a DPR column') : T('Rework operations: {0} with no DPR column yet (still counted in the register)', fmtN(r.checks.unmappedOperations)) }),
+      ]) : '',
       r.unresolved.length ? el('ul', {}, r.unresolved.map(u => { return el('li', { text: tr(u) }); })) : ''));
     if (r.status === 'unavailable') return;
     for (const v of r.views) {
@@ -2522,6 +2541,7 @@
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
     if (isPlantQm()) await amendmentsWaiting(body, r.watermark);
+    else if (S.ctx.registerRole === 'QualityManager') await reworkAwaitingOutcome(body);
     function draw() {
       const groups = r.groups.filter(g => (!q.rModel || String(g.modelId) === String(q.rModel)) && (!q.rDefect || g.defect === q.rDefect));
       const head = { Submitted: 'Bookings to verify', Verified: 'Verified bookings to approve', Returned: 'Bookings returned as wrong entries' }[q.rStatus];
@@ -2530,6 +2550,7 @@
           ? 'Check each booking against the wheels. Correct Entry passes it to the HOD for approval; Wrong Entry returns it to the maker with the reason. A whole row can be marked correct at once: the server checks every booking in it again, and if one has changed nothing is recorded.'
           : q.rStatus === 'Verified' ? 'Each booking here was verified as a correct entry. Approving signs the exact version that was verified. Nobody approves a booking they verified.'
             : 'Returned bookings wait for the maker to correct them; a corrected booking comes back for verification.' }));
+      card.append(groupPendingNote());
       const paged = r.truncated || rPages.length > 1;
       if (paged) {
         card.append(el('p', { class: 'note warn', role: 'status', text: r.entries ? T('Showing bookings {0}–{1} of {2}, oldest first.', fmtN(r.before + 1), fmtN(r.before + r.entries), fmtN(r.total)) : 'Nothing left on this page: press Previous.' }));
@@ -2562,7 +2583,6 @@
    *  The ids and versions are frozen when the row is drawn; the server checks each one again and records each booking's own decision,
    *  all or nothing. Bookings this person made (or verified, for approval) are left out and named. A retry of the same frozen list
    *  sends the same group number, so a lost answer is never recorded twice. */
-  const groupIds = new Map();
   function groupBar(g) {
     if (!twoLevel()) return '';
     const me = S.session.userId;
@@ -2570,14 +2590,76 @@
     const kind = g.entries.some(verify) ? 'Verify' : g.entries.some(approve) ? 'Approve' : null;
     if (!kind) return '';
     const fits = e => (kind === 'Verify' ? verify(e) : approve(e)) && e.createdBy !== me && !(kind === 'Approve' && e.verifiedBy === me);
-    const items = g.entries.filter(fits).map(e => ({ submissionId: e.submissionId, version: e.version }));
-    const left = g.entries.length - items.length;
+    const all = g.entries.filter(fits).map(e => ({ submissionId: e.submissionId, version: e.version }));
+    // R60 (Astra R59 M2): the server takes at most GROUP_MAX bookings in one group. A larger row is offered as explicit batches
+    // (the oldest first, as listed), with the number still left after this batch.
+    const items = all.slice(0, GROUP_MAX), rest = all.length - items.length;
+    const left = g.entries.length - all.length;
     const bar = el('div', { class: 'row groupbar' });
-    if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', text: Tn(items.length, kind === 'Verify' ? 'Correct Entry for this booking' : 'Approve this booking', kind === 'Verify' ? 'Correct Entry for all {0} bookings' : 'Approve all {0} bookings'), onclick: () => groupDecide(g, kind, items) }));
+    if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', onclick: () => groupDecide(g, kind, items),
+      text: rest ? T(kind === 'Verify' ? 'Correct Entry for the next {0} bookings' : 'Approve the next {0} bookings', fmtN(items.length))
+        : Tn(items.length, kind === 'Verify' ? 'Correct Entry for this booking' : 'Approve this booking', kind === 'Verify' ? 'Correct Entry for all {0} bookings' : 'Approve all {0} bookings') }));
+    if (rest) bar.append(el('p', { class: 'note warn', role: 'status', text: T('This row has {0} bookings to decide; one group takes at most {1}. {2} remain after this batch: open the row again for the next batch.', fmtN(all.length), fmtN(GROUP_MAX), fmtN(rest)) }));
     if (left) bar.append(el('p', { class: 'note', text: Tn(left, '{0} booking in this row is not included (you made or verified it, or it is not waiting for you): decide it below.', '{0} bookings in this row are not included (you made or verified them, or they are not waiting for you): decide them below.') }));
     return bar;
   }
+
+  /** R60 (Astra R59 H7): a group decision is kept on this tablet (its number and its frozen list of bookings and versions) from
+   *  before it is sent until the server answers it. A lost answer, a server error (5xx) or a reload leaves it pending: the screen
+   *  says confirmation is pending, never "nothing was decided", and the same group is sent again (the server answers a recorded
+   *  group from its record) before this person decides anything else. Only an answer that refuses the group clears it. */
+  const GROUP_MAX = 200;
+  const GP_KEY = uid => 'qr-reg-group-pending:' + uid;
+  let gpMemory = null;   // when this browser cannot store it, it is kept for this visit only (and the screen says so)
+  function gpRead() {
+    const uid = S.session && S.session.userId;
+    if (!uid) return null;
+    try {
+      const r = JSON.parse(localStorage.getItem(GP_KEY(uid)) || 'null');
+      if (r && typeof r === 'object' && typeof r.groupId === 'string' && (r.decision === 'Verify' || r.decision === 'Approve') && Array.isArray(r.items) && r.items.length) return r;
+    } catch { }
+    return gpMemory && gpMemory.uid === uid ? gpMemory : null;
+  }
+  function gpWrite(rec) {
+    const uid = S.session.userId, text = JSON.stringify(rec);
+    try { localStorage.setItem(GP_KEY(uid), text); if (localStorage.getItem(GP_KEY(uid)) === text) { gpMemory = null; return true; } } catch { }
+    gpMemory = { ...rec, uid };
+    return false;
+  }
+  function gpClear() {
+    gpMemory = null;
+    try { if (S.session) localStorage.removeItem(GP_KEY(S.session.userId)); } catch { }
+  }
+  function groupPendingNote() {
+    const pg = gpRead();
+    if (!pg) return '';
+    return el('div', { class: 'note warn', role: 'status' },
+      el('p', { text: T(pg.decision === 'Verify' ? 'Confirmation pending: Correct Entry for a group of {0} bookings was sent at {1}, but the server has not confirmed it.' : 'Confirmation pending: approval of a group of {0} bookings was sent at {1}, but the server has not confirmed it.', fmtN(pg.items.length), fmtTime(pg.at)) }),
+      el('p', { text: 'It may already be recorded. Check it before deciding anything else: the same group is sent again and is never recorded twice.' }),
+      pg.kept === false ? el('p', { text: 'This browser could not keep it: do not reload this page until it is confirmed.' }) : '',
+      el('button', { type: 'button', class: 'btn', text: 'Check the pending group', onclick: () => groupSend(pg) }));
+  }
+  async function groupSend(rec) {
+    try {
+      const r = await call('/api/register/decisions/group', { method: 'POST', body: { groupId: rec.groupId, decision: rec.decision, items: rec.items, note: null } });
+      gpClear();
+      const n = fmtN(rec.items.length);
+      toast(r && r.replayed ? T('Confirmed: this group of {0} bookings had been recorded.', n)
+        : rec.decision === 'Verify' ? T('{0} bookings verified as correct entries.', n) : T('{0} bookings approved and signed.', n));
+    } catch (x) {
+      if (x.status && x.status < 500) {
+        // the server answered and refused the group: nothing of it was recorded, so it is no longer pending
+        gpClear();
+        toast(x.code === 'stale_version' || x.code === 'decided_meanwhile' || x.code === 'not_verified'
+          ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.'
+          : T('Nothing was decided: {0}', x.message));
+      } else toast(T('Confirmation pending: {0} The group is kept on this tablet; press Check the pending group.', x.message));
+    }
+    go('review');
+  }
   async function groupDecide(g, decision, items) {
+    const pending = gpRead();
+    if (pending) { await groupSend(pending); return; }   // the earlier group first: never two unconfirmed groups
     const qty = g.entries.filter(e => items.some(i => i.submissionId === e.submissionId)).reduce((a, e) => a + (e.quantity || 0), 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
     const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
@@ -2585,17 +2667,9 @@
         el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' })] });
     if (!ok) return;
-    const sig = decision + '|' + items.map(i => i.submissionId + ':' + i.version).join(',');
-    if (!groupIds.has(sig)) groupIds.set(sig, Outbox.newId());
-    try {
-      await call('/api/register/decisions/group', { method: 'POST', body: { groupId: groupIds.get(sig), decision, items, note: null } });
-      groupIds.delete(sig);
-      toast(decision === 'Verify' ? T('{0} bookings verified as correct entries.', fmtN(items.length)) : T('{0} bookings approved and signed.', fmtN(items.length)));
-    } catch (x) {
-      if (x.status) groupIds.delete(sig);   // answered: a new attempt is a new group; a lost answer keeps the number for the retry
-      toast(x.status ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.' : x.message);
-    }
-    go('review');
+    const rec = { groupId: Outbox.newId(), decision, items, at: new Date().toISOString() };
+    rec.kept = gpWrite(rec);   // kept BEFORE it is sent: a reload during the send still knows the group
+    await groupSend(rec);
   }
 
   /** R59: the cavity drill-down of a reject row: each cavity (or "unreadable") with its wheels and bookings. A cavity is never a shift. */
@@ -2661,6 +2735,9 @@
   function statusDecisions(s) { return (s.decisions || []).filter(d => d.decision !== 'ReworkPass' && d.decision !== 'ReworkFail'); }
 
   async function reviewDecide(e, decision, g) {
+    // R60 (Astra R59 H7): a group whose answer was lost is confirmed before any other decision
+    const pending = gpRead();
+    if (pending) { await groupSend(pending); return; }
     let values = {};
     const d = describe(g ? g.kind : 'Rejection', e.payload || {});
     const signed = [el('p', { class: 'meta', text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Version {0}, booked by {1}', e.version, e.makerName) })];
@@ -2737,6 +2814,35 @@
     body.append(sec);
   }
 
+  /** R60 (Astra R59 H2): the Section Incharge's list of rework bookings still waiting for their PASS/FAIL result, whatever their
+   *  Correct Entry or approval state (an approved booking keeps its signature: the result is recorded beside it). */
+  const OUTCOME_PAGE = 100;
+  async function reworkAwaitingOutcome(body) {
+    const q = S.q;
+    let list;
+    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&awaitingOutcome=true&order=oldest&limit=${OUTCOME_PAGE}`); }
+    catch (x) { if (S.view === 'review') body.append(el('section', { class: 'card' }, el('h2', { text: 'Rework awaiting PASS/FAIL' }), el('p', { class: 'note bad', role: 'status', text: T('This list could not be read: {0}', x.message) }))); return; }
+    if (S.view !== 'review' || !Array.isArray(list) || !list.length) return;
+    const me = S.session.userId;
+    const sec = el('section', { class: 'card', 'aria-labelledby': 'roTitle' }, el('h2', { id: 'roTitle', text: T('Rework awaiting PASS/FAIL ({0})', list.length >= OUTCOME_PAGE ? fmtN(OUTCOME_PAGE) + '+' : fmtN(list.length)) }),
+      el('p', { class: 'muted', text: 'Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change.' }));
+    if (list.length >= OUTCOME_PAGE) sec.append(el('p', { class: 'note warn', role: 'status', text: T('Showing the oldest {0}. Record these, then refresh for the rest.', fmtN(OUTCOME_PAGE)) }));
+    sec.append(el('ul', { class: 'list' }, list.map(v => {
+      const s = v.submission, p = currentPayload(s), d = describe(s.kind, p);
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
+      d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
+      li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
+      const mine = s.createdBy === me || s.versions.some(x => x.submittedBy === me);
+      const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status };
+      if (mine) li.append(el('p', { class: 'note', text: 'You booked or changed this rework: another Section Incharge records its result.' }));
+      else li.append(el('div', { class: 'row' },
+        el('button', { type: 'button', class: 'btn ok', text: 'Rework PASS', onclick: () => reviewDecide(e, 'ReworkPass', { kind: s.kind }) }),
+        el('button', { type: 'button', class: 'btn danger', text: 'Rework FAIL', onclick: () => reviewDecide(e, 'ReworkFail', { kind: s.kind }) })));
+      return li;
+    })));
+    body.append(sec);
+  }
+
   /** R55: the maker's own shift in one table: Date | Model | Qty, by state (the plant asked for this summary on the maker screen). */
   function makerSummary(items) {
     const by = new Map();
@@ -2802,6 +2908,15 @@
       if (station) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Revise the amendment', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s }) }));
     }
     if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
+    // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking; the HOD corrects it with a reason and
+    // another HOD signs it (the server refuses this while the month is still open)
+    if (tab === 'returned' && isPlantQm() && s.status === 'Returned' && !s.amendsSubmissionId && !s.isReversal && s.createdBy !== me) {
+      const station = stationOf(s.stationCode);
+      if (station) {
+        li.append(el('p', { class: 'note', text: 'If this month is closed, the maker can no longer correct this booking. Correct it here with the reason; another HOD signs it.' }));
+        row.append(el('button', { type: 'button', class: 'btn', text: 'Correct after month-end', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s, hodFix: true }) }));
+      }
+    }
     if (tab === 'posted' && isReviewer() && s.status === 'Approved' && !s.isReversal) {
       const station = stationOf(s.stationCode);
       if (station) row.append(

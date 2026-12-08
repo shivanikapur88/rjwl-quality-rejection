@@ -55,7 +55,8 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterStationMachineHistory', N'SELECT', NULL), (N'qa.RegisterStationMachineHistory', N'INSERT', NULL),
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
-            (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL)
+            (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL),
+            (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -72,6 +73,10 @@ public sealed class HealthController : ControllerBase
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
                 AND definition LIKE N'%''ReworkPass''%' AND definition LIKE N'%''ReworkFail''%' AND is_disabled = 0)
+        UNION ALL
+        -- R60 (Astra R59 H1): db/23 keeps one rework result per version (a unique filtered index), and records group decisions
+        SELECT N'qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'UX_RegisterDecisions_OneOutcome' AND is_unique = 1 AND has_filter = 1 AND is_disabled = 0)
         UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
         -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
@@ -111,6 +116,16 @@ public sealed class HealthController : ControllerBase
         components["shifts"] = calendar.IsFallback || calendarProvider.LastLoadFailed ? "unavailable" : "ok";
         // Full review #5: entries without a production day are left out of reports; say so instead of silently under-counting.
         var warnings = new List<string>();
+        // R60 (Astra M5): after Register:ShiftCutover the active shifts must be S1/S2 as db/21 sets them
+        if (components["shifts"] == "ok")
+        {
+            var shiftCutover = HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>().ShiftMap.Cutover;
+            var plantToday = calendar.Resolve(HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime).ProductionDate;
+            if (Quality.Core.Register.PlantShifts.CutoverProblem(calendar, shiftCutover, plantToday) is { } cutProblem)
+            { components["shifts"] = "not_s1_s2"; warnings.Add("shifts: " + cutProblem); }
+            else if (Quality.Core.Register.PlantShifts.RanEarly(calendar, shiftCutover, plantToday))
+                warnings.Add($"shifts: S1/S2 are active before Register:ShiftCutover ({shiftCutover:yyyy-MM-dd}); entries are already stamped S1/S2.");
+        }
         foreach (var key in router.Keys)
         {
             if (components["entries:" + key] != "ok") continue;
@@ -602,9 +617,9 @@ public sealed class RegisterController : ApiControllerBase
     /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
     public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order,
-        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId) =>
+        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] bool? awaitingOutcome) =>
         Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0),
-            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId)));
+            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AwaitingOutcome: awaitingOutcome == true)));
 
     /// <summary>Complete counts by shop, day, shift and status (counted in SQL).
     [HttpGet("submissions/counts")]

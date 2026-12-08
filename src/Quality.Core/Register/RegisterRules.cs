@@ -254,9 +254,13 @@ public static class PunchRules
     {
         var e = new List<string>();
         if (kind != RegisterKinds.Rejection) return e;
-        if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(before is not null && before.Quantity == p.Quantity))
+        // R60 (Astra R59 H5): the rules of the TARGET category apply. An older record keeps what it already had only while it keeps
+        // its meaning (the same category): setting usage of 3 wheels corrected to an MR reject is a new ordinary rejection, so it is
+        // one wheel with its cavity like any other
+        var legacy = before is not null && before.Category == p.Category;
+        if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(legacy && before!.Quantity == p.Quantity))
             e.Add(OneWheel);
-        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(before is not null && before.DieId is null))
+        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(legacy && before!.DieId is null))
         {
             if (p.CavityUnreadable != true) e.Add(CavityNeeded);
             else if (!o.UnreadableCavityAllowed) e.Add(CavityUnreadable);

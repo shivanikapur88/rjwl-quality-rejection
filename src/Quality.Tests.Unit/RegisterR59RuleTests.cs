@@ -279,7 +279,11 @@ public sealed class RegisterR59RuleTests
         var v2 = Views([.. facts, F(RegisterKinds.LeakTest, new RegisterPayload { WheelId = "SYN-W3", CastingDate = D, LeakResult = "Fail" })]);
         Assert.Equal((2, 1, false), v2.Bridge.Single(b => b.Measure == LeakRule.Measure) is var l2 ? (l2.PrintedQty, l2.HeadlineQty, l2.Agrees) : default);
         Assert.Contains(v2.Notes, n => n.Contains("1 failure(s) not yet booked as scrap", StringComparison.Ordinal));
-        Assert.Equal(SheetViews.Complete, v2.Status);   // a flag, not a gap in the sheets
+        // R60 (Astra R59 M4): the stage sheets are whole, but the range is not called complete while the leak line differs
+        Assert.Equal(SheetViews.AwaitingReconciliation, v2.Status);
+        Assert.Equal(("agree", "differs"), (v2.Checks!.StageSheets, v2.Checks.Leak));
+        Assert.Contains(v2.Unresolved, u => u == "Awaiting Quality reconciliation: leak tester failures 2, Air Leakage rejections 1.");
+        Assert.Equal((SheetViews.Complete, "agree"), (v.Status, v.Checks!.Leak));
     }
 
     [Fact]
@@ -298,6 +302,10 @@ public sealed class RegisterR59RuleTests
         Assert.Equal(0, accepted.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty);
         // operations are not wheels: the rework report's line is "unmapped" until the plant gives it a DPR column
         Assert.Equal(RegisterSheetViews.Unmapped, scrapped.Rework.Single().Dpr);
+        // R60 (Astra R59 M4): unmapped rework keeps the range from being called complete, and says how many operations wait
+        Assert.Equal(SheetViews.AwaitingReconciliation, scrapped.Status);
+        Assert.Equal(("unmapped", 2), (scrapped.Checks!.DprCoverage, scrapped.Checks.UnmappedOperations));
+        Assert.Contains(scrapped.Unresolved, u => u.StartsWith("Awaiting a DPR column: 2 rework operation(s)", StringComparison.Ordinal));
         Assert.Contains(scrapped.Notes, n => n.Contains("no Detailed Rework Data column yet"));
     }
 
