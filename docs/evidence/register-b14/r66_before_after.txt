@@ -22,7 +22,19 @@ Integration (R66_ + R65_H1): total 6, failed 3, passed 3
   passed  R65_H1_a_count_booked_while_the_reinstatement_is_approved_waits_and_is_refused
           (L9: R65 already exported 42 in both orders; the assertion is new, not the behaviour)
 
-CLIENT_BEFORE
+Screen checks (tools/register/e2e/r66_workflow.js, mocked server, synthetic) against the R65 tablet code
+(3c13695 register.js, i18n.js, outbox.js, sw.js in a copied wwwroot): 0 of 10 pass, 10 fail
+  h2_success_needs_confirmation, h2_check_stored_decision (a reply that did not confirm the booking, version,
+    signer, result or binding was said as recorded; no way to check the stored decision)
+  h2_binding_unknown_said, h2_review_entry_binding (no wording for outcome_binding_unknown; the review list
+    did not say which booking a result belongs to)
+  h3_contradictory_notes_kept (a receipt with conflicting group notes cleared the pending group)
+  h3_matching_receipt_clears (the request sent again was not the request as saved, with its own note)
+  h4_duplicate_uid_damaged, h4_duplicate_member_version_damaged (a record naming two signers, or an entry at
+    two versions, was sent or looked up; a separate probe: 8 of 10 such records were treated as intact)
+  m7_two_archives_kept, m7_archive_never_overwrites (a second archive at the same moment overwrote the first)
 
 AFTER (R66)
-SERVER_AFTER
+Integration R66_ + R65_H1 (targeted): 6/6 passed
+Screen checks r66_workflow: 10/10 passed; r55-r65 workflows all pass; b14_recovery.js exit 0
+Full suites: unit 635/635; integration 225/225 (first full run).
