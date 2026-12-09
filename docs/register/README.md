@@ -733,7 +733,7 @@ Astra found R65 fit for an isolated synthetic rehearsal and one supervised synth
 
 **Upgrade (R66):**
 1. Run `db/26` after `db/25`, then `db/15` (grants). It adds the trigger `qa.TR_RegisterDecisions_EffectiveBinding`. It stops with 50260 (db/25 not run) before changing anything and checks its own result (50262). A rerun changes nothing. It prints how many stored results break the rule; those are not changed and read as "Binding unknown" for the HOD to reconcile (query in the script header). Readiness reports it until it has run.
-2. Reload the register on each tablet (new service-worker version).
+2. Reload the register on each tablet (bundle `6833a5b4a3443feb`). An older tablet may still say a rework result was recorded without checking the reply; reload before the trial.
 
 ## API (`/api/register`)
 
