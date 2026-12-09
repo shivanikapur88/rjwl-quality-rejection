@@ -233,7 +233,10 @@ public sealed partial class RegisterTests
             fl.Clock.Now = fl.Clock.Now.AddMinutes(6);   // the shift table is read again (the calendar is kept for 5 minutes)
             var ptAmend = await Submit(fl.Pqm, "PT-INSP", D, "C", RegisterKinds.Rejection, Pt("found at PT, crack at the ring"), amends: pt, reason: "remark");
             Assert.True(ptAmend.Status == HttpStatusCode.Created, ptAmend.ToString());
-            Assert.Equal("shift_hours_unknown", (await Submit(fl.Pqm, "MC-LINE", D, "C", RegisterKinds.Rejection, Mc("DIMENSION NG"), amends: mc, reason: "recount")).Code);
+            var hours = await Submit(fl.Pqm, "MC-LINE", D, "C", RegisterKinds.Rejection, Mc("DIMENSION NG"), amends: mc, reason: "recount");
+            Assert.Equal("shift_hours_unknown", hours.Code);
+            // the refusal carries its values (shift, date), so the tablet shows it from its code, in Hindi too
+            Assert.Equal(["C", D.ToString("yyyy-MM-dd")], hours.Body.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
         }
         finally { await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET IsActive = 1 WHERE ShiftCode = N'C'; SELECT 1"); }
     }
