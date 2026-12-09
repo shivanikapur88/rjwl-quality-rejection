@@ -50,6 +50,9 @@ public sealed class RegisterReadHook
     /// <summary>R61 (Astra R60 H6): runs in a maker's correction after its checks and before the shift lock (a test moves the clock
     /// across the month-end lock here).</summary>
     public Func<Task>? CorrectBeforeLock { get; set; }
+    /// <summary>R62 (Astra R61 H5): runs in a write just before it waits for a wheel's lock (a leak test, its correction, rebook or
+    /// amendment): a test moves the clock across the month-end lock while the write is waiting there.</summary>
+    public Func<Task>? BeforeWheelLock { get; set; }
 }
 
 /// <summary>

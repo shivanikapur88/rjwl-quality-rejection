@@ -10,6 +10,37 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R62 (Astra R61 H1-H3, M7, L1): damaged group records, group signing paused without Web Locks, the HODs' return after month-end
+    "A group decision kept on this tablet is damaged and its group number cannot be read, so this tablet cannot tell whether it was recorded. Check the review list with the HOD: a booking that was decided shows its decision there. No other decision can be made here until the record is set aside.": "इस टैबलेट पर रखा एक ग्रुप फ़ैसला खराब हो गया है और उसका ग्रुप नंबर पढ़ा नहीं जा सकता, इसलिए यह टैबलेट नहीं बता सकता कि वह दर्ज हुआ या नहीं। HOD के साथ समीक्षा सूची जाँचें: जिस बुकिंग पर फ़ैसला हो चुका है, उस पर वह फ़ैसला दिखता है। रिकॉर्ड को अलग रखने तक यहाँ कोई और फ़ैसला नहीं हो सकता।",
+    "A group decision kept on this tablet is damaged, so it cannot be sent again. Its group number ({0}) can still be read: check with the server whether it was recorded. No other decision can be made here until then.": "इस टैबलेट पर रखा एक ग्रुप फ़ैसला खराब हो गया है, इसलिए उसे दोबारा नहीं भेजा जा सकता। उसका ग्रुप नंबर ({0}) अभी भी पढ़ा जा सकता है: सर्वर से जाँचें कि वह दर्ज हुआ या नहीं। तब तक यहाँ कोई और फ़ैसला नहीं हो सकता।",
+    "A group decision kept on this tablet is damaged. Check it first (see \"Damaged group record\" on this screen). Nothing was sent.": "इस टैबलेट पर रखा एक ग्रुप फ़ैसला खराब हो गया है। पहले उसे जाँचें (इस स्क्रीन पर \"खराब ग्रुप रिकॉर्ड\" देखें)। कुछ नहीं भेजा गया।",
+    "Check the damaged group": "खराब ग्रुप जाँचें",
+    "Check the review list with the HOD first: a booking that was decided shows its decision there. The damaged text is kept on this tablet as evidence; it is not deleted. Group decisions are possible again once it is set aside.": "पहले HOD के साथ समीक्षा सूची जाँचें: जिस बुकिंग पर फ़ैसला हो चुका है, उस पर वह फ़ैसला दिखता है। खराब टेक्स्ट सबूत के रूप में इस टैबलेट पर रखा जाता है; उसे मिटाया नहीं जाता। इसे अलग रखने के बाद ग्रुप फ़ैसले फिर से हो सकते हैं।",
+    "Damaged group record": "खराब ग्रुप रिकॉर्ड",
+    "Group decision on this tablet": "इस टैबलेट पर ग्रुप फ़ैसला",
+    "Group decisions are paused on this browser: it cannot reserve a group safely between its tabs. Decide each booking on its own below, or use an up-to-date browser.": "इस ब्राउज़र पर ग्रुप फ़ैसले रोके गए हैं: यह अपने टैबों के बीच ग्रुप को सुरक्षित रूप से आरक्षित नहीं कर सकता। नीचे हर बुकिंग पर अलग से फ़ैसला करें, या नया ब्राउज़र इस्तेमाल करें।",
+    "Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.": "अभी पुष्टि नहीं हुई: {0} खराब रिकॉर्ड इस टैबलेट पर रखा गया है; 'खराब ग्रुप जाँचें' फिर से दबाएँ।",
+    "Note for the HODs (required)": "HOD के लिए नोट (ज़रूरी)",
+    "Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.": "इस ग्रुप नंबर पर आपका कुछ भी दर्ज नहीं हुआ: {0} खराब रिकॉर्ड इस टैबलेट पर अलग रख दिया गया।",
+    "Nothing was recorded under this group number, and it can no longer be recorded. Decide those bookings again.": "इस ग्रुप नंबर पर कुछ दर्ज नहीं हुआ, और अब यह दर्ज भी नहीं हो सकता। उन बुकिंग पर दोबारा फ़ैसला करें।",
+    "Recorded: this group of {0} bookings had been approved and signed by you.": "दर्ज है: {0} बुकिंग का यह ग्रुप आपने मंज़ूर करके हस्ताक्षर किया था।",
+    "Recorded: this group of {0} bookings had been verified as correct entries by you.": "दर्ज है: {0} बुकिंग के इस ग्रुप को आपने सही एंट्री के रूप में सत्यापित किया था।",
+    "Return to the HODs for correction": "सुधार के लिए HOD को लौटाएँ",
+    "Returned to the HODs for correction (month closed)": "सुधार के लिए HOD को लौटाई गई (महीना बंद)",
+    "Returned to the HODs for correction.": "सुधार के लिए HOD को लौटाई गई।",
+    "Returned to the HODs: correct it after month-end (last corrected by {0})": "HOD को लौटाई गई: महीना बंद होने के बाद इसे सुधारें (पिछली बार {0} ने सुधारी)",
+    "Set it aside": "अलग रखें",
+    "Set the damaged record aside": "खराब रिकॉर्ड अलग रखें",
+    "Set the damaged record aside?": "खराब रिकॉर्ड अलग रखें?",
+    "The damaged record could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.": "खराब रिकॉर्ड अलग नहीं रखा जा सका, इसलिए यह इस टैबलेट पर ही है। जाँचें कि यह ब्राउज़र डेटा सेव कर सकता है (प्राइवेट विंडो नहीं, स्टोरेज भरा नहीं), फिर दोबारा कोशिश करें।",
+    "The damaged record was set aside on this tablet. Nothing was sent.": "खराब रिकॉर्ड इस टैबलेट पर अलग रख दिया गया। कुछ नहीं भेजा गया।",
+    "The damaged record was set aside on this tablet.": "खराब रिकॉर्ड इस टैबलेट पर अलग रख दिया गया।",
+    "The month is closed, so the maker can no longer correct this booking. An HOD (not the maker) corrects it with the reason, and another HOD then signs it.": "महीना बंद है, इसलिए बनाने वाला यह बुकिंग अब नहीं सुधार सकता। एक HOD (बनाने वाला नहीं) कारण के साथ इसे सुधारेगा, फिर दूसरा HOD इस पर हस्ताक्षर करेगा।",
+    "The person signed in changed, so nothing was sent.": "साइन इन किया व्यक्ति बदल गया, इसलिए कुछ नहीं भेजा गया।",
+    "The server answered, but the answer could not be confirmed for this group number. The damaged record is kept on this tablet; press Check the damaged group again.": "सर्वर ने जवाब दिया, पर इस ग्रुप नंबर के लिए जवाब की पुष्टि नहीं हो सकी। खराब रिकॉर्ड इस टैबलेट पर रखा गया है; 'खराब ग्रुप जाँचें' फिर से दबाएँ।",
+    "You made this booking, so another HOD approves or returns it.": "यह बुकिंग आपने बनाई, इसलिए दूसरा HOD इसे मंज़ूर करेगा या लौटाएगा।",
+    "You wrote an earlier version of this booking, so another HOD approves or returns it.": "इस बुकिंग का पिछला संस्करण आपने लिखा था, इसलिए दूसरा HOD इसे मंज़ूर करेगा या लौटाएगा।",
+    "{0} The damaged record was set aside on this tablet.": "{0} खराब रिकॉर्ड इस टैबलेट पर अलग रख दिया गया।",
     // R59: one kept request per booking ("Pending rebooks"), requests without their version, conflicts, earlier pages not checked
     "Pending rebooks ({0})": "लंबित दोबारा बुकिंग ({0})",
     "Requests to book a returned booking again that the server has not confirmed yet. Each stays on this tablet until the server says what became of it.": "लौटाई गई बुकिंग को फिर से बुक करने के अनुरोध जिनकी सर्वर ने अभी पुष्टि नहीं की है। हर अनुरोध इस टैबलेट पर तब तक रहता है जब तक सर्वर न बताए कि उसका क्या हुआ।",
@@ -1014,6 +1045,8 @@ const I18N = (() => {
     'Warm-up and setting rejects have no defect name.': 'वार्म-अप और सेटिंग रिजेक्ट का कोई डिफ़ेक्ट नाम नहीं होता।',
 
     // server refusals (by their sentences)
+    "You have no register role.": "आपकी रजिस्टर में कोई भूमिका नहीं है।",
+    "This group number was used by another person. Nothing of yours is recorded under it.": "यह ग्रुप नंबर किसी दूसरे व्यक्ति ने इस्तेमाल किया था। इसके तहत आपका कुछ भी दर्ज नहीं है।",
     'Start your shift at this station first (sign in, choose the station and your machines).': 'पहले इस स्टेशन पर अपनी शिफ्ट शुरू करें (साइन इन करें, स्टेशन और अपनी मशीनें चुनें)।',
     'This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.': 'यह शिफ्ट बंद हो चुकी है। देर से एंट्री के लिए क्वालिटी मैनेजर से कहें: वे शिफ्ट दोबारा खोलेंगे या संशोधन दर्ज करेंगे।',
     "This machine's production for this shift (and die) is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.": 'इस मशीन का इस शिफ्ट (और डाई) का प्रोडक्शन पहले से दर्ज है। दोबारा एंट्री करने के बजाय उसी एंट्री को सुधारें (या क्वालिटी मैनेजर से संशोधन करवाएँ)।',

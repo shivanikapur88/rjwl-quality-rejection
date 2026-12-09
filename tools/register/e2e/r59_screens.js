@@ -223,6 +223,8 @@ async function axeAt(page, name, view) {
     // R61: the pending slot is reserved under a Web Lock first (Astra R60 H2), so the notice can follow settle() by a moment
     await vp.getByText(/Confirmation pending/).first().waitFor({ timeout: 5000 }).catch(() => {});
     check('verifier (browser): a lost answer (503) says confirmation is pending, never "nothing was decided"', (await vp.getByText(/Confirmation pending/).count()) >= 1 && (await vp.getByText(/Nothing was decided/).count()) === 0);
+    // R62: the screenshot waits until the review card has been drawn again with its pending group (earlier rounds caught the redraw)
+    await vp.getByRole('button', { name: 'Check the pending group' }).first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     await shot(vp, 'r60_verifier_group_confirmation_pending', 'desktop', 'Section Incharge: the group was sent, the answer was lost (503); confirmation pending, kept on the tablet, with Check the pending group');
     await vp.reload(); await settle(vp);
     if (await vp.locator('#loginForm').isVisible()) await signIn(vp, 'qm.a');

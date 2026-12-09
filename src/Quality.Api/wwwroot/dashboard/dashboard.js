@@ -15,6 +15,9 @@
   // R61: the entries card lists the rejections behind the totals, or (button on the usage tile) the machine-setting usage of the
   // same selection; lastApplied is the query of the selection on screen, so the usage list always matches the figure.
   let entriesMode = 'rejections', lastApplied = null;
+  // R62 (Astra R61 M1): every request for the entries card (the selection's own list, or a switch between the rejections and the
+  // setting usage) is numbered; an answer is drawn, and focus moved, only while it is still the latest one for the list on screen.
+  let detailSeq = 0;
   let rangeBeforeDay = null;   // the date range in use before a day was clicked, restored when the "Day" chip is removed
   // Sixth Sonnet review: only a range from a quick button or the default view moves on with "today"; a picked day or dates
   // typed by hand stay as chosen (a supervisor looking at yesterday's night shift is not switched to an empty new day).
@@ -242,6 +245,7 @@
     try {
       const countQ = 'status=Pending' + (requested.shop ? '&shopId=' + requested.shop : '');
       const applied = queryFor(requested).toString();   // the filters of THIS load
+      ++detailSeq;   // R62 (Astra R61 M1): a list switch still on its way belongs to the earlier selection
       const [r, pending, entries] = await Promise.all([
         api('/api/reports/totals?' + query({ top: '50', compare: 'true' }, applied)),
         api('/api/corrections/count?' + countQ).catch(() => null),
@@ -645,8 +649,8 @@
 
   async function showUsageEntries(on) {
     if (!lastReport || !lastApplied) return;
-    const seq = loadSeq;
-    entriesMode = on ? 'usage' : 'rejections'; showAllEntries = false;
+    const seq = loadSeq, mine = ++detailSeq, mode = on ? 'usage' : 'rejections';
+    entriesMode = mode; showAllEntries = false;
     text(el('entriesTitle'), on ? 'Machine setting usage in this selection' : 'Entries in this selection');
     el('entriesMode').hidden = !on;
     const extra = { limit: '100' };
@@ -655,6 +659,9 @@
     text(el('entriesNote'), 'Loading…'); el('entries').replaceChildren();
     const res = await api('/api/reports/entries?' + query(extra, lastApplied)).catch(e => ({ error: e }));
     if (seq !== loadSeq) return;   // a newer selection was loaded meanwhile: its own list is on screen
+    // R62 (Astra R61 M1): the person switched the list again meanwhile (Back to the rejections, or Show these entries): that later
+    // request draws its own list; this answer changes nothing on screen and does not move focus
+    if (mine !== detailSeq || entriesMode !== mode) return;
     renderEntries(res);
     el('entriesTitle').tabIndex = -1; el('entriesTitle').focus();
   }

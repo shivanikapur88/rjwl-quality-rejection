@@ -89,7 +89,7 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterStationMachines', N'SELECT, INSERT, DELETE'),   -- db/19: machines at each station
         (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
         (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),
-        (N'qa.RegisterVersions',    N'SELECT, INSERT'),                   -- append-only
+        (N'qa.RegisterVersions',    N'SELECT, INSERT, VIEW DEFINITION'),  -- append-only; R62: VIEW DEFINITION lets readiness read the route check's rule (db/24)
         (N'qa.RegisterDecisions',   N'SELECT, INSERT, VIEW DEFINITION'),  -- append-only; R58: VIEW DEFINITION lets the readiness check read
                                                                           -- the one-signer index's filter (it is NULL without it); this table only
         (N'qa.ShiftCloses',         N'SELECT, INSERT, UPDATE'),
@@ -102,7 +102,7 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterRetiredIds',  N'UPDATE (ReplacedBy, ReplacedRole)'),   -- B9/B11: the one correction of a withdrawn id (set once)
         (N'qa.RegisterCloseOps',    N'SELECT, INSERT'),             -- B11: each "Close my shift" by its number (append-only)
         (N'qa.RegisterDecisionGroups', N'SELECT, INSERT'),          -- R60 (db/23): each group decision and its exact members (append-only)
-        (N'qa.RegisterReservedGroupIds', N'SELECT'),                -- R61 (db/24): group numbers used before db/23 (read only)
+        (N'qa.RegisterReservedGroupIds', N'SELECT, INSERT'),        -- R61 (db/24): group numbers used before db/23; R62: a number closed by a refusal or a settle (append-only)
         (N'qa.AuditLog',            N'SELECT, INSERT');    -- append-only: no UPDATE, no DELETE
 
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL   -- every entry database (and PRE/FINAL in the master)

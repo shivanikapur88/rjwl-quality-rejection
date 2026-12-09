@@ -90,7 +90,8 @@ async function groupRefused(browser, base) {
   const list = [summaryEntry(401, rej('Synthetic Defect A')), summaryEntry(402, rej('Synthetic Defect A'))];
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, { summary: () => summaryOf(list) });
   try {
-    await routeGroup(page, st, () => ({ status: 409, json: { code: 'stale_version', title: 'Nothing was decided: entry 2 of 2 changed.' } }));
+    // R62 (Astra R61 H1): the register's refusal carries its group number among its values ("group:<id>"), which makes it definitive
+    await routeGroup(page, st, b => ({ status: 409, json: { code: 'stale_version', title: 'Nothing was decided: entry 2 of 2 changed.', args: ['group:' + b.groupId] } }));
     await page.getByRole('button', { name: 'Open' }).click();
     await page.getByRole('button', { name: 'Approve all 2 bookings' }).click();
     await page.locator('#dlgOk').click();
