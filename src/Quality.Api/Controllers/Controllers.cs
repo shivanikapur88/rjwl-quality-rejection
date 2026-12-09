@@ -57,7 +57,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
             (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL),
             (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL),
-            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL)
+            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL), (N'qa.RegisterReservedGroupIds', N'INSERT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -676,6 +676,10 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
     [HttpPost("decisions/group")]
     public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r) => Map(await _svc.GroupDecideAsync(Me, r));
+
+    /// <summary>R62 (Astra R61 H1, H3): the signer settles a group number kept on a tablet: its receipt, or "not_recorded" (then final).</summary>
+    [HttpPost("decisions/group/{groupId:guid}/settle")]
+    public async Task<IActionResult> SettleGroup(Guid groupId) => Map(await _svc.SettleGroupAsync(Me, groupId));
 
     [HttpGet("shifts/handover")]
     public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>

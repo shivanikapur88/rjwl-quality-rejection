@@ -102,7 +102,7 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterRetiredIds',  N'UPDATE (ReplacedBy, ReplacedRole)'),   -- B9/B11: the one correction of a withdrawn id (set once)
         (N'qa.RegisterCloseOps',    N'SELECT, INSERT'),             -- B11: each "Close my shift" by its number (append-only)
         (N'qa.RegisterDecisionGroups', N'SELECT, INSERT'),          -- R60 (db/23): each group decision and its exact members (append-only)
-        (N'qa.RegisterReservedGroupIds', N'SELECT'),                -- R61 (db/24): group numbers used before db/23 (read only)
+        (N'qa.RegisterReservedGroupIds', N'SELECT, INSERT'),        -- R61 (db/24): group numbers used before db/23; R62: a number closed by a refusal or a settle (append-only)
         (N'qa.AuditLog',            N'SELECT, INSERT');    -- append-only: no UPDATE, no DELETE
 
 IF OBJECT_ID(N'qa.QualityRejectionEntries', N'U') IS NOT NULL   -- every entry database (and PRE/FINAL in the master)

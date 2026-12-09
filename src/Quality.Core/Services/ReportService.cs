@@ -102,10 +102,13 @@ public sealed class ReportService
         async Task<(List<(Shop Shop, EntryAggregateRow Row)> Rows, List<string> Unavailable)> LoadView(DateOnly f, DateOnly t)
         {
             var (r, u) = await LoadAsync(shops, f, t, shift, q.MachineId, q.PhenomenonId);
-            if (settingSources.Count > 0)
+            // R62 (Astra R61 M2): the historical transfer (setting rejections of other shops counted in CR) applies to production days
+            // BEFORE the usage rule only; from the rule date on, setting usage is selected by its booking shop, so a GDC-only view never
+            // shows CNC-booked usage. A period entirely on or after the rule date reads no transfer at all.
+            if (settingSources.Count > 0 && f < _options.SettingNotRejectionFrom)
             {
                 var (x, ux) = await LoadAsync(settingSources, f, t, shift, null, q.PhenomenonId);
-                r.AddRange(x.Where(z => settingIds.Contains(z.Row.PhenomenonId)));
+                r.AddRange(x.Where(z => settingIds.Contains(z.Row.PhenomenonId) && z.Row.ProductionDate < _options.SettingNotRejectionFrom));
                 settingSourcesUnavailable.AddRange(ux.Where(c => !settingSourcesUnavailable.Contains(c)));
             }
             return (r, u);
@@ -330,7 +333,8 @@ public sealed class ReportService
         // Astra, PR #13: the setting rejections counted in CR in this view (booked in machining shops the viewer may access) are listed
         // too, before the newest-first limit; each keeps its booking shop. R61: as rejections only for production days before the
         // usage rule; from it on they are usage, listed only in the usage view.
-        foreach (var s in sources)
+        // R62 (Astra R61 M2): the usage view lists usage by its booking shop only (never the other shops' rows transferred into CR)
+        foreach (var s in settingUsage || scope.From >= ruleFrom ? [] : sources)
         {
             if (excluded.Contains(s.ShopCode)) continue;
             foreach (var pid in settingIds.Where(id => q.PhenomenonId is null || q.PhenomenonId == id))
