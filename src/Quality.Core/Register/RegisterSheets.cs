@@ -53,6 +53,12 @@ public sealed class RegisterReadHook
     /// <summary>R62 (Astra R61 H5): runs in a write just before it waits for a wheel's lock (a leak test, its correction, rebook or
     /// amendment): a test moves the clock across the month-end lock while the write is waiting there.</summary>
     public Func<Task>? BeforeWheelLock { get; set; }
+    /// <summary>R65 (Astra R64 H1): runs in the approval of a production amendment, under the shop-shift lock, just before the
+    /// production in force is read again (a test books a competing count here, which must wait for the lock).</summary>
+    public Func<Task>? BeforeApprovalClash { get; set; }
+    /// <summary>R65 (Astra R64 leak correction): runs in a correction of a leak-test amendment after the chain's lock is taken and
+    /// before the booking in force is read (a test approves a competing amendment here, which must wait for the chain's lock).</summary>
+    public Func<Task>? CorrectionAfterChainLock { get; set; }
 }
 
 /// <summary>

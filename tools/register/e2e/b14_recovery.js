@@ -242,7 +242,9 @@ async function browserChecks() {
     // the slot, the HODs' returns on the maker's screen, the HOD return's note)
     // R64: and R64's (earlier decisions under a group number kept, contradictory receipts kept, another signer's quoted number, the
     // empty number, a rework shown and decided as amended)
-    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow']) {
+    // R65: and R65's (this group's receipt only, reconciliation completed, complete tokens and per-state fields, the historical
+    // basis, the shift table retried, the amendment's author and a booking with no operation, the amendment's version, refusals)
+    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow']) {
       for (const [check, run] of Object.entries(require('./' + name).checks)) {
         // this server serves the register only; the dashboard checks run in r62_workflow's and r63_workflow's own runs
         if (check.startsWith('m1_dashboard') || check.startsWith('m2_dashboard')) continue;
@@ -259,5 +261,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept, R60 group decision, R61 group receipt and pending slot, R62 pending group by session and marker, R63 complete group answers, read-only lookup and another signer\'s record, R64 group reconcile kept, contradictory receipts kept, quoted signer, empty number and amended rework');
+  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept, R60 group decision, R61 group receipt and pending slot, R62 pending group by session and marker, R63 complete group answers, read-only lookup and another signer\'s record, R64 group reconcile kept, contradictory receipts kept, quoted signer, empty number and amended rework, R65 this group\'s receipt, reconciliation completed, complete tokens, historical basis, shift table retried, amendment author and operation, amendment version and refusals');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -39,7 +39,8 @@ const shot = async (page, name) => { const dir = process.env.R63_SHOTS; if (!dir
 const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-')).map(k => [k, localStorage.getItem(k)])));
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
-const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve')), members: membersOf(items), outOfScope: false, ...extra });
+const tagOf = (id, items) => ({ groupId: id, count: items.length });   // R65 (Astra R64 H2): the group's note on each entry's decision
+const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, ...extra });
 const cut = (id, items, decision = 'Approve') => `{"groupId":"${id}","decision":"${decision}","items":[{"submissionId":"${items[0].submissionId}","ver`;
 const INCOMPLETE = 'The server\'s answer was incomplete, so nothing was settled. The damaged record is kept on this tablet; press Check the damaged group again.';
 const NOT_CONFIRMED = 'The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.';
@@ -67,10 +68,10 @@ async function h2_incomplete_receipt_keeps_damaged(browser, base) {
   const answers = [
     { groupId: id, settled: 'recorded', decision: 'Approve', replayed: true },                                   // the reviewer's repro
     (() => { const r = recorded(id, items); delete r.entries; return r; })(),
-    { ...recorded(id, items), entries: other.map(i => entryOf(i, 'Approve')) },
+    { ...recorded(id, items), entries: other.map(i => entryOf(i, 'Approve', tagOf(id, items))) },
     { ...recorded(id, items), members: [...membersOf(items).split(',')].reverse().join(',') },
     { ...recorded(id, items), members: membersOf(items.map(i => ({ ...i, version: 0 }))) },
-    { ...recorded(id, items), entries: [entryOf(items[0], 'Approve')] },
+    { ...recorded(id, items), entries: [entryOf(items[0], 'Approve', tagOf(id, items))] },
     { ...recorded(id, items), decision: 'Return' },
     { groupId: id, settled: 'open', decision: null, replayed: false, entries: [], members: membersOf(items), outOfScope: false },
   ];
@@ -101,10 +102,10 @@ async function h2_entries_mismatch_keeps_pending(browser, base) {
   const other = { submissionId: uuid(991311), version: 1 };
   const wrong = [
     b => ({ groupId: b.groupId, settled: 'recorded', decision: 'Approve', replayed: true }),
-    b => ({ ...receiptFor(b, true), entries: [other, other].map((i, k) => entryOf(k ? { ...i, submissionId: uuid(991312) } : i, 'Approve')) }),
+    b => ({ ...receiptFor(b, true), entries: [other, other].map((i, k) => entryOf(k ? { ...i, submissionId: uuid(991312) } : i, 'Approve', tagOf(b.groupId, b.items))) }),
     b => ({ ...receiptFor(b, true), entries: [] }),
-    b => ({ ...receiptFor(b, true), entries: [entryOf(b.items[0], 'Approve')] }),
-    b => ({ ...receiptFor(b, true), entries: [entryOf(b.items[0], 'Approve'), entryOf(b.items[0], 'Approve')] }),
+    b => ({ ...receiptFor(b, true), entries: [entryOf(b.items[0], 'Approve', tagOf(b.groupId, b.items))] }),
+    b => ({ ...receiptFor(b, true), entries: [entryOf(b.items[0], 'Approve', tagOf(b.groupId, b.items)), entryOf(b.items[0], 'Approve', tagOf(b.groupId, b.items))] }),
     b => { const r = receiptFor(b, true); delete r.entries; return r; },
     b => ({ ...receiptFor(b, true), members: membersOf(b.items.map(i => ({ ...i, version: 2 }))) }),
   ];
@@ -132,8 +133,8 @@ async function h2_valid_receipt_clears(browser, base) {
     [881322, id => recorded(id, items, { entries: [], outOfScope: true }), 'This group was recorded. You can no longer see its entries. The damaged record was set aside on this tablet.'],
     // R64 (Astra R63 H3): a Verify receipt settles a damaged record only when its text says Verify, or no longer says a decision
     // (a Verify receipt for a record that still reads "Approve" is kept: see r64_workflow h3_contradictory_receipts_kept)
-    [881323, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', 'Verify'],
-    [881324, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', null],
+    [881323, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', 'Verify'],
+    [881324, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', null],
   ]) {
     const id = uuid(n), text = decision === null ? `{"groupId":"${id}","deci` : cut(id, items, decision);
     const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: answer(c.id) }) });
@@ -230,8 +231,8 @@ async function h3_damaged_uses_readonly_lookup(browser, base) {
 async function historical_recorded_clears(browser, base) {
   const a = [summaryEntry(1351, rej('Synthetic Defect A')), summaryEntry(1352, rej('Synthetic Defect A'))], items = itemsOf(a);
   for (const [n, answer, said] of [
-    [881351, id => recorded(id, items, { historical: true }), 'Recorded before group records were kept: this group of 2 bookings had been approved and signed by you. The damaged record was set aside on this tablet.'],
-    [881352, id => recorded(id, items, { historical: true, outOfScope: true, entries: [] }), 'This group was recorded before group records were kept. You can no longer see its entries. The damaged record was set aside on this tablet.'],
+    [881351, id => recorded(id, items, { historical: true }), 'Recorded before group records were kept — found from the decision notes: a group of 2 bookings approved and signed by you. The HOD confirms it against the review list. The damaged record was set aside on this tablet.'],
+    [881352, id => recorded(id, items, { historical: true, outOfScope: true, entries: [] }), 'Recorded before group records were kept — found from the decision notes; the HOD confirms it against the review list. You can no longer see its entries. The damaged record was set aside on this tablet.'],
   ]) {
     const id = uuid(n), text = cut(id, items);
     const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: answer(c.id) }) });
@@ -251,7 +252,7 @@ async function historical_recorded_clears(browser, base) {
 async function reconcile_keeps_copy(browser, base) {
   const a = [summaryEntry(1361, rej('Synthetic Defect A')), summaryEntry(1362, rej('Synthetic Defect A'))], items = itemsOf(a);
   const id = uuid(881361), text = cut(id, items);
-  const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: { groupId: c.id, settled: 'reconcile', decision: null, replayed: false, entries: [], members: null, outOfScope: false } }) });
+  const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: { groupId: c.id, settled: 'reconcile', decision: null, replayed: false, entries: [], members: null, outOfScope: false, historical: true, basis: 'decision_notes' } }) });
   const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: text } });
   try {
     await toastAfter(page, () => page.getByRole('button', { name: 'Check the damaged group' }).click(), RECONCILE);

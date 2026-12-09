@@ -1388,8 +1388,19 @@ async function main() {
     await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' }); await approveAll(q3p);
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
     const closeB2 = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB2.count()) { await closeB2.click(); await settle(q3p); }
-    t = await text(q3p);
-    check('B3 H4: after the handover the QM closes the shift', /\bClosed\b/.test(t) && !/Handover not confirmed/.test(t), t.slice(0, 400).replace(/\s+/g, ' '));
+    // R65 (Astra R64 L1): wait, with a bound, for the selected shop-shift card's exact terminal state (its chip reads exactly
+    // "Shop-shift: Closed", no Close button, no pending handover) instead of reading the page once; on failure the card is captured
+    const closeCard = q3p.locator('section.card', { has: q3p.getByRole('heading', { name: 'Handover and shift close' }) });
+    const closedNow = await q3p.waitForFunction(() => {
+      const card = [...document.querySelectorAll('section.card')].find(c => c.querySelector('h2')?.textContent === 'Handover and shift close');
+      if (!card) return false;
+      const chip = card.querySelector('.chip');
+      return chip?.textContent.trim() === 'Shop-shift: Closed' && chip.classList.contains('ok')
+        && ![...card.querySelectorAll('button')].some(b => b.textContent.trim() === 'Close shift') && !/Handover not confirmed/.test(card.innerText);
+    }, null, { timeout: 15000 }).then(() => true, () => false);
+    if (!closedNow && await closeCard.count()) await closeCard.first().screenshot({ path: path.join(SHOTS, 'FAILED_b3_h4_close_card.jpg'), type: 'jpeg', quality: 80 }).catch(() => { });
+    const cardText = await closeCard.first().innerText().catch(() => '');
+    check('B3 H4: after the handover the QM closes the shift', closedNow, cardText.slice(0, 400).replace(/\s+/g, ' '));
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B3 H4: the resent entry is stored once', rem(bl, 'SYN-B3-RESEND').length === 1);
 

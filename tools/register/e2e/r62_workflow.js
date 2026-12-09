@@ -212,7 +212,8 @@ async function h2_signer_change_during_lock(browser, base) {
     assert.deepEqual(await slots(page), {}, 'nothing was reserved under A or B');
     assert.equal(await page.getByText(/Confirmation pending|Nothing was decided/).count(), 0, 'B is told nothing of it');
     // after the reservation: A's group is left pending (no answer), then B signs in
-    st.answer = (c, n) => c.uid === 43 && n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } } : { json: receiptFor(c.body) };
+    // R65 (Astra R64 H2): each receipt's decisions are those of the signer who sent the group (A: 43, B: 44)
+    st.answer = (c, n) => c.uid === 43 && n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } } : { json: receiptFor(c.body, false, c.uid) };
     await signOut(page);
     await signIn(page, 'hod.a', 'Demo HOD');
     await approveRow(page, 'Synthetic Defect A', 2);
@@ -251,7 +252,7 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
   {
     const items = a.map(e => ({ submissionId: e.submissionId, version: 1 }));
     const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } }
-      : { json: { groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve')), members: membersOf(items), outOfScope: false } } });
+      : { json: { groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', { groupId: c.id, count: items.length })), members: membersOf(items), outOfScope: false } } });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: cut(idR) } });
     try {
       await page.getByText('Damaged group record').waitFor({ timeout: 4000 });

@@ -166,7 +166,8 @@ public sealed partial class RegisterTests
         Assert.True(rev.Status == HttpStatusCode.Created, rev.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, rev.Id, 1, Decisions.Approve)).Status);
         Assert.DoesNotContain(r, await Awaiting());
-        var back = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, W(1), amends: r, reason: "it was reworked after all");
+        // R65 (Astra R64 M5): the amendment's author does not record its result, so another Section Incharge makes it here
+        var back = await Submit(fl.SupB, "MC-LINE", D, "A", RegisterKinds.Rework, W(1), amends: r, reason: "it was reworked after all");
         Assert.True(back.Status == HttpStatusCode.Created, back.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, back.Id, 1, Decisions.Approve)).Status);
         Assert.Contains(r, await Awaiting());

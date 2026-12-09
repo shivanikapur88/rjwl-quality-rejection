@@ -140,6 +140,20 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | The only route value is exactly `HodResolution` (case and length): db/24's preflight and check compare it byte for byte | `db/24` (50241, check), readiness | – |
 | A machine is never checked against a fallback shift calendar (the shift table could not be read): the booking is refused `shift_calendar_unavailable` and nothing is recorded; one calendar read serves the check and its window. A PT/FI rejection without a machine needs no hours | `CheckMachineAsync`, `WindowIn` | – |
 
+## J. R65: Astra's review of R64
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R65"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| Approving a production amendment (not a reversal) makes its count the one in force, so it is checked again at approval, under the same shop-shift lock new counts take, against the production recorded for that machine, shift and die since: if another count is in force the approval is refused (`approval_production_clash`) and nothing is approved. 42 reversed, a reinstatement left pending, a new 42 approved meanwhile: the reinstatement can no longer be approved into 84 | `DecideAsync` → `ProductionClashAsync` under `InShiftLockAsync` | – |
+| A rework PASS/FAIL keeps the booking it was recorded against: the approved amendment in force (number and version) or the rework booking itself (db/25). A request names the amendment shown and its version; a request is a replay only when it is the same signer, result AND booking, and the replay answers with the result's own binding. A stale tablet is told the booking it showed and the one in force (`outcome_booking_changed`), or the result and booking already recorded (`outcome_recorded`). One result per version stays the plant's rule | `ReworkOutcomeAsync` (under the chain lock), `EfRegisterStore.TryAddOutcomeAsync`, `db/25` | – |
+| The author of the amendment in force (its maker and anyone who submitted a version of it) does not record the rework result against it (`outcome_amender`); the list names the authors so the tablet says so first | `ReworkOutcomeAsync`, `EffectiveBooking.Authors`; `register.js` | – |
+| Decisions recorded before db/23 establish a group only when their note is exactly what the group writer writes: the count without leading zeros, "entry" for one and "entries" otherwise, the group's own note trimmed after ": ". Anything else is "reconcile" | `EstablishesOneGroup` (`GroupNote` rewritten and compared) | – |
+| A machine check that cannot be made because the shift table could not be read is retryable (HTTP 503 `shift_calendar_unavailable`): the tablet keeps the request and its number and sends it again; the same number books once. This covers an older calendar kept after a failed read and, for a booking on or after the S1/S2 cutover, a calendar read before the cutover began. The named shift needs hours of its own in the calendar. PT/FI rejections without a machine need no hours | `CheckMachineAsync` (`ShiftCalendar.IsCurrentFor`, `HasWindow`), `ShiftCalendarProvider` (snapshot freshness) | `Register:ShiftCutover` |
+| Leak-test amendments: a correction reads the wheel in force under the amendment chain's lock, which approvals of that chain's amendments and reversals also take first; then the wheel's lock (chain before wheel, everywhere) | `CorrectionLeakAsync`, `DecideAsync`, `SubmitAsync` (`HoldChainOfAsync`) | `Register:LeakNoRetest` |
+| Readiness checks db/24's objects by the shapes db/24 itself checks: `Route` nvarchar(20) NULL, the reserved group table's columns and its primary key of exactly (GroupId); and db/25's columns and check exactly | `HealthController.RegisterGrantsSql` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
