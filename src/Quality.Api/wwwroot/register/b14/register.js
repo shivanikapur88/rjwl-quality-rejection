@@ -223,6 +223,8 @@
     note_too_long: 'Keep the note to {0} characters.',
     // R63 (Astra R62 M5/M6): a booking on a shift whose hours cannot be established (shift, date)
     shift_hours_unknown: 'The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.',
+    // R64 (Astra R63 M6): the shift table could not be read, so a machine is not checked against fallback hours (shift, date)
+    shift_calendar_unavailable: 'The shift table could not be read just now, so the machine cannot be checked against the hours of shift {0} on {1}. Nothing was recorded; try again in a minute. If it keeps happening, tell the administrator.',
   };
   const PLACE_ARGS = new Set(['rebook_differs', 'already_rebooked']);
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);

@@ -1134,7 +1134,7 @@ public sealed class RegisterService
         var note1 = r.Note?.Trim() is { Length: > 0 } n ? n : null;
         // R64 (Astra R63 H1): an ordinary decision's note never takes the form a group decision writes ("Group <32 hex> ("), so a note
         // typed from now on can never be read as group evidence (notes written before R64 can: the lookup says so, Basis)
-        if (note1 is not null && GroupNoteForm.IsMatch(note1)) return Fail<SubmissionView>(ErrorKind.Validation, "note_group_form", "A note cannot start with \"Group\" followed by a group number: that form is kept for group decisions.");
+        if (note1 is not null && GroupNoteForm.IsMatch(note1)) return Fail<SubmissionView>(ErrorKind.Validation, "note_group_form", "A note cannot start with the word Group followed by a group number: that form is kept for group decisions.");
         // R61 (Astra R60 H5): approving a leak-test amendment checks its wheel again under the wheel's lock, in the decision's transaction
         if (IsLeakAmendment(s) && r.Decision == Decisions.Approve)
             return await _store.InTransactionAsync(async () =>

@@ -255,6 +255,10 @@ const I18N = (() => {
     "This entry was already booked again at {0} (entry {1}).": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})।",
     "Keep the note to {0} characters.": "नोट {0} अक्षरों तक रखें।",
     // R63 (Astra R62 M5/M6): the retired-shift refusal, shown from its code and values
+    // R64 (Astra R63 H1, M4, M6): server refusals
+    "A note cannot start with the word Group followed by a group number: that form is kept for group decisions.": "नोट Group शब्द और उसके बाद ग्रुप नंबर से शुरू नहीं हो सकता: यह रूप ग्रुप फ़ैसलों के लिए रखा गया है।",
+    "This rework booking was amended since the list was read: it now stands differently. Nothing was recorded. Refresh the list and record the result against the booking as it stands now.": "सूची पढ़ने के बाद इस रीवर्क बुकिंग में संशोधन हुआ है: अब यह अलग है। कुछ भी दर्ज नहीं हुआ। सूची फिर से लोड करें और बुकिंग जैसी अभी है उसी पर नतीजा दर्ज करें।",
+    "The shift table could not be read just now, so the machine cannot be checked against the hours of shift {0} on {1}. Nothing was recorded; try again in a minute. If it keeps happening, tell the administrator.": "शिफ्ट टेबल अभी पढ़ी नहीं जा सकी, इसलिए मशीन की जाँच शिफ्ट {0} के {1} के घंटों से नहीं हो सकती। कुछ भी दर्ज नहीं हुआ; एक मिनट बाद फिर कोशिश करें। अगर ऐसा बार-बार हो, तो एडमिनिस्ट्रेटर को बताएँ।",
     "The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.": "शिफ्ट {0} के {1} के घंटे तय नहीं हो सकते (यह उस दिन लागू शेड्यूल की शिफ्ट नहीं है), इसलिए मशीन की जाँच उस शिफ्ट से नहीं हो सकती। एडमिनिस्ट्रेटर से पुरानी शिफ्टें (Register:HistoricalShifts) और शिफ्ट टेबल जाँचने को कहें; कुछ भी दर्ज नहीं हुआ।",
     "Provisional: entries were being decided while these figures were read. Refresh to read them again.": "अस्थायी: ये आँकड़े पढ़ते समय एंट्री पर निर्णय हो रहे थे। फिर से पढ़ने के लिए रीफ़्रेश करें।",
     "1 adjustment awaiting the HOD's approval": "1 समायोजन HOD की स्वीकृति के लिए बाकी",
