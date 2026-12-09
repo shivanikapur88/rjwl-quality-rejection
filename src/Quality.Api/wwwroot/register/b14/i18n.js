@@ -10,11 +10,14 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R64 (Astra R63 H2, M4): earlier decisions found under a group number (lookup and retry alike), a rework shown as amended
+    "Earlier decisions were found under this group number. This check made no new decision. Reconcile them with the HOD; the group stays on this tablet.": "इस ग्रुप नंबर पर पहले के फ़ैसले मिले हैं। इस जाँच से कोई नया फ़ैसला नहीं हुआ। HOD के साथ इनका मिलान करें; ग्रुप इसी टैबलेट पर रखा रहेगा।",
+    "As amended (amendment approved): shown as it stands now. Booked as entry {0}.": "संशोधन के अनुसार (संशोधन मंज़ूर): जैसा अभी है वैसा दिखाया गया है। एंट्री {0} के रूप में बुक की गई थी।",
+    "This booking was changed by an amendment that cannot be read here, so its result cannot be recorded from this list. Refresh the list, or ask the HOD.": "यह बुकिंग एक ऐसे संशोधन से बदली गई है जो यहाँ पढ़ा नहीं जा सकता, इसलिए इसका नतीजा इस सूची से दर्ज नहीं किया जा सकता। सूची फिर से लोड करें, या HOD से पूछें।",
     // R63 (Astra R62 H2, H3, L1): another signer's record, the read-only group lookup, groups recorded before group records, the
     // bookings returned to the HODs on the maker's screen
     "A group decision saved in your place on this tablet belongs to another signer. Set it aside first (see \"Group record of another signer\" on this screen). Nothing was sent.": "इस टैबलेट पर आपकी जगह सेव किया गया एक ग्रुप फ़ैसला किसी दूसरे हस्ताक्षरकर्ता का है। पहले उसे अलग रखें (इस स्क्रीन पर \"दूसरे हस्ताक्षरकर्ता का ग्रुप रिकॉर्ड\" देखें)। कुछ नहीं भेजा गया।",
     "A group decision saved in your place on this tablet belongs to another signer, so it is not checked or sent under your sign-in. The original signer must check it on their own sign-in, or the HOD reconciles it. No other decision can be made here until it is set aside.": "इस टैबलेट पर आपकी जगह सेव किया गया एक ग्रुप फ़ैसला किसी दूसरे हस्ताक्षरकर्ता का है, इसलिए आपके साइन इन से इसे न जाँचा जाता है, न भेजा जाता है। मूल हस्ताक्षरकर्ता अपने साइन इन पर इसे जाँचें, या HOD इसका मिलान करें। इसे अलग रखे जाने तक यहाँ कोई और फ़ैसला नहीं किया जा सकता।",
-    "Decisions were recorded under this group number before group records were kept. Check them with the HOD; do not decide these bookings again.": "ग्रुप रिकॉर्ड रखे जाने से पहले इस ग्रुप नंबर पर फ़ैसले दर्ज किए गए थे। इन्हें HOD के साथ जाँचें; इन बुकिंग पर दोबारा फ़ैसला न करें।",
     "Group record of another signer": "दूसरे हस्ताक्षरकर्ता का ग्रुप रिकॉर्ड",
     "Its exact text is first copied to a place of its own on this tablet and read back; it is set aside only once that copy is kept. Nothing is sent to the server. Tell the original signer or the HOD.": "पहले इसका पूरा टेक्स्ट इस टैबलेट पर एक अलग जगह कॉपी करके दोबारा पढ़ा जाता है; वह कॉपी रखे जाने के बाद ही इसे अलग रखा जाता है। सर्वर को कुछ नहीं भेजा जाता। मूल हस्ताक्षरकर्ता या HOD को बताएँ।",
     "Keep a copy and set it aside": "कॉपी रखकर इसे अलग रखें",
@@ -252,6 +255,10 @@ const I18N = (() => {
     "This entry was already booked again at {0} (entry {1}).": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})।",
     "Keep the note to {0} characters.": "नोट {0} अक्षरों तक रखें।",
     // R63 (Astra R62 M5/M6): the retired-shift refusal, shown from its code and values
+    // R64 (Astra R63 H1, M4, M6): server refusals
+    "A note cannot start with the word Group followed by a group number: that form is kept for group decisions.": "नोट Group शब्द और उसके बाद ग्रुप नंबर से शुरू नहीं हो सकता: यह रूप ग्रुप फ़ैसलों के लिए रखा गया है।",
+    "This rework booking was amended since the list was read: it now stands differently. Nothing was recorded. Refresh the list and record the result against the booking as it stands now.": "सूची पढ़ने के बाद इस रीवर्क बुकिंग में संशोधन हुआ है: अब यह अलग है। कुछ भी दर्ज नहीं हुआ। सूची फिर से लोड करें और बुकिंग जैसी अभी है उसी पर नतीजा दर्ज करें।",
+    "The shift table could not be read just now, so the machine cannot be checked against the hours of shift {0} on {1}. Nothing was recorded; try again in a minute. If it keeps happening, tell the administrator.": "शिफ्ट टेबल अभी पढ़ी नहीं जा सकी, इसलिए मशीन की जाँच शिफ्ट {0} के {1} के घंटों से नहीं हो सकती। कुछ भी दर्ज नहीं हुआ; एक मिनट बाद फिर कोशिश करें। अगर ऐसा बार-बार हो, तो एडमिनिस्ट्रेटर को बताएँ।",
     "The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.": "शिफ्ट {0} के {1} के घंटे तय नहीं हो सकते (यह उस दिन लागू शेड्यूल की शिफ्ट नहीं है), इसलिए मशीन की जाँच उस शिफ्ट से नहीं हो सकती। एडमिनिस्ट्रेटर से पुरानी शिफ्टें (Register:HistoricalShifts) और शिफ्ट टेबल जाँचने को कहें; कुछ भी दर्ज नहीं हुआ।",
     "Provisional: entries were being decided while these figures were read. Refresh to read them again.": "अस्थायी: ये आँकड़े पढ़ते समय एंट्री पर निर्णय हो रहे थे। फिर से पढ़ने के लिए रीफ़्रेश करें।",
     "1 adjustment awaiting the HOD's approval": "1 समायोजन HOD की स्वीकृति के लिए बाकी",

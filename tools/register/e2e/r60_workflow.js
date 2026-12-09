@@ -18,7 +18,9 @@ const summaryOf = list => ({ status: 'Verified', twoLevel: true, entries: list.l
 // sorted by entry id, joined with ","); the tablet settles a pending group only on a receipt for exactly that group
 const membersOf = items => items.map(i => `${i.submissionId.toLowerCase()}:${i.version}`).sort().join(',');
 // R63 (Astra R62 H2): an in-scope receipt lists the group's entries (SubmissionViews), exactly the members; the tablet checks them
-const entryOf = (i, decision) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved' }, statusText: 'Synthetic', changesFromPrevious: [] });
+// R64 (Astra R63 H3): each entry's history holds the group's decision on the member's version (the tablet checks it)
+const entryOf = (i, decision) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved',
+  decisions: [{ versionNo: i.version, decision, decidedBy: 43, decidedAt: '2032-03-02T09:00:00Z', note: null }] }, statusText: 'Synthetic', changesFromPrevious: [], effective: null });
 const receiptFor = (b, replayed = false) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision)), members: membersOf(b.items) });
 const pendingKeys = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-pending:')));
 /** Routes the group decision; each answer comes from `answer(body, n)` ({status, json}); every request body is kept. */

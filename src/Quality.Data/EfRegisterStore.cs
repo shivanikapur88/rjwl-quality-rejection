@@ -514,8 +514,8 @@ public sealed class EfRegisterStore : IRegisterStore
         var tag = $"Group {groupId:N} (";
         return (await _db.Set<RegisterDecisionRow>().AsNoTracking()
             .Where(d => (d.Decision == Decisions.Verify || d.Decision == Decisions.Approve) && d.Note != null && d.Note.StartsWith(tag))
-            .OrderBy(d => d.Id).Select(d => new { d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note }).ToListAsync())
-            .Select(d => new TaggedDecision(d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note)).ToList();
+            .OrderBy(d => d.Id).Select(d => new { d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note, d.DecidedAt }).ToListAsync())
+            .Select(d => new TaggedDecision(d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note, Utc(d.DecidedAt))).ToList();
     }
 
     public async Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision d)

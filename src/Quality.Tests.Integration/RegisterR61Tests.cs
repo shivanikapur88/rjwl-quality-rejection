@@ -294,7 +294,12 @@ public sealed partial class RegisterTests
 
         var y = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "DIMENSION NG", model: fl.Model, die: fl.Die1));
         var reused = await Read(await fl.SupA.PostAsJsonAsync("/api/register/decisions/group", new GroupDecideRequest(old, Decisions.Verify, [new GroupItem(y, 1)], null)));
-        Assert.Equal((HttpStatusCode.Conflict, "group_id_reused"), (reused.Status, reused.Code));
+        // R64 (Astra R63 H2): the number carries this signer's own earlier decision, which is not this group: reconcile, nothing decided
+        Assert.Equal((HttpStatusCode.Conflict, "group_reconcile"), (reused.Status, reused.Code));
+        Assert.Equal(SubmissionStatus.Submitted, (await Get(fl.Pqm, $"/api/register/submissions/{y}")).Body.GetProperty("submission").GetProperty("status").GetString());
+        // another signer under the same reserved number is refused as reused
+        var other = await Read(await fl.SupB.PostAsJsonAsync("/api/register/decisions/group", new GroupDecideRequest(old, Decisions.Verify, [new GroupItem(y, 1)], null)));
+        Assert.Equal((HttpStatusCode.Conflict, "group_id_reused"), (other.Status, other.Code));
         Assert.Equal(SubmissionStatus.Submitted, (await Get(fl.Pqm, $"/api/register/submissions/{y}")).Body.GetProperty("submission").GetProperty("status").GetString());
         var del = await Assert.ThrowsAsync<SqlException>(() => SqlFixture.Scalar<int>(F.MasterCs, "DELETE FROM qa.RegisterReservedGroupIds WHERE GroupId = @g; SELECT 1", ("@g", old)));
         Assert.Equal(51908, del.Number);
