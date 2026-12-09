@@ -309,4 +309,34 @@ public sealed class RegisterR62DbTests(SqlFixture f) : SqlTest(f)
         }
         finally { await DropAsync(cs); }
     }
+
+    /// <summary>R63 (Astra R62 M4): a route check whose literal differs from N'HodResolution' only by a space inside it (N'Hod Resolution')
+    /// is another rule. R62 removed every space before comparing, the literal's too, so db/24 kept such a check and wrote its marker,
+    /// and the first real HodResolution write then failed. Now the definition is compared as SQL Server keeps it: db/24 drops and adds
+    /// the check again before its marker, and readiness reports the drifted check on an upgraded database until db/24 runs again.</summary>
+    [Fact]
+    public async Task R63_M4_a_route_check_with_a_space_inside_its_literal_is_replaced_and_reported()
+    {
+        var cs = await ScratchAsync("Space");
+        try
+        {
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions ADD Route nvarchar(20) NULL");
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route = N'Hod Resolution')");
+            AssertCompleted(await RunDb24Async(cs));
+            await AssertValidAsync(cs);   // the canonical rule, and a HodResolution version is accepted
+            await Sql(cs, "SET XACT_ABORT ON; BEGIN TRANSACTION; " + StoreVersionSql.Replace("N'Other'", "N'HodResolution'", StringComparison.Ordinal) + "; ROLLBACK TRANSACTION");
+            Assert.Empty(await ReadinessDb24Async(cs));
+
+            // upgraded database, the check replaced afterwards by the spaced literal (either order): readiness reports it, a rerun repairs it
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route = N'Hod Resolution' OR Route IS NULL)");
+            Assert.Single(await ReadinessDb24Async(cs));
+            AssertCompleted(await RunDb24Async(cs));
+            await AssertValidAsync(cs);
+            Assert.Empty(await ReadinessDb24Async(cs));
+            // the other order of the right rule is accepted as it is
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route = N'HodResolution' OR Route IS NULL)");
+            Assert.Empty(await ReadinessDb24Async(cs));
+        }
+        finally { await DropAsync(cs); }
+    }
 }

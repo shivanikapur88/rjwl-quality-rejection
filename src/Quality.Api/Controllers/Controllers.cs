@@ -74,9 +74,10 @@ public sealed class HealthController : ControllerBase
         SELECT N'qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)' WHERE OBJECT_ID(N'qa.RegisterVersions', N'U') IS NOT NULL
             AND (COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
                  OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0
-                     -- R62 (Astra R61 M5): and its rule, compared as db/24 compares it
-                     AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N''), N'(', N''), N')', N'') COLLATE Latin1_General_BIN2
-                         IN (N'RouteISNULLORRoute=N''HodResolution''', N'Route=N''HodResolution''ORRouteISNULL')))
+                     -- R62 (Astra R61 M5): and its rule, compared as db/24 compares it. R63 (Astra R62 M4): exactly as SQL Server keeps it
+                     -- (the literal is compared as written; a check of N'Hod Resolution' is reported)
+                     AND definition COLLATE Latin1_General_BIN2
+                         IN (N'([Route] IS NULL OR [Route]=N''HodResolution'')', N'([Route]=N''HodResolution'' OR [Route] IS NULL)')))
         UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
@@ -683,6 +684,11 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>R62 (Astra R61 H1, H3): the signer settles a group number kept on a tablet: its receipt, or "not_recorded" (then final).</summary>
     [HttpPost("decisions/group/{groupId:guid}/settle")]
     public async Task<IActionResult> SettleGroup(Guid groupId) => Map(await _svc.SettleGroupAsync(Me, groupId));
+
+    /// <summary>R63 (Astra R62 H3): the read-only lookup of a group number (for a damaged record the tablet cannot bind to its signer):
+    /// the same answers as the settle, but nothing is closed; "open" when nothing is recorded and the number is not closed.</summary>
+    [HttpGet("decisions/group/{groupId:guid}")]
+    public async Task<IActionResult> LookupGroup(Guid groupId) => Map(await _svc.SettleGroupAsync(Me, groupId, close: false));
 
     [HttpGet("shifts/handover")]
     public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>
