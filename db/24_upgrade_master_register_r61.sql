@@ -20,14 +20,20 @@
    already there kept its SchemaVersions row. Now:
    - Preflight (50240, 50241), before any change: 50241 = a version carries a Route other than NULL or N'HodResolution' (the check
      cannot be switched on over it). List them with
-       SELECT SubmissionId, VersionNo, Route FROM qa.RegisterVersions WHERE Route IS NOT NULL AND Route <> N'HodResolution';
+       SELECT SubmissionId, VersionNo, Route, DATALENGTH(Route) AS Bytes FROM qa.RegisterVersions
+       WHERE Route IS NOT NULL AND NOT (CAST(Route AS nvarchar(4000)) COLLATE Latin1_General_BIN2 = N'HodResolution' AND DATALENGTH(CAST(Route AS nvarchar(4000))) = 26);
+     R64 (Astra R63 M5): exactly that value, compared byte for byte (binary, and by length: "=" ignores trailing spaces): under the
+     database's case-insensitive collation "hodresolution" or "HodResolution " passed R63's preflight and check, while the API reads
+     only the exact value, so such a version left the HOD's month-end queue.
      and settle them with the database owner; nothing is changed by this script.
    - Repair, inside the transaction: CK_RegisterVersions_Route of another rule is dropped and added again; a disabled or untrusted
      one is switched on WITH CHECK (every stored version is checked again); qa.RegisterReservedGroupIds without a primary key gets
      PK_RegisterReservedGroupIds; the append-only trigger is written again if missing or not exactly as below, and switched on.
    - Check of the result (50242), still inside the transaction: Route nvarchar(20) NULL; CK_RegisterVersions_Route on
-     qa.RegisterVersions, switched on, trusted and exactly "Route IS NULL OR Route = N'HodResolution'" (either order; R63: the text
-     SQL Server keeps, "([Route] IS NULL OR [Route]=N'HodResolution')", compared exactly, so the literal is compared as written); qa.RegisterReservedGroupIds with GroupId uniqueidentifier NOT NULL, ReservedAt
+     qa.RegisterVersions, switched on, trusted and exactly (R64, Astra R63 M5) "Route IS NULL OR (Route COLLATE Latin1_General_BIN2 =
+     N'HodResolution' AND DATALENGTH(Route) = 26)": the text SQL Server keeps for it, "([Route] IS NULL OR ([Route]) collate
+     Latin1_General_BIN2=N'HodResolution' AND datalength([Route])=(26))", compared exactly. The R61-R63 rule (no binary comparison, no
+     length) is another rule: it is dropped and added again here; qa.RegisterReservedGroupIds with GroupId uniqueidentifier NOT NULL, ReservedAt
      datetime2 NOT NULL and a switched-on primary key of exactly (GroupId); qa.TR_RegisterReservedGroupIds_AppendOnly on that table,
      switched on, AFTER UPDATE and DELETE, as written below. Anything else rolls the whole transaction back and stops with 50242:
      nothing is changed and no SchemaVersions row is written. A same-named object this script cannot repair (for example a route
@@ -53,7 +59,7 @@ DECLARE @Bad int = 0, @Right int, @Trigger nvarchar(max), @Squeezed nvarchar(max
 -- 50241: a stored Route the check would refuse (the same comparison as the check itself). Dynamic SQL: the column may be new.
 IF COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NOT NULL
    AND EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'Route' AND TYPE_NAME(system_type_id) IN (N'nvarchar', N'varchar', N'nchar', N'char'))
-    EXEC sys.sp_executesql N'SELECT @n = COUNT(*) FROM qa.RegisterVersions WHERE Route IS NOT NULL AND Route <> N''HodResolution'';', N'@n int OUTPUT', @n = @Bad OUTPUT;
+    EXEC sys.sp_executesql N'SELECT @n = COUNT(*) FROM qa.RegisterVersions WHERE Route IS NOT NULL AND NOT (CAST(Route AS nvarchar(4000)) COLLATE Latin1_General_BIN2 = N''HodResolution'' AND DATALENGTH(CAST(Route AS nvarchar(4000))) = 26);', N'@n int OUTPUT', @n = @Bad OUTPUT;
 IF @Bad > 0
     THROW 50241, N'A version carries a Route other than NULL or HodResolution. Nothing was changed. List them with the query in the header of this script, settle them with the database owner, and run it again.', 1;
 
@@ -64,18 +70,19 @@ SET @Squeezed = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Trigger, N'CREATE OR AL
 
 BEGIN TRANSACTION;
 -- 1. The recorded route. The check as it is kept: CK_RegisterVersions_Route on qa.RegisterVersions, exactly
---    "Route IS NULL OR Route = N'HodResolution'" in either order. R63 (Astra R62 M4): compared with the text SQL Server keeps for
+--    "Route IS NULL OR (Route COLLATE Latin1_General_BIN2 = N'HodResolution' AND DATALENGTH(Route) = 26)" (R64, Astra R63 M5: binary
+--    and by length, so only the exact value passes; R61-R63's rule is replaced). R63 (Astra R62 M4): compared with the text SQL Server keeps for
 --    that rule, exactly (binary), so the literal is compared as written: a check of N'Hod Resolution' (a space inside the literal)
 --    is another rule, dropped and added again here. R62 removed every space, inside the literal too, and could keep such a check.
 IF COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
     EXEC (N'ALTER TABLE qa.RegisterVersions ADD Route nvarchar(20) NULL;');
 SELECT @Right = COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route'
     AND definition COLLATE Latin1_General_BIN2
-        IN (N'([Route] IS NULL OR [Route]=N''HodResolution'')', N'([Route]=N''HodResolution'' OR [Route] IS NULL)');
+        = N'([Route] IS NULL OR ([Route]) collate Latin1_General_BIN2=N''HodResolution'' AND datalength([Route])=(26))';
 IF @Right = 0 AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route')
     EXEC (N'ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route;');   -- another rule under this name: added again below
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterVersions_Route' AND parent_object_id = OBJECT_ID(N'qa.RegisterVersions'))
-    EXEC (N'ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route = N''HodResolution'');');
+    EXEC (N'ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR (Route COLLATE Latin1_General_BIN2 = N''HodResolution'' AND DATALENGTH(Route) = 26));');
 ELSE IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterVersions_Route' AND parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND (is_disabled = 1 OR is_not_trusted = 1))
     EXEC (N'ALTER TABLE qa.RegisterVersions WITH CHECK CHECK CONSTRAINT CK_RegisterVersions_Route;');   -- R62: switched on and trusted
 
@@ -105,7 +112,7 @@ EXEC (N'INSERT INTO qa.RegisterReservedGroupIds (GroupId)
 SELECT @Right = COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route'
     AND is_disabled = 0 AND is_not_trusted = 0
     AND definition COLLATE Latin1_General_BIN2
-        IN (N'([Route] IS NULL OR [Route]=N''HodResolution'')', N'([Route]=N''HodResolution'' OR [Route] IS NULL)');
+        = N'([Route] IS NULL OR ([Route]) collate Latin1_General_BIN2=N''HodResolution'' AND datalength([Route])=(26))';
 IF @Right <> 1
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'Route'
                   AND TYPE_NAME(system_type_id) = N'nvarchar' AND max_length = 40 AND is_nullable = 1)

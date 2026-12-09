@@ -99,7 +99,7 @@ public sealed class RegisterR62DbTests(SqlFixture f) : SqlTest(f)
     {
         Assert.Equal(1, await SqlFixture.Scalar<int>(cs, """
             SELECT COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route'
-                AND is_disabled = 0 AND is_not_trusted = 0 AND definition = N'([Route] IS NULL OR [Route]=N''HodResolution'')'
+                AND is_disabled = 0 AND is_not_trusted = 0 AND definition = N'([Route] IS NULL OR ([Route]) collate Latin1_General_BIN2=N''HodResolution'' AND datalength([Route])=(26))'
             """));
         Assert.Equal(1, await SqlFixture.Scalar<int>(cs, "SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'Route' AND TYPE_NAME(system_type_id) = N'nvarchar' AND max_length = 40 AND is_nullable = 1"));
         Assert.Equal("PK_RegisterReservedGroupIds|GroupId", await SqlFixture.Scalar<string>(cs, """
@@ -226,11 +226,10 @@ public sealed class RegisterR62DbTests(SqlFixture f) : SqlTest(f)
             await Sql(cs, "ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route IN (N'HodResolution', N'Other'))");
             AssertCompleted(await RunDb24Async(cs));
             await AssertValidAsync(cs);
-            // the same rule written the other way round is kept as it is
-            await Sql(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK ((Route = N'HodResolution') OR (Route IS NULL))");
-            var reversed = await StateAsync(cs);
+            // R64 (Astra R63 M5): the expected rule (binary, by length) is kept as it is by a rerun
+            var kept = await StateAsync(cs);
             AssertCompleted(await RunDb24Async(cs));
-            Assert.Equal(reversed, await StateAsync(cs));
+            Assert.Equal(kept, await StateAsync(cs));
         }
         finally { await DropAsync(cs); }
     }
@@ -333,9 +332,51 @@ public sealed class RegisterR62DbTests(SqlFixture f) : SqlTest(f)
             AssertCompleted(await RunDb24Async(cs));
             await AssertValidAsync(cs);
             Assert.Empty(await ReadinessDb24Async(cs));
-            // the other order of the right rule is accepted as it is
-            await Sql(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route = N'HodResolution' OR Route IS NULL)");
+            // R64 (Astra R63 M5): R61-R63's rule (either order) lets "hodresolution" and "HodResolution " through under the database's
+            // case-insensitive collation: readiness reports it and a rerun replaces it with the exact-value rule
+            foreach (var old in new[] { "Route IS NULL OR Route = N'HodResolution'", "Route = N'HodResolution' OR Route IS NULL" })
+            {
+                await Sql(cs, $"ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK ({old})");
+                Assert.Single(await ReadinessDb24Async(cs));
+                AssertCompleted(await RunDb24Async(cs));
+                await AssertValidAsync(cs);
+                Assert.Empty(await ReadinessDb24Async(cs));
+            }
+        }
+        finally { await DropAsync(cs); }
+    }
+
+    /// <summary>R64 (Astra R63 M5): a stored route that is "HodResolution" only to the database's case-insensitive collation, or only
+    /// once trailing spaces are ignored, passed R63's preflight and check while the API reads the exact value only (so the version
+    /// left the HOD's month-end queue). db/24 now stops with 50241 before any change, and the new check refuses such a value.</summary>
+    [Theory]
+    [InlineData("hodresolution")]
+    [InlineData("HodResolution ")]
+    [InlineData("HODRESOLUTION")]
+    public async Task R64_M5_a_route_that_is_not_exactly_HodResolution_stops_db24_and_the_check_refuses_it(string route)
+    {
+        var cs = await ScratchAsync("Exact" + route.Trim().Length + (route.EndsWith(' ') ? "s" : "") + (route == route.ToUpperInvariant() ? "u" : "l"));
+        try
+        {
+            // stored under R63's rule (which lets it through)
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions ADD Route nvarchar(20) NULL");
+            await Sql(cs, "ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route = N'HodResolution')");
+            await Sql(cs, "SET XACT_ABORT ON; " + StoreVersionSql.Replace("N'Other'", "N'" + route + "'", StringComparison.Ordinal).Replace("R62SYN", "R64PRE", StringComparison.Ordinal).Replace("r62.synthetic", "r64.pre", StringComparison.Ordinal));
+            var before = await StateAsync(cs);
+            AssertFailed(await RunDb24Async(cs), 50241);
+            Assert.Equal(0, await SqlFixture.Scalar<int>(cs, Marker));
+            Assert.Equal(before, await StateAsync(cs));
+
+            // settled by the database owner (the exact value): db/24 completes; the new check refuses the value again
+            // (test database only: the versions are append-only, so the owner's settlement is played with the trigger lifted for it)
+            await Sql(cs, "DISABLE TRIGGER qa.TR_RegisterVersions_AppendOnly ON qa.RegisterVersions; UPDATE qa.RegisterVersions SET Route = N'HodResolution' WHERE Route IS NOT NULL; ENABLE TRIGGER qa.TR_RegisterVersions_AppendOnly ON qa.RegisterVersions");
+            AssertCompleted(await RunDb24Async(cs));
+            await AssertValidAsync(cs);
             Assert.Empty(await ReadinessDb24Async(cs));
+            string Another(string r) => StoreVersionSql.Replace("N'Other'", "N'" + r + "'", StringComparison.Ordinal).Replace("R62SYN", "R64SYN", StringComparison.Ordinal).Replace("r62.synthetic", "r64.synthetic", StringComparison.Ordinal);
+            var refused = await Assert.ThrowsAsync<SqlException>(() => Sql(cs, "SET XACT_ABORT ON; BEGIN TRANSACTION; " + Another(route) + "; COMMIT TRANSACTION"));
+            Assert.Contains("CK_RegisterVersions_Route", refused.Message, StringComparison.Ordinal);
+            await Sql(cs, "SET XACT_ABORT ON; BEGIN TRANSACTION; " + Another("HodResolution") + "; ROLLBACK TRANSACTION");
         }
         finally { await DropAsync(cs); }
     }
