@@ -1,0 +1,28 @@
+R66 before/after: the new R66 tests run against R65 code (3c13695) and against R66.
+
+Method: a separate git worktree at 3c13695 received only the R66 test file and the R65 test
+file with its L9 additions (the DPR export total). Production logic and database scripts were
+left at R65 (no db/26). Synthetic fixtures only.
+
+BEFORE (R65 code, 3c13695)
+Integration (R66_ + R65_H1): total 6, failed 3, passed 3
+  R66_H1_a_result_recorded_before_bindings_is_never_reported_for_a_later_amendment
+          expected (Conflict, outcome_recorded), got (OK): a PASS recorded before bindings were
+          kept, on the one-operation booking, was answered as a replay bound to the three-operation
+          amendment approved the next day
+  R66_M5_an_amendment_version_without_its_amendment_is_refused
+          expected (BadRequest, outcome_effective_version), got (OK): a version without its
+          amendment was read as the booking itself and the result recorded
+  R66_M6_a_binding_outside_the_bookings_own_history_is_refused_and_never_trusted
+          no SqlException: the database stored a result bound to another booking's amendment
+  passed  R66_M8_the_calendar_and_its_freshness_are_published_together
+          (the race between the failed read and the stale mark cannot be forced from a test; the
+          fix is structural: one immutable snapshot published in one assignment)
+  passed  R65_H1_a_late_approval_of_a_pending_reinstatement_never_doubles_the_count
+  passed  R65_H1_a_count_booked_while_the_reinstatement_is_approved_waits_and_is_refused
+          (L9: R65 already exported 42 in both orders; the assertion is new, not the behaviour)
+
+CLIENT_BEFORE
+
+AFTER (R66)
+SERVER_AFTER

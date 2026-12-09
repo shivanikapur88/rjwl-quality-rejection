@@ -10,6 +10,29 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R66 (Astra R65 H2, H3, H4): a rework result said as recorded only when the reply confirms it, the stored result checked, the
+    // binding of a recorded result shown (or "unknown"), a group record that contradicts itself
+    "Result not confirmed": "नतीजे की पुष्टि नहीं हुई",
+    "Check the stored decision": "दर्ज फ़ैसला जाँचें",
+    "The server answered, but its reply did not confirm what was recorded, so this tablet does not say the result was recorded. Do not record it again before checking.": "सर्वर ने जवाब दिया, पर उसके जवाब से पुष्टि नहीं हुई कि क्या दर्ज हुआ, इसलिए यह टैबलेट नहीं कहता कि नतीजा दर्ज हो गया। जाँचे बिना इसे दोबारा दर्ज न करें।",
+    "You pressed: Rework {0} on version {1}, against {2}, signed by you.": "आपने दबाया: रीवर्क {0}, वर्ज़न {1}, {2} पर, आपके हस्ताक्षर से।",
+    "Check the stored decision reads this booking again from the server and shows what is stored: the result, its version, who recorded it and the booking it was recorded against. The list is refreshed.": "\"दर्ज फ़ैसला जाँचें\" सर्वर से यह बुकिंग फिर से पढ़ता है और दिखाता है कि क्या दर्ज है: नतीजा, उसका वर्ज़न, किसने दर्ज किया और किस बुकिंग पर दर्ज हुआ। सूची फिर से लोड की गई है।",
+    "the booking shown": "दिखाई गई बुकिंग",
+    "the booking as booked v{0}": "बुकिंग जैसी बुक की गई थी, वर्ज़न {0}",
+    "against {0}": "{0} पर",
+    "Recorded against {0}.": "{0} पर दर्ज।",
+    "Binding unknown — HOD reconciles": "किस बुकिंग पर दर्ज हुआ, पता नहीं — HOD मिलान करेंगे",
+    "Stored rework result": "दर्ज रीवर्क नतीजा",
+    "Stored: Rework {0} on version {1}, recorded by {2} at {3}.": "दर्ज: रीवर्क {0}, वर्ज़न {1}, {2} ने {3} पर दर्ज किया।",
+    "This is the result you pressed: it is recorded.": "यही वह नतीजा है जो आपने दबाया था: यह दर्ज है।",
+    "This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.": "यह ठीक वही नतीजा नहीं है जो आपने दबाया था (नतीजा, वर्ज़न, हस्ताक्षरकर्ता या बुकिंग अलग है)। कुछ भी दर्ज करने से पहले इसे HOD को दिखाएँ।",
+    "No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.": "इस बुकिंग का कोई रीवर्क नतीजा दर्ज नहीं है: इसका PASS/FAIL अभी बाकी है। कुछ भी दर्ज नहीं हुआ; सूची से इसे फिर से दर्ज करें।",
+    "The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.": "दर्ज फ़ैसला पढ़ा नहीं जा सका: {0} कुछ भी दर्ज नहीं माना गया; सूची जाँचें, या HOD से पूछें।",
+    "the reply was not this booking.": "जवाब इस बुकिंग का नहीं था।",
+    "the stored result could not be read.": "दर्ज नतीजा पढ़ा नहीं जा सका।",
+    "Binding unknown: a {0} result is already recorded for version {1}, but not which booking it was recorded against. Nothing was recorded now. The HOD reconciles it against the review list.": "बाइंडिंग पता नहीं: वर्ज़न {1} का {0} नतीजा पहले से दर्ज है, पर यह पता नहीं कि वह किस बुकिंग पर दर्ज हुआ था। अभी कुछ भी दर्ज नहीं हुआ। HOD समीक्षा सूची से इसका मिलान करेंगे।",
+    "Refresh the list: the booking shown is named incompletely (an amendment and its version go together, and neither is sent for the booking as booked), so the result cannot be bound to it. Nothing was recorded.": "सूची फिर से लोड करें: दिखाई गई बुकिंग अधूरी बताई गई है (संशोधन और उसका वर्ज़न साथ जाते हैं, और बुकिंग जैसी बुक की गई थी उसके लिए दोनों में से कोई नहीं भेजा जाता), इसलिए नतीजा उससे जोड़ा नहीं जा सकता। कुछ भी दर्ज नहीं हुआ।",
+    "A group decision kept on this tablet contradicts itself: it names its signer, group, entries or versions in two different ways, so it cannot be told which was meant. It is not sent or checked under any sign-in. Show it to the HOD to reconcile against the review list. No other decision can be made here until the record is set aside; its text is kept on this tablet.": "इस टैबलेट पर रखा एक ग्रुप फ़ैसला खुद से मेल नहीं खाता: वह अपने हस्ताक्षरकर्ता, ग्रुप, एंट्री या वर्ज़न को दो अलग तरह से बताता है, इसलिए पता नहीं चलता कि क्या मतलब था। इसे किसी भी साइन-इन से न भेजा जाता है, न जाँचा जाता है। समीक्षा सूची से मिलान के लिए इसे HOD को दिखाएँ। जब तक रिकॉर्ड अलग नहीं रखा जाता, यहाँ कोई और फ़ैसला नहीं हो सकता; इसका टेक्स्ट इसी टैबलेट पर रखा जाता है।",
     // R65 (Astra R64 H3, M2-M6, H4): the reconciled group closed by its signer, groups found from the decision notes, the shift table
     // not readable (retried), the rework result bound to the amendment and its version, the amendment's author, the production clash
     "Reconciliation completed": "मिलान पूरा हुआ",
@@ -33,7 +56,6 @@ const I18N = (() => {
     "Amendment in force: {0}, version {1}. The result is recorded against it.": "लागू संशोधन: {0}, वर्ज़न {1}। नतीजा इसी पर दर्ज होता है।",
     "You made the amendment in force; another Section Incharge records the result.": "लागू संशोधन आपने बनाया है; नतीजा कोई दूसरा सेक्शन इंचार्ज दर्ज करेगा।",
     "This booking names no valid operation or number of operations, so its result cannot be recorded. Refresh the list, or ask the HOD.": "इस बुकिंग में सही ऑपरेशन या ऑपरेशन की संख्या नहीं है, इसलिए इसका नतीजा दर्ज नहीं किया जा सकता। सूची फिर से लोड करें, या HOD से पूछें।",
-    "Rework {0} recorded against {1}, not the booking shown ({2}). Check the list.": "रीवर्क {0} {1} पर दर्ज हुआ, दिखाई गई बुकिंग ({2}) पर नहीं। सूची जाँचें।",
     "Rework result not recorded": "रीवर्क नतीजा दर्ज नहीं हुआ",
     // R64 (Astra R63 H2, M4): earlier decisions found under a group number (lookup and retry alike), a rework shown as amended
     "Earlier decisions were found under this group number. This check made no new decision. Reconcile them with the HOD; the group stays on this tablet.": "इस ग्रुप नंबर पर पहले के फ़ैसले मिले हैं। इस जाँच से कोई नया फ़ैसला नहीं हुआ। HOD के साथ इनका मिलान करें; ग्रुप इसी टैबलेट पर रखा रहेगा।",
@@ -1331,6 +1353,10 @@ const I18N = (() => {
     [/^(.+) machine (\d+): (\d+) rejects without a production count, left out$/, m => `${m[1]} मशीन ${m[2]}: ${m[3]} रिजेक्ट, प्रोडक्शन गिनती नहीं, शामिल नहीं`],
     [/^As it stood at (.+) UTC \(later amendments not applied\)$/, m => `${m[1]} UTC की स्थिति (बाद के संशोधन शामिल नहीं)`],
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
+    // R66 (Astra R65 H2): the server's sentences for a result whose binding cannot be established, and for one recorded against the
+    // booking as booked (with its version)
+    [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), but the booking it was recorded against cannot be established: it was recorded before the register kept that, after an amendment was in force\. Binding unknown: the HOD reconciles it against the review list\. Nothing was recorded now\.$/, m => `बाइंडिंग पता नहीं: वर्ज़न ${m[1]} का ${m[2]} नतीजा पहले से दर्ज है, पर यह पता नहीं कि वह किस बुकिंग पर दर्ज हुआ था (वह तब दर्ज हुआ जब रजिस्टर यह नहीं रखता था, और एक संशोधन लागू था)। HOD समीक्षा सूची से इसका मिलान करेंगे। अभी कुछ भी दर्ज नहीं हुआ।`],
+    [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), against the booking as booked \(version (\d+)\)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2]}, बुकिंग जैसी बुक की गई थी (वर्ज़न ${m[3]}) उस पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
     // R65 (Astra R64 H4): the server's sentence when the result was recorded against an amendment
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), against amendment ([0-9a-f-]{36}) version (\d+)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}, संशोधन ${m[3]} वर्ज़न ${m[4]} पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
     [/^(\d+) bookings? \((\d+) wheels, (\d+) operations\) of shifts with no agreed S1\/S2 mapping are reported as Unresolved\.$/, m => `${m[1]} बुकिंग (${m[2]} व्हील, ${m[3]} ऑपरेशन) ऐसी शिफ्ट की हैं जिनकी S1/S2 मैपिंग तय नहीं: 'अनसुलझा' में दिखाई गईं।`],

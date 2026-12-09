@@ -227,12 +227,14 @@ async function h3_damaged_uses_readonly_lookup(browser, base) {
   } finally { await context.close(); }
 }
 
-/** A group recorded before group records existed ("historical") is settled like a recorded one. */
+/** A group recorded before group records existed ("historical") is settled like a recorded one.
+ *  R66 (Astra R65 H3): a historical answer names its basis ("decision_notes", as the server sends it): one without it is not
+ *  confirmed, so these answers carry it. */
 async function historical_recorded_clears(browser, base) {
   const a = [summaryEntry(1351, rej('Synthetic Defect A')), summaryEntry(1352, rej('Synthetic Defect A'))], items = itemsOf(a);
   for (const [n, answer, said] of [
-    [881351, id => recorded(id, items, { historical: true }), 'Recorded before group records were kept — found from the decision notes: a group of 2 bookings approved and signed by you. The HOD confirms it against the review list. The damaged record was set aside on this tablet.'],
-    [881352, id => recorded(id, items, { historical: true, outOfScope: true, entries: [] }), 'Recorded before group records were kept — found from the decision notes; the HOD confirms it against the review list. You can no longer see its entries. The damaged record was set aside on this tablet.'],
+    [881351, id => recorded(id, items, { historical: true, basis: 'decision_notes' }), 'Recorded before group records were kept — found from the decision notes: a group of 2 bookings approved and signed by you. The HOD confirms it against the review list. The damaged record was set aside on this tablet.'],
+    [881352, id => recorded(id, items, { historical: true, basis: 'decision_notes', outOfScope: true, entries: [] }), 'Recorded before group records were kept — found from the decision notes; the HOD confirms it against the review list. You can no longer see its entries. The damaged record was set aside on this tablet.'],
   ]) {
     const id = uuid(n), text = cut(id, items);
     const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: answer(c.id) }) });

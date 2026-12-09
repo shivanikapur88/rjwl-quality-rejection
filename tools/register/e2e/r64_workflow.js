@@ -296,9 +296,18 @@ async function m4_effective_rework_shown(browser, base) {
     list: u => u.searchParams.get('awaitingOutcome') === 'true' ? [amended, plain, broken] : [] });
   const { context, page } = await regPage(browser, base, st, { user: 42 });
   const decided = [];
+  // R66 (Astra R65 H2): a result is said as recorded only when the reply confirms it, so the mock answers as the server does: the
+  // booking with the result on the version sent, by the signer (42), bound to the booking shown, and `effective` as shown
+  const confirming = c => {
+    const v = [amended, plain].find(x => x.submission.submissionId === c.id), b = c.body;
+    return { ...v, submission: { ...v.submission, decisions: [...v.submission.decisions, { versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, note: null,
+      effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] }, effective: b.effectiveId ? v.effective : null,
+      outcome: { versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version } };
+  };
   await page.route('**/api/register/submissions/*/decision', route => {
-    decided.push({ id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') });
-    return refuse ? route.fulfill({ status: 409, json: { code: 'outcome_booking_changed', title: 'Synthetic: the booking in force changed since this list was read. Check the list again.' } }) : route.fulfill({ json: {} });
+    const c = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') };
+    decided.push(c);
+    return refuse ? route.fulfill({ status: 409, json: { code: 'outcome_booking_changed', title: 'Synthetic: the booking in force changed since this list was read. Check the list again.' } }) : route.fulfill({ json: confirming(c) });
   });
   const listReads = () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length;
   try {
