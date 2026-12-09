@@ -36,6 +36,27 @@ public sealed class ShiftCalendar
     public IReadOnlySet<string> AllCodes { get; }
     /// <summary>True when built from the default because qa.ShiftDefinitions could not be read or was unusable.</summary>
     public bool IsFallback { get; init; }
+    /// <summary>R65 (Astra R64 M4): the last read of qa.ShiftDefinitions failed and this is an older good copy kept for stamping. It is
+    /// not the table as it stands now, so no machine is checked against its hours.</summary>
+    public bool IsStale { get; private set; }
+    /// <summary>R65 (Astra R64 M4): when the read behind this calendar started (UTC); null for a calendar not read from the table.</summary>
+    public DateTime? ReadStartedUtc { get; private set; }
+    /// <summary>R65 (Astra R64 M4): the S1 start of Register:ShiftCutover in UTC, when one is set.</summary>
+    public DateTime? CutoverUtc { get; private set; }
+
+    /// <summary>R65 (Astra R64 M4): this calendar as one snapshot with its freshness and cutover facts (the provider stamps every read).</summary>
+    public ShiftCalendar WithFreshness(bool stale, DateTime? readStartedUtc, DateTime? cutoverUtc)
+    {
+        var c = (ShiftCalendar)MemberwiseClone();
+        (c.IsStale, c.ReadStartedUtc, c.CutoverUtc) = (stale, readStartedUtc, cutoverUtc);
+        return c;
+    }
+
+    /// <summary>R65 (Astra R64 M4): the calendar is the shift table as it stands (not the built-in default, not an older copy kept
+    /// after a failed read) and, for a booking dated on or after the S1/S2 cutover, it was read after the cutover started (a read
+    /// begun before it may hold the shifts as they were before db/21 ran).</summary>
+    public bool IsCurrentFor(DateOnly date) =>
+        !IsFallback && !IsStale && !(HistoricalUntil is DateOnly until && date >= until && CutoverUtc is DateTime cut && (ReadStartedUtc is not DateTime read || read < cut));
 
     public ShiftCalendar(IEnumerable<ShiftDefinition> shifts, TimeZoneInfo zone, IEnumerable<string>? historicalCodes = null, DateOnly? historicalUntil = null)
     {

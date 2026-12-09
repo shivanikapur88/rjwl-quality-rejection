@@ -72,13 +72,33 @@ public sealed class HealthController : ControllerBase
         UNION ALL
         -- R61 (Astra R60 H4): db/24 records the route of each version (the HOD's month-end resolution) and is checked switched on
         SELECT N'qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)' WHERE OBJECT_ID(N'qa.RegisterVersions', N'U') IS NOT NULL
-            AND (COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
+            -- R65 (Astra R64): the column's shape as db/24 checks it (nvarchar(20), 40 bytes, NULL), not only that it exists
+            AND (NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'Route'
+                             AND TYPE_NAME(system_type_id) = N'nvarchar' AND max_length = 40 AND is_nullable = 1)
                  OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0
                      -- R62 (Astra R61 M5): and its rule, compared as db/24 compares it. R63 (Astra R62 M4): exactly as SQL Server keeps it
                      -- (the literal is compared as written; a check of N'Hod Resolution' is reported). R64 (Astra R63 M5): the rule that
                      -- admits the exact value only (binary and by length); R61-R63's rule (case and trailing spaces ignored) is reported
                      AND definition COLLATE Latin1_General_BIN2
                          = N'([Route] IS NULL OR ([Route]) collate Latin1_General_BIN2=N''HodResolution'' AND datalength([Route])=(26))'))
+        UNION ALL
+        -- R65 (Astra R64): db/24's reserved group table, by the column shapes db/24 checks (GroupId uniqueidentifier NOT NULL, ReservedAt
+        -- datetime2 NOT NULL) and its switched-on primary key of exactly (GroupId)
+        SELECT N'qa.RegisterReservedGroupIds GroupId ReservedAt PK_RegisterReservedGroupIds (db/24)' WHERE OBJECT_ID(N'qa.RegisterReservedGroupIds', N'U') IS NOT NULL
+            AND (NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterReservedGroupIds') AND name = N'GroupId' AND TYPE_NAME(system_type_id) = N'uniqueidentifier' AND is_nullable = 0)
+                 OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterReservedGroupIds') AND name = N'ReservedAt' AND TYPE_NAME(system_type_id) = N'datetime2' AND is_nullable = 0)
+                 OR NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterReservedGroupIds') AND i.is_primary_key = 1 AND i.is_disabled = 0
+                     AND ISNULL((SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                                 WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'GroupId'))
+        UNION ALL
+        -- R65 (Astra R64 H4): db/25 keeps the booking a rework result was recorded against: the two columns by shape and their check,
+        -- switched on, trusted and exactly as db/25 checks it
+        SELECT N'qa.RegisterDecisions EffectiveSubmissionId EffectiveVersion CK_RegisterDecisions_Effective (db/25)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND (NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'EffectiveSubmissionId' AND TYPE_NAME(system_type_id) = N'uniqueidentifier' AND is_nullable = 1)
+                 OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'EffectiveVersion' AND TYPE_NAME(system_type_id) = N'int' AND is_nullable = 1)
+                 OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Effective' AND is_disabled = 0 AND is_not_trusted = 0
+                     AND definition COLLATE Latin1_General_BIN2
+                         = N'([EffectiveSubmissionId] IS NULL AND [EffectiveVersion] IS NULL OR [EffectiveSubmissionId] IS NOT NULL AND [EffectiveVersion] IS NOT NULL AND [EffectiveVersion]>=(1) AND ([Decision]=N''ReworkFail'' OR [Decision]=N''ReworkPass''))'))
         UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL

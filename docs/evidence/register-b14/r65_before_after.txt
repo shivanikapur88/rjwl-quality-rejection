@@ -1,0 +1,38 @@
+R65 before/after: the new R65 tests run against R64 code (84ba56b) and against R65.
+
+Method: a separate git worktree at 84ba56b received only the R65 test files and the
+scaffolding they need to compile (hook properties that are never invoked,
+ShiftCalendar.WithFreshness/IsCurrentFor returning the R64 behaviour, a
+DecideRequest.EffectiveVersion that R64 ignores, the R64 Outcome helper signature).
+Production logic was left at R64. Synthetic fixtures only.
+
+BEFORE (R64 code, 84ba56b)
+Unit (RegisterR65Tests): total 14, failed 9, passed 5
+  failed  Only_the_writers_exact_note_grammar_establishes_a_group  x8 (M2: notes outside the
+          writer's grammar were accepted as establishing a group)
+  failed  A_calendar_snapshot_is_current_only_when_fresh_and_read_after_the_cutover_for_later_days (M4)
+  passed  the 4 grammar cases the writer produces, and
+          A_named_shift_without_hours_of_its_own_has_no_window
+Integration (R65_): total 9, failed 9, passed 0
+  R65_H1_a_late_approval_of_a_pending_reinstatement_never_doubles_the_count
+          expected (Conflict, approval_production_clash), got (OK)
+  R65_H1_a_count_booked_while_the_reinstatement_is_approved_waits_and_is_refused
+          the approval did not hold the shift lock or recheck the clash (hook never reached)
+  R65_H4_a_rework_result_keeps_and_replays_its_own_binding
+          expected (BadRequest, outcome_effective_version), got (OK)
+  R65_M5_the_amendments_author_never_records_its_rework_result
+          no effective.authors returned; the amender could record the result
+  R65_M3_M4_a_stale_calendar_refuses_retryably_and_recovery_books_once
+          expected (ServiceUnavailable, shift_calendar_unavailable), got (Created)
+  R65_leak_correction_reads_the_wheel_in_force_under_the_chain_lock
+          the correction did not take the chain lock before reading the wheel in force
+  R65_M4_the_calendar_kept_after_a_failed_read_is_marked_stale
+          the kept calendar carried no read time / stale mark
+  R65_db25_adds_the_binding_and_a_rerun_changes_nothing          db/25 absent
+  R65_db25_stops_before_any_change_when_it_cannot_make_the_result_right  db/25 absent
+
+AFTER (R65)
+Unit R65 + R64 historical-note tests: 22/22 passed
+Integration R65 + R64_M4/M6/H4/M3 + R61_M4: 15/15 passed
+Integration R59_S1 readiness + RegisterR62DbTests + R61_M8 + R59Revised: 13/13 passed
+Full suites: see unit and integration totals in summary.txt / the PR body.
