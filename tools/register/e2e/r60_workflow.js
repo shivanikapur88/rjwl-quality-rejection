@@ -114,7 +114,7 @@ async function outcomeList(browser, base) {
   const st = { errors: [] };
   const sub = { submission: { submissionId: uuid(501), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
     createdAt: `${date}T07:00:00Z`, amendsSubmissionId: null, isReversal: false,
-    versions: [{ versionNo: 1, payload: { modelId: 1, operations: 2, reworkGroup: 'G3B4', bookingPoint: '3B', operation: 'WELD', defect: 'Synthetic weld fault' }, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
+    versions: [{ versionNo: 1, payload: { modelId: 1, operations: 2, reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Synthetic weld fault' }, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
     decisions: [{ decision: 'Verify', decidedBy: 44, decidedAt: `${date}T08:00:00Z`, versionNo: 1 }, { decision: 'Approve', decidedBy: 43, decidedAt: `${date}T09:00:00Z`, versionNo: 1 }] }, statusText: 'Approved', changesFromPrevious: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42, {
     summary: () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 }),
