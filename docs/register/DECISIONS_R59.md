@@ -154,6 +154,21 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | Leak-test amendments: a correction reads the wheel in force under the amendment chain's lock, which approvals of that chain's amendments and reversals also take first; then the wheel's lock (chain before wheel, everywhere) | `CorrectionLeakAsync`, `DecideAsync`, `SubmitAsync` (`HoldChainOfAsync`) | `Register:LeakNoRetest` |
 | Readiness checks db/24's objects by the shapes db/24 itself checks: `Route` nvarchar(20) NULL, the reserved group table's columns and its primary key of exactly (GroupId); and db/25's columns and check exactly | `HealthController.RegisterGrantsSql` | – |
 
+## K. R66: Astra's review of R65
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R66"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A rework PASS/FAIL is attributed to a booking only when the link can be shown. A stored binding counts only when it names the rework booking itself at the result's version, or an approved amendment (not a reversal) in that booking's chain at its version. A result recorded before bindings were kept belongs to the booking as booked only if no amendment or reversal of the chain had been approved when it was recorded. Anything else is "Binding unknown": never answered as a replay, never reported against the amendment in force now, and left for the HOD to reconcile | `BindingOfAsync`, `ReworkOutcomeAsync`, `OutcomeViewAsync` | – |
+| The database refuses a stored binding outside the booking's own history (another booking, or a version that was never recorded) | `db/26` trigger `qa.TR_RegisterDecisions_EffectiveBinding` | – |
+| The amendment shown and its version travel together: both or neither, never the empty number | `ReworkOutcomeAsync` (`outcome_effective_version`) | – |
+| The tablet says a result was saved only when the server's answer is this booking's result (booking and version, PASS/FAIL, signer, version inspected); otherwise "Result not confirmed", with a check of the stored result | `register.js` | – |
+| A pending group is cleared only by a receipt that matches the saved request; a historical answer keeps it pending and shows the basis | `register.js` | – |
+| A saved group naming two signers, or an owner and member versions that disagree, is damaged: kept for reconciliation and never sent under either sign-in | `register.js` | – |
+| Each reconciliation archive has its own identity and is read back before the slot is cleared; an earlier archive is never overwritten | `register.js` | – |
+| A shift calendar and its freshness are published together; a failed read never leaves the old calendar looking current | `ShiftCalendarProvider` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.

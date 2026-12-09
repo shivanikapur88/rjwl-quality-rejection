@@ -84,11 +84,14 @@ async function h2_receipt_needs_this_groups_decision(browser, base) {
     ['no note', b => ({ ...receiptFor(b, true), entries: noted(b, null) })],
     ['an untrimmed note', b => ({ ...receiptFor(b, true), entries: noted(b, groupNote(b.groupId, 2) + ':  synthetic ') })],
     ['out of scope with entries', b => ({ ...receiptFor(b, true), outOfScope: true })],
+    // R66 (Astra R65 H3): the saved request had no note of its own, so a note after ": " is not the one it produced (R65 accepted
+    // this receipt as this group's: it is now kept pending, and this group's exact note below clears it)
+    ['a note the saved request did not have', b => ({ ...receiptFor(b, true), entries: noted(b, groupNote(b.groupId, 2) + ': Synthetic group note') })],
   ];
   {
     const rec = { groupId: uuid(881501), decision: 'Approve', items, at: `${date}T09:00:00Z`, uid: 43 };
     const st = newState({ summary: () => twoRows(a, []), answer: (c, n) => ({ json: n <= wrong.length ? wrong[n - 1][1](c.body)
-      : { ...receiptFor(c.body, true), entries: noted(c.body, groupNote(c.body.groupId, 2) + ': Synthetic group note') } }) });
+      : { ...receiptFor(c.body, true), entries: noted(c.body, groupNote(c.body.groupId, 2)) } }) });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: JSON.stringify(rec) } });
     try {
       for (let n = 1; n <= wrong.length; n++) {
@@ -380,6 +383,13 @@ const outcomeView = (n, payload, effective) => ({ submission: { submissionId: uu
   versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
   decisions: [{ decision: 'Verify', decidedBy: 44, decidedAt: `${date}T08:00:00Z`, versionNo: 1 }, { decision: 'Approve', decidedBy: 43, decidedAt: `${date}T09:00:00Z`, versionNo: 1 }] },
   statusText: 'Approved', changesFromPrevious: [], awaiting: 'outcome', effective });
+// R66 (Astra R65 H2): the reply that confirms a result (as the server answers it): the booking with the result on the version sent, by
+// the signer, bound to the booking shown (the amendment and its version, or the booking itself at its version), `effective` as shown,
+// and the stored `outcome` with its binding
+const confirmed = (c, by = 42) => { const b = c.body; return { submission: { submissionId: c.id, currentVersion: b.version, status: 'Approved',
+  decisions: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] },
+  statusText: 'Approved', changesFromPrevious: [], effective: b.effectiveId ? { submissionId: b.effectiveId, version: b.effectiveVersion, payload: booked, authors: [8] } : null,
+  outcome: { versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version } }; };
 const emptySummary = () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 });
 /** The SI's screen (user 42) with the rework list `rows()`; each PASS/FAIL request is kept and answered by `answer(body, n)`. */
 async function siPage(browser, base, rows, answer) {
@@ -481,13 +491,14 @@ async function h4_effective_version_bound(browser, base) {
   try {
     await am().getByText(`Amendment in force: ${amendId.slice(0, 8)}, version 2. The result is recorded against it.`).waitFor({ timeout: 4000 });
     // 1. PASS against the amendment at version 2: both sent; the answer names that booking
-    answers[0] = c => ({ json: { ...outcomeView(1601, booked, { submissionId: amendId, version: 2, payload: booked, authors: [8] }), submission: { submissionId: c.id } } });
+    // R66 (Astra R65 H2): answered with a reply that confirms it (R65's answer named the booking only, with no such decision)
+    answers[0] = c => ({ json: confirmed(c) });
     await am().getByRole('button', { name: 'Rework PASS' }).click();
     await refusal.getByText(`Amendment in force: ${amendId.slice(0, 8)}, version 2. The result is recorded against it.`).waitFor({ timeout: 4000 });
     await toastAfter(page, () => page.locator('#dlgOk').click(), 'Rework PASS recorded.', 'the PASS');
     assert.deepEqual([st.decided[0].id, st.decided[0].body.decision, st.decided[0].body.effectiveId, st.decided[0].body.effectiveVersion], [uuid(1601), 'ReworkPass', amendId, 2]);
     // 2. FAIL on the booking as booked: effectiveId and effectiveVersion both null
-    answers[1] = () => ({ json: { effective: null } });
+    answers[1] = c => ({ json: confirmed(c) });   // R66: a confirming reply (R65's was { effective: null } alone)
     await row('Synthetic plain fault').getByRole('button', { name: 'Rework FAIL' }).click();
     await toastAfter(page, () => page.locator('#dlgOk').click(), 'Rework FAIL recorded.', 'the FAIL');
     const b1 = st.decided[1].body;
@@ -538,10 +549,13 @@ async function h4_effective_version_bound(browser, base) {
     await toastAfter(page, () => page.locator('#dlgOk').click(), 'Refresh the list: the version of the amendment shown is missing, so the result cannot be bound to it. Nothing was recorded.', 'outcome_effective_version');
     await until(page, () => listReads() > before, 'the list read again');
     await page.locator('#dlgOk').click();
-    // 7. a 200 bound to another booking than the one shown is said plainly
+    // 7. a 200 bound to another booking than the one shown is never said as recorded
+    // R66 (Astra R65 H2): it is "Result not confirmed" (R65 said "Rework PASS recorded against amendment …, not the booking shown")
     answers[8] = () => ({ json: { effective: { submissionId: nextId, version: 1, payload: booked } } });
     await row('Synthetic plain fault').getByRole('button', { name: 'Rework PASS' }).click();
-    await toastAfter(page, () => page.locator('#dlgOk').click(), `Rework PASS recorded against amendment ${nextId.slice(0, 8)} v1, not the booking shown (the booking as booked). Check the list.`, 'another booking');
+    await page.locator('#dlgOk').click();
+    await refusal.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
+    assert.equal(await page.getByText(/Rework PASS recorded/).count(), 0, 'never said as recorded');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }
@@ -579,5 +593,7 @@ const checks = { h2_receipt_needs_this_groups_decision, h2_lookup_needs_this_gro
   h4_effective_version_bound, approval_production_clash_said };
 module.exports = async function r65(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+// R66: the rework list and its answers, shared with r66_workflow.js
+module.exports.helpers = { outcomeView, siPage, booked, confirmed, toastAfter, stored, under, itemsOf, emptySummary };
 // run alone (node tools/register/e2e/r65_workflow.js) with the loopback runner of r63_workflow.js
 if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r65_workflow').catch(e => { console.error(e); process.exitCode = 1; });

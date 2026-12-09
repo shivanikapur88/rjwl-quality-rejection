@@ -24,17 +24,17 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 10, 1);
         await using var fl = await FloorAsync(D, "R65A", levels: 2);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        var root = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
+        var root = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, root, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, root, 1, Decisions.Approve)).Status);
         var rev = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, new RegisterPayload(), amends: root, reversal: true, reason: "counted on the wrong machine");
         Assert.True(rev.Status == HttpStatusCode.Created, rev.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, rev.Id, 1, Decisions.Approve)).Status);
-        var restore = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1), amends: rev.Id, reason: "it was this machine after all");
+        var restore = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true }, amends: rev.Id, reason: "it was this machine after all");
         Assert.True(restore.Status == HttpStatusCode.Created, restore.ToString());
 
         // meanwhile the machine-shift takes a new count (the reversal removed the first) and it is approved
-        var fresh = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
+        var fresh = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, fresh, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, fresh, 1, Decisions.Approve)).Status);
 
@@ -45,8 +45,12 @@ public sealed partial class RegisterTests
         var approved = await SqlFixture.Scalar<int>(F.MasterCs,
             "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE Kind = N'Production' AND Status = N'Approved' AND IsReversal = 0 AND ProductionDate = @d AND StationCode = N'GDC-CAST'", ("@d", D.ToDateTime(TimeOnly.MinValue)));
         Assert.Equal(2, approved);   // the original (reversed) and the new count; the reinstatement is not approved
-        // returning the reinstatement still works (it is an ordinary pending amendment)
-        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.Pqm, restore.Id, 1, Decisions.Return, ReturnReasons.Other, "a count is already in force")).Status);
+        // the reinstatement is an ordinary pending amendment: R66 (Astra R65 L9) the HOD settles it as a duplicate of the count now in
+        // force (a pending or returned entry keeps the shift from closing), and the production the plant sees for the day (the DPR
+        // export's GDC production, the CR rate's denominator) is 42, not 84
+        var settled = await Decide(fl.Pqm, restore.Id, 1, Decisions.Void, "duplicates the count now in force", fresh);
+        Assert.True(settled.Status == HttpStatusCode.OK, settled.ToString());
+        Assert.Equal(42d, await ExportedGdcProductionAsync(fl, D));
     }
 
     /// <summary>
@@ -59,12 +63,12 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 10, 2);
         await using var fl = await FloorAsync(D, "R65B", levels: 2);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        var root = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
+        var root = await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, root, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, root, 1, Decisions.Approve)).Status);
         var rev = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, new RegisterPayload(), amends: root, reversal: true, reason: "counted on the wrong machine");
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, rev.Id, 1, Decisions.Approve)).Status);
-        var restore = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1), amends: rev.Id, reason: "it was this machine after all");
+        var restore = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true }, amends: rev.Id, reason: "it was this machine after all");
         Assert.True(restore.Status == HttpStatusCode.Created, restore.ToString());
 
         var hook = fl.App.Services.GetRequiredService<RegisterReadHook>();
@@ -73,7 +77,7 @@ public sealed partial class RegisterTests
         {
             hook.BeforeApprovalClash = async () =>
             {
-                competing = Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1));
+                competing = Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 42, fl.Model, fl.Die1) with { NoRejectsConfirmed = true });
                 await Task.WhenAny(competing, Task.Delay(1500));
                 Assert.False(competing.IsCompleted, "the new count must wait for the shop-shift lock the approval holds");
             };
@@ -83,6 +87,8 @@ public sealed partial class RegisterTests
         finally { hook.BeforeApprovalClash = null; }
         var booked = await competing!;
         Assert.Equal((HttpStatusCode.Conflict, "production_already_recorded"), (booked.Status, booked.Code));
+        // R66 (Astra R65 L9): the production the plant sees for the day (the DPR export's GDC production) is the one count of 42
+        Assert.Equal(42d, await ExportedGdcProductionAsync(fl, D));
     }
 
     /// <summary>

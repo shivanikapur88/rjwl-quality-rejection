@@ -100,6 +100,15 @@ public sealed class HealthController : ControllerBase
                      AND definition COLLATE Latin1_General_BIN2
                          = N'([EffectiveSubmissionId] IS NULL AND [EffectiveVersion] IS NULL OR [EffectiveSubmissionId] IS NOT NULL AND [EffectiveVersion] IS NOT NULL AND [EffectiveVersion]>=(1) AND ([Decision]=N''ReworkFail'' OR [Decision]=N''ReworkPass''))'))
         UNION ALL
+        -- R66 (Astra R65 M6): db/26's binding trigger on qa.RegisterDecisions, switched on, AFTER INSERT and UPDATE only, and exactly
+        -- db/26's text (SHA-256 of the definition SQL Server keeps, carriage returns removed so a CRLF checkout of the script matches)
+        SELECT N'qa.TR_RegisterDecisions_EffectiveBinding (db/26)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM sys.triggers t WHERE t.object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_EffectiveBinding') AND t.parent_id = OBJECT_ID(N'qa.RegisterDecisions')
+                AND t.is_disabled = 0 AND t.is_instead_of_trigger = 0
+                AND HASHBYTES('SHA2_256', REPLACE(OBJECT_DEFINITION(t.object_id), NCHAR(13), N'')) = 0x37505778680CD791566701725459A920D326A9576C9269AA17C619A335525143
+                AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id AND e.type_desc IN (N'INSERT', N'UPDATE')) = 2
+                AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id) = 2)
+        UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'

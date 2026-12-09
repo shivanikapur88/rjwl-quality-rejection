@@ -46,6 +46,7 @@ run "$M" "$DB_DIR/22_upgrade_master_register_r59.sql"
 run "$M" "$DB_DIR/23_upgrade_master_register_r60.sql"   # R60: one rework result per version, group records
 run "$M" "$DB_DIR/24_upgrade_master_register_r61.sql"   # R61: recorded HOD route, reserved group numbers
 run "$M" "$DB_DIR/25_upgrade_master_register_r65.sql"   # R65: a rework result keeps the booking it was recorded against
+run "$M" "$DB_DIR/26_upgrade_master_register_r66.sql"   # R66: a stored rework binding names this booking or one of its own approved amendments
 run "$M" "$DB_DIR/seed/register_catalogue_synthetic.sql"   # R59: synthetic catalogue (invented labels)
 for db in Gdc Cnc; do
   if [ "$db" = Gdc ]; then run "${PREFIX}_Gdc" "$DB_DIR/02a_entries_schema_GDC_AndonDB.sql"; else run "${PREFIX}_Cnc" "$DB_DIR/02b_entries_schema_MachineShopDB.sql"; fi
@@ -53,7 +54,7 @@ for db in Gdc Cnc; do
   run "${PREFIX}_$db" "$DB_DIR/12_upgrade_entries_shift_reversal.sql"
 done
 # Re-run everything that claims to be idempotent: must succeed and change nothing.
-for f in 01_master_schema 03_seed_reference 04_seed_phenomena 08_upgrade_master_review_fixes 09_upgrade_entries_indexes 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients 17_upgrade_master_phenomenon_report_class 18_upgrade_master_analysis_datasets 19_upgrade_master_shopfloor_register 20_upgrade_master_register_verification 22_upgrade_master_register_r59 23_upgrade_master_register_r60 24_upgrade_master_register_r61 25_upgrade_master_register_r65 seed/register_catalogue_synthetic; do run "$M" "$DB_DIR/$f.sql"; done
+for f in 01_master_schema 03_seed_reference 04_seed_phenomena 08_upgrade_master_review_fixes 09_upgrade_entries_indexes 11_upgrade_master_shifts_corrections 12_upgrade_entries_shift_reversal 13_upgrade_master_production_counts 16_upgrade_master_login_known_clients 17_upgrade_master_phenomenon_report_class 18_upgrade_master_analysis_datasets 19_upgrade_master_shopfloor_register 20_upgrade_master_register_verification 22_upgrade_master_register_r59 23_upgrade_master_register_r60 24_upgrade_master_register_r61 25_upgrade_master_register_r65 26_upgrade_master_register_r66 seed/register_catalogue_synthetic; do run "$M" "$DB_DIR/$f.sql"; done
 run "${PREFIX}_Gdc" "$DB_DIR/02a_entries_schema_GDC_AndonDB.sql"; run "${PREFIX}_Cnc" "$DB_DIR/02b_entries_schema_MachineShopDB.sql"
 for db in Gdc Cnc; do for f in 09_upgrade_entries_indexes 12_upgrade_entries_shift_reversal; do run "${PREFIX}_$db" "$DB_DIR/$f.sql"; done; done
 # db/15 (API permissions) needs a server login and is run by the integration tests with a temporary one; see the runbook.
