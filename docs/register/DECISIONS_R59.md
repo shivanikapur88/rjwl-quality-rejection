@@ -89,6 +89,23 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | A group number is used once, also numbers used before db/23 | `GroupDecideAsync`, `qa.RegisterReservedGroupIds` (db/24) | – |
 | The tablet clears a pending group only on its own receipt or a definitive refusal | `register.js` `groupSend` / `receiptOf` | – |
 
+## G. R62: Astra's review of R61
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R62"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A group decision that the register refuses is final: its number is closed and never records later. The refusal names its group, and the tablet clears only the pending group it names | `RegisterService.GroupDecideAsync` (`GroupMarker`, `CloseGroupIdAsync`), `SettleGroupAsync`, `qa.RegisterReservedGroupIds`; `register.js` pending group | – |
+| A recorded group is answered from its record, also after the signer's role or shops changed | `GroupDecideOnceAsync` (record read before the role check) | – |
+| An amendment is never approved inside a group; it is approved on its own, where the leak no-retest rule is checked | `GroupDecideOnceAsync` (`group_amendment`) | `Register:LeakNoRetest` |
+| The month-end lock is judged at the moment the version is written, after the wheel and leak locks are held | `SubmitAsync`, `CorrectAsync`, `RebookAsync` (`MonthClosedAtAsync`) | `Register:MonthEndLockDays` |
+| From the setting-rule date, machine-setting usage belongs to the shop of its booking; the old sources count only before that date | `ReportService.RangeAsync` / `EntriesAsync` | `Reports:SettingNotRejectionFrom` |
+| A rework booking reversed through any number of amendments needs no PASS/FAIL | `EfRegisterStore.ReversedRootsAsync`, `OutcomeEligible` | – |
+| A leak FAIL bars the wheel named in the booking's latest approved version; a correction moves the bar | `EfRegisterStore.LeakFailuresAsync` | `Register:LeakNoRetest` |
+| A retired A/B/C shift has the hours of the schedule it belonged to, or no hours at all (a machine booking is refused), never a whole day | `ShiftCalendar.HoursUnknown`, `CheckMachineAsync` (`shift_hours_unknown`) | – |
+| An HOD's return of a month-end correction carries its reason and goes back to the HODs, not to the maker | `DecideAsync` (Return), `ReturnedToHods`, `Awaiting.HodCorrection` | `Register:MonthEndLockDays` |
+| db/24 writes its completion row only after its own check of the result passes | `db/24` (50241, 50242), readiness | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
