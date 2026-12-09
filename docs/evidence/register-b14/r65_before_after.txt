@@ -31,8 +31,21 @@ Integration (R65_): total 9, failed 9, passed 0
   R65_db25_adds_the_binding_and_a_rerun_changes_nothing          db/25 absent
   R65_db25_stops_before_any_change_when_it_cannot_make_the_result_right  db/25 absent
 
+Screen checks (tools/register/e2e/r65_workflow.js, mocked server, synthetic) against the R64 tablet code
+(84ba56b register.js/i18n.js, R65 check scripts): 11 of 11 fail
+  h2_receipt_needs_this_groups_decision, h2_lookup_needs_this_groups_decision (a receipt or lookup decided
+    by another signer, or without this group's note, was accepted as this group's record)
+  h3_reconciliation_completed (no "Reconciliation completed" action)
+  m1_complete_tokens_only (a record cut after "uid":44 and a space named signer 44)
+  m2_historical_basis_shown (historical answers worded as confirmed)
+  m3_shift_calendar_outbox_retry, m3_shift_calendar_rebook_retry (503 refused the entry / dropped the rebook)
+  m5_amender_cannot_record, m6_operation_required (PASS/FAIL offered)
+  h4_effective_version_bound (no effectiveVersion sent; refusal args not shown)
+  approval_production_clash_said (no wording for the new refusal)
+
 AFTER (R65)
 Unit R65 + R64 historical-note tests: 22/22 passed
 Integration R65 + R64_M4/M6/H4/M3 + R61_M4: 15/15 passed
 Integration R59_S1 readiness + RegisterR62DbTests + R61_M8 + R59Revised: 13/13 passed
-Full suites: see unit and integration totals in summary.txt / the PR body.
+Screen checks r65_workflow: 11/11 passed
+Full suites: unit 632/632; integration 221/221 (second full run); walkthrough 286/286.
