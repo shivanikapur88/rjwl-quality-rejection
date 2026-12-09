@@ -39,7 +39,7 @@ The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `registe
 
 ### Not covered here, or limits
 
-- The historical rule needs every decision of a group to carry the same complete note and the same decision time. A group written before db/23 by a tablet that stamped its decisions at different instants answers `reconcile`; the HOD settles it against the review list.
+- The historical rule needs every decision of a group to carry the same complete note and the same decision time. From the first group decision (R59 revised) the server stamped every row of one group request with one time inside one transaction, so decisions under one number with different times came from different requests and answer `reconcile`; the HOD settles them against the review list.
 - The effective rework booking and `group_reconcile` are checked through the API (integration) and in the browser against a mocked server, not in a real-API browser run.
 - No axe check of the two new tablet states (the R63 mocked checks have none either).
 
