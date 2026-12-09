@@ -221,6 +221,8 @@
     rebook_differs: 'This entry was already booked again at {0} (entry {1}). Your change was not made. To change it, correct that entry.',
     already_rebooked: 'This entry was already booked again at {0} (entry {1}).',
     note_too_long: 'Keep the note to {0} characters.',
+    // R63 (Astra R62 M5/M6): a booking on a shift whose hours cannot be established (shift, date)
+    shift_hours_unknown: 'The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.',
   };
   const PLACE_ARGS = new Set(['rebook_differs', 'already_rebooked']);
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);
@@ -918,10 +920,19 @@
     if (!S.session || S.returnedFor !== S.session.userId) return null;
     const all = (S.returned || []).filter(v => !(shown && shown.has(v.submission.submissionId)));
     if (!all.length && !S.returnedError && !S.returnedMore) return null;
-    const card = el('section', { class: 'card', 'aria-labelledby': 'retTitle' }, el('h2', { id: 'retTitle', text: T('Returned to me ({0})', fmtN(all.length) + (S.returnedMore ? '+' : '')) }),
+    // R63 (Astra R62 L1): a booking returned to the HODs after month-end is not the maker's to correct: it is counted and listed
+    // under its own read-only heading, never under "Returned to me" with its "Correct them here"
+    const hods = all.filter(v => hodCorrectionDue(v)), mine = all.filter(v => !hodCorrectionDue(v));
+    const showMine = mine.length || S.returnedError || S.returnedMore;
+    const line = v => entryCard({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v, other: true });
+    const card = el('section', { class: 'card', 'aria-labelledby': showMine ? 'retTitle' : 'retHodTitle' });
+    if (showMine) card.append(el('h2', { id: 'retTitle', text: T('Returned to me ({0})', fmtN(mine.length) + (S.returnedMore ? '+' : '')) }),
       el('p', { class: 'hint', text: k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct them here; you do not need to start that shift again.' : 'Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.' }));
     if (S.returnedError) card.append(el('p', { class: 'note warn', role: 'status', text: 'The bookings returned to you could not be loaded. They are listed once the server answers.' }));
-    if (all.length) card.append(el('ul', { class: 'list' }, all.map(v => entryCard({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v, other: true }))));
+    if (mine.length) card.append(el('ul', { class: 'list' }, mine.map(line)));
+    if (hods.length) card.append(el(showMine ? 'h3' : 'h2', { id: 'retHodTitle', text: T('Returned to the HODs ({0})', fmtN(hods.length)) }),
+      el('p', { class: 'hint', text: 'The HODs correct these after month-end. Nothing to do here.' }),
+      el('ul', { class: 'list' }, hods.map(line)));
     if (S.returnedMore) {
       const more = el('button', { type: 'button', class: 'btn', text: 'Show more returned bookings', onclick: async () => {
         more.disabled = true;
@@ -2659,13 +2670,36 @@
   // go on); a group already waiting can still be checked and settled there.
   const gpHasLocks = () => !!(navigator.locks && navigator.locks.request);
   const gpLock = (uid, fn) => gpHasLocks() ? navigator.locks.request(`rjwl-gp-${location.host}-${uid}`, fn) : Promise.resolve().then(fn);
+  // R63 (Astra R62 H3): a record that names another signer is set aside (after its copy is kept), never checked with the server
+  const GP_FOREIGN = (uid, t) => `qr-reg-group-foreign:${uid}:${t}`;
+  const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const posInt = v => Number.isInteger(v) && v > 0 && v <= 2147483647;
+  /** The signer named in a record: its uid as text, undefined when none is named, null when the name cannot be read. A cut-off text
+   *  names its signer only when the whole number is there ("uid":44 followed by "," or "}"). */
+  function gpOwner(r, text) {
+    if (r && typeof r === 'object' && !Array.isArray(r)) {
+      if (r.uid === undefined) return undefined;
+      return typeof r.uid === 'number' && posInt(r.uid) ? String(r.uid) : typeof r.uid === 'string' && /^[1-9]\d{0,9}$/.test(r.uid) ? r.uid : null;
+    }
+    const m = /"uid"\s*:\s*"?([1-9]\d{0,9})"?\s*[,}]/.exec(text);
+    return m ? m[1] : undefined;
+  }
   /** R62 (Astra R61 H3): what the slot holds: { rec: null } when it is empty, { rec } for a group, and { damaged: text } for anything
-   *  else stored there (cut off, not JSON, not a group, another signer's), which is never read as an empty slot. */
+   *  else stored there (cut off, not JSON, not a group), which is never read as an empty slot.
+   *  R63 (Astra R62 H3): { foreign: text } when the record names another signer (whatever else it holds): it is never checked or
+   *  sent from this sign-in. R63 (Astra R62 M1): a group is intact only with a group number and member numbers that are entry
+   *  numbers, versions that are positive whole numbers and a known decision; anything else is damaged before any send. */
   function gpParse(text, uid) {
     if (text === null || text === undefined) return { rec: null };
-    let r = null; try { r = JSON.parse(text); } catch { return { damaged: String(text) }; }
-    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || !(r.decision === 'Verify' || r.decision === 'Approve') || !Array.isArray(r.items) || !r.items.length
-      || (r.uid !== undefined && r.uid !== uid)) return { damaged: String(text) };
+    const s = String(text);
+    let r; try { r = JSON.parse(s); } catch { r = undefined; }
+    const owner = gpOwner(r, s);
+    if (owner && owner !== String(uid)) return { foreign: s };
+    if (!r || typeof r !== 'object' || Array.isArray(r) || owner === null) return { damaged: s };
+    const items = r.items;
+    if (typeof r.groupId !== 'string' || !GUID_RE.test(r.groupId) || !(r.decision === 'Verify' || r.decision === 'Approve') || !Array.isArray(items) || !items.length || items.length > GROUP_MAX
+      || !items.every(i => i && typeof i === 'object' && typeof i.submissionId === 'string' && GUID_RE.test(i.submissionId) && posInt(i.version))
+      || new Set(items.map(i => i.submissionId.toLowerCase())).size !== items.length) return { damaged: s };
     return { rec: { ...r, uid } };   // a group kept by R60 carries no signer: its slot is the signer's own
   }
   /** The group number still readable in a damaged record's text (lowercase), or null. */
@@ -2685,6 +2719,7 @@
       return await gpLock(rec.uid, () => {
         if (S.session !== sess || sess.userId !== rec.uid) return 'moved';   // checked again once the lock is held
         const cur = gpParse(localStorage.getItem(GP_KEY(rec.uid)), rec.uid);
+        if (cur.foreign !== undefined) return { foreign: true };
         if (cur.damaged !== undefined) return { damaged: true };
         if (cur.rec && cur.rec.groupId !== rec.groupId) return { busy: cur.rec };
         const text = JSON.stringify(rec);
@@ -2704,11 +2739,11 @@
   }
   /** R62 (Astra R61 H3): moves a damaged record (exactly the text that was read) to its archive key, then frees the slot. True when
    *  done (or another tab already moved it), false when the archive could not be written: the record then stays where it is. */
-  async function gpSetAside(uid, text) {
+  async function gpSetAside(uid, text, keyOf = GP_DAMAGED) {
     try {
       return await gpLock(uid, () => {
         if (localStorage.getItem(GP_KEY(uid)) !== text) return true;   // moved meanwhile by another tab of this browser
-        const key = GP_DAMAGED(uid, Date.now());
+        const key = keyOf(uid, Date.now());
         localStorage.setItem(key, text);
         if (localStorage.getItem(key) !== text) return false;
         localStorage.removeItem(GP_KEY(uid));
@@ -2721,6 +2756,7 @@
   async function groupFirst() {
     const sess = S.session, p = gpPeek();
     if (p.unreadable) { toast('This tablet cannot read its storage, so it cannot check for a group decision waiting here. Nothing was sent.'); return true; }
+    if (p.foreign !== undefined) { toast('A group decision saved in your place on this tablet belongs to another signer. Set it aside first (see "Group record of another signer" on this screen). Nothing was sent.'); gpRedraw(sess); return true; }
     if (p.damaged !== undefined) { toast('A group decision kept on this tablet is damaged. Check it first (see "Damaged group record" on this screen). Nothing was sent.'); gpRedraw(sess); return true; }
     if (p.rec) { await groupSend(p.rec, sess); return true; }
     return false;
@@ -2742,6 +2778,7 @@
   }
   function groupPendingNote() {
     const p = gpPeek(), sess = S.session;
+    if (p.foreign !== undefined) return foreignNote(p.foreign, p.uid, sess);
     if (p.damaged !== undefined) return damagedNote(p.damaged, p.uid, sess);
     const pg = p.rec;
     if (!pg) return '';
@@ -2750,57 +2787,141 @@
       el('p', { text: 'It may already be recorded. Check it before deciding anything else: the same group is sent again and is never recorded twice.' }),
       el('button', { type: 'button', class: 'btn', text: 'Check the pending group', onclick: () => groupSend(pg, sess) }));
   }
+  /** R63 (Astra R62 H3): what the read-only lookup last said about a damaged record still in the slot (by signer and exact text):
+   *  'open', 'reconcile' or 'incomplete'. Kept in memory only; the record itself stays in the slot until it is set aside. */
+  const gpSaid = new Map();
+  const gpSaidKey = (uid, text) => uid + '\n' + text;
+  const GP_SAID = {
+    open: 'Nothing is recorded under this group number so far. A request still on its way may yet be recorded. Check again later, or show this to the HOD.',
+    reconcile: 'Decisions were recorded under this group number before group records were kept. Check them with the HOD; do not decide these bookings again.',
+    incomplete: 'The server\'s answer was incomplete, so nothing was settled. The damaged record is kept on this tablet; press Check the damaged group again.',
+  };
   /** R62 (Astra R61 H3): a damaged record blocks every decision of its signer until it is settled with the server (its number can
-   *  still be read) or, when it cannot be, set aside by the person after checking the review list. */
+   *  still be read) or, when it cannot be, set aside by the person after checking the review list.
+   *  R63 (Astra R62 H3): its number is checked with the READ-ONLY lookup, which never closes anything (the record may be another
+   *  signer's whose request is still on its way). When the lookup finds nothing recorded yet ('open') or decisions recorded before
+   *  group records were kept ('reconcile'), the record may be set aside (its copy is kept first). */
   function damagedNote(text, uid, sess) {
-    const id = gpNumberIn(text);
+    const id = gpNumberIn(text), said = gpSaid.get(gpSaidKey(uid, text));
     const box = el('div', { class: 'note bad', role: 'status' }, el('h3', { text: 'Damaged group record' }));
-    if (id) box.append(el('p', { text: T('A group decision kept on this tablet is damaged, so it cannot be sent again. Its group number ({0}) can still be read: check with the server whether it was recorded. No other decision can be made here until then.', id.slice(0, 8)) }),
-      el('button', { type: 'button', class: 'btn', text: 'Check the damaged group', onclick: () => gpSettle(id, text, uid, sess) }));
-    else box.append(el('p', { text: 'A group decision kept on this tablet is damaged and its group number cannot be read, so this tablet cannot tell whether it was recorded. Check the review list with the HOD: a booking that was decided shows its decision there. No other decision can be made here until the record is set aside.' }),
+    if (id) {
+      box.append(el('p', { text: T('A group decision kept on this tablet is damaged, so it cannot be sent again. Its group number ({0}) can still be read: check with the server whether it was recorded. No other decision can be made here until then.', id.slice(0, 8)) }));
+      if (said) box.append(el('p', { class: 'gp-said', text: GP_SAID[said] }));
+      box.append(el('button', { type: 'button', class: 'btn', text: 'Check the damaged group', onclick: () => gpLookup(id, text, uid, sess) }));
+      if (said === 'open' || said === 'reconcile') box.append(' ', el('button', { type: 'button', class: 'btn', text: 'Set the damaged record aside', onclick: () => gpAskSetAside(text, uid, sess) }));
+    } else box.append(el('p', { text: 'A group decision kept on this tablet is damaged and its group number cannot be read, so this tablet cannot tell whether it was recorded. Check the review list with the HOD: a booking that was decided shows its decision there. No other decision can be made here until the record is set aside.' }),
       el('button', { type: 'button', class: 'btn', text: 'Set the damaged record aside', onclick: () => gpAskSetAside(text, uid, sess) }));
     return box;
   }
+  /** R63 (Astra R62 H3): a record in this signer's slot that names another signer. It is never checked or sent from here (that
+   *  could close the other signer's number while their own request is on its way); it may be set aside once its copy is kept. */
+  function foreignNote(text, uid, sess) {
+    return el('div', { class: 'note bad', role: 'status' }, el('h3', { text: 'Group record of another signer' }),
+      el('p', { text: 'A group decision saved in your place on this tablet belongs to another signer, so it is not checked or sent under your sign-in. The original signer must check it on their own sign-in, or the HOD reconciles it. No other decision can be made here until it is set aside.' }),
+      el('button', { type: 'button', class: 'btn', text: 'Keep a copy and set it aside', onclick: () => gpAskSetAsideForeign(text, uid, sess) }));
+  }
   const NOT_SET_ASIDE = 'The damaged record could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.';
-  /** The server says what became of the group number read from a damaged record (POST .../group/{id}/settle): recorded (the receipt
-   *  is shown) or not recorded (the number is closed: it can never be recorded later). Either way the record is then set aside. */
-  async function gpSettle(id, text, uid, sess) {
+  /** R63 (Astra R62 H2, H3): the READ-ONLY lookup (GET .../group/{id}) says what became of the number read from a damaged record:
+   *  recorded (a complete receipt: its membership, and its entries unless out of scope), not recorded (already closed), open
+   *  (nothing yet, not closed), reconcile (decisions from before group records). Only a complete recorded or not-recorded answer
+   *  sets the record aside; anything else keeps it, and nothing is ever closed by this check. */
+  async function gpLookup(id, text, uid, sess) {
     if (!sess || S.session !== sess || sess.userId !== uid) return;
+    const key = gpSaidKey(uid, text);
     let r;
-    try { r = await call(`/api/register/decisions/group/${id}/settle`, { method: 'POST', session: sess }); }
+    try { r = await call(`/api/register/decisions/group/${id}`, { session: sess }); }
     catch (x) {
       if (x.notSent) return;
-      if (refusedGroup(x, id)) toast(await gpSetAside(uid, text) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : NOT_SET_ASIDE);
+      // another person's number: nothing of this signer is (or can be) recorded under it
+      if (x.code === 'group_id_reused' && refusedGroup(x, id)) { gpSaid.delete(key); toast(await gpSetAside(uid, text) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : NOT_SET_ASIDE); }
       else toast(T('Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.', x.message));
       gpRedraw(sess);
       return;
     }
-    const mine = r && typeof r === 'object' && typeof r.groupId === 'string' && r.groupId.toLowerCase() === id;
-    const n = mine && typeof r.members === 'string' && r.members ? r.members.split(',').length : mine && Array.isArray(r.entries) ? r.entries.length : 0;
-    const msg = !mine ? null
-      : r.settled === 'recorded' && (r.decision === 'Verify' || r.decision === 'Approve') ? (r.outOfScope === true ? tr('This group was recorded. You can no longer see its entries.')
-        : T(r.decision === 'Verify' ? 'Recorded: this group of {0} bookings had been verified as correct entries by you.' : 'Recorded: this group of {0} bookings had been approved and signed by you.', fmtN(n)))
-        : r.settled === 'not_recorded' ? tr('Nothing was recorded under this group number, and it can no longer be recorded. Decide those bookings again.') : null;
-    if (!msg) toast('The server answered, but the answer could not be confirmed for this group number. The damaged record is kept on this tablet; press Check the damaged group again.');
-    else toast(await gpSetAside(uid, text) ? T('{0} The damaged record was set aside on this tablet.', msg) : NOT_SET_ASIDE);
+    const a = gpAnswer(r, id);
+    if (a.state === 'recorded' || a.state === 'not_recorded') { gpSaid.delete(key); toast(await gpSetAside(uid, text) ? T('{0} The damaged record was set aside on this tablet.', a.msg) : NOT_SET_ASIDE); }
+    else { gpSaid.set(key, a.state); toast(GP_SAID[a.state]); }
     gpRedraw(sess);
+  }
+  /** R63 (Astra R62 H2): reads a group answer for number `id`: { state: 'recorded', msg } only for a complete receipt, 'not_recorded'
+   *  (with msg), 'open', 'reconcile', or 'incomplete' for anything incomplete or contradictory. */
+  function gpAnswer(r, id) {
+    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || r.groupId.toLowerCase() !== id.toLowerCase()) return { state: 'incomplete' };
+    const empty = !r.members && !(Array.isArray(r.entries) && r.entries.length);
+    if (r.settled === 'recorded') {
+      const g = gpRecorded(r, id);
+      if (!g) return { state: 'incomplete' };
+      const verify = r.decision === 'Verify';
+      const msg = g.outOfScope ? tr(g.historical ? 'This group was recorded before group records were kept. You can no longer see its entries.' : 'This group was recorded. You can no longer see its entries.')
+        : g.historical ? T(verify ? 'Recorded before group records were kept: this group of {0} bookings had been verified as correct entries by you.' : 'Recorded before group records were kept: this group of {0} bookings had been approved and signed by you.', fmtN(g.n))
+          : T(verify ? 'Recorded: this group of {0} bookings had been verified as correct entries by you.' : 'Recorded: this group of {0} bookings had been approved and signed by you.', fmtN(g.n));
+      return { state: 'recorded', msg };
+    }
+    if (r.settled === 'not_recorded' && empty) return { state: 'not_recorded', msg: tr('Nothing was recorded under this group number, and it can no longer be recorded. Decide those bookings again.') };
+    if (r.settled === 'open' && empty) return { state: 'open' };
+    if (r.settled === 'reconcile') return { state: 'reconcile' };
+    return { state: 'incomplete' };
   }
   async function gpAskSetAside(text, uid, sess) {
     const ok = await ask({ title: 'Set the damaged record aside?', okText: 'Set it aside', okClass: 'danger',
       body: [el('p', { text: 'Check the review list with the HOD first: a booking that was decided shows its decision there. The damaged text is kept on this tablet as evidence; it is not deleted. Group decisions are possible again once it is set aside.' })] });
     if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
-    toast(await gpSetAside(uid, text) ? 'The damaged record was set aside on this tablet. Nothing was sent.' : NOT_SET_ASIDE);
+    const done = await gpSetAside(uid, text);
+    if (done) gpSaid.delete(gpSaidKey(uid, text));
+    toast(done ? 'The damaged record was set aside on this tablet. Nothing was sent.' : NOT_SET_ASIDE);
+    gpRedraw(sess);
+  }
+  async function gpAskSetAsideForeign(text, uid, sess) {
+    const ok = await ask({ title: 'Set the other signer\'s record aside?', okText: 'Set it aside', okClass: 'danger',
+      body: [el('p', { text: 'Its exact text is first copied to a place of its own on this tablet and read back; it is set aside only once that copy is kept. Nothing is sent to the server. Tell the original signer or the HOD.' })] });
+    if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
+    toast(await gpSetAside(uid, text, GP_FOREIGN) ? 'The other signer\'s record was set aside on this tablet; its copy is kept. Nothing was sent.'
+      : 'The other signer\'s record could not be copied, so it is kept where it is. Check that this browser can store data (not a private window, storage not full), then try again.');
     gpRedraw(sess);
   }
   /** R61 (Astra R60 H1): the frozen membership as the server records it (DecisionGroup.MembersOf): "entry id:version", sorted by the
    *  entry id (lowercase, ordinal), joined with ",". */
   const membersOf = items => items.map(i => [String(i.submissionId).toLowerCase(), String(i.version)]).sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(([id, v]) => `${id}:${v}`).join(',');
-  /** 'recorded' or 'outOfScope' for a receipt of exactly this group (number, decision and frozen membership); null for any other 200. */
+  /** R63 (Astra R62 H2): a membership as the server sends it, read strictly: [[entry id (lowercase), version], ...] for a non-empty
+   *  list of "entry id:positive version" sorted by entry id with no id twice; null for anything else. */
+  function gpMembers(s) {
+    if (typeof s !== 'string' || !s) return null;
+    const out = [];
+    for (const part of s.split(',')) {
+      const m = /^([0-9a-fA-F-]{36}):([1-9]\d{0,9})$/.exec(part);
+      if (!m || !GUID_RE.test(m[1]) || !posInt(Number(m[2]))) return null;
+      out.push([m[1].toLowerCase(), Number(m[2])]);
+    }
+    for (let i = 1; i < out.length; i++) if (!(out[i - 1][0] < out[i][0])) return null;
+    return out;
+  }
+  /** R63 (Astra R62 H2): a recorded answer for group `id` is complete only with its decision (`decision` when the tablet knows it),
+   *  a valid non-empty membership (equal to `frozen`, the membership the tablet holds, when it holds one) and, unless the group is
+   *  out of the signer's scope now, entries that are exactly the members (each entry's number in the membership, none twice, none
+   *  missing). Returns { n, outOfScope, historical }, or null. */
+  function gpRecorded(r, id, decision, frozen) {
+    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || r.groupId.toLowerCase() !== String(id).toLowerCase()) return null;
+    if (!(r.decision === 'Verify' || r.decision === 'Approve') || (decision && r.decision !== decision)) return null;
+    const ms = gpMembers(r.members);
+    if (!ms || (frozen !== undefined && ms.map(([i, v]) => `${i}:${v}`).join(',') !== frozen)) return null;
+    const historical = r.historical === true;
+    if (r.outOfScope === true) return { n: ms.length, outOfScope: true, historical };
+    if (r.outOfScope !== undefined && r.outOfScope !== false) return null;
+    if (!Array.isArray(r.entries) || r.entries.length !== ms.length) return null;
+    const ids = new Set(ms.map(m => m[0])), seen = new Set();
+    for (const e of r.entries) {
+      const s = e && typeof e === 'object' ? (e.submission && typeof e.submission === 'object' ? e.submission : e) : null;
+      const eid = s && typeof s.submissionId === 'string' ? s.submissionId.toLowerCase() : null;
+      if (!eid || !ids.has(eid) || seen.has(eid)) return null;
+      seen.add(eid);
+    }
+    return { n: ms.length, outOfScope: false, historical };
+  }
+  /** 'recorded' or 'outOfScope' for a receipt of exactly this group (number, decision and frozen membership, and R63: its entries
+   *  are exactly the members unless out of scope); null for any other 200. */
   function receiptOf(r, rec) {
-    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || r.groupId.toLowerCase() !== rec.groupId.toLowerCase()
-      || r.decision !== rec.decision || typeof r.members !== 'string' || r.members !== membersOf(rec.items)) return null;
-    if (r.outOfScope === true) return 'outOfScope';
-    return Array.isArray(r.entries) ? 'recorded' : null;
+    const g = gpRecorded(r, rec.groupId, rec.decision, membersOf(rec.items));
+    return !g ? null : g.outOfScope ? 'outOfScope' : 'recorded';
   }
   /** R62 (Astra R61 H1): only the REGISTER's refusal of this very group number is definitive: a 4xx (but 401, the session, and 408 and
    *  429, try again) whose values carry "group:<this number>". After its record lookup the server closes a number it refuses, so it
@@ -2859,7 +2980,8 @@
     if (res === 'reserved') { await groupSend(rec, sess); return; }
     if (S.session !== sess) return;
     toast(res === 'failed' ? 'This tablet could not keep the group decision, so it was not sent. Nothing was decided. Check that this browser can store data (not a private window, storage not full), then try again.'
-      : res.damaged ? 'A group decision kept on this tablet is damaged. Check it first (see "Damaged group record" on this screen). Nothing was sent.'
+      : res.foreign ? 'A group decision saved in your place on this tablet belongs to another signer. Set it aside first (see "Group record of another signer" on this screen). Nothing was sent.'
+      : res.damaged ?'A group decision kept on this tablet is damaged. Check it first (see "Damaged group record" on this screen). Nothing was sent.'
         : 'Another group decision of yours is waiting for confirmation (sent from another tab or window), so this one was not sent. Check the pending group, then decide this row again.');
     gpRedraw(sess);
   }

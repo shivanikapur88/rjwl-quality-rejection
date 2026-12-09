@@ -267,7 +267,7 @@ public sealed class EfRegisterStore : IRegisterStore
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
             Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route)).ToList(),
-            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode)).ToList(),
+            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode, d.Id)).ToList(),
         }).ToList();
     }
 
@@ -432,7 +432,10 @@ public sealed class EfRegisterStore : IRegisterStore
 
     /// <summary>R62 (Astra R61 M3): the original bookings that an approved reversal removed, following each reversal's target up its chain
     /// of amendments to the original (as PostedView.Resolve finds the root). Reversals are signed one by one by the plant Quality
-    /// Manager, so the set is small; the walk stops at the original or at a loop.</summary>
+    /// Manager, so the set is small; the walk stops at the original or at a loop.
+    /// R63 (Astra R62 M3): removed in the FINAL state, as the posted figures resolve it: of everything approved below the original
+    /// (amendments and reversals, any depth), the one approved last is in force. A reversal approved last removes the booking; an
+    /// amendment approved after the reversal restores it (the booking awaits its result again, and takes it).</summary>
     private async Task<IReadOnlyCollection<Guid>> ReversedRootsAsync()
     {
         var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
@@ -449,7 +452,70 @@ public sealed class EfRegisterStore : IRegisterStore
             foreach (var m in up)
                 if (m.AmendsSubmissionId is Guid parent) frontier.Add(parent); else roots.Add(m.SubmissionId);
         }
-        return roots;
+        if (roots.Count == 0) return roots;
+        var chain = await ChainDownAsync(roots);
+        var removed = new HashSet<Guid>();
+        foreach (var root in roots)
+        {
+            var last = chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootIn(chain, kv.Key) == root)
+                .OrderBy(kv => kv.Value.ApprovedAt).ThenBy(kv => kv.Value.ApprovalSeq).Select(kv => (bool?)kv.Value.Reversal).LastOrDefault();
+            if (last == true) removed.Add(root);
+        }
+        return removed;
+    }
+
+    /// <summary>R63: one row of a booking's chain (the booking or an amendment or reversal below it), with its current version's payload.</summary>
+    private sealed record ChainRow(Guid? Amends, string Status, bool Reversal, DateTime? ApprovedAt, DateOnly Date, string Payload, long ApprovalSeq = 0);
+
+    /// <summary>R63 (Astra R62 M7): every row of the chains below <paramref name="roots"/> (the roots included), at ANY depth: the walk goes on
+    /// until no row it has not seen is found, so a loop ends and no chain is cut short (R62 stopped after 64 levels and judged the
+    /// partial chain).</summary>
+    private async Task<Dictionary<Guid, ChainRow>> ChainDownAsync(IEnumerable<Guid> roots)
+    {
+        var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
+        var versions = _db.Set<RegisterVersionRow>().AsNoTracking();
+        var decisions = _db.Set<RegisterDecisionRow>().AsNoTracking();
+        var chain = new Dictionary<Guid, ChainRow>();
+        var frontier = roots.Distinct().ToList();
+        var asked = new HashSet<Guid>();
+        while (frontier.Count > 0)
+        {
+            var ids = frontier.Where(asked.Add).ToList();
+            if (ids.Count == 0) break;
+            var rows = await (from s in subs
+                              join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                              where ids.Contains(s.SubmissionId) || (s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value))
+                              select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload,
+                                           Seq = decisions.Where(d => d.SubmissionId == s.SubmissionId && (d.Decision == Decisions.Verify || d.Decision == Decisions.Approve)).Max(d => (long?)d.Id) }).ToListAsync();
+            frontier = [];
+            foreach (var r in rows)
+                if (chain.TryAdd(r.SubmissionId, new ChainRow(r.AmendsSubmissionId, r.Status, r.IsReversal, r.ApprovedAt, r.ProductionDate, r.Payload, r.Seq ?? 0)) && !asked.Contains(r.SubmissionId))
+                    frontier.Add(r.SubmissionId);
+        }
+        return chain;
+    }
+
+    /// <summary>The original a row of <paramref name="chain"/> belongs to (up its amendment links; a loop stops).</summary>
+    private static Guid RootIn(Dictionary<Guid, ChainRow> chain, Guid id)
+    {
+        var seen = new HashSet<Guid>();
+        while (chain.TryGetValue(id, out var c) && c.Amends is Guid next && chain.ContainsKey(next) && seen.Add(id)) id = next;
+        return id;
+    }
+
+    public async Task<IReadOnlyList<Submission>> ChainAsync(Guid rootId)
+    {
+        var ids = (await ChainDownAsync([rootId])).Keys.ToList();
+        return ids.Count == 0 ? [] : await Load(_db.Set<RegisterSubmissionRow>().Where(x => ids.Contains(x.SubmissionId)));
+    }
+
+    public async Task<IReadOnlyList<TaggedDecision>> GroupTaggedDecisionsAsync(Guid groupId)
+    {
+        var tag = $"Group {groupId:N} (";
+        return (await _db.Set<RegisterDecisionRow>().AsNoTracking()
+            .Where(d => (d.Decision == Decisions.Verify || d.Decision == Decisions.Approve) && d.Note != null && d.Note.StartsWith(tag))
+            .OrderBy(d => d.Id).Select(d => new { d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note }).ToListAsync())
+            .Select(d => new TaggedDecision(d.SubmissionId, d.VersionNo, d.Decision, d.DecidedBy, d.Note)).ToList();
     }
 
     public async Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision d)
@@ -642,31 +708,17 @@ public sealed class EfRegisterStore : IRegisterStore
         }
         Guid RootOf(Guid id) { var seen = new HashSet<Guid>(); while (parent.TryGetValue(id, out var p) && p is Guid next && seen.Add(id)) id = next; return id; }
         var roots = candidates.Select(c => RootOf(c.SubmissionId)).ToHashSet();
-        // every member of those chains (down from each original), with the version in force
-        var chain = new Dictionary<Guid, (Guid? Amends, string Status, bool Reversal, DateTime? ApprovedAt, DateOnly Date, string Payload)>();
-        var frontier = roots.ToList();
-        var guard = 0;
-        while (frontier.Count > 0 && guard++ < 64)
-        {
-            var ids = frontier;
-            var rows = await (from s in subs
-                              join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
-                              where ids.Contains(s.SubmissionId) || (s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value))
-                              select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload }).ToListAsync();
-            frontier = [];
-            foreach (var r in rows)
-                if (chain.TryAdd(r.SubmissionId, (r.AmendsSubmissionId, r.Status, r.IsReversal, r.ApprovedAt, r.ProductionDate, r.Payload)) && !ids.Contains(r.SubmissionId)) frontier.Add(r.SubmissionId);
-        }
+        // every member of those chains (down from each original), with the version in force. R63 (Astra R62 M7): at any depth
+        var chain = await ChainDownAsync(roots);
         var result = new List<(Guid Id, DateOnly Date)>();
         foreach (var root in roots)
         {
             if (!chain.TryGetValue(root, out var o) || o.Status == SubmissionStatus.Voided || o.Reversal) continue;
             var payload = o.Payload; var removed = false;
-            foreach (var a in chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootOf2(kv.Key) == root).OrderBy(kv => kv.Value.ApprovedAt))
+            foreach (var a in chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootIn(chain, kv.Key) == root).OrderBy(kv => kv.Value.ApprovedAt).ThenBy(kv => kv.Value.ApprovalSeq))
                 if (a.Value.Reversal) removed = true; else { payload = a.Value.Payload; removed = false; }
             if (!removed && FailOn(payload)) result.Add((root, o.Date));
         }
-        Guid RootOf2(Guid id) { var seen = new HashSet<Guid>(); while (chain.TryGetValue(id, out var c) && c.Amends is Guid next && seen.Add(id)) id = next; return id; }
         // amendments still awaiting approval: a failure of the wheel they name
         foreach (var c in candidates.Where(c => c.AmendsSubmissionId is not null && c.Status != SubmissionStatus.Approved))
             if (chain.TryGetValue(c.SubmissionId, out var a)) result.Add((c.SubmissionId, a.Date));

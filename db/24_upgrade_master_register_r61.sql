@@ -26,8 +26,8 @@
      one is switched on WITH CHECK (every stored version is checked again); qa.RegisterReservedGroupIds without a primary key gets
      PK_RegisterReservedGroupIds; the append-only trigger is written again if missing or not exactly as below, and switched on.
    - Check of the result (50242), still inside the transaction: Route nvarchar(20) NULL; CK_RegisterVersions_Route on
-     qa.RegisterVersions, switched on, trusted and exactly "Route IS NULL OR Route = N'HodResolution'" (spaces, line breaks,
-     brackets and parentheses ignored; either order); qa.RegisterReservedGroupIds with GroupId uniqueidentifier NOT NULL, ReservedAt
+     qa.RegisterVersions, switched on, trusted and exactly "Route IS NULL OR Route = N'HodResolution'" (either order; R63: the text
+     SQL Server keeps, "([Route] IS NULL OR [Route]=N'HodResolution')", compared exactly, so the literal is compared as written); qa.RegisterReservedGroupIds with GroupId uniqueidentifier NOT NULL, ReservedAt
      datetime2 NOT NULL and a switched-on primary key of exactly (GroupId); qa.TR_RegisterReservedGroupIds_AppendOnly on that table,
      switched on, AFTER UPDATE and DELETE, as written below. Anything else rolls the whole transaction back and stops with 50242:
      nothing is changed and no SchemaVersions row is written. A same-named object this script cannot repair (for example a route
@@ -64,12 +64,14 @@ SET @Squeezed = REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(@Trigger, N'CREATE OR AL
 
 BEGIN TRANSACTION;
 -- 1. The recorded route. The check as it is kept: CK_RegisterVersions_Route on qa.RegisterVersions, exactly
---    "Route IS NULL OR Route = N'HodResolution'" in either order (spaces, line breaks, brackets and parentheses ignored).
+--    "Route IS NULL OR Route = N'HodResolution'" in either order. R63 (Astra R62 M4): compared with the text SQL Server keeps for
+--    that rule, exactly (binary), so the literal is compared as written: a check of N'Hod Resolution' (a space inside the literal)
+--    is another rule, dropped and added again here. R62 removed every space, inside the literal too, and could keep such a check.
 IF COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
     EXEC (N'ALTER TABLE qa.RegisterVersions ADD Route nvarchar(20) NULL;');
 SELECT @Right = COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route'
-    AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N''), N'(', N''), N')', N'') COLLATE Latin1_General_BIN2
-        IN (N'RouteISNULLORRoute=N''HodResolution''', N'Route=N''HodResolution''ORRouteISNULL');
+    AND definition COLLATE Latin1_General_BIN2
+        IN (N'([Route] IS NULL OR [Route]=N''HodResolution'')', N'([Route]=N''HodResolution'' OR [Route] IS NULL)');
 IF @Right = 0 AND EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route')
     EXEC (N'ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route;');   -- another rule under this name: added again below
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterVersions_Route' AND parent_object_id = OBJECT_ID(N'qa.RegisterVersions'))
@@ -102,8 +104,8 @@ EXEC (N'INSERT INTO qa.RegisterReservedGroupIds (GroupId)
 -- R62 (Astra R61 M5): the result is checked before it is kept (the same rule for the route check as at step 1)
 SELECT @Right = COUNT(*) FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route'
     AND is_disabled = 0 AND is_not_trusted = 0
-    AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N''), N'(', N''), N')', N'') COLLATE Latin1_General_BIN2
-        IN (N'RouteISNULLORRoute=N''HodResolution''', N'Route=N''HodResolution''ORRouteISNULL');
+    AND definition COLLATE Latin1_General_BIN2
+        IN (N'([Route] IS NULL OR [Route]=N''HodResolution'')', N'([Route]=N''HodResolution'' OR [Route] IS NULL)');
 IF @Right <> 1
    OR NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'Route'
                   AND TYPE_NAME(system_type_id) = N'nvarchar' AND max_length = 40 AND is_nullable = 1)

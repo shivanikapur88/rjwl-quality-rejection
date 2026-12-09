@@ -209,7 +209,8 @@ public static class Awaiting
     public const string HodCorrection = "hod_correction";
 }
 
-public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null);
+/// <param name="Seq">R63: the order the decision was recorded in (the row's identity), so decisions stamped at the same instant keep their order.</param>
+public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null, long Seq = 0);
 
 public sealed record Submission
 {
@@ -234,6 +235,9 @@ public sealed record Submission
     public IReadOnlyList<SubmissionDecision> Decisions { get; init; } = [];
     public RegisterPayload Current => Versions.First(v => v.VersionNo == CurrentVersion).Payload;
     public RegisterPayload? ApprovedPayload => ApprovedVersion is int n ? Versions.First(v => v.VersionNo == n).Payload : null;
+    /// <summary>R63: the order of the approval among all decisions (the last Verify or Approve recorded on this row), which breaks a tie
+    /// of <see cref="ApprovedAt"/> (two approvals stamped at the same instant).</summary>
+    public long ApprovalSeq => Decisions.Where(d => d.Decision is Register.Decisions.Verify or Register.Decisions.Approve).Select(d => d.Seq).DefaultIfEmpty().Max();
 }
 
 public static class ShiftCloseStatus

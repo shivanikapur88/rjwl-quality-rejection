@@ -253,6 +253,8 @@
       ]);
       if (seq !== loadSeq) return;   // a later click started another load
       lastReport = r; showAllPareto = false; showAllEntries = false; entriesMode = 'rejections'; lastApplied = applied;
+      // R63 (Astra R62 M2): this load's list from here on: a switch made before this point belonged to the earlier selection
+      const detail = ++detailSeq;
       // Chip labels from a shared link are replaced by the names in the report (a link cannot relabel another machine).
       const m = drill.machineId && r.topMachines.find(x => String(x.machineId) === drill.machineId);
       // A label that cannot be confirmed (not among the report's machines) is shown as the id, not the link's text;
@@ -271,7 +273,9 @@
         list = await api('/api/reports/entries?' + query({ limit: '100', excludeShops: r.unavailableShops.join(',') }, applied)).catch(e => ({ error: e }));
         if (seq !== loadSeq) return;
       }
-      renderEntries(list);
+      // R63 (Astra R62 M2): the person may have switched the list (Show these entries) while the rejections were read again without
+      // the unavailable shop: that later request draws its own list, under its own heading, and this one changes nothing
+      if (detail === detailSeq && entriesMode === 'rejections') renderEntries(list);
       text(el('announce'), `Showing ${fmt(r.total.quantity)} rejected parts` + (el('chips').childElementCount ? `, filtered by ${[...el('chips').children].map(c => c.dataset.label).join(', ')}` : '') + '.');
       // The selection the numbers on screen belong to: as REQUESTED (dates typed while it loaded are not part of it), with
       // the drill-down labels confirmed by this answer.

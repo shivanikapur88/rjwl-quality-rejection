@@ -106,6 +106,24 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | An HOD's return of a month-end correction carries its reason and goes back to the HODs, not to the maker | `DecideAsync` (Return), `ReturnedToHods`, `Awaiting.HodCorrection` | `Register:MonthEndLockDays` |
 | db/24 writes its completion row only after its own check of the result passes | `db/24` (50241, 50242), readiness | – |
 
+## H. R63: Astra's review of R62
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R63"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A group number used on decisions recorded before db/23 is never answered "not recorded". When its decisions establish one group of the signer (one signer, one decision, one decision per entry, as many entries as the note names) the signer gets the reconstructed receipt; otherwise the answer is "reconcile" (the HOD checks the decisions; nothing is decided again). A retry of exactly that group is answered as recorded | `RegisterService.HistoricalGroupAsync`, `SettleGroupAsync`, `GroupDecideOnceAsync`; `EfRegisterStore.GroupTaggedDecisionsAsync` | – |
+| A number is closed ("not recorded", final) only by its signer's settle of a record the tablet holds intact. A damaged record, which the tablet cannot bind to its signer, is looked up read-only (`GET decisions/group/{id}`): "open" means nothing is recorded yet and a request on its way may still be recorded. A record of another signer is never checked from this sign-in | `SettleGroupAsync(close: false)`, `LookupGroup`; `register.js` damaged-record path | – |
+| The tablet accepts a group receipt only with its complete frozen membership; entries it receives must match it | `register.js` receipt checks | – |
+| A leak-test amendment is judged against the booking as it stands (its latest approved amendment), not the row it names. "The same wheel" means the wheel in force; the booking's own chain is never an "earlier test" | `RegisterService.InForceAsync`, `LeakRetestAsync`, `AmendmentLeakAsync` | `Register:LeakNoRetest` |
+| Whether a rework booking awaits its PASS/FAIL follows its final state: of everything approved below it, the last approved decides (a reversal removes it; a later amendment restores it) | `EfRegisterStore.ReversedRootsAsync` | – |
+| "The last approved" is the last in approval time; approvals stamped at the same instant keep the order in which they were recorded | `Submission.ApprovalSeq`, `EfRegisterStore.ChainDownAsync`; every reader of the latest approved amendment | – |
+| A booking's chain of amendments is read to its end, however long | `EfRegisterStore.ChainDownAsync`, `LeakFailuresAsync` | – |
+| The shift schedule in force before the S1/S2 cutover is named, not guessed from the table. A retired shift has that schedule's hours on bookings dated before the cutover; any other retired shift, or a historical code on or after the cutover, has no established hours (a machine booking is refused with `shift_hours_unknown`) | `ShiftCalendar` (`HistoricalCodes`, `HistoricalUntil`), `ShiftCalendarProvider` | `Register:HistoricalShifts` (default `A,B,C`), `Register:ShiftCutover` |
+| A PT or FI rejection without a machine needs no shift hours | `CheckMachineAsync` | – |
+| Another HOD's return of a month-end correction needs both the reason and the note, for every reason. A verifier's ordinary return needs the note only for "Other" | `CheckDecisionAsync` (Return) | `Register:MonthEndLockDays` |
+| db/24 and readiness compare the route check with the text SQL Server keeps for it, exactly: a different literal (even one space) is another rule, replaced by db/24 and reported by readiness | `db/24`, `HealthController.RegisterGrantsSql` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
