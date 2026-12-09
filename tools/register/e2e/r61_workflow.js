@@ -414,3 +414,5 @@ async function hodQueue(browser, base) {
 const checks = { receiptUnidentified, receiptOutOfScope, refusedReused, transientKept, tabsNoOverwrite, tabsNoCrossClear, storageWriteFails, amendmentWaits, amendmentUnreadable, outcomePaged, summaryRegion, hodQueue };
 module.exports = async function r61(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+// R63: run alone (node tools/register/e2e/r61_workflow.js) with the loopback runner of r63_workflow.js
+if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r61_workflow').catch(e => { console.error(e); process.exitCode = 1; });
