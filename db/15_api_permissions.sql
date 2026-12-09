@@ -89,7 +89,7 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.RegisterStationMachines', N'SELECT, INSERT, DELETE'),   -- db/19: machines at each station
         (N'qa.RegisterSubmissions', N'SELECT, INSERT'),
         (N'qa.RegisterSubmissions', N'UPDATE (Status, CurrentVersion, ApprovedVersion, ApprovedBy, ApprovedAt, Signature)'),
-        (N'qa.RegisterVersions',    N'SELECT, INSERT'),                   -- append-only
+        (N'qa.RegisterVersions',    N'SELECT, INSERT, VIEW DEFINITION'),  -- append-only; R62: VIEW DEFINITION lets readiness read the route check's rule (db/24)
         (N'qa.RegisterDecisions',   N'SELECT, INSERT, VIEW DEFINITION'),  -- append-only; R58: VIEW DEFINITION lets the readiness check read
                                                                           -- the one-signer index's filter (it is NULL without it); this table only
         (N'qa.ShiftCloses',         N'SELECT, INSERT, UPDATE'),
