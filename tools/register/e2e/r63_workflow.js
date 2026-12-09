@@ -34,6 +34,8 @@ const { membersOf, receiptFor, entryOf } = H60;
 const { regPage, newState, approveRow, twoRows, hodFixed, hodQueue, hodSection, rowOpen, SLOT, ARCHIVE } = H62;
 
 const FOREIGN = 'qr-reg-group-foreign:';
+// R63: with R63_SHOTS=<dir>, the three new tablet states are also saved as screenshots (synthetic, mocked server); off by default
+const shot = async (page, name) => { const dir = process.env.R63_SHOTS; if (!dir) return; await page.screenshot({ path: require('node:path').join(dir, name + '.jpg'), type: 'jpeg', quality: 80, fullPage: true }); };
 const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-')).map(k => [k, localStorage.getItem(k)])));
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
@@ -156,6 +158,7 @@ async function h3_owner_mismatch_no_settle(browser, base) {
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: text } });
     try {
       await page.getByRole('heading', { name: 'Group record of another signer' }).waitFor({ timeout: 4000 });
+      if (text === intact) await shot(page, 'r63_h3_group_record_of_another_signer_tablet');
       await page.getByText('A group decision saved in your place on this tablet belongs to another signer, so it is not checked or sent under your sign-in. The original signer must check it on their own sign-in, or the HOD reconciles it. No other decision can be made here until it is set aside.').waitFor({ timeout: 2000 });
       assert.equal(await page.getByRole('button', { name: /^Check the (damaged|pending) group$/ }).count(), 0, 'nothing to check with the server');
       await rowOpen(page, 'Synthetic Defect A').click();
@@ -207,6 +210,7 @@ async function h3_damaged_uses_readonly_lookup(browser, base) {
       assert.equal((await stored(page))[SLOT + '43'], text, '"open" keeps the slot');
       assert.equal(await page.locator('.gp-said').innerText(), OPEN);
     }
+    await shot(page, 'r63_h3_damaged_record_lookup_open_tablet');
     assert.ok(st.reads.every(r => !/\/settle$/.test(r)), 'no settle request at all');
     await page.getByRole('button', { name: 'Set the damaged record aside' }).click();
     await toastAfter(page, () => page.locator('#dlgOk').click(), 'The damaged record was set aside on this tablet. Nothing was sent.');
@@ -377,6 +381,7 @@ async function l1_returned_to_hods_heading(browser, base) {
       await card.getByRole('heading', { level: 2, name: 'Returned to me (1)' }).waitFor({ timeout: 4000 });
       await card.getByRole('heading', { name: 'Returned to the HODs (1)' }).waitFor({ timeout: 2000 });
       await card.getByText('The HODs correct these after month-end. Nothing to do here.').waitFor({ timeout: 2000 });
+      await shot(page, 'r63_l1_returned_to_me_and_to_the_hods_tablet');
       const [myList, hodList] = [card.locator('ul.list').nth(0), card.locator('ul.list').nth(1)];
       assert.equal(await myList.locator('li.entry').count(), 1);
       assert.match(await myList.innerText(), /Synthetic Defect C/);
