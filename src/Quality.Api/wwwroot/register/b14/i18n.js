@@ -251,6 +251,8 @@ const I18N = (() => {
     "This entry was already booked again at {0} (entry {1}). Your change was not made. To change it, correct that entry.": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})। आपका बदलाव नहीं हुआ। बदलने के लिए उस एंट्री को सुधारें।",
     "This entry was already booked again at {0} (entry {1}).": "यह एंट्री पहले ही {0} पर फिर से बुक हो चुकी है (एंट्री {1})।",
     "Keep the note to {0} characters.": "नोट {0} अक्षरों तक रखें।",
+    // R63 (Astra R62 M5/M6): the retired-shift refusal, shown from its code and values
+    "The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.": "शिफ्ट {0} के {1} के घंटे तय नहीं हो सकते (यह उस दिन लागू शेड्यूल की शिफ्ट नहीं है), इसलिए मशीन की जाँच उस शिफ्ट से नहीं हो सकती। एडमिनिस्ट्रेटर से पुरानी शिफ्टें (Register:HistoricalShifts) और शिफ्ट टेबल जाँचने को कहें; कुछ भी दर्ज नहीं हुआ।",
     "Provisional: entries were being decided while these figures were read. Refresh to read them again.": "अस्थायी: ये आँकड़े पढ़ते समय एंट्री पर निर्णय हो रहे थे। फिर से पढ़ने के लिए रीफ़्रेश करें।",
     "1 adjustment awaiting the HOD's approval": "1 समायोजन HOD की स्वीकृति के लिए बाकी",
     // R56: rebook at the right station/day/shift, what the reviewer signs, adjustments awaiting the HOD, amendment pages

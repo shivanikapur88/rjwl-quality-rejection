@@ -221,6 +221,8 @@
     rebook_differs: 'This entry was already booked again at {0} (entry {1}). Your change was not made. To change it, correct that entry.',
     already_rebooked: 'This entry was already booked again at {0} (entry {1}).',
     note_too_long: 'Keep the note to {0} characters.',
+    // R63 (Astra R62 M5/M6): a booking on a shift whose hours cannot be established (shift, date)
+    shift_hours_unknown: 'The hours of shift {0} on {1} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.',
   };
   const PLACE_ARGS = new Set(['rebook_differs', 'already_rebooked']);
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);

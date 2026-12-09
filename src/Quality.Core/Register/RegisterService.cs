@@ -433,7 +433,7 @@ public sealed class RegisterService
 
     /// <summary>The machine named on an entry must be one of the station's machines in service in that shift; a station with
     /// machines mapped needs one on production, rejects and leak tests. Null when the machine is acceptable.</summary>
-    private async Task<(string Code, string Message)?> CheckMachineAsync(Station station, DateOnly date, string shift, string kind, int? machineId)
+    private async Task<(string Code, string Message, string[] Args)?> CheckMachineAsync(Station station, DateOnly date, string shift, string kind, int? machineId)
     {
         // R63 (Astra R62 M6): the station's own rule first: a PT or FI rejection names no machine, so with none named there is nothing
         // to check against the shift's hours (a historical FI rejection on a retired shift is not refused for hours it does not need)
@@ -442,31 +442,31 @@ public sealed class RegisterService
         // R62 (Astra R61 M6): a retired shift whose hours the shift table cannot establish is flagged, not checked against the whole day.
         // R63 (Astra R62 M5): the hours are those of the schedule in force on the booking's date (see ShiftCalendar.HoursUnknown)
         if (_calendar is not null && (await _calendar.GetAsync()).HoursUnknown(shift, date))
-            return ("shift_hours_unknown", $"The hours of shift {shift} on {date:yyyy-MM-dd} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.");
+            return ("shift_hours_unknown", $"The hours of shift {shift} on {date:yyyy-MM-dd} cannot be established (it is not a shift of the schedule in force on that day), so the machine cannot be checked against that shift. Ask the administrator to check the historical shifts (Register:HistoricalShifts) and the shift table; nothing was recorded.", [shift, date.ToString("yyyy-MM-dd")]);
         var (from, to) = await WindowAsync(date, shift);
         var all = await StationsDuringAsync(from, to);
         var then = all.FirstOrDefault(x => x.Code == station.Code) ?? station;
         if (machineId is not int mid)
-            return then.Machines.Count > 0 ? ("machine_required", "Choose the machine.") : null;
+            return then.Machines.Count > 0 ? ("machine_required", "Choose the machine.", []) : null;
         var m = await _master.GetMachineAsync(mid);
-        if (m is null || m.ShopId != station.ShopId) return ("machine_not_in_shop", "This machine is not in the station's shop.");
+        if (m is null || m.ShopId != station.ShopId) return ("machine_not_in_shop", "This machine is not in the station's shop.", []);
         var shopRoster = await RosterAsync(station.ShopId, date, shift);
-        if (!shopRoster.Contains(mid)) return ("machine_retired", "This machine was not in service on that day.");
-        if (!StationMachines.AtStation(then, all, shopRoster).Contains(mid)) return ("machine_not_at_station", "This machine does not work at this station.");
+        if (!shopRoster.Contains(mid)) return ("machine_retired", "This machine was not in service on that day.", []);
+        if (!StationMachines.AtStation(then, all, shopRoster).Contains(mid)) return ("machine_not_at_station", "This machine does not work at this station.", []);
         return null;
     }
 
     /// <summary>R56 (Astra R55 M1): a reject found at PT or FI names when the wheel was CAST. With two levels (the plant's request)
     /// the casting date and shift are required, on a new entry and on a correction; at any level the casting shift must be one of
     /// the plant's shifts and the wheel cannot be cast after the day it was found. Null when the entry is acceptable.</summary>
-    private async Task<(string Code, string Message)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate)
+    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate)
     {
         if (kind != RegisterKinds.Rejection || station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
         if (_options.TwoLevel && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
-            return ("casting_required", "Give the casting date and shift of the wheel.");
+            return ("casting_required", "Give the casting date and shift of the wheel.", []);
         if (p.CastingShift is { } cs && !(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == cs))
-            return ("casting_shift_unknown", "Choose the casting shift from the plant's shifts.");
-        if (p.CastingDate is DateOnly cd && cd > productionDate) return ("casting_after_detection", "The casting date is after the day the reject was found.");
+            return ("casting_shift_unknown", "Choose the casting shift from the plant's shifts.", []);
+        if (p.CastingDate is DateOnly cd && cd > productionDate) return ("casting_after_detection", "The casting date is after the day the reject was found.", []);
         return null;
     }
 
@@ -497,7 +497,7 @@ public sealed class RegisterService
         {
             if (x.Kind != RegisterKinds.Production || x.AmendsSubmissionId is not null || x.SubmissionId == self || x.SubmissionId == replaces || x.Status == SubmissionStatus.Voided) continue;
             // the figure that stands for x: its latest approved amendment, if any (a reversal takes it out)
-            var last = amended[x.SubmissionId].OrderBy(a => a.ApprovedAt).LastOrDefault();
+            var last = amended[x.SubmissionId].OrderBy(a => a.ApprovedAt).ThenBy(a => a.ApprovalSeq).LastOrDefault();
             if (last?.IsReversal == true) continue;
             var cur = last?.Current ?? x.Current;
             if (cur.MachineId == pm && (cur.Produced == 0 || p.Produced == 0 || (cur.ModelId == p.ModelId && cur.DieId == p.DieId))) return true;
@@ -593,7 +593,7 @@ public sealed class RegisterService
         var own = chain.Select(c => c.SubmissionId).Append(root.SubmissionId).Append(target.SubmissionId).ToHashSet();
         var inForce = root.ApprovedPayload ?? root.Current;
         foreach (var a in chain.Where(c => c.SubmissionId != root.SubmissionId && c.SubmissionId != exclude && c.AmendsSubmissionId is not null
-                     && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).OrderBy(c => c.ApprovedAt))
+                     && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).OrderBy(c => c.ApprovedAt).ThenBy(c => c.ApprovalSeq))
             inForce = a.IsReversal ? null : a.ApprovedPayload ?? a.Current;
         return (inForce, own);
     }
@@ -678,7 +678,7 @@ public sealed class RegisterService
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
             var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
-            if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message);
+            if (check is { } bad) return Fail<SubmitResult>(ErrorKind.Validation, bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
         // close cannot slip between the check and the insert and two entries for one machine-shift cannot both pass.
@@ -921,9 +921,9 @@ public sealed class RegisterService
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
-                return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
+                return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message, bad.Args);
             if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate) is { } badCast)
-                return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message);
+                return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message, badCast.Args);
         }
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
         if (_hook?.CorrectBeforeLock is { } beforeLock) await beforeLock();
@@ -997,7 +997,7 @@ public sealed class RegisterService
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
         if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
         if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
-            return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message);
+            return Fail<SubmissionView>(ErrorKind.Validation, bad.Code, bad.Message, bad.Args);
         var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
         if (_hook?.RebookBeforeLock is { } overtake) await overtake();
         try

@@ -267,7 +267,7 @@ public sealed class EfRegisterStore : IRegisterStore
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
             Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route)).ToList(),
-            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode)).ToList(),
+            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode, d.Id)).ToList(),
         }).ToList();
     }
 
@@ -458,14 +458,14 @@ public sealed class EfRegisterStore : IRegisterStore
         foreach (var root in roots)
         {
             var last = chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootIn(chain, kv.Key) == root)
-                .OrderBy(kv => kv.Value.ApprovedAt).Select(kv => (bool?)kv.Value.Reversal).LastOrDefault();
+                .OrderBy(kv => kv.Value.ApprovedAt).ThenBy(kv => kv.Value.ApprovalSeq).Select(kv => (bool?)kv.Value.Reversal).LastOrDefault();
             if (last == true) removed.Add(root);
         }
         return removed;
     }
 
     /// <summary>R63: one row of a booking's chain (the booking or an amendment or reversal below it), with its current version's payload.</summary>
-    private sealed record ChainRow(Guid? Amends, string Status, bool Reversal, DateTime? ApprovedAt, DateOnly Date, string Payload);
+    private sealed record ChainRow(Guid? Amends, string Status, bool Reversal, DateTime? ApprovedAt, DateOnly Date, string Payload, long ApprovalSeq = 0);
 
     /// <summary>R63 (Astra R62 M7): every row of the chains below <paramref name="roots"/> (the roots included), at ANY depth: the walk goes on
     /// until no row it has not seen is found, so a loop ends and no chain is cut short (R62 stopped after 64 levels and judged the
@@ -474,6 +474,7 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
         var versions = _db.Set<RegisterVersionRow>().AsNoTracking();
+        var decisions = _db.Set<RegisterDecisionRow>().AsNoTracking();
         var chain = new Dictionary<Guid, ChainRow>();
         var frontier = roots.Distinct().ToList();
         var asked = new HashSet<Guid>();
@@ -484,10 +485,11 @@ public sealed class EfRegisterStore : IRegisterStore
             var rows = await (from s in subs
                               join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
                               where ids.Contains(s.SubmissionId) || (s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value))
-                              select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload }).ToListAsync();
+                              select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload,
+                                           Seq = decisions.Where(d => d.SubmissionId == s.SubmissionId && (d.Decision == Decisions.Verify || d.Decision == Decisions.Approve)).Max(d => (long?)d.Id) }).ToListAsync();
             frontier = [];
             foreach (var r in rows)
-                if (chain.TryAdd(r.SubmissionId, new ChainRow(r.AmendsSubmissionId, r.Status, r.IsReversal, r.ApprovedAt, r.ProductionDate, r.Payload)) && !asked.Contains(r.SubmissionId))
+                if (chain.TryAdd(r.SubmissionId, new ChainRow(r.AmendsSubmissionId, r.Status, r.IsReversal, r.ApprovedAt, r.ProductionDate, r.Payload, r.Seq ?? 0)) && !asked.Contains(r.SubmissionId))
                     frontier.Add(r.SubmissionId);
         }
         return chain;
@@ -713,7 +715,7 @@ public sealed class EfRegisterStore : IRegisterStore
         {
             if (!chain.TryGetValue(root, out var o) || o.Status == SubmissionStatus.Voided || o.Reversal) continue;
             var payload = o.Payload; var removed = false;
-            foreach (var a in chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootIn(chain, kv.Key) == root).OrderBy(kv => kv.Value.ApprovedAt))
+            foreach (var a in chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootIn(chain, kv.Key) == root).OrderBy(kv => kv.Value.ApprovedAt).ThenBy(kv => kv.Value.ApprovalSeq))
                 if (a.Value.Reversal) removed = true; else { payload = a.Value.Payload; removed = false; }
             if (!removed && FailOn(payload)) result.Add((root, o.Date));
         }
