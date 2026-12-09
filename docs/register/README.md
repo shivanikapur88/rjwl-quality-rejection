@@ -613,6 +613,33 @@ Astra found R60 fit for an isolated synthetic rehearsal and a supervised diagnos
 3. `db/21` is still a template run only at the agreed cutover, on separate authorization.
 4. Check `Reports:SettingNotRejectionFrom`: unset, or `yyyy-MM-dd`.
 
+## Round R62 (Astra's review of R61)
+
+Astra found R61 fit for the rehearsal and for a tablet trial on the isolated test instance. Plant-server installation, parallel running and live capture stay on hold. R62 fixes the findings. What each finding became is in [DECISIONS_R59.md](DECISIONS_R59.md), section G.
+
+| Finding | What R62 does | Test |
+|---|---|---|
+| H1 group refusal | Every refusal of a group names its group (the last of `args` is `group:<number>`). The tablet clears a pending group only on a receipt or on a 4xx refusal (not 401, 408 or 429) that names it. A refusal is final: the server closes the number (`qa.RegisterReservedGroupIds`), so a late or repeated copy can never record it. The group record is read before the signer's role, so a recorded group is answered as recorded after a role change. `POST decisions/group/{groupId}/settle` answers `recorded` (with the receipt) or `not_recorded` (and closes the number) | `R62_H1_…`; mocked `h1_proxy403_keeps_slot`, `h1_marker_refusal_clears`, `h1_role_change_receipt` (the pending group shows on every screen, so a signer who lost the reviewer role can still check it) |
+| H2 next person's session | The session is captured when the group is confirmed. A request bound to it is sent only while that very session is current, with its own token (checked again once the Web Lock is held). Another person's pending group stays in its signer's slot and is never shown or sent | mocked `h2_signer_change_during_lock` |
+| H3 damaged pending record | The slot reads as empty, a group, or damaged. A damaged record is never overwritten and blocks that signer's decisions. If its group number can be read, "Check the damaged group" asks the settle endpoint; otherwise the signer checks with the HOD and may set it aside. The exact text is first copied aside and read back. Without Web Locks, groups are paused (single decisions still work) | mocked `h3_damaged_record_blocks_and_settles`, `h3_no_weblocks_pauses_group` |
+| H4 group and amendments | A group refuses an amendment (`400 group_amendment`, the whole group, nothing recorded). An amendment is approved alone, where the leak no-retest check runs | `R62_H4_…` |
+| H5 month-end in the write | The month-end lock is checked after the wheel and leak locks, at the time stamped on the version, for punch, correction and rebook. A write that crosses month-end while it waits is refused | `R62_H5_…` (synthetic clock moved at the wheel lock) |
+| M1 dashboard detail race | Each request for the entries list is numbered; a late answer is drawn only if its number and list kind are still current | mocked `m1_dashboard_delayed_usage_rows` |
+| M2 GDC view and CNC usage | After the setting-rule date, usage is read only from register bookings in the view's own shops. The old source rows are read only for dates before the rule, so a GDC-only view has no CNC usage after it | `R62_M2_…`; `R61_M6_…` updated |
+| M3 reversal through amendments | A reversal is traced up the amendment chain to the original rework booking, however many amendments lie between. That booking leaves the awaiting-result list, and the result write refuses it | `R62_M3_…` |
+| M4 corrected leak FAIL | The barred wheel is the one in the latest approved version of the booking; an approved reversal removes the bar. An approved correction moves the bar to the corrected wheel and frees the old one | `R62_M4_…` |
+| M5 db/24 | The change, the check of the result and the SchemaVersions row are one transaction. Repairable drift is repaired first; anything else rolls back with 50242 and writes no row. Readiness also checks the route check's rule (`VIEW DEFINITION` on `qa.RegisterVersions`, db/15) | `R62_M5_…` (7 tests, 6 fail on R61's script); `R59_S1_…` extended |
+| M6 retired shift hours | A retired A/B/C shift takes its hours from the schedule it belonged to, when that schedule can be established. Otherwise a machine booking on it is refused with `shift_hours_unknown` instead of getting a whole-day window | unit `R62_M6_…` |
+| M7 HOD return | The HOD's return of a month-end correction requires and stores its reason code. Its status is "Returned to the HODs for correction (month closed)" (`awaiting: hod_correction`), not "Return to the maker" | `R62_M7_…`; mocked `m7_hod_return_label_and_reason` |
+| L1 HOD queue | No Approve or Return for an HOD who made the booking or wrote any version of it; a note says which | mocked `l1_earlier_contributor_no_actions` |
+| L2 exactly 100 | The HOD queue and the awaiting-result list ask for 101 rows and show 100; "more are waiting" only if the 101st came back | mocked `l2_exactly_100`; `r61` `outcomePaged` updated |
+
+**Upgrade (R62):**
+1. Run `db/24` again (it now checks its own result), then `db/15` again. db/15 grants `INSERT` on `qa.RegisterReservedGroupIds` and `VIEW DEFINITION` on `qa.RegisterVersions`; readiness reports both until it has run. Without the `INSERT` grant, a refused group answers 500.
+2. If `db/24` stops with 50241 or 50242, nothing was changed: see the message and the script header.
+3. A machine booking on a retired shift whose hours cannot be established is refused with `shift_hours_unknown`.
+4. `db/21` is still a template, run only at the agreed cutover on separate authorization.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
