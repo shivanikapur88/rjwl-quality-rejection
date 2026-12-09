@@ -1045,6 +1045,8 @@ const I18N = (() => {
     'Warm-up and setting rejects have no defect name.': 'वार्म-अप और सेटिंग रिजेक्ट का कोई डिफ़ेक्ट नाम नहीं होता।',
 
     // server refusals (by their sentences)
+    "You have no register role.": "आपकी रजिस्टर में कोई भूमिका नहीं है।",
+    "This group number was used by another person. Nothing of yours is recorded under it.": "यह ग्रुप नंबर किसी दूसरे व्यक्ति ने इस्तेमाल किया था। इसके तहत आपका कुछ भी दर्ज नहीं है।",
     'Start your shift at this station first (sign in, choose the station and your machines).': 'पहले इस स्टेशन पर अपनी शिफ्ट शुरू करें (साइन इन करें, स्टेशन और अपनी मशीनें चुनें)।',
     'This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.': 'यह शिफ्ट बंद हो चुकी है। देर से एंट्री के लिए क्वालिटी मैनेजर से कहें: वे शिफ्ट दोबारा खोलेंगे या संशोधन दर्ज करेंगे।',
     "This machine's production for this shift (and die) is already recorded. Correct that entry (or ask the Quality Manager to amend it) instead of punching it again.": 'इस मशीन का इस शिफ्ट (और डाई) का प्रोडक्शन पहले से दर्ज है। दोबारा एंट्री करने के बजाय उसी एंट्री को सुधारें (या क्वालिटी मैनेजर से संशोधन करवाएँ)।',
