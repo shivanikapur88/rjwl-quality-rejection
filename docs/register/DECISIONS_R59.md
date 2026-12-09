@@ -99,7 +99,7 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | A recorded group is answered from its record, also after the signer's role or shops changed | `GroupDecideOnceAsync` (record read before the role check) | – |
 | An amendment is never approved inside a group; it is approved on its own, where the leak no-retest rule is checked | `GroupDecideOnceAsync` (`group_amendment`) | `Register:LeakNoRetest` |
 | The month-end lock is judged at the moment the version is written, after the wheel and leak locks are held | `SubmitAsync`, `CorrectAsync`, `RebookAsync` (`MonthClosedAtAsync`) | `Register:MonthEndLockDays` |
-| From the setting-rule date, machine-setting usage belongs to the shop of its booking; the old sources count only before that date | `ReportService.RangeAsync` / `EntriesAsync` | `Reports:SettingNotRejectionFrom` |
+| From the setting-rule date, machine-setting usage belongs to the shop it was booked in; other shops' setting rows are transferred into a view's CR only for days before that date | `ReportService.RangeAsync` / `EntriesAsync` | `Reports:SettingNotRejectionFrom` |
 | A rework booking reversed through any number of amendments needs no PASS/FAIL | `EfRegisterStore.ReversedRootsAsync`, `OutcomeEligible` | – |
 | A leak FAIL bars the wheel named in the booking's latest approved version; a correction moves the bar | `EfRegisterStore.LeakFailuresAsync` | `Register:LeakNoRetest` |
 | A retired A/B/C shift has the hours of the schedule it belonged to, or no hours at all (a machine booking is refused), never a whole day | `ShiftCalendar.HoursUnknown`, `CheckMachineAsync` (`shift_hours_unknown`) | – |

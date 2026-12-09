@@ -1,5 +1,53 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R62 check (9 Dec 2026): Astra's review of R61
+
+Astra found R61 fit for the rehearsal and for a tablet trial on the isolated test instance. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R62", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section G.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. `screenshots/r61/` comes from `r61_usage_screens.js` against the real API, with the synthetic rows of `tools/register/e2e/r61_usage_rows.sql`. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds the R62 retired-shift test) | **606 pass** |
+| Integration on SQL Server (adds `RegisterR62Tests`, 7, and `RegisterR62DbTests`, 7; `R61_M6` and `R59_S1` updated) | **195 pass** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels (includes the interrupted group confirmation, reload and check) | **97 of 97** inside the full run and twice alone, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API) | pass: tile 5, "3 entries in CNC", the usage list, phone width (same figures as R61) |
+| Mocked screen checks `r55`–`r62_workflow` | 4, 7, 7, 9, 8, 4, 12 and 10 pass |
+| `b14_recovery.js` (adds `r62_workflow`, except the dashboard check, which needs the dashboard pages this server does not serve) | pass, 26 lines |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Dashboard upload (`dashboard_upload.js`) | **not rerun**, as in R61 (the local dashboard page needs a runtime this container does not serve); the DPR export is unchanged in form |
+| Bundle (`bundle.js --check`) | 14 files, bundle 27aeaa2ba5c0f5f8 |
+| Hindi (`i18n_check.js`) | 808 screen sentences and 133 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1257) |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R61 | 0 hits in text (the generic heading words "grinding" and "grooving" accepted). The workbook scan also matched one 4-character model-like term at byte 8,911 of the compressed data of `screenshots/03_operator_reject_form_phone.jpg`: a byte coincidence inside the image data, not text; the screenshot shows only synthetic machines, the synthetic model and the defect list of the tracked seed |
+
+### R61 findings: before and after (`r62_before_after.txt`)
+
+| Check | On R61 (`a10bbf6`) | On this branch |
+|---|---|---|
+| R62 server tests (H1, H4, H5, M2, M3, M4, M7) | 7 of 7 fail | pass |
+| R62 db/24 tests (M5), R61's script | 6 of 7 fail | 7 of 7 pass |
+| R62 unit test for M6 | fails | passes |
+| R62 screen checks (H1, H2, H3, M1, M7, L1, L2) | 9 of 10 fail | 10 of 10 pass |
+| `h1_marker_refusal_clears` (R61 cleared on any refusal) | pass | pass |
+
+### Found and fixed during verification
+
+- **Readiness of the route rule (M5):** the helper flagged that readiness checked only that the route check was enabled and trusted. It now checks the rule too. Reading the rule needs `VIEW DEFINITION` on `qa.RegisterVersions`, so db/15 grants it; `R59_S1` checks both, also as a reader without the grant.
+- **Hindi:** two new server refusals of the settle endpoint had no Hindi; added.
+- **Dashboard cache:** `dashboard/sw.js` raised to `qr-dashboard-v40` (the dashboard changed for M1).
+- **Screenshot timing:** the R60 "confirmation pending" screenshot caught the review card while it was being drawn again (also in R61); it now waits for "Check the pending group".
+- **Contract change in earlier mocks:** the R60 and R61 mocked refusals now carry `group:<number>`, and the R61 paging mock 101 rows (L2).
+
+### Not covered here, or limits
+
+- The settle endpoint and the damaged-record path are checked through the API (integration) and in the browser against a mocked server, not in a real-API browser run.
+- No mocked check covers the maker's own view of an entry returned to the HODs; M7 is checked on the HOD queue and the Returned list.
+- The amendments list still treats exactly 200 rows as "more" (L2 named the HOD queue and the awaiting-result list).
+- The dashboard upload check was not rerun (above).
+
 ## R61 check (8 Dec 2026): Astra's review of R60, and the setting-usage figure on the old dashboard
 
 Astra found R60 fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R61", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section F.
