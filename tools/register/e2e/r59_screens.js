@@ -371,7 +371,7 @@ async function axeAt(page, name, view) {
     const onDayNow = ok(await call(tok.pqm, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
     const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
     check(`approval: the ${booked.length} R59 bookings (by ID) are exactly the entries on ${day}, each approved; nothing else was decided`,
-      booked.length === 14 && sameSet(new Set(onDayNow.map(v => v.submission.submissionId)), fixtureIds) && onDayNow.every(v => v.submission.status === 'Approved') && sameSet(approvedIds, fixtureIds),
+      booked.length === 16 && sameSet(new Set(onDayNow.map(v => v.submission.submissionId)), fixtureIds) && onDayNow.every(v => v.submission.status === 'Approved') && sameSet(approvedIds, fixtureIds),
       `${booked.length} booked, ${onDayNow.length} on the day, ${approvedIds.size} approved; ${onDayNow.filter(v => v.submission.status !== 'Approved').map(v => v.submission.status).join(',')}`);
     const after = await views();
     const v = Object.fromEntries(after.views.map(x => [x.point, x]));
@@ -409,7 +409,7 @@ async function axeAt(page, name, view) {
     // R60 (Astra R59 L2): the populated S1/S2 shift-map table (old shifts reported by the mapping, the rest Unresolved)
     await gp.getByRole('button', { name: 'Period', exact: true }).click(); await settle(gp);
     // R69 (Astra R68 L2): the R59 day alone, so every figure in the table is R59's; the screen's rows equal the API's for that day
-    // and its bookings are the 14 R59 bookings
+    // and its bookings are the 16 R59 bookings (R74: the two two-weld bookings are four one-weld punches)
     await onDay(gp, day);
     const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
     const mapRows = await mapCard.locator('tbody tr').count();
@@ -421,10 +421,10 @@ async function axeAt(page, name, view) {
     check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));
     // R70 (Astra R69 L2): a counting error shared by the screen and the API would pass the comparison above, so the fixture's own
-    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 14 bookings
-    const EXPECTED_MAP = [['Unresolved', '11', '4', '14']];
-    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 14 bookings), on screen and in the API`,
-      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 14,
+    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 16 bookings (R74: each weld its own booking)
+    const EXPECTED_MAP = [['Unresolved', '11', '4', '16']];
+    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API`,
+      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 16,
       JSON.stringify({ shown: shownMap, api: apiMap, booked: booked.length }));
     if (mapRows) {
       await mapCard.scrollIntoViewIfNeeded();
