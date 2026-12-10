@@ -39,7 +39,7 @@ const { helpers: H65 } = require('./r65_workflow.js');
 const { helpers: H69 } = require('./r69_workflow.js');
 const { until } = H;
 const { toastAfter } = H65;
-const { siPage, storedView, rawOf, outc, plainRow, plainPass, PLAIN, OWN, kept, keyOf, press, checkStored, deferred, NO_REPLY, NOT_VISIBLE, STILL, RECORDED } = H69;
+const { siPage, storedView, rawOf, outc, plainRow, plainPass, PLAIN, OWN, kept, keyOf, press, checkStored, deferred, NO_REPLY, NOT_VISIBLE, STILL, RECORDED, unwrap, wrap } = H69;
 
 const shot = async (page, name) => {
   const dir = process.env.R6X_SHOTS; if (!dir) return;
@@ -48,16 +48,18 @@ const shot = async (page, name) => {
 const NOT_REVIEWER = 'You no longer review this booking\'s shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
 const GONE = 'This booking cannot be read from the server now: you may no longer review its shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
 const DISAGREE = 'Still not confirmed: the stored records of this booking disagree, so this tablet cannot say what was recorded. Ask the HOD before recording anything.';
-const HOLD_NOT_SAVED = 'This tablet could not save that this result is kept for the HOD. It is not offered for sending again here, but do not send it again after the app is reloaded: show it to the HOD.';
-const SENDING = 'A second send of this result was not answered on this tablet (the app was closed while it was on its way, or this tablet could not save its answer), so it can only be checked here, not sent again. If nothing is recorded on it, the HOD reconciles it.';
+// R73 (Astra R72 H2): the press was resent (marked sending) before the hold write was refused: that much is shared by every tab
+const HOLD_NOT_SAVED = 'This tablet could not save why this result is kept for the HOD, but it did save that it can only be checked: no tab on this tablet will send it again. Show it to the HOD.';
+const SENDING = 'This result was already sent a second time, and that send did not settle what is stored, so it can only be checked now, not sent again. If nothing is recorded on it, the HOD reconciles it.';
 const ALREADY = 'Rework {0} was already recorded on version {1}.';
 const MINE_UNKNOWN = 'This result of yours is recorded, but the booking it was recorded against could not be established. The HOD reconciles it against the review list; do not record it again.';
 const NOT_FOUND = { status: 404, json: { code: 'not_found', title: 'Synthetic: not found.' } };
 const NOT_REV = { status: 403, json: { code: 'not_reviewer', title: 'You do not review this shop and shift.' } };
+const R70_UNREADABLE = 'A rework result kept on this tablet cannot be read, so it cannot be checked here. Ask the HOD to check the review list; its text stays on this tablet.';
 const GATEWAY_404 = { status: 404, json: { title: 'Synthetic gateway: not found.' } };
 const SEND_AGAIN_BTN = 'Send the same result again';
 const empty = () => ({ json: storedView(plainRow, { outcomes: [] }) });
-const parsed = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.parse(v)]));
+const parsed = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, unwrap(v)]));
 const one = o => Object.values(parsed(o))[0];
 const noResend = async (dlg, what) => assert.equal(await dlg.getByRole('button', { name: SEND_AGAIN_BTN }).count(), 0, what + ': "Send the same result again" is not offered');
 
@@ -82,8 +84,9 @@ async function r70Tab(browser, base, A, answer, get) {
   });
   const B = await siPage(browser, base, () => [plainRow()], answer, get, { context: A.context, st: A.st });
   assert.equal(serve, false, 'the other tab runs R70\'s code');
-  const marker = await B.page.evaluate(() => typeof ocSettle);   // R71 added ocSettle: R70 has none
-  assert.equal(marker, 'undefined', 'the other tab is R70');
+  // R73: the register runs in a closure (`typeof ocSettle` read from the page is undefined for every build), so the build is told by
+  // the text served: R71 added ocSettle, R70 has none
+  assert.ok(!js.includes('function ocSettle(') && !js.includes('const ocSettle ='), 'the other tab is R70');
   return B;
 }
 
@@ -97,21 +100,13 @@ async function h1_r70_tab_cannot_resend_new_press(browser, base) {
     await until(A.page, () => A.st.decided.length === 1, 'A sent');
     const first = await kept(A.page);
     const B = await r70Tab(browser, base, A, (c, n) => posts[n - 1](), () => empty());
-    await B.banner.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    await checkStored(B.page, B.dlg, B.banner);
-    await B.dlg.getByText(NOT_VISIBLE).waitFor({ timeout: 4000 });
-    const offered = await B.dlg.getByRole('button', { name: SEND_AGAIN_BTN }).count();
-    if (offered) {   // the build before R72: the R70 tab sends it again, its reply lost; the late 404 then clears it in both tabs
-      await B.dlg.getByRole('button', { name: SEND_AGAIN_BTN }).click();
-      await until(B.page, () => A.st.decided.length === 2, 'B sent again');
-      aReply.release(NOT_FOUND);
-      await A.page.waitForTimeout(1500);
-      assert.fail(`the R70 tab offered "Send the same result again" and sent the press a second time; after the late 404 the press was ${Object.keys(await kept(A.page)).length ? 'kept' : 'cleared in both tabs'}`);
-    }
+    // R73 (Astra R72 H1): R70 reads the { oc: 3 } text as a press it cannot read: nothing to check, settle or send there
+    await B.banner.getByText(R70_UNREADABLE).waitFor({ timeout: 4000 });
+    assert.equal(await B.page.getByRole('button', { name: 'Check the stored decision' }).count(), 0, 'the R70 tab offers no check');
+    assert.equal(await B.page.getByRole('button', { name: SEND_AGAIN_BTN }).count(), 0, 'the R70 tab offers no second send');
     await shot(B.page, 'h1_r70_tab_lookup_only');
     assert.match(one(first).pid, /^[0-9a-f]{32}$/, 'kept with pid');
     assert.equal(one(first).pressId, undefined, 'no pressId: an R70/R71 page reads it as lookup-only');
-    await B.page.locator('#dlgOk').click();
     assert.equal(A.st.decided.length, 1, 'one request in all');
     assert.deepEqual(await kept(B.page), first, 'the press is unchanged');
     // the late 404 to the only request: a single attempt, so it settles the press ("Rework result not recorded")
@@ -152,7 +147,7 @@ async function h1_r70_press_sent_again_here_kept(browser, base) {
     assert.equal(after.resent, true);
     assert.equal(after.pid, r70.pressId, 'the same press, kept as pid');
     assert.equal(after.pressId, undefined);
-    assert.equal(after.sending, undefined, 'its reply was lost: no longer sending');
+    assert.equal(after.sending, true, 'its reply was lost: still sending (R73, Astra R72 H2: only a check that settles it ends that)');
     assert.equal(A.st.decided.length, 2);
     assert.deepEqual(A.st.errors, []);
   } finally { await A.context.close(); }

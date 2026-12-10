@@ -26,6 +26,7 @@
 //                                    amendment that cannot be read records nothing; outcome_booking_changed shows the server's sentence
 //                                    and reads the list again
 'use strict';
+const { echoed, decisionOf, readOf } = require('./echo.js');
 const assert = require('node:assert/strict');
 const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
@@ -309,7 +310,7 @@ async function m4_effective_rework_shown(browser, base) {
   await page.route('**/api/register/submissions/*/decision', route => {
     const c = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') };
     decided.push(c);
-    return refuse ? route.fulfill({ status: 409, json: { code: 'outcome_booking_changed', title: 'Synthetic: the booking in force changed since this list was read. Check the list again.' } }) : route.fulfill({ json: confirming(c) });
+    return refuse ? route.fulfill({ status: 409, json: { code: 'outcome_booking_changed', title: 'Synthetic: the booking in force changed since this list was read. Check the list again.', request: decisionOf(c) } }) : route.fulfill({ json: confirming(c) });
   });
   const listReads = () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length;
   try {
