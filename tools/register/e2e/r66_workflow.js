@@ -18,7 +18,8 @@
 //                                   what is stored: the result pressed (recorded), another signer's result with binding "unknown"
 //                                   ("Binding unknown"), no result (outcome null: still awaiting), a read that fails, another
 //                                   booking, a malformed outcome, and (a server without `outcome`) the booking's decisions
-//   h2_binding_unknown_said         H2: 409 outcome_binding_unknown is a refusal ("Rework result not recorded"), in English and Hindi
+//   h2_binding_unknown_said         H2: 409 outcome_binding_unknown is a refusal (R69: "A rework result is already stored", with the
+//                                   stored decision offered), in English and Hindi
 //   h2_review_entry_binding         H2: a recorded result on the review list says what it was recorded against (the booking as
 //                                   booked vN, amendment xxxxxxxx vN) or "Binding unknown — HOD reconciles"
 //   h3_contradictory_notes_kept     H3: members' notes that differ, a count that is not the saved request's, a note suffix the saved
@@ -55,6 +56,9 @@ const INCOMPLETE = 'The server\'s answer was incomplete, so nothing was settled.
 const HIST_APPROVED = n => `Recorded before group records were kept — found from the decision notes: a group of ${n} bookings approved and signed by you. The HOD confirms it against the review list.`;
 const CONTRADICTS = /^A group decision kept on this tablet contradicts itself:/;
 const groupTraffic = st => st.reads.filter(r => /\/decisions\/group/.test(r));
+/** R69 (Astra R68 H3): a press not confirmed stays kept for its booking version, and another press on that version offers its check
+ *  instead of sending; these checks press the same version again and again, so the kept press is removed before each new one */
+const clearPending = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-outcome-pending:')).forEach(k => localStorage.removeItem(k)));
 
 // ---- the Section Incharge's rework list (user 42), with the decision POST and the single-booking GET answered by the check
 const amendId = 'ab12cd34-0000-4000-8000-000000001661', otherAmend = 'ef56ab78-0000-4000-8000-000000001662';
@@ -162,6 +166,7 @@ async function h2_success_needs_confirmation(browser, base) {
       }
       if (names[n - 1] === 'as booked: ' + wrongPlain[0][0]) await dlg.getByText('You pressed: Rework FAIL on version 1, against the booking as booked v1, signed by you.').waitFor({ timeout: 2000 });
       await page.locator('#dlgCancel').click();
+      await clearPending(page);   // R69 (Astra R68 H3)
     }
     // the requests: the amendment and its version, or both null as booked
     assert.deepEqual([st.decided[0].body.effectiveId, st.decided[0].body.effectiveVersion, st.decided[0].body.version], [amendId, 2, 1]);
@@ -191,6 +196,7 @@ async function h2_check_stored_decision(browser, base) {
   const { st, context, page, row } = await siPage(browser, base, () => [amendedRow()], () => ({ json: {} }), (id, n) => gets[n - 1]());
   const dlg = page.locator('#dlg');
   const check = async n => {
+    await clearPending(page);   // R69 (Astra R68 H3): an earlier press kept (not established) would be checked instead of sending
     await row('Synthetic face fault (amended)').getByRole('button', { name: 'Rework PASS' }).click();
     await page.locator('#dlgOk').click();
     await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
@@ -213,7 +219,8 @@ async function h2_check_stored_decision(browser, base) {
     assert.equal(await dlg.getByText(/it is recorded\.$/).count(), 0);
     await page.locator('#dlgOk').click();
     await check(3);
-    await dlg.getByText('No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.').waitFor({ timeout: 2000 });
+    // R69 (Astra R68 H1): nothing on the version yet is not established (R67: "Nothing was recorded; record it again from the list.")
+    await dlg.getByText('No result is visible yet. Check again.').waitFor({ timeout: 2000 });
     await page.locator('#dlgOk').click();
     await check(4);
     await dlg.getByText(/^The stored decision could not be read: Synthetic: the server had a problem\./).waitFor({ timeout: 2000 });
@@ -243,7 +250,8 @@ async function h2_binding_unknown_said(browser, base) {
   try {
     await row('Synthetic face fault (amended)').getByRole('button', { name: 'Rework FAIL' }).click();
     await toastAfter(page, () => page.locator('#dlgOk').click(), EN, 'outcome_binding_unknown');
-    await dlg.getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
+    // R69 (Astra R68 M2): a result IS stored for the version: "A rework result is already stored", offering the stored decision
+    await dlg.getByRole('heading', { name: 'A rework result is already stored' }).waitFor({ timeout: 4000 });
     await dlg.getByText(EN).waitFor({ timeout: 2000 });
     assert.equal(await page.getByText(/^Rework (PASS|FAIL) recorded/).count(), 0);
     await shot(page, 'h2_binding_unknown_said');
