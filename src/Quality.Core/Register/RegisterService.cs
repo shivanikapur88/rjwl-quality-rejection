@@ -298,7 +298,9 @@ public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldCh
 /// rework booking itself, <paramref name="BoundId"/> its number), "amendment" (an approved amendment of it) or "unknown" (it cannot be
 /// established: the HOD reconciles it against the review list; no number is given).
 /// R67 (Astra R66 L1): <paramref name="Reason"/>: for "unknown", why (<see cref="BindingReasons"/>); null otherwise.</summary>
-public sealed record ReworkResultView(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string Binding, Guid? BoundId, int? BoundVersion, string? Reason = null);
+/// <remarks>R70 (Astra R69 M1): <c>Note</c> is the note recorded with the result (trimmed; null when none), so a tablet can tell its
+/// own press from a result recorded with another note.</remarks>
+public sealed record ReworkResultView(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string Binding, Guid? BoundId, int? BoundVersion, string? Reason = null, string? Note = null);
 /// <summary>R67 (Astra R66 L1): why the booking a stored rework result was recorded against cannot be established. Only what the server
 /// knows is said: "outside_history" (the stored number and version are not this booking at the result's version, nor a version of an
 /// amendment in its own history), "not_in_force" (they name work that was not in force when the result was recorded: an amendment
@@ -1019,7 +1021,7 @@ public sealed class RegisterService
         foreach (var done in s.Decisions.Where(d => Decisions.IsOutcome(d.Decision)).OrderBy(d => d.Seq))
         {
             var b = await BindingOfAsync(s, done);
-            all.Add(new ReworkResultView(done.VersionNo, done.Decision, done.DecidedBy, done.DecidedAt, b.Kind, b.Known ? b.Id : null, b.Known ? b.Version : null, b.Reason));
+            all.Add(new ReworkResultView(done.VersionNo, done.Decision, done.DecidedBy, done.DecidedAt, b.Kind, b.Known ? b.Id : null, b.Known ? b.Version : null, b.Reason, NoteOf(done.Note)));
         }
         return v with { Outcome = all.LastOrDefault(o => o.VersionNo == s.CurrentVersion), Outcomes = all };
     }
@@ -1369,6 +1371,9 @@ public sealed class RegisterService
     /// One result per version: the same press again is answered with the result already recorded; a different result needs a
     /// correction of the booking first (a new version).
     /// </summary>
+    /// <summary>R70: a decision note as stored and compared: trimmed, and null when empty.</summary>
+    private static string? NoteOf(string? note) => note?.Trim() is { Length: > 0 } n ? n : null;
+
     private async Task<ServiceResult<SubmissionView>> ReworkOutcomeAsync(CurrentUser u, Submission s, DecideRequest r)
     {
         if (s.Kind != RegisterKinds.Rework) return Fail<SubmissionView>(ErrorKind.Validation, "outcome_rework_only", "A rework result (PASS or FAIL) is recorded on a rework booking only.");
@@ -1377,10 +1382,7 @@ public sealed class RegisterService
         if (RoleOf(u) != RegisterRoles.QualityManager) return Fail<SubmissionView>(ErrorKind.Forbidden, "outcome_section_incharge", "The Section Incharge (verifier) of this shop records the rework result.");
         if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift.");
         if (s.CreatedBy == u.Id || s.Versions.Any(v => v.SubmittedBy == u.Id)) return Fail<SubmissionView>(ErrorKind.Forbidden, "self_approval", "You cannot record the result of rework you booked or changed.");
-        if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Approved))
-            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_closed", $"This booking is {V(s).StatusText.ToLowerInvariant()}; no rework result is recorded on it.", V(s).StatusText);
-        if (r.Version != s.CurrentVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.", r.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), s.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var note = r.Note?.Trim() is { Length: > 0 } n ? n : null;
+        var note = NoteOf(r.Note);
         if (note is { Length: > NoteMax }) return Fail<SubmissionView>(ErrorKind.Validation, "note_too_long", $"Keep the note to {NoteMax} characters.", NoteMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
         // R65 (Astra R64 H4): the shown booking is named exactly: an amendment with its version (the booking itself: no amendment)
         // R66 (Astra R65 M5): both or neither: an amendment with its version, or neither for the rework booking as booked. A version
@@ -1390,9 +1392,19 @@ public sealed class RegisterService
         string Pf(string decision) => decision == Decisions.ReworkPass ? "PASS" : "FAIL";
         static string Id(Guid? g) => g?.ToString("D") ?? "";
         static string Ver(int? v) => v?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
-        // the shown booking as stored with a result: the amendment and its version, or the rework booking itself and its version
+        // the shown booking as stored with a result: the amendment and its version, or the rework booking itself at the version pressed
         var shownId = r.EffectiveId ?? s.SubmissionId;
-        var shownVersion = r.EffectiveId is null ? s.CurrentVersion : r.EffectiveVersion!.Value;
+        var shownVersion = r.EffectiveId is null ? r.Version : r.EffectiveVersion!.Value;
+        // R70 (Astra R69 H1): a result already recorded for the version PRESSED answers a request for an earlier version before the
+        // status and version checks. A lost reply, a correction to a new version, then the same press sent again: the server stores
+        // one result per version and never changes it, so the stored result is the answer (a replay when it is this signer's own press:
+        // same result, booking shown and note), never "stale version", which would read as "not recorded". Results are only added,
+        // never removed, so this read needs no lock; scope (not_reviewer) and role were checked above
+        if (r.Version != s.CurrentVersion && s.Decisions.FirstOrDefault(x => Decisions.IsOutcome(x.Decision) && x.VersionNo == r.Version) is { } earlier)
+            return await RecordedAsync(s, earlier);
+        if (s.Status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Approved))
+            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_closed", $"This booking is {V(s).StatusText.ToLowerInvariant()}; no rework result is recorded on it.", V(s).StatusText);
+        if (r.Version != s.CurrentVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", $"You reviewed version {r.Version}; the entry is now at version {s.CurrentVersion}. Review the new version.", r.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), s.CurrentVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var d = new SubmissionDecision(s.CurrentVersion, r.Decision, u.Id, Now, note, null, null, EffectiveId: shownId, EffectiveVersion: shownVersion);
         // R64 (Astra R63 M4): the result is bound to the booking as the Section Incharge saw it, read again under the chain's lock
         // (amendment approvals of a rework take it too). R65 (Astra R64 H4, M5): under that same lock, and before anything else, a
@@ -1433,10 +1445,16 @@ public sealed class RegisterService
                 // R67 (Astra R66 L1): the HOD is told that the booking and version could not be established, and why only when known
                 return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_binding_unknown", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, but the booking and version it was recorded against could not be established.{BindingReasons.Sentence(b.Reason)} Binding unknown: the HOD reconciles it against the review list. Nothing was recorded now.",
                     Pf(done.Decision), Ver(done.VersionNo), b.Reason ?? "");
-            if (b.Stored && b.Id == shownId && b.Version == shownVersion && done.Decision == r.Decision && done.DecidedBy == u.Id)
-                return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(now) with { Effective = b.Amendment }, now));
             var boundId = b.Amendment?.SubmissionId;
-            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {now.CurrentVersion} is already recorded: {Pf(done.Decision)}{(boundId is null ? $", against the booking as booked (version {b.Version})" : $", against amendment {boundId:D} version {b.Version}")}. A different result needs a correction of the booking first.",
+            var same = b.Stored && b.Id == shownId && b.Version == shownVersion && done.Decision == r.Decision && done.DecidedBy == u.Id;
+            // R70 (Astra R69 M1): a replay is the same press: the note too. The same signer, result and booking with another note is
+            // told that the result is recorded with a different note (one result per version: the note is not changed afterwards)
+            if (same && NoteOf(done.Note) == note)
+                return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(now) with { Effective = b.Amendment }, now));
+            if (same)
+                return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, by you, against the same booking, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.",
+                    Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
+            return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}{(boundId is null ? $", against the booking as booked (version {b.Version})" : $", against amendment {boundId:D} version {b.Version}")}. A different result needs a correction of the booking first.",
                 Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
         }
 
