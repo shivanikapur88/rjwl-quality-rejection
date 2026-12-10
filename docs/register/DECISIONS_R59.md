@@ -208,6 +208,10 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | The same press is the same signer, result, booking shown **and note** (trimmed; empty is no note). The same result with another note is told a result is recorded with a different note; the note recorded first is kept | `RegisterService.RecordedAsync`, `NoteOf` | – |
 | The note recorded with each result is returned with it | `ReworkResultView.Note` (`outcomes[].note`) | – |
 | The R59 screen run reads its day, the walkthrough's days and the day's entries before it writes anything, as the plant QM; a malformed days file stops it | `tools/register/e2e/r59_screens.js` | – |
+| A rework press refused on a later send is kept until the version pressed is looked up; a Section Incharge who can no longer read the booking keeps it for the HOD | `register.js` (`outcomeSend`, `outcomeStored`) | – |
+| A press kept by an earlier app (no press number or note) is only checked, never sent again | `register.js` (`ocLegacy`) | – |
+| A signer's rework presses and group decisions take one lock; a waiting group is sent first | `register.js` (`gpLock`, used by `ocLock`; `gpSlotBusy`) | – |
+| A group answer that arrives after the person signed in changed is not shown to the next person | `register.js` (`groupSend`) | – |
 
 ## C. The seven decisions the plant still has to make
 

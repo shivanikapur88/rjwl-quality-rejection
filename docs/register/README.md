@@ -785,6 +785,20 @@ No server, database or tablet code changed in R68; there is no upgrade step and 
 
 The tablet bundle is now `8e707d627467ee52`. Upgrade: rerun `db/27_upgrade_master_register_r67.sql` (no rows change); no other script and no API change. Before and after: `docs/evidence/register-b14/r69_before_after.txt`.
 
+## Round R70 (Astra's review of R69)
+
+| Finding | R70 |
+|---|---|
+| H1 refused resend | Server: a result already stored for the version pressed answers a request for that earlier version before `outcome_closed` / `stale_version` (replay or `outcome_recorded`), so a lost reply, a correction to v2 and a delayed resend of the v1 press read the stored v1 result (synthetic real-API test `R70_H1_…`: `stale_version` on R69, the stored result on R70). Tablet: only the first send's register refusal clears a press; a refusal of a later send keeps it until a lookup of the pressed version decides (stored as pressed, stored otherwise, nothing on it and the booking moved on, or kept). After `not_reviewer` or `not_found` (a Section Incharge who lost the shop gets 404 from both the send and the lookup) the press is kept "for the HOD to reconcile" and is not sent again. `register_off`, `register_trial_unlisted` and `not_participant` still keep a sent press pending. A replay is confirmed from the `outcomes` entry of the version pressed |
+| M1 note | Server: the replay compares the note as stored (trimmed, empty = none); the same press with another note is `409 outcome_recorded` with a 4th value `note` ("… by you, but with a different note …"), and each `outcomes` entry carries `note`. Tablet: "recorded as pressed" needs the same note; a different note is said in the refusal and in the lookup, with both notes. `pressId` stays on the tablet (never sent) |
+| M2 earlier presses | A press kept by R67/R68 (no press number or note) is lookup-only: the banner says why, "Send the same result again" is not offered, and it stays until a lookup settles it (found recorded: "the note was not compared") |
+| M3 one lock | Presses and groups share one per-signer lock; a new press and a resend both send a waiting group first; every holder of the lock reads and writes storage synchronously, so it is never taken twice |
+| M4 late group answer | After every awaited step in a group send (and in the group lookup and set-aside dialogs) the tablet says nothing unless the same person is still signed in; the sender's kept group is cleared whoever is viewing |
+| L1 R59 preflight | `r59_screens.js` reads the walkthrough's days, the calendar and the day's entries before any fixture write, signed in as the existing plant QM only; a missing, unreadable or malformed days file (not `{synthetic: true, D1, D2}` with real dates) stops it before any request |
+| L2 Period row | Besides screen = API, the S1/S2 table on the R59 day must equal the fixture's own row: Unresolved, 11 wheels, 4 operations, 14 bookings |
+
+Changed expectation: an earlier test (`R59rev_the_Section_Incharge_records_rework_PASS_or_FAIL_…`) resent a press without its note and expected a replay; it now resends the same note, and the press without the note is `outcome_recorded`. The tablet bundle is now `8685cea0d72298e9`. Upgrade: no script and no schema change. Before and after: `docs/evidence/register-b14/r70_before_after.txt`. The plant's answers of 10 Dec are summarised in [DECISIONS_R59.md](DECISIONS_R59.md) section D (not built in R70).
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
