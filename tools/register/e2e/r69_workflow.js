@@ -42,6 +42,7 @@
 //                                   the damaged record kept; a clean "not_recorded" sets it aside
 //   hi_new_messages                 the new sentences in Hindi (the empty lookup and the waiting press)
 'use strict';
+const { echoed, decisionOf, readOf } = require('./echo.js');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { helpers: H } = require('./r58_workflow.js');
@@ -66,6 +67,8 @@ const SEND_AGAIN = 'Send the same result again sends exactly what you pressed: t
 const NOT_SAVED = 'Could not save this request on this tablet. Nothing sent.';
 const PAUSED = 'Rework results are paused on this browser: it cannot keep a pressed result safely between its tabs. Nothing was sent. Use an up-to-date browser.';
 const WAITING = 'A result for this booking version is already waiting on this tablet: it was pressed, but the server has not confirmed it. Nothing was sent now. Check the stored decision first.';
+// R73 (Astra R72 H2)
+const SENDING = 'This result was already sent a second time, and that send did not settle what is stored, so it can only be checked now, not sent again. If nothing is recorded on it, the HOD reconciles it.';
 const STILL = 'It stays listed on this tablet as not confirmed. Check it again later, or ask the HOD.';
 const CLEARED = 'This check found what is stored for the version you pressed, so it is no longer listed as not confirmed on this tablet.';
 const DISAGREE = 'Still not confirmed: the stored records of this booking disagree, so this tablet cannot say what was recorded. Ask the HOD before recording anything.';
@@ -103,6 +106,7 @@ function storedView(row, { current = 1, outcomes = [], raws, outcome } = {}) {
 const plainPass = () => outc(1, 'ReworkPass', 42, 'booking', OWN, 1);
 /** answer(call, n) and one(id, n) give { status, json } | { status, body, contentType } | 'abort' | a promise of one of them */
 function routes(page, st, answer, one) {
+  // R73 (Astra R72 M2): a coded refusal is echoed as the register's own (echo.js)
   const fulfil = (route, a) => a === 'abort' ? route.abort('failed').catch(() => { })
     : a.body !== undefined ? route.fulfill({ status: a.status || 200, body: a.body, contentType: a.contentType || 'application/json' }).catch(() => { })
     : route.fulfill({ status: a.status || 200, json: a.json ?? {} }).catch(() => { });
@@ -110,13 +114,13 @@ function routes(page, st, answer, one) {
     page.route('**/api/register/submissions/*/decision', async route => {
       const call = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}'), auth: route.request().headers().authorization, page };
       st.decided.push(call);
-      return fulfil(route, (await answer(call, st.decided.length)) || {});
+      return fulfil(route, echoed((await answer(call, st.decided.length)) || {}, decisionOf(call)));
     }),
     page.route('**/api/register/submissions/*', async route => {
       const id = new URL(route.request().url()).pathname.split('/').pop();
       if (route.request().method() !== 'GET' || !/^[0-9a-f-]{36}$/.test(id) || !one) return route.fallback();
       st.gets.push({ id, auth: route.request().headers().authorization });
-      return fulfil(route, (await one(id, st.gets.length)) || { status: 404, json: { title: 'Synthetic: not found' } });
+      return fulfil(route, echoed((await one(id, st.gets.length)) || { status: 404, json: { title: 'Synthetic: not found' } }, readOf(id)));
     })]);
 }
 /** The SI's screen (user 42) with the rework list `rows()`; opts.context: another tab of that browser (same storage and locks). */
@@ -133,6 +137,9 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
 }
+/** R73 (Astra R72 H1): a kept press's text is { oc: 3, press } (a press kept flat by R70–R72 is read as it is) */
+const unwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && r.oc === 3 ? r.press : r; };
+const wrap = press => JSON.stringify({ oc: 3, press });
 const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => [k, localStorage.getItem(k)])), OC);
 const keyOf = (uid, n, v = 1) => `${OC}${uid}:${uuid(n)}:${v}`;
 const clearPending = page => page.evaluate(p => Object.keys(localStorage).filter(k => k.startsWith(p)).forEach(k => localStorage.removeItem(k)), OC);
@@ -206,17 +213,19 @@ async function h1_delayed_post_after_empty_get(browser, base) {
   } finally { await context.close(); }
 }
 
-/** H1: "Send the same result again": the identical request; a lost reply keeps the same press; the confirming reply clears it. */
+/** H1: "Send the same result again": the identical request; a lost reply keeps the same press. R73 (Astra R72 H2): once that second
+ *  send is lost the press is checked only (no third send); the check that finds it recorded clears it. */
 async function h1_send_same_again_confirms(browser, base) {
-  const answers = ['abort', 'abort', c => ({ json: confirmed(c) })];
-  const { st, context, page, row, dlg } = await siPage(browser, base, () => [amendedRow()], (c, n) => typeof answers[n - 1] === 'function' ? answers[n - 1](c) : answers[n - 1],
-    () => ({ json: storedView(amendedRow, { outcomes: [] }) }));
+  const answers = ['abort', 'abort'];
+  let stored = { outcomes: [] };
+  const { st, context, page, row, dlg } = await siPage(browser, base, () => [amendedRow()], (c, n) => answers[n - 1],
+    () => ({ json: storedView(amendedRow, stored) }));
   try {
     await row(AMENDED).getByRole('button', { name: 'Rework FAIL' }).click();
     await page.locator('#dlg textarea').fill('Synthetic note on the result');
     await page.locator('#dlgOk').click();
     await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 6000 });
-    const k1 = await kept(page), rec = JSON.parse(k1[keyOf(42, 1951)]);
+    const k1 = await kept(page), rec = unwrap(k1[keyOf(42, 1951)]);
     assert.match(rec.pid, /^[0-9a-f]{32}$/, 'the press has its own identity');   // R72 (Astra R71 H1): kept as pid
     assert.equal(rec.note, 'Synthetic note on the result');
     await checkStored(page, dlg);
@@ -228,11 +237,18 @@ async function h1_send_same_again_confirms(browser, base) {
     assert.deepEqual([st.decided[0].body.version, st.decided[0].body.decision, st.decided[0].body.effectiveId, st.decided[0].body.effectiveVersion, st.decided[0].body.note],
       [1, 'ReworkFail', amendId, 2, 'Synthetic note on the result']);
     // R71 (Astra R70 H1): the same press (same pressId and fields), marked resent before it was sent again
-    assert.deepEqual(Object.fromEntries(Object.entries(await kept(page)).map(([k, v]) => [k, JSON.parse(v)])), { [keyOf(42, 1951)]: { ...JSON.parse(k1[keyOf(42, 1951)]), resent: true } }, 'the same press, marked resent');
+    assert.deepEqual(Object.fromEntries(Object.entries(await kept(page)).map(([k, v]) => [k, unwrap(v)])), { [keyOf(42, 1951)]: { ...unwrap(k1[keyOf(42, 1951)]), resent: true, sending: true } }, 'the same press, marked resent (R73: and sending, until a check settles it)');
     await checkStored(page, dlg);
-    await toastAfter(page, () => dlg.getByRole('button', { name: 'Send the same result again' }).click(), 'Rework FAIL recorded.', 'confirmed');
-    assert.deepEqual(st.decided[2].body, st.decided[0].body);
-    assert.deepEqual(await kept(page), {}, 'cleared by the confirming reply');
+    await dlg.getByText(SENDING).waitFor({ timeout: 4000 });
+    assert.equal(await dlg.getByRole('button', { name: 'Send the same result again' }).count(), 0, 'R73: no third send after a lost second send');
+    // the second send was recorded after all: the next check finds it and clears the press
+    const o = { ...outc(1, 'ReworkFail', 42, 'amendment', amendId, 2), note: 'Synthetic note on the result' };
+    stored = { outcomes: [o], raws: [{ ...rawOf(o), note: o.note }] };
+    await dlg.getByRole('button', { name: 'Check again' }).click();
+    await dlg.getByText(RECORDED).waitFor({ timeout: 4000 });
+    assert.equal(st.decided.length, 2, 'two requests in all');
+    assert.deepEqual(await kept(page), {}, 'cleared by the check that found it');
+    await page.locator('#dlgOk').click();
     assert.equal(await page.locator('#ocBanner section').count(), 0);
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
@@ -283,7 +299,7 @@ async function h3_two_tabs_distinct_press(browser, base) {
     // B presses on that version (its list still shows v1): a press of its own, whose reply is lost
     await pressLost(B.page, B.dlg, B.row(PLAIN), 'Rework PASS', NO_REPLY);
     const pB = await kept(B.page);
-    assert.notEqual(JSON.parse(pB[keyOf(42, 1952)]).pid, JSON.parse(pA[keyOf(42, 1952)]).pid, 'each press has its own identity');   // R72: pid
+    assert.notEqual(unwrap(pB[keyOf(42, 1952)]).pid, unwrap(pA[keyOf(42, 1952)]).pid, 'each press has its own identity');   // R72: pid
     // A's late answer: the register refused A's request (the booking was at v2): A's own press only is cleared, and it is gone
     aReply.release({ status: 409, json: { code: 'stale_version', title: 'Synthetic stale version.', args: ['1', '2'] } });
     // R71 (Astra R70 H1): A's own press is no longer in its slot (it was settled in B), so the refusal of A's first send is not
@@ -609,7 +625,7 @@ const checks = { h1_empty_lookup_keeps_press, h1_delayed_post_after_empty_get, h
 module.exports = async function r69(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 // R70: the rework screen, its mocks and its waits, for r70_workflow.js
-module.exports.helpers = { siPage, storedView, outc, rawOf, plainRow, amendedRow, plainPass, PLAIN, AMENDED, OWN, amendId, kept, keyOf, press, pressLost, checkStored, deferred, fastTimeout, tablet,
+module.exports.helpers = { unwrap, wrap, siPage, storedView, outc, rawOf, plainRow, amendedRow, plainPass, PLAIN, AMENDED, OWN, amendId, kept, keyOf, press, pressLost, checkStored, deferred, fastTimeout, tablet,
   NO_REPLY, SERVER, NOT_VISIBLE, SEND_AGAIN, WAITING, STILL, CLEARED, RECORDED, NOT_EXACTLY, OC };
 
 /** Run alone: serves the register (this checkout's wwwroot, or R6X_WWW=<dir>) on loopback and prints one PASS/FAIL line per check. */

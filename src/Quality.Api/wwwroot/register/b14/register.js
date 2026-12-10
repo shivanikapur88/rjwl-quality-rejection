@@ -271,7 +271,7 @@
     const r = await api(path, opts);
     // B7 (Astra H3): a 401 ends only the session that asked
     if (r.status === 401) { if (sess && S.session !== sess) return dropped(); sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
-    if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.args = r.body && r.body.args; e.status = r.status; throw e; }
+    if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.args = r.body && r.body.args; e.status = r.status; e.request = r.body && r.body.request; throw e; }
     return r.body;
   }
 
@@ -3600,7 +3600,8 @@
       || o.boundId !== shown.id || o.boundVersion !== shown.version) return false;
     if (!s.decisions.some(d => d && typeof d === 'object' && d.decision === decision && d.versionNo === e.version && d.decidedBy === by
       && lowerId(d.effectiveId) === shown.id && d.effectiveVersion === shown.version)) return false;
-    return ocNoteAgrees(e, ocStoredNote(o, s)) === true ? 'yes' : e.note === undefined ? false : 'note';
+    const agrees = ocNoteAgrees(e, ocStoredNote(o));
+    return agrees === true ? 'yes' : agrees === false ? 'note' : false;
   }
   /** R66 (Astra R65 H2): the server's `outcome` of a rework booking (the result stored for its current version), read strictly:
    *  { decision, versionNo, decidedBy, decidedAt, binding, boundId (lowercase or null), boundVersion }; null when it is absent or
@@ -3609,7 +3610,7 @@
    *  null) and `decidedAt` (a time, which the decisions are matched by). */
   function outcomeRead(o, bookingId) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-    if (!(o.decision === 'ReworkPass' || o.decision === 'ReworkFail') || !posInt(o.versionNo) || !posInt(o.decidedBy) || !(typeof o.decidedAt === 'string' && o.decidedAt)) return null;
+    if (!(o.decision === 'ReworkPass' || o.decision === 'ReworkFail') || !posInt(o.versionNo) || !posInt(o.decidedBy) || Number.isNaN(utcMs(o.decidedAt))) return null;   // R73 (Astra R72 L1): a time as the server writes it
     const own = String(bookingId).toLowerCase(), id = isGuid(o.boundId) ? o.boundId.toLowerCase() : null;
     const ok = o.binding === 'booking' ? id === own && posInt(o.boundVersion)
       : o.binding === 'amendment' ? !!id && id !== own && posInt(o.boundVersion)
@@ -3634,17 +3635,19 @@
   const ocNote = v => typeof v === 'string' && v.replace(OC_TRIM, '') ? v.replace(OC_TRIM, '') : null;
   /** R70 (Astra R69 M1): the note stored with the result `o` (an outcomesRead entry) of booking view `s` (its submission): the
    *  entry's own note, else that of its PASS/FAIL decision row on the same version (an older server's entry carries none). */
-  function ocStoredNote(o, s) {
-    if (o.note !== undefined) return o.note;
-    const d = s && Array.isArray(s.decisions) ? s.decisions.find(x => x && (x.decision === 'ReworkPass' || x.decision === 'ReworkFail') && x.versionNo === o.versionNo) : null;
-    return d ? ocNote(d.note) : null;
-  }
+  // R73 (Astra R72 M1): the note outcomesRead resolved for the version (every copy present agreeing, `outcome`'s included); undefined
+  // when no copy carries one. (R72 read the entry and the decision row again here, and a missing decision note read as none.)
+  function ocStoredNote(o) { return o ? o.storedNote : undefined; }
   /** R70 (Astra R69 M1): the press's note agrees with the stored one; a press kept by R67/R68 has no note kept (`note` undefined),
    *  so its note cannot be compared (null: not known). */
-  const ocNoteAgrees = (rec, stored) => rec.note === undefined ? null : ocNote(rec.note) === stored;
+  // R73 (Astra R72 M1): 'unknown' when the stored note is not established (never a confirmation, never "another note")
+  const ocNoteAgrees = (rec, stored) => rec.note === undefined ? null : stored === undefined ? 'unknown' : ocNote(rec.note) === stored;
   /** R67 (Astra R66 H2): two stored times are the same instant (the server writes them alike; a time without its zone is UTC). */
-  const utcMs = t => typeof t === 'string' && t ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(t) ? t : t + 'Z') : NaN;
-  const sameTime = (a, b) => typeof a === 'string' && typeof b === 'string' && (a === b || (!Number.isNaN(utcMs(a)) && utcMs(a) === utcMs(b)));
+  // R73 (Astra R72 L1): only a time as the server writes it (ISO 8601 date and time, up to 7 decimals, with Z, an offset, or no zone
+  // for UTC) is a time; anything else is NaN, and two such values are never the same time (R72 accepted two identical invalid texts)
+  const SERVER_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,7})?(Z|[+-]\d{2}:\d{2})?$/;
+  const utcMs = t => typeof t === 'string' && SERVER_TIME.test(t) ? Date.parse(/(Z|[+-]\d\d:\d\d)$/.test(t) ? t.replace(/(\.\d{3})\d+/, '$1') : t.replace(/(\.\d{3})\d+/, '$1') + 'Z') : NaN;
+  const sameTime = (a, b) => !Number.isNaN(utcMs(a)) && utcMs(a) === utcMs(b);
   const sameOutcome = (a, b) => a === b || (!!a && !!b && a.versionNo === b.versionNo && a.decision === b.decision && a.decidedBy === b.decidedBy
     && sameTime(a.decidedAt, b.decidedAt) && a.binding === b.binding && a.boundId === b.boundId && a.boundVersion === b.boundVersion);
   /** R67 (Astra R66 H2): every rework result stored on a booking, as the server established them (`outcomes`, one per version), cross-
@@ -3689,6 +3692,11 @@
       }
       if (ver === s.currentVersion && now && now.note !== undefined) notes.push(now.note);
       if (notes.some(n => n !== notes[0])) return no;
+      // R73 (Astra R72 M1): the note stored on this version, resolved ONCE from the copies present and used for confirmation, the
+      // check and what is shown. It is established only by the signed decision row (every server since R65 sends its note, null for
+      // none): a note carried only by the entry or by `outcome` is not the one signed, so it stays undefined (not established:
+      // nothing is confirmed by it, and no "different note" is said). An explicit null (no note) is a note
+      o.storedNote = Object.prototype.hasOwnProperty.call(d, 'note') ? notes[0] : undefined;
     }
     const current = s.currentVersion;
     if (!posInt(current) || !sameOutcome(now, byVersion.get(current) || null)) return no;
@@ -3807,12 +3815,20 @@
    *  another tab (R70 sent a kept press again without rewriting it, so the refusal of the first send here looked like a single
    *  attempt). A press kept by R70/R71 is read with its `pressId` as its `pid`, and kept as `pid` once rewritten. */
   const ocPlain = r => ({ uid: r.uid, submissionId: r.submissionId, version: r.version, decision: r.decision, effectiveId: r.effectiveId, effectiveVersion: r.effectiveVersion,
-    note: r.note, what: r.what, at: r.at, pid: r.pid !== undefined ? r.pid : r.pressId, resent: r.resent, sending: r.sending, hold: r.hold });
+    note: r.note, what: r.what, at: r.at, pid: r.pid !== undefined ? r.pid : r.pressId, resent: r.resent, sending: r.sending, hold: r.hold, check: r.check });
+  /** R73 (Astra R72 H1): the exact text a press is kept as: { oc: 3, press }. R70, R71 and R72 read only a press kept flat (its signer at
+   *  the top), so they read this one as a kept record they cannot read: it stays in its slot (blocking another press of that booking
+   *  version), shown as unreadable, and they never check, settle, clear or send it. This build reads both. */
+  const ocText = r => JSON.stringify({ oc: 3, press: ocPlain(r) });
   /** R71 (Astra R70 H1, M3): what a kept press records about itself besides the press: `resent` (true once a second send was started,
    *  written under the signer's lock BEFORE it is sent: the press may then have more than one request on its way) and `hold`
    *  ('not_reviewer' or 'not_found': a second send was refused that way with nothing stored; it is kept for the HOD and never sent
    *  again, on every screen, after Check again, a reload and in another tab, until a check settles it). */
-  const OC_HOLDS = ['not_reviewer', 'not_found'];
+  // R73 (Astra R72 M2): and 'outcome_section_incharge' (a second send refused because the signer may no longer record rework results)
+  const OC_HOLDS = ['not_reviewer', 'not_found', 'outcome_section_incharge'];
+  /** R73 (Astra R72 H2): the checks this page has under way (their `check` tokens): a press whose slot holds another token is checked
+   *  only (another tab is checking it, or a check could not save its answer: the token stays until a check settles the press). */
+  const ocMyChecks = new Set();
   /** R72 (Astra R71 M2): presses (by pid) whose hold this tablet could not save: this page never sends them again. */
   const ocHeldHere = new Map();
   // (a press kept by R67/R68 has no pressId or note: its identity is its exact text)
@@ -3824,7 +3840,7 @@
   const ocValid = (r, uid) => !!r && typeof r === 'object' && !Array.isArray(r) && r.uid === uid && isGuid(r.submissionId) && posInt(r.version)
     && (r.decision === 'ReworkPass' || r.decision === 'ReworkFail') && typeof r.what === 'string' && typeof r.at === 'string'
     && (r.effectiveId === null ? r.effectiveVersion === null : isGuid(r.effectiveId) && (r.effectiveVersion === null || posInt(r.effectiveVersion)))
-    && ocId(r.pressId) && ocId(r.pid) && (r.sending === undefined || r.sending === true)
+    && ocId(r.pressId) && ocId(r.pid) && ocId(r.check) && (r.sending === undefined || r.sending === true)
     && (r.note === undefined || r.note === null || (typeof r.note === 'string' && r.note.length <= 500))
     && (r.resent === undefined || r.resent === true) && (r.hold === undefined || OC_HOLDS.includes(r.hold));
   /** R70 (Astra R69 M2): a press kept by R67/R68 (no pressId, or no note kept): its note is not known, so it is never sent again (a
@@ -3834,13 +3850,17 @@
   function ocParse(text, uid, key) {
     if (text === null || text === undefined) return null;
     let r; try { r = JSON.parse(text); } catch { r = null; }
+    // R73 (Astra R72 H1): { oc: 3, press } (this build), or a press kept flat by R70–R72 (rewritten as { oc: 3 } when it is marked)
+    if (r && typeof r === 'object' && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, 'oc'))
+      r = r.oc === 3 && Object.keys(r).length === 2 && r.press && typeof r.press === 'object' && !Array.isArray(r.press) && r.press.oc === undefined ? r.press : null;
+    else if (r && typeof r === 'object' && r.check !== undefined) r = null;   // a flat press never had a check token
     return ocValid(r, uid) && key === OC_KEY(uid, r.submissionId, r.version) ? { rec: { ...ocPlain(r), text } } : { unreadable: text };
   }
   /** R69 (Astra R68 H2, H3): reserves the slot of a new press under the signer's lock: { text } once written and read back exactly;
    *  { busy } when the slot already holds a press (or a text that cannot be read), left as it is; 'failed' when this tablet could not
    *  keep it (nothing is sent); 'moved' when another person is signed in now (nothing reserved). */
   async function ocReserve(rec, sess) {
-    const key = OC_KEY(rec.uid, rec.submissionId, rec.version), text = JSON.stringify(ocPlain(rec));
+    const key = OC_KEY(rec.uid, rec.submissionId, rec.version), text = ocText(rec);
     try {
       return await ocLock(rec.uid, () => {
         if (S.session !== sess || sess.userId !== rec.uid) return 'moved';
@@ -3871,8 +3891,11 @@
         if (resend && gpSlotBusy(rec.uid)) return 'group';
         const cur = localStorage.getItem(key), p = ocParse(cur, rec.uid, key);
         if (!p || !p.rec || !(cur === rec.text || ocSamePress(p.rec, rec))) return 'changed';
-        if (resend && (p.rec.hold || p.rec.sending || ocHeldHere.has(p.rec.pid))) return 'hold';   // R72 (Astra R71 M2): and `sending`
-        const next = { ...ocPlain(p.rec), ...patch }, text = JSON.stringify(ocPlain(next));
+        // R72 (Astra R71 M2): and `sending`; R73 (Astra R72 H2): and a check under way, or one that could not save its answer
+        if (resend && (p.rec.hold || p.rec.sending || p.rec.check || ocHeldHere.has(p.rec.pid))) return 'hold';
+        const d = typeof patch === 'function' ? patch(p.rec) : patch;
+        if (typeof d === 'string') return d;
+        const next = { ...ocPlain(p.rec), ...d }, text = ocText(next);
         try { localStorage.setItem(key, text); if (localStorage.getItem(key) === text) return { rec: { ...next, text } }; } catch { }
         try { localStorage.setItem(key, cur); } catch { }
         return 'failed';
@@ -3953,24 +3976,59 @@
   const OC_FIRST_REFUSED = 'The register refused this send, but meanwhile the result was sent again or checked (in this or another tab), so this tablet checked what is stored for the version you pressed.';
   const OC_NOT_REVIEWER = 'You no longer review this booking\'s shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
   // R72 (Astra R71 M2): the hold could not be saved on this tablet (said, never "kept"); and a second send left unanswered here
-  const OC_HOLD_NOT_SAVED = 'This tablet could not save that this result is kept for the HOD. It is not offered for sending again here, but do not send it again after the app is reloaded: show it to the HOD.';
-  const OC_SENDING = 'A second send of this result was not answered on this tablet (the app was closed while it was on its way, or this tablet could not save its answer), so it can only be checked here, not sent again. If nothing is recorded on it, the HOD reconciles it.';
-  /** R72 (Astra R71 M2): why a kept press can only be checked: its hold (saved, or only on this page), or a second send left unanswered. */
+  // R73 (Astra R72 H2): said without promising what another tab does: only a marker SAVED in the slot is honoured by every tab
+  const OC_HOLD_NOT_SAVED = 'This tablet could not save that this result is kept for the HOD. This screen will not send it again, but another open tab of the register, or the app after a reload, may offer to: do not send it again from anywhere. Show it to the HOD.';
+  const OC_HOLD_REASON_NOT_SAVED = 'This tablet could not save why this result is kept for the HOD, but it did save that it can only be checked: no tab on this tablet will send it again. Show it to the HOD.';
+  // R73 (Astra R72 H2): a second send is marked before it leaves and the mark stays until a check settles the press (a lost reply,
+  // a timeout or an unreadable answer never re-enables a send)
+  const OC_SENDING = 'This result was already sent a second time, and that send did not settle what is stored, so it can only be checked now, not sent again. If nothing is recorded on it, the HOD reconciles it.';
+  // R73 (Astra R72 H2): the slot holds another check's marker: under way in another tab, or left by a check that could not save its answer
+  const OC_CHECKING = 'Another check of this result on this tablet is under way, or did not finish and could not save its answer, so it can only be checked here, not sent again. If nothing is recorded on it, the HOD reconciles it.';
+  // R73 (Astra R72 M2): a second send refused because the signer may no longer record rework results (they may still read the booking)
+  const OC_NOT_SECTION_INCHARGE = 'You can no longer record rework results for this booking (only the Section Incharge of its shop records them). The result you pressed is kept on this tablet for the HOD to reconcile.';
+  /** R72 (Astra R71 M2): why a kept press can only be checked: its hold (saved, or only on this page), or a second send left unanswered.
+   *  R73 (Astra R72 H2): or another check's marker in its slot. */
   function ocHoldSaid(r) {
     const h = r.hold || ocHeldHere.get(r.pid);
-    return [...(h === 'not_found' ? [OC_GONE] : h === 'not_reviewer' ? [OC_NOT_REVIEWER] : []), ...(!r.hold && h ? [OC_HOLD_NOT_SAVED] : []), ...(!h && r.sending ? [OC_SENDING] : [])];
+    const why = h === 'not_found' ? OC_GONE : h === 'not_reviewer' ? OC_NOT_REVIEWER : h === 'outcome_section_incharge' ? OC_NOT_SECTION_INCHARGE : null;
+    const unsaved = !r.hold && h ? (r.sending || r.check ? OC_HOLD_REASON_NOT_SAVED : OC_HOLD_NOT_SAVED) : null;
+    const rest = h ? null : r.sending ? OC_SENDING : r.check && !ocMyChecks.has(r.check) ? OC_CHECKING : null;
+    return [why, unsaved, rest].filter(Boolean);
   }
-  /** R72 (Astra R71 M2): keeps the press for the HOD (hold `code`, written under the signer's lock and read back; `sending` cleared in
-   *  the same write). { rec, saved: true } once kept (or already held); { rec, saved: false } when this tablet could not save it (the
-   *  press stays as it was: if it was marked `sending`, it stays lookup-only after a reload; this page never sends it again);
-   *  { gone: true } when its slot no longer holds it (another tab settled it). */
+  /** R72 (Astra R71 M2): keeps the press for the HOD (hold `code`, written under the signer's lock and read back). { rec, saved: true }
+   *  once kept (or already held); { rec, saved: false } when this tablet could not save it (this page never sends it again; if its slot
+   *  holds a `sending` or `check` marker, no tab does); { gone: true } when its slot no longer holds it (another tab settled it).
+   *  R73 (Astra R72 H2): `sending` stays; this check's marker is replaced by the hold in the same write. */
   async function ocKeepForHod(rec, code) {
     if (rec.hold) return { rec, saved: true };
-    const w = await ocRewrite(rec, { hold: code, sending: undefined }, false);
+    const w = await ocRewrite(rec, { hold: code, check: undefined }, false);
     if (w && w.rec) { ocHeldHere.delete(rec.pid); return { rec: w.rec, saved: true }; }
     if (w === 'changed') return { gone: true };
     if (typeof rec.pid === 'string') ocHeldHere.set(rec.pid, code);
     return { rec, saved: false };
+  }
+  /** R73 (Astra R72 H2): before a check of a press that could still be sent again (not kept by R67/R68, not held, not marked sending,
+   *  no other check's marker), a marker of THIS check is written in its slot under the signer's lock and read back. Until this check
+   *  settles the press, replaces the marker with a hold, or clears it, no tab sends the press. { rec, token } (token null when none was
+   *  needed or it could not be saved), or { gone } when the slot no longer holds the press. */
+  async function ocCheckStart(rec) {
+    if (ocLegacy(rec) || rec.hold || rec.sending || rec.check || ocHeldHere.has(rec.pid)) return { rec, token: null };
+    const token = ocPressId();
+    ocMyChecks.add(token);
+    const w = await ocRewrite(rec, cur => cur.hold || cur.sending || cur.check ? 'busy' : { check: token }, false);
+    if (w && w.rec) return { rec: w.rec, token };
+    ocMyChecks.delete(token);
+    if (w === 'changed') return { gone: true };
+    if (w === 'busy') { const k = ocFind(rec); return { rec: k && k.rec && ocSamePress(k.rec, rec) ? k.rec : rec, token: null }; }
+    return { rec, token: null };
+  }
+  /** R73 (Astra R72 H2): this check's marker removed (only while the slot holds this press with this marker); if it cannot be removed,
+   *  it stays, and the press is checked only. Returns the press as kept now. */
+  async function ocCheckEnd(rec, token) {
+    if (!token) return rec;
+    const w = await ocRewrite(rec, cur => cur.check === token ? { check: undefined } : 'other', false);
+    ocMyChecks.delete(token);
+    return w && w.rec ? w.rec : rec;
   }
   // (a Section Incharge who no longer reviews the shop is answered 404 not_found, by the check and by a second send alike)
   const OC_GONE = 'This booking cannot be read from the server now: you may no longer review its shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
@@ -3984,14 +4042,25 @@
     el('p', { class: 'meta', text: ocNote(rec.note) === null ? tr('You pressed it with no note.') : T('Your note: {0}', ocNote(rec.note)) })];
   /** R69 (Astra R68 M2): the register's own refusals of a rework result (RegisterService.DecideAsync, ReworkOutcomeAsync): the request
    *  was answered and refused, so nothing of it was recorded and it is no longer pending. */
-  const OUTCOME_REFUSALS = new Set(['not_found', 'outcome_rework_only', 'outcome_section_incharge', 'not_reviewer', 'self_approval', 'outcome_closed', 'stale_version',
-    'note_too_long', 'outcome_effective_version', 'outcome_booking_changed', 'outcome_amender', 'outcome_recorded', 'outcome_binding_unknown', 'decided_meanwhile']);
+  // R73 (Astra R72 M2): each with the status the register answers it with (RegisterService: NotFound 404, Validation 400,
+  // Forbidden 403, Conflict 409)
+  const OUTCOME_REFUSALS = { not_found: 404, outcome_rework_only: 400, outcome_section_incharge: 403, not_reviewer: 403, self_approval: 403,
+    outcome_closed: 409, stale_version: 409, note_too_long: 400, outcome_effective_version: 400, outcome_booking_changed: 409, outcome_amender: 403,
+    outcome_recorded: 409, outcome_binding_unknown: 409, decided_meanwhile: 409 };
   /** R69 (Astra R68 M2): a reply is the register's definitive answer to a press only as a 4xx (but 401: the session, and 408 and 429:
    *  try again) carrying one of those codes. Throttling, a session that ended, a 5xx, the network, an unreadable or unfamiliar reply
    *  (a gateway's 4xx with a code of its own) leave the press pending ("Result not confirmed" and its check).
    *  (R67's outcomeUnknown read any 4xx with a code as the register's answer.) */
-  const outcomeRefused = x => !!x && Number.isInteger(x.status) && x.status >= 400 && x.status < 500 && ![401, 408, 429].includes(x.status)
-    && typeof x.code === 'string' && OUTCOME_REFUSALS.has(x.code);
+  /** R73 (Astra R72 M2): the register's refusal of exactly the request `req`: the code's own status AND the register's echo of the
+   *  request it refused (`request`: { action: 'decision', submissionId, version, decision } for a result sent, { action: 'read',
+   *  submissionId } for a check). A known code on another status, or without that echo (a gateway's), is not the register's answer:
+   *  the press stays pending. */
+  const outcomeRefused = (x, req) => {
+    if (!x || typeof x.code !== 'string' || !Object.prototype.hasOwnProperty.call(OUTCOME_REFUSALS, x.code) || OUTCOME_REFUSALS[x.code] !== x.status) return false;
+    const q = x.request;
+    if (!req || !q || typeof q !== 'object' || Array.isArray(q) || q.action !== req.action || lowerId(q.submissionId) !== String(req.submissionId).toLowerCase()) return false;
+    return req.action !== 'decision' || (q.version === req.version && q.decision === req.decision);
+  };
   /** After an outcome check or answer: the screen of the session that asked is drawn again (the list, or the banners). */
   function ocRedraw(sess) {
     if (!S.session || S.session !== sess) return;
@@ -4061,22 +4130,32 @@
     if (!sess || S.session !== sess || sess.userId !== rec.uid) return;
     // R71 (Astra R70 H1, M3): the press as its slot holds it now (another tab, or an earlier dialog, may have marked it resent or held)
     { const k = ocFind(rec); if (k && k.rec && (k.rec.text === rec.text || ocSamePress(k.rec, rec))) rec = k.rec; }
+    // R73 (Astra R72 H2): this check's marker, written and read back BEFORE the lookup (ocCheckStart): no tab sends the press until
+    // this check clears it, replaces it with a hold, or settles the press; if the hold cannot be saved, the marker stays (keepMark)
+    const ck = await ocCheckStart(rec), token = ck.token || null;
+    if (ck.rec) rec = ck.rec;
+    let keepMark = false;
+    const endCheck = async () => { if (!token) return; if (keepMark) ocMyChecks.delete(token); else rec = await ocCheckEnd(rec, token); };
     let v, failed = null, lostCode = null;
     try { v = await call(`/api/register/submissions/${rec.submissionId}`, { session: sess }); }
     catch (x) {
-      if (x.notSent) return;
+      if (x.notSent) { await endCheck(); return; }
       failed = x.message;
-      // R72 (Astra R71 M2): only the REGISTER's own refusal of the check (not_found, not_reviewer) keeps the press for the HOD, and
-      // that is saved with it (ocKeepForHod), so a later readable check never offers "Send the same result again"; a gateway's 403
-      // or 404 without the register's code names no reason: the press just stays unresolved
-      if (outcomeRefused(x) && OC_HOLDS.includes(x.code)) lostCode = x.code;
+      // R72 (Astra R71 M2): only the REGISTER's own refusal of the check keeps the press for the HOD, and that is saved with it
+      // (ocKeepForHod), so a later readable check never offers "Send the same result again"
+      // R73 (Astra R72 M2): the register's refusal is its status, its code and its echo of THIS read of THIS booking (outcomeRefused);
+      // a gateway's 404, or a known code on another status, names no reason: the press just stays unresolved
+      if (outcomeRefused(x, { action: 'read', submissionId: rec.submissionId }) && x.code === 'not_found') lostCode = x.code;
     }
-    if (!sess || S.session !== sess) return;
+    if (!sess || S.session !== sess) { await endCheck(); return; }
     const s = v && typeof v === 'object' ? v.submission : null;
     if (!failed && (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(rec.submissionId).toLowerCase() || !Array.isArray(s.decisions)))
       failed = tr('the reply was not this booking.');
     const c = failed ? null : outcomesRead(v, rec.submissionId);
     if (c && c.malformed) failed = tr('the stored result could not be read.');
+    // R73 (Astra R72 M1): the note stored on the version pressed could not be established from the copies sent: nothing is said as
+    // recorded (a press kept by R67/R68 has no note to compare, and is read as before)
+    const pressed = c && c.ok ? c.byVersion.get(rec.version) : null, noteUnknown = !!pressed && rec.note !== undefined && pressed.storedNote === undefined;
     const body = [], me = rec.uid, shown = outcomeShown(rec), legacy = ocLegacy(rec);
     const refused = why && why.refused ? why.refused : null;
     if (refused) body.push(el('p', { class: 'note warn', role: 'alert', text: refused.message }), el('p', { text: why.first ? OC_FIRST_REFUSED : OC_RETRY_REFUSED }));
@@ -4085,20 +4164,23 @@
       body.push(el('p', { class: 'note bad', role: 'alert', text: T('The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.', failed) }));
       if (lostCode && !legacy) {
         const k = await ocKeepForHod(rec, lostCode);
-        if (!sess || S.session !== sess) return;
+        if (!k.gone && !k.saved && token) keepMark = true;   // R73 (Astra R72 H2): the marker stays as the shared protection
+        if (!sess || S.session !== sess) { await endCheck(); return; }
         if (k.gone) body.push(el('p', { class: 'note warn', role: 'status', text: OC_CHANGED }));
-        else {   // what this check was told; "could not save" when the hold is not saved
+        else {   // what this check was told; "could not save" when the hold is not saved (and whether any tab still honours it)
           rec = k.rec;
           body.push(el('p', { class: 'note warn', role: 'status', text: lostCode === 'not_found' ? OC_GONE : OC_NOT_REVIEWER }));
-          if (!k.saved) body.push(el('p', { class: 'note warn', role: 'status', text: OC_HOLD_NOT_SAVED }));
+          if (!k.saved) body.push(el('p', { class: 'note warn', role: 'status', text: keepMark || rec.sending ? OC_HOLD_REASON_NOT_SAVED : OC_HOLD_NOT_SAVED }));
         }
       } else if (lostCode) body.push(el('p', { class: 'note warn', role: 'status', text: lostCode === 'not_found' ? OC_GONE : OC_NOT_REVIEWER }));
+      // R73: a check that could not read what is stored still says why the press is checked only (its saved hold, `sending`, a check)
+      else body.push(...ocHoldSaid(rec).map(t => el('p', { class: 'note warn', role: 'status', text: t })));
     }
-    else if (!c.ok || c.current < rec.version) body.push(el('p', { class: 'note bad', role: 'alert', text: OC_DISAGREE }));
+    else if (!c.ok || c.current < rec.version || noteUnknown) body.push(el('p', { class: 'note bad', role: 'alert', text: OC_DISAGREE }));
     else {
       const o = c.byVersion.get(rec.version), cur = c.current, later = cur > rec.version ? c.byVersion.get(cur) || null : null;
       if (o) {
-        const b = outcomeBindingSaid(o, rec.submissionId), stored = ocStoredNote(o, s), noteOk = ocNoteAgrees(rec, stored);
+        const b = outcomeBindingSaid(o, rec.submissionId), stored = ocStoredNote(o), noteOk = ocNoteAgrees(rec, stored);
         const mine = o.decision === rec.decision && o.decidedBy === me;
         const bound = o.binding === (shown.amended ? 'amendment' : 'booking') && o.boundId === shown.id && o.boundVersion === shown.version;
         const same = mine && bound && noteOk !== false;
@@ -4129,7 +4211,8 @@
         let gone = false;
         if (refused && OC_HOLDS.includes(refused.code) && !rec.hold && !legacy) {
           const k = await ocKeepForHod(rec, refused.code);
-          if (!sess || S.session !== sess) return;
+          if (!k.gone && !k.saved && token) keepMark = true;
+          if (!sess || S.session !== sess) { await endCheck(); return; }
           if (k.gone) gone = true; else rec = k.rec;
         }
         const said = gone ? [OC_CHANGED] : ocHoldSaid(rec), noScope = gone || said.length > 0;
@@ -4145,7 +4228,8 @@
         settled = true;
       }
     }
-    if (settled) await ocSettle(rec);   // R71 (Astra R70 H1): the same press, whatever it records about itself
+    if (settled) { await ocSettle(rec); if (token) ocMyChecks.delete(token); }   // R71 (Astra R70 H1): the same press, whatever it records about itself
+    else await endCheck();   // R73 (Astra R72 H2): before the answer is shown (its "Send the same result again" needs the marker gone)
     if (!sess || S.session !== sess) return;
     body.push(el('p', { class: 'meta', text: settled ? 'This check found what is stored for the version you pressed, so it is no longer listed as not confirmed on this tablet.'
       : 'It stays listed on this tablet as not confirmed. Check it again later, or ask the HOD.' }));
@@ -4178,15 +4262,9 @@
     if (w === 'failed') { toast(OC_NOT_SAVED); ocRedraw(sess); return; }
     if (!w || !w.rec) { toast(OC_CHANGED); ocRedraw(sess); return; }
     const res = await outcomeSend(w.rec, sess, false);
-    let sent = w.rec;
-    // R72 (Astra R71 M2): answered: `sending` is cleared (in a locked write), except when the answer keeps the press for the HOD
-    // (not_reviewer, not_found: the check then saves the hold, or it stays lookup-only); a confirmation already settled it. If this
-    // tablet cannot clear it, the press stays checked only
-    if (!res.confirmed && res.otherNote === undefined && !(res.retryRefused && OC_HOLDS.includes(res.retryRefused.code))) {
-      const c = await ocRewrite(w.rec, { sending: undefined }, false);
-      if (c && c.rec) sent = c.rec;
-    }
-    await outcomeAnswered(res, sent, sess);
+    // R73 (Astra R72 H2): `sending` is NOT cleared by this send's answer (R72 cleared it after a lost reply): a second send whose answer
+    // did not settle the press leaves it checked only, in every tab, until a check settles it (or the HOD reconciles it)
+    await outcomeAnswered(res, w.rec, sess);
   }
   /** R69 (Astra R68 H1, M2): sends the press kept in its slot exactly as kept. Returns { confirmed } (the reply confirms it:
    *  outcomeConfirmed), { unconfirmed } (a reply that does not), { refused: x } (the register's own refusal: outcomeRefused),
@@ -4214,7 +4292,7 @@
     } catch (x) {
       clearTimeout(timer);
       if (x.notSent || x.ended) { if (first) await ocDrop(rec); return { notSent: x }; }
-      if (outcomeRefused(x)) {
+      if (outcomeRefused(x, { action: 'decision', submissionId: rec.submissionId, version: rec.version, decision: rec.decision })) {
         if (!first) return { retryRefused: x };
         // R71 (Astra R70 H1): the refusal of a first send settles the press only while its slot still holds the exact text it was
         // first sent with (a single attempt). A second send rewrites it as resent BEFORE sending, and another tab's check may have
@@ -4232,7 +4310,7 @@
     await ocSettle(rec);   // R71 (Astra R70 H1): established: the same press, even if another tab marked it resent
     // R72 (Astra R71): the booking corrected or closed since: the reply is the result stored before (a replay), said as such
     const s = r.submission, earlier = s.currentVersion !== rec.version || s.status === 'Returned' || s.status === 'Voided';
-    return ok === 'yes' ? { confirmed: true, earlier } : { otherNote: ocStoredNote(outcomesRead(r, rec.submissionId).byVersion.get(rec.version), r.submission) };
+    return ok === 'yes' ? { confirmed: true, earlier } : { otherNote: ocStoredNote(outcomesRead(r, rec.submissionId).byVersion.get(rec.version)) };
   }
   /** What the tablet says after a press was sent (outcomeSend). Another person on the screen (or the sign-in screen after a 401) is
    *  told nothing: the press stays for its signer. */

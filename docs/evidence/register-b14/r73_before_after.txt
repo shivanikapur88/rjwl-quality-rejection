@@ -1,0 +1,63 @@
+R73 before and after (Astra's review of R72 at fb1e058). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server test. No plant data, names or figures.
+
+== Server ==
+R73 adds `request` to the register's refusals of a decision (POST submissions/{id}/decision) and of a read (GET submissions/{id}):
+  decision: { action: "decision", submissionId, version, decision }      read: { action: "read", submissionId }
+A successful answer carries no `request`. No database or schema change.
+New integration test RegisterR73Tests.R73_M2_a_refusal_names_the_request_it_refused (403 outcome_section_incharge, 404 not_found for
+a decision and for a read, 409 stale_version, 409 outcome_recorded; none on success). At fb1e058 the refusal bodies carried no
+`request` (ApiHelpers had no WithRequest); the test was not run against fb1e058's server.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R72 wwwroot from fb1e058> node tools/register/e2e/r73_workflow.js   ->  0 of 6 pass
+  FAIL h1_old_tabs_leave_press     R72 kept the press flat. With R6X_OLD=R70 and R6X_OLD=R71 (each run alone): the older tab read the
+                                   press, checked it on a contradictory lookup (another signer's FAIL) and the press was cleared in both
+                                   tabs (Astra's H1 reproduction). (R6X_OLD=R72 is the same build talking to itself there.)
+  FAIL h2_two_tabs_hold_refused    before any second send: the check was refused 404 and the hold could not be saved; once access was
+                                   restored the already-open tab offered "Send the same result again" and sent it: 2 POSTs in all,
+                                   0 decisions stored (Astra's H2 reproduction; with a lost second send first it is the third POST)
+  FAIL m1_note_only_in_outcome     no note in the signed row nor the entry, "Synthetic note B" in outcome, PASS pressed with no note:
+                                   said "Rework PASS recorded." and cleared the press (Astra's M1 reproduction)
+  FAIL m2_refusal_needs_echo       a 400 with code not_found on the first send: "Rework result not recorded", the press cleared
+                                   (Astra's M2 reproduction)
+  FAIL l1_malformed_time           decidedAt "not-a-date" in all three copies: said "Rework PASS recorded." (Astra's L1 reproduction)
+  FAIL hi_new_messages             the new sentences do not exist on R72
+After: node tools/register/e2e/r73_workflow.js   ->  6 of 6 pass
+  h2 (recorded counts): before any second send 1 POST, 0 decisions stored, 5 lookups; after a second send lost its reply 2 POSTs,
+  0 decisions stored, 6 lookups; no "Send the same result again" in either tab after access is restored or after a reload.
+
+What the checks hold:
+  h1_old_tabs_leave_press     an R73 tab presses PASS (reply held); a tab running R70's, R71's or R72's register.js (9609d45, 8573174,
+                              fb1e058), each with a contradictory lookup and with the register's 404: the old tab shows "A rework result
+                              kept on this tablet cannot be read …", offers no check and no second send, a press of the same version
+                              there sends nothing, no lookup is made from either tab, and the exact { oc: 3, press } text survives in
+                              both; the R73 tab then checks it ("not exactly the result you pressed", or held for the HOD on a 404).
+  h2_two_tabs_hold_refused    two tabs open from the start, storage refusing any write that records a hold. (a) the first reply lost,
+                              the check refused 404 by the register: the check's marker stays in the slot (no hold saved), tab A says
+                              "could not save why … but it did save that it can only be checked"; access restored: tab B (pressing the
+                              same result) is checked at once and says "Another check of this result … is under way, or did not
+                              finish …", no second send in B, after Check again, in A, or after a reload of A. (b) the same after a
+                              second send lost its reply: still marked sending; B says "This result was already sent a second time
+                              …". (c) storage refusing every write: the dialog says the hold could not be saved and that another tab
+                              or a reload may offer to send it, without promising otherwise.
+  m1_note_only_in_outcome     Astra's case and the same with no note anywhere: "Result not confirmed", the check "Still not confirmed:
+                              the stored records … disagree", kept; every copy saying null: "Rework PASS recorded."
+  m2_refusal_needs_echo       first send: 400 not_found, 404 not_found without echo, echo of another booking, of another version, of a
+                              read: "Result not confirmed", kept; the register's 404 for this request: "Rework result not recorded",
+                              settled. Second send: 403 outcome_section_incharge with echo: "You can no longer record rework results
+                              for this booking …", hold saved, no third send, the same after Check; 401: kept, not held, no third send.
+  l1_malformed_time           "Result not confirmed", the check does not say recorded and says it stays listed; kept.
+  hi_new_messages             the five new or reworded sentences have Hindi.
+
+== Older checks whose expectations changed (all pass on R73) ==
+  r69_workflow.js  the mock register echoes the request in a coded 4xx (tools/register/e2e/echo.js) unless the answer says noEcho;
+                   kept texts read through unwrap ({ oc: 3, press }); h1_send_same_again_confirms: after a lost second send the
+                   press is checked only (no third send) and the check that finds the result clears it (before: a third send).
+  r70_workflow.js  h1_retry_not_reviewer_kept, h1_retry_not_found_kept, h1_first_send_refusal_settles: `sending: true` stays beside
+                   `resent`. A failed check of a press already held now also says why it is held (its saved hold).
+  r71_workflow.js  `sending: true` stays beside `resent`.
+  r72_workflow.js  the R70 tab shows an R73 press as unreadable (before: lookup-only, "Result not confirmed"); `sending` stays after a
+                   lost reply; the two reworded sentences. The check that the other tab ran R70 now tests the text served: the
+                   register runs in a closure, so R72's `typeof ocSettle` read from the page was undefined for every build.
+  r64, r65, r66, r67 mocks  the register's echo on coded refusals (echo.js), as the server now sends it.

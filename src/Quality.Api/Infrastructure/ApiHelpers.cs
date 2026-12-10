@@ -30,6 +30,15 @@ public abstract class ApiControllerBase : ControllerBase
         if (e.Args is { Count: > 0 } a && problem.Value is ProblemDetails pd) pd.Extensions["args"] = a;
         return problem;
     }
+
+    /// <summary>R73 (Astra R72 M2): a refusal that names the request it refused (<c>request</c>: the action, the booking and, for a
+    /// decision, its version and decision), so a tablet can tell the register's answer to exactly that request from a gateway's.
+    /// Successful answers are unchanged.</summary>
+    protected static IActionResult WithRequest(IActionResult r, object request)
+    {
+        if (r is ObjectResult { Value: ProblemDetails pd } o && o.StatusCode is >= 400) pd.Extensions["request"] = request;
+        return r;
+    }
 }
 
 public static class ErrorHandling

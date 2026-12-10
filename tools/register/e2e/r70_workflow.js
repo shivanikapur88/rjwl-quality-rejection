@@ -47,7 +47,7 @@ const { receiptFor } = H60;
 const { regPage, newState, twoRows, approveRow, signIn, signOut, slots, SLOT } = H62;
 const { confirmed, toastAfter } = H65;
 const { siPage, storedView, outc, rawOf, plainRow, plainPass, PLAIN, OWN, kept, keyOf, press, pressLost, checkStored, deferred, tablet,
-  NO_REPLY, SERVER, NOT_VISIBLE, SEND_AGAIN, WAITING, STILL, CLEARED, RECORDED, NOT_EXACTLY, OC } = H69;
+  NO_REPLY, SERVER, NOT_VISIBLE, SEND_AGAIN, WAITING, STILL, CLEARED, RECORDED, NOT_EXACTLY, OC, unwrap, wrap } = H69;
 
 const shot = async (page, name) => {
   const dir = process.env.R6X_SHOTS; if (!dir) return;
@@ -92,7 +92,7 @@ const pendingLock = (page, name) => page.evaluate(n => navigator.locks.query().t
 /** a `outcomes` entry with its note, and its decision row with the note */
 const withNote = (o, note) => ({ ...o, note });
 /** R71 (Astra R70 H1, M3): the kept presses `o` as they read once the press records `marks` about itself (resent, hold) */
-const marked = (o, marks) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.stringify({ ...JSON.parse(v), ...marks })]));
+const marked = (o, marks) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, wrap({ ...unwrap(v), ...marks })]));
 const rowNote = (o, note) => ({ ...rawOf(o), note });
 
 /** H1: the original v1 PASS is stored; the second send is refused stale_version: the check decides (recorded), never "not recorded". */
@@ -151,7 +151,7 @@ async function h1_retry_not_reviewer_kept(browser, base) {
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
     assert.equal(await A.dlg.getByRole('button', { name: 'Send the same result again' }).count(), 0, 'not offered: it would be refused the same way');
     // R71 (Astra R70 H1, M3): kept, marked resent (before the second send) and held for the HOD (after its refusal)
-    const held = marked(before, { resent: true, hold: 'not_reviewer' });
+    const held = marked(before, { resent: true, sending: true, hold: 'not_reviewer' });
     assert.deepEqual(await kept(A.page), held, 'kept, resent and held');
     await shot(A.page, 'h1_retry_not_reviewer_kept');
     // the check itself refused (403 not_reviewer, then 404): kept for the HOD
@@ -195,7 +195,7 @@ async function h1_retry_not_found_kept(browser, base) {
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
     // R71 (Astra R70 H1): kept, marked resent before the second send
     // R72 (Astra R71 M2): the register's own not_found to the check also keeps it for the HOD, saved with the press
-    const resent = marked(before, { resent: true, hold: 'not_found' });
+    const resent = marked(before, { resent: true, sending: true, hold: 'not_found' });
     assert.deepEqual(await kept(A.page), resent, 'kept, resent');
     await shot(A.page, 'h1_retry_not_found_kept');
     await A.page.locator('#dlgOk').click();
@@ -248,7 +248,7 @@ async function h1_first_send_refusal_settles(browser, base) {
     await dlg.getByText(NOT_VISIBLE).waitFor({ timeout: 4000 });
     await dlg.getByRole('button', { name: 'Send the same result again' }).click();
     await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    assert.deepEqual(await kept(page), marked(k, { resent: true }), 'not_participant on the second send: kept (R71: marked resent)');
+    assert.deepEqual(await kept(page), marked(k, { resent: true, sending: true }), 'not_participant on the second send: kept (R71: marked resent; R73: and sending)');
     assert.equal(st.decided.length, 4);
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }

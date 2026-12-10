@@ -33,7 +33,7 @@ const { helpers: H65 } = require('./r65_workflow.js');
 const { helpers: H69 } = require('./r69_workflow.js');
 const { until } = H;
 const { toastAfter } = H65;
-const { siPage, storedView, rawOf, plainRow, plainPass, PLAIN, kept, keyOf, press, checkStored, deferred, NO_REPLY, NOT_VISIBLE, WAITING, STILL, RECORDED } = H69;
+const { siPage, storedView, rawOf, plainRow, plainPass, PLAIN, kept, keyOf, press, checkStored, deferred, NO_REPLY, NOT_VISIBLE, WAITING, STILL, RECORDED, unwrap, wrap } = H69;
 
 const shot = async (page, name) => {
   const dir = process.env.R6X_SHOTS; if (!dir) return;
@@ -48,7 +48,7 @@ const NOT_FOUND = { status: 404, json: { code: 'not_found', title: 'Synthetic: n
 const NOT_REV = { status: 403, json: { code: 'not_reviewer', title: 'You do not review this shop and shift.' } };
 const SEND_AGAIN_BTN = 'Send the same result again';
 const empty = () => ({ json: storedView(plainRow, { outcomes: [] }) });
-const parsed = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, JSON.parse(v)]));
+const parsed = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, unwrap(v)]));
 /** the kept presses `o` with `marks` recorded (resent, hold), as parsed objects */
 const marked = (o, marks) => Object.fromEntries(Object.entries(parsed(o)).map(([k, v]) => [k, { ...v, ...marks }]));
 const noResend = async (dlg, what) => assert.equal(await dlg.getByRole('button', { name: SEND_AGAIN_BTN }).count(), 0, what + ': "Send the same result again" is not offered');
@@ -86,7 +86,7 @@ async function h1_late_first_404_after_resend(browser, base) {
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
     await noResend(A.dlg, 'A, after the 404');
     // the press records that a second send was started (before it was sent) and that it is held for the HOD
-    const held = marked(first, { resent: true, hold: 'not_found' });
+    const held = marked(first, { resent: true, sending: true, hold: 'not_found' });
     assert.deepEqual(parsed(await kept(A.page)), held, 'kept in A, resent and held for the HOD');
     assert.deepEqual(parsed(await kept(B.page)), held, 'kept in B');
     await shot(A.page, 'h1_late_first_404_kept');
@@ -186,7 +186,7 @@ async function m3_hold_survives_check_again(browser, base) {
     await A.dlg.getByText(NOT_VISIBLE).waitFor({ timeout: 4000 });
     await A.dlg.getByText(NOT_REVIEWER).waitFor({ timeout: 2000 });
     await noResend(A.dlg, 'after Check again');
-    assert.deepEqual(parsed(await kept(A.page)), marked(first, { resent: true, hold: 'not_reviewer' }), 'held in its slot');
+    assert.deepEqual(parsed(await kept(A.page)), marked(first, { resent: true, sending: true, hold: 'not_reviewer' }), 'held in its slot');
     await shot(A.page, 'm3_hold_after_check_again');
     await A.page.locator('#dlgOk').click();
     // the banner says why, and its check keeps it lookup-only
