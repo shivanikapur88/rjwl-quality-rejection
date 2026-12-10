@@ -1453,7 +1453,7 @@ public sealed class RegisterService
                 return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(now) with { Effective = b.Amendment }, now));
             if (same)
                 return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, by you, against the same booking, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.",
-                    Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
+                    Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version), "note");   // R70: the 4th value says the note differs
             return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}{(boundId is null ? $", against the booking as booked (version {b.Version})" : $", against amendment {boundId:D} version {b.Version}")}. A different result needs a correction of the booking first.",
                 Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
         }

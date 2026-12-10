@@ -82,6 +82,8 @@ public sealed partial class RegisterTests
         var other = await Decide(fl.SupA, w, 1, Decisions.ReworkFail, "porosity");
         Assert.Equal((HttpStatusCode.Conflict, "outcome_recorded"), (other.Status, other.Code));
         Assert.Contains("different note", other.Body.GetProperty("title").GetString());
+        Assert.Equal(["FAIL", "", "", "note"], Args(other));   // the 4th value tells the tablet the note differs
+        Assert.Equal(3, Args(await Decide(fl.SupA, w, 1, Decisions.ReworkPass, "crack at spoke")).Count);   // another result: no 4th value
         var none = await Decide(fl.SupA, w, 1, Decisions.ReworkFail);
         Assert.Equal("outcome_recorded", none.Code);   // no note against a stored note: also different
 

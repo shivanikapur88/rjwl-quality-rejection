@@ -1370,3 +1370,4 @@
 1369,"Your shift is closed on the server. The register could not load your next shift yet, so nothing can be punched for the closed shift here.","आपकी शिफ्ट सर्वर पर बंद हो गई है। रजिस्टर अभी आपकी अगली शिफ्ट नहीं ला सका, इसलिए बंद शिफ्ट की कोई एंट्री यहाँ पंच नहीं हो सकती।",,,
 1370,"Your shift is closed. The shop-shift is: {0}.","आपकी शिफ्ट बंद हो गई। शॉप-शिफ्ट की स्थिति: {0}।",,,
 1371,"Your shift was already closed.","आपकी शिफ्ट पहले ही बंद हो चुकी थी।",,,
+1372,"The rework result is already recorded: {0}, against {1}, by you, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.","रीवर्क नतीजा पहले से दर्ज है: {0}, {1} पर, आपके द्वारा, पर अलग नोट के साथ। हर वर्ज़न का एक ही नतीजा रखा जाता है और उसका नोट नहीं बदलता। अभी कुछ दर्ज नहीं हुआ।",,,

@@ -254,7 +254,7 @@ async function m1_note_mismatch_not_confirmed(browser, base) {
     { json: storedA() },                                                     // (a) an older server's replay with note A
     'abort',                                                                 // (b) lost; the check finds note A
     'abort',                                                                 // (c) lost; `outcomes` without a note, the row's note
-    { status: 409, json: { code: 'outcome_recorded', title: 'The rework result of version 1 is already recorded: PASS, by you, against the same booking, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.', args: ['PASS', '', ''] } },   // (d)
+    { status: 409, json: { code: 'outcome_recorded', title: 'The rework result of version 1 is already recorded: PASS, by you, against the same booking, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.', args: ['PASS', '', '', 'note'] } },   // (d) the 4th value: the note differs
   ];
   const gets = [storedA, () => storedView(plainRow, { outcomes: [plainPass()], raws: [rowNote(plainPass(), '  ' + A + ' ')] }), storedA];
   const { st, context, page, row, dlg } = await siPage(browser, base, () => [plainRow()], (c, n) => posts[n - 1], (id, n) => ({ json: gets[n - 1]() }));
@@ -300,6 +300,9 @@ async function m1_note_mismatch_not_confirmed(browser, base) {
     await pressWith(B);
     await dlg.getByRole('heading', { name: 'A rework result is already stored' }).waitFor({ timeout: 4000 });
     assert.deepEqual(await kept(page), {});
+    // the refusal itself says the note differs (never "a different result needs a correction")
+    await dlg.getByText('The rework result is already recorded: PASS, against the booking as booked, by you, but with a different note.', { exact: false }).waitFor({ timeout: 2000 });
+    assert.equal(await dlg.getByText('A different result needs a correction of the booking first.', { exact: false }).count(), 0, '(d) not the ordinary wording');
     await dlg.getByRole('button', { name: 'Check the stored decision' }).click();
     await dlg.getByRole('heading', { name: 'Stored rework result' }).waitFor({ timeout: 4000 });
     await dlg.getByText(NOTE_DIFFERS).waitFor({ timeout: 2000 });

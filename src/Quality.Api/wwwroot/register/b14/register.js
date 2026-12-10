@@ -230,6 +230,8 @@
     outcome_booking_changed: 'Nothing was recorded: the booking in force changed since the list was read. You were shown {0}; now {1} is in force. The list is refreshed: record the result against the booking as it stands now.',
     // args: PASS or FAIL, the amendment it was recorded against and its version ('' = the booking as booked)
     outcome_recorded: 'The rework result is already recorded: {0}, against {1}. A different result needs a correction of the booking first.',
+    // R70 (Astra R69 M1): the same press by the same signer with another note (4th value 'note'); args as outcome_recorded
+    outcome_recorded_note: 'The rework result is already recorded: {0}, against {1}, by you, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.',
     outcome_effective_version: 'Refresh the list: the version of the amendment shown is missing, so the result cannot be bound to it. Nothing was recorded.',
     // R65 (Astra R64 M5): the author of the amendment in force does not record the rework result
     outcome_amender: 'You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded.',
@@ -252,7 +254,8 @@
     // R62 (Astra R61 H1): a group refusal carries its group number ("group:<id>") among its values; it is never shown in a sentence
     const args = b && Array.isArray(b.args) ? b.args.filter(a => !/^group:/.test(String(a))) : null;
     if (b && b.code === 'outcome_booking_changed' && args && args.length >= 4) return T(REFUSALS[b.code], boundBooking(args[0], args[1]), boundBooking(args[2], args[3]));
-    if (b && b.code === 'outcome_recorded' && args && args.length >= 3 && (args[0] === 'PASS' || args[0] === 'FAIL')) return T(REFUSALS[b.code], tr(args[0]), boundBooking(args[1], args[2]));
+    if (b && b.code === 'outcome_recorded' && args && args.length >= 3 && (args[0] === 'PASS' || args[0] === 'FAIL'))
+      return T(REFUSALS[args[3] === 'note' ? 'outcome_recorded_note' : b.code], tr(args[0]), boundBooking(args[1], args[2]));
     // R67 (Astra R66 L1): the reason sentence only when the server names a reason the tablet knows; then "Binding unknown — HOD reconciles"
     if (b && b.code === 'outcome_binding_unknown' && args && args.length >= 2 && (args[0] === 'PASS' || args[0] === 'FAIL') && /^[1-9]\d{0,9}$/.test(String(args[1])))
       return [T(REFUSALS[b.code], tr(args[0]), fmtN(Number(args[1]))), bindingReason(args[2]), tr(BINDING_UNKNOWN_SAID)].filter(Boolean).join(' ');
