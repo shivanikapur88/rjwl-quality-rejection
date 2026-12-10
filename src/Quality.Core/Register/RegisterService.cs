@@ -1437,7 +1437,7 @@ public sealed class RegisterService
             if (eff?.SubmissionId != r.EffectiveId || (eff is not null && eff.Version != r.EffectiveVersion))
                 return (Result: BookingChanged(eff), Eff: eff);
             if (eff?.Authors is { } authors && authors.Contains(u.Id))
-                return (Result: Fail<SubmissionView>(ErrorKind.Forbidden, "outcome_amender", "You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded."), Eff: eff);
+                return (Result: Fail<SubmissionView>(ErrorKind.Forbidden, "outcome_amender", "You made the amendment in force for this rework booking, so another eligible Section Incharge records its result. Nothing was recorded."), Eff: eff);
             var write = await _store.TryAddOutcomeAsync(s.SubmissionId, s.CurrentVersion, d);
             return (Result: write == OutcomeWrite.Added ? null : await NotAddedAsync(write), Eff: eff);
         });
