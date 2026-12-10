@@ -755,6 +755,19 @@ Astra found R66 fit for the isolated synthetic rehearsal and one supervised diag
 1. Run `db/27` after `db/26`, then `db/15` (grants). It stops with 50270 (db/25 not run) before changing anything, replaces the trigger `qa.TR_RegisterDecisions_EffectiveBinding`, adds `qa.RegisterUnresolvedBindings` and checks both (50272). A rerun changes nothing. It prints how many stored results cannot be bound; list them with `EXEC qa.RegisterUnresolvedBindings;`. Readiness reports the trigger until it has run.
 2. Reload the register on each tablet (bundle `f280ea8df34a5ad4`). An older tablet does not keep a result whose answer was lost and may misread the stored decision after a correction; reload before the trial.
 
+## Round R68 (separate days for the walkthrough and the R59 screens)
+
+The owner asked for this after R67's evidence showed a GDC total of 106 in `r59_reconciliation.json` (earlier rounds: 2). The walkthrough (`walkthrough.js`) books its synthetic shifts on the current production day and the day before; `r59_screens.js` used to book on the current production day too, so when a run fell in the shift R59 used, the R59 sheets, rework report and bridge also counted the walkthrough's bookings. The figures still agreed between register and DPR; only the evidence mixed the two scripts.
+
+| What | R68 |
+|---|---|
+| R59 day | `r59_screens.js` books on the production day **after** the current one. A shift starts only on the day before, the day or the day after (`StartShiftAsync`), and the walkthrough uses the other two, so the next day is the only one free. Casting dates stay two days before the booking day |
+| Screens | The review, approval and rejection-sheet screens open on the current production day, and Period on the week to it; the script sets From and To to the R59 day (Period: the week to it) in each session, also after the reload in the lost-answer check |
+| New checks | Before booking, nothing is booked on the R59 day (`submissions/counts` for that day is 0). After approval, every row of the six sheets on that day is the R59 model's |
+| Evidence | `r59_reconciliation.json` names the R59 day and the walkthrough's two days (`walkthroughDays`) |
+
+No server, database or tablet code changed in R68; there is no upgrade step and the bundle stays `f280ea8df34a5ad4`.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
