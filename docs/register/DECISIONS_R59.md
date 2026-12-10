@@ -169,6 +169,21 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | Each reconciliation archive has its own identity and is read back before the slot is cleared; an earlier archive is never overwritten | `register.js` | – |
 | A shift calendar and its freshness are published together; a failed read never leaves the old calendar looking current | `ShiftCalendarProvider` | – |
 
+## L. R67: Astra's review of R66
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R67"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A rework PASS/FAIL belongs to the work that was in force WHEN IT WAS RECORDED: the booking as booked, or the amendment whose approval was the last one recorded before the result. That order is read from the recorded order of the decisions (which a clock cannot reorder), and must agree with the recorded times; when it does not, or the order is missing, the binding is unknown. An amendment approved after the result, or one already replaced by a later approval, is never what the inspector saw, whatever it is now | `BindingOfAsync` | – |
+| "Binding unknown" tells the HOD only what the server knows: the booking and version could not be established, and why only when known (outside the booking's history, not the work in force then, recorded before bindings were kept after an amendment, or recorded order and times disagree) | `BindingReasons`, `ReworkOutcomeAsync` | – |
+| Every rework result recorded on a booking (one per version) is reported with its own binding; the History, the review row and "Check the stored decision" show only those bindings, never a raw stored number | `WithOutcomesAsync`, `register.js` | – |
+| A rework result whose answer was lost (no reply, a server error, an unreadable reply) is kept on the tablet for that signer, with what was pressed, until a check of the stored decision for the version pressed settles it; the check cross-checks the result list against the decision history and stays "unconfirmed" when they disagree | `register.js` | – |
+| A group receipt names its signer and the digest of the frozen request; a receipt that cannot show its entries is accepted only on a matching signer and digest | `DecisionGroup.Digest`, `register.js` | – |
+| The database accepts a binding to an amendment at any depth of the booking's own history, and refuses one outside it | `db/27` trigger | – |
+| The list of stored results the HOD must reconcile is produced by the same rule as the API, and the upgrade counts it with that same list | `db/27` `qa.RegisterUnresolvedBindings` | – |
+| A reconciliation or set-aside archives exactly the record the HOD reviewed; if the kept record changed meanwhile nothing is archived and it is reviewed again | `register.js` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
