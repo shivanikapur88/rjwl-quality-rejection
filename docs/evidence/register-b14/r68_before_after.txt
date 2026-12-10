@@ -1,0 +1,24 @@
+R68: separate days for the walkthrough and the R59 screens (synthetic data only)
+
+Both runs: tools/register/e2e/run.sh on fresh test databases, walkthrough first (Register:ApprovalLevels = 1), then
+r59_screens.js (two levels). The 14 R59 bookings and their sheet rows (R59 model) are the same in both.
+
+                                   R67 (4276739)              R68 (this branch)
+R59 production day                 2026-12-10 (the walkthrough's  2026-12-11 (the day after; the walkthrough
+                                   current day), shift A          books on 2026-12-09 and 2026-12-10), shift A
+Bookings on the R59 day before R59 (not checked)                  0 (new check)
+Sheet rows not of the R59 model    (not checked)                  0 (new check)
+Bridge, DPR measure:
+  Warm-Up                          3                          3
+  GDC casting defects              106                        2
+  Post Operations casting defects  2                          2
+  MR                               4                          1
+  CR                               111                        7
+  CRAM at machining                2                          1
+  Total rejection                  119                        11
+  Leak test vs Air Leakage         1                          1
+Register and DPR agree             every measure              every measure
+r59_screens.js                     97 of 97                   99 of 99 (the two new checks)
+
+In R67 the walkthrough's own GDC, MR and CRAM bookings of 2026-12-10 shift A were counted with R59's in the bridge
+(the sheet rows were already filtered to the R59 model). In R68 the R59 day holds R59's bookings alone.
