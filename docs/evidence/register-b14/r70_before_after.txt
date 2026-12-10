@@ -59,6 +59,8 @@ What changed (register.js):
 Standalone runs after R70 (each file alone; r55-r59, which have no runner of their own, through r63_workflow's
 loopback runner): r55 4/4, r56 7/7, r57 7/7, r58 9/9, r59 8/8, r60 4/4, r61 12/12, r62 10/10, r63 11/11, r64 7/7,
 r65 11/11, r66 10/10, r67 15/15, r69 16/16, r70 10/10. b14_recovery.js (staged release, r55-r67, r69 and r70): 105 PASS, 0 FAIL.
+(Run on the tablet code as committed in fae0793, bundle 19c15bc91c361dec; bundle.js --check OK. 105 PASS lines: 104 checks and the
+final summary line, counted as R69 counted its 95.)
 
 Older mock expectations changed for deliberate R70 behaviour:
   r65 confirmed() (the mocked 200 reply, used by r65, r66, r67, r69, r70): its decision row and `outcomes` entry carry the
