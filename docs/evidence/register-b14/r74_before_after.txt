@@ -81,4 +81,7 @@ or one-weld punches, so they keep testing what they tested (amendments, correcti
                    Space selects 1 of 2, Clear selection decides nothing; then the per-status lists are used as before; the
                    HOD row reads 2/2/0/2/0 before approval and 2/2/2/0/0 after; new screenshots r74_verifier_rows_selection
                    (tablet and phone) and r74_hod_rows_before_approval.
+                   The fixture's two two-weld bookings (3B and the PT worked example) are four one-weld punches, so the
+                   day holds 16 bookings (was 14; 11 wheels and 4 operations unchanged): the approval and S1/S2 table
+                   checks expect 16. A two-weld punch is checked as refused.
   i18n_check.js    "Rows" (the Show option value) is not a sentence.
