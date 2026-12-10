@@ -217,7 +217,7 @@ async function h1_send_same_again_confirms(browser, base) {
     await page.locator('#dlgOk').click();
     await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 6000 });
     const k1 = await kept(page), rec = JSON.parse(k1[keyOf(42, 1951)]);
-    assert.match(rec.pressId, /^[0-9a-f]{32}$/, 'the press has its own identity');
+    assert.match(rec.pid, /^[0-9a-f]{32}$/, 'the press has its own identity');   // R72 (Astra R71 H1): kept as pid
     assert.equal(rec.note, 'Synthetic note on the result');
     await checkStored(page, dlg);
     await dlg.getByRole('button', { name: 'Send the same result again' }).click();
@@ -283,7 +283,7 @@ async function h3_two_tabs_distinct_press(browser, base) {
     // B presses on that version (its list still shows v1): a press of its own, whose reply is lost
     await pressLost(B.page, B.dlg, B.row(PLAIN), 'Rework PASS', NO_REPLY);
     const pB = await kept(B.page);
-    assert.notEqual(JSON.parse(pB[keyOf(42, 1952)]).pressId, JSON.parse(pA[keyOf(42, 1952)]).pressId, 'each press has its own identity');
+    assert.notEqual(JSON.parse(pB[keyOf(42, 1952)]).pid, JSON.parse(pA[keyOf(42, 1952)]).pid, 'each press has its own identity');   // R72: pid
     // A's late answer: the register refused A's request (the booking was at v2): A's own press only is cleared, and it is gone
     aReply.release({ status: 409, json: { code: 'stale_version', title: 'Synthetic stale version.', args: ['1', '2'] } });
     // R71 (Astra R70 H1): A's own press is no longer in its slot (it was settled in B), so the refusal of A's first send is not

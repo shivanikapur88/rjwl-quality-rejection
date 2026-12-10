@@ -1,0 +1,51 @@
+R72 before and after (Astra's review of R71 at 8573174). Synthetic data only: loopback mocks for the tablet checks. No plant
+data, names or figures.
+
+== Server ==
+No server, database or schema change in R72. The integration suite runs unchanged: 235 of 235.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R71 wwwroot from 8573174> node tools/register/e2e/r72_workflow.js   ->  0 of 7 pass
+  (the mixed-build checks load R70's register.js from 9609d45 into the second tab in both runs)
+  FAIL h1_r70_tab_cannot_resend_new_press  the R70 tab offered "Send the same result again" and sent the press a second time;
+                                           after the late 404 of the first send the press was cleared in both tabs (Astra's H1
+                                           reproduction)
+  FAIL h1_r70_press_sent_again_here_kept   the press is kept under pressId, not pid (format only: R71 already kept it)
+  FAIL m1_three_notes_disagree             entry note none, decision note A, outcome note B: said "Rework PASS recorded." and
+                                           cleared the press (Astra's M1 reproduction)
+  FAIL m2_check_404_holds                  a check refused not_found by the register held nothing: after access was restored
+                                           "Send the same result again" was offered
+  FAIL m2_hold_write_refused               storage refused the hold: after Check again "Send the same result again" was offered
+  FAIL wording_already_recorded            a replay on a returned booking did not say "already recorded on version 1"
+  FAIL hi_new_messages                     the three new sentences do not exist on R71
+After: node tools/register/e2e/r72_workflow.js   ->  7 of 7 pass
+
+What the checks hold:
+  h1_r70_tab_cannot_resend_new_press  R72 tab presses PASS (reply lost); an R70 tab on the same tablet shows the press as one kept
+                                      by an earlier app and offers only "Check again"; nothing is sent from it and the press is
+                                      unchanged; the late 404 of the only request then settles it as not recorded.
+  h1_r70_press_sent_again_here_kept   a press kept by R70 (pressId) and sent again from the R72 tab is rewritten as pid, marked
+                                      resent (the sending mark is removed once its lost reply is handled), and R70's late refusal
+                                      of its first send does not clear it in either tab.
+  m1_three_notes_disagree             no entry note, decision A, outcome B: kept, "Still not confirmed"; outcome reason differs from
+                                      its entry's: kept; same reason (control): the binding is shown as unknown.
+  m2_check_404_holds                  a register 404 (not_found) holds the press for the HOD; a gateway 404 (not a register refusal)
+                                      assigns no reason and the press can be checked again.
+  m2_hold_write_refused               localStorage refuses the hold: the slot keeps {resent: true, sending: true}, the tablet says
+                                      the hold was not saved, no resend; after a reload the sending mark keeps it lookup-only.
+  wording_already_recorded            a replay on a returned booking: "Rework PASS was already recorded on version 1."
+  hi_new_messages                     the three new sentences in Hindi.
+
+Older checks changed on purpose:
+  r70_workflow h1_retry_not_found_kept     the kept press now also records hold: 'not_found' (M2)
+  r70_workflow h1_retry_200_later_version  the toast is "Rework PASS was already recorded on version 1." (wording)
+  r70_workflow (no identity sent)          checks that neither pressId nor pid is sent to the server
+  r69_workflow (two reads of the press)    read the press identity as pid
+With these: r72 7/7, r71 6/6, r70 10/10, r69 16/16; b14_recovery.js 118 PASS, 0 FAIL.
+
+Remaining risk (not covered by a fix): a press never sent a second time whose hold could not be saved is held only in memory;
+if storage recovers and the app is reloaded, it is offered "Send the same result again" again. A second send always writes the
+sending mark first, so after a resend this cannot happen.
+
+Correction to the R71 evidence README: R70's .NET Trim() already removed U+0085; U+FEFF is what it kept, and what makes
+R71_L1 fail on R70. r71_before_after.txt already said so.
