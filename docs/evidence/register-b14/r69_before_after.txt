@@ -1,0 +1,53 @@
+R69 before/after: the new R69 checks run against the R68 tablet code (9f614cb) and against R69.
+
+Client
+
+Method: tools/register/e2e/r69_workflow.js (mocked server via page.route, synthetic data only) run standalone with
+R6X_WWW pointing at a copy of the register's wwwroot whose register/b14/register.js, register/b14/i18n.js and
+register/sw.js were taken from 9f614cb (git show), so the R68 tablet code was served (outbox.js and the other files are
+unchanged between 9f614cb and R69; sw.js there holds the R68 bundle f280ea8df34a5ad4). Same test file, same mocks.
+Tablet viewport 800x1280.
+
+BEFORE (R68 tablet code, 9f614cb): 1 of 16 pass, 15 fail
+  h1_empty_lookup_keeps_press      the check of a press with no result on its version said "Nothing was recorded; record it
+                                   again from the list." and dropped the kept press (no "Check again" / "Send the same result again")
+  h1_delayed_post_after_empty_get  the same: the press was gone before the delayed original request was recorded
+  h1_send_same_again_confirms      a press had no identity (no pressId) and could not be sent again as the identical request
+  h2_storage_failure_nothing_sent  storage that could not keep the press: the request was sent anyway (kept in memory only)
+  h3_two_tabs_distinct_press       presses had no identity; a press over another on the same version overwrote it, and the other
+                                   tab's late answer removed whatever the slot held
+  h3_second_press_offers_check     a second PASS/FAIL on a version whose press was waiting was sent again (no check offered)
+  h3_no_locks_refuses              a browser without Web Locks sent the rework result
+  m2_coded_429_pending             a 429 with a JSON code was read as the register's refusal and the press dropped
+  m2_401_pending                   a 401 dropped the press
+  m2_register_refusal_clears       stale_version, outcome_booking_changed and not_reviewer cleared as now; outcome_recorded was
+                                   "Rework result not recorded" (no "A rework result is already stored" with the stored decision)
+  m1_contradictory_binding_not_confirmed  Astra's case (decision stored against the booking at v1, `outcomes` saying the booking
+                                   at v77) was "not exactly the result you pressed" and cleared; History said "against the booking
+                                   as booked v77"
+  h4_receipt_slot_changed_kept     a receipt for A v1 removed the slot that meanwhile held the same group number with A v2
+  h4_refusal_slot_changed_kept     the same for the register's refusal of the group number
+  m3_not_recorded_with_signer_incomplete  a "not_recorded" lookup naming another signer and a digest was accepted and the damaged
+                                   record archived
+  hi_new_messages                  the new sentences do not exist in R68
+  (passing before and after) m1_legacy_and_unknown_still_ok: a legacy decision established as the booking, and a stored amendment
+                                   established as unknown, are read as before
+
+AFTER (R69 tablet code, bundle 8e707d627467ee52): 16 of 16 pass
+
+Standalone runs after R69 (each file alone; r55-r59, which have no runner of their own, through r63_workflow's
+loopback runner): r55 4/4, r56 7/7, r57 7/7, r58 9/9, r59 8/8, r60 4/4, r61 12/12, r62 10/10, r63 11/11, r64 7/7,
+r65 11/11, r66 10/10, r67 15/15, r69 16/16. b14_recovery.js (staged release, r55-r67 and r69): 95 PASS, 0 FAIL.
+
+Older mock expectations changed for deliberate R69 behaviour:
+  r67 h1_storage_failure_in_memory -> h1_storage_failure_not_sent (H2: nothing is sent; the confirmation stays open)
+  r67 h1_server_error_panel  the kept press is removed between the five lost answers (H3: a press waiting on the version is
+                             checked, not pressed over); the second press is now "A result is already waiting" with no request
+                             (was: sent, refused, earlier press put back); the empty check keeps the press ("No result is
+                             visible yet. Check again.", H1; was: cleared, "record it again")
+  r67 rawOf (mock decision rows) carries the binding stored with the decision by default (since R65/db25 the server stores it; M1 now
+                             compares it with `outcomes`; R67's default of none contradicted every "amendment" entry)
+  r67 l1_reason_wording, r66 h2_binding_unknown_said  outcome_binding_unknown is shown as "A rework result is already stored"
+                             (M2: a result IS stored; the stored decision is offered), not "Rework result not recorded"
+  r66 h2_success_needs_confirmation, h2_check_stored_decision  the kept press is removed before each new press on the same
+                             version (H3); case 3 of the check says "No result is visible yet. Check again." (H1)
