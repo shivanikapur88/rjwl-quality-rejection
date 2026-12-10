@@ -697,6 +697,11 @@ public sealed class RegisterController : ApiControllerBase
         [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since, [FromQuery] long? fromWatermark, [FromQuery] string? reviewGroup) =>
         Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since), fromWatermark, reviewGroup));
 
+    /// <summary>R74: the summary rows with each row's bookings of every status (selected verification and approval).</summary>
+    [HttpGet("review/rows")]
+    public async Task<IActionResult> ReviewRows([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? shift, [FromQuery] string? reviewGroup) =>
+        Map(await _svc.ReviewRowsAsync(Me, shopId, from, to, shift, reviewGroup));
+
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]
     public async Task<IActionResult> Rebook(Guid id, [FromBody] Quality.Core.Register.RebookRequest r) => Map(await _svc.RebookAsync(Me, id, r));

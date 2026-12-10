@@ -1,0 +1,84 @@
+R74 before and after (Astra's review of R73 at ec58e41; plant rules 1 and 2). Synthetic data only: loopback mocks for the tablet
+checks, the synthetic integration database for the server tests, the synthetic seed for the walkthrough and the R59 screens.
+No plant data, names or figures.
+
+== Server ==
+New integration tests (RegisterR74Tests, RegisterR74SelectedTests), run against ec58e41's server with the same test code
+(the refusal codes written as literals there, because ec58e41 has no WeldRules):  1 of 4 pass
+  FAIL R74_a_new_welding_punch_is_one_operation_at_every_entry_point   a 3B WELD punch of 2 operations was stored (201)
+  FAIL R74_a_historical_booking_of_several_welds_keeps_its_count_or_becomes_one   a correction to 3 welds was stored (200)
+  FAIL R74_B_select_verify_18_return_1_leave_1_and_approve_15_with_frozen_groups   GET review/rows: 404 (no rows endpoint)
+  pass R74_A_two_welds_FAIL_then_PASS_and_one_FI_scrap_on_the_next_day   (two one-weld punches were already possible; R74 makes
+       them the only way to book two welds)
+After (R74): 4 of 4 pass. New unit tests RegisterR74RuleTests (3): WeldRules does not exist at ec58e41 (not compiled there).
+
+Server changes: WeldRules (one welding operation per new welding booking; earlier several-weld bookings keep their count or go
+to 1), checked on submit, correction, rebook and amendment; GET review/rows; context oneWeldPerBooking, weldingOperations and
+selectedReview. The group decision endpoint and its all-or-nothing rule are unchanged. No database or schema change.
+
+Acceptance A (real API, synthetic, R74_EVIDENCE): weld 1 FAIL, weld 2 PASS, each bound to its own booking and version 1;
+PT day: 2 rework operations in 2 bookings at point 4 WELD (no DPR column: unmapped), 0 rejections; FI day: 1 rejection
+(FI CRAM), no rework; FI CRAM on the PT day 0, on both days 1. The workbook export was NOT RUN in this test: the seeded
+synthetic DEV-PRE machines keep the PRE shop from closing on that day.
+Acceptance B (real API, synthetic, R74_EVIDENCE_B), 20 MACHINING rework bookings on one day:
+  return without a reason: refused; booking 19 returned with WrongQuantity
+  failure 1: 18 frozen, booking 1 verified by another Section Incharge first: refused already_verified, naming booking 1
+             and the group; 0 decided in the group; a fresh selection of 17 is verified
+  after verification: total 20, pending verification 1, verified 18, approved 0, awaiting approval 18, returned 1
+  approval of the returned or the unverified booking: refused
+  failure 2: HOD group of 15 sent twice (lost reply): replayed, 1 approval per member, 0 for unselected bookings
+  acceptance: total 20, pending verification 1, verified 18, approved 15, awaiting approval 3, returned 1 (the same for the
+             Section Incharge and the HOD)
+  continuation: booking 19 corrected to version 2 and verified in a group (version 1 and its WrongQuantity return kept); a
+             booking that arrived after a frozen selection has 0 decisions: total 21, pending 2, verified 19, approved 15,
+             awaiting approval 4, returned 0
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R73 wwwroot from ec58e41> node tools/register/e2e/r74_workflow.js   ->  0 of 8 pass
+  FAIL h1_lookup_owns_press        before any second send, tab B looked up while tab A's check was still waiting (2 GETs) and
+                                   answered from the slot A was about to change (Astra's H1 reproduction)
+  FAIL m1_later_version_shown      currentVersion 2 with only version 1 in the history: said "The booking was corrected since:
+                                   version 2 is awaiting a result" (Astra's M1 reproduction)
+  FAIL m2_cleanup_said_apart       the reply did not say the register's result and this tablet's cleanup apart (Astra's M2)
+  FAIL l1_exact_times              2026-02-30T10:00:00Z against 2026-03-02T10:00:00Z: said "Rework PASS recorded."
+  FAIL p2_weld_form                an entry of 2 welds refused by the server was not shown as "Each welding operation is now its
+                                   own booking"; the form still took a weld count
+  FAIL p3_si_selects_and_confirms  no summary rows with their bookings (table.summary.rows), so no selection
+  FAIL p3_refusal_hindi_widths     no selection, so no refusal of a frozen selection
+  FAIL hi_new_messages             the new sentences do not exist on R73
+After: node tools/register/e2e/r74_workflow.js   ->  8 of 8 pass
+
+What the checks hold:
+  h1_lookup_owns_press        one lookup of a kept press at a time (Web Lock per signer, booking and version); the second tab
+                              waits and reads the slot as the first left it; "Send the same result again" withdrawn when another
+                              tab changed the kept press.
+  m1_later_version_shown      "corrected" only when the booking's history holds the pressed and the current, latest version.
+  m2_cleanup_said_apart       the register's result, then whether this tablet cleared its reminder; "another eligible Section
+                              Incharge" for self_approval and outcome_amender.
+  l1_exact_times              impossible dates and hour 24 never match; times compared to 7 fractional digits.
+  p2_weld_form                one weld per punch on the form (no count field for welding; other rework keeps it); an outbox entry
+                              refused weld_one_operation shows the refusal and "Correct and send again"; the form then says the
+                              entry said 2 and is saved as one weld before sending; an earlier several-weld booking keeps or goes
+                              to 1; two punches on the Section Incharge's list are told apart by punch time and entry number.
+  p3_si_selects_and_confirms  Section Incharge columns and counts; the row opens with keyboard (Enter and Space), focus kept, Tab
+                              moves on; Refresh and the shift filter keep the selection (2 of 5) and add nothing; a booking changed
+                              meanwhile is named, confirming is disabled, "Take the changed bookings out" removes it; the dialog
+                              lists exactly 1 member; the group request carries exactly that {submissionId, version}; focus moves
+                              to the result.
+  p3_refusal_hindi_widths     a 409 decided_meanwhile: "Nothing was decided", focused, the selection cleared for a fresh one, no
+                              pending group left; HOD columns 20/18/15/3/1 at phone 390 and tablet 820, no sideways scrolling,
+                              Hindi headers and count.
+  hi_new_messages             the new and reworded sentences have Hindi.
+
+== Older checks whose expectations changed (all pass on R74) ==
+Integration tests that booked 2 or 3 welds in one booking now book MACHINING (another rework kind that keeps its count),
+or one-weld punches, so they keep testing what they tested (amendments, corrections, rework results, bridge counts):
+  RegisterR59BookingPointTests, RegisterR59RevisedTests (RCM at G12: two one-weld punches; nine bookings to verify, was eight),
+  RegisterR60Tests, RegisterR61Tests, RegisterR62Tests, RegisterR64Tests, RegisterR65Tests, RegisterR66Tests, RegisterR67Tests
+  ("Weld fault n" -> "Machining fault n"; 14 test methods).
+  r58_workflow.js  makerPage takes extra context, catalogue and submit answers (for p2_weld_form).
+  r59_screens.js   the verifier and HOD start on the rows view (Show = Rows): the weld row 2/0/0/2 opens to 2 checkboxes,
+                   Space selects 1 of 2, Clear selection decides nothing; then the per-status lists are used as before; the
+                   HOD row reads 2/2/0/2/0 before approval and 2/2/2/0/0 after; new screenshots r74_verifier_rows_selection
+                   (tablet and phone) and r74_hod_rows_before_approval.
+  i18n_check.js    "Rows" (the Show option value) is not a sentence.

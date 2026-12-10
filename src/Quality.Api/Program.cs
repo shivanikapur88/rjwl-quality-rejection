@@ -83,7 +83,10 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     new Quality.Core.Register.ShiftMapOptions(
         string.IsNullOrWhiteSpace(builder.Configuration["Register:ShiftCutover"]) ? null : DateOnly.Parse(builder.Configuration["Register:ShiftCutover"]!, System.Globalization.CultureInfo.InvariantCulture),
         // R60 (Astra L1): every child is kept, so a blank value or an unsupported key (ShiftMap:AA) stops start-up instead of vanishing
-        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().ToDictionary(c => c.Key, c => c.Value?.Trim() ?? "", StringComparer.Ordinal)));
+        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().ToDictionary(c => c.Key, c => c.Value?.Trim() ?? "", StringComparer.Ordinal)),
+    // R74 (plant rule): one welding operation per booking; the matrix operation codes that are welding (WELD when not set)
+    builder.Configuration.GetValue<bool?>("Register:OneWeldPerBooking"),
+    builder.Configuration.GetSection("Register:WeldingOperations").GetChildren().Select(c => c.Value?.Trim() ?? "").Where(c => c.Length > 0).ToList());
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
     throw new InvalidOperationException(string.Join(" ", mapProblems));
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)

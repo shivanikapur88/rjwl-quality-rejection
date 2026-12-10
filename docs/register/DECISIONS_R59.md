@@ -277,9 +277,31 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 
 **Trial additions (Astra, R72 review):** in the mixed-build run, for each of R70 and R71, an R73 press checked from the older tab (what both tabs say, and whether the exact record survives); on two already-open current tabs, the hold write refused after a lookup 404, once before any second send and once after a second send loses its reply, then access restored, recording the POST count and the stored decision count.
 
+## R. R74: per-weld booking and selected review (plant rules 1 and 2), and Astra's review of R73
+
+Confirmed business rules this round builds (synthetic tests named in [README.md](README.md), "Round R74"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A welding punch is one welding operation. Welding is the matrix operation codes in the setting (the synthetic catalogue uses `WELD`, including RCM at G12) and the legacy operation `Welding`; the tablet reads the same list from the context | `RegisterRules.cs` (`WeldRules.IsWelding`, `WeldRules.Check`), `register.js` (`isWelding`, `weldCodes`) | `Register:WeldingOperations` (default `["WELD"]`), `Register:OneWeldPerBooking` (default on with two levels) |
+| Every route that creates welding work is checked: a new punch, a correction, a rebook and an HOD amendment. Two or more welds are refused with nothing saved (`weld_one_operation`); the tablet never changes 2 into 1 without the maker seeing it and saving again | `RegisterService.cs` (submit, correction and rebook), `register.js` (outbox refusal, `WELD_WAS_MANY`) | – |
+| Each weld punch gets its own PASS or FAIL through the existing rework-result rules (one result per version, bound to the booking shown) | unchanged R59–R73 outcome rules | – |
+| A booking of several welds made before per-weld booking stays as booked, with one result for all its operations. A correction, rebook or amendment keeps that count or corrects it to 1; any other count is refused (`weld_aggregate_count`) | `WeldRules.IsAggregate`, `WeldRules.Check` | – |
+| A later FI scrap of a welded wheel is one FI rejection on FI's date; it alters no weld result | unchanged booking-point rules | – |
+| The Section Incharge tells two weld punches apart by punch time and entry number; there is still no wheel-number field | `register.js` (`WELD_TWINS`, "Entry {0}") | – |
+| The verifier and the HOD start from the summary rows (model and defect) and open a row's bookings; counts are in bookings and `verified = approved + awaiting approval` | `RegisterService.ReviewRowsAsync`, `GET review/rows`, `register.js` (`renderReviewRows`) | context `selectedReview` (two levels) |
+| Only the bookings ticked are decided. The confirmed set of `{submissionId, version}` is frozen and sent once as a group (existing group number, pending record and receipt). A member that changed, was decided, left the reviewer's scope or is not eligible means no decision for any member; the reviewer chooses again. At most 200 per confirmation | `register.js` (`selEligible`, `confirmSelected`, `groupDecide`), `RegisterService.GroupDecideOnceAsync` (unchanged, all-or-nothing) | `GROUP_MAX` 200 |
+| A wrong booking is returned on its own with its mandatory reason; an unticked booking stays pending | existing `Return` decision | – |
+
+**Historical aggregates:** bookings of several welds before R74 are kept as booked and shown as "Earlier booking of n welding operations in one booking (before per-weld booking)". The rework report counts operations and bookings apart. **Plant question:** keep them as booked, or correct each to one weld and book the others as new punches?
+
+**Plant question (physical wheel association):** the register has no wheel identity, so it cannot show that two weld punches were the same wheel, or join a weld to the FI scrap of that wheel. Should a wheel number or tag be recorded at welding and FI, or are the punch count, punch time and entry number enough?
+
+**Still for later rounds (not started):** cavity handling (rule 3), new cover roles (rule 5), leak-to-scrap automation (rule 6), the month-end policy (rule 8), historical shift mapping and the machining denominator (rule 7).
+
 ## D. The plant's answers (10 Dec 2026): confirmed rules and what the build still needs
 
-Summarised from Quality's written reply (the reply itself, names and any plant figures stay outside Git). Nothing below is built yet. "Build today" was checked against the code at R70. **R71: corrected after Astra's review of R70**: only what the reply supports is listed as confirmed; what it leaves open is listed as a question, not as a rule.
+Summarised from Quality's written reply (the reply itself, names and any plant figures stay outside Git). Nothing below was built until R74; **R74 builds rules 1 and 2** (section R); the rest is not built yet. "Build today" was checked against the code at R70. **R71: corrected after Astra's review of R70**: only what the reply supports is listed as confirmed; what it leaves open is listed as a question, not as a rule.
 
 | # | Confirmed by the reply | Build today | Change needed (planned, not started) | Still to confirm before building |
 |---|---|---|---|---|
