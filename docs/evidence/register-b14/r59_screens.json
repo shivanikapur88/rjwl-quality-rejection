@@ -20,22 +20,22 @@
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"66565723-8e72-476d-819b-bd67833dfe29\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T11:43:39.3014892Z\",\"en"
+      "detail": "200 {\"id\":\"2dfad789-be33-42be-bd15-9425838ac448\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T14:03:18.6763481Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"a398b372-5119-4bce-8f48-e6d08ad7de72\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T11:43:39.3379689Z\",\"e"
+      "detail": "200 {\"id\":\"dd69354d-28db-4ef6-9c4c-b3a0667368fe\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T14:03:18.7165438Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"b1dd9388-f121-4f05-bbc8-539e3b6aab31\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T11:43:39.3811774Z\",\"en"
+      "detail": "200 {\"id\":\"bb61c0f5-72bb-447e-82fb-dd2ff9b88c3c\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T14:03:18.7552875Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"0057ee8d-9c6c-4e15-999b-b5d7621af6d1\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T11:43:39.4411711Z\",\"en"
+      "detail": "200 {\"id\":\"6a196f4e-01cb-4fef-b516-fa3edd631e18\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T14:03:18.8174175Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",

@@ -242,6 +242,20 @@ Each is built so that the plant's answer is a setting or a catalogue change, not
 
 For decision 1 or 5, one traced shift settles most questions: *"Please pick one finished shift and send, with names removed: the punches (or sheet rows) for that shift, the totals on each stage sheet, and the DPR line for that shift. We will check that the three agree."*
 
+## P. R72: Astra's review of R71
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R72"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A kept press is written in a form that an earlier tablet build (R70, R71) treats as lookup-only: it can check it but never send it again | `register.js` (`ocRecord`, `ocPlain`: `pid`, no `pressId`) | – |
+| Before installation, parallel running or any trial on a new build, every open register tab is reloaded and the bundle confirmed; the mixed-build case is rehearsed separately from an all-current trial | Trial procedure | – |
+| A result is confirmed only when every note present for the version agrees (entry, decision row, current `outcome`), each is text or empty, and the unknown-binding reason in `outcome` matches its entry | `register.js` (`outcomesRead`, `outcomeRead`) | – |
+| A check refused by the register as `not_found` or `not_reviewer` keeps the press for the HOD; any other 403/404 assigns no reason | `register.js` (`outcomeStored`, `ocKeepForHod`) | – |
+| The tablet says a hold is saved only when the write succeeded; otherwise it says it was not saved and keeps the press lookup-only for that page | `register.js` (`ocKeepForHod`, `ocHoldSaid`, `OC_HOLD_NOT_SAVED`) | – |
+| A second send is marked `sending` before it leaves; a mark left by a send whose answer was never handled makes the press lookup-only after a reload | `register.js` (`outcomeResend`, `OC_SENDING`) | – |
+| A replay found after the booking closed or changed says the result "was already recorded on version n" | `register.js` (`outcomeSend`, `outcomeAnswered`) | – |
+
 ## D. The plant's answers (10 Dec 2026): confirmed rules and what the build still needs
 
 Summarised from Quality's written reply (the reply itself, names and any plant figures stay outside Git). Nothing below is built yet. "Build today" was checked against the code at R70. **R71: corrected after Astra's review of R70**: only what the reply supports is listed as confirmed; what it leaves open is listed as a question, not as a rule.
@@ -256,6 +270,15 @@ Summarised from Quality's written reply (the reply itself, names and any plant f
 | 6 | Quality scraps a leak-machine reject at the **Machine Shop** | A leak FAIL is its own booking; the Air Leakage scrap is booked separately as an MC CRAM rejection, and a bridge flags differences | Count **one** scrap, on the detection date. The separate Air Leakage entry and the reconciliation bridge stay until the question opposite is answered | Whether the machine's result creates the booking or Quality confirms it, and how a difference between the machine and Quality is handled |
 | 7 | Setting usage stays out of the rejection count. **The production denominator formula will be provided** | MR% and CRAM% = rejections ÷ machining production (setting adds 0) | None until the formula arrives | The formula |
 | 8 | After month end the HOD may correct for **at most 2 days**; the **Plant Head sees** the correction. A rejection is counted in the period of its **detection date** | `Register:MonthEndLockDays` is unset (off). Setting it to 2 **alone** would leave days 1–2 open to everyone and still let the HOD amend a closed month later, with no end | Days 1–2 after month end: the HOD only; refuse later amendments of a closed month; a correction report for the Plant Head | Whether a correction reissues the earlier month's report or is shown as an adjustment statement (the reply settles attribution, not this); the exact cutoff (calendar days or working days, and the hour); who signs the HOD's correction |
+
+**R72 additions (Astra's review of R71):**
+
+- **Ordinary return (restored, confirmed):** when the verifier returns a booking (with its reason), the **maker** corrects that booking, which creates its next version, and the **verifier** checks the new version. The returned version is never approved.
+- **Acceptance example A (rule 1):** one wheel welded twice is two weld punches, each with its own PASS or FAIL; the same wheel later scrapped at FI is one FI rejection on FI's detection date. Expected: two rework results that stay as recorded (a FAIL on the first weld and a PASS on the second both stand), and one scrap counted once, at FI, in the period of FI's detection date.
+- **Acceptance example B (rule 2):** a summary row of 20 bookings; the verifier confirms 18, returns 1 with its reason and leaves 1 pending. The HOD ticks and approves 15 of the 18 verified. Expected: Approved 15, Verified awaiting approval 3, Returned 1, Pending verification 1; neither the returned nor the pending booking can be approved.
+- **Question (rule 3):** if the verifier also cannot identify an unreadable cavity, what is recorded (an "unidentified" cavity, a scrap without cavity, or a hold that stays open), and how that wheel appears on the cavity-wise sheet.
+- **Question (rule 5):** whether an operator may close a shift with particular items pending (for example an unreadable-cavity hold or a pending rework result), or only with bookings awaiting verification.
+- **Test to add with rule 4:** a maker session that starts before and continues past 06:00 or 18:00. The detection day and shift taken at session start may be wrong for bookings made after the change; the automatic detection must be taken per booking (or the session ended at the change), and the test must show which.
 
 **Build order (Astra's, R71):**
 1. Per-weld booking (rule 1) and selected review within a summary row (rule 2).
