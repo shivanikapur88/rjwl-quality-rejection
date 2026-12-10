@@ -235,7 +235,9 @@
     outcome_amender: 'You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded.',
     // R66 (Astra R65 H2): a result is already recorded for this version, but not which booking it was recorded against (recorded
     // before the register kept that, after an amendment was in force); args: PASS or FAIL, the version
-    outcome_binding_unknown: 'Binding unknown: a {0} result is already recorded for version {1}, but not which booking it was recorded against. Nothing was recorded now. The HOD reconciles it against the review list.',
+    // R67 (Astra R66 L1): args: PASS or FAIL, the version, and why it cannot be established (BINDING_REASONS, or ''): the reason
+    // sentence is added only when the reason is known, then "Binding unknown — HOD reconciles" (see problem())
+    outcome_binding_unknown: 'A {0} result is already recorded for version {1}, but the booking and version it was recorded against could not be established. Nothing was recorded now.',
     // R65: approving a production amendment after that machine's production for the shift was recorded again
     approval_production_clash: 'This machine\'s production for this shift (and die) was recorded again after this amendment was made. Approving it would count the production twice. Nothing was approved: return the amendment, or amend the entry recorded since.',
   };
@@ -251,8 +253,9 @@
     const args = b && Array.isArray(b.args) ? b.args.filter(a => !/^group:/.test(String(a))) : null;
     if (b && b.code === 'outcome_booking_changed' && args && args.length >= 4) return T(REFUSALS[b.code], boundBooking(args[0], args[1]), boundBooking(args[2], args[3]));
     if (b && b.code === 'outcome_recorded' && args && args.length >= 3 && (args[0] === 'PASS' || args[0] === 'FAIL')) return T(REFUSALS[b.code], tr(args[0]), boundBooking(args[1], args[2]));
+    // R67 (Astra R66 L1): the reason sentence only when the server names a reason the tablet knows; then "Binding unknown — HOD reconciles"
     if (b && b.code === 'outcome_binding_unknown' && args && args.length >= 2 && (args[0] === 'PASS' || args[0] === 'FAIL') && /^[1-9]\d{0,9}$/.test(String(args[1])))
-      return T(REFUSALS[b.code], tr(args[0]), fmtN(Number(args[1])));
+      return [T(REFUSALS[b.code], tr(args[0]), fmtN(Number(args[1]))), bindingReason(args[2]), tr(BINDING_UNKNOWN_SAID)].filter(Boolean).join(' ');
     if (b && PLACE_ARGS.has(b.code) && args && args.length >= 4)
       return T(REFUSALS[b.code], T('{0} · {1} · shift {2}', args[0], fmtDate(args[1]), args[2]), String(args[3]).slice(0, 8));
     if (b && REFUSALS[b.code] && b.code !== 'outcome_booking_changed' && b.code !== 'outcome_recorded' && b.code !== 'outcome_binding_unknown' && args && args.length >= (REFUSALS[b.code].match(/\{\d+\}/g) || []).length)
@@ -292,6 +295,7 @@
   async function showLogin(message) {
     $('app').hidden = true; $('app').replaceChildren(); $('signout').hidden = true; $('who').textContent = ''; $('source').hidden = true;
     { const gb = $('gpBanner'); if (gb) { gb.hidden = true; gb.replaceChildren(); } }
+    { const ob = $('ocBanner'); if (ob) { ob.hidden = true; ob.replaceChildren(); } }   // R67 (Astra R66 H1): never shown to the next person
     dashboardLink();
     $('login').hidden = false;
     const err = $('loginError'); err.hidden = !message; err.textContent = tr(message || '');
@@ -406,7 +410,7 @@
       if (!here()) return;
       if (keepForm()) { flush(); return; }   // R54 (Astra H2): the open form keeps its values; its Save checks the stint it was opened for
       await operatorHome(); flush();
-      if (here()) gpBanner();
+      if (here()) { gpBanner(); ocBanner(); }
     }
     else { S.q = defaultQuery(); go(hashView() || (S.ctx.registerRole === 'Management' ? 'morning' : 'review')); }
   }
@@ -2447,7 +2451,7 @@
       else if (view === 'rejsheets') await renderRejectionSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
-    if (S.view === view) gpBanner();   // R62 (Astra R61 H1, H3): a group of this signer waiting or damaged on this tablet
+    if (S.view === view) { gpBanner(); ocBanner(); }   // R62 (Astra R61 H1, H3): a group of this signer waiting or damaged on this tablet; R67 (Astra R66 H1): a rework result not confirmed
   }
 
   /** R59: the six revised rejection sheets, the rework report and the bridge, from APPROVED bookings. Detail rows come first; each
@@ -2749,31 +2753,51 @@
       } else if (Array.isArray(v.list)) v.list.forEach(walk);
     })(top);
     if (bad || owners.size > 1) return true;
-    // each entry with one version: in the items, in the members, and the same in both
-    const byItems = new Map(), byMembers = new Map();
-    const note = (map, id, ver) => {
-      if (typeof id !== 'string' || !GUID_RE.test(id) || ver === undefined) return true;   // an entry or version cut off: not compared
-      const k = id.toLowerCase(), was = map.get(k);
-      if (was !== undefined && was !== ver) return false;
-      map.set(k, ver); return true;
-    };
+    // each entry with one version: in the items, in the members, and the same in both. R67 (Astra R66 M1): and one list read whole
+    // names every entry the other names (members read whole, items cut off: each entry read in the items is a member)
+    return gpMembership(top).bad;
+  }
+  /** R67 (Astra R66 M1): every COMPLETE entry number (and version) a possibly cut-off record still names, from EITHER of its two lists:
+   *  `items` ([{ submissionId, version }]) and `members` ("id:version,…", or a list of such texts or of { submissionId, version }).
+   *  Returns { pairs: Map(entry → version), ids: Set(entry), count: the number of entries when one list was read whole (else null),
+   *  bad }. `bad`: the two disagree, or one contradicts itself: a list written twice, an entry at two versions (in one list or between
+   *  them), members that cannot be read as entries, an entry of one list missing from the other list read whole, two whole lists of
+   *  different lengths. A version cut off is not compared; an entry number counts only with its closing quote. */
+  function gpMembership(top) {
     const items = gpOne(top, 'items'), members = gpOne(top, 'members');
-    if (items === GP_TWICE || members === GP_TWICE) return true;
-    if (items && Array.isArray(items.list)) for (const it of items.list) if (!note(byItems, gpOne(it, 'submissionId'), gpOne(it, 'version'))) return true;
-    if (members === undefined || members === null) return false;
-    const parts = typeof members === 'string' ? members.split(',') : members && Array.isArray(members.list) ? members.list : null;
-    if (!parts) return true;   // members that cannot be read as a list of entries are not the items
-    for (const m of parts) {
-      let id, ver;
-      if (typeof m === 'string') { const x = /^([0-9a-fA-F-]{36}):(\d{1,10})$/.exec(m); if (!x) return true; id = x[1]; ver = Number(x[2]); }
-      else if (m && m.obj instanceof Map) { id = gpOne(m, 'submissionId'); ver = gpOne(m, 'version'); }
-      else return true;
-      if (!note(byMembers, id, ver)) return true;
+    let bad = items === GP_TWICE || members === GP_TWICE;
+    const byItems = new Map(), byMembers = new Map(), idsItems = new Set(), idsMembers = new Set();
+    const note = (map, ids, id, ver) => {
+      if (typeof id !== 'string' || !GUID_RE.test(id)) return;   // an entry number cut off: not read
+      const k = id.toLowerCase();
+      ids.add(k);
+      if (ver === undefined) return;   // its version cut off: not compared
+      if (map.has(k) && map.get(k) !== ver) bad = true; else map.set(k, ver);
+    };
+    const list = items && typeof items === 'object' && Array.isArray(items.list) ? items : null;
+    for (const it of list ? list.list : []) note(byItems, idsItems, gpOne(it, 'submissionId'), gpOne(it, 'version'));
+    let mWhole = false, mCount = null;
+    if (members !== undefined && members !== null && members !== GP_TWICE) {
+      const parts = typeof members === 'string' ? members.split(',') : members && typeof members === 'object' && Array.isArray(members.list) ? members.list : null;
+      if (!parts) bad = true;   // members that cannot be read as a list of entries are not the items
+      else {
+        mWhole = typeof members === 'string' || !!members.closed;
+        mCount = mWhole ? parts.length : null;
+        for (const m of parts) {
+          if (typeof m === 'string') { const x = /^([0-9a-fA-F-]{36}):(\d{1,10})$/.exec(m); if (!x) bad = true; else note(byMembers, idsMembers, x[1], Number(x[2])); }
+          else if (m && m.obj instanceof Map) note(byMembers, idsMembers, gpOne(m, 'submissionId'), gpOne(m, 'version'));
+          else bad = true;
+        }
+      }
     }
-    for (const [k, v] of byMembers) if (byItems.has(k) && byItems.get(k) !== v) return true;
-    // both lists read whole: the same entries
-    const whole = items && items.closed && (typeof members === 'string' || members.closed);
-    return !!whole && (byItems.size !== byMembers.size || [...byItems.keys()].some(k => !byMembers.has(k)));
+    for (const [k, v] of byMembers) if (byItems.has(k) && byItems.get(k) !== v) bad = true;
+    const iWhole = !!(list && list.closed), iCount = iWhole ? list.list.length : null;
+    if (mWhole) for (const k of idsItems) if (!idsMembers.has(k)) bad = true;
+    if (iWhole) for (const k of idsMembers) if (!idsItems.has(k)) bad = true;
+    if (iCount !== null && mCount !== null && iCount !== mCount) bad = true;
+    const pairs = new Map();
+    for (const map of [byItems, byMembers]) for (const [k, v] of map) if (Number.isInteger(v) && v >= 0) pairs.set(k, v);
+    return { pairs, ids: new Set([...idsItems, ...idsMembers]), count: iCount !== null ? iCount : mCount, bad };
   }
   /** R65 (Astra R64 M1): the complete JSON tokens at the start of a (possibly cut-off) text, read as far as they go. An object is
    *  { obj: Map(key -> [every value read under it]), closed } and a list { list: [values], closed }; a container cut off inside is
@@ -2893,17 +2917,12 @@
    *  space after them, is not legible; an entry number only with its closing quote; a record naming its decision or items twice
    *  differently contradicts itself (`twice`: no answer agrees with it). */
   function gpLegible(text) {
-    const top = gpPrefix(text), d = gpOne(top, 'decision'), items = gpOne(top, 'items'), nt = gpOne(top, 'note');
-    const pairs = new Map(), ids = new Set();
-    const list = items && Array.isArray(items.list) ? items : null;
-    for (const it of list ? list.list : []) {
-      const id = gpOne(it, 'submissionId'), v = gpOne(it, 'version');
-      if (typeof id !== 'string' || !GUID_RE.test(id)) continue;
-      ids.add(id.toLowerCase());
-      if (Number.isInteger(v) && v >= 0) pairs.set(id.toLowerCase() + ':' + v, [id.toLowerCase(), v]);
-    }
-    return { decision: d === undefined ? null : typeof d === 'string' ? d : false, pairs: [...pairs.values()], ids: [...ids],
-      count: list && list.closed ? list.list.length : null, twice: items === GP_TWICE || nt === GP_TWICE,
+    const top = gpPrefix(text), d = gpOne(top, 'decision'), nt = gpOne(top, 'note');
+    // R67 (Astra R66 M1): the entries and versions read from the items AND the members (gpMembership); lists that disagree are read as
+    // contradicting the record (`twice`), so no answer agrees with it
+    const m = gpMembership(top);
+    return { decision: d === undefined ? null : typeof d === 'string' ? d : false, pairs: [...m.pairs], ids: [...m.ids],
+      count: m.count, twice: m.bad || nt === GP_TWICE,
       // R66 (Astra R65 H3): the request's own note when it can still be read whole (undefined: not readable, so not known)
       // (a record read whole with no note had none)
       note: nt === null || typeof nt === 'string' ? nt : nt === undefined && top && top.obj instanceof Map && top.closed ? null : undefined };
@@ -2913,7 +2932,8 @@
   function gpPeek() {
     const uid = S.session && S.session.userId;
     if (!uid) return { rec: null };
-    try { return { ...gpParse(localStorage.getItem(GP_KEY(uid)), uid), uid }; } catch { return { unreadable: true }; }
+    // R67 (Astra R66 M4): with the exact text read, which a confirmation of the person is bound to
+    try { const text = localStorage.getItem(GP_KEY(uid)); return { ...gpParse(text, uid), uid, text }; } catch { return { unreadable: true }; }
   }
   const gpRead = () => gpPeek().rec || null;
   /** Reserves the slot for `rec` and reads it back: 'reserved', { busy: another group } or { damaged } (left as they are), 'failed'
@@ -2959,19 +2979,38 @@
     }
     return false;
   }
-  /** R62 (Astra R61 H3): moves a damaged record (exactly the text that was read) to its archive key, then frees the slot. True when
-   *  done (or another tab already moved it), false when the archive could not be written: the record then stays where it is. */
+  /** R62 (Astra R61 H3): moves a damaged record (exactly the text that was read) to its archive key, then frees the slot.
+   *  R67 (Astra R66 M4): only the EXACT text the person reviewed is moved: 'done'; the slot empty and an archive copy of exactly that
+   *  text found under this signer's archive keys (another tab moved it): 'already'; the slot empty and no such copy: 'missing'; the
+   *  slot holding anything else: 'changed' (left untouched, reviewed again); the archive not written: 'failed' (the record stays). */
   async function gpSetAside(uid, text, keyOf = GP_DAMAGED) {
     try {
       return await gpLock(uid, () => {
-        if (localStorage.getItem(GP_KEY(uid)) !== text) return true;   // moved meanwhile by another tab of this browser
+        const cur = localStorage.getItem(GP_KEY(uid));
+        if (cur === null) return gpArchived(uid, keyOf, v => v === text) ? 'already' : 'missing';
+        if (typeof text !== 'string' || cur !== text) return 'changed';
         // R66 (Astra R65 M7): under a key of its own (never one that exists), read back, and only then is the slot freed
-        if (!gpArchiveWrite(keyOf, uid, text)) return false;
+        if (!gpArchiveWrite(keyOf, uid, text)) return 'failed';
         localStorage.removeItem(GP_KEY(uid));
-        return true;
+        return 'done';
       });
-    } catch { return false; }
+    } catch { return 'failed'; }
   }
+  /** R67 (Astra R66 M4): an archive copy of signer `uid` (under keyOf(uid, …)) whose stored value satisfies `match`. */
+  function gpArchived(uid, keyOf, match) {
+    const prefix = keyOf(uid, '');
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix) && match(localStorage.getItem(k))) return true;
+    }
+    return false;
+  }
+  /** R67 (Astra R66 M4): the record text kept in a "reconciled by HOD" archive copy (null when the copy is not one). */
+  const gpReconciledRecord = v => { try { const c = JSON.parse(v); return c && typeof c === 'object' && c.disposition === 'reconciled by HOD' && typeof c.record === 'string' ? c.record : null; } catch { return null; } };
+  // R67 (Astra R66 M4): what a confirmation is told when the slot no longer holds the text the person reviewed
+  const GP_CHANGED = 'The kept record changed while you were confirming. Nothing was archived. Review it again.';
+  const GP_MISSING = 'The kept record is no longer on this tablet and no archived copy of it was found, so nothing was confirmed. Review the screen again.';
+  const GP_CHANGED_CHECK = 'The kept record changed while it was being checked. Nothing was archived. Review it again.';
   /** Before any other decision: a group waiting on this tablet is sent again first (true), and a tablet that cannot read its storage
    *  or holds a damaged group record decides nothing (true), as it cannot tell whether a group is waiting. False: nothing waits. */
   async function groupFirst() {
@@ -3011,7 +3050,7 @@
       ...(reconcile ? [el('p', { class: 'gp-said', text: GP_SAID.reconcile })] : []),
       el('button', { type: 'button', class: 'btn', text: 'Check the pending group', onclick: () => groupSend(pg, sess) }),
       // R65 (Astra R64 H3): once the HOD has reconciled those decisions, the signer closes the group here (its record is kept)
-      ...(reconcile ? [' ', el('button', { type: 'button', class: 'btn', text: 'Reconciliation completed', onclick: () => gpAskReconciled(pg, sess) })] : []));
+      ...(reconcile ? [' ', el('button', { type: 'button', class: 'btn', text: 'Reconciliation completed', onclick: () => gpAskReconciled(pg, sess, p.text) })] : []));
   }
   /** R65 (Astra R64 H3): an intact pending group that the server answered with group_reconcile (earlier decisions of this signer
    *  under its number, not this group's exact replay) would block its signer for good: every check and every decision sends it again
@@ -3020,34 +3059,46 @@
    *  text) is kept with the disposition "reconciled by HOD" and the time, in the same archive the damaged records are set aside to
    *  (qr-reg-group-damaged:<uid>:<time>, R66: :<128 random bits> after the time), read back, and only then is the slot freed.
    *  Nothing is sent. */
-  async function gpAskReconciled(rec, sess) {
+  async function gpAskReconciled(rec, sess, reviewed) {
     const ok = await ask({ title: 'Reconciliation completed?', okText: 'Reconciliation completed', okClass: 'danger',
       body: [el('p', { text: T('Group {0}: the server found earlier decisions of yours under this group number. Press this only after the HOD has reconciled them against the review list.', String(rec.groupId).slice(0, 8)) }),
         el('p', { text: 'The group\'s record (its number, bookings and versions, and you as the reviewer) is kept on this tablet marked "reconciled by HOD" with the time. It is not sent again. You can then decide bookings again.' })] });
     if (!ok || !sess || S.session !== sess || sess.userId !== rec.uid) return;
-    const done = await gpArchiveReconciled(rec);
-    if (done) gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
-    toast(done ? 'The group was set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
+    // R67 (Astra R66 M4): bound to the exact text the person reviewed
+    const res = await gpArchiveReconciled(rec, reviewed);
+    // a kept record that changed meanwhile is checked with the server again before it can be confirmed (its "earlier decisions" said
+    // for the record the person reviewed, not for this one)
+    if (res === 'done' || res === 'already' || res === 'changed') gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
+    toast(res === 'done' ? 'The group was set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
+      : res === 'already' ? 'The group had already been set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
+      : res === 'changed' ? GP_CHANGED : res === 'missing' ? GP_MISSING
       : 'The group could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.');
     gpRedraw(sess);
   }
   /** R65 (Astra R64 H3): the archive copy of a reconciled group, written and read back under the signer's slot lock; the slot is freed
-   *  only once the copy is kept, and only while it still holds this group. True when done (or another tab already moved it). */
-  async function gpArchiveReconciled(rec) {
+   *  only once the copy is kept, and only while it still holds this group.
+   *  R67 (Astra R66 M4): only while the slot holds, character for character, the text the person reviewed (`reviewed`): 'done'. The
+   *  slot empty: 'already' only when an archive copy of this signer keeps exactly that text as its record (another tab archived it),
+   *  else 'missing'. The slot holding anything else (damaged, another group, the same group at other versions): 'changed', left
+   *  untouched. 'failed': the copy could not be kept. */
+  async function gpArchiveReconciled(rec, reviewed) {
     try {
       return await gpLock(rec.uid, () => {
-        const text = localStorage.getItem(GP_KEY(rec.uid)), cur = gpParse(text, rec.uid);
-        if (!cur.rec || cur.rec.uid !== rec.uid || cur.rec.groupId !== rec.groupId) return true;   // moved meanwhile by another tab
+        const text = localStorage.getItem(GP_KEY(rec.uid));
+        if (text === null) return typeof reviewed === 'string' && gpArchived(rec.uid, GP_DAMAGED, v => gpReconciledRecord(v) === reviewed) ? 'already' : 'missing';
+        if (typeof reviewed !== 'string' || text !== reviewed) return 'changed';
+        const cur = gpParse(text, rec.uid);
+        if (!cur.rec || cur.rec.uid !== rec.uid || cur.rec.groupId !== rec.groupId) return 'changed';
         const g = cur.rec;
         const copy = JSON.stringify({ groupId: g.groupId, decision: g.decision, uid: rec.uid, reviewer: rec.uid,
           items: g.items.map(i => ({ submissionId: i.submissionId, version: i.version })), members: membersOf(g.items), at: g.at === undefined ? null : g.at,
           disposition: 'reconciled by HOD', dispositionAt: new Date().toISOString(), record: text });
         // R66 (Astra R65 M7): two reconciliations in the same millisecond each keep their own copy
-        if (!gpArchiveWrite(GP_DAMAGED, rec.uid, copy)) return false;
+        if (!gpArchiveWrite(GP_DAMAGED, rec.uid, copy)) return 'failed';
         localStorage.removeItem(GP_KEY(rec.uid));
-        return true;
+        return 'done';
       });
-    } catch { return false; }
+    } catch { return 'failed'; }
   }
   /** R63 (Astra R62 H3): what the read-only lookup last said about a damaged record still in the slot (by signer and exact text):
    *  'open', 'reconcile' or 'incomplete'. Kept in memory only; the record itself stays in the slot until it is set aside.
@@ -3091,6 +3142,9 @@
       el('button', { type: 'button', class: 'btn', text: 'Keep a copy and set it aside', onclick: () => gpAskSetAsideForeign(text, uid, sess) }));
   }
   const NOT_SET_ASIDE = 'The damaged record could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.';
+  /** R67 (Astra R66 M4): gpSetAside's answer: moved now, or found archived with exactly this text; otherwise what to say. */
+  const gpAsideDone = res => res === 'done' || res === 'already';
+  const gpAsideFailed = (res, check, failed = NOT_SET_ASIDE) => res === 'changed' ? (check ? GP_CHANGED_CHECK : GP_CHANGED) : res === 'missing' ? GP_MISSING : failed;
   /** R63 (Astra R62 H2, H3): the READ-ONLY lookup (GET .../group/{id}) says what became of the number read from a damaged record:
    *  recorded (a complete receipt: its membership, and its entries unless out of scope), not recorded (already closed), open
    *  (nothing yet, not closed), reconcile (decisions from before group records). Only a complete recorded or not-recorded answer
@@ -3104,7 +3158,7 @@
     catch (x) {
       if (x.notSent) return;
       // another person's number: nothing of this signer is (or can be) recorded under it
-      if (x.code === 'group_id_reused' && refusedGroup(x, id)) { gpSaid.delete(key); toast(await gpSetAside(uid, text) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : NOT_SET_ASIDE); }
+      if (x.code === 'group_id_reused' && refusedGroup(x, id)) { gpSaid.delete(key); const res = await gpSetAside(uid, text); toast(gpAsideDone(res) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : gpAsideFailed(res, true)); }
       // R64 (Astra R63 H2): decisions of this signer exist under the number: the record is kept, in the same words as a 200 "reconcile"
       else if (x.code === 'group_reconcile' && refusedGroup(x, id)) { gpSaid.set(key, 'reconcile'); toast(GP_SAID.reconcile); }
       else toast(T('Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.', x.message));
@@ -3112,7 +3166,7 @@
       return;
     }
     const a = gpAnswer(r, id, gpLegible(text), uid);   // R65 (Astra R64 H2): the signer of this slot
-    if (a.state === 'recorded' || a.state === 'not_recorded') { gpSaid.delete(key); toast(await gpSetAside(uid, text) ? T('{0} The damaged record was set aside on this tablet.', a.msg) : NOT_SET_ASIDE); }
+    if (a.state === 'recorded' || a.state === 'not_recorded') { gpSaid.delete(key); const res = await gpSetAside(uid, text); toast(gpAsideDone(res) ? T('{0} The damaged record was set aside on this tablet.', a.msg) : gpAsideFailed(res, true)); }
     else { gpSaid.set(key, a.state); toast(GP_SAID[a.state]); }
     gpRedraw(sess);
   }
@@ -3171,17 +3225,18 @@
     const ok = await ask({ title: 'Set the damaged record aside?', okText: 'Set it aside', okClass: 'danger',
       body: [el('p', { text: 'Check the review list with the HOD first: a booking that was decided shows its decision there. The damaged text is kept on this tablet as evidence; it is not deleted. Group decisions are possible again once it is set aside.' })] });
     if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
-    const done = await gpSetAside(uid, text);
-    if (done) gpSaid.delete(gpSaidKey(uid, text));
-    toast(done ? 'The damaged record was set aside on this tablet. Nothing was sent.' : NOT_SET_ASIDE);
+    const res = await gpSetAside(uid, text);   // R67 (Astra R66 M4): the exact text shown, or nothing
+    if (gpAsideDone(res)) gpSaid.delete(gpSaidKey(uid, text));
+    toast(gpAsideDone(res) ? 'The damaged record was set aside on this tablet. Nothing was sent.' : gpAsideFailed(res, false));
     gpRedraw(sess);
   }
   async function gpAskSetAsideForeign(text, uid, sess) {
     const ok = await ask({ title: 'Set the other signer\'s record aside?', okText: 'Set it aside', okClass: 'danger',
       body: [el('p', { text: 'Its exact text is first copied to a place of its own on this tablet and read back; it is set aside only once that copy is kept. Nothing is sent to the server. Tell the original signer or the HOD.' })] });
     if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
-    toast(await gpSetAside(uid, text, GP_FOREIGN) ? 'The other signer\'s record was set aside on this tablet; its copy is kept. Nothing was sent.'
-      : 'The other signer\'s record could not be copied, so it is kept where it is. Check that this browser can store data (not a private window, storage not full), then try again.');
+    const res = await gpSetAside(uid, text, GP_FOREIGN);   // R67 (Astra R66 M4): the exact text shown, or nothing
+    toast(gpAsideDone(res) ? 'The other signer\'s record was set aside on this tablet; its copy is kept. Nothing was sent.'
+      : gpAsideFailed(res, false, 'The other signer\'s record could not be copied, so it is kept where it is. Check that this browser can store data (not a private window, storage not full), then try again.'));
     gpRedraw(sess);
   }
   /** R61 (Astra R60 H1): the frozen membership as the server records it (DecisionGroup.MembersOf): "entry id:version", sorted by the
@@ -3205,7 +3260,10 @@
    *  out of the signer's scope now, entries that are exactly the members (each entry's number in the membership, none twice, none
    *  missing). Returns { n, outOfScope, historical }, or null.
    *  R66 (Astra R65 H3): `saved` is the request as saved on this tablet: { n: its number of members, note: its own note (null or
-   *  '' for none; undefined when it cannot be read) }. Every entry's decision carries the ONE note that request would produce. */
+   *  '' for none; undefined when it cannot be read) }. Every entry's decision carries the ONE note that request would produce.
+   *  R67 (Astra R66 M1): every receipt names its signer (`decidedBy`, the saved signer) and the `digest` of the request it records
+   *  (gpDigest of the group number, decision, members, the note as written and the signer), computed here from the SAVED request; an
+   *  out-of-scope receipt (no entries to compare) is accepted on them alone, and an in-scope one must carry them too. */
   function gpRecorded(r, id, decision, frozen, signer, saved) {
     if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || r.groupId.toLowerCase() !== String(id).toLowerCase()) return null;
     if (!(r.decision === 'Verify' || r.decision === 'Approve') || (decision && r.decision !== decision)) return null;
@@ -3216,11 +3274,6 @@
     // R65 (Astra R64 M1): a basis only on a historical answer, and then only "decision_notes"
     // R66 (Astra R65 H3): and a historical answer always names that basis (it is said as found from the decision notes)
     if (historical ? r.basis !== GP_NOTES : !gpNone(r.basis)) return null;
-    // R65 (Astra R64 H2): out of scope, the receipt lists NO entries (the signer can no longer see them); one that lists any is not
-    // a receipt the tablet can check, so it is not this group's
-    if (r.outOfScope === true) return Array.isArray(r.entries) && !r.entries.length ? { n: ms.length, outOfScope: true, historical } : null;
-    if (!gpOff(r.outOfScope)) return null;
-    if (!Array.isArray(r.entries) || r.entries.length !== ms.length) return null;
     // R66 (Astra R65 H3): the count in the note is the SAVED request's (not the receipt's), and the note is the one that request
     // produces: "Group <hex> (<n> entry|entries)", then ": " and its own trimmed note when it had one. All entries carry it.
     const n = saved && saved.n !== undefined ? saved.n : ms.length;
@@ -3229,6 +3282,16 @@
     const want = saved && saved.note !== undefined ? gpNoteOf(tag, saved.note) : undefined;
     let common = null;   // the notes every entry so far carries on a matching decision
     if (!posInt(by)) return null;
+    // R67 (Astra R66 M1): the signer the receipt names is the saved signer, and its digest is the saved request's (with the note as
+    // written: the saved one, or, when it cannot be read, the note every entry carries; out of scope, the tag alone)
+    if (r.decidedBy !== by || typeof r.digest !== 'string' || !/^[0-9a-f]{64}$/.test(r.digest)) return null;
+    const canon = ms.map(([i, v]) => `${i}:${v}`).join(',');
+    const digestOk = note => gpDigest(id, r.decision, canon, note, by) === r.digest;
+    // R65 (Astra R64 H2): out of scope, the receipt lists NO entries (the signer can no longer see them); one that lists any is not
+    // a receipt the tablet can check, so it is not this group's
+    if (r.outOfScope === true) return Array.isArray(r.entries) && !r.entries.length && digestOk(want !== undefined ? want : tag) ? { n: ms.length, outOfScope: true, historical } : null;
+    if (!gpOff(r.outOfScope)) return null;
+    if (!Array.isArray(r.entries) || r.entries.length !== ms.length) return null;
     for (const e of r.entries) {
       const s = e && typeof e === 'object' ? (e.submission && typeof e.submission === 'object' ? e.submission : e) : null;
       const eid = s && typeof s.submissionId === 'string' ? s.submissionId.toLowerCase() : null;
@@ -3245,6 +3308,7 @@
       if (!common.size) return null;   // R66 (Astra R65 H3): members whose notes differ are not one group's receipt
       seen.add(eid);
     }
+    if (![...common].some(digestOk)) return null;   // R67 (Astra R66 M1)
     return { n: ms.length, outOfScope: false, historical };
   }
   /** R65 (Astra R64 H2): the note the server writes on each decision of a group (RegisterService.GroupNote): "Group <number as 32
@@ -3252,6 +3316,51 @@
   const gpNoteTag = (id, n) => `Group ${String(id).toLowerCase().replace(/-/g, '')} (${n} ${n === 1 ? 'entry' : 'entries'})`;
   /** R66 (Astra R65 H3): the one note a saved request produces: the tag alone when its own note is blank, else tag + ": " + it trimmed. */
   const gpNoteOf = (tag, note) => typeof note === 'string' && note.trim() ? `${tag}: ${note.trim()}` : tag;
+  /** R67 (Astra R66 M1): SHA-256 in plain JavaScript (crypto.subtle is missing on a page served over plain http) of the UTF-8 bytes of
+   *  `text`, as 64 lower-case hex digits. Its standard vectors ("" and "abc") are checked by tools/register/e2e/r67_workflow.js. */
+  const SHA_PRIMES = (() => { const p = []; for (let n = 2; p.length < 64; n++) if (p.every(q => n % q)) p.push(n); return p; })();
+  const shaFrac = x => ((x - Math.floor(x)) * 4294967296) | 0;
+  const SHA_K = SHA_PRIMES.map(p => shaFrac(Math.cbrt(p))), SHA_H = SHA_PRIMES.slice(0, 8).map(p => shaFrac(Math.sqrt(p)));
+  function utf8Bytes(text) {
+    if (typeof TextEncoder === 'function') return new TextEncoder().encode(text);
+    const out = [];
+    for (let i = 0; i < text.length; i++) {
+      let c = text.charCodeAt(i);
+      if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length && (text.charCodeAt(i + 1) & 0xfc00) === 0xdc00) c = 0x10000 + ((c - 0xd800) << 10) + (text.charCodeAt(++i) - 0xdc00);
+      else if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;   // a lone surrogate, as UTF-8 encoders write it
+      if (c < 0x80) out.push(c);
+      else if (c < 0x800) out.push(0xc0 | c >> 6, 0x80 | c & 63);
+      else if (c < 0x10000) out.push(0xe0 | c >> 12, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+      else out.push(0xf0 | c >> 18, 0x80 | c >> 12 & 63, 0x80 | c >> 6 & 63, 0x80 | c & 63);
+    }
+    return out;
+  }
+  function sha256Hex(text) {
+    const bytes = utf8Bytes(String(text)), l = bytes.length, words = new Array(((l + 8) >> 6) * 16 + 16).fill(0);
+    for (let i = 0; i < l; i++) words[i >> 2] |= bytes[i] << (24 - (i & 3) * 8);
+    words[l >> 2] |= 0x80 << (24 - (l & 3) * 8);
+    words[words.length - 2] = Math.floor(l / 536870912);   // the length in bits, as two 32-bit words
+    words[words.length - 1] = (l * 8) | 0;
+    const ror = (x, n) => (x >>> n) | (x << (32 - n)), w = new Array(64), h = SHA_H.slice();
+    for (let j = 0; j < words.length; j += 16) {
+      for (let i = 0; i < 64; i++) {
+        if (i < 16) { w[i] = words[j + i] | 0; continue; }
+        const a = w[i - 15], b = w[i - 2];
+        w[i] = (w[i - 16] + (ror(a, 7) ^ ror(a, 18) ^ (a >>> 3)) + w[i - 7] + (ror(b, 17) ^ ror(b, 19) ^ (b >>> 10))) | 0;
+      }
+      let [a, b, c, d, e, f, g, k] = h;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (k + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + SHA_K[i] + w[i]) | 0;
+        const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        k = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      [a, b, c, d, e, f, g, k].forEach((x, i) => { h[i] = (h[i] + x) | 0; });
+    }
+    return h.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  /** R67 (Astra R66 M1): the digest the server sends on every group receipt (DecisionGroup.Digest): SHA-256 of "<group number as 32
+   *  lower-case hex digits>\n<decision>\n<members>\n<the note as written on every member>\n<signer>". */
+  const gpDigest = (id, decision, members, writtenNote, signer) => sha256Hex(`${String(id).toLowerCase().replace(/-/g, '')}\n${decision}\n${members}\n${writtenNote}\n${signer}`);
   /** R66 (Astra R65 H3): the note a saved group request was sent with (null for none: R60-R65 groups carry none). */
   const gpSavedNote = rec => typeof rec.note === 'string' && rec.note.trim() ? rec.note : null;
   function gpTagged(note, tag) {
@@ -3359,13 +3468,13 @@
 
   /** R66 (Astra R65 H2): what a review entry's rework result was recorded against (ReviewEntry.outcomeBinding, outcomeBoundId,
    *  outcomeBoundVersion): "against the booking as booked vN", "against amendment xxxxxxxx vN", or "Binding unknown — HOD reconciles"
-   *  (also for an amendment named incompletely); '' when the server names no binding. */
+   *  (also for an amendment named incompletely); '' when the server names no binding.
+   *  R67 (Astra R66 H3): said by the one formatter of History and the stored-decision check (outcomeBindingSaid), with the reason
+   *  (outcomeBindingReason) when the binding is unknown and the server names why. */
   function reviewEntryBinding(e) {
-    const kind = e.outcomeBinding;
-    if (kind === 'booking') return posInt(e.outcomeBoundVersion) ? T('against {0}', T('the booking as booked v{0}', e.outcomeBoundVersion)) : T('against {0}', tr('the booking as booked'));
-    if (kind === 'amendment' && isGuid(e.outcomeBoundId) && posInt(e.outcomeBoundVersion)) return T('against {0}', T('amendment {0} v{1}', e.outcomeBoundId.slice(0, 8), e.outcomeBoundVersion));
-    if (kind === 'unknown' || kind === 'amendment') return tr(BINDING_UNKNOWN);
-    return '';
+    if (e.outcomeBinding === null || e.outcomeBinding === undefined) return '';
+    const b = outcomeBindingSaid({ binding: e.outcomeBinding, boundId: e.outcomeBoundId, boundVersion: e.outcomeBoundVersion, reason: e.outcomeBindingReason }, e.submissionId);
+    return b.text + (b.reason ? ' ' + b.reason : '');
   }
   function reviewEntryCard(g, e) {
     const me = S.session.userId;
@@ -3410,7 +3519,9 @@
         hist.replaceChildren(el('ol', { class: 'history' }, s.versions.map(x => el('li', { text: T('Version {0} by {1} at {2}', x.versionNo, personName(x.submittedBy), fmtTime(x.submittedAt)) + (x.note ? ` (“${x.note}”)` : '') })),
           s.decisions.map(d => el('li', { text: T(d.decision === 'Verify' ? 'Verified by {0} at {1}' : d.decision === 'Approve' ? 'Approved by {0} at {1}' : d.decision === 'Return' ? 'Returned by {0} at {1}' : d.decision === 'ReworkPass' ? 'Rework PASS recorded by {0} at {1}' : d.decision === 'ReworkFail' ? 'Rework FAIL recorded by {0} at {1}' : 'Voided by {0} at {1}', personName(d.decidedBy), fmtTime(d.decidedAt)) + (d.reasonCode ? ' · ' + reasonLabel(d.reasonCode) : '') + (d.note ? ' · ' + d.note : '')
             // R66 (Astra R65 H2): a stored rework result with the booking it was recorded against
-            + (d.decision === 'ReworkPass' || d.decision === 'ReworkFail' ? ' · ' + (bindingPhrase(d.effectiveId, d.effectiveVersion, s.submissionId) ? T('against {0}', bindingPhrase(d.effectiveId, d.effectiveVersion, s.submissionId)) : tr(BINDING_UNKNOWN)) : '') }))));
+            // R67 (Astra R66 H3): as the SERVER established it (`outcomes`, matched by version, result, signer and time), never the raw
+            // stored number; a result no entry accounts for is "Binding not confirmed"
+            + (d.decision === 'ReworkPass' || d.decision === 'ReworkFail' ? ' · ' + (b => b.text + (b.reason ? ' ' + b.reason : ''))(outcomeBindingSaid(historyOutcome(d, s, v.outcomes), s.submissionId)) : '') }))));
         if (v.changesFromPrevious && v.changesFromPrevious.length) hist.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
       } catch (x) { toast(x.message); ev.target.disabled = false; }
     } }));
@@ -3419,7 +3530,8 @@
   }
 
   /** R66 (Astra R65 H2): the booking a rework result is bound to as SHOWN to the Section Incharge: the amendment in force and its
-   *  version, or the rework booking itself at the version shown (as the server stores it: effectiveId = the booking's own number). */
+   *  version, or the rework booking itself at the version shown (as the server stores it: effectiveId = the booking's own number).
+   *  R67: `e` may also be a result kept on this tablet (ocRecord), which carries the same fields. */
   function outcomeShown(e) {
     const amended = !!e.effectiveId;
     return { amended, id: String(amended ? e.effectiveId : e.submissionId).toLowerCase(), version: amended ? e.effectiveVersion ?? null : e.version };
@@ -3427,7 +3539,9 @@
   const lowerId = v => typeof v === 'string' ? v.toLowerCase() : null;
   /** R66 (Astra R65 H2): the reply to a rework result confirms it only when it holds, on THIS booking, a decision of the result pressed
    *  on the version shown, by the person who pressed it, bound to exactly the booking shown; and its `effective` agrees (null for the
-   *  booking itself, else that amendment and version). */
+   *  booking itself, else that amendment and version).
+   *  R67 (Astra R66 H2): and its stored records agree with each other (outcomesRead): `outcomes` holds that result for the version, as
+   *  the decisions and `outcome` do. */
   function outcomeConfirmed(r, e, decision, sess) {
     const s = r && typeof r === 'object' && !Array.isArray(r) ? r.submission : null;
     if (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(e.submissionId).toLowerCase() || !Array.isArray(s.decisions)) return false;
@@ -3440,71 +3554,247 @@
     const o = outcomeRead(r.outcome, e.submissionId);
     if (!o || o.decision !== decision || o.versionNo !== e.version || o.decidedBy !== by || o.binding !== (shown.amended ? 'amendment' : 'booking')
       || o.boundId !== shown.id || o.boundVersion !== shown.version) return false;
+    const c = outcomesRead(r, e.submissionId);
+    if (!c.ok || !sameOutcome(c.byVersion.get(e.version) || null, o)) return false;
     return s.decisions.some(d => d && typeof d === 'object' && d.decision === decision && d.versionNo === e.version && d.decidedBy === by
       && lowerId(d.effectiveId) === shown.id && d.effectiveVersion === shown.version);
   }
   /** R66 (Astra R65 H2): the server's `outcome` of a rework booking (the result stored for its current version), read strictly:
    *  { decision, versionNo, decidedBy, decidedAt, binding, boundId (lowercase or null), boundVersion }; null when it is absent or
-   *  malformed. "booking" names the booking's own number, "amendment" another one, both with a version; "unknown" names none. */
+   *  malformed. "booking" names the booking's own number, "amendment" another one, both with a version; "unknown" names none.
+   *  R67 (Astra R66 L1): an entry of `outcomes` is read the same way, with `reason` (for "unknown": a reason the tablet knows, else
+   *  null) and `decidedAt` (a time, which the decisions are matched by). */
   function outcomeRead(o, bookingId) {
     if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
-    if (!(o.decision === 'ReworkPass' || o.decision === 'ReworkFail') || !posInt(o.versionNo) || !posInt(o.decidedBy)) return null;
+    if (!(o.decision === 'ReworkPass' || o.decision === 'ReworkFail') || !posInt(o.versionNo) || !posInt(o.decidedBy) || !(typeof o.decidedAt === 'string' && o.decidedAt)) return null;
     const own = String(bookingId).toLowerCase(), id = isGuid(o.boundId) ? o.boundId.toLowerCase() : null;
     const ok = o.binding === 'booking' ? id === own && posInt(o.boundVersion)
       : o.binding === 'amendment' ? !!id && id !== own && posInt(o.boundVersion)
       : o.binding === 'unknown' ? (o.boundId === null || o.boundId === undefined) && (o.boundVersion === null || o.boundVersion === undefined) : false;
-    return ok ? { decision: o.decision, versionNo: o.versionNo, decidedBy: o.decidedBy, decidedAt: o.decidedAt, binding: o.binding, boundId: id, boundVersion: o.binding === 'unknown' ? null : o.boundVersion } : null;
+    return ok ? { decision: o.decision, versionNo: o.versionNo, decidedBy: o.decidedBy, decidedAt: o.decidedAt, binding: o.binding, boundId: id, boundVersion: o.binding === 'unknown' ? null : o.boundVersion,
+      reason: o.binding === 'unknown' && Object.prototype.hasOwnProperty.call(BINDING_REASONS, o.reason) ? o.reason : null } : null;
+  }
+  /** R67 (Astra R66 H2): two stored times are the same instant (the server writes them alike; a time without its zone is UTC). */
+  const utcMs = t => typeof t === 'string' && t ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(t) ? t : t + 'Z') : NaN;
+  const sameTime = (a, b) => typeof a === 'string' && typeof b === 'string' && (a === b || (!Number.isNaN(utcMs(a)) && utcMs(a) === utcMs(b)));
+  const sameOutcome = (a, b) => a === b || (!!a && !!b && a.versionNo === b.versionNo && a.decision === b.decision && a.decidedBy === b.decidedBy
+    && sameTime(a.decidedAt, b.decidedAt) && a.binding === b.binding && a.boundId === b.boundId && a.boundVersion === b.boundVersion);
+  /** R67 (Astra R66 H2): every rework result stored on a booking, as the server established them (`outcomes`, one per version), cross-
+   *  checked against the booking's own decisions and its `outcome`: { ok: true, byVersion: Map(version → outcomeRead), current }, or
+   *  { ok: false, malformed } when they cannot be read (malformed: an entry that is not a result) or DISAGREE: `outcomes` missing, two
+   *  results on one version, a version with a PASS/FAIL decision and no entry (or the reverse), an entry whose result, signer or time
+   *  is not its decision's, or `outcome` (the current version's) that is not the entry for the current version. */
+  function outcomesRead(v, bookingId) {
+    const s = v && typeof v === 'object' ? v.submission : null, no = { ok: false, malformed: false };
+    if (!s || typeof s !== 'object' || !Array.isArray(s.decisions) || !Array.isArray(v.outcomes) || !Object.prototype.hasOwnProperty.call(v, 'outcome')) return no;
+    const byVersion = new Map();
+    for (const x of v.outcomes) {
+      const o = outcomeRead(x, bookingId);
+      if (!o) return { ok: false, malformed: true };
+      if (byVersion.has(o.versionNo)) return no;
+      byVersion.set(o.versionNo, o);
+    }
+    const now = v.outcome === null ? null : outcomeRead(v.outcome, bookingId);
+    if (v.outcome !== null && !now) return { ok: false, malformed: true };
+    const raw = new Map();
+    for (const d of s.decisions) {
+      if (!d || typeof d !== 'object') return no;
+      if (d.decision !== 'ReworkPass' && d.decision !== 'ReworkFail') continue;
+      if (raw.has(d.versionNo)) return no;   // two results on one version
+      raw.set(d.versionNo, d);
+    }
+    if (raw.size !== byVersion.size) return no;
+    for (const [ver, o] of byVersion) {
+      const d = raw.get(ver);
+      if (!d || d.decision !== o.decision || d.decidedBy !== o.decidedBy || !sameTime(d.decidedAt, o.decidedAt)) return no;
+    }
+    const current = s.currentVersion;
+    if (!posInt(current) || !sameOutcome(now, byVersion.get(current) || null)) return no;
+    return { ok: true, byVersion, current };
   }
   /** R66 (Astra R65 H2): the booking a result is bound to, said as "the booking as booked vN" or "amendment xxxxxxxx vN"; null when a
-   *  stored result names none (recorded before the register kept it), or names it incompletely. */
+   *  stored result names none (recorded before the register kept it), or names it incompletely. R67: only for what the tablet SHOWED
+   *  (the booking a result was pressed against), never for a stored result (outcomeBindingSaid). */
   function bindingPhrase(id, version, bookingId) {
     if (!isGuid(id) || !posInt(version)) return null;
     return id.toLowerCase() === String(bookingId).toLowerCase() ? T('the booking as booked v{0}', version) : T('amendment {0} v{1}', id.slice(0, 8), version);
   }
   const BINDING_UNKNOWN = 'Binding unknown — HOD reconciles';
+  const BINDING_UNKNOWN_SAID = 'Binding unknown — HOD reconciles.';
+  // R67 (Astra R66 H3): a stored result the server's resolved bindings (`outcomes`) do not account for
+  const BINDING_NOT_CONFIRMED = 'Binding not confirmed';
+  /** R67 (Astra R66 L1): why the booking a stored result was recorded against cannot be established (the server's codes); said only
+   *  when the server names one of these. */
+  const BINDING_REASONS = {
+    outside_history: 'The stored booking and version are not this booking at that version, nor a version of one of its own amendments.',
+    not_in_force: 'The stored booking and version were not the work in force when the result was recorded.',
+    before_binding: 'It was recorded before the register kept that, after an amendment of the booking had been approved.',
+    order_unclear: 'The recorded order of its approvals and this result disagrees with their recorded times.',
+  };
+  const bindingReason = code => typeof code === 'string' && Object.prototype.hasOwnProperty.call(BINDING_REASONS, code) ? tr(BINDING_REASONS[code]) : '';
+  /** R67 (Astra R66 H3): the ONE way a stored rework result's binding is said (History, the review row and "Check the stored decision"),
+   *  from what the SERVER established, never from a raw stored number: `o` = { binding, boundId, boundVersion, reason } (an `outcomes`
+   *  entry, or a review entry's outcomeBinding…). Returns { text, reason, known }: "against the booking as booked vN", "against
+   *  amendment xxxxxxxx vN" (known), "Binding unknown — HOD reconciles" with the reason sentence when one is known (also for an
+   *  amendment named incompletely: never the latest one), or "Binding not confirmed" when `o` is null (no server binding matched). */
+  function outcomeBindingSaid(o, bookingId) {
+    if (!o || typeof o !== 'object') return { text: tr(BINDING_NOT_CONFIRMED), reason: '', known: false };
+    const own = String(bookingId).toLowerCase(), id = isGuid(o.boundId) ? o.boundId.toLowerCase() : null;
+    if (o.binding === 'booking' && (o.boundId === null || o.boundId === undefined || id === own))
+      return { text: T('against {0}', posInt(o.boundVersion) ? T('the booking as booked v{0}', o.boundVersion) : tr('the booking as booked')), reason: '', known: true };
+    if (o.binding === 'amendment' && id && id !== own && posInt(o.boundVersion)) return { text: T('against {0}', T('amendment {0} v{1}', id.slice(0, 8), o.boundVersion)), reason: '', known: true };
+    if (o.binding === 'unknown' || o.binding === 'amendment') return { text: tr(BINDING_UNKNOWN), reason: o.binding === 'unknown' ? bindingReason(o.reason) : '', known: false };
+    return { text: tr(BINDING_NOT_CONFIRMED), reason: '', known: false };
+  }
+  /** R67 (Astra R66 H3): the binding of one PASS/FAIL row of a booking's history: the `outcomes` entry of the same version, result,
+   *  signer and time (the only PASS/FAIL on that version), else null ("Binding not confirmed"). */
+  function historyOutcome(d, s, outcomes) {
+    if (!Array.isArray(outcomes) || s.decisions.filter(x => x && (x.decision === 'ReworkPass' || x.decision === 'ReworkFail') && x.versionNo === d.versionNo).length !== 1) return null;
+    const found = outcomes.map(x => outcomeRead(x, s.submissionId)).filter(o => o && o.versionNo === d.versionNo && o.decision === d.decision && o.decidedBy === d.decidedBy && sameTime(o.decidedAt, d.decidedAt));
+    return found.length === 1 ? found[0] : null;
+  }
   const pfOf = decision => decision === 'ReworkPass' ? 'PASS' : 'FAIL';
+
+  /** R67 (Astra R66 H1): a rework result pressed on this tablet whose reply was lost or did not confirm it (no reply, a timeout, a 5xx,
+   *  an answer that cannot be read or is incomplete) is kept on this tablet under the SIGNER's own key until a check of the stored
+   *  decision establishes what is stored for the version pressed. It is written (and read back) before the request is sent, and
+   *  removed when the reply confirms the result or the register refuses it. The record: booking number, version, signer, PASS/FAIL,
+   *  the amendment shown (effectiveId, effectiveVersion), what the booking showed, and the time. When the tablet's storage cannot keep
+   *  it, it is kept in memory and shown until the page is reloaded. It is shown on every register screen of that signer only. */
+  const OC_PREFIX = uid => `qr-reg-outcome-pending:${uid}:`;
+  const OC_KEY = (uid, id, version) => `${OC_PREFIX(uid)}${String(id).toLowerCase()}:${version}`;
+  const OUTCOME_TIMEOUT_MS = 60000;
+  const ocMemory = new Map();   // key → a record this tablet's storage could not keep
+  function ocRecord(e, decision, sess, what) {
+    const amended = !!e.effectiveId;
+    return { uid: sess.userId, submissionId: String(e.submissionId).toLowerCase(), version: e.version, decision,
+      effectiveId: amended ? String(e.effectiveId).toLowerCase() : null, effectiveVersion: amended ? e.effectiveVersion ?? null : null,
+      what: String(what || '').slice(0, 200), at: new Date().toISOString() };
+  }
+  const ocValid = (r, uid) => !!r && typeof r === 'object' && !Array.isArray(r) && r.uid === uid && isGuid(r.submissionId) && posInt(r.version)
+    && (r.decision === 'ReworkPass' || r.decision === 'ReworkFail') && typeof r.what === 'string' && typeof r.at === 'string'
+    && (r.effectiveId === null ? r.effectiveVersion === null : isGuid(r.effectiveId) && (r.effectiveVersion === null || posInt(r.effectiveVersion)));
+  /** Writes the record under its signer's key and reads it back; true when kept. Otherwise it is kept in memory (false). */
+  function ocKeep(rec) {
+    const key = OC_KEY(rec.uid, rec.submissionId, rec.version), { kept: _, ...plain } = rec, text = JSON.stringify(plain);
+    let kept = false;
+    try { localStorage.setItem(key, text); kept = localStorage.getItem(key) === text; } catch { kept = false; }
+    if (kept) ocMemory.delete(key); else ocMemory.set(key, plain);
+    return kept;
+  }
+  /** The record kept for the same signer, booking and version as `rec` (in memory or storage), or null. */
+  function ocFind(rec) {
+    const key = OC_KEY(rec.uid, rec.submissionId, rec.version);
+    if (ocMemory.has(key)) return ocMemory.get(key);
+    try { const r = JSON.parse(localStorage.getItem(key)); return ocValid(r, rec.uid) ? r : null; } catch { return null; }
+  }
+  function ocDrop(rec) {
+    const key = OC_KEY(rec.uid, rec.submissionId, rec.version);
+    ocMemory.delete(key);
+    try { localStorage.removeItem(key); } catch { }
+  }
+  /** The records of signer `uid` (each with `kept`: in the tablet's storage), oldest first, and how many of its keys cannot be read. */
+  function ocList(uid) {
+    const out = new Map();
+    let unreadable = 0;
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(OC_PREFIX(uid))) continue;
+        let r; try { r = JSON.parse(localStorage.getItem(k)); } catch { r = null; }
+        if (ocValid(r, uid) && k === OC_KEY(uid, r.submissionId, r.version)) out.set(k, { ...r, kept: true }); else unreadable++;
+      }
+    } catch { unreadable++; }
+    for (const [k, r] of ocMemory) if (r.uid === uid && !out.has(k)) out.set(k, { ...r, kept: false });
+    return { list: [...out.values()].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0), unreadable };
+  }
+  /** The booking a kept result was pressed against, as it was shown. */
+  const ocShownPhrase = r => bindingPhrase(r.effectiveId ? r.effectiveId : r.submissionId, outcomeShown(r).version, r.submissionId) || tr('the booking shown');
+  const OC_ANSWERED = 'The server answered, but its reply did not confirm what was recorded, so this tablet does not say the result was recorded. Do not record it again before checking.';
+  const OC_NO_REPLY = 'No reply came back from the server (the network failed, or it took too long), so this tablet does not know whether the result was recorded. Do not record it again before checking.';
+  const OC_SERVER = 'The server had a problem ({0}) and did not say whether the result was recorded, so this tablet does not say it was. Do not record it again before checking.';
+  const OC_KEPT = 'What you pressed is kept on this tablet under your sign-in and shown on every screen until a check finds what is stored for that version.';
+  const OC_NOT_KEPT = 'This tablet could not keep what you pressed in its storage, so it is shown only until the register is reloaded. Check it now.';
+  /** R67 (Astra R66 H1): a reply that leaves the result unknown: no reply (network, timeout), a 5xx, a 408, a redirect, or a refusal
+   *  that is not the register's own (no code). The register's refusals (4xx with a code) and a 401 (nothing was recorded) are answers. */
+  const outcomeUnknown = x => !!x && !x.ended && !x.notSent && (!!x.network || (Number.isInteger(x.status) && (x.status >= 500 || x.status === 408 || x.status < 400 || !x.code)));
+  /** R67 (Astra R66 H1): the pending results of the signed-in person, shown on every register screen (as gpBanner is). */
+  function ocBanner() {
+    let host = $('ocBanner');
+    if (!host) { host = el('div', { id: 'ocBanner' }); $('app').before(host); }
+    const sess = S.session, uid = sess && S.ctx ? sess.userId : null;
+    const { list, unreadable } = uid ? ocList(uid) : { list: [], unreadable: 0 };
+    const cards = list.map(r => el('section', { class: 'card', 'aria-label': 'Rework result not confirmed' }, el('div', { class: 'note bad', role: 'status' },
+      el('h3', { text: 'Result not confirmed' }),
+      el('p', { text: T('You pressed Rework {0} on version {1} of {2} (entry {3}) at {4}, against {5}. The server did not confirm it, so it may or may not be recorded. Check it before recording it again.', pfOf(r.decision), r.version, r.what || '–', r.submissionId.slice(0, 8), fmtTime(r.at), ocShownPhrase(r)) }),
+      ...(r.kept ? [] : [el('p', { class: 'meta', text: OC_NOT_KEPT })]),
+      el('button', { type: 'button', class: 'btn', text: 'Check the stored decision', onclick: () => outcomeStored(r, sess) }))));
+    if (unreadable) cards.push(el('section', { class: 'card' }, el('p', { class: 'note bad', role: 'status', text: 'A rework result kept on this tablet cannot be read, so it cannot be checked here. Ask the HOD to check the review list; its text stays on this tablet.' })));
+    host.replaceChildren(...cards);
+    host.hidden = !cards.length;
+  }
   /** R66 (Astra R65 H2): a rework result whose reply did not confirm it. Nothing is said as recorded; the list is refreshed, and the
-   *  Section Incharge can read what is stored on the booking (GET submissions/{id}: result, version, signer, binding). */
-  async function outcomeNotConfirmed(e, decision, sess) {
-    const shown = outcomeShown(e);
+   *  Section Incharge can read what is stored on the booking (GET submissions/{id}: result, version, signer, binding).
+   *  R67 (Astra R66 H1): also for a reply that never came (or a 5xx): `cause` says which; `rec` is the result kept on this tablet. */
+  async function outcomeNotConfirmed(rec, cause, sess) {
     const check = await ask({ title: 'Result not confirmed', okText: 'Check the stored decision', okClass: 'primary',
-      body: [el('p', { class: 'note bad', role: 'alert', text: 'The server answered, but its reply did not confirm what was recorded, so this tablet does not say the result was recorded. Do not record it again before checking.' }),
-        el('p', { class: 'meta', text: T('You pressed: Rework {0} on version {1}, against {2}, signed by you.', pfOf(decision), e.version, bindingPhrase(shown.amended ? e.effectiveId : e.submissionId, shown.version, e.submissionId) || tr('the booking shown')) }),
+      body: [el('p', { class: 'note bad', role: 'alert', text: cause }),
+        el('p', { class: 'meta', text: T('You pressed: Rework {0} on version {1}, against {2}, signed by you.', pfOf(rec.decision), rec.version, ocShownPhrase(rec)) }),
+        el('p', { class: 'meta', text: rec.kept ? OC_KEPT : OC_NOT_KEPT }),
         el('p', { text: 'Check the stored decision reads this booking again from the server and shows what is stored: the result, its version, who recorded it and the booking it was recorded against. The list is refreshed.' })] });
     if (!check || !sess || S.session !== sess) return;
-    await outcomeStored(e, decision, sess);
+    await outcomeStored(rec, sess);
   }
-  async function outcomeStored(e, decision, sess) {
+  const OC_DISAGREE = 'Still not confirmed: the stored records of this booking disagree, so this tablet cannot say what was recorded. Ask the HOD before recording anything.';
+  /** R66 (Astra R65 H2): "Check the stored decision" (read only).
+   *  R67 (Astra R66 H2): for the VERSION PRESSED, from the server's `outcomes` cross-checked with the booking's decisions and its
+   *  `outcome` (outcomesRead): recorded as pressed (result, signer and the booking shown), recorded otherwise (said exactly), binding
+   *  unknown (with the reason), nothing on that version (still at it: record it again; corrected since: the later version awaits or
+   *  has its own result). Records that disagree, or a read that fails, are "still not confirmed": the kept result stays. Only an
+   *  established state clears it (ocDrop). */
+  async function outcomeStored(rec, sess) {
+    if (!sess || S.session !== sess || sess.userId !== rec.uid) return;
     let v, failed = null;
-    try { v = await call(`/api/register/submissions/${e.submissionId}`, { session: sess }); }
+    try { v = await call(`/api/register/submissions/${rec.submissionId}`, { session: sess }); }
     catch (x) { if (x.notSent) return; failed = x.message; }
+    if (!sess || S.session !== sess) return;
     const s = v && typeof v === 'object' ? v.submission : null;
-    if (!failed && (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(e.submissionId).toLowerCase() || !Array.isArray(s.decisions)))
+    if (!failed && (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(rec.submissionId).toLowerCase() || !Array.isArray(s.decisions)))
       failed = tr('the reply was not this booking.');
-    // the server's `outcome` (the result stored for the current version, with its binding); a server that sends none: the decisions
-    const hasOutcome = !failed && Object.prototype.hasOwnProperty.call(v, 'outcome'), o = hasOutcome ? outcomeRead(v.outcome, e.submissionId) : null;
-    if (hasOutcome && v.outcome !== null && !o) failed = tr('the stored result could not be read.');
-    const body = [], shown = outcomeShown(e), me = sess.userId;
+    const c = failed ? null : outcomesRead(v, rec.submissionId);
+    if (c && c.malformed) failed = tr('the stored result could not be read.');
+    const body = [], me = rec.uid, shown = outcomeShown(rec);
+    let settled = false;
     if (failed) body.push(el('p', { class: 'note bad', role: 'alert', text: T('The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.', failed) }));
-    else if (hasOutcome && !o) body.push(el('p', { class: 'note warn', role: 'status', text: 'No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.' }));
-    else if (hasOutcome) {
-      const b = o.binding === 'unknown' ? null : bindingPhrase(o.boundId, o.boundVersion, s.submissionId);
-      const same = o.decision === decision && o.versionNo === e.version && o.decidedBy === me && o.binding === (shown.amended ? 'amendment' : 'booking') && o.boundId === shown.id && o.boundVersion === shown.version;
-      body.push(el('p', { class: 'meta', text: T('Stored: Rework {0} on version {1}, recorded by {2} at {3}.', pfOf(o.decision), o.versionNo, personName(o.decidedBy), fmtTime(o.decidedAt)) }),
-        el('p', { class: 'meta', text: b ? T('Recorded against {0}.', b) : tr(BINDING_UNKNOWN) }),
-        el('p', { class: same ? 'note ok' : 'note warn', role: 'status', text: same ? 'This is the result you pressed: it is recorded.' : 'This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.' }));
-    } else {
-      const results = s.decisions.filter(d => d && (d.decision === 'ReworkPass' || d.decision === 'ReworkFail'));
-      if (!results.length) body.push(el('p', { class: 'note warn', role: 'status', text: 'No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.' }));
-      for (const d of results) {
-        const b = bindingPhrase(d.effectiveId, d.effectiveVersion, s.submissionId);
-        body.push(el('p', { class: 'meta', text: T('Stored: Rework {0} on version {1}, recorded by {2} at {3}.', pfOf(d.decision), d.versionNo, personName(d.decidedBy), fmtTime(d.decidedAt)) }),
-          el('p', { class: 'meta', text: b ? T('Recorded against {0}.', b) : tr(BINDING_UNKNOWN) }));
-        const same = d.decision === decision && d.versionNo === e.version && d.decidedBy === me && lowerId(d.effectiveId) === shown.id && d.effectiveVersion === shown.version;
-        body.push(el('p', { class: same ? 'note ok' : 'note warn', role: 'status', text: same ? 'This is the result you pressed: it is recorded.' : 'This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.' }));
-      }
+    else if (!c.ok || c.current < rec.version) body.push(el('p', { class: 'note bad', role: 'alert', text: OC_DISAGREE }));
+    else {
+      const o = c.byVersion.get(rec.version), cur = c.current, later = cur > rec.version ? c.byVersion.get(cur) || null : null;
+      if (o) {
+        const b = outcomeBindingSaid(o, rec.submissionId);
+        const same = o.decision === rec.decision && o.decidedBy === me && o.binding === (shown.amended ? 'amendment' : 'booking') && o.boundId === shown.id && o.boundVersion === shown.version;
+        const mineUnknown = o.binding === 'unknown' && o.decision === rec.decision && o.decidedBy === me;
+        body.push(el('p', { class: 'meta', text: T('Stored: Rework {0} on version {1}, recorded by {2} at {3}.', pfOf(o.decision), o.versionNo, personName(o.decidedBy), fmtTime(o.decidedAt)) }),
+          el('p', { class: 'meta', text: b.known ? T('Recorded {0}.', b.text) : b.text }),
+          ...(b.reason ? [el('p', { class: 'meta', text: b.reason })] : []),
+          el('p', { class: same ? 'note ok' : 'note warn', role: 'status', text: same ? 'This is the result you pressed: it is recorded.'
+            : mineUnknown ? 'This result of yours is recorded, but the booking it was recorded against could not be established. The HOD reconciles it against the review list; do not record it again.'
+            : 'This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.' }));
+        // R67 (Astra R66 H2 case a): the booking was corrected after the result: the later version is said with its own state
+        if (cur > rec.version) body.push(el('p', { class: 'note', role: 'status', text: later
+          ? T('{0} was recorded on v{1}. Version {2} has its own result: Rework {3}, recorded by {4} at {5}.', pfOf(o.decision), rec.version, cur, pfOf(later.decision), personName(later.decidedBy), fmtTime(later.decidedAt))
+          : T('{0} was recorded on v{1}. Version {2} is awaiting a result.', pfOf(o.decision), rec.version, cur) }));
+      } else if (cur === rec.version) body.push(el('p', { class: 'note warn', role: 'status', text: c.byVersion.size
+        ? T('Nothing was recorded on version {0}: it is still awaiting PASS/FAIL. Record it again from the list.', rec.version)
+        : 'No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.' }));
+      else body.push(el('p', { class: 'note warn', role: 'status', text: later
+        ? T('Nothing was recorded on version {0}. The booking was corrected since: version {1} has its own result, Rework {2}, recorded by {3} at {4}.', rec.version, cur, pfOf(later.decision), personName(later.decidedBy), fmtTime(later.decidedAt))
+        : T('Nothing was recorded on version {0}. The booking was corrected since: version {1} is awaiting a result.', rec.version, cur) }));
+      settled = true;
     }
-    go('review');
+    if (settled) ocDrop(rec);
+    body.push(el('p', { class: 'meta', text: settled ? 'This check found what is stored for the version you pressed, so it is no longer listed as not confirmed on this tablet.'
+      : 'It stays listed on this tablet as not confirmed. Check it again later, or ask the HOD.' }));
+    if (S.ctx && tabItems().some(([k]) => k === 'review')) go('review'); else { ocBanner(); gpBanner(); }
     await ask({ title: 'Stored rework result', body, okText: 'Close', okClass: 'primary', noCancel: true });
   }
 
@@ -3547,20 +3837,47 @@
     }
     if (await groupFirst()) return;   // R61 (Astra R60 H2): a group reserved in another tab while the question was open goes first
     const outcome = decision === 'ReworkPass' || decision === 'ReworkFail';
+    // R67 (Astra R66 H1): what is pressed is kept on this tablet (under the signer, read back) BEFORE it is sent, so a reply that never
+    // comes (the network, a timeout, the tab closed) or cannot be read leaves "Result not confirmed" with its check; a confirming reply
+    // or the register's refusal removes it
+    const rec = outcome && sess ? ocRecord(e, decision, sess, d.title) : null;
+    const prior = rec ? ocFind(rec) : null;   // an earlier unconfirmed press on this version: put back if the register refuses this one
+    if (rec) rec.kept = ocKeep(rec);
+    const ctl = rec && typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ctl ? setTimeout(() => ctl.abort(), OUTCOME_TIMEOUT_MS) : null;
     try {
       // R64 (Astra R63 M4): a rework result names the booking in force it was recorded against (the approved amendment shown, or
       // null for the booking as booked); the server refuses it (outcome_booking_changed) when another one is in force now
       // R65 (Astra R64 H4): and the version of that amendment shown (effectiveVersion; null with no amendment), so an amendment
       // approved again while the dialog was open is refused too
       const r = await call(`/api/register/submissions/${e.submissionId}/decision`, { method: 'POST', body: { version: e.version, decision, note: (values.note || '').trim() || null, duplicateOf: null, reasonCode: values.reason || null,
-        ...(outcome ? { effectiveId: e.effectiveId || null, effectiveVersion: e.effectiveId ? (e.effectiveVersion ?? null) : null } : {}) } });
+        ...(outcome ? { effectiveId: e.effectiveId || null, effectiveVersion: e.effectiveId ? (e.effectiveVersion ?? null) : null } : {}) }, ...(ctl ? { signal: ctl.signal } : {}) });
+      clearTimeout(timer);
       // R66 (Astra R65 H2): a rework result is said as recorded ONLY when the reply confirms it: this booking, holding this result on
       // the version shown, by the person signed in, bound to the booking shown (the amendment and its version, or the booking itself
       // at its version), and the reply's `effective` agreeing. Anything else (another version, signer, result or binding, a missing
       // field, a reply that is not JSON) is "Result not confirmed": the list is refreshed and the stored decision can be checked.
-      if (outcome && !outcomeConfirmed(r, e, decision, sess)) { go('review'); await outcomeNotConfirmed(e, decision, sess); return; }
+      // R67 (Astra R66 H1): and the result stays kept on this tablet until a check establishes what is stored
+      if (outcome && !outcomeConfirmed(r, e, decision, sess)) {
+        if (rec) rec.kept = ocKeep(rec);
+        go('review');
+        if (rec) await outcomeNotConfirmed(rec, tr(OC_ANSWERED), sess);
+        return;
+      }
+      if (rec) ocDrop(rec);
       toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : decision === 'ReworkPass' ? 'Rework PASS recorded.' : decision === 'ReworkFail' ? 'Rework FAIL recorded.' : e.hodFix ? 'Returned to the HODs for correction.' : 'Returned to the maker.');
     } catch (x) {
+      clearTimeout(timer);
+      // R67 (Astra R66 H1): no reply (network, timeout), a 5xx, or a refusal that is not the register's: the result may be recorded.
+      // It stays kept on this tablet (in memory when its storage cannot keep it) with "Result not confirmed" and its check.
+      if (rec && outcomeUnknown(x)) {
+        rec.kept = ocKeep(rec);
+        go('review');
+        await outcomeNotConfirmed(rec, x.network ? tr(OC_NO_REPLY) : T(OC_SERVER, String(x.status)), sess);
+        return;
+      }
+      // an answer: the register refused it, the session ended (401), or it was never sent; an earlier press still unconfirmed stays
+      if (rec) { if (prior) ocKeep(prior); else ocDrop(rec); }
       toast(x.message);   // outcome_booking_changed: the server's sentence, and the list is read again below
       // R65 (Astra R64 H4): a rework result the server refused (the booking in force changed while the dialog was open, already
       // recorded, the amendment's version missing, the amendment's own author) is shown in a dialog of its own, never as a success

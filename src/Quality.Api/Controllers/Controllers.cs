@@ -102,10 +102,11 @@ public sealed class HealthController : ControllerBase
         UNION ALL
         -- R66 (Astra R65 M6): db/26's binding trigger on qa.RegisterDecisions, switched on, AFTER INSERT and UPDATE only, and exactly
         -- db/26's text (SHA-256 of the definition SQL Server keeps, carriage returns removed so a CRLF checkout of the script matches)
-        SELECT N'qa.TR_RegisterDecisions_EffectiveBinding (db/26)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
+        -- R67 (Astra R66 M2): db/27's text (the walk over the whole amendment history, no depth limit); db/26's text is reported
+        SELECT N'qa.TR_RegisterDecisions_EffectiveBinding (db/27)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.triggers t WHERE t.object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_EffectiveBinding') AND t.parent_id = OBJECT_ID(N'qa.RegisterDecisions')
                 AND t.is_disabled = 0 AND t.is_instead_of_trigger = 0
-                AND HASHBYTES('SHA2_256', REPLACE(OBJECT_DEFINITION(t.object_id), NCHAR(13), N'')) = 0x37505778680CD791566701725459A920D326A9576C9269AA17C619A335525143
+                AND HASHBYTES('SHA2_256', REPLACE(OBJECT_DEFINITION(t.object_id), NCHAR(13), N'')) = 0x1A9B643E1DF1B97121B1D1B008EEF1B74543363082A692A15D2323869D72214A
                 AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id AND e.type_desc IN (N'INSERT', N'UPDATE')) = 2
                 AND (SELECT COUNT(*) FROM sys.trigger_events e WHERE e.object_id = t.object_id) = 2)
         UNION ALL

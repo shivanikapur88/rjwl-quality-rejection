@@ -41,7 +41,7 @@ const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
 const { helpers: H62 } = require('./r62_workflow.js');
 const { uuid, date, until, summaryEntry, rej, mc, makerPage, returnedView } = H;
-const { membersOf, receiptFor, entryOf, groupNote } = H60;
+const { membersOf, receiptFor, entryOf, groupNote, signed } = H60;   // R67: receipts carry decidedBy and digest
 const { regPage, newState, twoRows, rowOpen, approveRow, SLOT, ARCHIVE } = H62;
 
 const shot = async (page, name) => {
@@ -52,7 +52,7 @@ const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localS
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
 const tagOf = (id, items, by) => ({ groupId: id, count: items.length, by });
-const recorded = (id, items, extra = {}, by = 43) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items, by))), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra });
+const recorded = (id, items, extra = {}, by = 43) => signed({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items, by))), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra }, by);
 const bare = (id, settled, extra = {}) => ({ groupId: id, settled, decision: null, replayed: false, entries: [], members: null, outOfScope: false, historical: false, basis: null, ...extra });
 const cut = (id, items, decision = 'Approve') => `{"groupId":"${id}","decision":"${decision}","items":[{"submissionId":"${items[0].submissionId}","ver`;
 /** entries whose (only) decision carries `note` exactly */
@@ -389,7 +389,9 @@ const outcomeView = (n, payload, effective) => ({ submission: { submissionId: uu
 const confirmed = (c, by = 42) => { const b = c.body; return { submission: { submissionId: c.id, currentVersion: b.version, status: 'Approved',
   decisions: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] },
   statusText: 'Approved', changesFromPrevious: [], effective: b.effectiveId ? { submissionId: b.effectiveId, version: b.effectiveVersion, payload: booked, authors: [8] } : null,
-  outcome: { versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version } }; };
+  outcome: { versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version },
+  // R67 (Astra R66 H2): and every result recorded on the booking, one per version, as the server established it
+  outcomes: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version, reason: null }] }; };
 const emptySummary = () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 });
 /** The SI's screen (user 42) with the rework list `rows()`; each PASS/FAIL request is kept and answered by `answer(body, n)`. */
 async function siPage(browser, base, rows, answer) {

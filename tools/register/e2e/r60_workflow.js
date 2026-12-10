@@ -24,7 +24,15 @@ const membersOf = items => items.map(i => `${i.submissionId.toLowerCase()}:${i.v
 const groupNote = (groupId, n) => `Group ${String(groupId).toLowerCase().replace(/-/g, '')} (${n} ${n === 1 ? 'entry' : 'entries'})`;
 const entryOf = (i, decision, g = {}) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved',
   decisions: [{ versionNo: i.version, decision, decidedBy: g.by || 43, decidedAt: '2032-03-02T09:00:00Z', note: g.groupId ? groupNote(g.groupId, g.count) : null }] }, statusText: 'Synthetic', changesFromPrevious: [], effective: null });
-const receiptFor = (b, replayed = false, by = 43) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision, { groupId: b.groupId, count: b.items.length, by })), members: membersOf(b.items) });
+// R67 (Astra R66 M1): every group receipt carries its signer and the digest of the request it records (DecisionGroup.Digest): SHA-256
+// of "<group number, 32 lower-case hex>\n<decision>\n<members>\n<the note as written on every member>\n<signer>"
+const writtenNote = (groupId, n, note) => groupNote(groupId, n) + (typeof note === 'string' && note.trim() ? ': ' + note.trim() : '');
+const digestOf = (groupId, decision, members, written, by) => require('node:crypto').createHash('sha256')
+  .update(`${String(groupId).toLowerCase().replace(/-/g, '')}\n${decision}\n${members}\n${written}\n${by}`, 'utf8').digest('hex');
+/** the receipt `r` signed by `by` for the request with its own `note` (the count from r.members) */
+const signed = (r, by = 43, note = null) => ({ ...r, decidedBy: by,
+  digest: digestOf(r.groupId, r.decision, r.members, writtenNote(r.groupId, String(r.members || '').split(',').filter(Boolean).length, note), by) });
+const receiptFor = (b, replayed = false, by = 43) => signed({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision, { groupId: b.groupId, count: b.items.length, by })), members: membersOf(b.items) }, by, b.note);
 const pendingKeys = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-pending:')));
 /** Routes the group decision; each answer comes from `answer(body, n)` ({status, json}); every request body is kept. */
 async function routeGroup(page, st, answer) {
@@ -137,6 +145,6 @@ async function outcomeList(browser, base) {
 const checks = { groupBatches, groupPending, groupRefused, outcomeList };
 module.exports = async function r60(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
-module.exports.helpers = { membersOf, receiptFor, entryOf, groupNote, pendingKeys, routeGroup, summaryOf };
+module.exports.helpers = { membersOf, receiptFor, entryOf, groupNote, pendingKeys, routeGroup, summaryOf, digestOf, writtenNote, signed };
 // R63: run alone (node tools/register/e2e/r60_workflow.js) with the loopback runner of r63_workflow.js
 if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r60_workflow').catch(e => { console.error(e); process.exitCode = 1; });

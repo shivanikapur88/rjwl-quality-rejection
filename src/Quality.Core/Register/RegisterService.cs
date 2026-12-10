@@ -245,6 +245,12 @@ public sealed record DecisionGroup(Guid GroupId, string Decision, int DecidedBy,
     public static string MembersOf(IEnumerable<GroupItem> items) =>
         string.Join(",", items.OrderBy(i => i.SubmissionId.ToString("D"), StringComparer.Ordinal).Select(i => $"{i.SubmissionId:D}:{i.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)}"));
     public static string? NoteOf(string? note) => string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+    /// <summary>R67 (Astra R66 M1): the digest of a frozen group request, carried on every group receipt with its signer, so a tablet can
+    /// confirm a receipt that must leave out the entries (out of scope) against the exact request it saved: SHA-256 (lower-case hex) of
+    /// the UTF-8 text "number (32 hex) LF decision LF members LF the note written on every member LF signer id".</summary>
+    public static string Digest(Guid groupId, string decision, string members, string writtenNote, int signer) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            $"{groupId:N}\n{decision}\n{members}\n{writtenNote}\n{signer.ToString(System.Globalization.CultureInfo.InvariantCulture)}"))).ToLowerInvariant();
 }
 /// <summary>R60: the result of <see cref="IRegisterStore.TryAddOutcomeAsync"/>.</summary>
 public enum OutcomeWrite { Added, Changed, Taken }
@@ -261,7 +267,10 @@ public enum OutcomeWrite { Added, Changed, Taken }
 /// <summary>R64 (Astra R63 H1): <paramref name="Basis"/>: what a historical answer rests on: "decision_notes" (the notes and times of the
 /// decisions; no group record exists, and an ordinary note written before R64 in the same form would read the same, so the HOD
 /// confirms the group against the review list). Null for an answer from a group record.</summary>
-public sealed record GroupSettleResult(Guid GroupId, string Settled, string? Decision = null, bool Replayed = false, IReadOnlyList<SubmissionView>? Entries = null, string? Members = null, bool OutOfScope = false, bool Historical = false, string? Basis = null)
+/// <summary>R67 (Astra R66 M1): every "recorded" answer carries the signer (<paramref name="DecidedBy"/>) and the digest of the frozen
+/// request (<see cref="DecisionGroup.Digest"/>), so an answer without entries is still checked against the request the tablet saved.</summary>
+public sealed record GroupSettleResult(Guid GroupId, string Settled, string? Decision = null, bool Replayed = false, IReadOnlyList<SubmissionView>? Entries = null, string? Members = null, bool OutOfScope = false, bool Historical = false, string? Basis = null,
+    int? DecidedBy = null, string? Digest = null)
 {
     public const string Recorded = "recorded", NotRecorded = "not_recorded", Reconcile = "reconcile", Open = "open";
     public const string FromDecisionNotes = "decision_notes";
@@ -269,7 +278,8 @@ public sealed record GroupSettleResult(Guid GroupId, string Settled, string? Dec
 /// <summary>R63 (Astra R62 H1): one decision recorded before db/23 under a group number (found by its note).
 /// R64 (Astra R63 H1): with the time it was recorded (every decision of one group request carries the same time and the same note).</summary>
 public sealed record TaggedDecision(Guid SubmissionId, int VersionNo, string Decision, int DecidedBy, string? Note, DateTime DecidedAt = default);
-public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries, string Members = "", bool OutOfScope = false, bool Historical = false, string? Basis = null);
+public sealed record GroupDecideResult(Guid GroupId, string Decision, bool Replayed, IReadOnlyList<SubmissionView> Entries, string Members = "", bool OutOfScope = false, bool Historical = false, string? Basis = null,
+    int? DecidedBy = null, string? Digest = null);
 /// <summary>R56 (Astra R55 H2): move a returned entry to the right station, day or shift. <paramref name="SubmissionId"/> is the
 /// replacement's new number (proposed by the tablet, so a lost answer is retried safely).</summary>
 public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, string? Note);
@@ -279,12 +289,34 @@ public sealed record RebookRequest(Guid SubmissionId, int ExpectedVersion, strin
 /// (its number, version and payload: operations and quantity as they stand), or null when the booking stands as booked.</param>
 /// <param name="Outcome">R66 (Astra R65 H1, H2): on a rework booking read on its own (and on a rework result's answer), the result
 /// recorded for its current version and what it is established to have been recorded against; null when none is recorded.</param>
+/// <param name="Outcomes">R67 (Astra R66 H2, H3): on a rework booking read on its own (and on a rework result's answer), EVERY rework
+/// result recorded on it, one per version, oldest first, each with the binding the server established for it: the History, the
+/// review row and "Check the stored decision" show these, never a raw stored number.</param>
 public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText, string? Awaiting = null, EffectiveBooking? Effective = null,
-    ReworkResultView? Outcome = null);
+    ReworkResultView? Outcome = null, IReadOnlyList<ReworkResultView>? Outcomes = null);
 /// <summary>R66 (Astra R65 H1, H2): a recorded rework result: its version, PASS/FAIL, signer and time, and its binding: "booking" (the
 /// rework booking itself, <paramref name="BoundId"/> its number), "amendment" (an approved amendment of it) or "unknown" (it cannot be
-/// established: the HOD reconciles it against the review list; no number is given).</summary>
-public sealed record ReworkResultView(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string Binding, Guid? BoundId, int? BoundVersion);
+/// established: the HOD reconciles it against the review list; no number is given).
+/// R67 (Astra R66 L1): <paramref name="Reason"/>: for "unknown", why (<see cref="BindingReasons"/>); null otherwise.</summary>
+public sealed record ReworkResultView(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string Binding, Guid? BoundId, int? BoundVersion, string? Reason = null);
+/// <summary>R67 (Astra R66 L1): why the booking a stored rework result was recorded against cannot be established. Only what the server
+/// knows is said: "outside_history" (the stored number and version are not this booking at the result's version, nor a version of an
+/// amendment in its own history), "not_in_force" (they name work that was not in force when the result was recorded: an amendment
+/// approved after it, one replaced by a later approval before it, or a booking reversed before it), "before_binding" (recorded before
+/// the register kept the binding, after an amendment or reversal of the booking had been approved), "order_unclear" (the recorded
+/// order of the approvals and the result disagrees with their recorded times, or is missing).</summary>
+public static class BindingReasons
+{
+    public const string OutsideHistory = "outside_history", NotInForce = "not_in_force", BeforeBinding = "before_binding", OrderUnclear = "order_unclear";
+    public static string Sentence(string? reason) => reason switch
+    {
+        OutsideHistory => " The stored booking and version are not this booking at that version, nor a version of one of its own amendments.",
+        NotInForce => " The stored booking and version were not the work in force when the result was recorded.",
+        BeforeBinding => " It was recorded before the register kept that, after an amendment of the booking had been approved.",
+        OrderUnclear => " The recorded order of its approvals and this result disagrees with their recorded times.",
+        _ => "",
+    };
+}
 /// <summary>R64 (Astra R63 M4): the approved amendment in force for an original booking.</summary>
 /// <param name="Authors">R65 (Astra R64 M5): who made that amendment (its maker and everyone who submitted a version of it): none of
 /// them records the rework result against it.</param>
@@ -313,7 +345,7 @@ public sealed record MorningReport(DateOnly Date, string Source, bool Provisiona
 public sealed record ReviewEntry(Guid SubmissionId, int Version, string Status, string StatusText, DateTime CreatedAt, int CreatedBy, string MakerName, string StationCode, int? MachineId,
     int Quantity, DateOnly? CastingDate, int? VerifiedBy, string? VerifierName, string? ReturnReason, string? ReturnNote, int Versions, RegisterPayload Payload,
     string? ReworkOutcome = null, string? OutcomeByName = null, DateTime? OutcomeAt = null, string? Awaiting = null,
-    string? OutcomeBinding = null, Guid? OutcomeBoundId = null, int? OutcomeBoundVersion = null);
+    string? OutcomeBinding = null, Guid? OutcomeBoundId = null, int? OutcomeBoundVersion = null, string? OutcomeBindingReason = null);
 /// <summary>R55: one review summary row: date, model and defect, kept apart by booking point, shift, action and status.</summary>
 public sealed record ReviewGroup(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
     string Status, int Quantity, string Unit, IReadOnlyList<ReviewEntry> Entries, string? BookingPoint = null);
@@ -648,35 +680,61 @@ public sealed class RegisterService
 
     /// <summary>R66 (Astra R65 H1, M6): what a stored rework result is established to have been recorded against. <c>Known</c> false:
     /// it cannot be established (Binding unknown: the HOD reconciles it against the review list), and it is never presented as a
-    /// result for any booking. <c>Amendment</c>: the approved amendment it was recorded against (null: the rework booking itself).</summary>
-    private sealed record ResultBinding(bool Known, Guid? Id, int? Version, EffectiveBooking? Amendment, bool Stored)
+    /// result for any booking. <c>Amendment</c>: the approved amendment it was recorded against (null: the rework booking itself).
+    /// R67 (Astra R66 L1): <c>Reason</c>: why it cannot be established (<see cref="BindingReasons"/>), so the HOD is told only what the
+    /// server knows.</summary>
+    private sealed record ResultBinding(bool Known, Guid? Id, int? Version, EffectiveBooking? Amendment, bool Stored, string? Reason = null)
     {
-        public static readonly ResultBinding Unknown = new(false, null, null, null, false);
+        public static ResultBinding Unknown(string reason) => new(false, null, null, null, false, reason);
         public string Kind => !Known ? "unknown" : Amendment is null ? "booking" : "amendment";
     }
 
     /// <summary>R65 (Astra R64 H4): the booking a stored rework result was recorded against, as the receipt shows it.
-    /// R66 (Astra R65 M6): a stored binding is trusted only when it is the rework booking itself at the result's own version, or an
-    /// approved amendment (not a reversal) in THIS booking's own amendment history at its approved version; anything else (another
-    /// booking's amendment, another version, a missing row) is Binding unknown. R66 (Astra R65 H1): a result recorded before db/25
-    /// kept the binding is the booking as booked only when no amendment or reversal of it had been approved by the time the result was
-    /// recorded (the screen could then show nothing else); otherwise Binding unknown, never the amendment in force now.</summary>
+    /// R66 (Astra R65 M6): a stored binding must be the rework booking itself at the result's own version, or an amendment (not a
+    /// reversal) in THIS booking's own amendment history at a version it recorded; anything else is Binding unknown.
+    /// R67 (Astra R66 H4): and it must be the work IN FORCE WHEN THE RESULT WAS RECORDED, established from the recorded order (each
+    /// decision's identity, <see cref="SubmissionDecision.Seq"/>, which a clock cannot reorder): of the approvals of this booking's
+    /// amendments and reversals recorded before the result, the last one (none: the booking as booked). An amendment approved after
+    /// the result was never what the inspector saw, whatever it is now. The recorded order must agree with the recorded times (an
+    /// approval recorded before the result is not stamped after it, nor one recorded after it stamped before it) and must pick the
+    /// same last approval as the posted figures' rule (time, then order); when it does not, or an order is missing, the binding is
+    /// unknown ("order_unclear"). A result recorded before db/25 kept the binding (no stored binding) is the booking as booked only
+    /// when no amendment or reversal of it was approved before it in that order.</summary>
     private async Task<ResultBinding> BindingOfAsync(Submission root, SubmissionDecision done)
     {
         var chain = await _store.ChainAsync(root.SubmissionId);
+        Submission? stored = null;
         if (done.EffectiveId is Guid eid)
         {
-            if (done.EffectiveVersion is not int ev) return ResultBinding.Unknown;
-            if (eid == root.SubmissionId) return ev == done.VersionNo ? new(true, eid, ev, null, true) : ResultBinding.Unknown;
-            var a = chain.FirstOrDefault(c => c.SubmissionId == eid);
-            var v = a?.Versions.FirstOrDefault(x => x.VersionNo == ev);
-            if (a is null || v is null || a.AmendsSubmissionId is null || a.IsReversal || a.Status != SubmissionStatus.Approved || ev != (a.ApprovedVersion ?? a.CurrentVersion))
-                return ResultBinding.Unknown;
-            return new(true, eid, ev, new EffectiveBooking(eid, ev, v.Payload, AuthorsOf(a)), true);
+            if (done.EffectiveVersion is not int ev) return ResultBinding.Unknown(BindingReasons.OutsideHistory);
+            if (eid == root.SubmissionId) { if (ev != done.VersionNo) return ResultBinding.Unknown(BindingReasons.OutsideHistory); }
+            else
+            {
+                stored = chain.FirstOrDefault(c => c.SubmissionId == eid);
+                if (stored is null || stored.AmendsSubmissionId is null || stored.IsReversal || stored.Versions.All(x => x.VersionNo != ev))
+                    return ResultBinding.Unknown(BindingReasons.OutsideHistory);
+            }
         }
-        if (done.EffectiveVersion is not null) return ResultBinding.Unknown;
-        var amendedBefore = chain.Any(c => c.SubmissionId != root.SubmissionId && c.AmendsSubmissionId is not null && c.ApprovedAt is DateTime at && at <= done.DecidedAt);
-        return amendedBefore ? ResultBinding.Unknown : new(true, root.SubmissionId, done.VersionNo, null, false);
+        else if (done.EffectiveVersion is not null) return ResultBinding.Unknown(BindingReasons.OutsideHistory);
+
+        var approvals = chain.Where(c => c.SubmissionId != root.SubmissionId && c.AmendsSubmissionId is not null && c.Status == SubmissionStatus.Approved && c.ApprovedAt is not null).ToList();
+        if (done.Seq <= 0 || approvals.Any(a => a.ApprovalSeq <= 0)
+            || approvals.Any(a => (a.ApprovalSeq < done.Seq && a.ApprovedAt > done.DecidedAt) || (a.ApprovalSeq > done.Seq && a.ApprovedAt < done.DecidedAt)))
+            return ResultBinding.Unknown(BindingReasons.OrderUnclear);
+        var before = approvals.Where(a => a.ApprovalSeq < done.Seq).ToList();
+        var inForce = before.MaxBy(a => a.ApprovalSeq);
+        if (inForce?.SubmissionId != before.OrderBy(a => a.ApprovedAt).ThenBy(a => a.ApprovalSeq).LastOrDefault()?.SubmissionId)
+            return ResultBinding.Unknown(BindingReasons.OrderUnclear);
+
+        if (done.EffectiveId is null)
+            return before.Count > 0 ? ResultBinding.Unknown(BindingReasons.BeforeBinding) : new(true, root.SubmissionId, done.VersionNo, null, false);
+        if (inForce is { IsReversal: true }) return ResultBinding.Unknown(BindingReasons.NotInForce);
+        if (inForce is null)
+            return done.EffectiveId == root.SubmissionId ? new(true, root.SubmissionId, done.VersionNo, null, true) : ResultBinding.Unknown(BindingReasons.NotInForce);
+        var inForceVersion = inForce.ApprovedVersion ?? inForce.CurrentVersion;
+        if (done.EffectiveId != inForce.SubmissionId || done.EffectiveVersion != inForceVersion) return ResultBinding.Unknown(BindingReasons.NotInForce);
+        var payload = stored!.Versions.First(x => x.VersionNo == inForceVersion).Payload;
+        return new(true, inForce.SubmissionId, inForceVersion, new EffectiveBooking(inForce.SubmissionId, inForceVersion, payload, AuthorsOf(inForce)), true);
     }
 
     /// <summary>R64 (Astra R63 M4): the original booking at the top of an amendment chain.</summary>
@@ -949,16 +1007,21 @@ public sealed class RegisterService
     {
         var s = await _store.GetAsync(id);
         if (s is null || !await MayReadAsync(u, s)) return Fail<SubmissionView>(ErrorKind.NotFound, "not_found", "Entry not found.");
-        return ServiceResult<SubmissionView>.Ok(V(s) with { Outcome = await OutcomeViewAsync(s) });
+        return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(s), s));
     }
 
-    /// <summary>R66 (Astra R65 H1, H2): the rework result of the booking's current version with its established binding.</summary>
-    private async Task<ReworkResultView?> OutcomeViewAsync(Submission s)
+    /// <summary>R66 (Astra R65 H1, H2): the rework result of the booking's current version with its established binding.
+    /// R67 (Astra R66 H2, H3): and every result recorded on it (<see cref="SubmissionView.Outcomes"/>), each with its own binding.</summary>
+    private async Task<SubmissionView> WithOutcomesAsync(SubmissionView v, Submission s)
     {
-        if (s.Kind != RegisterKinds.Rework || s.AmendsSubmissionId is not null
-            || s.Decisions.LastOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == s.CurrentVersion) is not { } done) return null;
-        var b = await BindingOfAsync(s, done);
-        return new ReworkResultView(done.VersionNo, done.Decision, done.DecidedBy, done.DecidedAt, b.Kind, b.Known ? b.Id : null, b.Known ? b.Version : null);
+        if (s.Kind != RegisterKinds.Rework || s.AmendsSubmissionId is not null) return v;
+        var all = new List<ReworkResultView>();
+        foreach (var done in s.Decisions.Where(d => Decisions.IsOutcome(d.Decision)).OrderBy(d => d.Seq))
+        {
+            var b = await BindingOfAsync(s, done);
+            all.Add(new ReworkResultView(done.VersionNo, done.Decision, done.DecidedBy, done.DecidedAt, b.Kind, b.Known ? b.Id : null, b.Known ? b.Version : null, b.Reason));
+        }
+        return v with { Outcome = all.LastOrDefault(o => o.VersionNo == s.CurrentVersion), Outcomes = all };
     }
 
     public static SubmissionView View(Submission s) => View(s, false);
@@ -1352,7 +1415,7 @@ public sealed class RegisterService
         });
         if (bound.Result is { } answered) return answered;
         var saved = (await _store.GetAsync(s.SubmissionId))!;
-        return ServiceResult<SubmissionView>.Ok(V(saved) with { Effective = bound.Eff, Outcome = await OutcomeViewAsync(saved) });
+        return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(saved) with { Effective = bound.Eff }, saved));
 
         // a stale tablet is told which booking it showed and which is in force now (empty: the rework booking as booked)
         ServiceResult<SubmissionView> BookingChanged(EffectiveBooking? eff) =>
@@ -1367,10 +1430,11 @@ public sealed class RegisterService
         {
             var b = await BindingOfAsync(now, done);
             if (!b.Known)
-                return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_binding_unknown", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, but the booking it was recorded against cannot be established: it was recorded before the register kept that, after an amendment was in force. Binding unknown: the HOD reconciles it against the review list. Nothing was recorded now.",
-                    Pf(done.Decision), Ver(done.VersionNo));
+                // R67 (Astra R66 L1): the HOD is told that the booking and version could not be established, and why only when known
+                return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_binding_unknown", $"The rework result of version {done.VersionNo} is already recorded: {Pf(done.Decision)}, but the booking and version it was recorded against could not be established.{BindingReasons.Sentence(b.Reason)} Binding unknown: the HOD reconciles it against the review list. Nothing was recorded now.",
+                    Pf(done.Decision), Ver(done.VersionNo), b.Reason ?? "");
             if (b.Stored && b.Id == shownId && b.Version == shownVersion && done.Decision == r.Decision && done.DecidedBy == u.Id)
-                return ServiceResult<SubmissionView>.Ok(V(now) with { Effective = b.Amendment, Outcome = await OutcomeViewAsync(now) });
+                return ServiceResult<SubmissionView>.Ok(await WithOutcomesAsync(V(now) with { Effective = b.Amendment }, now));
             var boundId = b.Amendment?.SubmissionId;
             return Fail<SubmissionView>(ErrorKind.Conflict, "outcome_recorded", $"The rework result of version {now.CurrentVersion} is already recorded: {Pf(done.Decision)}{(boundId is null ? $", against the booking as booked (version {b.Version})" : $", against amendment {boundId:D} version {b.Version}")}. A different result needs a correction of the booking first.",
                 Pf(done.Decision), Id(boundId), boundId is null ? "" : Ver(b.Version));
@@ -1395,6 +1459,8 @@ public sealed class RegisterService
     private sealed class GroupAbort(ServiceError error) : Exception("aborted") { public ServiceError Error { get; } = error; }
     private sealed class GroupRecorded() : Exception("group recorded first");
     /// <summary>The note every decision of one group carries (each entry keeps its own decision record, signed for its own version).</summary>
+    /// <summary>R67 (Astra R66 M1): the digest of a group record's request (its note as written on every member).</summary>
+    private static string DigestOf(DecisionGroup g) => DecisionGroup.Digest(g.GroupId, g.Decision, g.Members, GroupNote(g.GroupId, g.MemberCount, g.Note), g.DecidedBy);
     public static string GroupNote(Guid groupId, int count, string? note) =>
         $"Group {groupId:N} ({count} {(count == 1 ? "entry" : "entries")})" + (string.IsNullOrWhiteSpace(note) ? "" : ": " + note.Trim());
 
@@ -1443,7 +1509,8 @@ public sealed class RegisterService
         }
         if (g.DecidedBy != u.Id) return Marked(Fail<GroupSettleResult>(ErrorKind.Conflict, "group_id_reused", "This group number was used by another person. Nothing of yours is recorded under it."), groupId);
         var (views, outOfScope) = await GroupViewsAsync(u, g.Members);
-        return ServiceResult<GroupSettleResult>.Ok(new GroupSettleResult(groupId, GroupSettleResult.Recorded, g.Decision, true, views, g.Members, outOfScope));
+        return ServiceResult<GroupSettleResult>.Ok(new GroupSettleResult(groupId, GroupSettleResult.Recorded, g.Decision, true, views, g.Members, outOfScope,
+            DecidedBy: g.DecidedBy, Digest: DigestOf(g)));
     }
 
     /// <summary>The entries of a recorded membership ("id:version,..."), or none (OutOfScope) when the signer can no longer read all of them.</summary>
@@ -1483,7 +1550,8 @@ public sealed class RegisterService
         if (!EstablishesOneGroup(rows, u.Id)) return ServiceResult<GroupSettleResult>.Ok(new GroupSettleResult(groupId, GroupSettleResult.Reconcile, Historical: true, Basis: GroupSettleResult.FromDecisionNotes));
         var members = DecisionGroup.MembersOf(rows.Select(d => new GroupItem(d.SubmissionId, d.VersionNo)));
         var (views, outOfScope) = await GroupViewsAsync(u, members);
-        return ServiceResult<GroupSettleResult>.Ok(new GroupSettleResult(groupId, GroupSettleResult.Recorded, rows[0].Decision, true, views, members, outOfScope, Historical: true, Basis: GroupSettleResult.FromDecisionNotes));
+        return ServiceResult<GroupSettleResult>.Ok(new GroupSettleResult(groupId, GroupSettleResult.Recorded, rows[0].Decision, true, views, members, outOfScope, Historical: true, Basis: GroupSettleResult.FromDecisionNotes,
+            DecidedBy: u.Id, Digest: DecisionGroup.Digest(groupId, rows[0].Decision, members, rows[0].Note!, u.Id)));
     }
 
     /// <summary>R64 (Astra R63 H1): the decisions under one number establish one group request of <paramref name="signer"/>.</summary>
@@ -1529,10 +1597,10 @@ public sealed class RegisterService
             {
                 var x = await _store.GetAsync(i.SubmissionId);
                 // R61 (Astra R60 H1): recorded, but outside the signer's scope now: confirmed as recorded, without any entry's details
-                if (x is null || !await MayReadAsync(u, x)) return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, [], g.Members, OutOfScope: true));
+                if (x is null || !await MayReadAsync(u, x)) return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, [], g.Members, OutOfScope: true, DecidedBy: g.DecidedBy, Digest: DigestOf(g)));
                 views.Add(V(x));
             }
-            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, views, g.Members));
+            return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, views, g.Members, DecidedBy: g.DecidedBy, Digest: DigestOf(g)));
         }
         // R62 (Astra R61 H1): the record is looked up before the role: its signer is answered from it even after losing the reviewer role
         if (await _store.GetDecisionGroupAsync(r.GroupId) is { } stored) return await FromRecord(stored);
@@ -1545,7 +1613,7 @@ public sealed class RegisterService
         {
             if (await HistoricalGroupAsync(u, r.GroupId) is { IsSuccess: true } hist && hist.Value!.Settled == GroupSettleResult.Recorded && hist.Value.Decision == r.Decision
                 && hist.Value.Members == members && tagged.All(d => string.Equals(d.Note, note, StringComparison.Ordinal)))
-                return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, hist.Value.Entries ?? [], members, hist.Value.OutOfScope, true, hist.Value.Basis));
+                return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, true, hist.Value.Entries ?? [], members, hist.Value.OutOfScope, true, hist.Value.Basis, u.Id, hist.Value.Digest));
             return Fail<GroupDecideResult>(ErrorKind.Conflict, "group_reconcile", GroupReconcile);
         }
         if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<GroupDecideResult>(ErrorKind.Forbidden, "not_reviewer", "Group decisions are for verifiers and approvers.");
@@ -1588,7 +1656,7 @@ public sealed class RegisterService
         }
         var after = new List<SubmissionView>();
         foreach (var i in items) after.Add(V((await _store.GetAsync(i.SubmissionId))!));
-        return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after, members));
+        return ServiceResult<GroupDecideResult>.Ok(new GroupDecideResult(r.GroupId, r.Decision, false, after, members, DecidedBy: u.Id, Digest: DecisionGroup.Digest(r.GroupId, r.Decision, members, note, u.Id)));
     }
 
     /// <summary>A short floor description of an entry, for a refusal that names it.</summary>
@@ -1763,7 +1831,7 @@ public sealed class RegisterService
             var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), x.Status, point);
             members.Add((key, label, new ReviewEntry(x.SubmissionId, x.CurrentVersion, x.Status, v.StatusText, x.CreatedAt, x.CreatedBy, await Name(x.CreatedBy), x.StationCode, p.MachineId, qty, p.CastingDate,
                 verifiedBy, verifiedBy is int vb ? await Name(vb) : null, returned?.ReasonCode, returned?.Note, x.Versions.Count, p,
-                outcome?.Decision, outcome is null ? null : await Name(outcome.DecidedBy), outcome?.DecidedAt, v.Awaiting, bound?.Kind, bound?.Id, bound?.Version), x));
+                outcome?.Decision, outcome is null ? null : await Name(outcome.DecidedBy), outcome?.DecidedAt, v.Awaiting, bound?.Kind, bound?.Id, bound?.Version, bound?.Reason), x));
         }
         var groups = members.GroupBy(m => m.Key).Select(g =>
         {

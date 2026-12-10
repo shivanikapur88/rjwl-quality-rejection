@@ -105,7 +105,7 @@ public sealed partial class RegisterTests
         // recorded after an amendment was in force: what was inspected cannot be established
         var unknown = await Outcome(fl.SupA, late, 1, Decisions.ReworkPass, a2.Id, 1);
         Assert.Equal((HttpStatusCode.Conflict, "outcome_binding_unknown"), (unknown.Status, unknown.Code));
-        Assert.Equal(["PASS", "1"], Args(unknown));
+        Assert.Equal(["PASS", "1", BindingReasons.BeforeBinding], Args(unknown));   // R67 (Astra R66 L1): with its reason
         var other = await Outcome(fl.SupA, late, 1, Decisions.ReworkFail, null);
         Assert.Equal((HttpStatusCode.Conflict, "outcome_binding_unknown"), (other.Status, other.Code));
         Assert.Equal(("ReworkPass", "unknown", (Guid?)null, (int?)null), await ReviewedOutcomeAsync(fl.Pqm, D, late));
