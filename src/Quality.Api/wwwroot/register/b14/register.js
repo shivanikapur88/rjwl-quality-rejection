@@ -2778,14 +2778,14 @@
           const open = q.rOpen === g.key;
           const out = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: rowDefect(g) }), cols.map(([k]) => el('td', { class: 'num', text: fmtN(g[k]) })),
-            el('td', {}, el('button', { type: 'button', class: 'btn', id: 'open-' + g.key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'drill-' + g.key : null, 'aria-label': T(open ? 'Close the bookings of {0}, {1}' : 'Open the bookings of {0}, {1}', modelLabel(g.modelId), rowDefect(g)),
+            el('td', {}, el('button', { type: 'button', class: 'btn', id: 'open-' + g.key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'rowDrill' : null, 'aria-label': T(open ? 'Close the bookings of {0}, {1}' : 'Open the bookings of {0}, {1}', modelLabel(g.modelId), rowDefect(g)),
               text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; q.rFocus = 'open-' + g.key; draw(); } })))];
           return out;
         }).flat()))));
       // R74: the open row's bookings sit below the table, not inside its sideways-scrolling box, so every card and checkbox is
       // fully on screen at phone and tablet widths whatever the table's scroll position
       const openG = rows.find(g => q.rOpen === g.key);
-      if (openG) card.append(el('section', { class: 'rowdrill', id: 'drill-' + openG.key, 'aria-labelledby': 'drillTitle' }, rowDrill(openG)));
+      if (openG) card.append(el('section', { class: 'rowdrill', id: 'rowDrill', 'aria-labelledby': 'drillTitle' }, rowDrill(openG)));
       labelScrolls(card);
       focusAfter();
     }

@@ -85,3 +85,14 @@ or one-weld punches, so they keep testing what they tested (amendments, correcti
                    day holds 16 bookings (was 14; 11 wheels and 4 operations unchanged): the approval and S1/S2 table
                    checks expect 16. A two-weld punch is checked as refused.
   i18n_check.js    "Rows" (the Show option value) is not a sentence.
+
+== Layout fix after the first evidence commit (930e73b) ==
+The open row's bookings were drawn as a table row inside the summary table's sideways-scrolling box; the screenshots showed
+the booking cards cut off at tablet width (right) and on a phone in Hindi (left) while the page-level "no sideways scrolling"
+check passed. The bookings now sit in their own section below the table.
+  New check in r74_workflow.js p3_refusal_hindi_widths (phone 390 and tablet 820): every booking card, checkbox and group
+  button of the open row lies inside the viewport, and the section is not inside the table's scroll box.
+  930e73b tablet code: FAIL p3_refusal_hindi_widths  "every booking card and checkbox of the open row is on screen at phone width"
+  fix:                 PASS, r74_workflow 8 of 8.
+  axe on the rows view (r59_screens.js) after the first form of the fix: aria-valid-attr-value (the Open button's
+  aria-controls named an id built from the row key, which holds spaces); the drill now has a fixed id, axe clean.

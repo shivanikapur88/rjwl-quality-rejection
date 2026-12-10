@@ -16,13 +16,14 @@ The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.j
 | `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots, axe on the rows view with a booking selected; R59 on its own day 2026-12-11, apart from both walkthrough days. New: the summary rows (Section Incharge and HOD columns), the weld row 2/0/0/2 opened to 2 labelled checkboxes, Space selects 1 of 2, Clear decides nothing, the HOD row 2/2/0/2/0 before and 2/2/2/0/0 after approval, a two-weld punch refused |
 | R59 reconciliation | GDC casting defects 2, Post Operations 2, Warm-Up 3, CR 7, MR 1, CRAM at machining, PT and FI 1 each, Total rejection 11, rework 4 operations (as R73); **16 bookings** (was 14: the two two-weld bookings are four one-weld punches) |
 | `r74_workflow.js` (mocked server) | **8 of 8**; on R73's tablet code 0 of 8 |
+| Layout defect found in this round's own screenshots | The open row's bookings were drawn inside the summary table's sideways-scrolling box, so at tablet width the booking cards were cut off on the right and on a phone in Hindi on the left, while the page itself did not scroll sideways (the existing layout check passed). The bookings now sit below the table; a new check in `p3_refusal_hindi_widths` asserts that every booking card, checkbox and group button of the open row is fully on screen at phone 390 and tablet 820 and that the drill is not inside the table's scroll box. On the previous commit (`930e73b`) this check fails; on the fix it passes. A first fix referred to the drill by an id built from the row's key, which holds spaces; axe reported `aria-valid-attr-value` on the rows view; the drill now has a fixed id |
 | `r73_workflow.js`, `r72_workflow.js`, `r71_workflow.js`, `r70_workflow.js`, `r69_workflow.js` (mocked) | 6 of 6, 7 of 7, 6 of 6, 10 of 10, 16 of 16 |
 | `r64_workflow.js` to `r67_workflow.js` (mocked) | 7 of 7, 11 of 11, 10 of 10, 15 of 15 |
 | `b14_recovery.js` (staged release, r55–r67, r69–r74) | **131 PASS, 0 FAIL** |
 | Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
 | Rehearsal mock-up (`booking_preview.js`, name list from outside Git) | pass, name check run |
 | Hindi (`i18n_check.js`) | 919 screen sentences and 138 server refusals, every one with Hindi |
-| Bundle (`bundle.js --check`) | bundle **943821865d261ad0** |
+| Bundle (`bundle.js --check`) | bundle **8e01c7df9e90c210** |
 | Password, plant-identifier, workbook, brand-name and name scans of every line added since `ec58e41` | 0 hits |
 | Mutation testing | **NOT RUN** (discontinued by the owner) |
 
