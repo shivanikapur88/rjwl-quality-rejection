@@ -578,6 +578,7 @@ async function p3_refusal_hindi_widths(browser, base) {
       await h.page.getByText('20 bookings: 18 verified (15 approved, 3 awaiting approval), 1 returned, 1 not verified yet.').waitFor({ timeout: 3000 });
       assert.equal(await h.page.locator('.selpick input[type=checkbox]').count(), 3, 'only the 3 verified bookings awaiting approval can be chosen');
       assert.ok(await noSideScroll(h.page), `no sideways page scroll at ${name} width`);
+      assert.equal(await drillOnScreen(h.page), null, `every booking card and checkbox of the open row is on screen at ${name} width`);
       await shot(h.page, `p3_hod_row_${name}`);
       await h.page.evaluate(() => localStorage.setItem('qr.register.lang', 'hi'));
       await h.page.reload();
@@ -588,10 +589,22 @@ async function p3_refusal_hindi_widths(browser, base) {
       const said = await selStatus(h.page);
       assert.ok(said && !/Selected/.test(said), 'the selected count is in Hindi: ' + said);
       assert.ok(await noSideScroll(h.page), `no sideways page scroll in Hindi at ${name} width`);
+      assert.equal(await drillOnScreen(h.page), null, `every booking card and checkbox of the open row is on screen at ${name} width`);
       await shot(h.page, `p3_hod_row_${name}_hi`);
       assert.deepEqual(h.st.errors, []);
     } finally { await h.context.close(); }
   }
+}
+
+// R74: the open row's bookings must be wholly on screen (not clipped inside the table's sideways-scrolling box)
+async function drillOnScreen(page) {
+  return page.evaluate(() => {
+    const drill = document.querySelector('.rowdrill');
+    if (!drill || drill.closest('.scroll')) return 'the open row is inside the table scroll box';
+    const w = document.documentElement.clientWidth;
+    const bad = [...drill.querySelectorAll('li.entry, .selpick input, .groupbar .btn')].filter(n => { const r = n.getBoundingClientRect(); return r.width > 0 && (r.left < -0.5 || r.right > w + 0.5); });
+    return bad.length ? bad.length + ' cards, checkboxes or buttons outside 0..' + w : null;
+  });
 }
 
 const checks = { h1_lookup_owns_press, m1_later_version_shown, m2_cleanup_said_apart, l1_exact_times, p2_weld_form, p3_si_selects_and_confirms, p3_refusal_hindi_widths, hi_new_messages };
