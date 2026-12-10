@@ -1,5 +1,27 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R70 check (10 Dec 2026): Astra's review of R69
+
+Astra found R69 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R70". Before and after (the two server tests on R69's server code, the tablet checks on R69's tablet code, the R59 script): `r70_before_after.txt`. No upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `walkthrough_days.json`, the top-level screenshots) and `screenshots/r59/`, `screenshots/r60/` come from the full run on this branch; `screenshots/r70/` from `r70_workflow.js` (mocked server). Everything is synthetic.
+
+| Check | Result |
+|---|---|
+| Unit | **638 pass** |
+| Integration on SQL Server (full run) | **233 of 233**, with the new `R70_H1_…` (v1 PASS stored, v2 created, delayed resend: `stale_version` on R69, the stored v1 result on R70) and `R70_M1_…` (a different note: replayed on R69, `outcome_recorded` with the value `note` on R70); both fail on R69's server code |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens; days 2026-12-09 and 2026-12-10 recorded |
+| `r59_screens.js`, real API, two levels | **102 of 102**, 15 screenshots. New: the date and occupancy checks ran before any fixture write, as the plant QM only (0 entries on 2026-12-11); the Period table equals the fixture's own row on screen and in the API: Unresolved, 11, 4, 14 |
+| R59 reconciliation | GDC casting defects 2, MR 1, CR 7, CRAM at machining 1, Total rejection 11 (as R69); `bookingIds` lists the 14 |
+| `r59_screens.js` malformed days file (no server) | stops before any request for an impossible date, a missing synthetic flag and text that is not JSON |
+| `r70_workflow.js` (mocked server) | **10 of 10**; on R69's tablet code 1 of 10 (9 fail) |
+| `b14_recovery.js` (staged release, r55–r67, r69 and r70) | **105 PASS, 0 FAIL** |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
+| Rehearsal mock-up (`booking_preview.js`, name list from outside Git) | pass, name check run |
+| Hindi (`i18n_check.js`) | 876 screen sentences and 138 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | 14 files, bundle **8685cea0d72298e9** |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed file since R69 | 0 hits (the brand list matches one file path only) |
+
 ## R69 check (10 Dec 2026): Astra's review of R67 and R68
 
 Astra found R67 and R68 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R69". Before and after (tablet checks on R68's code, the L1 test on R68's procedure, the R59 script): `r69_before_after.txt`. **Upgrade step:** rerun `db/27_upgrade_master_register_r67.sql` on a server that ran R67's version (it replaces the procedure; no rows change).
