@@ -10,6 +10,8 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R71 (Astra R70 H1): the first send refused after the kept press was sent again or checked
+    "The register refused this send, but meanwhile the result was sent again or checked (in this or another tab), so this tablet checked what is stored for the version you pressed.": "रजिस्टर ने यह भेजना मना कर दिया, पर इस बीच नतीजा फिर से भेजा गया या जाँचा गया (इस या किसी दूसरे टैब में), इसलिए इस टैबलेट ने आपके दबाए वर्ज़न के लिए दर्ज फ़ैसला जाँचा।",
     // R70 (Astra R69 H1, M1, M2): a refused second send is checked against the stored decision (the press kept for the HOD when the
     // signer no longer reviews the booking); a result stored with another note; a press kept by an earlier app is checked only
     "The register refused this second send, but the result you pressed before may already be recorded, so this tablet checked what is stored for the version you pressed.": "रजिस्टर ने यह दूसरी बार भेजना मना कर दिया, पर आपका पहले दबाया नतीजा शायद पहले ही दर्ज हो चुका हो, इसलिए इस टैबलेट ने आपके दबाए वर्ज़न के लिए दर्ज फ़ैसला जाँचा।",

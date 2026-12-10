@@ -1371,3 +1371,4 @@
 1370,"Your shift is closed. The shop-shift is: {0}.","आपकी शिफ्ट बंद हो गई। शॉप-शिफ्ट की स्थिति: {0}।",,,
 1371,"Your shift was already closed.","आपकी शिफ्ट पहले ही बंद हो चुकी थी।",,,
 1372,"The rework result is already recorded: {0}, against {1}, by you, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.","रीवर्क नतीजा पहले से दर्ज है: {0}, {1} पर, आपके द्वारा, पर अलग नोट के साथ। हर वर्ज़न का एक ही नतीजा रखा जाता है और उसका नोट नहीं बदलता। अभी कुछ दर्ज नहीं हुआ।",,,
+1373,"The register refused this send, but meanwhile the result was sent again or checked (in this or another tab), so this tablet checked what is stored for the version you pressed.","रजिस्टर ने यह भेजना मना कर दिया, पर इस बीच नतीजा फिर से भेजा गया या जाँचा गया (इस या किसी दूसरे टैब में), इसलिए इस टैबलेट ने आपके दबाए वर्ज़न के लिए दर्ज फ़ैसला जाँचा।",,,
