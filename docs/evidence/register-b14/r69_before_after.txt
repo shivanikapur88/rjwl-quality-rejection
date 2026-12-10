@@ -51,3 +51,34 @@ Older mock expectations changed for deliberate R69 behaviour:
                              (M2: a result IS stored; the stored decision is offered), not "Rework result not recorded"
   r66 h2_success_needs_confirmation, h2_check_stored_decision  the kept press is removed before each new press on the same
                              version (H3); case 3 of the check says "No result is visible yet. Check again." (H1)
+
+Server and scripts
+
+== L1 (db/27): a result with a non-positive recorded order ==
+Test: R69_L1_a_result_with_a_nonpositive_recorded_order_is_listed_as_the_api_reads_it (synthetic bookings "R69A", day 2034-12-08).
+A legacy rework result stored with Id 0 (IDENTITY_INSERT) is read by the API as order_unclear; the db/27 listing
+qa.RegisterUnresolvedBindings must list it the same way, and a rerun of db/27 must replace an older procedure text.
+
+Before (R68 db/27, copied into the test output folder, where SqlFixture reads the scripts):
+  failed: 1
+  Assert.Equal() Failure: Dictionaries differ
+  Expected: [[<id>] = "order_unclear"]
+  Actual:   []
+  (the R68 procedure left the Id-0 result out of the listing; the API reported it)
+
+After (R69 db/27: `res.Id <= 0` and an approval `Seq` null or <= 0 count as order_unclear):
+  total: 1, failed: 0, succeeded: 1
+
+== M4 and L2 (r59_screens.js, walkthrough.js) ==
+Before (R68):
+  - the empty-day check read `submissions/counts` as Management, which sees approved entries only, and only logged a failure;
+  - decideAll verified and approved every Submitted/Verified entry of a shop on the R59 day, R59's or not, and passed with `n >= booked`;
+  - walkthroughDays in r59_reconciliation.json was worked out again from a later calendar read;
+  - the Period check asserted only that the S1/S2 table had a row (over the week to the R59 day, which holds walkthrough days).
+After (R69):
+  - walkthrough.js writes walkthrough_days.json (D1, D2) when it chooses them; r59_screens.js reads it, stops if the file is missing
+    or the R59 day is one of them, and writes those days into the evidence;
+  - the plant QM (every shop, every status) counts and lists the R59 day before any write; an occupied day stops the run;
+  - the 14 fixture booking IDs are kept; decideAll decides only those and stops on any other entry; after approval the entries
+    on the day are exactly the 14 IDs, all Approved (bookingIds in r59_reconciliation.json);
+  - Period opens on the R59 day alone; the S1/S2 table's rows equal the API's shift-map rows for that day, with 14 bookings.
