@@ -387,11 +387,13 @@ const outcomeView = (n, payload, effective) => ({ submission: { submissionId: uu
 // the signer, bound to the booking shown (the amendment and its version, or the booking itself at its version), `effective` as shown,
 // and the stored `outcome` with its binding
 const confirmed = (c, by = 42) => { const b = c.body; return { submission: { submissionId: c.id, currentVersion: b.version, status: 'Approved',
-  decisions: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] },
+  decisions: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, note: b.note ?? null, effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] },
   statusText: 'Approved', changesFromPrevious: [], effective: b.effectiveId ? { submissionId: b.effectiveId, version: b.effectiveVersion, payload: booked, authors: [8] } : null,
   outcome: { versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version },
   // R67 (Astra R66 H2): and every result recorded on the booking, one per version, as the server established it
-  outcomes: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version, reason: null }] }; };
+  outcomes: [{ versionNo: b.version, decision: b.decision, decidedBy: by, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version, reason: null,
+    // R70 (Astra R69 M1): and the note stored with it (the request's note, as the server keeps it)
+    note: b.note ?? null }] }; };
 const emptySummary = () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 });
 /** The SI's screen (user 42) with the rework list `rows()`; each PASS/FAIL request is kept and answered by `answer(body, n)`. */
 async function siPage(browser, base, rows, answer) {

@@ -3090,7 +3090,7 @@
     // a kept record that changed meanwhile is checked with the server again before it can be confirmed (its "earlier decisions" said
     // for the record the person reviewed, not for this one)
     if (res === 'done' || res === 'already' || res === 'changed') gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
-    toast(res === 'done' ? 'The group was set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
+    if (S.session === sess) toast(res === 'done' ? 'The group was set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
       : res === 'already' ? 'The group had already been set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.'
       : res === 'changed' ? GP_CHANGED : res === 'missing' ? GP_MISSING
       : 'The group could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.');
@@ -3179,16 +3179,16 @@
     catch (x) {
       if (x.notSent) return;
       // another person's number: nothing of this signer is (or can be) recorded under it
-      if (x.code === 'group_id_reused' && refusedGroup(x, id)) { gpSaid.delete(key); const res = await gpSetAside(uid, text); toast(gpAsideDone(res) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : gpAsideFailed(res, true)); }
+      if (x.code === 'group_id_reused' && refusedGroup(x, id)) { gpSaid.delete(key); const res = await gpSetAside(uid, text); if (S.session === sess) toast(gpAsideDone(res) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : gpAsideFailed(res, true)); }
       // R64 (Astra R63 H2): decisions of this signer exist under the number: the record is kept, in the same words as a 200 "reconcile"
-      else if (x.code === 'group_reconcile' && refusedGroup(x, id)) { gpSaid.set(key, 'reconcile'); toast(GP_SAID.reconcile); }
-      else toast(T('Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.', x.message));
+      else if (x.code === 'group_reconcile' && refusedGroup(x, id)) { gpSaid.set(key, 'reconcile'); if (S.session === sess) toast(GP_SAID.reconcile); }
+      else if (S.session === sess) toast(T('Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.', x.message));
       gpRedraw(sess);
       return;
     }
     const a = gpAnswer(r, id, gpLegible(text), uid);   // R65 (Astra R64 H2): the signer of this slot
-    if (a.state === 'recorded' || a.state === 'not_recorded') { gpSaid.delete(key); const res = await gpSetAside(uid, text); toast(gpAsideDone(res) ? T('{0} The damaged record was set aside on this tablet.', a.msg) : gpAsideFailed(res, true)); }
-    else { gpSaid.set(key, a.state); toast(GP_SAID[a.state]); }
+    if (a.state === 'recorded' || a.state === 'not_recorded') { gpSaid.delete(key); const res = await gpSetAside(uid, text); if (S.session === sess) toast(gpAsideDone(res) ? T('{0} The damaged record was set aside on this tablet.', a.msg) : gpAsideFailed(res, true)); }
+    else { gpSaid.set(key, a.state); if (S.session === sess) toast(GP_SAID[a.state]); }
     gpRedraw(sess);
   }
   /** R64 (Astra R63 H3): "nothing" in an answer: absent, null, or an empty list or text. */
@@ -3249,7 +3249,7 @@
     if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
     const res = await gpSetAside(uid, text);   // R67 (Astra R66 M4): the exact text shown, or nothing
     if (gpAsideDone(res)) gpSaid.delete(gpSaidKey(uid, text));
-    toast(gpAsideDone(res) ? 'The damaged record was set aside on this tablet. Nothing was sent.' : gpAsideFailed(res, false));
+    if (S.session === sess) toast(gpAsideDone(res) ? 'The damaged record was set aside on this tablet. Nothing was sent.' : gpAsideFailed(res, false));
     gpRedraw(sess);
   }
   async function gpAskSetAsideForeign(text, uid, sess) {
@@ -3257,7 +3257,7 @@
       body: [el('p', { text: 'Its exact text is first copied to a place of its own on this tablet and read back; it is set aside only once that copy is kept. Nothing is sent to the server. Tell the original signer or the HOD.' })] });
     if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
     const res = await gpSetAside(uid, text, GP_FOREIGN);   // R67 (Astra R66 M4): the exact text shown, or nothing
-    toast(gpAsideDone(res) ? 'The other signer\'s record was set aside on this tablet; its copy is kept. Nothing was sent.'
+    if (S.session === sess) toast(gpAsideDone(res) ? 'The other signer\'s record was set aside on this tablet; its copy is kept. Nothing was sent.'
       : gpAsideFailed(res, false, 'The other signer\'s record could not be copied, so it is kept where it is. Check that this browser can store data (not a private window, storage not full), then try again.'));
     gpRedraw(sess);
   }
@@ -3414,6 +3414,10 @@
     if (!sess || S.session !== sess || sess.userId !== rec.uid) return;   // another person: the group stays in its signer's slot
     // a 401 ends the session while the group is on its way: the sign-in screen stays (the group stays on the tablet for its signer)
     const redraw = () => gpRedraw(sess);
+    // R70 (Astra R69 M4): every completion or refusal is said only while the signer who sent it is still the one on this screen,
+    // checked again after each await (the slot's lock can be held by another tab while the next person signs in); the slot of the
+    // signer is settled whoever is on the screen
+    const say = msg => { if (S.session === sess) toast(msg); };
     let r;
     try { r = await call('/api/register/decisions/group', { method: 'POST', session: sess, body: { groupId: rec.groupId, decision: rec.decision, items: rec.items, note: gpSavedNote(rec) } }); }
     catch (x) {
@@ -3423,32 +3427,32 @@
         // replay: nothing new was decided, and those decisions exist. The group (number and membership) stays in the slot, never
         // cleared here; the HOD reconciles it.
         gpSaid.set(gpSaidKey(rec.uid, GP_INTACT + rec.groupId), 'reconcile');
-        toast(GP_SAID.reconcile);
+        say(GP_SAID.reconcile);
         redraw();
         return;
       }
       if (refusedGroup(x, rec.groupId)) {
         // the register answered and refused this group number: nothing of it was recorded and it never can be, so it is no longer pending
         const cl = await gpClear(rec, text);
-        if (cl === 'changed' || cl === 'failed') { if (S.session === sess) toast(cl === 'changed' ? GP_CHANGED_SEND : T('Nothing was decided: {0}', x.message)); redraw(); return; }
+        if (cl === 'changed' || cl === 'failed') { say(cl === 'changed' ? GP_CHANGED_SEND : T('Nothing was decided: {0}', x.message)); redraw(); return; }
         gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
-        toast(x.code === 'stale_version' || x.code === 'decided_meanwhile' || x.code === 'not_verified'
-          ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.'
+        say(x.code === 'stale_version' || x.code === 'decided_meanwhile' || x.code === 'not_verified'
+          ? tr('Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.')
           : T('Nothing was decided: {0}', x.message));
-      } else toast(T('Confirmation pending: {0} The group is kept on this tablet; press Check the pending group.', x.message));
+      } else say(T('Confirmation pending: {0} The group is kept on this tablet; press Check the pending group.', x.message));
       redraw();
       return;
     }
     const got = receiptOf(r, rec);
     const n = fmtN(rec.items.length);
     // R61 (Astra R60 H1): only a receipt for this very group settles it; any other answer leaves it pending
-    if (!got) toast('The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.');
+    if (!got) say(tr('The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.'));
     else {
       const cl = await gpClear(rec, text);
-      if (cl === 'changed' || cl === 'failed') { if (S.session === sess) toast(cl === 'changed' ? GP_CHANGED_SEND : 'The group could not be cleared from this tablet, so it is kept. Press Check the pending group again.'); redraw(); return; }
+      if (cl === 'changed' || cl === 'failed') { say(cl === 'changed' ? GP_CHANGED_SEND : tr('The group could not be cleared from this tablet, so it is kept. Press Check the pending group again.')); redraw(); return; }
       gpSaid.delete(gpSaidKey(rec.uid, GP_INTACT + rec.groupId));
       // R65 (Astra R64 M2): a group the server found from the decision notes (historical) is said with that basis
-      toast(got.g.historical ? gpRecordedSaid(got.g, rec.decision)
+      say(got.g.historical ? gpRecordedSaid(got.g, rec.decision)
         : got.state === 'outOfScope' ? 'This group was recorded. You can no longer see its entries.'
         : r.replayed ? T('Confirmed: this group of {0} bookings had been recorded.', n)
           : rec.decision === 'Verify' ? T('{0} bookings verified as correct entries.', n) : T('{0} bookings approved and signed.', n));
@@ -3573,6 +3577,10 @@
    *  booking itself, else that amendment and version).
    *  R67 (Astra R66 H2): and its stored records agree with each other (outcomesRead): `outcomes` holds that result for the version, as
    *  the decisions and `outcome` do. */
+  /** R70 (Astra R69 H1, M1): returns 'yes' (confirmed), 'note' (the same signer, result and booking, but stored with ANOTHER note:
+   *  not a confirmation) or false. The result is read from the `outcomes` entry of the version PRESSED, never from `outcome` (the
+   *  current version's): a replay of a press on a version since corrected is answered with the booking at its later version. The
+   *  note of the press (trimmed; empty = none) must be the stored one. */
   function outcomeConfirmed(r, e, decision, sess) {
     const s = r && typeof r === 'object' && !Array.isArray(r) ? r.submission : null;
     if (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(e.submissionId).toLowerCase() || !Array.isArray(s.decisions)) return false;
@@ -3581,14 +3589,15 @@
     if (!Object.prototype.hasOwnProperty.call(r, 'effective')) return false;
     const f = r.effective;
     if (shown.amended ? !(f && typeof f === 'object' && lowerId(f.submissionId) === shown.id && f.version === shown.version) : f !== null) return false;
-    // the reply's `outcome` (the result stored for the version, with its binding) says the same
-    const o = outcomeRead(r.outcome, e.submissionId);
+    // the stored records agree with each other (outcomesRead: `outcomes`, the decisions and `outcome`), and the entry of the version
+    // pressed holds this result, by this signer, bound to the booking shown
+    const c = outcomesRead(r, e.submissionId);
+    const o = c.ok ? c.byVersion.get(e.version) : null;
     if (!o || o.decision !== decision || o.versionNo !== e.version || o.decidedBy !== by || o.binding !== (shown.amended ? 'amendment' : 'booking')
       || o.boundId !== shown.id || o.boundVersion !== shown.version) return false;
-    const c = outcomesRead(r, e.submissionId);
-    if (!c.ok || !sameOutcome(c.byVersion.get(e.version) || null, o)) return false;
-    return s.decisions.some(d => d && typeof d === 'object' && d.decision === decision && d.versionNo === e.version && d.decidedBy === by
-      && lowerId(d.effectiveId) === shown.id && d.effectiveVersion === shown.version);
+    if (!s.decisions.some(d => d && typeof d === 'object' && d.decision === decision && d.versionNo === e.version && d.decidedBy === by
+      && lowerId(d.effectiveId) === shown.id && d.effectiveVersion === shown.version)) return false;
+    return ocNoteAgrees(e, ocStoredNote(o, s)) === true ? 'yes' : e.note === undefined ? false : 'note';
   }
   /** R66 (Astra R65 H2): the server's `outcome` of a rework booking (the result stored for its current version), read strictly:
    *  { decision, versionNo, decidedBy, decidedAt, binding, boundId (lowercase or null), boundVersion }; null when it is absent or
@@ -3602,9 +3611,26 @@
     const ok = o.binding === 'booking' ? id === own && posInt(o.boundVersion)
       : o.binding === 'amendment' ? !!id && id !== own && posInt(o.boundVersion)
       : o.binding === 'unknown' ? (o.boundId === null || o.boundId === undefined) && (o.boundVersion === null || o.boundVersion === undefined) : false;
+    // R70 (Astra R69 M1): the stored result's note (`outcomes` entries carry it: a string or null); undefined when the server sent
+    // none (an older server: the decision row's note is read instead, ocStoredNote); anything else is not a result
+    const hasNote = Object.prototype.hasOwnProperty.call(o, 'note');
+    if (hasNote && !(o.note === null || typeof o.note === 'string')) return null;
     return ok ? { decision: o.decision, versionNo: o.versionNo, decidedBy: o.decidedBy, decidedAt: o.decidedAt, binding: o.binding, boundId: id, boundVersion: o.binding === 'unknown' ? null : o.boundVersion,
-      reason: o.binding === 'unknown' && Object.prototype.hasOwnProperty.call(BINDING_REASONS, o.reason) ? o.reason : null } : null;
+      reason: o.binding === 'unknown' && Object.prototype.hasOwnProperty.call(BINDING_REASONS, o.reason) ? o.reason : null,
+      note: hasNote ? ocNote(o.note) : undefined } : null;
   }
+  /** R70 (Astra R69 M1): a note as the register keeps it: trimmed, and an empty one is none (null). */
+  const ocNote = v => typeof v === 'string' && v.trim() ? v.trim() : null;
+  /** R70 (Astra R69 M1): the note stored with the result `o` (an outcomesRead entry) of booking view `s` (its submission): the
+   *  entry's own note, else that of its PASS/FAIL decision row on the same version (an older server's entry carries none). */
+  function ocStoredNote(o, s) {
+    if (o.note !== undefined) return o.note;
+    const d = s && Array.isArray(s.decisions) ? s.decisions.find(x => x && (x.decision === 'ReworkPass' || x.decision === 'ReworkFail') && x.versionNo === o.versionNo) : null;
+    return d ? ocNote(d.note) : null;
+  }
+  /** R70 (Astra R69 M1): the press's note agrees with the stored one; a press kept by R67/R68 has no note kept (`note` undefined),
+   *  so its note cannot be compared (null: not known). */
+  const ocNoteAgrees = (rec, stored) => rec.note === undefined ? null : ocNote(rec.note) === stored;
   /** R67 (Astra R66 H2): two stored times are the same instant (the server writes them alike; a time without its zone is UTC). */
   const utcMs = t => typeof t === 'string' && t ? Date.parse(/(Z|[+-]\d\d:?\d\d)$/.test(t) ? t : t + 'Z') : NaN;
   const sameTime = (a, b) => typeof a === 'string' && typeof b === 'string' && (a === b || (!Number.isNaN(utcMs(a)) && utcMs(a) === utcMs(b)));
@@ -3725,7 +3751,17 @@
   const OC_KEY = (uid, id, version) => `${OC_PREFIX(uid)}${String(id).toLowerCase()}:${version}`;
   const OUTCOME_TIMEOUT_MS = 60000;
   const ocHasLocks = () => !!(navigator.locks && navigator.locks.request);
-  const ocLock = (uid, fn) => ocHasLocks() ? navigator.locks.request(`rjwl-oc-${location.host}-${uid}`, fn) : Promise.resolve().then(fn);
+  // R70 (Astra R69 M3): ONE lock per signer for the group slot and the rework presses (the group's own lock, gpLock): the check that
+  // no group of the signer is waiting and the reservation of a press happen in one locked step, so a group reserved in another tab
+  // is never overtaken by a PASS/FAIL. Web Locks are not re-entrant: every holder of this lock only reads and writes this tablet's
+  // storage synchronously, and never asks for the lock again (or awaits anything that does) while holding it.
+  const ocLock = (uid, fn) => gpLock(uid, fn);
+  /** R70 (Astra R69 M3): read under the signer's lock: a group of this signer waits on this tablet (or its slot holds a record of
+   *  another signer, a damaged record, or cannot be read): it goes first. */
+  function gpSlotBusy(uid) {
+    try { const p = gpParse(localStorage.getItem(GP_KEY(uid)), uid); return !!(p.rec || p.foreign !== undefined || p.damaged !== undefined); } catch { return true; }
+  }
+  // R70 (Astra R69 M1): pressId is this tablet's own identity of a press (which press a slot holds); it is never sent to the server
   function ocPressId() {
     const b = new Uint8Array(16);
     crypto.getRandomValues(b);
@@ -3746,6 +3782,9 @@
     && (r.effectiveId === null ? r.effectiveVersion === null : isGuid(r.effectiveId) && (r.effectiveVersion === null || posInt(r.effectiveVersion)))
     && (r.pressId === undefined || (typeof r.pressId === 'string' && /^[0-9a-f]{32}$/.test(r.pressId)))
     && (r.note === undefined || r.note === null || (typeof r.note === 'string' && r.note.length <= 500));
+  /** R70 (Astra R69 M2): a press kept by R67/R68 (no pressId, or no note kept): its note is not known, so it is never sent again (a
+   *  second send would go without the inspector's note); it can only be checked, and it stays until a check settles it. */
+  const ocLegacy = r => r.pressId === undefined || r.note === undefined;
   /** What a slot's exact text holds: null (empty), { rec } (the press, with `text`: the exact text), or { unreadable: text }. */
   function ocParse(text, uid, key) {
     if (text === null || text === undefined) return null;
@@ -3760,6 +3799,9 @@
     try {
       return await ocLock(rec.uid, () => {
         if (S.session !== sess || sess.userId !== rec.uid) return 'moved';
+        // R70 (Astra R69 M3): { group } when a group of the signer waits (checked under the same lock as its reservation): nothing
+        // is reserved, the group goes first
+        if (gpSlotBusy(rec.uid)) return { group: true };
         const cur = localStorage.getItem(key);
         if (cur !== null) return { busy: ocParse(cur, rec.uid, key) };
         try { localStorage.setItem(key, text); if (localStorage.getItem(key) === text) return { text }; } catch { }
@@ -3769,10 +3811,15 @@
       });
     } catch { return 'failed'; }
   }
-  /** R69 (Astra R68 H3): true while the slot still holds exactly this press (its text), read under the signer's lock. */
+  /** R69 (Astra R68 H3): 'held' while the slot still holds exactly this press (its text), read under the signer's lock; else 'changed'.
+   *  R70 (Astra R69 M3): 'group' when a group of the signer waits, read in the same locked step (the group goes first, as for a new
+   *  press). */
   async function ocHolds(rec) {
-    if (typeof rec.text !== 'string') return false;
-    try { return await ocLock(rec.uid, () => localStorage.getItem(OC_KEY(rec.uid, rec.submissionId, rec.version)) === rec.text); } catch { return false; }
+    if (typeof rec.text !== 'string') return 'changed';
+    try {
+      return await ocLock(rec.uid, () => gpSlotBusy(rec.uid) ? 'group'
+        : localStorage.getItem(OC_KEY(rec.uid, rec.submissionId, rec.version)) === rec.text ? 'held' : 'changed');
+    } catch { return 'changed'; }
   }
   /** R69 (Astra R68 H3): clears the slot under the signer's lock only while it still holds exactly this press (its text); a different
    *  press kept there meanwhile (another tab's) stays. True when it was removed. */
@@ -3824,6 +3871,19 @@
   const OC_SEND_AGAIN = 'Send the same result again sends exactly what you pressed: the same version, result and booking. The register keeps one result per version, so sending the same result again either records it or confirms the one already recorded, and can never record it twice.';
   const OC_CHANGED = 'The result kept on this tablet changed meanwhile (another tab checked it or kept another one), so nothing was sent. Review it again.';
   const OC_ALREADY = 'The register keeps one result per version, and one is already stored for this version, so yours was not added. Check the stored decision to see what is stored and against which booking.';
+  // R70 (Astra R69 H1): a refusal of a press SENT BEFORE (sent again) is not the answer to its first send: the stored decision decides
+  const OC_RETRY_REFUSED = 'The register refused this second send, but the result you pressed before may already be recorded, so this tablet checked what is stored for the version you pressed.';
+  const OC_NOT_REVIEWER = 'You no longer review this booking\'s shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
+  // (a Section Incharge who no longer reviews the shop is answered 404 not_found, by the check and by a second send alike)
+  const OC_GONE = 'This booking cannot be read from the server now: you may no longer review its shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.';
+  // R70 (Astra R69 M2): a press kept by R67/R68 (its note was not kept) is checked only, never sent again
+  const OC_LEGACY = 'This result was pressed on an earlier version of the register app, which did not keep its note, so it can only be checked, not sent again.';
+  const OC_LEGACY_NOTE = 'Its note was not kept on this tablet (an earlier version of the register app), so the note was not compared.';
+  // R70 (Astra R69 M1): the same signer, result and booking stored with another note is not the press confirmed
+  const OC_NOTE_DIFFERS = 'A result is already stored for this version with a different note. The register keeps one result per version and does not change its note, so the note you pressed was not recorded. Show it to the HOD if the note matters.';
+  /** R70 (Astra R69 M1): the stored note and the note pressed, said side by side. */
+  const ocNotesSaid = (stored, rec) => [el('p', { class: 'meta', text: stored === null ? tr('Stored with no note.') : T('Stored note: {0}', stored) }),
+    el('p', { class: 'meta', text: ocNote(rec.note) === null ? tr('You pressed it with no note.') : T('Your note: {0}', ocNote(rec.note)) })];
   /** R69 (Astra R68 M2): the register's own refusals of a rework result (RegisterService.DecideAsync, ReworkOutcomeAsync): the request
    *  was answered and refused, so nothing of it was recorded and it is no longer pending. */
   const OUTCOME_REFUSALS = new Set(['not_found', 'outcome_rework_only', 'outcome_section_incharge', 'not_reviewer', 'self_approval', 'outcome_closed', 'stale_version',
@@ -3850,6 +3910,7 @@
     const cards = list.map(r => el('section', { class: 'card', 'aria-label': 'Rework result not confirmed' }, el('div', { class: 'note bad', role: 'status' },
       el('h3', { text: 'Result not confirmed' }),
       el('p', { text: T('You pressed Rework {0} on version {1} of {2} (entry {3}) at {4}, against {5}. The server did not confirm it, so it may or may not be recorded. Check it before recording it again.', pfOf(r.decision), r.version, r.what || '–', r.submissionId.slice(0, 8), fmtTime(r.at), ocShownPhrase(r)) }),
+      ...(ocLegacy(r) ? [el('p', { class: 'meta', text: OC_LEGACY })] : []),   // R70 (Astra R69 M2)
       el('button', { type: 'button', class: 'btn', text: 'Check the stored decision', onclick: () => outcomeStored(r, sess) }))));
     if (unreadable) cards.push(el('section', { class: 'card' }, el('p', { class: 'note bad', role: 'status', text: OC_UNREADABLE })));
     host.replaceChildren(...cards);
@@ -3888,34 +3949,58 @@
    *  confirmed": the kept result stays. Only an established state clears it (ocDrop: exactly that press).
    *  R69 (Astra R68 H1): the booking still at the version pressed and NO result on it is not established: the original request may
    *  still be on its way and be recorded. The press stays: "No result is visible yet. Check again.", with "Check again" and "Send the
-   *  same result again" (the identical request, outcomeResend). */
-  async function outcomeStored(rec, sess) {
+   *  same result again" (the identical request, outcomeResend).
+   *  R70 (Astra R69 M1): "recorded as pressed" also needs the press's note (trimmed; empty = none) to be the stored one; the same
+   *  signer, result and booking with another note is said as such and settles the press (one result per version: it cannot be
+   *  recorded now). A press kept by R67/R68 has no note kept: its note is not compared, and it is never sent again (M2).
+   *  R70 (Astra R69 H1): `why` = { refused: x } when this check follows the register's refusal of a press SENT BEFORE (outcomeSend
+   *  with first = false): that refusal is not the answer to the first send, so this check decides. A check the server refuses because
+   *  the signer no longer reviews the booking's shop and shift (403, not_reviewer), or cannot find the booking (404), keeps the press
+   *  for the HOD to reconcile; so does a refusal not_reviewer or not_found of the second send when nothing is stored yet (a Section
+   *  Incharge who lost the shop is answered 404 not_found by both). */
+  async function outcomeStored(rec, sess, why) {
     if (!sess || S.session !== sess || sess.userId !== rec.uid) return;
-    let v, failed = null;
+    let v, failed = null, lost = null;
     try { v = await call(`/api/register/submissions/${rec.submissionId}`, { session: sess }); }
-    catch (x) { if (x.notSent) return; failed = x.message; }
+    catch (x) {
+      if (x.notSent) return;
+      failed = x.message;
+      if (x.code === 'not_reviewer' || x.status === 403) lost = OC_NOT_REVIEWER;
+      else if (x.code === 'not_found' || x.status === 404) lost = OC_GONE;
+    }
     if (!sess || S.session !== sess) return;
     const s = v && typeof v === 'object' ? v.submission : null;
     if (!failed && (!s || typeof s !== 'object' || lowerId(s.submissionId) !== String(rec.submissionId).toLowerCase() || !Array.isArray(s.decisions)))
       failed = tr('the reply was not this booking.');
     const c = failed ? null : outcomesRead(v, rec.submissionId);
     if (c && c.malformed) failed = tr('the stored result could not be read.');
-    const body = [], me = rec.uid, shown = outcomeShown(rec);
+    const body = [], me = rec.uid, shown = outcomeShown(rec), legacy = ocLegacy(rec);
+    const refused = why && why.refused ? why.refused : null;
+    if (refused) body.push(el('p', { class: 'note warn', role: 'alert', text: refused.message }), el('p', { text: OC_RETRY_REFUSED }));
     let settled = false, empty = false;
-    if (failed) body.push(el('p', { class: 'note bad', role: 'alert', text: T('The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.', failed) }));
+    if (failed) {
+      body.push(el('p', { class: 'note bad', role: 'alert', text: T('The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.', failed) }));
+      if (lost) body.push(el('p', { class: 'note warn', role: 'status', text: lost }));
+    }
     else if (!c.ok || c.current < rec.version) body.push(el('p', { class: 'note bad', role: 'alert', text: OC_DISAGREE }));
     else {
       const o = c.byVersion.get(rec.version), cur = c.current, later = cur > rec.version ? c.byVersion.get(cur) || null : null;
       if (o) {
-        const b = outcomeBindingSaid(o, rec.submissionId);
-        const same = o.decision === rec.decision && o.decidedBy === me && o.binding === (shown.amended ? 'amendment' : 'booking') && o.boundId === shown.id && o.boundVersion === shown.version;
-        const mineUnknown = o.binding === 'unknown' && o.decision === rec.decision && o.decidedBy === me;
+        const b = outcomeBindingSaid(o, rec.submissionId), stored = ocStoredNote(o, s), noteOk = ocNoteAgrees(rec, stored);
+        const mine = o.decision === rec.decision && o.decidedBy === me;
+        const bound = o.binding === (shown.amended ? 'amendment' : 'booking') && o.boundId === shown.id && o.boundVersion === shown.version;
+        const same = mine && bound && noteOk !== false;
+        const mineUnknown = mine && o.binding === 'unknown' && noteOk !== false;
+        const otherNote = mine && (bound || o.binding === 'unknown') && noteOk === false;
         body.push(el('p', { class: 'meta', text: T('Stored: Rework {0} on version {1}, recorded by {2} at {3}.', pfOf(o.decision), o.versionNo, personName(o.decidedBy), fmtTime(o.decidedAt)) }),
           el('p', { class: 'meta', text: b.known ? T('Recorded {0}.', b.text) : b.text }),
           ...(b.reason ? [el('p', { class: 'meta', text: b.reason })] : []),
           el('p', { class: same ? 'note ok' : 'note warn', role: 'status', text: same ? 'This is the result you pressed: it is recorded.'
             : mineUnknown ? 'This result of yours is recorded, but the booking it was recorded against could not be established. The HOD reconciles it against the review list; do not record it again.'
-            : 'This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.' }));
+            : otherNote ? OC_NOTE_DIFFERS
+            : 'This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.' }),
+          ...(otherNote ? ocNotesSaid(stored, rec) : []),
+          ...((same || mineUnknown) && noteOk === null ? [el('p', { class: 'meta', text: OC_LEGACY_NOTE })] : []));
         // R67 (Astra R66 H2 case a): the booking was corrected after the result: the later version is said with its own state
         if (cur > rec.version) body.push(el('p', { class: 'note', role: 'status', text: later
           ? T('{0} was recorded on v{1}. Version {2} has its own result: Rework {3}, recorded by {4} at {5}.', pfOf(o.decision), rec.version, cur, pfOf(later.decision), personName(later.decidedBy), fmtTime(later.decidedAt))
@@ -3923,10 +4008,14 @@
         settled = true;
       } else if (cur === rec.version) {
         // R69 (Astra R68 H1): not established: kept, checked again, or the identical request sent again
+        // R70 (Astra R69 M2, H1): a press kept by R67/R68 is checked only; after not_reviewer it is kept for the HOD (a second send
+        // would be refused the same way)
+        const noScope = !!refused && (refused.code === 'not_reviewer' || refused.code === 'not_found');
         empty = true;
         body.push(el('p', { class: 'note warn', role: 'status', text: OC_NOT_VISIBLE }),
-          el('p', { text: OC_SEND_AGAIN }),
-          el('div', { class: 'row' }, dlgAction('Check again', { again: true }), dlgAction('Send the same result again', { resend: true })));
+          ...(noScope ? [el('p', { class: 'note warn', role: 'status', text: refused.code === 'not_found' ? OC_GONE : OC_NOT_REVIEWER })] : []),
+          el('p', { text: legacy ? OC_LEGACY : noScope ? OC_KEPT : OC_SEND_AGAIN }),
+          el('div', { class: 'row' }, dlgAction('Check again', { again: true }), ...(legacy || noScope ? [] : [dlgAction('Send the same result again', { resend: true })])));
       } else {
         body.push(el('p', { class: 'note warn', role: 'status', text: later
           ? T('Nothing was recorded on version {0}. The booking was corrected since: version {1} has its own result, Rework {2}, recorded by {3} at {4}.', rec.version, cur, pfOf(later.decision), personName(later.decidedBy), fmtTime(later.decidedAt))
@@ -3946,18 +4035,30 @@
   }
   /** R69 (Astra R68 H1, H3): "Send the same result again": the press kept in its slot, sent again exactly (the same version, result,
    *  booking shown, note and press), only while the slot still holds exactly it. The register keeps one result per version: the
-   *  identical request either records it or is answered as that result already recorded (a replay), never twice. */
+   *  identical request either records it or is answered as that result already recorded (a replay), never twice.
+   *  R70 (Astra R69 M3): a group of the signer waiting goes first (read in the same locked step as the press, as for a new press).
+   *  R70 (Astra R69 M2): a press kept by R67/R68 (its note not kept) is never sent again. */
   async function outcomeResend(rec, sess) {
     if (!sess || S.session !== sess || sess.userId !== rec.uid) return;
+    if (ocLegacy(rec)) { toast(OC_LEGACY); return; }
     if (!ocHasLocks()) { toast(OC_PAUSED); return; }
-    if (!(await ocHolds(rec))) { if (S.session === sess) { toast(OC_CHANGED); ocRedraw(sess); } return; }
+    const held = await ocHolds(rec);
+    if (S.session !== sess) return;
+    if (held === 'group') { await groupFirst(); return; }
+    if (held !== 'held') { toast(OC_CHANGED); ocRedraw(sess); return; }
     await outcomeAnswered(await outcomeSend(rec, sess, false), rec, sess);
   }
   /** R69 (Astra R68 H1, M2): sends the press kept in its slot exactly as kept. Returns { confirmed } (the reply confirms it:
    *  outcomeConfirmed), { unconfirmed } (a reply that does not), { refused: x } (the register's own refusal: outcomeRefused),
    *  { unknown: x } (no reply, a timeout, a 5xx, a 401, 408 or 429, a reply that is not the register's), or { notSent } (nothing left
    *  the tablet). The press is cleared (exactly it) on a confirmation and on a refusal; on { notSent } only for its FIRST send (a
-   *  press sent before may still be recorded). */
+   *  press sent before may still be recorded).
+   *  R70 (Astra R69 H1): only the refusal of a FIRST send settles the press. A press sent before (its first send got no definitive
+   *  answer) may already be recorded, or still be on its way: the refusal of a later send ({ retryRefused: x }) never clears it; the
+   *  stored decision of the version pressed is checked instead (outcomeStored) and decides. The register's switch (register_off,
+   *  register_trial_unlisted, not_participant) is not a refusal of the press: it stays pending.
+   *  R70 (Astra R69 M1): { otherNote } when the reply holds this result by this signer on the booking shown, but with another note: not
+   *  a confirmation; the press is settled (one result per version: it cannot be recorded now). */
   async function outcomeSend(rec, sess, first) {
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
     const timer = ctl ? setTimeout(() => ctl.abort(), OUTCOME_TIMEOUT_MS) : null;
@@ -3967,20 +4068,26 @@
       // null for the booking as booked); the server refuses it (outcome_booking_changed) when another one is in force now
       // R65 (Astra R64 H4): and the version of that amendment shown (effectiveVersion; null with no amendment), so an amendment
       // approved again while the dialog was open is refused too
+      // R70 (Astra R69 M1): the note as kept with the press (pressId stays on this tablet: it is not sent)
       r = await call(`/api/register/submissions/${rec.submissionId}/decision`, { method: 'POST', session: sess, ...(ctl ? { signal: ctl.signal } : {}),
         body: { version: rec.version, decision: rec.decision, note: rec.note || null, duplicateOf: null, reasonCode: null, effectiveId: rec.effectiveId, effectiveVersion: rec.effectiveVersion } });
     } catch (x) {
       clearTimeout(timer);
       if (x.notSent || x.ended) { if (first) await ocDrop(rec); return { notSent: x }; }
-      if (outcomeRefused(x)) { await ocDrop(rec); return { refused: x }; }
+      if (outcomeRefused(x)) {
+        if (!first) return { retryRefused: x };
+        await ocDrop(rec);
+        return { refused: x };
+      }
       return { unknown: x };
     }
     clearTimeout(timer);
     // R66 (Astra R65 H2): said as recorded ONLY when the reply confirms it: this booking, holding this result on the version shown, by
     // the person signed in, bound to the booking shown, and the reply's `effective` agreeing
-    if (!outcomeConfirmed(r, rec, rec.decision, sess)) return { unconfirmed: true };
+    const ok = outcomeConfirmed(r, rec, rec.decision, sess);
+    if (!ok) return { unconfirmed: true };
     await ocDrop(rec);
-    return { confirmed: true };
+    return ok === 'yes' ? { confirmed: true } : { otherNote: ocStoredNote(outcomesRead(r, rec.submissionId).byVersion.get(rec.version), r.submission) };
   }
   /** What the tablet says after a press was sent (outcomeSend). Another person on the screen (or the sign-in screen after a 401) is
    *  told nothing: the press stays for its signer. */
@@ -3993,6 +4100,17 @@
       const x = res.unknown;
       ocRedraw(sess);
       await outcomeNotConfirmed(rec, x.network ? tr(OC_NO_REPLY) : Number.isInteger(x.status) ? T(OC_SERVER, String(x.status)) : tr(OC_ANSWERED), sess);
+      return;
+    }
+    // R70 (Astra R69 H1): a second send refused: the stored decision of the version pressed decides (the press is kept until it does)
+    if (res.retryRefused) { ocRedraw(sess); await outcomeStored(rec, sess, { refused: res.retryRefused }); return; }
+    // R70 (Astra R69 M1): stored by this signer on the booking shown, with another note
+    if (res.otherNote !== undefined) {
+      ocRedraw(sess);
+      const choice = await ask({ title: 'A rework result is already stored', okText: 'Close', okClass: 'primary', noCancel: true,
+        body: [el('p', { class: 'note warn', role: 'alert', text: OC_NOTE_DIFFERS }), ...ocNotesSaid(res.otherNote, rec),
+          el('div', { class: 'row' }, dlgAction('Check the stored decision', { check: true }))] });
+      if (choice && choice.check && S.session === sess) await outcomeStored(rec, sess);
       return;
     }
     const x = res.refused;
@@ -4065,6 +4183,8 @@
           const res = await ocReserve(r, sess);
           if (res === 'failed') return OC_NOT_SAVED;
           if (res === 'moved') return null;
+          // R70 (Astra R69 M3): a group reserved (in another tab) before this press's locked step goes first; nothing was reserved
+          if (res.group) { groupWaits = true; return null; }
           if (res.busy !== undefined) { busy = res.busy; return null; }
           r.text = res.text; reserved = r;
           return null;

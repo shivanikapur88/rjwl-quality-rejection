@@ -1,0 +1,82 @@
+R70 before/after: the new R70 checks run against the R69 tablet code (67d3668) and against R70.
+
+Client
+
+Method: tools/register/e2e/r70_workflow.js (mocked server via page.route, synthetic data only) run standalone with
+R6X_WWW pointing at a copy of the register's wwwroot whose register/b14/register.js, register/b14/i18n.js and
+register/sw.js were taken from 67d3668 (git show), so the R69 tablet code was served (outbox.js and the other files are
+unchanged between 67d3668 and R70; sw.js there holds the R69 bundle 8e707d627467ee52). Same test file, same mocks.
+Tablet viewport 800x1280. The mocks follow the R70 server (5bd234f, 0726fb7): a resend of a version since corrected is
+answered from the result stored on it (200 with the booking at its later version, or 409 outcome_recorded), `outcomes`
+entries carry `note`, the same press with another note is 409 outcome_recorded, and a Section Incharge who lost the shop
+is answered 404 not_found by the decision POST and by GET submissions/{id}. The R69 server's stale_version answer to such
+a resend is mocked too (H1, Astra's reproduction).
+
+BEFORE (R69 tablet code, 67d3668): 1 of 10 pass, 9 fail
+  h1_retry_stale_original_stored   "Send the same result again" refused stale_version after the original v1 PASS was stored:
+                                   "Rework result not recorded" and the press cleared (the stored decision never checked)
+  h1_retry_not_reviewer_kept       the second send refused not_reviewer: "Rework result not recorded", the press cleared (another
+                                   tab could then press FAIL on that version)
+  h1_retry_not_found_kept          the same for 404 not_found (the server's answer to a Section Incharge who lost the shop)
+  h1_retry_200_later_version       a 200 replay of v1 with the booking at v2 was "Result not confirmed": the reply was read from
+                                   `outcome` (the current version's), not from the `outcomes` entry of the version pressed
+  m1_note_mismatch_not_confirmed   a reply holding the same signer, result and booking with ANOTHER note was "Rework PASS recorded."
+                                   (and the check said "This is the result you pressed: it is recorded.")
+  m2_legacy_record_lookup_only     a press kept by R68 (no note kept) was offered "Send the same result again", which sends note null
+  m3_group_first_under_one_lock    a group reserved in another tab while the press waited for its (separate) lock was overtaken: the
+                                   PASS was reserved and sent without checking the group slot (and the same on a second send)
+  m4_late_group_receipt_next_signer  signer A's receipt, delayed by the slot lock, was said to signer B ("2 bookings approved and
+                                   signed.")
+  hi_new_messages                  the new sentences do not exist in R69
+  (passing before and after) h1_first_send_refusal_settles: a press never sent before still settles on the register's refusal
+                                   (stale_version, not_reviewer); register_off / not_participant keep a sent press pending
+
+AFTER (R70 tablet code, bundle 19c15bc91c361dec): 10 of 10 pass
+
+What changed (register.js):
+  H1  outcomeSend: only a FIRST send's register refusal settles a press; a refusal of a later send returns { retryRefused } and
+      the press stays. outcomeAnswered then runs outcomeStored(rec, sess, { refused }) for the version pressed: stored and
+      matching (signer, result, binding, note) -> recorded, cleared; stored otherwise -> said, cleared; nothing stored and the
+      booking at a later version -> cleared ("Nothing was recorded on version N. The booking was corrected since ..."); nothing
+      stored at the version pressed -> kept (after not_reviewer / not_found: kept for the HOD, no "Send the same result again");
+      the check itself refused 403 / not_reviewer / 404 / not_found -> kept for the HOD with "You no longer review ..." or "This
+      booking cannot be read from the server now: you may no longer review its shop and shift. ..."; any other failure -> kept.
+      The register's switch codes (register_off, register_trial_unlisted, not_participant) are not refusals of the press: pending.
+  H1  outcomeConfirmed: read from outcomesRead(...).byVersion.get(version pressed), never from `outcome`.
+  M1  outcomeRead reads `note` (string or null; anything else is not a result); ocNote (trim, empty -> null); ocStoredNote (the
+      entry's note, else the PASS/FAIL decision row's note for that version); outcomeConfirmed returns 'yes' | 'note' | false and
+      outcomeSend { otherNote } settles with "A result is already stored for this version with a different note ..." and both
+      notes; outcomeStored's "recorded as pressed" (and "yours, binding unknown") need the same note, otherwise the note-differs
+      sentence. pressId is local only (never sent; commented at ocPressId).
+  M2  ocLegacy (no pressId or no note kept): the banner and the empty check say it can only be checked; no "Send the same result
+      again"; outcomeResend refuses it; kept until a check settles it ("its note was not compared" when found recorded).
+  M3  ocLock is gpLock (one lock per signer); gpSlotBusy is read inside ocReserve ({ group }) and ocHolds ('group') under that
+      lock, so a new press and "Send the same result again" let a waiting group go first (groupFirst). Every holder of the lock
+      only reads and writes storage synchronously: no path takes it twice.
+  M4  groupSend says nothing unless the signer who sent it is still signed in (say(), checked after each await); the slot is
+      settled whoever is on the screen. The same guard on gpLookup, gpAskSetAside, gpAskSetAsideForeign, gpAskReconciled.
+
+Standalone runs after R70 (each file alone; r55-r59, which have no runner of their own, through r63_workflow's
+loopback runner): r55 4/4, r56 7/7, r57 7/7, r58 9/9, r59 8/8, r60 4/4, r61 12/12, r62 10/10, r63 11/11, r64 7/7,
+r65 11/11, r66 10/10, r67 15/15, r69 16/16, r70 10/10. b14_recovery.js (staged release, r55-r67, r69 and r70): 105 PASS, 0 FAIL.
+
+Older mock expectations changed for deliberate R70 behaviour:
+  r65 confirmed() (the mocked 200 reply, used by r65, r66, r67, r69, r70): its decision row and `outcomes` entry carry the
+                             request's note (note: body.note ?? null), as the R70 server stores and returns it; before, they said
+                             note null whatever was sent, which R70 (M1) rightly reads as another note (r69 h1_send_same_again_confirms
+                             sends a note)
+  r69_workflow.js            exports its helpers (siPage, storedView, ...) for r70_workflow.js; no check changed
+
+Hindi: node tools/register/i18n_check.js: 875 screen sentences and 138 server refusals, every one has Hindi (its patterns do
+not see sentences held in constants: the 10 new sentences were checked by hi_new_messages with I18N.has). docs/register/
+hindi_review.csv regenerated: 1371 sentences (10 new).
+
+Screenshots (docs/evidence/register-b14/screenshots/r70, tablet 800x1280, synthetic, mocked server):
+  r70_h1_retry_stale_original_stored, r70_h1_retry_not_reviewer_kept, r70_h1_retry_not_found_kept, r70_h1_retry_200_later_version,
+  r70_m1_note_differs_reply, r70_m1_note_differs_lookup, r70_m2_legacy_lookup_only, r70_m3_group_first, r70_m4_b_told_nothing,
+  r70_hi_legacy_lookup_only (each _tablet.jpg)
+
+Known limit: the server's 409 outcome_recorded for "the same press with another note" carries the same values as any other
+outcome_recorded (PASS/FAIL, amendment, version), and the tablet shows refusals from their values (in Hindi too), so its dialog
+reads "already recorded ... A different result needs a correction of the booking first."; "Check the stored decision" (offered
+there) then says the note differs. A distinguishing value from the server would let the dialog say it at once.
