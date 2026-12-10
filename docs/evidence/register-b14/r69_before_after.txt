@@ -82,3 +82,11 @@ After (R69):
   - the 14 fixture booking IDs are kept; decideAll decides only those and stops on any other entry; after approval the entries
     on the day are exactly the 14 IDs, all Approved (bookingIds in r59_reconciliation.json);
   - Period opens on the R59 day alone; the S1/S2 table's rows equal the API's shift-map rows for that day, with 14 bookings.
+
+Run after R69 (full walkthrough run on this branch, synthetic only):
+  walkthrough_days.json: D1 2026-12-09, D2 2026-12-10; R59 day 2026-12-11 (differs from both: PASS)
+  nothing booked on 2026-12-11 at any status before R59 writes (plant QM counts and list: 0): PASS
+  approval: the 14 R59 bookings (by ID) are exactly the entries on 2026-12-11, each approved; nothing else decided: PASS (14/14/14)
+  Period on 2026-12-11: S1/S2 table shown [Unresolved, 11, 4, 14] equals the API's shift-map rows for that day (14 bookings): PASS
+    (the R59 shift is A, which has no agreed S1/S2 mapping on the synthetic server, so it is reported as Unresolved, never split)
+  R59 screens 101 of 101; sheets as in R68 (GDC 2, MR 1, CR 7, CRAM at machining 1, Total rejection 11)

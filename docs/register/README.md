@@ -783,6 +783,8 @@ No server, database or tablet code changed in R68; there is no upgrade step and 
 | M4 R59 day | Before writing, the plant QM account (every shop, every status) counts and lists the R59 day; an occupied day stops the run. The 14 fixture booking IDs are kept; only those are verified and approved, any other entry on the day stops the run, and after approval the entries on the day are exactly those 14, all approved (`bookingIds` in `r59_reconciliation.json`) |
 | L2 walkthrough days | `walkthrough.js` writes `walkthrough_days.json` (D1, D2) when it chooses them; `r59_screens.js` reads that file, stops when it is missing or the R59 day is one of them, and writes those days into the evidence. Period opens on the R59 day alone and the S1/S2 table must equal the API's shift-map rows for that day, 14 bookings in all |
 
+The tablet bundle is now `8e707d627467ee52`. Upgrade: rerun `db/27_upgrade_master_register_r67.sql` (no rows change); no other script and no API change. Before and after: `docs/evidence/register-b14/r69_before_after.txt`.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

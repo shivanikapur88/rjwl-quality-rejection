@@ -184,6 +184,20 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | The list of stored results the HOD must reconcile is produced by the same rule as the API, and the upgrade counts it with that same list | `db/27` `qa.RegisterUnresolvedBindings` | – |
 | A reconciliation or set-aside archives exactly the record the HOD reviewed; if the kept record changed meanwhile nothing is archived and it is reviewed again | `register.js` | – |
 
+## M. R69: Astra's review of R67 and R68
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R69"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A rework PASS/FAIL press is kept on the tablet until its fate is known: a stored result, a later version with nothing on the pressed one, a confirming answer, or one of the register's own refusals. "Nothing visible yet" is not a fate: the press stays, and the same request (same version, result, booking shown, note and press number) may be sent again, which the register records once or confirms | `register.js` (`outcomeStored`, `outcomeResend`) | – |
+| Nothing is sent unless the press is first saved on the tablet and read back | `register.js` (`ocReserve`) | – |
+| One press per signer waits at a time; each press has its own number and is cleared only by its own answer, under a lock shared by the signer's tabs. A browser without that lock does not send | `register.js` (`ocLock`, `ocPressId`) | – |
+| Only the register's own refusal (a 4xx other than 401, 408 and 429 with a register code) settles a press; anything else leaves it waiting | `register.js` (`OUTCOME_REFUSALS`) | – |
+| A stored result counts as confirmed only when every binding field the server returns agrees | `register.js` (`outcomeBindingAgrees`) | – |
+| A group's kept record is cleared only if it is still exactly the record that was sent; a group answer that says "not recorded" names no signer and no digest | `register.js` (`gpClear`, `gpAnswer`) | – |
+| The HOD's reconciliation list reads a result with no valid recorded order as "order unclear", as the API does | `db/27` `qa.RegisterUnresolvedBindings` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.

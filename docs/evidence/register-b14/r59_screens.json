@@ -3,7 +3,12 @@
   "synthetic": true,
   "checks": [
     {
-      "name": "R59 books on its own production day 2026-12-11, the day after the walkthrough's 2026-12-10; nothing is booked on it yet",
+      "name": "R59 books on its own production day 2026-12-11, apart from both walkthrough days (2026-12-09, 2026-12-10, as the walkthrough recorded them)",
+      "ok": true,
+      "detail": "{\"synthetic\":true,\"D1\":\"2026-12-09\",\"D2\":\"2026-12-10\"}"
+    },
+    {
+      "name": "nothing is booked on 2026-12-11 at any status before R59 writes (plant QM counts and list: 0)",
       "ok": true,
       "detail": "[]"
     },
@@ -15,22 +20,22 @@
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"d28a2e63-da1b-45da-b7b3-3f836d23161b\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.0727306Z\",\"en"
+      "detail": "200 {\"id\":\"15feb361-2385-4973-b6bd-f3fc32708c4d\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T07:25:18.424735Z\",\"end"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"3ef50534-9c79-4907-a974-2ea2da74284e\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T06:08:26.1082513Z\",\"e"
+      "detail": "200 {\"id\":\"390608b5-dc3b-4080-958d-0025b10588cd\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T07:25:18.4635007Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"30b4b67d-7706-4ee7-b390-5f2f926c606d\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.1461307Z\",\"en"
+      "detail": "200 {\"id\":\"a58489cd-d927-42d2-9028-11488681cbbf\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T07:25:18.500477Z\",\"end"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"5ef28bb7-0d18-44f3-b3db-bbe3c2e0e0bb\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.1808246Z\",\"en"
+      "detail": "200 {\"id\":\"4bd28082-42eb-4d7d-ad8f-ce9250bcf69d\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T07:25:18.540099Z\",\"end"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -373,9 +378,9 @@
       "detail": "12 bookings awaiting verification"
     },
     {
-      "name": "approval: every R59 booking verified by its Section Incharge and approved by the HOD",
+      "name": "approval: the 14 R59 bookings (by ID) are exactly the entries on 2026-12-11, each approved; nothing else was decided",
       "ok": true,
-      "detail": "14 approved"
+      "detail": "14 booked, 14 on the day, 14 approved; "
     },
     {
       "name": "sheets: on 2026-12-11 every row is the R59 model's (no walkthrough booking on the R59 day)",
@@ -456,6 +461,11 @@
       "name": "management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)",
       "ok": true,
       "detail": "1 rows"
+    },
+    {
+      "name": "management: on 2026-12-11 the S1/S2 table shows R59's own figures (the API's rows for that day; 14 bookings in all)",
+      "ok": true,
+      "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"14\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"14\"]]}"
     },
     {
       "name": "axe: management period with the populated shift-map table has no serious or critical WCAG 2.1 AA violation",
