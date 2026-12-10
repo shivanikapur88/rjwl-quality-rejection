@@ -191,6 +191,16 @@ table.summary tr.open > td { background: var(--mute-bg); font-weight: 600; }
 table.summary tr.drill > td { padding: .4rem 0 .8rem; }
 table.summary tr.drill ul.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: .6rem; }
 table.summary tr.drill ul.list > li { margin: 0; }
+/* R74: the open summary row's bookings, below the table at full card width */
+.rowdrill { border-top: 2px solid var(--line); margin-top: .6rem; padding-top: .6rem; }
+.rowdrill ul.list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: .6rem; }
+.rowdrill ul.list > li { margin: 0; min-width: 0; }
 ol.history { margin: .4rem 0; padding-left: 1.4rem; font-size: .92em; }
 /* R63 (Astra R62 L1): the HODs' returns follow the maker's own list with a gap, as a heading of their own */
 ul.list + h3#retHodTitle { margin-top: 1.25rem; }
+/* R74: selected verification and approval — a checkbox per booking, the selected count and the frozen list in the confirmation */
+.selpick { display: flex; gap: .6rem; align-items: flex-start; padding: .35rem 0 .5rem; border-bottom: 1px dashed var(--line); margin-bottom: .4rem; }
+.selpick input[type=checkbox] { width: 1.6rem; height: 1.6rem; flex: 0 0 auto; margin: .1rem 0 0; }
+.selpick label { font-weight: 600; overflow-wrap: anywhere; }
+.selcount { font-weight: 700; margin: .4rem 0; }
+ol.members { max-height: 14rem; overflow-y: auto; margin: .3rem 0; padding-left: 1.6rem; overflow-wrap: anywhere; }

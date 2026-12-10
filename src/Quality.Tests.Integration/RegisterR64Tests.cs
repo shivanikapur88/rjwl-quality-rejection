@@ -200,7 +200,7 @@ public sealed partial class RegisterTests
         await using var fl = await FloorAsync(D, "R64E", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         async Task<List<JsonElement>> Awaiting() => (await Get(fl.SupA, $"/api/register/submissions?shopId={fl.Cnc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&awaitingOutcome=true")).Body.EnumerateArray().ToList();
-        RegisterPayload W(int q) => Matrix("G3B4", "3B", "WELD", "Weld fault 1", q, fl.Model, Stages.Machining);
+        RegisterPayload W(int q) => Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", q, fl.Model, Stages.Machining);
         var r = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var plain = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         foreach (var id in new[] { r, plain })

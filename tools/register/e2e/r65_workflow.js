@@ -436,7 +436,7 @@ async function m5_amender_cannot_record(browser, base) {
     assert.equal(st.decided.length, 0, 'a disabled button sends nothing');
     // the server's own refusal (an author the list did not name): said as a refusal, in the register's words
     await other.getByRole('button', { name: 'Rework PASS' }).click();
-    await toastAfter(page, () => page.locator('#dlgOk').click(), 'You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded.', 'outcome_amender');
+    await toastAfter(page, () => page.locator('#dlgOk').click(), 'You made the amendment in force for this rework booking, so another eligible Section Incharge records its result. Nothing was recorded.', 'outcome_amender');
     await page.locator('#dlg').getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
     assert.equal(st.decided[0].body.effectiveId, otherId);
     await page.locator('#dlgOk').click();

@@ -46,8 +46,9 @@ const receipt = body => ({ submission: { submissionId: body.submissionId, create
 
 /** The maker's screen (synthetic answers). `returned` (array or function of the URL) answers the "Returned" list; `rebook` and
  *  `versions` answer each request ('abort', { status, json }, or a promise of either); `one` answers GET submissions/{id};
- *  `machines` answers a station's machines for a day and shift. */
-async function makerPage(browser, base, st, { open = date, returned = [], shiftList = [], rebook, versions, one, machines, levels = 2, stations = [mc, pt, gdc], init, ctx } = {}) {
+ *  `machines` answers a station's machines for a day and shift. R74: `ctxExtra` (object, or function read at each context request)
+ *  adds context fields; `cat` replaces the catalogue; `submit` answers each new entry (POST submissions) like `rebook`. */
+async function makerPage(browser, base, st, { open = date, returned = [], shiftList = [], rebook, versions, one, machines, levels = 2, stations = [mc, pt, gdc], init, ctx, ctxExtra, cat, submit } = {}) {
   const context = ctx || await browser.newContext(ctxOpts());
   const page = await context.newPage();
   page.on('pageerror', e => st.errors.push(String(e)));
@@ -65,11 +66,16 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
     st.reads.push(p + url.search);
     if (p.endsWith('/context')) return route.fulfill({ json: { calendar: { productionDate: date, currentShift: 'S1', shifts }, context: {
       userId: 7, displayName: 'Demo PE-1', registerRole: 'Operator', synthetic: true, stations, people, approvalLevels: levels,
+      ...(typeof ctxExtra === 'function' ? ctxExtra() : ctxExtra || {}),   // R74: e.g. the one-weld rule
       openShift: open ? { id: 'stint-r58', stationCode: mc.code, productionDate: open, shiftCode: 'S1', startedAt: open + 'T06:00:00Z', machineIds: [1] } : null } } });
     if (p.endsWith('/models')) return route.fulfill({ json: models });
-    if (p.endsWith('/catalogue')) return route.fulfill({ json: catalogue });
+    if (p.endsWith('/catalogue')) return route.fulfill({ json: cat || catalogue });
     const sm = p.match(/\/stations\/([^/]+)\/machines$/);
     if (sm) { const code = decodeURIComponent(sm[1]); return route.fulfill({ json: machines ? machines(code, url) : (stations.find(x => x.code === code) || { machines: [] }).machines }); }
+    if (method === 'POST' && p.endsWith('/submissions') && submit) {   // R74: a new entry, answered by the check
+      const body = route.request().postDataJSON(); const n = st.posts.length; st.posts.push({ path: p, body });
+      return answer(route, submit(body, n), receipt(body));
+    }
     if (method === 'POST' && p.endsWith('/rebook')) {
       const body = route.request().postDataJSON(); const n = st.posts.length; st.posts.push({ path: p, body });
       return answer(route, rebook ? rebook(body, n) : null, receipt(body));

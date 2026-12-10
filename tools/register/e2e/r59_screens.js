@@ -165,9 +165,10 @@ async function axeAt(page, name, view) {
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, dieId: die.S2, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'Setting', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, modelId: M, bookingPoint: '3A' }, '3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, bookingPoint: '3B' }, '3B Machining CRAM · AIR LEAKAGE 1');
-  await book('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, modelId: M }, '3B rework · Welding · Weld fault 1 · 2 operations, 1 booking');
+  // R74 (plant rule): each welding operation is its own booking: a wheel welded twice is two punches, each with its own result
+  for (let i = 1; i <= 2; i++) await book('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 1, modelId: M }, `3B rework · Welding · Weld fault 1 · weld ${i} of 2, its own booking`);
   await book('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'POROSITY', modelId: M, dieId: die.S2, castingDate: castDay, castingShift: 'A', bookingPoint: '4' }, '4 PT CRAM · POROSITY 1 (casting day and shift kept)');
-  await book('op59.pt', 'PT-INSP', 'Rework', { reworkStage: 'G3B4', bookingPoint: '4', reworkOperation: 'WELD', defect: 'Weld fault 2', operations: 2, modelId: M }, 'worked example: PT finds a defect · two welds (4 · Welding · Weld fault 2)');
+  for (let i = 1; i <= 2; i++) await book('op59.pt', 'PT-INSP', 'Rework', { reworkStage: 'G3B4', bookingPoint: '4', reworkOperation: 'WELD', defect: 'Weld fault 2', operations: 1, modelId: M }, `worked example: PT finds a defect · weld ${i} of 2 (4 · Welding · Weld fault 2), its own punch`);
   await book('op59.fi', 'FI-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'FI', sourceStage: 'GDC', quantity: 1, defect: 'PAINT PEEL OFF', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'B', bookingPoint: '5' }, '5 FI CRAM · PAINT PEEL OFF 1');
   // the rules the screens rely on, at the API
   const refused = async (u, station, kind, payload, what, re) => {
@@ -181,6 +182,7 @@ async function axeAt(page, name, view) {
   await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M }, 'an MR reject without the cavity', /need the die/);
   await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, cavityUnreadable: true }, 'a CRAM reject whose cavity cannot be read (the exception rule is a plant decision)', /cannot be read/);
   await refused('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Fill fault 1', operations: 1 }, 'a phenomenon of another operation', /not a phenomenon of Welding/);
+  await refused('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, modelId: M }, 'two welds in one booking (R74: each weld is its own booking)', /Each welding operation is its own booking/);
 
   const browser = await chromium.launch();
   try {
@@ -196,9 +198,10 @@ async function axeAt(page, name, view) {
     await mp.getByLabel(/^1\. Welding/).check(); await settle(mp);
     t = await appText(mp);
     check('maker: Welding at 3B–4 offers its seven phenomena, numbered 1–7', /Phenomenon \(7 for Welding\)/.test(t) && /7\. Weld fault 7/.test(t));
-    await mp.getByLabel(/^2\. Weld fault 2/).check();
-    await mp.locator('input[name=operations]').fill('2');
-    await shot(mp, 'r59_maker_rework_cause_picker', 'tablet', 'Maker at machining: booking point 3B → operation (numbered within group 3B–4) → phenomenon (numbered within Welding) → number of operations; where the work was done is optional and kept apart');
+    await mp.getByLabel(/^2\. Weld fault 2/).check(); await settle(mp);
+    check('maker: a welding punch is one weld (R74): no number box, the note says to punch again for each further weld',
+      !(await mp.locator('input[name=operations]').count()) && /One welding operation per booking/.test(await appText(mp)));
+    await shot(mp, 'r59_maker_rework_cause_picker', 'tablet', 'Maker at machining: booking point 3B → operation (numbered within group 3B–4) → phenomenon (numbered within Welding); a welding punch is one weld (R74), so no number is asked; where the work was done is optional and kept apart');
     await shot(mp, 'r59_maker_rework_cause_picker', 'phone', 'The same cause picker on a phone');
     await axe(mp, 'maker rework cause picker');
     await mp.getByLabel(/Booking point 3A/).check(); await settle(mp);
@@ -219,19 +222,41 @@ async function axeAt(page, name, view) {
     await mk.ctx.close();
 
     // ---- Verifier: summary by review group; rework shows operations beside bookings; 3B rework apart from 3B rejects
+    const listOf0 = async (who, shopCode, status) => ok(await call(tok[who], 'GET', `/api/register/submissions?shopId=${shops[shopCode].id}&from=${day}&to=${day}&status=${status}`), 'list');
     const vq = await actor(browser, 'desktop'); const vp = vq.page;
     await signIn(vp, 'qm.a');
     await vp.locator('nav.tabs button', { hasText: /^To (review|verify)/ }).click(); await settle(vp);
     await onDay(vp, day);
     await vp.getByLabel('Shop').selectOption(String(shops.CNC.id)); await settle(vp);   // machining is the CNC shop's
     await vp.getByLabel('Review group').selectOption('MR+CRAM'); await settle(vp);
+    // R74 (part 3, real API): the Section Incharge starts from the summary rows, counted in bookings of every status; a row opens to
+    // its bookings, each with a checkbox; choosing and clearing decides nothing (the decisions are exercised below and in acceptance B)
+    const showV = vp.getByLabel('Show');
+    check('R74 verifier (browser): the screen starts on "Summary by model and defect"', (await showV.inputValue()) === 'Rows');
+    const vHead = (await vp.locator('table.summary.rows thead th').allInnerTexts()).map(x => x.trim());
+    check('R74 verifier (browser): the row columns are Model, Defect, Total entries, Verified OK, Returned NG, Pending', ['Model', 'Defect', 'Total entries', 'Verified OK', 'Returned NG', 'Pending'].every(h => vHead.includes(h)), vHead.join(' | '));
+    const vWeld = vp.locator('table.summary.rows > tbody > tr', { hasText: 'Weld fault 1' }).first();
+    const vWeldCells = (await vWeld.locator('td').allInnerTexts()).map(x => x.trim());
+    check('R74 verifier (browser): the 3B weld row counts 2 bookings, 0 verified, 0 returned, 2 pending', vWeldCells.slice(5, 9).join(',') === '2,0,0,2', vWeldCells.join(' | '));
+    await vWeld.getByRole('button', { name: /Open the bookings of/ }).click(); await settle(vp);
+    const picks = vp.locator('.selpick input[type=checkbox]');
+    check('R74 verifier (browser): each of the 2 weld bookings has a checkbox labelled by its booking', (await picks.count()) === 2 && /Select booking: entry [0-9a-f]{8}/.test(await vp.locator('.selpick label').first().innerText()));
+    const verifiedBefore = (await listOf0('qm.a', 'CNC', 'Verified')).length;
+    await picks.first().focus(); await vp.keyboard.press('Space'); await settle(vp);
+    check('R74 verifier (browser): Space selects a booking; the count says 1 of 2', /Selected: 1 of 2 bookings you can verify/.test(await vp.locator('#selStatus').innerText()));
+    await shot(vp, 'r74_verifier_rows_selection', 'tablet', 'Section Incharge (R74): the summary row in bookings (Total entries, Verified OK, Returned NG, Pending) opened, one weld booking selected by keyboard');
+    await shot(vp, 'r74_verifier_rows_selection', 'phone', 'The same row and selection on a phone');
+    await axe(vp, 'R74 summary rows with a row open and a booking selected');
+    await vp.getByRole('button', { name: 'Clear selection' }).click(); await settle(vp);
+    check('R74 verifier (browser): Clear selection decides nothing', /Selected: 0 of 2/.test(await vp.locator('#selStatus').innerText()) && (await listOf0('qm.a', 'CNC', 'Verified')).length === verifiedBefore);
+    await showV.selectOption('Submitted'); await settle(vp);   // the earlier checks below read the list awaiting verification
     t = await appText(vp);
     const rows = await vp.locator('table.summary > tbody > tr').allInnerTexts();
     const weldRow = rows.find(r => /Weld fault 1/.test(r)) || '';
     check('verifier: MR+CRAM shows only machining bookings (3A and 3B), none from GDC or Post Operations', rows.filter(r => r.includes(R59M)).length >= 4 && rows.filter(r => r.includes(R59M)).every(r => /\b3A\b|\b3B\b/.test(r)) && !/Rim Non Filling|Post-op fault/.test(t), rows.filter(r => r.includes(R59M)).length + ' rows of the R59 model, ' + rows.length + ' in all');
-    check('verifier: the 3B rework row shows 2 operations from 1 booking', /2 operations/.test(weldRow) && /\b1\b/.test(weldRow.replace(/2 operations/, '')), weldRow.replace(/\s+/g, ' '));
+    check('verifier: the 3B rework row shows 2 operations from 2 bookings (R74: one weld per booking)', /2 operations/.test(weldRow) && /\b2\b/.test(weldRow.replace(/2 operations/, '')), weldRow.replace(/\s+/g, ' '));
     check('verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows', rows.some(r => /AIR LEAKAGE/.test(r) && /\b1 wheel\b/.test(r)) && !!weldRow);
-    await shot(vp, 'r59_verifier_operations_vs_bookings', 'desktop', 'Verifier (Section Incharge), review group MR+CRAM: booking point per row; the 3B rework row counts 2 operations from 1 booking, apart from the 3B CRAM reject in wheels');
+    await shot(vp, 'r59_verifier_operations_vs_bookings', 'desktop', 'Verifier (Section Incharge), review group MR+CRAM: booking point per row; the 3B rework row counts 2 operations from 2 bookings (one weld each, R74), apart from the 3B CRAM reject in wheels');
     await shot(vp, 'r59_verifier_operations_vs_bookings', 'tablet', 'The same summary on a tablet');
     await axe(vp, 'verifier summary by review group');
     await vp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(vp);
@@ -271,6 +296,7 @@ async function axeAt(page, name, view) {
     const tabV = vp.locator('nav.tabs button', { hasText: /^To (review|verify)/ });
     if (await tabV.count()) { await tabV.click(); await settle(vp); }
     await onDay(vp, day);
+    if ((await vp.getByLabel('Show').inputValue()) !== 'Submitted') { await vp.getByLabel('Show').selectOption('Submitted'); await settle(vp); }
     const checkBtn = vp.getByRole('button', { name: 'Check the pending group' });
     check('verifier (browser): after a reload the pending group is still offered for checking', (await checkBtn.count()) === 1);
     await checkBtn.click(); await settle(vp);
@@ -284,8 +310,10 @@ async function axeAt(page, name, view) {
     await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp);
     // R60 (Astra R59 H2): the weld booking is also on the list of rework awaiting PASS/FAIL
     const awaiting = vp.locator('section', { has: vp.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
-    check('verifier (browser): the 3B weld booking is listed under Rework awaiting PASS/FAIL', (await awaiting.count()) === 1 && /Weld fault 1/.test(await awaiting.innerText()));
-    await vp.locator('tr.drill').getByRole('button', { name: 'Rework PASS', exact: true }).click();
+    check('verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart (R74)', (await awaiting.count()) === 1 && /Weld fault 1/.test(await awaiting.innerText())
+      && /Welding punch 1 of 2/.test(await awaiting.innerText()) && /Welding punch 2 of 2/.test(await awaiting.innerText()), (await awaiting.innerText()).replace(/\s+/g, ' ').slice(0, 400));
+    await shot(vp, 'r74_si_two_weld_punches', 'tablet', 'Section Incharge (R74): two welds of the same wheel are two punches, each with its own PASS or FAIL, told apart by entry number and punch time');
+    await vp.locator('tr.drill').getByRole('button', { name: 'Rework PASS', exact: true }).first().click();
     await axeAt(vp, 'rework PASS dialog open', 'phone'); await axeAt(vp, 'rework PASS dialog open', 'tablet');
     await vp.locator('#dlgOk').click(); await settle(vp);
     if (!(await vp.getByText(/Rework PASS recorded by/).count())) { await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp); }
@@ -301,6 +329,14 @@ async function axeAt(page, name, view) {
     await hp.locator('nav.tabs button', { hasText: /^To approve/ }).click(); await settle(hp);
     await onDay(hp, day);
     await hp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(hp);
+    // R74 (part 3, real API): the HOD's rows: Total, Verified, Approved, Pending approval, Returned (Approved + Pending approval = Verified)
+    const hodRim = async () => (await hp.locator('table.summary.rows > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).first().locator('td').allInnerTexts()).map(x => x.trim());
+    const hHead = (await hp.locator('table.summary.rows thead th').allInnerTexts()).map(x => x.trim());
+    check('R74 HOD (browser): the row columns are Model, Defect, Total, Verified, Approved, Pending approval, Returned', ['Model', 'Defect', 'Total', 'Verified', 'Approved', 'Pending approval', 'Returned'].every(h => hHead.includes(h)), hHead.join(' | '));
+    const rimBefore = await hodRim();
+    check('R74 HOD (browser): the verified GDC row reads Total 2, Verified 2, Approved 0, Pending approval 2, Returned 0', rimBefore.slice(5, 10).join(',') === '2,2,0,2,0', rimBefore.join(' | '));
+    await shot(hp, 'r74_hod_rows_before_approval', 'desktop', 'HOD (R74): the summary rows in bookings; the GDC row has 2 verified, both awaiting approval');
+    await hp.getByLabel('Show').selectOption('Verified'); await settle(hp);   // the group approval below is the R59 row button
     await hp.locator('table.summary > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).getByRole('button', { name: 'Open' }).click(); await settle(hp);
     const allApprove = hp.getByRole('button', { name: 'Approve all 2 bookings' });
     check('HOD (browser): the verified row offers "Approve all 2 bookings"', (await allApprove.count()) === 1);
@@ -310,6 +346,9 @@ async function axeAt(page, name, view) {
     await hp.locator('#dlgOk').click(); await settle(hp);
     const gApproved = grouped(await listOf('pqm', 'GDC', 'Approved'), 'Approve');
     check('HOD (browser): the row\'s 2 bookings are approved, each signed with its own record naming the group', gApproved.length === 2, gApproved.length + ' grouped');
+    await hp.getByLabel('Show').selectOption('Rows'); await settle(hp);
+    const rimAfter = await hodRim();
+    check('R74 HOD (browser): after approval the row reads Total 2, Verified 2, Approved 2, Pending approval 0, Returned 0', rimAfter.slice(5, 10).join(',') === '2,2,2,0,0', rimAfter.join(' | '));
     check('no script errors in the HOD session', hq.errors.length === 0, hq.errors.join(' | '));
     await hq.ctx.close();
 
@@ -332,7 +371,7 @@ async function axeAt(page, name, view) {
     const onDayNow = ok(await call(tok.pqm, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
     const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
     check(`approval: the ${booked.length} R59 bookings (by ID) are exactly the entries on ${day}, each approved; nothing else was decided`,
-      booked.length === 14 && sameSet(new Set(onDayNow.map(v => v.submission.submissionId)), fixtureIds) && onDayNow.every(v => v.submission.status === 'Approved') && sameSet(approvedIds, fixtureIds),
+      booked.length === 16 && sameSet(new Set(onDayNow.map(v => v.submission.submissionId)), fixtureIds) && onDayNow.every(v => v.submission.status === 'Approved') && sameSet(approvedIds, fixtureIds),
       `${booked.length} booked, ${onDayNow.length} on the day, ${approvedIds.size} approved; ${onDayNow.filter(v => v.submission.status !== 'Approved').map(v => v.submission.status).join(',')}`);
     const after = await views();
     const v = Object.fromEntries(after.views.map(x => [x.point, x]));
@@ -352,7 +391,7 @@ async function axeAt(page, name, view) {
     check('sheet 3A (MR): SETTING 1 shown, the Total is the MR 1 only (setting adds 0); the MR row has cavity S2', sum3a(r => r.total.qty) === 1 && sum3a(r => r.cells.SETTING && r.cells.SETTING.qty) === 1 && v['3A'].hasSetting && r3a.some(r => r.cavity === 'S2' && r.total.qty === 1), JSON.stringify(r3a.map(r => ({ cavity: r.cavity, total: r.total, setting: r.cells.SETTING }))));
     check('sheets 3B, 4 and 5: Air Leakage at 3B, Porosity at 4 (PT), Paint Peel Off at 5 (FI)', (mine('3B')[0] || {}).total?.qty === 1 && (mine('4')[0] || {}).total?.qty === 1 && (mine('5')[0] || {}).total?.qty === 1);
     const rw = after.rework.filter(r => r.operation === 'WELD');
-    check('rework report: 3B two welds (1 booking) and the PT example two welds (1 booking), operations beside bookings', rw.some(r => r.bookingPoint === '3B' && r.operations === 2 && r.bookings === 1) && rw.some(r => r.bookingPoint === '4' && r.operations === 2 && r.bookings === 1), JSON.stringify(rw.map(r => [r.bookingPoint, r.operations, r.bookings, r.dpr])));
+    check('rework report: 3B two welds (2 bookings) and the PT example two welds (2 bookings), operations beside bookings', rw.some(r => r.bookingPoint === '3B' && r.operations === 2 && r.bookings === 2) && rw.some(r => r.bookingPoint === '4' && r.operations === 2 && r.bookings === 2), JSON.stringify(rw.map(r => [r.bookingPoint, r.operations, r.bookings, r.dpr])));
     const bridge = Object.fromEntries(after.bridge.map(b => [b.measure, b]));
     check('bridge: Warm-Up, Setting usage, Total rejection and RCM are separate lines that name their DPR measure', ['Warm-Up', 'Setting usage', 'Total rejection', 'RCM'].every(k => Object.keys(bridge).some(m => m.startsWith(k))), Object.keys(bridge).join(' | '));
     check('bridge: setting usage adds 0 (its DPR measure is 0) and total rework counts RCM once ("of which RCM")', bridge['Setting usage'] && bridge['Setting usage'].dprQty === 0 && /of which RCM/.test((bridge.RCM || {}).headline || '') && /RCM included/.test((bridge['Rework operations'] || {}).headline || ''));
@@ -370,7 +409,7 @@ async function axeAt(page, name, view) {
     // R60 (Astra R59 L2): the populated S1/S2 shift-map table (old shifts reported by the mapping, the rest Unresolved)
     await gp.getByRole('button', { name: 'Period', exact: true }).click(); await settle(gp);
     // R69 (Astra R68 L2): the R59 day alone, so every figure in the table is R59's; the screen's rows equal the API's for that day
-    // and its bookings are the 14 R59 bookings
+    // and its bookings are the 16 R59 bookings (R74: the two two-weld bookings are four one-weld punches)
     await onDay(gp, day);
     const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
     const mapRows = await mapCard.locator('tbody tr').count();
@@ -382,10 +421,10 @@ async function axeAt(page, name, view) {
     check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));
     // R70 (Astra R69 L2): a counting error shared by the screen and the API would pass the comparison above, so the fixture's own
-    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 14 bookings
-    const EXPECTED_MAP = [['Unresolved', '11', '4', '14']];
-    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 14 bookings), on screen and in the API`,
-      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 14,
+    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 16 bookings (R74: each weld its own booking)
+    const EXPECTED_MAP = [['Unresolved', '11', '4', '16']];
+    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API`,
+      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 16,
       JSON.stringify({ shown: shownMap, api: apiMap, booked: booked.length }));
     if (mapRows) {
       await mapCard.scrollIntoViewIfNeeded();

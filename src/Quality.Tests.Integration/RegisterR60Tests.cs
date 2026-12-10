@@ -51,7 +51,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 5, 3);
         await using var fl = await FloorAsync(D, "R60B", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        var w = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 2", 2, fl.Model, Stages.Machining));
+        var w = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "MACHINING", "Machining fault 2", 2, fl.Model, Stages.Machining));
         var rej = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1));
         var day = $"from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}";
         async Task<List<Guid>> Awaiting() => (await Get(fl.SupA, $"/api/register/submissions?shopId={fl.Cnc}&{day}&awaitingOutcome=true")).Body.EnumerateArray()

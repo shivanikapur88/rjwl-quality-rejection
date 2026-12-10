@@ -16,7 +16,7 @@ while ((m = re.exec(src))) { const s = (m[1] || m[2]).replace(/\\'/g, "'"); if (
 // Tn's second template and the REFUSALS templates
 for (const mm of src.matchAll(/Tn\([^,]+,\s*'((?:[^'\\]|\\.)+)',\s*'((?:[^'\\]|\\.)+)'/g)) { strings.add(mm[1].replace(/\\'/g, "'")); strings.add(mm[2].replace(/\\'/g, "'")); }
 for (const mm of src.matchAll(/^\s+\w+: '((?:[^'\\]|\\.)+)',$/gm)) strings.add(mm[1].replace(/\\'/g, "'"));
-const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|Rework|LeakTest|Transfer|WipCount|WarmUp|Setting|Casting|MR|CRAM|Submitted|Returned|Approved|Voided|Approve|Return|Void|Operator|QualityManager|PlantQualityManager|Management|Pass|Fail|Runout|Welding|Paint|BearingBore|ReworkCause|Others|English|Bearer |Content-Type|application\/json|Online|Offline.*|2-digit|Switch the screens to English)$/;   // the language button speaks the language it switches to
+const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|Rework|LeakTest|Transfer|WipCount|WarmUp|Setting|Casting|MR|CRAM|Submitted|Returned|Approved|Voided|Approve|Return|Void|Operator|QualityManager|PlantQualityManager|Management|Pass|Fail|Runout|Welding|Paint|BearingBore|ReworkCause|Others|English|Rows|Bearer |Content-Type|application\/json|Online|Offline.*|2-digit|Switch the screens to English)$/;   // the language button speaks the language it switches to
 const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
 // the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
 const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');

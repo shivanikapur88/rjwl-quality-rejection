@@ -146,9 +146,9 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 2, 5);
         await using var fl = await FloorAsync(D, "R59K", levels: 2);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        var id = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 1", 2, fl.Model, Stages.Machining));
+        var id = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", 2, fl.Model, Stages.Machining));
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, id, 1, Decisions.Return, ReturnReasons.WrongQuantity, "one weld, not two")).Status);
-        var fixedV = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{id}/versions", new CorrectRequest(1, Matrix("G3B4", "3B", "WELD", "Weld fault 1", 1, fl.Model, Stages.Machining), "one weld")));
+        var fixedV = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{id}/versions", new CorrectRequest(1, Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", 1, fl.Model, Stages.Machining), "one weld")));
         Assert.True(fixedV.Status == HttpStatusCode.OK, fixedV.ToString());
         // the HOD cannot approve before verification, nor approve the version that was returned
         Assert.NotEqual(HttpStatusCode.OK, (await Decide(fl.Pqm, id, 2, Decisions.Approve)).Status);
@@ -163,12 +163,12 @@ public sealed partial class RegisterTests
             s.GetProperty("decisions").EnumerateArray().Select(d => (d.GetProperty("decision").GetString(), d.GetProperty("versionNo").GetInt32())).ToArray());
 
         var views = (await Get(fl.Pqm, $"/api/register/sheets/views?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
-        // R60 (Astra R59 M4): the sheets agree; the one WELD operation has no DPR column yet, so the range awaits reconciliation
+        // R60 (Astra R59 M4): the sheets agree; the one MACHINING operation (R74: welding is one per booking, so this two-operation story uses machining) has no DPR column yet, so the range awaits reconciliation
         Assert.Equal("awaiting_reconciliation", views.GetProperty("status").GetString());
         var chk = views.GetProperty("checks");
         Assert.Equal(("agree", "agree", "unmapped", 1), (chk.GetProperty("stageSheets").GetString(), chk.GetProperty("leak").GetString(),
             chk.GetProperty("dprCoverage").GetString(), chk.GetProperty("unmappedOperations").GetInt32()));
-        var weld = views.GetProperty("rework").EnumerateArray().Single(r => r.GetProperty("operation").GetString() == "WELD");
+        var weld = views.GetProperty("rework").EnumerateArray().Single(r => r.GetProperty("operation").GetString() == "MACHINING");
         Assert.Equal(("3B", 1, 1), (weld.GetProperty("bookingPoint").GetString(), weld.GetProperty("operations").GetInt32(), weld.GetProperty("bookings").GetInt32()));
     }
 }

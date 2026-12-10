@@ -207,14 +207,14 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         async Task<List<Guid>> Awaiting() => (await Get(fl.SupA, $"/api/register/submissions?shopId={fl.Cnc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&awaitingOutcome=true")).Body.EnumerateArray()
             .Select(v => v.GetProperty("submission").GetProperty("submissionId").GetGuid()).ToList();
-        RegisterPayload W(string fault, int q) => Matrix("G3B4", "3B", "WELD", fault, q, fl.Model, Stages.Machining);
-        var r = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W("Weld fault 1", 1));
+        RegisterPayload W(string fault, int q) => Matrix("G3B4", "3B", "MACHINING", fault, q, fl.Model, Stages.Machining);
+        var r = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W("Machining fault 1", 1));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, r, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, r, 1, Decisions.Approve)).Status);
-        var a1 = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, W("Weld fault 1", 2), amends: r, reason: "recount");
+        var a1 = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, W("Machining fault 1", 2), amends: r, reason: "recount");
         Assert.True(a1.Status == HttpStatusCode.Created, a1.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, a1.Id, 1, Decisions.Approve)).Status);
-        var a2 = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, W("Weld fault 1", 3), amends: a1.Id, reason: "recount again");
+        var a2 = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, W("Machining fault 1", 3), amends: a1.Id, reason: "recount again");
         Assert.True(a2.Status == HttpStatusCode.Created, a2.ToString());
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, a2.Id, 1, Decisions.Approve)).Status);
         Assert.Contains(r, await Awaiting());
