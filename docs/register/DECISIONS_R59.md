@@ -198,6 +198,17 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | A group's kept record is cleared only if it is still exactly the record that was sent; a group answer that says "not recorded" names no signer and no digest | `register.js` (`gpClear`, `gpAnswer`) | – |
 | The HOD's reconciliation list reads a result with no valid recorded order as "order unclear", as the API does | `db/27` `qa.RegisterUnresolvedBindings` | – |
 
+## N. R70: Astra's review of R69
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R70"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A result already stored for the version pressed answers a later request for that version, before "closed" or "stale version": a lost reply, a correction to a new version and then the same press again are answered with the stored result, never read as "not recorded" | `RegisterService.ReworkOutcomeAsync` | – |
+| The same press is the same signer, result, booking shown **and note** (trimmed; empty is no note). The same result with another note is told a result is recorded with a different note; the note recorded first is kept | `RegisterService.RecordedAsync`, `NoteOf` | – |
+| The note recorded with each result is returned with it | `ReworkResultView.Note` (`outcomes[].note`) | – |
+| The R59 screen run reads its day, the walkthrough's days and the day's entries before it writes anything, as the plant QM; a malformed days file stops it | `tools/register/e2e/r59_screens.js` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
