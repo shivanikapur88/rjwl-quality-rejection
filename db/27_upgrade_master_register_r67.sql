@@ -110,7 +110,7 @@ BEGIN
                         SELECT 1 FROM hist JOIN qa.RegisterSubmissions a ON a.SubmissionId = hist.Sid
                         JOIN qa.RegisterVersions v ON v.SubmissionId = a.SubmissionId AND v.VersionNo = res.Ev
                         WHERE hist.Root = res.Root AND hist.Sid = res.Eid AND a.IsReversal = 0) THEN N''outside_history''
-                WHEN EXISTS (SELECT 1 FROM appr WHERE appr.Root = res.Root AND (appr.Seq IS NULL
+                WHEN res.Id <= 0 OR EXISTS (SELECT 1 FROM appr WHERE appr.Root = res.Root AND (appr.Seq IS NULL OR appr.Seq <= 0
                         OR (appr.Seq < res.Id AND appr.ApprovedAt > res.DecidedAt) OR (appr.Seq > res.Id AND appr.ApprovedAt < res.DecidedAt))) THEN N''order_unclear''
                 WHEN ISNULL(s.Aid, ''00000000-0000-0000-0000-000000000000'') <> ISNULL(t.Aid, ''00000000-0000-0000-0000-000000000000'') THEN N''order_unclear''
                 WHEN res.Eid IS NULL AND s.Aid IS NOT NULL THEN N''before_binding''

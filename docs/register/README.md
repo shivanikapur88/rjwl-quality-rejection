@@ -768,6 +768,15 @@ The owner asked for this after R67's evidence showed a GDC total of 106 in `r59_
 
 No server, database or tablet code changed in R68; there is no upgrade step and the bundle stays `f280ea8df34a5ad4`.
 
+## Round R69 (Astra's review of R67 and R68)
+
+| Finding | R69 |
+|---|---|
+@@CLIENT_ROWS@@
+| L1 db/27 listing | `qa.RegisterUnresolvedBindings` lists a result whose recorded order is 0 or less, or a related approval with no order or an order of 0 or less, as `order_unclear`, as the API reads it. **Rerun `db/27_upgrade_master_register_r67.sql`** on a server that ran R67's version: it replaces the procedure when its text differs (synthetic test `R69_L1_…`: fails on R68's procedure, passes on R69's) |
+| M4 R59 day | Before writing, the plant QM account (every shop, every status) counts and lists the R59 day; an occupied day stops the run. The 14 fixture booking IDs are kept; only those are verified and approved, any other entry on the day stops the run, and after approval the entries on the day are exactly those 14, all approved (`bookingIds` in `r59_reconciliation.json`) |
+| L2 walkthrough days | `walkthrough.js` writes `walkthrough_days.json` (D1, D2) when it chooses them; `r59_screens.js` reads that file, stops when it is missing or the R59 day is one of them, and writes those days into the evidence. Period opens on the R59 day alone and the S1/S2 table must equal the API's shift-map rows for that day, 14 bookings in all |
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
