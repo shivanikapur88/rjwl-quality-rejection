@@ -604,6 +604,9 @@ const checks = { h1_empty_lookup_keeps_press, h1_delayed_post_after_empty_get, h
   m3_not_recorded_with_signer_incomplete, hi_new_messages };
 module.exports = async function r69(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+// R70: the rework screen, its mocks and its waits, for r70_workflow.js
+module.exports.helpers = { siPage, storedView, outc, rawOf, plainRow, amendedRow, plainPass, PLAIN, AMENDED, OWN, amendId, kept, keyOf, press, pressLost, checkStored, deferred, fastTimeout, tablet,
+  NO_REPLY, SERVER, NOT_VISIBLE, SEND_AGAIN, WAITING, STILL, CLEARED, RECORDED, NOT_EXACTLY, OC };
 
 /** Run alone: serves the register (this checkout's wwwroot, or R6X_WWW=<dir>) on loopback and prints one PASS/FAIL line per check. */
 async function standalone() {

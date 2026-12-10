@@ -10,6 +10,18 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R70 (Astra R69 H1, M1, M2): a refused second send is checked against the stored decision (the press kept for the HOD when the
+    // signer no longer reviews the booking); a result stored with another note; a press kept by an earlier app is checked only
+    "The register refused this second send, but the result you pressed before may already be recorded, so this tablet checked what is stored for the version you pressed.": "रजिस्टर ने यह दूसरी बार भेजना मना कर दिया, पर आपका पहले दबाया नतीजा शायद पहले ही दर्ज हो चुका हो, इसलिए इस टैबलेट ने आपके दबाए वर्ज़न के लिए दर्ज फ़ैसला जाँचा।",
+    "You no longer review this booking's shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.": "अब आप इस बुकिंग की शॉप और शिफ्ट की समीक्षा नहीं करते। आपका दबाया नतीजा HOD के मिलान के लिए इस टैबलेट पर रखा गया है।",
+    "This booking cannot be read from the server now: you may no longer review its shop and shift. The result you pressed is kept on this tablet for the HOD to reconcile.": "यह बुकिंग अभी सर्वर से पढ़ी नहीं जा सकती: शायद अब आप इसकी शॉप और शिफ्ट की समीक्षा नहीं करते। आपका दबाया नतीजा HOD के मिलान के लिए इस टैबलेट पर रखा गया है।",
+    "This result was pressed on an earlier version of the register app, which did not keep its note, so it can only be checked, not sent again.": "यह नतीजा रजिस्टर ऐप के पुराने वर्ज़न पर दबाया गया था, जिसने उसका नोट नहीं रखा, इसलिए इसे सिर्फ़ जाँचा जा सकता है, फिर से भेजा नहीं जा सकता।",
+    "Its note was not kept on this tablet (an earlier version of the register app), so the note was not compared.": "इसका नोट इस टैबलेट पर नहीं रखा गया था (रजिस्टर ऐप का पुराना वर्ज़न), इसलिए नोट का मिलान नहीं किया गया।",
+    "A result is already stored for this version with a different note. The register keeps one result per version and does not change its note, so the note you pressed was not recorded. Show it to the HOD if the note matters.": "इस वर्ज़न का एक नतीजा अलग नोट के साथ पहले से दर्ज है। रजिस्टर हर वर्ज़न का एक ही नतीजा रखता है और उसका नोट नहीं बदलता, इसलिए आपका नोट दर्ज नहीं हुआ। अगर नोट ज़रूरी है तो इसे HOD को दिखाएँ।",
+    "Stored with no note.": "बिना नोट के दर्ज।",
+    "Stored note: {0}": "दर्ज नोट: {0}",
+    "You pressed it with no note.": "आपने इसे बिना नोट के दबाया।",
+    "Your note: {0}": "आपका नोट: {0}",
     // R69 (Astra R68 H1, H2, H3, H4, M2): a rework result with no result visible yet is kept and checked again or sent again exactly;
     // a press this tablet cannot keep is never sent; one press per booking version between the tabs; the register's own refusals;
     // a group record that changed while it was being sent
@@ -93,6 +105,7 @@ const I18N = (() => {
     "{0} Your request is kept on this tablet: book it again at the same station, day and shift to send the same request.": "{0} आपका अनुरोध इस टैबलेट पर रखा गया है: वही अनुरोध भेजने के लिए उसी स्टेशन, दिन और शिफ्ट पर फिर से बुक करें।",
     "Nothing was recorded: the booking in force changed since the list was read. You were shown {0}; now {1} is in force. The list is refreshed: record the result against the booking as it stands now.": "कुछ भी दर्ज नहीं हुआ: सूची पढ़ने के बाद लागू बुकिंग बदल गई। आपको {0} दिखाया गया था; अब {1} लागू है। सूची फिर से लोड की गई है: बुकिंग जैसी अभी है उसी पर नतीजा दर्ज करें।",
     "The rework result is already recorded: {0}, against {1}. A different result needs a correction of the booking first.": "रीवर्क नतीजा पहले से दर्ज है: {0}, {1} पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।",
+    "The rework result is already recorded: {0}, against {1}, by you, but with a different note. One result is kept per version and its note is not changed. Nothing was recorded now.": "रीवर्क नतीजा पहले से दर्ज है: {0}, {1} पर, आपके द्वारा, पर अलग नोट के साथ। हर वर्ज़न का एक ही नतीजा रखा जाता है और उसका नोट नहीं बदलता। अभी कुछ दर्ज नहीं हुआ।",
     "Refresh the list: the version of the amendment shown is missing, so the result cannot be bound to it. Nothing was recorded.": "सूची फिर से लोड करें: दिखाए गए संशोधन का वर्ज़न नहीं मिला, इसलिए नतीजा उससे जोड़ा नहीं जा सकता। कुछ भी दर्ज नहीं हुआ।",
     "You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded.": "इस रीवर्क बुकिंग का लागू संशोधन आपने बनाया है, इसलिए इसका नतीजा कोई दूसरा सेक्शन इंचार्ज दर्ज करेगा। कुछ भी दर्ज नहीं हुआ।",
     "This machine's production for this shift (and die) was recorded again after this amendment was made. Approving it would count the production twice. Nothing was approved: return the amendment, or amend the entry recorded since.": "यह संशोधन बनने के बाद इस मशीन का इस शिफ्ट (और डाई) का प्रोडक्शन फिर से दर्ज हुआ। इसे मंज़ूर करने से प्रोडक्शन दो बार गिना जाएगा। कुछ भी मंज़ूर नहीं हुआ: संशोधन लौटाएँ, या उसके बाद दर्ज हुई एंट्री में संशोधन करें।",

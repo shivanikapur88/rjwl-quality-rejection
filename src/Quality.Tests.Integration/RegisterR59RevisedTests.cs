@@ -248,8 +248,10 @@ public sealed partial class RegisterTests
         Assert.Equal(SubmissionStatus.Submitted, s1.GetProperty("status").GetString());
         var o = Assert.Single(Outcomes(s1));
         Assert.Equal((fl.SupAId, 1, "scrapped at FI"), (o.GetProperty("decidedBy").GetInt32(), o.GetProperty("versionNo").GetInt32(), o.GetProperty("note").GetString()));
-        // the same press again is answered with what is recorded; another result needs a correction first
-        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, w.Id, 1, Decisions.ReworkFail)).Status);
+        // the same press again is answered with what is recorded; another result needs a correction first. R70 (Astra R69 M1): the same
+        // press carries the same note; without it, it is not the same press (told a result is recorded, nothing changes)
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, w.Id, 1, Decisions.ReworkFail, "scrapped at FI")).Status);
+        Assert.Equal("outcome_recorded", (await Decide(fl.SupA, w.Id, 1, Decisions.ReworkFail)).Code);
         Assert.Single(Outcomes(await Sub(w.Id)));
         var other = await Decide(fl.SupA, w.Id, 1, Decisions.ReworkPass);
         Assert.Equal((HttpStatusCode.Conflict, "outcome_recorded"), (other.Status, other.Code));
