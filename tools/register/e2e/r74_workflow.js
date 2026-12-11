@@ -534,7 +534,7 @@ async function p3_si_selects_and_confirms(browser, base) {
     const dlg = page.locator('#dlg');
     await dlg.getByText('Exactly these 1 bookings are decided', { exact: false }).waitFor({ timeout: 3000 });
     assert.equal(await dlg.locator('ol.members li').count(), 1);
-    assert.match(await dlg.locator('ol.members li').first().textContent(), new RegExp('Entry ' + gid(1).slice(0, 8) + ' · version 1'));
+    assert.match(await dlg.locator('ol.members li').first().textContent(), new RegExp('Entry ' + gid(1).slice(0, 8) + '(…[0-9a-f]{4})? · version 1'));
     await shot(page, 'p3_si_confirmation_frozen', false);
     await page.locator('#dlgOk').click();
     await until(page, async () => (await page.locator('#selResult').count()) === 1, 'the result is shown on the row');

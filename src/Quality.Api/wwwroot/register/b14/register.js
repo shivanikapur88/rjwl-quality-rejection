@@ -2861,7 +2861,7 @@
             el('button', { type: 'button', class: 'btn', 'aria-label': T('Take booking {0} out of the selection', ref), text: 'Take out',
               onclick: () => { setRowSel(g.key, rowSel(g.key).filter(x => x.submissionId !== i.submissionId)); q.rFocus = 'selStatus'; draw(); } }));
         })),
-        stale.length > 1 ? el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } }) : ''));
+        el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } })));
       const bar = el('div', { class: 'row groupbar' });
       const free = eligible.filter(e => !sel.some(i => i.submissionId === e.submissionId));
       const room = GROUP_MAX - sel.length;

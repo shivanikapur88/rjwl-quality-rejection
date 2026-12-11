@@ -138,7 +138,7 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
 }
 /** R73 (Astra R72 H1): a kept press's text is { oc: 3, press } (a press kept flat by R70–R72 is read as it is) */
-const unwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && r.oc === 3 ? r.press : r; };
+const unwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && (r.oc === 3 || r.oc === 4) ? r.press : r; };   // R75: { oc: 4 } (Astra R74 H3)
 const wrap = press => JSON.stringify({ oc: 3, press });
 const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => [k, localStorage.getItem(k)])), OC);
 const keyOf = (uid, n, v = 1) => `${OC}${uid}:${uuid(n)}:${v}`;
