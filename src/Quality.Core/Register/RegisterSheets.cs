@@ -59,6 +59,9 @@ public sealed class RegisterReadHook
     /// <summary>R65 (Astra R64 leak correction): runs in a correction of a leak-test amendment after the chain's lock is taken and
     /// before the booking in force is read (a test approves a competing amendment here, which must wait for the chain's lock).</summary>
     public Func<Task>? CorrectionAfterChainLock { get; set; }
+    /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
+    /// here, between two pages of one read.</summary>
+    public Func<int, int, Task>? RowsBetweenPages { get; set; }
 }
 
 /// <summary>

@@ -259,6 +259,9 @@
     // R75 (Astra R74 H2): the range holds more bookings than one screen counts (bookings, limit)
     range_too_large: 'This range holds {0} bookings, more than the {1} one screen counts. Choose fewer days, one shift or one review group.',
     cursor_invalid: 'The list could not be continued from where it was. Press Refresh.',
+    // R76 (Astra R75 H2): the range changed during every one of three reads; (M3) a look-up of chosen bookings with too many or none
+    rows_changing: 'Bookings of this range were being changed while it was read. Try again in a moment.',
+    selected_invalid: 'Name between 1 and {0} bookings.',
     approval_production_clash: 'This machine\'s production for this shift (and die) was recorded again after this amendment was made. Approving it would count the production twice. Nothing was approved: return the amendment, or amend the entry recorded since.',
   };
   /** R65 (Astra R64 H4): the booking a rework result is bound to, from a refusal's values: an amendment (number and version) or, for
@@ -2761,26 +2764,77 @@
     const q = S.q, hod = isPlantQm(), decision = hod ? 'Approve' : 'Verify';
     const rowsUrl = `/api/register/review/rows?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}`
       + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : '');
-    const r = await call(rowsUrl);
+    // R76 (Astra R75 M2): the range's own filters are on screen BEFORE the rows are read and stay usable when the read is refused
+    // (range_too_large says to choose fewer days, one shift or one review group: those controls are here); R75 drew them after the read
+    const filters = el('div', { class: 'filters' }, c.f('Shop', c.shop), c.f('From', c.from), c.f('To', c.to), c.f('Show', c.status), c.f('Shift', c.rShift),
+      c.groupsCfg.length ? c.f('Review group', c.rGroup) : '');
+    body.append(el('section', { class: 'card' }, filters));
+    let r;
+    try { r = await call(rowsUrl); }
+    catch (x) {
+      if (S.view !== 'review' || x.notSent) return;
+      body.append(el('section', { class: 'card' }, el('p', { class: 'note bad', role: 'alert', text: x.message })));
+      return;
+    }
     if (S.view !== 'review') return;
+    const restartNote = q.rRestart || null; q.rRestart = null;
     // R75 (Astra R74 H2): every count is over all the row's bookings in the range; the bookings themselves come a page at a time
     // (oldest first, a stable cursor), so a row of any size can be worked through: "Show the next bookings of this row"
+    // R76 (Astra R75 H2): every page of a row carries the row's digest (each booking's number, version and status). A page whose row
+    // no longer has the digest the first page had is not merged: the row changed between the two (a booking left it, another entered
+    // it, one was corrected or decided), so it is read again from its first booking ({ restart }). R75 kept the earlier cards and could
+    // show a set of bookings the row never held at once, with the right total and no More button
     const loaded = new Map();
-    const pageOf = g => loaded.get(g.key) || { entries: g.entries || [], more: !!g.more, next: g.nextAfter || null };
+    const pageOf = g => loaded.get(g.key) || { entries: g.entries || [], more: !!g.more, next: g.nextAfter || null, digest: g.digest || null };
     async function nextPage(g, cur) {
       const x = await call(`${rowsUrl}&rowKey=${encodeURIComponent(g.key)}&after=${encodeURIComponent(cur.next)}`);
       const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === g.key) : null;
+      if (cur.digest && (!row || row.digest !== cur.digest)) return { restart: true };
       if (!row) return { ...cur, more: false, next: null };
       const seen = new Set(cur.entries.map(e => e.submissionId));
-      return { entries: [...cur.entries, ...(row.entries || []).filter(e => !seen.has(e.submissionId))], more: !!row.more, next: row.nextAfter || null };
+      return { entries: [...cur.entries, ...(row.entries || []).filter(e => !seen.has(e.submissionId))], more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
     }
+    // the row is read again from its first booking (the pages shown are forgotten, so this happens once): the open row stays open,
+    // every choice stays as it was (frozen versions), and the members that changed are named (rowDrill)
+    const restartRow = key => {
+      if (q.rUpTo) delete q.rUpTo[key];
+      q.rRestart = key;
+      q.rFocus = 'selStatus';
+      go('review');
+    };
     // a refresh reads the open row again as far as it was shown, so the bookings chosen there are still on screen
     const open0 = q.rOpen ? r.rows.find(g => g.key === q.rOpen) : null, upTo = q.rUpTo && open0 ? q.rUpTo[open0.key] : null;
+    let shortNote = null;
     if (open0 && upTo) {
       let cur = pageOf(open0), n = 0;
-      while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) cur = await nextPage(open0, cur);
+      while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) {
+        const nx = await nextPage(open0, cur);
+        if (S.view !== 'review') return;
+        if (nx.restart) { restartRow(open0.key); return; }
+        cur = nx;
+      }
       if (S.view !== 'review') return;
       loaded.set(open0.key, cur);
+      // R76 (Astra R75 M3): the page shown last before the refresh could not be read again within the bound: said as such, and
+      // nothing is called changed because of it (the chosen bookings are looked up by number below)
+      if (!cur.entries.some(e => e.submissionId === upTo) && cur.more) shortNote = T('Before Refresh this row was shown further than the {0} bookings read again now. Press Show the next bookings of this row to continue. Your choices are kept, and none of them is said to have changed because of this.', fmtN(cur.entries.length));
+    }
+    // R76 (Astra R75 M3): the open row's chosen bookings are looked up by number, as the range holds them now, whatever pages are
+    // loaded: R75 called a chosen booking changed when it was only beyond the pages read again (52 pages of one booking, or 5,100
+    // bookings at the usual page size)
+    const asked = new Set(), resolved = new Map();
+    let resolveFailed = false;
+    const sel0 = open0 ? rowSel(open0.key) : [];
+    if (sel0.length) {
+      try {
+        const x = await call('/api/register/review/rows/resolve', { method: 'POST', body: { shopId: q.shopId, from: q.rFrom, to: q.rTo, shift: q.rShift || null, reviewGroup: q.rGroup || null,
+          selected: sel0.map(i => i.submissionId) } });
+        if (x && typeof x === 'object' && Array.isArray(x.entries)) {
+          for (const i of sel0) asked.add(String(i.submissionId).toLowerCase());
+          for (const y of x.entries) if (y && typeof y.rowKey === 'string' && y.entry && typeof y.entry.submissionId === 'string') resolved.set(y.entry.submissionId.toLowerCase(), y);
+        } else resolveFailed = true;
+      } catch (x) { if (x.notSent) return; resolveFailed = true; }
+      if (S.view !== 'review') return;
     }
     const models = [...new Set(r.rows.map(g => g.modelId).filter(Boolean))];
     const defects = [...new Set(r.rows.map(g => g.defect))].sort();
@@ -2788,8 +2842,7 @@
     if (q.rDefect != null && !defects.includes(q.rDefect)) q.rDefect = null;
     const model = el('select', { onchange: e => { q.rModel = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All models' }), models.map(m => el('option', { value: m, text: modelLabel(m), selected: String(m) === String(q.rModel) })));
     const defect = el('select', { onchange: e => { q.rDefect = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All defects' }), defects.map(d => el('option', { value: d, text: d || '–', selected: d === q.rDefect })));
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, c.f('Shop', c.shop), c.f('From', c.from), c.f('To', c.to), c.f('Show', c.status), c.f('Shift', c.rShift),
-      c.groupsCfg.length ? c.f('Review group', c.rGroup) : '', c.f('Model', model), c.f('Defect', defect))));
+    filters.append(c.f('Model', model), c.f('Defect', defect));
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
     if (hod) { await hodResolutionsWaiting(body); await amendmentsWaiting(body, r.watermark); }
@@ -2817,7 +2870,8 @@
           const out = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || g.stationCode }),
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: rowDefect(g) }), cols.map(([k]) => el('td', { class: 'num', text: fmtN(g[k]) })),
             el('td', {}, el('button', { type: 'button', class: 'btn', id: 'open-' + g.key, 'aria-expanded': open ? 'true' : 'false', 'aria-controls': open ? 'rowDrill' : null, 'aria-label': T(open ? 'Close the bookings of {0}, {1}' : 'Open the bookings of {0}, {1}', modelLabel(g.modelId), rowDefect(g)),
-              text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; q.rFocus = 'open-' + g.key; draw(); } })))];
+              // R76 (Astra R75 M3): a row with bookings already chosen is read again on opening, so its choices are looked up by number
+              text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; q.rFocus = 'open-' + g.key; if (!open && rowSel(g.key).length) go('review'); else draw(); } })))];
           return out;
         }).flat()))));
       // R74: the open row's bookings sit below the table, not inside its sideways-scrolling box, so every card and checkbox is
@@ -2837,7 +2891,18 @@
       const sel = rowSel(g.key);
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
       const eligible = g.entries.filter(selEligible);
-      const stale = sel.filter(i => { const e = byId.get(i.submissionId); return !e || e.version !== i.version || !selEligible(e); });
+      // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
+      // one neither looked up nor on screen is said as not checked (Refresh), never as changed
+      const stateOf = i => {
+        const id = String(i.submissionId).toLowerCase(), y = resolved.get(id), card = byId.get(i.submissionId);
+        if (asked.has(id) && !card) return !y || y.rowKey !== g.key ? { why: 'gone' } : { e: y.entry };
+        if (card) return { e: card };
+        return { why: 'unknown' };
+      };
+      const judged = sel.map(i => ({ i, s: stateOf(i) }));
+      const unknown = judged.filter(x => x.s.why === 'unknown').map(x => x.i);
+      const stale = judged.filter(x => x.s.why === 'gone' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
+      const stateById = new Map(judged.map(x => [x.i.submissionId, x.s]));
       box.append(el('p', { class: 'meta', id: 'drillTitle', text: T('{0} · shift {1} · {2} · {3} · {4}', fmtDate(g.productionDate), g.shiftCode, g.bookingPoint || g.stationCode, modelLabel(g.modelId), rowDefect(g)) }),
         el('p', { class: 'meta', text: hod ? T('{0} bookings: {1} verified ({2} approved, {3} awaiting approval), {4} returned, {5} not verified yet.', fmtN(g.total), fmtN(g.verified), fmtN(g.approved), fmtN(g.awaitingApproval), fmtN(g.returned), fmtN(g.pendingVerification))
           : T('{0} bookings: {1} verified OK, {2} returned NG, {3} pending.', fmtN(g.total), fmtN(g.verified), fmtN(g.returned), fmtN(g.pendingVerification)) }));
@@ -2854,7 +2919,7 @@
           '{0} bookings you chose have changed, were decided or are no longer yours to decide. They stay at the versions you chose, never newer ones: take them out before confirming.') }),
         // R75 (Astra R74 L1): each one by the reference and version it was chosen at, with what changed, beside its own removal
         el('ul', { class: 'stale' }, stale.map(i => {
-          const e = byId.get(i.submissionId), ref = bookingRef(i.submissionId);
+          const s = stateById.get(i.submissionId) || {}, e = s.e || null, ref = bookingRef(i.submissionId);
           const why = !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
             : e.version !== i.version ? T('now at version {0}', e.version) : tr('decided meanwhile, or no longer yours to decide');
           return el('li', {}, el('span', { text: T('Booking {0}, version {1}', ref, i.version) + (i.at ? ' · ' + T('punched at {0}', fmtTimeSec(i.at)) : '') + ' — ' + why }), ' ',
@@ -2862,6 +2927,13 @@
               onclick: () => { setRowSel(g.key, rowSel(g.key).filter(x => x.submissionId !== i.submissionId)); q.rFocus = 'selStatus'; draw(); } }));
         })),
         el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } })));
+      // R76 (Astra R75 H2, M3): the row was read again from its first booking; the page shown before Refresh was not read again
+      if (restartNote === g.key) box.append(el('p', { class: 'note warn', role: 'status', id: 'rowRestarted',
+        text: 'This row changed while its bookings were being shown (a booking was corrected, decided, added or taken out), so it was read again from its first booking. Your choices are kept at the versions you chose; any that changed are listed here.' }));
+      if (shortNote) box.append(el('p', { class: 'note', role: 'status', text: shortNote }));
+      if (unknown.length) box.append(el('p', { class: 'note warn', role: 'status', text: resolveFailed
+        ? Tn(unknown.length, '{0} booking you chose could not be checked just now and is not shown here. It is kept as you chose it. Press Refresh before confirming.', '{0} bookings you chose could not be checked just now and are not shown here. They are kept as you chose them. Press Refresh before confirming.')
+        : Tn(unknown.length, '{0} booking you chose is not shown here and was not checked on this screen. It is kept as you chose it. Press Refresh before confirming.', '{0} bookings you chose are not shown here and were not checked on this screen. They are kept as you chose them. Press Refresh before confirming.') }));
       const bar = el('div', { class: 'row groupbar' });
       const free = eligible.filter(e => !sel.some(i => i.submissionId === e.submissionId));
       const room = GROUP_MAX - sel.length;
@@ -2869,7 +2941,7 @@
         onclick: () => { setRowSel(g.key, [...sel, ...free.slice(0, room).map(selItem)]); q.rFocus = 'selStatus'; draw(); } }));
       if (sel.length) bar.append(el('button', { type: 'button', class: 'btn', text: 'Clear selection', onclick: () => { setRowSel(g.key, []); q.rFocus = 'selStatus'; draw(); } }));
       if (sel.length && !gpHasLocks()) bar.append(el('p', { class: 'note warn', role: 'status', text: GROUP_PAUSED }));
-      else if (sel.length) bar.append(el('button', { type: 'button', class: 'btn ok', id: 'selConfirm', disabled: stale.length > 0,
+      else if (sel.length) bar.append(el('button', { type: 'button', class: 'btn ok', id: 'selConfirm', disabled: stale.length > 0 || unknown.length > 0,
         text: T(hod ? 'Approve the selected ({0})…' : 'Correct Entry for the selected ({0})…', fmtN(sel.length)), onclick: () => confirmSelected(g) }));
       box.append(bar);
       if (room <= 0) box.append(el('p', { class: 'note', text: T('One confirmation takes at most {0} bookings. Confirm these, then choose the next ones.', fmtN(GROUP_MAX)) }));
@@ -2900,6 +2972,7 @@
           try {
             const cur = await nextPage(g, pageOf(g));
             if (S.visit !== visit || S.view !== 'review') return;
+            if (cur.restart) { restartRow(g.key); return; }   // R76 (Astra R75 H2)
             loaded.set(g.key, cur);
             const last = cur.entries[cur.entries.length - 1];
             if (last) (q.rUpTo || (q.rUpTo = {}))[g.key] = last.submissionId;
@@ -4099,6 +4172,8 @@
    *  the network wait of "Check the stored decision". A second check of the same press waits (onWait is told once), then reads the
    *  slot as the first check left it. { release, locked }: locked false when this browser has no Web Locks (the lookup then never
    *  offers a second send). */
+  // R76 (Astra R75 M1): `stopped`: the wait for another tab's lookup ended without the lock: 'moved' (a sign-out, or another person
+  // signed in, cancelled it) or 'timeout' (OC_LOCK_WAIT_MS passed: an older tab may hold it for ever). Nothing is read or sent then.
   async function ocPressLock(rec, onWait) {
     if (!ocHasLocks()) return { release: () => { }, locked: false };
     const name = `rjwl-oc-check-${location.host}-${rec.uid}-${String(rec.submissionId).toLowerCase()}-${rec.version}`;
@@ -4106,9 +4181,27 @@
       navigator.locks.request(name, opts, lock => lock ? new Promise(done => granted(done)) : (granted(null), null)).catch(() => granted(undefined));
     });
     let done = await take({ ifAvailable: true });
-    if (done === null) { if (onWait) onWait(); done = await take({}); }
+    if (done === null) {
+      if (onWait) onWait();
+      // R76 (Astra R75 M1): R75 waited here with nothing to stop it, so an R74 tab signed out during its lookup (whose GET never
+      // settles) kept this check queued until that tab closed. The wait is now cancelled by a sign-out in this tab (S.aborts) and
+      // bounded; the press stays as it is (checked only, if it was)
+      const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+      if (!ctl) done = await take({});
+      else {
+        let late = false;
+        const aborts = S.aborts; aborts.add(ctl);
+        const timer = setTimeout(() => { late = true; ctl.abort(); }, OC_LOCK_WAIT_MS);
+        try { done = await take({ signal: ctl.signal }); } finally { clearTimeout(timer); aborts.delete(ctl); }
+        if (typeof done !== 'function') return { release: () => { }, locked: false, stopped: late ? 'timeout' : 'moved' };
+      }
+    }
     return typeof done === 'function' ? { release: done, locked: true } : { release: () => { }, locked: false };
   }
+  // R76 (Astra R75 M1): longer than this build's own lookup can hold the lock (OUTCOME_TIMEOUT_MS), so only a lookup that never ends
+  // (an older tab's) is given up on
+  const OC_LOCK_WAIT_MS = OUTCOME_TIMEOUT_MS + 15000;
+  const OC_LOCK_TIMEOUT = 'Another tab is still checking this result and has not finished after more than a minute. It may be a tab of an earlier register version that was signed out during its check. Nothing was read or sent from here. Close or reload every other tab of the register on this tablet, then check again.';
   /** R70 (Astra R69 M3): read under the signer's lock: a group of this signer waits on this tablet (or its slot holds a record of
    *  another signer, a damaged record, or cannot be read): it goes first. */
   function gpSlotBusy(uid) {
@@ -4132,7 +4225,7 @@
    *  another tab (R70 sent a kept press again without rewriting it, so the refusal of the first send here looked like a single
    *  attempt). A press kept by R70/R71 is read with its `pressId` as its `pid`, and kept as `pid` once rewritten. */
   const ocPlain = r => ({ uid: r.uid, submissionId: r.submissionId, version: r.version, decision: r.decision, effectiveId: r.effectiveId, effectiveVersion: r.effectiveVersion,
-    note: r.note, what: r.what, at: r.at, pid: r.pid !== undefined ? r.pid : r.pressId, resent: r.resent, sending: r.sending, hold: r.hold, check: r.check, upg: r.upg });
+    note: r.note, what: r.what, at: r.at, pid: r.pid !== undefined ? r.pid : r.pressId, resent: r.resent, sending: r.sending, hold: r.hold, check: r.check, upg: r.upg, lo: r.lo });
   /** R73 (Astra R72 H1): the exact text a press is kept as: { oc: 3, press }. R70, R71 and R72 read only a press kept flat (its signer at
    *  the top), so they read this one as a kept record they cannot read: it stays in its slot (blocking another press of that booking
    *  version), shown as unreadable, and they never check, settle, clear or send it. This build reads both. */
@@ -4140,7 +4233,10 @@
    *  R73 tab could send a press again while this tablet's lookup of it was under way. R70–R74 read this format as a kept record they
    *  cannot read: it stays in its slot, and they never check, settle, clear, rewrite or send it. This build reads { oc: 3 } and the flat
    *  form as well, and rewrites them as { oc: 4 } under the signer's lock (ocMigrate), the lock R71–R74 rewrite and send under. */
-  const OC_FORMAT = 4;
+  /** R76 (Astra R75 H1): kept as { oc: 5, press }. A press may now carry `lo` (lookup only, for good): set when a check marker of an
+   *  earlier build is carried over. R75 reads { oc: 4 } only and would drop `lo` when it rewrites a press, so it reads this format as a
+   *  kept record it cannot read (it never checks, settles, rewrites or sends it). This build reads { oc: 3 } and { oc: 4 } as well. */
+  const OC_FORMAT = 5;
   const ocText = r => JSON.stringify({ oc: OC_FORMAT, press: ocPlain(r) });
   /** R71 (Astra R70 H1, M3): what a kept press records about itself besides the press: `resent` (true once a second send was started,
    *  written under the signer's lock BEFORE it is sent: the press may then have more than one request on its way) and `hold`
@@ -4165,7 +4261,7 @@
     && ocId(r.pressId) && ocId(r.pid) && ocId(r.check) && (r.sending === undefined || r.sending === true)
     && (r.note === undefined || r.note === null || (typeof r.note === 'string' && r.note.length <= 500))
     && (r.resent === undefined || r.resent === true) && (r.hold === undefined || OC_HOLDS.includes(r.hold))
-    && (r.upg === undefined || (r.upg === true && r.check !== undefined));
+    && (r.upg === undefined || (r.upg === true && r.check !== undefined)) && (r.lo === undefined || r.lo === true);
   /** R70 (Astra R69 M2): a press kept by R67/R68 (no pressId, or no note kept): its note is not known, so it is never sent again (a
    *  second send would go without the inspector's note); it can only be checked, and it stays until a check settles it. */
   const ocLegacy = r => (r.pid === undefined && r.pressId === undefined) || r.note === undefined;
@@ -4177,8 +4273,9 @@
     // R75 (Astra R74 H3): { oc: 4, press } (this build); { oc: 3 } (R73, R74) and the flat form are read, and marked `old` (ocMigrate)
     if (r && typeof r === 'object' && !Array.isArray(r) && Object.prototype.hasOwnProperty.call(r, 'oc')) {
       fmt = r.oc;
-      r = (r.oc === 3 || r.oc === OC_FORMAT) && Object.keys(r).length === 2 && r.press && typeof r.press === 'object' && !Array.isArray(r.press) && r.press.oc === undefined ? r.press : null;
+      r = (r.oc === 3 || r.oc === 4 || r.oc === OC_FORMAT) && Object.keys(r).length === 2 && r.press && typeof r.press === 'object' && !Array.isArray(r.press) && r.press.oc === undefined ? r.press : null;
       if (r && fmt === 3 && r.upg !== undefined) r = null;   // R73 and R74 never wrote `upg`
+      if (r && fmt !== OC_FORMAT && r.lo !== undefined) r = null;   // R76: no earlier build wrote `lo`
     }
     else if (r && typeof r === 'object' && r.check !== undefined) r = null;   // a flat press never had a check token
     return ocValid(r, uid) && key === OC_KEY(uid, r.submissionId, r.version) ? { rec: { ...ocPlain(r), text, ...(fmt === OC_FORMAT ? {} : { old: true }) } } : { unreadable: text };
@@ -4220,7 +4317,10 @@
         for (const k of keys) {
           const cur = localStorage.getItem(k), p = ocParse(cur, uid, k);
           if (!p || !p.rec || !p.rec.old || ocLegacy(p.rec)) continue;
-          const next = { ...ocPlain(p.rec), ...(p.rec.check ? { upg: true } : {}) }, text = ocText(next);
+          // R76 (Astra R75 H1): a check marker of an earlier build cannot tell a check that was simply under way from a check that
+          // kept the press for the HOD and could not save why (R74 and R75 leave their marker as the only protection then): the
+          // press is lookup-only for good (`lo`). A check that finds what is stored still settles it; nothing sends it again
+          const next = { ...ocPlain(p.rec), ...(p.rec.check ? { upg: true, lo: true } : {}) }, text = ocText(next);
           try { localStorage.setItem(k, text); if (localStorage.getItem(k) === text) { n++; continue; } } catch { }
           try { localStorage.setItem(k, cur); } catch { }
         }
@@ -4245,7 +4345,8 @@
         const cur = localStorage.getItem(key), p = ocParse(cur, rec.uid, key);
         if (!p || !p.rec || !(cur === rec.text || ocSamePress(p.rec, rec))) return 'changed';
         // R72 (Astra R71 M2): and `sending`; R73 (Astra R72 H2): and a check under way, or one that could not save its answer
-        if (resend && (p.rec.hold || p.rec.sending || p.rec.check || ocHeldHere.has(p.rec.pid))) return 'hold';
+        // R76 (Astra R75 H1): and a press made lookup-only at an upgrade (`lo`)
+        if (resend && (p.rec.hold || p.rec.sending || p.rec.check || p.rec.lo || ocHeldHere.has(p.rec.pid))) return 'hold';
         const d = typeof patch === 'function' ? patch(p.rec) : patch;
         if (typeof d === 'string') return d;
         const next = { ...ocPlain(p.rec), ...d }, text = ocText(next);
@@ -4323,6 +4424,8 @@
   // R69 (Astra R68 H1): the booking still at the version pressed and no result on it yet: a request still on its way may yet be recorded
   const OC_NOT_VISIBLE = 'No result is visible yet. Check again.';
   const OC_SEND_AGAIN = 'Send the same result again sends exactly what you pressed: the same version, result and booking. The register keeps one result per version, so sending the same result again either records it or confirms the one already recorded, and can never record it twice.';
+  // R76 (Astra R75 L1): a check pressed on a screen showing a press its slot no longer holds
+  const OC_GONE_HERE = 'This result is no longer kept on this tablet as this screen showed it: another result is kept for this booking version now, or a newer version of the register app took it over. Nothing was read or sent. Close this to see what is kept now.';
   const OC_CHANGED = 'The result kept on this tablet changed meanwhile (another tab checked it or kept another one), so nothing was sent. Review it again.';
   const OC_ALREADY = 'The register keeps one result per version, and one is already stored for this version, so yours was not added. Check the stored decision to see what is stored and against which booking.';
   // R70 (Astra R69 H1): a refusal of a press SENT BEFORE (sent again) is not the answer to its first send: the stored decision decides
@@ -4348,7 +4451,8 @@
     const h = r.hold || ocHeldHere.get(r.pid);
     const why = h === 'not_found' ? OC_GONE : h === 'not_reviewer' ? OC_NOT_REVIEWER : h === 'outcome_section_incharge' ? OC_NOT_SECTION_INCHARGE : null;
     const unsaved = !r.hold && h ? (r.sending || r.check ? OC_HOLD_REASON_NOT_SAVED : OC_HOLD_NOT_SAVED) : null;
-    const rest = h ? null : r.sending ? OC_SENDING : r.check && r.upg ? OC_UPGRADED : r.check && !ocMyChecks.has(r.check) ? OC_CHECKING : null;
+    // R76 (Astra R75 H1): a press made lookup-only at an upgrade says so once its carried-over marker is replaced
+    const rest = h ? null : r.sending ? OC_SENDING : r.check && r.upg ? OC_UPGRADED : r.check && !ocMyChecks.has(r.check) ? OC_CHECKING : r.lo ? OC_LOOKUP_ONLY : null;
     return [why, unsaved, rest].filter(Boolean);
   }
   /** R72 (Astra R71 M2): keeps the press for the HOD (hold `code`, written under the signer's lock and read back). { rec, saved: true }
@@ -4393,7 +4497,9 @@
   // R74 (Astra R73 H1): another check of the same press is under way in this or another tab: this one follows it
   const OC_CHECK_WAIT = 'Another check of this result is under way on this tablet. This check follows it.';
   // R75 (Astra R74 H3): a check of the previous register version was under way when this tablet was updated
-  const OC_UPGRADED = 'A check of this result was under way in a tab of the previous register version when this tablet was updated, so it can only be checked here for now. Press Check the stored decision: this check takes over from it.';
+  // R76 (Astra R75 H1): that check may have kept the result for the HOD without being able to save why: never sent again from here
+  const OC_UPGRADED = 'A check of this result was under way, or could not save its answer, in a tab of an earlier register version when this tablet was updated. That check may have kept it for the HOD, so this tablet only checks it and never sends it again. Press Check the stored decision.';
+  const OC_LOOKUP_ONLY = 'This result was being checked in an earlier register version when this tablet was updated, and that check may have kept it for the HOD. It can only be checked, never sent again. If nothing is recorded on it, the HOD reconciles it.';
   // R74 (Astra R73 H1): an open answer withdraws its "Send the same result again" once another check or send changed the kept press
   const OC_RESEND_WITHDRAWN = 'Another check or send of this result on this tablet changed what is kept, so it can no longer be sent again from here. Check it again.';
   // R74 (Astra R73 M2): the server's result is confirmed, but the reminder on this tablet could not be removed
@@ -4515,6 +4621,10 @@
     if (rec.old && await ocMigrate(rec.uid)) { const k = ocFind(rec); if (k && k.rec && ocSamePress(k.rec, rec)) rec = k.rec; }
     if (!sess || S.session !== sess) return;
     const lk = await ocPressLock(rec, () => { if (S.session === sess) toast(OC_CHECK_WAIT); });
+    if (lk.stopped) {   // R76 (Astra R75 M1): a sign-out says nothing; a wait given up on says what to do
+      if (lk.stopped === 'timeout' && S.session === sess) await ask({ title: 'Stored rework result', body: [el('p', { class: 'note warn', role: 'alert', text: OC_LOCK_TIMEOUT })], okText: 'Close', okClass: 'primary', noCancel: true });
+      return;
+    }
     let found;
     try { found = await outcomeLookup(rec, sess, why, lk.locked); } finally { lk.release(); }
     if (!found || !sess || S.session !== sess) return;
@@ -4528,7 +4638,7 @@
     const watch = ev => {
       if (!resendBtn || (ev && ev.key !== null && ev.key !== key)) return;
       const k = ocFind(rec);
-      if (k && k.rec && ocSamePress(k.rec, rec) && !k.rec.hold && !k.rec.sending && !k.rec.check && !ocHeldHere.has(k.rec.pid)) return;
+      if (k && k.rec && ocSamePress(k.rec, rec) && !k.rec.hold && !k.rec.sending && !k.rec.check && !k.rec.lo && !ocHeldHere.has(k.rec.pid)) return;
       resendBtn.remove(); withdrawn.hidden = false;
     };
     // (read once now as well: another tab may have written between this lookup's lock being released and this listener)
@@ -4543,13 +4653,22 @@
   /** R74 (Astra R73 H1): the lookup part of "Check the stored decision", run while this press's lookup lock is held (ocPressLock):
    *  { rec, body, empty, resendBtn } for the dialog, or null when the screen moved on. `locked` false: no lookup lock could be taken
    *  (a browser without Web Locks), so this lookup never offers a second send. */
+  /** R76 (Astra R75 L1): the press's slot holds something (another press, or this press rewritten by a newer build). */
+  const ocSlotHeld = rec => { try { return localStorage.getItem(OC_KEY(rec.uid, rec.submissionId, rec.version)) !== null; } catch { return false; } };
   async function outcomeLookup(rec, sess, why, locked) {
     if (!sess || S.session !== sess || sess.userId !== rec.uid) return null;
     // R71 (Astra R70 H1, M3): the press as its slot holds it now (another tab, or an earlier dialog, may have marked it resent or held)
+    // R76 (Astra R75 L1): when this check cannot mark the press because its slot no longer holds it as read (another tab settled or
+    // rewrote it, or a newer build of the register app took it over), it stops before the GET: nothing is read or sent
+    const goneNow = () => ({ rec, body: [el('p', { class: 'note warn', role: 'status', text: OC_GONE_HERE })], empty: false, resendBtn: null });
     { const k = ocFind(rec); if (k && k.rec && (k.rec.text === rec.text || ocSamePress(k.rec, rec))) rec = k.rec; }
     // R73 (Astra R72 H2): this check's marker, written and read back BEFORE the lookup (ocCheckStart): no tab sends the press until
     // this check clears it, replaces it with a hold, or settles the press; if the hold cannot be saved, the marker stays (keepMark)
     const ck = await ocCheckStart(rec, locked), token = ck.token || null;
+    // R76 (Astra R75 L1): a check pressed on a screen whose press has gone stops before the GET; the answer to this tab's own send
+    // (why) still reads what is stored, to say what became of it (nothing is sent from here either way)
+    // An EMPTY slot (the press was settled or cleared, here or in another tab) is still looked up when asked: that read sends nothing
+    if (ck.gone && !why && ocSlotHeld(rec)) return goneNow();
     if (ck.rec) rec = ck.rec;
     let keepMark = false;
     const endCheck = async () => { if (!token) return; if (keepMark) ocMyChecks.delete(token); else rec = await ocCheckEnd(rec, token); };

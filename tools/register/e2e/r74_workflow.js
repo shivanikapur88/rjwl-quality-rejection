@@ -263,10 +263,16 @@ async function m2_cleanup_said_apart(browser, base) {
   }
   {
     // another press of the same booking version occupies the slot when the check settles this one: kept exactly
-    const { st, context, page, row, dlg } = await siPage(browser, base, () => [plainRow()], () => 'abort', () => ({ json: passView() }));
+    // R76 (Astra R75 L1): the other press takes the slot WHILE the check reads (a slot already rewritten before the check stops it
+    // before the GET: r76_workflow.js l1_old_dialog_get)
+    const hold = deferred();
+    const { st, context, page, row, dlg } = await siPage(browser, base, () => [plainRow()], () => 'abort', () => hold.p.then(() => ({ json: passView() })));
     try {
       await press(page, row(PLAIN), 'Rework PASS');
       await dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 6000 });
+      await dlg.getByRole('button', { name: 'Check the stored decision' }).first().click();
+      for (let i = 0; i < 100 && st.gets.length < 1; i++) await page.waitForTimeout(50);
+      assert.equal(st.gets.length, 1, 'the check reads');
       const other = await page.evaluate(() => {
         const k = Object.keys(localStorage).find(x => x.startsWith('qr-reg-outcome-pending:'));
         const r = JSON.parse(localStorage.getItem(k));
@@ -275,7 +281,8 @@ async function m2_cleanup_said_apart(browser, base) {
         localStorage.setItem(k, text);
         return text;
       });
-      await checkStored(page, dlg);
+      hold.release();
+      await dlg.getByRole('heading', { name: 'Stored rework result' }).waitFor({ timeout: 4000 });
       await dlg.getByText(RECORDED).waitFor({ timeout: 2000 });
       await dlg.getByText(CLEANUP_OTHER).waitFor({ timeout: 2000 }).catch(async () => assert.fail(`another press in the slot: ${await said(dlg)}`));
       assert.equal(Object.values(await kept(page))[0], other, 'the other press is kept exactly');
