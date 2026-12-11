@@ -1,0 +1,42 @@
+R77 before and after (Astra's review of R76 at 88738e4). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server tests, the synthetic seed for the walkthrough, the R59 screens and the R77 rehearsal. No plant
+data, names or figures.
+
+== Server ==
+New integration tests (RegisterR77Tests), run against 88738e4's server with the same test code:  @BEFORE_INT@
+After (R77): 3 of 3 pass; full integration suite @AFTER_INT@.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R76 wwwroot from 88738e4> node tools/register/e2e/r77_workflow.js   ->  1 of 6 pass
+  FAIL h1_capped_migration_keeps_lo   storage capped at the R75 record's length ("takeover fits"): R76's check takeover rewrote the
+       press without `lo` (kept 292 of 346 bytes), and the first empty check offered "Send the same result again" (Astra H1)
+  FAIL h2_page52_confirmation_total   bookings 1 and 52 chosen, Refresh: the dialog said "2 bookings, 1 wheel": the total was summed
+       over the cards loaded, and booking 52 was no longer among them (Astra H2)
+  FAIL m1_resolution_before_card      the lookup left out a booking whose card was still on screen: R76 judged it by the card, said
+       nothing and kept Confirm on ("Selected: 1 of 3 bookings you can verify in this row") (Astra M1)
+  FAIL l1_held_press_slot_replaced    another press in the slot after a marker-specific return: R76 read the server again ("No result
+       is visible yet") instead of stopping before the GET (Astra L1)
+  FAIL l2_no_abortcontroller_stops    Web Locks without AbortController, the lock held by another tab: R76 waited with no bound and
+       the dialog stayed on "Result not confirmed" (Astra L2)
+  pass l2_lock_wait_real_duration     R76 already had the 75 s bound: gave up after 75.2 s, 0 GETs (R77: 75.3 s, 0 GETs)
+After (R77): 6 of 6 pass.
+
+Before: R6X_WWW=<88738e4> node tools/register/e2e/r76_workflow.js m3_selected_beyond_loaded_pages  ->  0 of 1 pass
+  FAIL "the wheel total of booking 52": "1 bookings, 0 wheels, each at the version shown." - Astra's exact observation. R77 adds
+       the actual total to that existing assertion ("1 bookings, 1 wheel, each at the version shown."), which R77 passes.
+Expectation changes in older checks: r75_workflow.js pagedRows gains a `resolve` option and computes its mock digest from every card
+field (as the server now does); r76_workflow.js m3 asserts the wheel total. No other expectation changed.
+
+== Rehearsal (real API, two levels, one booking per review-row page) ==
+r77_rehearsal.js (third phase of run.sh; r77_rehearsal.json, screenshots r77_rehearsal_*.jpg):
+  Page 52: 52 MR CHATTERING bookings in one row, read to page 52, the first and the 52nd chosen, Refresh, Confirm.
+    The signer saw: "2 bookings, 2 wheels, each at the version shown.", both members with entry, version 1 and maker.
+    Stored: exactly 2 Verify decisions, on those two bookings, at version 1, by the rehearsal's Section Incharge, one group number;
+    1 group POST; the other 50 bookings undecided.
+  Failed migration (lost rework PASS rewritten as R75 kept it during a carried-over check, storage capped):
+    takeover fits (cap = its length): the migration could not be stored, original bytes kept on load; each of 2 checks rewrote it
+      as { oc: 5 } with lo:true and its own marker cleared, said "It can only be checked, never sent again", no Send again.
+    nothing fits (cap = length - 2): original bytes unchanged through both checks, no Send again.
+    Both: 1 POST attempted (cut before the server), 0 results stored.
+  The mixed-build and storage-limit cases on the supervised release-signed tablet are run separately from the all-R77 run (POST
+  count, stored decision count, reminder in each tab, actual lock-wait duration): not part of this automated run.
