@@ -1,5 +1,28 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R76 check (11 Dec 2026): Astra's review of R75
+
+Built on R75 (`3bbc1a0`), isolated test instances only. Plant-server installation, parallel running and live capture stay on hold (Astra's decision on R75); the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R76". Before and after (the R75 findings and the new checks failing on `3bbc1a0`, the older checks whose expectations changed, and what an R73/R74 dialog open across the upgrade does): `r76_before_after.txt`. The rehearsal's export reading: `r76_two_weld_fi_scrap_export.json` (synthetic ids only). No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`; `register_export_expected.json` came out byte-identical) come from the full run on this branch; the top-level screenshots are left as R75's run made them (this run made the same 110, not copied again); `screenshots/r76/` from `r76_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **250 of 250** (new `RegisterR76Tests`: 5). On `3bbc1a0`'s server: 1 of 5 (H2: no row digest, a changing range answered 200; M3: no `review/rows/resolve`); the one that passes there is the rehearsal, which R76 does not change |
+| Rehearsal: two welds, next-day FI scrap (real API) | Both days final and listed. 11 Jun (weld day): FI 0, CRAM blank, the 2 weld operations only in the "Unmapped rework" note (no Detailed Rework Data column for PT welding 3B–4: plant decision). 12 Jun (scrap day): FI 1, CRAM 1, no rework. Counted once each, on its own detection date |
+| `r76_workflow.js` (mocked server) | **7 of 7**; on R75's tablet code **0 of 7** (H2: a booking silently missing from a row that looked complete, the chosen booking that left still confirmable; M3: an unchanged booking 52 called "no longer in this row" and Confirm disabled; M2: no filters on the refusal; M1: an unbounded wait) |
+| L1 observed | An R73 and an R74 dialog open across the upgrade: 1 GET each when pressed, *Send the same result again* sends nothing (POSTs stay 1), the `{ oc: 5 }` press unchanged. This build: another press in the slot, 0 GETs ("Nothing was read or sent"); an emptied slot, 1 GET, no Send again |
+| `r75_workflow.js` (mocked) | **9 of 9** (2 checks now expect format 5 and lookup-only; 7 of 9 on R75's code) |
+| `b14_recovery.js` (staged release, r55–r67, r69–r76) | **148 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens; days 2026-12-10 and 2026-12-11 recorded |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-12, apart from both walkthrough days |
+| R59 reconciliation | as R75: Total rejection 11, rework 4 operations, 16 bookings |
+| Hindi (`i18n_check.js`) | 991 screen sentences and 139 server refusals, every one with Hindi (the check now also reads the tablet's `OC_…` sentences that end in "." or "?", hence more than R75's 931) |
+| Bundle (`bundle.js --check`) | bundle **6c9ba3b0f1271c3a** |
+| Password, plant-identifier, workbook, brand-name and name scans of every line added since `3bbc1a0` | 0 hits (the brand list's known false positive, a line naming the register's script path, excepted) |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+
 ## R75 check (11 Dec 2026): Astra's review of R74
 
 Built on R74 (`8b34fd9`), isolated test instances only. Plant-server installation, publication, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R75". Before and after (the R74 findings and the new checks failing on `8b34fd9`, the older checks whose expectations changed): `r75_before_after.txt`. The plant example's per-member records and its workbook reading: `r75_plant_example.json`, `r75_workbook_export.json` (synthetic ids only). No schema change and no upgrade script.
