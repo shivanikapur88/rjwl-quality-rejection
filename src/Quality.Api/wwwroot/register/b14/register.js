@@ -254,6 +254,11 @@
     // sentence is added only when the reason is known, then "Binding unknown — HOD reconciles" (see problem())
     outcome_binding_unknown: 'A {0} result is already recorded for version {1}, but the booking and version it was recorded against could not be established. Nothing was recorded now.',
     // R65: approving a production amendment after that machine's production for the shift was recorded again
+    // R75 (Astra R74 H1): an amendment that would put back a several-weld count no longer in force (proposed, in force now)
+    approval_weld_count: 'Nothing was approved: this amendment books {0} welding operations, but the booking in force now records {1}. An earlier several-weld booking keeps the count in force or is corrected to 1. Return this amendment, or record a new one from the booking in force.',
+    // R75 (Astra R74 H2): the range holds more bookings than one screen counts (bookings, limit)
+    range_too_large: 'This range holds {0} bookings, more than the {1} one screen counts. Choose fewer days, one shift or one review group.',
+    cursor_invalid: 'The list could not be continued from where it was. Press Refresh.',
     approval_production_clash: 'This machine\'s production for this shift (and die) was recorded again after this amendment was made. Approving it would count the production twice. Nothing was approved: return the amendment, or amend the entry recorded since.',
   };
   /** R65 (Astra R64 H4): the booking a rework result is bound to, from a refusal's values: an amendment (number and version) or, for
@@ -2746,15 +2751,37 @@
   }
   const rowDefect = g => g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind);
   const entryNo = e => bookingRef(e.submissionId);   // R75 (Astra R74 M3)
+  // R75 (Astra R74 L1): a chosen booking keeps its number, the version chosen and its punch time (to name it if it leaves the row)
+  const selItem = e => ({ submissionId: e.submissionId, version: e.version, at: e.createdAt || null });
   function selLabel(g, e) {
     return T('Select booking: entry {0}, {1}, booked by {2} at {3}, version {4}', entryNo(e), describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt), e.version);
   }
 
   async function renderReviewRows(body, c) {
     const q = S.q, hod = isPlantQm(), decision = hod ? 'Approve' : 'Verify';
-    const r = await call(`/api/register/review/rows?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}`
-      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : ''));
+    const rowsUrl = `/api/register/review/rows?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}`
+      + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : '');
+    const r = await call(rowsUrl);
     if (S.view !== 'review') return;
+    // R75 (Astra R74 H2): every count is over all the row's bookings in the range; the bookings themselves come a page at a time
+    // (oldest first, a stable cursor), so a row of any size can be worked through: "Show the next bookings of this row"
+    const loaded = new Map();
+    const pageOf = g => loaded.get(g.key) || { entries: g.entries || [], more: !!g.more, next: g.nextAfter || null };
+    async function nextPage(g, cur) {
+      const x = await call(`${rowsUrl}&rowKey=${encodeURIComponent(g.key)}&after=${encodeURIComponent(cur.next)}`);
+      const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === g.key) : null;
+      if (!row) return { ...cur, more: false, next: null };
+      const seen = new Set(cur.entries.map(e => e.submissionId));
+      return { entries: [...cur.entries, ...(row.entries || []).filter(e => !seen.has(e.submissionId))], more: !!row.more, next: row.nextAfter || null };
+    }
+    // a refresh reads the open row again as far as it was shown, so the bookings chosen there are still on screen
+    const open0 = q.rOpen ? r.rows.find(g => g.key === q.rOpen) : null, upTo = q.rUpTo && open0 ? q.rUpTo[open0.key] : null;
+    if (open0 && upTo) {
+      let cur = pageOf(open0), n = 0;
+      while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) cur = await nextPage(open0, cur);
+      if (S.view !== 'review') return;
+      loaded.set(open0.key, cur);
+    }
     const models = [...new Set(r.rows.map(g => g.modelId).filter(Boolean))];
     const defects = [...new Set(r.rows.map(g => g.defect))].sort();
     if (q.rModel && !models.some(m => String(m) === String(q.rModel))) q.rModel = null;
@@ -2796,7 +2823,7 @@
       // R74: the open row's bookings sit below the table, not inside its sideways-scrolling box, so every card and checkbox is
       // fully on screen at phone and tablet widths whatever the table's scroll position
       const openG = rows.find(g => q.rOpen === g.key);
-      if (openG) card.append(el('section', { class: 'rowdrill', id: 'rowDrill', 'aria-labelledby': 'drillTitle' }, rowDrill(openG)));
+      if (openG) { const pg = pageOf(openG); card.append(el('section', { class: 'rowdrill', id: 'rowDrill', 'aria-labelledby': 'drillTitle' }, rowDrill({ ...openG, entries: pg.entries }, pg))); }
       labelScrolls(card);
       focusAfter();
     }
@@ -2805,7 +2832,7 @@
       const t = q.rFocus && document.getElementById(q.rFocus);
       if (t && t.isConnected) { q.rFocus = null; t.focus(); }
     }
-    function rowDrill(g) {
+    function rowDrill(g, pg) {
       const box = el('div', { class: 'selbox' });
       const sel = rowSel(g.key);
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
@@ -2816,17 +2843,30 @@
           : T('{0} bookings: {1} verified OK, {2} returned NG, {3} pending.', fmtN(g.total), fmtN(g.verified), fmtN(g.returned), fmtN(g.pendingVerification)) }));
       if (g.otherRoute) box.append(el('p', { class: 'meta', text: Tn(g.otherRoute, '{0} booking waits for another HOD (HOD resolution); it is not in these columns.', '{0} bookings wait for another HOD (HOD resolution); they are not in these columns.') }));
       if (g.approvedUnverified) box.append(el('p', { class: 'meta', text: Tn(g.approvedUnverified, '{0} booking was approved without a verification (one-level workflow).', '{0} bookings were approved without a verification (one-level workflow).') }));
-      box.append(el('p', { id: 'selStatus', class: 'selcount', role: 'status', tabIndex: -1, text: T(hod ? 'Selected: {0} of {1} bookings you can approve in this row.' : 'Selected: {0} of {1} bookings you can verify in this row.', fmtN(sel.length), fmtN(eligible.length)) }));
+      // R75 (Astra R74 M2): an HOD's month-end correction approved directly by another HOD, by its recorded route: outside the columns
+      if (g.approvedDirectHod) box.append(el('p', { class: 'meta', text: Tn(g.approvedDirectHod, '{0} booking was corrected by an HOD after month-end and approved directly by another HOD (no Section Incharge verification); it is not in these columns.', '{0} bookings were corrected by an HOD after month-end and approved directly by another HOD (no Section Incharge verification); they are not in these columns.') }));
+      box.append(el('p', { id: 'selStatus', class: 'selcount', role: 'status', tabIndex: -1, text: pg.more
+        ? T(hod ? 'Selected: {0} of {1} bookings you can approve among the {2} shown of this row.' : 'Selected: {0} of {1} bookings you can verify among the {2} shown of this row.', fmtN(sel.length), fmtN(eligible.length), fmtN(g.entries.length))
+        : T(hod ? 'Selected: {0} of {1} bookings you can approve in this row.' : 'Selected: {0} of {1} bookings you can verify in this row.', fmtN(sel.length), fmtN(eligible.length)) }));
       if (q.rLast && q.rLast.key === g.key) box.append(el('p', { id: 'selResult', class: 'note ' + (q.rLast.state === 'recorded' ? 'ok' : 'warn'), tabIndex: -1, text: q.rLast.text }));
       if (stale.length) box.append(el('div', { class: 'note warn', role: 'alert' },
         el('span', { text: Tn(stale.length, '{0} booking you chose has changed, was decided or is no longer yours to decide. It stays at the version you chose, never a newer one: take it out before confirming.',
-          '{0} bookings you chose have changed, were decided or are no longer yours to decide. They stay at the versions you chose, never newer ones: take them out before confirming.') }), ' ',
-        el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } })));
+          '{0} bookings you chose have changed, were decided or are no longer yours to decide. They stay at the versions you chose, never newer ones: take them out before confirming.') }),
+        // R75 (Astra R74 L1): each one by the reference and version it was chosen at, with what changed, beside its own removal
+        el('ul', { class: 'stale' }, stale.map(i => {
+          const e = byId.get(i.submissionId), ref = bookingRef(i.submissionId);
+          const why = !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
+            : e.version !== i.version ? T('now at version {0}', e.version) : tr('decided meanwhile, or no longer yours to decide');
+          return el('li', {}, el('span', { text: T('Booking {0}, version {1}', ref, i.version) + (i.at ? ' · ' + T('punched at {0}', fmtTimeSec(i.at)) : '') + ' — ' + why }), ' ',
+            el('button', { type: 'button', class: 'btn', 'aria-label': T('Take booking {0} out of the selection', ref), text: 'Take out',
+              onclick: () => { setRowSel(g.key, rowSel(g.key).filter(x => x.submissionId !== i.submissionId)); q.rFocus = 'selStatus'; draw(); } }));
+        })),
+        stale.length > 1 ? el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } }) : ''));
       const bar = el('div', { class: 'row groupbar' });
       const free = eligible.filter(e => !sel.some(i => i.submissionId === e.submissionId));
       const room = GROUP_MAX - sel.length;
       if (free.length && room > 0) bar.append(el('button', { type: 'button', class: 'btn', text: free.length <= room ? T('Select all {0} you can decide', fmtN(free.length)) : T('Select the next {0}', fmtN(room)),
-        onclick: () => { setRowSel(g.key, [...sel, ...free.slice(0, room).map(e => ({ submissionId: e.submissionId, version: e.version }))]); q.rFocus = 'selStatus'; draw(); } }));
+        onclick: () => { setRowSel(g.key, [...sel, ...free.slice(0, room).map(selItem)]); q.rFocus = 'selStatus'; draw(); } }));
       if (sel.length) bar.append(el('button', { type: 'button', class: 'btn', text: 'Clear selection', onclick: () => { setRowSel(g.key, []); q.rFocus = 'selStatus'; draw(); } }));
       if (sel.length && !gpHasLocks()) bar.append(el('p', { class: 'note warn', role: 'status', text: GROUP_PAUSED }));
       else if (sel.length) bar.append(el('button', { type: 'button', class: 'btn ok', id: 'selConfirm', disabled: stale.length > 0,
@@ -2836,13 +2876,14 @@
       const list = el('ul', { class: 'list' });
       for (const e of g.entries) {
         const li = reviewEntryCard(g, e);
+        li.id = 'card-' + e.submissionId; li.tabIndex = -1;
         const chosen = sel.some(i => i.submissionId === e.submissionId);
         if (selEligible(e) || chosen) {
           const id = 'sel-' + e.submissionId;
           const cb = el('input', { type: 'checkbox', id, checked: chosen, disabled: !chosen && room <= 0,
             onchange: ev => {
               const cur = rowSel(g.key).filter(i => i.submissionId !== e.submissionId);
-              setRowSel(g.key, ev.target.checked ? [...cur, { submissionId: e.submissionId, version: e.version }] : cur);
+              setRowSel(g.key, ev.target.checked ? [...cur, selItem(e)] : cur);
               q.rFocus = id; draw();
             } });
           li.prepend(el('div', { class: 'selpick' }, cb, el('label', { for: id, text: selLabel(g, e) })));
@@ -2850,6 +2891,25 @@
         list.append(li);
       }
       box.append(list);
+      // R75 (Astra R74 H2): the rest of the row, a page at a time
+      if (pg.more && pg.next) {
+        const btn = el('button', { type: 'button', class: 'btn', id: 'rowMore', text: T('Show the next bookings of this row ({0} not shown yet)', fmtN(Math.max(0, g.total - g.entries.length))) });
+        btn.onclick = async () => {
+          btn.disabled = true;
+          const visit = S.visit;
+          try {
+            const cur = await nextPage(g, pageOf(g));
+            if (S.visit !== visit || S.view !== 'review') return;
+            loaded.set(g.key, cur);
+            const last = cur.entries[cur.entries.length - 1];
+            if (last) (q.rUpTo || (q.rUpTo = {}))[g.key] = last.submissionId;
+            const first = cur.entries[g.entries.length];
+            q.rFocus = first ? 'card-' + first.submissionId : 'selStatus';
+            draw();
+          } catch (x) { btn.disabled = false; if (!x.notSent) toast(x.message); }
+        };
+        box.append(el('div', { class: 'row' }, btn));
+      }
       return box;
     }
     async function confirmSelected(g) {
@@ -2900,6 +2960,8 @@
    *  group from its record) before this person decides anything else. Only an answer that refuses the group clears it.
    *  R61 (Astra R60 H1): or a receipt for exactly this group (its number, decision and frozen membership). */
   const GROUP_MAX = 200;
+  // R75 (Astra R74 H2): at most this many further pages of a row are read again on a refresh (then "Show the next bookings" continues)
+  const ROW_PAGES_AGAIN = 50;
   const GP_KEY = uid => 'qr-reg-group-pending:' + uid;
   // R62 (Astra R61 H3): a damaged record is never overwritten or deleted: once settled (or set aside by the person) its exact text
   // is moved to an archive key of its own, kept on this tablet as evidence. R66 (Astra R65 M7): `t` is the time and 128 random bits
@@ -3674,7 +3736,7 @@
         el('p', { class: 'meta', text: T('Exactly these {0} bookings are decided; a booking that arrives after this is not included:', fmtN(items.length)) }),
         el('ol', { class: 'members', tabIndex: 0, 'aria-label': T('The {0} bookings to decide', fmtN(items.length)) }, items.map(i => {
           const e = g.entries.find(x => x.submissionId === i.submissionId);
-          return el('li', { text: e ? T('Entry {0} · version {1} · {2} · booked by {3} at {4}', entryNo(e), i.version, describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt)) : T('Entry {0} · version {1}', String(i.submissionId).slice(0, 8), i.version) });
+          return el('li', { text: e ? T('Entry {0} · version {1} · {2} · booked by {3} at {4}', entryNo(e), i.version, describe(g.kind, e.payload || {}).title, e.makerName, fmtTime(e.createdAt)) : T('Entry {0} · version {1}', bookingRef(i.submissionId), i.version) });
         }))] });
     if (!ok || S.session !== sess) return { state: 'cancelled' };
     // R61 (Astra R60 H2): the slot is reserved after the confirmation and BEFORE the send, in one locked step; a group that another tab
