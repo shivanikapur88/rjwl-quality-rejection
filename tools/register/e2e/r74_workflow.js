@@ -610,6 +610,7 @@ async function drillOnScreen(page) {
 const checks = { h1_lookup_owns_press, m1_later_version_shown, m2_cleanup_said_apart, l1_exact_times, p2_weld_form, p3_si_selects_and_confirms, p3_refusal_hindi_widths, hi_new_messages };
 module.exports = async function r74(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+module.exports.helpers = { rowEntry, reviewRow, gid, drillOnScreen, headers, cells, selStatus, activeId, noSideScroll };   // R75
 
 /** Run alone: serves the register (this checkout's wwwroot, or R6X_WWW=<dir>) on loopback and prints one PASS/FAIL line per check. */
 async function standalone() {
