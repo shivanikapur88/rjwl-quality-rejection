@@ -31,7 +31,10 @@ Before: R6X_WWW=<88738e4> node tools/register/e2e/r76_workflow.js m3_selected_be
   FAIL "the wheel total of booking 52": "1 bookings, 0 wheels, each at the version shown." - Astra's exact observation. R77 adds
        the actual total to that existing assertion ("1 bookings, 1 wheel, each at the version shown."), which R77 passes.
 Expectation changes in older checks: r75_workflow.js pagedRows gains a `resolve` option and computes its mock digest from every card
-field (as the server now does); r76_workflow.js m3 asserts the wheel total. No other expectation changed.
+field (as the server now does); r76_workflow.js m3 asserts the wheel total; r74_workflow.js's mock answers R76's POST review/rows/resolve (it
+answered [] before: R76 then judged by the card on screen, R77 rightly says "could not be checked just now. Press Refresh." for a
+lookup it cannot read, which stopped p3_si_selects_and_confirms until the mock answered as the server does). No other expectation
+changed.
 
 == Rehearsal (real API, two levels, one booking per review-row page) ==
 r77_rehearsal.js (third phase of run.sh; r77_rehearsal.json, screenshots r77_rehearsal_*.jpg):
