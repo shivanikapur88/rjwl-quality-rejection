@@ -171,7 +171,7 @@ async function h1_network_failure_panel(browser, base) {
     assert.ok(typeof r.what === 'string' && /FACE/.test(r.what), 'what the booking showed: ' + r.what);
     // the banner, behind the dialog, on this screen
     await banner.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    assert.match(await banner.innerText(), new RegExp(`You pressed Rework PASS on version 1 of .*FACE.* \\(entry ${uuid(1751).slice(0, 8)}\\) at .+, against amendment ${amendId.slice(0, 8)} v2\\.`));
+    assert.match(await banner.innerText(), new RegExp(`You pressed Rework PASS on version 1 of .*FACE.* \\(entry ${uuid(1751).slice(0, 8)}(…[0-9a-f]{4})?\\) at .+, against amendment ${amendId.slice(0, 8)} v2\\.`));
     assert.equal(await page.getByText(/^Rework (PASS|FAIL) recorded/).count(), 0, 'never said as recorded');
     await shot(page, 'h1_network_failure_panel');
     assert.equal(st.gets.length, 0, 'nothing read unless asked');

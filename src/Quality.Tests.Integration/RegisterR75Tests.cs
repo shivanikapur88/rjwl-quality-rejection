@@ -222,4 +222,79 @@ public sealed partial class RegisterTests
             }, new JsonSerializerOptions { WriteIndented = true }));
         }
     }
+
+    /// <summary>
+    /// The plant example's workbook export (Astra R74 rehearsal note), real API, synthetic. The same 20 MR rejections: one returned, 18
+    /// verified in one group, 15 approved in one group. While the day is not final (1 pending, 3 awaiting approval, 1 returned, the shift
+    /// open) the DPR export leaves the day's row blank and names it as not final: no partial count of 15 reaches the workbook. Once every
+    /// booking is decided (the 3 approved, the pending one verified and approved, the returned one corrected by its maker and approved),
+    /// the machines' zero counts confirmed and the shift closed, the export counts all 20 rejections in the day's MR cell (one wheel each),
+    /// and the day is listed in X-Register-Days. With <c>R75_EVIDENCE_WB</c> set, both readings are written there as JSON.
+    /// </summary>
+    [Fact]
+    public async Task R75_plant_example_workbook_export_counts_the_day_only_when_final()
+    {
+        var D = new DateOnly(2035, 4, 10);
+        await using var fl = await FloorAsync(D, "R75W", levels: 2, plantPunch: true);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        RegisterPayload P() => Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "DIMENSION NG", model: fl.Model, die: fl.Die1);
+        var b = new List<Guid>();
+        for (var k = 0; k < 20; k++) b.Add(await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P()));
+        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, b[18], 1, Decisions.Return, ReturnReasons.WrongDefect, "synthetic: another defect")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Group(fl.SupA, Guid.NewGuid(), Decisions.Verify, b.Take(18).Select(id => (id, 1)).ToArray())).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, b.Take(15).Select(id => (id, 1)).ToArray())).Status);
+        Assert.Equal((20, 1, 18, 15, 3, 1), Counts(await RowOf(fl.Pqm, fl.Cnc, D)));
+        var row = 40 + D.Day - 1;
+
+        async Task<(double? Mr, string Days, IReadOnlyList<string> Notes)> Export()
+        {
+            var resp = await fl.Mgmt.GetAsync($"/api/register/export/dpr?month={D:yyyy-MM}");
+            Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+            var days = resp.Headers.TryGetValues("X-Register-Days", out var v) ? string.Join(",", v) : "";
+            var book = Xlsx.Read(new MemoryStream(await resp.Content.ReadAsByteArrayAsync()));
+            var notes = book.Sheet("Register export").Cells.Values.OfType<string>().Where(x => x.Contains(D.ToString("d MMM"))).ToList();
+            return (book.Sheet(DprSheets.Trends)[row, 7] as double?, days, notes);
+        }
+
+        var open = await Export();
+        Assert.Null(open.Mr);                                                      // not final: blank, never a partial 15
+        Assert.DoesNotContain(D.ToString("yyyy-MM-dd"), open.Days);
+        Assert.Contains(open.Notes, x => x.Contains("not final"));
+
+        // every booking decided: the 3 awaiting approval, the pending one, the returned one corrected by its maker
+        Assert.Equal(HttpStatusCode.OK, (await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, b.Skip(15).Take(3).Select(id => (id, 1)).ToArray())).Status);
+        var fix = await Read(await fl.OpM.PostAsJsonAsync($"/api/register/submissions/{b[18]}/versions", new CorrectRequest(1, P() with { Remarks = "synthetic: counted again" }, "synthetic: counted again")));
+        Assert.True(fix.Status == HttpStatusCode.OK, fix.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await Group(fl.SupA, Guid.NewGuid(), Decisions.Verify, (b[18], 2), (b[19], 1))).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, (b[18], 2), (b[19], 1))).Status);
+        Assert.Equal((20, 0, 20, 20, 0, 0), Counts(await RowOf(fl.Pqm, fl.Cnc, D)));
+        // the machines' counts confirmed (0 produced on this synthetic day) and decided, the shift closed, the other shop-shifts not worked
+        var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Cnc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
+        foreach (var m in h.Body.GetProperty("machines").EnumerateArray().Where(m => m.GetProperty("state").GetString() == MachineShiftState.CountMissing))
+            await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m.GetProperty("machineId").GetInt32(), 0));
+        foreach (var (status, who, decision) in new[] { ("Submitted", fl.SupA, Decisions.Verify), ("Verified", fl.Pqm, Decisions.Approve) })
+            foreach (var v in (await Get(who, $"/api/register/submissions?shopId={fl.Cnc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&shift=A&status={status}")).Body.EnumerateArray())
+            {
+                var sub = v.GetProperty("submission");
+                var res = await Decide(who, sub.GetProperty("submissionId").GetGuid(), sub.GetProperty("currentVersion").GetInt32(), decision);
+                Assert.True(res.Status == HttpStatusCode.OK, res.ToString());
+            }
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D, "A")).Status);
+        var closed = await Close(fl.SupA, fl.Cnc, D, "A");
+        Assert.True(closed.Status == HttpStatusCode.OK && closed.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, closed.ToString());
+        foreach (var (shop, sh) in new[] { (fl.Gdc, "A"), (fl.Gdc, "B"), (fl.Gdc, "C"), (fl.Cnc, "B"), (fl.Cnc, "C") })
+            Assert.Equal(HttpStatusCode.OK, (await Post(fl.SupA, "/api/register/shifts/not-worked", new { shopId = shop, productionDate = D, shiftCode = sh, note = "Synthetic: one shift only." })).Status);
+
+        var final = await Export();
+        Assert.Equal(20d, final.Mr);                                               // all 20, one wheel each
+        Assert.Contains(D.ToString("yyyy-MM-dd"), final.Days);
+
+        if (Environment.GetEnvironmentVariable("R75_EVIDENCE_WB") is { Length: > 0 } path)
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new
+            {
+                synthetic = true, day = D, sheet = DprSheets.Trends, cell = $"row {row + 1}, MR",
+                whileNotFinal = new { mr = open.Mr, listedInRegisterDays = open.Days.Contains(D.ToString("yyyy-MM-dd")), notes = open.Notes },
+                whenFinal = new { mr = final.Mr, listedInRegisterDays = final.Days.Contains(D.ToString("yyyy-MM-dd")) },
+            }, new JsonSerializerOptions { WriteIndented = true }));
+    }
 }

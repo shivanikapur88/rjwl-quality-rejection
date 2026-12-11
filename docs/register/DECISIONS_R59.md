@@ -299,6 +299,8 @@ Confirmed business rules this round builds (synthetic tests named in [README.md]
 
 **Still for later rounds (not started):** cavity handling (rule 3), new cover roles (rule 5), leak-to-scrap automation (rule 6), the month-end policy (rule 8), historical shift mapping and the machining denominator (rule 7).
 
+**R75 (Astra's review of R74; no new plant rule):** the one-weld rule is judged against the booking **in force** and checked again when an amendment is approved, so a superseded count can never come back. The review rows count every non-void booking of the range (or refuse a range too large to count) and page each row's bookings; a booking approved directly by a second HOD after an HOD's month-end correction is counted apart (`approvedDirectHod`), so Verified = Approved + Pending approval. Two welds are told apart by a booking reference (first 8 and last 4 characters of the booking number) and the punch time to the second, on the card and in the PASS/FAIL confirmation. The plant question on physical wheel identity stays open.
+
 ## D. The plant's answers (10 Dec 2026): confirmed rules and what the build still needs
 
 Summarised from Quality's written reply (the reply itself, names and any plant figures stay outside Git). Nothing below was built until R74; **R74 builds rules 1 and 2** (section R); the rest is not built yet. "Build today" was checked against the code at R70. **R71: corrected after Astra's review of R70**: only what the reply supports is listed as confirmed; what it leaves open is listed as a question, not as a rule.
