@@ -1,0 +1,58 @@
+R76 before and after (Astra's review of R75 at 3bbc1a0). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server tests, the synthetic seed for the walkthrough and the R59 screens. No plant data, names or
+figures.
+
+== Server ==
+New integration tests (RegisterR76Tests), run against 3bbc1a0's server with the same test code (two test-only changes there: the
+RegisterReadHook gains the RowsBetweenPages property, which 3bbc1a0's read never calls, and RegisterService.ResolveMax is written as
+the literal 400):  1 of 5 pass
+  FAIL R76_H2_a_booking_corrected_between_SQL_pages_is_read_again_once_at_its_current_version   no row digest in the answer, and the
+       read has no point between its SQL pages at which a change is detected (3bbc1a0 pages the range without stamps)
+  FAIL R76_H2_a_range_that_keeps_changing_is_refused_after_three_reads   answered 200 OK with whatever the pages held (expected
+       503 rows_changing after three reads)
+  FAIL R76_H2_the_row_digest_is_the_same_on_every_page_and_changes_with_the_row   no "digest" on the rows: a page of a row cannot
+       be told to belong to the same state of the row as the page before
+  FAIL R76_M3_chosen_bookings_are_resolved_by_number_with_their_current_row_and_version   404: there is no
+       POST review/rows/resolve, so a chosen booking could only be judged among the cards loaded
+  pass R76_rehearsal_two_welds_and_next_day_FI_scrap_exported_on_both_detection_dates   (the rehearsal Astra asked for; R76 does not
+       change the export, so it passes on 3bbc1a0 too and is evidence, not a regression test)
+After (R76): 5 of 5 pass; full integration suite 250 of 250.
+
+Rehearsal (real API, synthetic; r76_two_weld_fi_scrap_export.json): two welds at PT on 11 Jun 2035 (weld 1 FAIL, weld 2 PASS, one
+booking each), the wheel scrapped at FI as CRAM "C.I. RING CRACK" on 12 Jun, every shift closed and final. The DPR export lists both
+days. Detection date 11 Jun: no FI rejection, no CRAM in "Rej. Trends"; the two weld operations appear in the export's note
+"Unmapped rework (no Detailed Rework Data column yet; plant decision): Rework 3B–4 · Welding · Weld fault 1: 2 operations on 11 Jun.
+Counted in the register, not in this workbook." and in no Detailed Rework Data cell. Detection date 12 Jun: FI rejected 1, CRAM 1;
+no rework. The scrap is counted once, on its own detection date, and the welds are not counted again on it.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R75 wwwroot from 3bbc1a0> node tools/register/e2e/r76_workflow.js   ->  0 of 7 pass
+  FAIL h1_failed_hold_stays_lookup_only   stops at "migrated": R75 rewrites the R74 press as { oc: 4 } with no lookup-only mark,
+       so the run does not reach the empty reads (Astra's case: R75 then treats the press as one it may send again, Astra H1)
+  FAIL old_tabs_cannot_use_press          R75 writes { oc: 4 } (the check expects this build's format 5 and R75 among the old readers)
+  FAIL m1_r74_signed_out_lock_owner       the R75 tab waits for the lookup lock without a bound: after the R74 owner signed out, the
+       dialog showed only Cancel and OK, no "has not finished after more than a minute" (Astra M1)
+  FAIL l1_old_dialog_get                  stops at "migrated" (R75 writes { oc: 4 }); R75 has no stop before the GET when another
+       press holds the slot
+  FAIL h2_row_restarts_on_change          booking 2 (chosen) left the row between "Show the next bookings" pages: the row then showed
+       bookings 1, 2, 4, 5 with no "Show the next" left, booking 3 never shown, nothing said, booking 2 still chosen and Confirm
+       enabled ("Selected: 1 of 4 bookings you can verify in this row") (Astra H2)
+  FAIL m2_filters_after_refusal           range_too_large: no Shop/From/To/Show/Shift on the screen, nothing to narrow (Astra M2)
+  FAIL m3_selected_beyond_loaded_pages    52 bookings, one a page; booking 52 chosen, then Refresh: 51 cards, booking 52 UNCHANGED yet
+       listed "no longer in this row: corrected into another row, voided, or out of this range", Confirm disabled; the same with
+       booking 52 really corrected (no "now at version 2") (Astra M3)
+After: node tools/register/e2e/r76_workflow.js  ->  7 of 7 pass
+
+Older checks whose expectations changed (run on 3bbc1a0's tablet code):
+  r75_workflow.js  7 of 9 on R75's code: h3_old_tab_cannot_use_press and h3_upgrade_takes_over_check now expect presses kept as
+                   { oc: 5 }, R75 among the old readers, and a migrated press with a check marker kept lookup-only (no Send again).
+                   On R76: 9 of 9.
+  r74_workflow.js  m2_cleanup_said_apart now swaps the slot while its GET is on the way (before the GET it is this round's L1 stop):
+                   8 of 8 on R75's code and on R76.
+  r73_workflow.js  accepts press format 5: 6 of 6 on both. r69_workflow.js, r70_workflow.js, r67_workflow.js read { oc: 5 }:
+                   r69 16 of 16 on both.
+
+L1, observed (not changed: old code cannot be changed): an R73 or R74 dialog left open across the upgrade still issues its one GET
+when pressed (GETs 1 in both); its "Send the same result again" then sends nothing (POSTs stay 1: neither reads { oc: 5 }), and the
+migrated press stays exactly as it was. This build stops before the GET when another press now holds the slot; a slot emptied meanwhile
+(settled or cleared, here or in another tab) is still read when asked, because a read sends nothing.

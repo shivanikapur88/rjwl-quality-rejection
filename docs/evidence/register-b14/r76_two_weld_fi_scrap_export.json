@@ -1,0 +1,23 @@
+{
+  "synthetic": true,
+  "fixture": "two welds (FAIL then PASS) at PT on day 1, the wheel scrapped at FI (CRAM) on day 2",
+  "bookings": {
+    "weld1": "eb881e23-e6fe-4e84-9854-26a8b54c37aa",
+    "weld2": "40b6060a-fa6b-4423-9da3-0132e2bc38f2",
+    "scrap": "c481de64-c92d-423e-99ed-8d00598a0e69"
+  },
+  "finalDaysListed": "2035-06-11,2035-06-12",
+  "weldDay": {
+    "date": "2035-06-11",
+    "detailedReworkData": [],
+    "unmappedReworkNote": "Unmapped rework (no Detailed Rework Data column yet; plant decision): Rework 3B\u20134 \u00B7 Welding \u00B7 Weld fault 1: 2 operations on 11 Jun. Counted in the register, not in this workbook.",
+    "fiSheetRejected": 0,
+    "trendsCram": null
+  },
+  "fiDay": {
+    "date": "2035-06-12",
+    "detailedReworkData": [],
+    "fiSheetRejected": 1,
+    "trendsCram": 1
+  }
+}
