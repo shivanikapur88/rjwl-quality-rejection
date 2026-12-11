@@ -43,3 +43,13 @@ without Hindi (the new access_changed and "Only operators punch at a station.") 
 == L2 ==
 run.sh phase three now creates its own QRR77_* databases, seeds them with seed.js and runs r77_rehearsal.js there; the record names
 its database. Before, it ran on the R59 evidence databases.
+
+== Walkthrough, R59 screens and R77 rehearsal (real API, full run on this branch) ==
+Walkthrough (ApprovalLevels = 1): 286 of 286, 91 screenshots, axe on 15 screens; DPR export byte-identical to register_export_expected.json.
+R59 screens (two levels): 123 of 123, 19 screenshots; R59 on its own day 2026-12-12 (this run started on shift B, the first not
+  closed at that hour; R77's run started on shift A). Reconciliation totals unchanged.
+R77 rehearsal (third phase, now on its own databases QRR77_*, seeded by seed.js): 33 of 33; r77_rehearsal.json names
+  "database": "QRR77_Master". Page 52: "2 bookings, 2 wheels, each at the version shown.", exactly those two stored as verified at
+  version 1, one group POST. Failed migration: no "Send the same result again", 1 POST attempted, 0 results stored.
+b14_recovery.js (staged release, r55–r67, r69–r78): 157 PASS, 0 FAIL (R77: 154; the three r78_workflow checks added).
+No older check's expectation changed in R78.
