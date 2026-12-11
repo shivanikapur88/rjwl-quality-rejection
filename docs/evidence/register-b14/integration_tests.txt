@@ -1,3 +1,4 @@
-  total: 240
+  total: 244
   failed: 0
-  succeeded: 240
+  succeeded: 244
+(full run; then the RegisterR75Tests class with its fifth test added: 5 of 5)

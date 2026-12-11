@@ -46,3 +46,6 @@ Earlier checks whose expectations changed with R75 (each passes after the change
     (the booking reference, M3)
   r69 / r67 unwrap, r70 marked(), r73 h1: a kept press is { oc: 4 } (H3); { oc: 3 } is still read and rewritten
   r74_workflow h1/m2: read { oc: 4 }; p3: the per-member "Take out" is added and "Take the changed bookings out" kept
+  r59_screens.js (real API) "the 3B weld bookings ... told apart": "Welding punch 1 of 2 / 2 of 2" is replaced by the same-operation
+    note and two distinct "Booking xxxxxxxx…xxxx · punched at hh:mm:ss" lines (M3). The first full run on R75 failed this one check
+    (122 of 123) on the old wording; after the update the full run gave 123 of 123.
