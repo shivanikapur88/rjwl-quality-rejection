@@ -89,6 +89,7 @@ async function m2_member_contradiction(browser, base) {
     ['no maker name', { makerName: '' }, false],
     ['lookup: quantity 0, card agrees', 'lookup', false],
   ];
+  const wrong = [];
   for (const [name, odd, ok] of cases) {
     const list = () => [1, 2, 3].map(n => n === 2 && odd !== 'lookup' ? R(2, 'Submitted', 1, odd) : R(n, 'Submitted'));
     const resolve = odd === 'lookup' ? found => found.map(e => e.submissionId === gid(2) ? { ...e, quantity: 0 } : e) : null;
@@ -101,6 +102,7 @@ async function m2_member_contradiction(browser, base) {
       const off = await page.locator('#selConfirm').isDisabled();
       const text = await said(page.locator('#rowDrill'));
       console.log(`  r78 M2 ${name}: Confirm ${off ? 'off' : 'on'}${MISSING.test(text) ? ', said: could not be shown in full' : ''}`);
+      if (!ok && !off) { wrong.push(name); continue; }                                  // every case is tried; the misses are listed at the end
       if (ok) {
         assert.equal(off, false, 'a booking that agrees is confirmable');
         await page.locator('#selConfirm').click();
@@ -116,6 +118,7 @@ async function m2_member_contradiction(browser, base) {
       assert.deepEqual(st.errors, [], name + ': no page error');
     } finally { await context.close(); }
   }
+  assert.deepEqual(wrong, [], 'confirmable although contradictory: ' + wrong.join('; '));
 }
 
 /** L1, Astra's case: no AbortController, a FREE lookup lock, a GET that does not answer: bounded, released, the late answer unused. */

@@ -22,7 +22,7 @@ const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|
 const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
 // the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
 const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');
-const server = [...svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", "((?:[^"\\]|\\.)*)"/g)].map(x => x[1]);
+const server = [...svc.matchAll(/Fail<[^\n]*?>\(ErrorKind\.\w+, "\w+", "((?:[^"\\]|\\.)*)"/g)].map(x => x[1]);
 // B7: sentences kept in constants (Fail(..., "code", Name)) and the register switch's refusals (return ("code", "sentence"))
 const consts = Object.fromEntries([...svc.matchAll(/private const string (\w+) = "((?:[^"\\]|\\.)*)";/g)].map(x => [x[1], x[2]]));
 for (const x of svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", (\w+)\)/g)) if (consts[x[1]]) server.push(consts[x[1]]);

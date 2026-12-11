@@ -1,5 +1,5 @@
 // R77 (Astra R76 rehearsal table, "isolated synthetic rehearsal with ApprovalLevels=2"): the failed-migration and page-52
-// confirmation cases through the REAL screens and API, on the fresh test database of run.sh, with two approval levels and the
+// confirmation cases through the REAL screens and API, on fresh test databases of their own (run.sh: QRR77_*, since R78), with two approval levels and the
 // review rows read one booking per page (run.sh restarts the API with Register:ApprovalLevels = 2 and
 // Register:ReviewRows:RowPage = 1 for this phase). SYNTHETIC data only (its own model, users and bookings); NEVER point it at a
 // plant server.
@@ -234,7 +234,8 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
     }
   } finally { await browser.close(); }
   const bad = results.filter(r => !r.ok).length;
-  fs.writeFileSync(path.join(OUT, 'r77_rehearsal.json'), JSON.stringify({ ...report, checks: results, screenshots: shots }, null, 2));
+  // R78 (Astra R77 L2): the database the rehearsal ran on (its own, not the walkthrough's or the R59 screens')
+  fs.writeFileSync(path.join(OUT, 'r77_rehearsal.json'), JSON.stringify({ database: process.env.R77_DATABASE || null, ...report, checks: results, screenshots: shots }, null, 2));
   console.log(`r77_rehearsal: ${results.length - bad} of ${results.length} checks pass`);
   process.exitCode = bad ? 1 : 0;
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -271,7 +271,7 @@ async function browserChecks() {
     // welds told apart, a moved member named, row paging, direct HOD approvals, exact years and offsets, every control focusable)
     // R77: and R77's (a capped R75 press staying lookup-only, the page-52 confirmation total, the lookup's answer before a card,
     // the press slot compared before every marker return, no AbortController stopping at once, the lock wait at its real 75 s)
-    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow', 'r75_workflow', 'r76_workflow', 'r77_workflow']) {
+    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow', 'r75_workflow', 'r76_workflow', 'r77_workflow', 'r78_workflow']) {
       for (const [check, run] of Object.entries(require('./' + name).checks)) {
         // this server serves the register only; the dashboard checks run in r62_workflow's and r63_workflow's own runs
         if (check.startsWith('m1_dashboard') || check.startsWith('m2_dashboard')) continue;

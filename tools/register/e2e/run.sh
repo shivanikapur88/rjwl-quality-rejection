@@ -5,8 +5,9 @@
 #     tools/register/e2e/run.sh <out-dir> [axe.min.js]
 # Creates QRREG_Master/_Gdc/_Cnc, starts the API on port 5091 with Register:SyntheticData=true, seeds synthetic accounts,
 # machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium), then restarts the API with two approval levels for
-# r59_screens.js (R59: booking points, rework matrix, rejection sheets), again with one booking per review-row page for
-# r77_rehearsal.js (R77: the page-52 confirmation and the failed migration), and stops the API.
+# r59_screens.js (R59: booking points, rework matrix, rejection sheets), then on FRESH databases of its own (QRR77_*, seeded the
+# same way) with one booking per review-row page for r77_rehearsal.js (R77: the page-52 confirmation and the failed migration),
+# and stops the API. R78 (Astra R77 L2): the rehearsal no longer adds bookings to the R59 evidence day of QRREG_*.
 set -euo pipefail
 OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
 mkdir -p "$OUT"
@@ -45,12 +46,19 @@ for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
 done
 node "$ROOT/tools/register/e2e/r59_screens.js" http://127.0.0.1:5091 "$OUT" "$AXE"
-# R77 (Astra R76 rehearsal table): the page-52 confirmation and the failed-migration cases on the same synthetic databases with
-# two approval levels, the review rows read one booking per page and the scope read seven rows per page.
+# R77 (Astra R76 rehearsal table): the page-52 confirmation and the failed-migration cases with two approval levels, the review
+# rows read one booking per page and the scope read seven rows per page.
+# R78 (Astra R77 L2): on databases of its own (QRR77_Master/_Gdc/_Cnc, created empty and seeded by seed.js as above), so the R59
+# screens' day in QRREG_* keeps exactly the bookings its export was taken from; R77 added the rehearsal's 53 bookings to that day.
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
-export Register__ReviewRows__RowPage=1 Register__ReviewRows__ReadPage=7
+SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRR77 ON > "$OUT/databases_r77.log"
+export ConnectionStrings__Master="$QR_SQL;Database=QRR77_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRR77_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRR77_Cnc"
+export ConnectionStrings__PreEntries="$QR_SQL;Database=QRR77_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRR77_Master"
+export Register__ReviewRows__RowPage=1 Register__ReviewRows__ReadPage=7 R77_DATABASE=QRR77_Master
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r77.log" 2>&1) & API=$!
 for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
 done
+node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r77.json"
+eval "$SQLCMD" -b -d QRR77_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
 node "$ROOT/tools/register/e2e/r77_rehearsal.js" http://127.0.0.1:5091 "$OUT"
