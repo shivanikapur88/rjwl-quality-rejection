@@ -678,6 +678,31 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task<int> CountAsync(RegisterQuery q) => await (await FilterAsync(q)).CountAsync();
 
+    /// <summary>R77 (Astra R76 M3): a change stamp of exactly what a review read sees for one person: the bookings the SCOPED query
+    /// matches (their rowversions: any status, version, date, shift or station change), the versions and decisions recorded on them
+    /// (a PASS/FAIL result writes a decision only), the amendments of them, and the person's shift covers (a cover granted between two
+    /// pages adds bookings to the later ones). Activity in a shop or day outside the scope leaves it unchanged.</summary>
+    public async Task<string> ScopeStampAsync(RegisterQuery q)
+    {
+        var s = (await FilterAsync(q with { Limit = 0, Skip = 0, AfterAt = null, AfterId = null })).AsNoTracking();
+        var ids = s.Select(x => x.SubmissionId);
+        var rows = await s.OrderBy(x => x.SubmissionId).Select(x => new { x.SubmissionId, x.RowVerNum }).ToListAsync();
+        var dec = await _db.Set<RegisterDecisionRow>().AsNoTracking().Where(d => ids.Contains(d.SubmissionId)).GroupBy(_ => 1).Select(g => new { N = g.Count(), Max = g.Max(d => d.Id) }).FirstOrDefaultAsync();
+        var ver = await _db.Set<RegisterVersionRow>().AsNoTracking().Where(v => ids.Contains(v.SubmissionId)).CountAsync();
+        var amd = await _db.Set<RegisterSubmissionRow>().AsNoTracking().Where(a => a.AmendsSubmissionId != null && ids.Contains(a.AmendsSubmissionId.Value))
+            .OrderBy(a => a.SubmissionId).Select(a => new { a.SubmissionId, a.RowVerNum }).ToListAsync();
+        var cov = q.CoverUserId is int cu
+            ? await _db.Set<ShiftCoverRow>().AsNoTracking().Where(c => c.UserId == cu).OrderBy(c => c.ShopId).ThenBy(c => c.ProductionDate).ThenBy(c => c.ShiftCode).Select(c => new { c.ShopId, c.ProductionDate, c.ShiftCode }).ToListAsync()
+            : [];
+        var text = new System.Text.StringBuilder();
+        foreach (var r in rows) text.Append(r.SubmissionId.ToString("N")).Append(':').Append(r.RowVerNum).Append(';');
+        text.Append('|').Append(dec?.N ?? 0).Append('.').Append(dec?.Max ?? 0).Append('|').Append(ver).Append('|');
+        foreach (var a in amd) text.Append(a.SubmissionId.ToString("N")).Append(':').Append(a.RowVerNum).Append(';');
+        text.Append('|');
+        foreach (var c in cov) text.Append(c.ShopId).Append(':').Append(c.ProductionDate.DayNumber).Append(':').Append(c.ShiftCode).Append(';');
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text.ToString())));
+    }
+
     /// <summary>R59 revised: leak-test failures of one wheel. The SQL narrows to leak tests (not voided) whose current version holds a
     /// FAIL; the wheel number is compared on the parsed payload (JSON may escape characters of a number, so never matched in SQL).
     /// R62 (Astra R61 M4): which wheel owns a failure is read from the booking IN FORCE: an original leak test with approved amendments
