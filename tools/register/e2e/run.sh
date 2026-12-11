@@ -5,7 +5,8 @@
 #     tools/register/e2e/run.sh <out-dir> [axe.min.js]
 # Creates QRREG_Master/_Gdc/_Cnc, starts the API on port 5091 with Register:SyntheticData=true, seeds synthetic accounts,
 # machines and dies (seed.js), runs walkthrough.js (Playwright, Chromium), then restarts the API with two approval levels for
-# r59_screens.js (R59: booking points, rework matrix, rejection sheets) and stops the API.
+# r59_screens.js (R59: booking points, rework matrix, rejection sheets), again with one booking per review-row page for
+# r77_rehearsal.js (R77: the page-52 confirmation and the failed migration), and stops the API.
 set -euo pipefail
 OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
 mkdir -p "$OUT"
@@ -44,3 +45,12 @@ for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
 done
 node "$ROOT/tools/register/e2e/r59_screens.js" http://127.0.0.1:5091 "$OUT" "$AXE"
+# R77 (Astra R76 rehearsal table): the page-52 confirmation and the failed-migration cases on the same synthetic databases with
+# two approval levels, the review rows read one booking per page and the scope read seven rows per page.
+kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+export Register__ReviewRows__RowPage=1 Register__ReviewRows__ReadPage=7
+(cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r77.log" 2>&1) & API=$!
+for _ in $(seq 1 90); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
+done
+node "$ROOT/tools/register/e2e/r77_rehearsal.js" http://127.0.0.1:5091 "$OUT"
