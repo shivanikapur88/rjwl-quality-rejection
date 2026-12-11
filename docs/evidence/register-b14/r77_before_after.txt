@@ -3,8 +3,14 @@ integration database for the server tests, the synthetic seed for the walkthroug
 data, names or figures.
 
 == Server ==
-New integration tests (RegisterR77Tests), run against 88738e4's server with the same test code:  @BEFORE_INT@
-After (R77): 3 of 3 pass; full integration suite @AFTER_INT@.
+New integration tests (RegisterR77Tests), run against 88738e4's server with the same test code:  0 of 3 pass
+  FAIL R77_M2_a_rework_result_changes_the_row_digest_on_every_page   a ReworkPass recorded between pages left the digest at
+       8cd69400…4721: 88738e4 hashes number, version and status only, so the next page's changed card merged unnoticed (Astra M2)
+  FAIL R77_M3_a_cover_granted_between_pages_reads_the_range_again   cover of shift B granted between pages: the read stayed at
+       attempt 1 (pages (1,1)…(1,5) only) and answered without the newly covered bookings (Astra M3: the stamps miss cover)
+  FAIL R77_M3_a_booking_in_an_unrelated_shop_does_not_read_the_range_again   a GDC punch between the pages of a CNC read: every
+       attempt saw a changed stamp and the read was refused 503 rows_changing (Astra M3: unrelated shops invalidate the read)
+After (R77): 3 of 3 pass; full integration suite 253 of 253.
 
 == Tablet (register.js) ==
 Before: R6X_WWW=<R76 wwwroot from 88738e4> node tools/register/e2e/r77_workflow.js   ->  1 of 6 pass
