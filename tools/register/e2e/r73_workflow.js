@@ -129,7 +129,7 @@ async function h1_old_tabs_leave_press(browser, base) {
       // the exact text in both tabs
       assert.deepEqual(await kept(A.page), first, what + ': the exact text survives');
       assert.deepEqual(await kept(B.page), first, what + ': the same in the old tab');
-      assert.equal(JSON.parse(Object.values(first)[0]).oc, 3, 'kept as { oc: 3, press }');
+      assert.ok([3, 4].includes(JSON.parse(Object.values(first)[0]).oc), 'kept as { oc: 3, press } (R73, R74) or { oc: 4, press } (R75: Astra R74 H3)');
       // this tab: its reply is lost; it checks the press: the lookup decides (a contradictory one is "not exactly the result you
       // pressed", a 404 holds it for the HOD)
       aReply.release('abort');

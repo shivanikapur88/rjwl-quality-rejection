@@ -1,5 +1,29 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R75 check (11 Dec 2026): Astra's review of R74
+
+Built on R74 (`8b34fd9`), isolated test instances only. Plant-server installation, publication, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R75". Before and after (the R74 findings and the new checks failing on `8b34fd9`, the older checks whose expectations changed): `r75_before_after.txt`. The plant example's per-member records and its workbook reading: `r75_plant_example.json`, `r75_workbook_export.json` (synthetic ids only). No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `register_export_expected.json`, the top-level screenshots) come from the full run on this branch; `screenshots/r75/` from `r75_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **244 of 244** (new `RegisterR75Tests`: 4), then the R75 class again with the fifth test added (the workbook export): **5 of 5**. On `8b34fd9`'s server the first 4: 1 of 4 (H1: the superseded count approved; H2: no row paging; M2: Approved 2 > Verified 1); the one that passes there is the plant example, an acceptance test |
+| Plant example (real API) | 20 MR rejections: 18 verified in one group, 15 of them approved in one group, 1 returned, 1 unchecked. Each of the 18 holds exactly one verification at version 1 with that group's number, each of the 15 one approval; the others none. Row 20 / pending 1 / verified 18 / approved 15 / awaiting 3 / returned 1 for both roles |
+| Workbook export of the plant example (real API) | Not final: "Rej. Trends" MR blank, the day not in `X-Register-Days`, named "left out: shifts not final". Final (all decided, counts confirmed, shift closed): MR **20**, the day listed |
+| `r75_workflow.js` (mocked server) | **9 of 9**; on R74's tablet code **0 of 9** |
+| `r74_workflow.js`, `r73_workflow.js`, `r72_workflow.js`, `r71_workflow.js`, `r70_workflow.js`, `r69_workflow.js` (mocked) | 8 of 8, 6 of 6, 7 of 7, 6 of 6, 10 of 10, 16 of 16 |
+| `r60_workflow.js` to `r67_workflow.js` (mocked) | 4/4, 12/12, 10/10, 11/11, 7/7, 11/11, 10/10, 15/15 |
+| `b14_recovery.js` (staged release, r55–r67, r69–r75) | **141 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens; days 2026-12-10 and 2026-12-11 recorded |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-12, apart from both walkthrough days. Changed: the two one-weld punches are told apart by booking reference and punch time to the second, with no "punch n of 2 on this page" (the first full run failed this one check on the old wording, 122 of 123; the check was updated for M3 and the whole run repeated) |
+| R59 reconciliation | as R74: Total rejection 11, rework 4 operations, 16 bookings |
+| Hindi (`i18n_check.js`) | 931 screen sentences and 139 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **506cc8059d18796f** |
+| Password, plant-identifier, workbook, brand-name and name scans of every line added since `8b34fd9` | 0 hits (the brand list's known false positive, a line naming the register's script path, excepted) |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+
 ## R74 check (10 Dec 2026): Astra's review of R73; per-weld booking and selected review (plant rules 1 and 2)
 
 Built on R73 (`ec58e41`), isolated test instances only. Plant-server installation, publication, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding and rule became: [README.md](../../register/README.md), "Round R74"; the rules: [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section R. Before and after (the R73 findings and the new checks failing on `ec58e41`, the older checks whose expectations changed): `r74_before_after.txt`. No schema change and no upgrade script.

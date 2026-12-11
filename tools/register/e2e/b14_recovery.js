@@ -267,7 +267,9 @@ async function browserChecks() {
     // reload; a replay to a booking corrected or returned since said as recorded before)
     // R73: and R73's; R74: and R74's (one lookup of a press at a time on the tablet, an open answer withdrawing its second send, a
     // later version believed only from its own history, the server result and the tablet cleanup said apart, exact decision times)
-    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow']) {
+    // R75: and R75's (a press R73/R74 cannot read, the upgrade taking over a check under way, sign-out releasing the lookup, same-minute
+    // welds told apart, a moved member named, row paging, direct HOD approvals, exact years and offsets, every control focusable)
+    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow', 'r63_workflow', 'r64_workflow', 'r65_workflow', 'r66_workflow', 'r67_workflow', 'r69_workflow', 'r70_workflow', 'r71_workflow', 'r72_workflow', 'r73_workflow', 'r74_workflow', 'r75_workflow']) {
       for (const [check, run] of Object.entries(require('./' + name).checks)) {
         // this server serves the register only; the dashboard checks run in r62_workflow's and r63_workflow's own runs
         if (check.startsWith('m1_dashboard') || check.startsWith('m2_dashboard')) continue;
