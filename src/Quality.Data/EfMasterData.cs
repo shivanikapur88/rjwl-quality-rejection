@@ -210,6 +210,8 @@ public sealed class EfMasterData : IMasterData
         return await q.OrderBy(u => u.Id).ToListAsync();
     }
     public Task<User?> GetUserAsync(int userId) => _db.Users.Include(u => u.Role).FirstOrDefaultAsync(u => u.Id == userId);
+    public async Task<(bool Active, string Role)?> ReadAccessAsync(int userId) =>
+        await _db.Users.AsNoTracking().Where(u => u.Id == userId).Select(u => new { u.IsActive, Role = u.Role!.RoleName }).FirstOrDefaultAsync() is { } a ? (a.IsActive, a.Role) : null;
     public Task<bool> LoginIdentifierTakenAsync(string identifier, int? excludeUserId)
     {
         var key = LoginRules.Normalize(identifier);

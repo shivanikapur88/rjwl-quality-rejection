@@ -1,0 +1,55 @@
+R78 before and after (Astra's review of R77 at 7741c55). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server tests (the 20,000 bookings are clones of two synthetic bookings), the synthetic seed for the
+walkthrough, the R59 screens and the R77 rehearsal. No plant data, names or figures.
+
+== Server ==
+New integration tests (RegisterR78Tests), run against 7741c55's server with the same test code:  0 of 5 pass
+  FAIL R78_M3_a_lookup_reads_only_the_chosen_bookings   resolving one chosen booking read every page of the range: (1,1)…(1,7)
+       (Astra M3: resolve should query the selected ids directly)
+  FAIL R78_M3_a_range_of_20000_bookings_measured   the 20,000-booking read did not answer within the client's 100 s
+       (TaskCanceledException after 2 min 3 s): four amendment-chain queries per booking with a result
+  FAIL R78_M4_a_cover_on_another_day_does_not_read_the_range_again   a cover for another day granted between pages changed the
+       stamp on every attempt: 503 rows_changing (Astra M4: the cover stamp read every cover)
+  FAIL R78_M4_an_amendment_of_an_amendment_reads_the_range_again   a second-level amendment between pages: the read stayed at
+       attempt 1, (1,1) (1,2) (1,3) (Astra M4: the amendment stamp covered one level)
+  FAIL R78_M4_a_role_removed_during_the_read_is_refused   the signer's role changed during the read: 200 with the rows
+       (Astra M4: no fresh authorization read)
+New hook test (RegisterR78HookTests): R78_M3_a_range_over_the_limit_is_refused_before_its_stamp needs the ScopeStamped hook, which
+  7741c55 does not have, so it was not compiled there; on 7741c55 the count came after the stamp (code order).
+After (R78): 6 of 6 pass; full integration suite 259 of 259.
+
+Measurement on R78 (r78_measure.json; in-process server and SQL Server in Docker on one machine, allocations are the whole
+process's with EF command logging on):
+  20,000 bookings (10,000 MR CHATTERING rejections, 10,000 reworks each with a PASS): rows read in 7,994 ms, 11 SQL pages, 1,301.7 MB allocated (earlier run on the same code: 9,109 ms)
+  resolve of one chosen booking: 114 ms, 1 SQL page, 1.8 MB
+  refusal of a 20,001-booking range: 48 ms, 0 pages read, 0.4 MB
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R77 wwwroot from 7741c55> node tools/register/e2e/r78_workflow.js   ->  0 of 3 pass
+  FAIL m1_lookup_newer_than_card   the lookup answered version 2 (and, second mode, decided) for a booking whose card still showed
+       version 1: R77 judged it by the card, said nothing and kept Confirm on ("Selected: 1 of 3 bookings…") (Astra M1)
+  FAIL m2_member_contradiction   every one of six contradictions kept Confirm on: quantity 0 beside payload quantity 1; fractional
+       quantity; array payload; empty booking time; no maker name; a lookup with quantity 0 the card agrees with (Astra M2)
+  FAIL l1_free_lock_bounded   Web Locks without AbortController, the lock free, the GET never answered: R77 stayed on "Result not
+       confirmed" with no bound (Astra L1)
+After (R78): 3 of 3 pass. m2: the agreeing case Confirm on ("1 bookings, 1 wheel"), the six contradictions Confirm off ("could not be
+shown in full"). l1: ended after 60.3 s, lock released, a second check reads at once, the late PASS not used (the stored record,
+292 bytes, unchanged), 2 GETs, 1 POST.
+
+== Hindi ==
+i18n_check.js found server refusals only where the result type had no nested generics. Widened: it now finds 142 (was 139); the two
+without Hindi (the new access_changed and "Only operators punch at a station.") were given Hindi.
+
+== L2 ==
+run.sh phase three now creates its own QRR77_* databases, seeds them with seed.js and runs r77_rehearsal.js there; the record names
+its database. Before, it ran on the R59 evidence databases.
+
+== Walkthrough, R59 screens and R77 rehearsal (real API, full run on this branch) ==
+Walkthrough (ApprovalLevels = 1): 286 of 286, 91 screenshots, axe on 15 screens; DPR export byte-identical to register_export_expected.json.
+R59 screens (two levels): 123 of 123, 19 screenshots; R59 on its own day 2026-12-12 (this run started on shift B, the first not
+  closed at that hour; R77's run started on shift A). Reconciliation totals unchanged.
+R77 rehearsal (third phase, now on its own databases QRR77_*, seeded by seed.js): 33 of 33; r77_rehearsal.json names
+  "database": "QRR77_Master". Page 52: "2 bookings, 2 wheels, each at the version shown.", exactly those two stored as verified at
+  version 1, one group POST. Failed migration: no "Send the same result again", 1 POST attempted, 0 results stored.
+b14_recovery.js (staged release, r55–r67, r69–r78): 157 PASS, 0 FAIL (R77: 154; the three r78_workflow checks added).
+No older check's expectation changed in R78.

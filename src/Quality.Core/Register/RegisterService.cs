@@ -19,7 +19,8 @@ public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? 
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
     DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null,
     IReadOnlyCollection<string>? StationCodes = null, IReadOnlyList<DatedShop>? DatedShops = null, bool AwaitingOutcome = false, bool? HodRoute = null,
-    bool ExcludeVoided = false);
+    bool ExcludeVoided = false, IReadOnlyCollection<Guid>? Ids = null);
+// R78 (Astra R77 M3): Ids narrows the query to those bookings (the chosen bookings a screen looks up), in SQL.
 // R75 (Astra R74 H2): ExcludeVoided leaves voided duplicates out in SQL, BEFORE the limit (they are no bookings of a review row).
 // R61 (Astra R60 H3): HodRoute true = only the HOD's month-end resolutions awaiting ANOTHER HOD; false = every entry but those (the
 // verification queue and its group actions); chosen in SQL before the limit.
@@ -101,6 +102,14 @@ public interface IRegisterStore
     Task<IReadOnlyList<TaggedDecision>> GroupTaggedDecisionsAsync(Guid groupId) => Task.FromResult<IReadOnlyList<TaggedDecision>>([]);
     /// <summary>R63 (Astra R62 H4, M3): a booking and every amendment or reversal below it, at any depth (each row once, so a loop ends).</summary>
     async Task<IReadOnlyList<Submission>> ChainAsync(Guid rootId) => await GetAsync(rootId) is { } s ? [s] : [];
+    /// <summary>R78 (Astra R77 M3): <see cref="ChainAsync"/> of many bookings at once (each root with exactly what ChainAsync gives it),
+    /// read in a few batched queries; a review range of 10,000 recorded rework results made 40,000 queries one booking at a time.</summary>
+    async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Submission>>> ChainsAsync(IReadOnlyCollection<Guid> roots)
+    {
+        var all = new Dictionary<Guid, IReadOnlyList<Submission>>();
+        foreach (var r in roots.Distinct()) all[r] = await ChainAsync(r);
+        return all;
+    }
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
     Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift);
     /// <summary>B8: the shift codes with a shift record (close, not worked, reopen) for the shop and day.</summary>
@@ -758,9 +767,9 @@ public sealed class RegisterService
     /// same last approval as the posted figures' rule (time, then order); when it does not, or an order is missing, the binding is
     /// unknown ("order_unclear"). A result recorded before db/25 kept the binding (no stored binding) is the booking as booked only
     /// when no amendment or reversal of it was approved before it in that order.</summary>
-    private async Task<ResultBinding> BindingOfAsync(Submission root, SubmissionDecision done)
+    private async Task<ResultBinding> BindingOfAsync(Submission root, SubmissionDecision done, IReadOnlyList<Submission>? known = null)
     {
-        var chain = await _store.ChainAsync(root.SubmissionId);
+        var chain = known ?? await _store.ChainAsync(root.SubmissionId);   // R78: a review read passes the chain it read in one batch
         Submission? stored = null;
         if (done.EffectiveId is Guid eid)
         {
@@ -2017,7 +2026,9 @@ public sealed class RegisterService
             if (team is null) return Fail<ReviewResolved>(ErrorKind.Validation, "review_group_invalid", "Choose a review group from the list.");
             stationCodes = (await _store.GetStationsAsync()).Where(s => team.Stages.Contains(s.Stage)).Select(s => s.Code).ToList();
         }
-        var read = await ReadReviewScopeAsync(u, r.ShopId, r.From, r.To, r.Shift, stationCodes);
+        // R78 (Astra R77 M3): only the chosen bookings are read (Ids, in SQL, under the same scope, filters and checks as the rows);
+        // R77 read and projected every booking of the range, up to 20,000, to answer one
+        var read = await ReadReviewScopeAsync(u, r.ShopId, r.From, r.To, r.Shift, stationCodes, ids);
         if (!read.IsSuccess) return ServiceResult<ReviewResolved>.Fail(read.Error!);
         var want = ids.ToHashSet();
         var found = read.Value!.Members.Where(m => want.Contains(m.E.SubmissionId)).Select(m => new ResolvedEntry(m.Key, m.E)).ToList();
@@ -2043,11 +2054,11 @@ public sealed class RegisterService
     /// before and after the reads, and the range is read again while it changed in between, at most three times; then the screen is
     /// told to try again (503 rows_changing) rather than shown a mixture.</summary>
     private async Task<ServiceResult<(List<(string Key, string Label, ReviewEntry E, Submission S)> Members, List<SubmissionView> Views)>> ReadReviewScopeAsync(
-        CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift, IReadOnlyCollection<string>? stationCodes)
+        CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift, IReadOnlyCollection<string>? stationCodes, IReadOnlyCollection<Guid>? only = null)
     {
         var page = _options.Paging.ReadPage; var ReviewRowsMax = _options.Paging.Max;
         var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, string.IsNullOrWhiteSpace(shift) ? null : shift, null, null, page, true, _options.TwoLevel ? false : null)
-            { StationCodes = stationCodes, ExcludeVoided = true };
+            { StationCodes = stationCodes, ExcludeVoided = true, Ids = only };
         for (var attempt = 1; ; attempt++)
         {
             // R77 (Astra R76 M3): the reader's scope (shops, covered shifts, dated covers) is decided ONCE per attempt and used for the
@@ -2057,11 +2068,14 @@ public sealed class RegisterService
             // start again
             if (await ScopeAsync(u, query) is not { } scoped)
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
-            var before = await _store.ScopeStampAsync(scoped);
+            // R78 (Astra R77 M3): the size is checked FIRST (one grouped count in SQL), so a range over the limit is refused before
+            // its stamp is taken; R77 took the stamp (every booking's number and row version) and only then counted
             var inScope = (await _store.CountByShiftAsync(scoped with { Limit = 0 })).Where(c => (scoped.Status is null || c.Status == scoped.Status) && c.Status != SubmissionStatus.Voided).Sum(c => c.Count);
             if (inScope > ReviewRowsMax)
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Validation, "range_too_large", $"This range holds {inScope} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
                     inScope.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (_hook?.ScopeStamped is { } stamped) await stamped(attempt);
+            var before = await _store.ScopeStampAsync(scoped);
             var all = new List<SubmissionView>();
             var pageNo = 0;
             for (var q2 = scoped; ;)
@@ -2086,6 +2100,11 @@ public sealed class RegisterService
                 if (attempt < 3) continue;
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Unavailable, "rows_changing", "Bookings of this range were being changed while it was read. Try again in a moment.");
             }
+            // R78 (Astra R77 M4): the reader's account as it is NOW (active, and the role the request was made with), read fresh from
+            // the database after the read, as the token check reads it at the start of a request. R77 decided the scope again from the
+            // request's own identity, so a role removed during the read was not seen until the next request
+            if (await _master.ReadAccessAsync(u.Id) is not { Active: true } access || access.Role != u.Role)
+                return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Forbidden, "access_changed", "Your access to the register changed while this range was read, so nothing is shown. Sign in again.");
             return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Ok((members, all));
         }
     }
@@ -2119,6 +2138,10 @@ public sealed class RegisterService
         IReadOnlyList<DefectOption>? catalogue = null;
         async Task<string> OpName(string group, string? op) =>
             (catalogue ??= await _store.GetDefectsAsync()).FirstOrDefault(o => o.Category == "ReworkOperation" && o.Stage == group && o.Operation == op)?.Name ?? op ?? "";
+        // R78 (Astra R77 M3): the amendment chains of every booking with a recorded result, read in batches before the loop (R77 read
+        // each booking's chain with its own queries: four per booking, 40,000 for a range of 10,000 results)
+        var chains = await _store.ChainsAsync(views.Select(v => v.Submission).Where(x => x.Decisions.Any(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == x.CurrentVersion))
+            .Select(x => x.SubmissionId).ToList());
         foreach (var v in views)
         {
             var x = v.Submission; var p = x.Current;
@@ -2141,7 +2164,8 @@ public sealed class RegisterService
             var returned = x.Status == SubmissionStatus.Returned ? x.Decisions.LastOrDefault(d => d.Decision == Decisions.Return) : null;
             var outcome = x.Decisions.LastOrDefault(d => Decisions.IsOutcome(d.Decision) && d.VersionNo == x.CurrentVersion);
             // R66 (Astra R65 H1): what the result is established to have been recorded against ("unknown": the HOD reconciles it)
-            var bound = outcome is null ? null : await BindingOfAsync(x, outcome);
+            // R78 (Astra R77 M3): from the chains read in one batch above
+            var bound = outcome is null ? null : await BindingOfAsync(x, outcome, chains.TryGetValue(x.SubmissionId, out var ch) ? ch : null);
             var point = BookingPoints.Of(_options.Points, x.Kind, p)?.Code;
             var key = string.Join("|", x.ShopId, x.StationCode, x.ProductionDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), x.ShiftCode, x.Kind, p.ModelId, label.ToUpperInvariant(), withStatus ? x.Status : "*", point);
             members.Add((key, label, new ReviewEntry(x.SubmissionId, x.CurrentVersion, x.Status, v.StatusText, x.CreatedAt, x.CreatedBy, await Name(x.CreatedBy), x.StationCode, p.MachineId, qty, p.CastingDate,
