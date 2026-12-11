@@ -16,13 +16,13 @@ New integration tests (RegisterR78Tests), run against 7741c55's server with the 
        (Astra M4: no fresh authorization read)
 New hook test (RegisterR78HookTests): R78_M3_a_range_over_the_limit_is_refused_before_its_stamp needs the ScopeStamped hook, which
   7741c55 does not have, so it was not compiled there; on 7741c55 the count came after the stamp (code order).
-After (R78): 6 of 6 pass; full integration suite: see below.
+After (R78): 6 of 6 pass; full integration suite 259 of 259.
 
 Measurement on R78 (r78_measure.json; in-process server and SQL Server in Docker on one machine, allocations are the whole
 process's with EF command logging on):
-  20,000 bookings (10,000 MR CHATTERING rejections, 10,000 reworks each with a PASS): rows read in MEASURE_ROWS
-  resolve of one chosen booking: MEASURE_RESOLVE
-  refusal of a 20,001-booking range: MEASURE_REFUSED
+  20,000 bookings (10,000 MR CHATTERING rejections, 10,000 reworks each with a PASS): rows read in 7,994 ms, 11 SQL pages, 1,301.7 MB allocated (earlier run on the same code: 9,109 ms)
+  resolve of one chosen booking: 114 ms, 1 SQL page, 1.8 MB
+  refusal of a 20,001-booking range: 48 ms, 0 pages read, 0.4 MB
 
 == Tablet (register.js) ==
 Before: R6X_WWW=<R77 wwwroot from 7741c55> node tools/register/e2e/r78_workflow.js   ->  0 of 3 pass
