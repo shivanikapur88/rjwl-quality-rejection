@@ -1,30 +1,58 @@
 R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
-Before = R81 (5a157b9). After = R82 (this branch).
+Before = R81 (5a157b9), and the first R82 commit (f53994e). After = R82 at the branch head (f38d44d).
 
-r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 4
+r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 5
+   R81FAIL: r82_workflow individual_decisions
+   R81AssertionError [ERR_ASSERTION]: Correct Entry blocked
    R81  r82 M1 rejection payload 2031-02-29: Confirm on
    R81  r82 M1 rejection payload 2032-04-31: Confirm on
    R81  r82 M1 rejection payload 0000-01-01: Confirm on
    R81  r82 M1 rejection payload 2032-01-01junk: Confirm on
    R81  r82 M1 rejection payload "": Confirm on
    R81  r82 M1 rejection booking 2031-02-29: Confirm on
+   R81  r82 M1 rejection two different real days: Confirm on
    R81  r82 M1 rejection payload 2032-02-29: Confirm on
    R81  r82 M1 rejection payload null: Confirm on
    R81  r82 M1 rejection payload absent: Confirm on
+   R81  r82 invalid row day: Confirm on
    R81FAIL: r82_workflow m1_rejection_casting_date
-   R81AssertionError [ERR_ASSERTION]: rejection casting dates judged as a real day written exactly
-   R81  r82 M2 booking time 2031-02-29T07:02:00Z: Confirm on
-   R81  r82 M2 booking time 2032-02-30T07:02:00Z: Confirm on
-   R81  r82 M2 booking time 2032-03-02T25:00:00Z: Confirm off, said: could not be shown in full
-   R81  r82 M2 booking time 2032-03-02T07:02:00: Confirm on
-   R81  r82 M2 booking time 2032-03-02T07:02:00.1234567Z: Confirm on
+   R81AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   R81  r82 2032-03-01T00:15:00+05:30: Confirm on
    R81FAIL: r82_workflow m2_booking_time
-   R81AssertionError [ERR_ASSERTION]: booking times judged by the strict reader
+   R81AssertionError [ERR_ASSERTION]: offset converted on card
    R81FAIL: r82_workflow l1_validity_ownership
    R81AssertionError [ERR_ASSERTION]: another check's error is not cleared by typing
    R81FAIL: r82_workflow l1_range_order_wording
    R81AssertionError [ERR_ASSERTION]: timed out waiting for en: the To note
-r82_workflow.js on R82: 4 of 4
+r82_workflow.js on the first R82 commit f53994e (R6X_WWW = its wwwroot): 1 of 5
+   f539FAIL: r82_workflow individual_decisions
+   f539AssertionError [ERR_ASSERTION]: Correct Entry blocked
+   f539  r82 M1 rejection payload 2031-02-29: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 2032-04-31: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 0000-01-01: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 2032-01-01junk: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload "": Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection booking 2031-02-29: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection two different real days: Confirm on
+   f539  r82 M1 rejection payload 2032-02-29: Confirm on
+   f539  r82 M1 rejection payload null: Confirm on
+   f539  r82 M1 rejection payload absent: Confirm on
+   f539  r82 invalid row day: Confirm on
+   f539FAIL: r82_workflow m1_rejection_casting_date
+   f539AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   f539  r82 2032-03-01T00:15:00+05:30: Confirm on
+   f539FAIL: r82_workflow m2_booking_time
+   f539AssertionError [ERR_ASSERTION]: offset converted on card
+   f539  r82 L1 another check's error kept through typing and Save: "Synthetic other check"
+   f539FAIL: r82_workflow l1_validity_ownership
+   f539AssertionError [ERR_ASSERTION]: invalid
+   f539  r82 range en From 2032-03-01 after To: "To date changed to March 1, 2032 to match the From date."
+   f539  r82 range en To 2032-02-20 before From: "From date changed to February 20, 2032 to match the To date."
+   f539  r82 range hi From 2032-03-01 after To: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख 1 मार्च 2032 है।"
+   f539  r82 range hi To 2032-02-20 before From: "“से” की तारीख “तक” के बराबर कर दी गई। नई तारीख 20 फ़रवरी 2032 है।"
+   f539PASS: r82_workflow l1_range_order_wording
+r82_workflow.js on f38d44d: 5 of 5
+   R82PASS: r82_workflow individual_decisions
    R82  r82 M1 rejection payload 2031-02-29: Confirm off, said: could not be shown in full
    R82  r82 M1 the card reads: "Cast on 2031-02-29 · Shift S1"
    R82  r82 M1 rejection payload 2032-04-31: Confirm off, said: could not be shown in full
@@ -32,10 +60,14 @@ r82_workflow.js on R82: 4 of 4
    R82  r82 M1 rejection payload 2032-01-01junk: Confirm off, said: could not be shown in full
    R82  r82 M1 rejection payload "": Confirm off, said: could not be shown in full
    R82  r82 M1 rejection booking 2031-02-29: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection two different real days: Confirm off, said: could not be shown in full
    R82  r82 M1 rejection payload 2032-02-29: Confirm on
    R82  r82 M1 rejection payload null: Confirm on
    R82  r82 M1 rejection payload absent: Confirm on
+   R82  r82 invalid row day: Confirm off, said: could not be shown in full
    R82PASS: r82_workflow m1_rejection_casting_date
+   R82  r82 2032-03-01T00:15:00+05:30: Confirm on
+   R82  r82 2032-03-01T23:45:00-03:00: Confirm on
    R82  r82 M2 booking time 2031-02-29T07:02:00Z: Confirm off, said: could not be shown in full
    R82  r82 M2 booking time 2032-02-30T07:02:00Z: Confirm off, said: could not be shown in full
    R82  r82 M2 booking time 2032-03-02T25:00:00Z: Confirm off, said: could not be shown in full
@@ -61,9 +93,19 @@ Astra's independent R81 run (kept as reported): walkthrough 285 of 286; the fail
    the capture after it showed GDC Shop, Shift B, "Shift ended — exceptions open" and the pending handover, which points to the page being
    read before the card after the close was drawn (Astra: cause not proven). R82 waits (bounded) for that shift's answer after the close and the card drawn from it.
 
-Full real-API run on R82
+Full real-API run on f53994e (first R82 commit)
    bundle 06c4f36f7dbe1cf6 (14 files)
    b14_recovery.js: 176 PASS, 0 FAIL (r55-r67, r69-r82)
    walkthrough: 286 of 286, 91 screenshots, axe on 15 screens (check 09 and B3 H4 bound to their shift)
    r59_screens.js: 123 of 123, 19 screenshots (weld row: booking 65675b63…8ba8 version 1, card and server)
    r77_rehearsal: 33 of 33
+   integration on SQL Server: 265 of 265
+
+Full real-API run on f38d44d (branch head; the evidence JSON files come from this run)
+   bundle 850fe8d090fa52e7 (14 files)
+   b14_recovery.js: 177 PASS, 0 FAIL (r55-r67, r69-r82; r82 has 5 checks)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: selected 40a28cb4…fc35 v1, sent booking 40a28cb4…fc35 version 1, card and server)
+   r77_rehearsal: 33 of 33
+   reconciliation totals, walkthrough days and expected export: unchanged (ids, timestamps and the run-clock shift differ)
+   unit: 641 of 641. Integration not run again: f38d44d changes no C#, server, test project or db file
