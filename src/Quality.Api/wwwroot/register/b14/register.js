@@ -54,7 +54,19 @@
    *  the booking's own, so it never changes with the page, the filter or the order, and two bookings whose numbers start alike
    *  (abcd1234) are still told apart. */
   const bookingRef = id => { const h = String(id || '').replace(/-/g, '').toLowerCase(); return /^[0-9a-f]{32}$/.test(h) ? `${h.slice(0, 8)}…${h.slice(-4)}` : String(id || '').slice(0, 8); };
+  // R80 (owner's R79 review 1, 2): the server's bounds, held on the tablet too
+  const QTY_MAX = 99999, COUNT_MAX = 999999, RANGE_DAYS = 31;
+  const QTY_MAX_SAID = 'Enter a number of 99999 or less.', COUNT_MAX_SAID = 'Enter a number of 999999 or less.';
+  const RANGE_MOVED = 'A range can be up to 31 days, so the other date was moved.';
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  /** R80 (owner's R79 review 2): a review or sheet range is up to 31 days counting both ends, as the server takes it. Moving one
+   *  end past that (or before the other end) moves the other end with it, and the screen says so once. */
+  const keepRange = (q, fk, tk, moved) => {
+    if (q[tk] < q[fk]) { if (moved === fk) q[tk] = q[fk]; else q[fk] = q[tk]; }
+    const span = Math.round((Date.parse(q[tk] + 'T00:00:00Z') - Date.parse(q[fk] + 'T00:00:00Z')) / 864e5) + 1;
+    if (span > RANGE_DAYS) { if (moved === fk) q[tk] = addDays(q[fk], RANGE_DAYS - 1); else q[fk] = addDays(q[tk], -(RANGE_DAYS - 1)); q.rangeMoved = fk; }
+  };
+  const rangeMovedNote = (q, fk) => { if (q.rangeMoved !== fk) return ''; q.rangeMoved = null; return el('p', { class: 'note', role: 'status', text: RANGE_MOVED }); };
 
   let toastTimer = null;
   /** R52 (Fable UI/UX F01): the outcome of a Close is also kept on the handover card drawn next (a toast goes after 5 seconds).
@@ -1848,7 +1860,7 @@
     const field = (label, input, hint) => { const id = input.id || (input.id = nid('f')); return el('div', {}, el('label', { for: id, text: label }), input, hint ? el('p', { class: 'hint', text: hint }) : null); };
     const radios = (legend, name, options, value, onpick) => el('fieldset', {}, el('legend', { text: legend }), el('div', { class: 'choices' }, options.map(o =>
       el('label', { class: 'choice' }, el('input', { type: 'radio', name, value: o.value, checked: String(o.value) === String(value), onchange: () => onpick(o.value) }), el('span', {}, o.label, o.small ? el('small', { text: o.small }) : null)))));
-    const num = (name, value, min) => el('input', { type: 'number', name, inputmode: 'numeric', min: String(min), max: '99999', step: '1', value: value ?? '', oninput: e => {
+    const num = (name, value, min, max = 99999) => el('input', { type: 'number', name, inputmode: 'numeric', min: String(min), max: String(max), step: '1', value: value ?? '', oninput: e => {
       v[name] = e.target.value === '' ? null : Number(e.target.value);
       // only a change between "0" and "made parts" changes the form; redraw then, and keep the cursor in the count
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
@@ -1954,7 +1966,7 @@
           fields.append(radios('Area counted', 'wipLocation', [{ value: 'HT', label: 'Heat treatment WIP' }, { value: 'MC', label: 'Machining WIP' }], v.wipLocation, x => { v.wipLocation = x; }));
           fields.append(radios('Count timing', 'wipBoundary', ['', 'Opening', 'Closing'].map(value => ({ value, label: stockTiming(value) })),
             v.wipBoundary || '', value => { v.wipBoundary = value; }));
-          fields.append(field('Counted quantity', num('countedQuantity', v.countedQuantity, 0), 'A count is stock at this moment, not a movement. Enter 0 if the area is empty.'));
+          fields.append(field('Counted quantity', num('countedQuantity', v.countedQuantity, 0, 999999), 'A count is stock at this moment, not a movement. Enter 0 if the area is empty.'));
           break;
         }
       }
@@ -2146,6 +2158,7 @@
     switch (kind) {
       case 'Production':
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
+        if (p.produced > QTY_MAX) return QTY_MAX_SAID;   // R80: the server's bound, said before Save
         if (p.produced > 0 && !p.modelId) return 'Choose the model.';
         if (p.produced > 0 && station.stage === 'GDC' && !p.dieId) return 'Choose the die that cast the wheels.';
         break;
@@ -2153,6 +2166,7 @@
         if (!p.category) return 'Choose what was rejected.';
         if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
         if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
+        if (p.quantity > QTY_MAX) return QTY_MAX_SAID;
         if (!p.modelId) return 'Choose the model.';
         if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
         if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
@@ -2165,10 +2179,10 @@
           if (!p.reworkOperation) return 'Choose the rework operation.';
           if (!p.defect) return 'Choose the phenomenon (what was reworked).';
         }
-        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; break;
+        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; if (p.operations > QTY_MAX) return QTY_MAX_SAID; break;
       case 'LeakTest': if (!p.wheelId) return 'Enter the wheel number.'; if (!p.castingDate) return "Enter the wheel's casting date."; if (!p.leakResult) return 'Choose Pass or Fail.'; break;
-      case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; break;
-      case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; break;
+      case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; if (p.quantity > QTY_MAX) return QTY_MAX_SAID; break;
+      case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; if (p.countedQuantity > COUNT_MAX) return COUNT_MAX_SAID; break;
     }
     const opt = kind === 'Rejection' ? (S.catalogue[station.code] || []).find(o => o.category === p.category && o.name === p.defect)
       : kind === 'Rework' ? (S.catalogue[station.code] || []).find(o => o.category === 'ReworkCause' && o.stage === p.reworkStage && o.operation === p.reworkOperation && o.name === p.defect) : null;
@@ -2534,9 +2548,9 @@
     if (!q.sFrom) q.sFrom = q.date;
     if (!q.sTo) q.sTo = q.date;
     const f = (label, input) => { input.id = nid('s'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
-    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; if (q.sTo < q.sFrom) q.sTo = q.sFrom; go('rejsheets'); } } });
-    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; if (q.sFrom > q.sTo) q.sFrom = q.sTo; go('rejsheets'); } } });
-    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rejection sheets' }), el('div', { class: 'filters' }, f('From', from), f('To', to)),
+    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sFrom'); go('rejsheets'); } } });
+    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sTo'); go('rejsheets'); } } });
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rejection sheets' }), el('div', { class: 'filters' }, f('From', from), f('To', to)), rangeMovedNote(q, 'sFrom'),
       el('p', { class: 'muted', text: 'The six booking points laid out as the plant\'s revised sheets, from approved bookings. Each figure shows the bookings it comes from.' })));
     const sess = S.session, v0 = S.visit;
     const r = await call(`/api/register/sheets/views?from=${q.sFrom}&to=${q.sTo}`);
@@ -2666,8 +2680,8 @@
     if (!q.rTo) q.rTo = q.date;
     const f = (label, input) => { input.id = nid('r'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
     const shop = el('select', { onchange: e => { q.shopId = Number(e.target.value); q.aPages = null; q.rPages = null; go('review'); } }, (S.ctx.shops || []).map(s => el('option', { value: s.id, text: s.name, selected: s.id === q.shopId })));
-    const from = el('input', { type: 'date', value: q.rFrom, onchange: e => { if (e.target.value) { q.rFrom = e.target.value; if (q.rTo < q.rFrom) q.rTo = q.rFrom; q.aPages = null; q.rPages = null; go('review'); } } });
-    const to = el('input', { type: 'date', value: q.rTo, onchange: e => { if (e.target.value) { q.rTo = e.target.value; if (q.rFrom > q.rTo) q.rFrom = q.rTo; q.aPages = null; q.rPages = null; go('review'); } } });
+    const from = el('input', { type: 'date', value: q.rFrom, onchange: e => { if (e.target.value) { q.rFrom = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rFrom'); q.aPages = null; q.rPages = null; go('review'); } } });
+    const to = el('input', { type: 'date', value: q.rTo, onchange: e => { if (e.target.value) { q.rTo = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rTo'); q.aPages = null; q.rPages = null; go('review'); } } });
     const status = el('select', { onchange: e => { q.rStatus = e.target.value; q.rOpen = null; q.rPages = null; go('review'); } },
       [...(rowsOn ? [['Rows', 'Summary by model and defect']] : []), ['Submitted', 'Awaiting verification'], ['Verified', 'Verified, awaiting approval'], ['Returned', 'Returned (wrong entry)']].map(([v, t]) => el('option', { value: v, text: t, selected: v === q.rStatus })));
     // R57 (Astra R56 M2): the shift is filtered by the server, and a range with more bookings than one page is read page by page,
@@ -2702,7 +2716,7 @@
     if (q.rDefect != null && !defects.includes(q.rDefect)) q.rDefect = null;
     const model = el('select', { onchange: e => { q.rModel = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All models' }), models.map(m => el('option', { value: m, text: modelLabel(m), selected: String(m) === String(q.rModel) })));
     const defect = el('select', { onchange: e => { q.rDefect = e.target.value || null; draw(); } }, el('option', { value: '', text: 'All defects' }), defects.map(d => el('option', { value: d, text: d || '–', selected: d === q.rDefect })));
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), groupsCfg.length ? f('Review group', rGroup) : '', f('Model', model), f('Defect', defect))));
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('Shop', shop), f('From', from), f('To', to), f('Show', status), f('Shift', rShift), groupsCfg.length ? f('Review group', rGroup) : '', f('Model', model), f('Defect', defect)), rangeMovedNote(q, 'rFrom')));
     const card = el('section', { class: 'card', 'aria-labelledby': 'rsTitle' });
     body.append(card);
     if (isPlantQm()) { await hodResolutionsWaiting(body); await amendmentsWaiting(body, r.watermark); }
@@ -2777,7 +2791,7 @@
     // (range_too_large says to choose fewer days, one shift or one review group: those controls are here); R75 drew them after the read
     const filters = el('div', { class: 'filters' }, c.f('Shop', c.shop), c.f('From', c.from), c.f('To', c.to), c.f('Show', c.status), c.f('Shift', c.rShift),
       c.groupsCfg.length ? c.f('Review group', c.rGroup) : '');
-    body.append(el('section', { class: 'card' }, filters));
+    body.append(el('section', { class: 'card' }, filters, rangeMovedNote(q, 'rFrom')));
     let r;
     try { r = await call(rowsUrl); }
     catch (x) {
@@ -3133,6 +3147,9 @@
   // refuses it without naming the group, so a record holding one is damaged, and it is never sent or looked up
   const isGuid = v => typeof v === 'string' && GUID_RE.test(v) && !/^[0-]+$/.test(v);
   const posInt = v => Number.isInteger(v) && v > 0 && v <= 2147483647;
+  // R80 (owner's R79 review 1): a booking's quantity is held to the server's bounds (RegisterRules.Pos: 1..99999; a WIP count
+  // 0..999999), so a transfer of 100000 is never shown as a booking that can be confirmed, nor saved from the form
+  const posQty = v => posInt(v) && v <= QTY_MAX;
   /** The signer named in a record: its uid as text, undefined when none is named, null when the name cannot be read. A cut-off text
    *  names its signer only when the whole number is there ("uid":44 followed by "," or "}").
    *  R64 (Astra R63 M1): a quoted number with its closing quote ("uid":"44") is whole too, even at the very end of a cut-off text. */
@@ -3905,23 +3922,24 @@
   function payloadKnown(kind, p, qty) {
     const word = v => typeof v === 'string' && v.trim() !== '';
     const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    const isoDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v.slice(0, 10) + 'T00:00:00Z'));
     switch (kind) {
       case 'Rejection':
-        return REJECT_CATS.includes(p.category) && (!['Casting', 'MR', 'CRAM'].includes(p.category) || word(p.defect)) && posInt(p.quantity) && p.quantity === qty;
+        return REJECT_CATS.includes(p.category) && (!['Casting', 'MR', 'CRAM'].includes(p.category) || word(p.defect)) && posQty(p.quantity) && p.quantity === qty;
       case 'Rework':
-        if (!posInt(p.operations) || p.operations !== qty) return false;
+        if (!posQty(p.operations) || p.operations !== qty) return false;
         return isGroup(p.reworkStage) ? word(p.bookingPoint) && word(p.reworkOperation) && word(p.defect)
           : REWORK_OLD_STAGES.includes(p.reworkStage) && REWORK_OLD_OPS.includes(p.reworkOperation);
       case 'LeakTest':
-        return qty === 1 && word(p.wheelId) && (p.leakResult === 'Pass' || p.leakResult === 'Fail');
+        return qty === 1 && word(p.wheelId) && isoDay(p.castingDate) && (p.leakResult === 'Pass' || p.leakResult === 'Fail');   // R80: the casting date, as the server requires
       case 'Production':
-        return qty === 1 && posInt(p.machineId) && whole(p.produced, 0, 99999);
+        return qty === 1 && posInt(p.machineId) && whole(p.produced, 0, QTY_MAX);
       case 'Transfer':
         return qty === 1 && (p.direction === 'Transfer' || p.direction === 'Return') && MOVE_PLACES.includes(p.fromLocation) && MOVE_PLACES.includes(p.toLocation)
-          && p.fromLocation !== p.toLocation && posInt(p.quantity);
+          && p.fromLocation !== p.toLocation && posQty(p.quantity);
       case 'WipCount':
         return qty === 1 && (p.wipLocation === 'HT' || p.wipLocation === 'MC') && (p.wipBoundary == null || p.wipBoundary === 'Opening' || p.wipBoundary === 'Closing')
-          && whole(p.countedQuantity, 0, 999999);
+          && whole(p.countedQuantity, 0, COUNT_MAX);
       default: return false;   // a kind this tablet does not know is never confirmed
     }
   }

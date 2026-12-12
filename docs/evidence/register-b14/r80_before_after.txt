@@ -1,0 +1,68 @@
+R80 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
+Before = R79 (de1fb99). After = R80 (this branch).
+
+1. Quantity bounds on the tablet (owner's R79 review, 1)
+   r80_workflow.js on the R79 tablet code (R6X_WWW = R79 wwwroot): 0 of 3
+     R79   r80 1 transfer of 99999: Confirm on
+     R79   r80 1 transfer of 100000: Confirm on
+     R79   r80 1 rejection of 99999 wheels: Confirm on
+     R79   r80 1 rejection of 100000 wheels: Confirm on
+     R79   r80 1 rework of 99999 operations: Confirm on
+     R79   r80 1 rework of 100000 operations: Confirm on
+     R79   r80 1 production of 99999: Confirm on
+     R79   r80 1 production of 100000: Confirm off, said: could not be shown in full
+     R79   r80 1 WIP count of 999999: Confirm on
+     R79   r80 1 WIP count of 1000000: Confirm off, said: could not be shown in full
+     R79   r80 1 leak test with its casting date: Confirm on
+     R79   r80 1 leak test with no casting date: Confirm on
+     R79   r80 1 leak test with casting date "soon": Confirm on
+     R79 q1_form_bounds: with the browser's own check (the input's max 99999) Save was stopped; with it off, the
+         tablet's own check gave no sentence ("Enter a number of 99999 or less." never shown)
+   r80_workflow.js on R80: 3 of 3
+     R80   r80 1 transfer of 99999: Confirm on
+     R80   r80 1 transfer of 100000: Confirm off, said: could not be shown in full
+     R80   r80 1 rejection of 99999 wheels: Confirm on
+     R80   r80 1 rejection of 100000 wheels: Confirm off, said: could not be shown in full
+     R80   r80 1 rework of 99999 operations: Confirm on
+     R80   r80 1 rework of 100000 operations: Confirm off, said: could not be shown in full
+     R80   r80 1 production of 99999: Confirm on
+     R80   r80 1 production of 100000: Confirm off, said: could not be shown in full
+     R80   r80 1 WIP count of 999999: Confirm on
+     R80   r80 1 WIP count of 1000000: Confirm off, said: could not be shown in full
+     R80   r80 1 leak test with its casting date: Confirm on
+     R80   r80 1 leak test with no casting date: Confirm off, said: could not be shown in full
+     R80   r80 1 leak test with casting date "soon": Confirm off, said: could not be shown in full
+     R80   r80 1 form: transfer of 100000 refused before Save
+     R80   r80 1 form: WIP count of 1000000 refused before Save
+
+2. A 31-day range counting both ends (owner's R79 review, 2)
+   RegisterR80Tests.R80_a_range_is_up_to_31_days_counting_both_ends_on_every_review_and_sheet_read
+     on R79's server (de1fb99 + this test file): FAILED at the first read of 32 days
+       "32 days, summary: 200" (R79 refused only from 33 days: to - from > 31)
+     on R80: passed (31 and 1 days: 200 on summary, rows, resolve and sheets; 32 and 40 days: 400 range_invalid on each)
+   r80_workflow.js q2_range_31_days
+     R79: no range kept on the tablet (From 2032-01-22 with To 2032-03-02 asked for 41 days); FAIL
+     R80   r80 2 From 2032-01-22: asked 2032-01-22 – 2032-02-21 (31 days)
+     R80   r80 2 To 2032-02-22: asked 2032-01-23 – 2032-02-22 (31 days)
+
+3. Test isolation (owner's R79 review, 3)
+   Every integration test's days were listed (literal dates with their AddDays offsets) and the overlapping pairs read:
+     R57_M1 (paging) and R57_H3: real. M1 paged every station's Submitted bookings of 2033-04-04; H3 books again onto
+       2033-04-04 at the same station (GDC-CAST). Order-dependent.
+     R56_H4 and R56_M1: no effect (M1 books on 2033-03-06; 03-04 is only a casting date in its payload).
+     R79 row page and R79 measurement: no effect (the row page's date + 3 is a key outside the range asked for).
+     R60, R61, R62 around 2026-12-07: R60 and R61 read by their own machine; R62 reads GDC-wide. Checked by putting 250
+       other GDC rows into R62's range first: still passed.
+   Reproduction (a scratch test, not committed, that runs R57_H3 and then R57_M1 in one database):
+     R79 (M1 on 2033-04-04): failed Quality.Tests.Integration.RegisterTests.R80Scratch_R57_M1_after_R57_H3 (6s 391ms)
+     R79 (M1 on 2033-04-04):   Expected: List<Guid>                            [84c0e48c-b8d7-42ef-9fb7-319892215a89, 2b425b94-9ed0-47c7-9a9f-683d70bdd621]
+     R79 (M1 on 2033-04-04):   Actual:   ListSelectIterator<JsonElement, Guid> [3612e22b-7978-4e3c-b560-a671587e7bec, 84c0e48c-b8d7-42ef-9fb7-319892215a89]
+     R80 (M1 on 2033-04-14): passed (total 1, succeeded 1)
+   Full integration run on R80: see integration_tests.txt.
+
+Older checks run again on R80
+   r79_workflow.js: 9 of 9 (as on R79).
+   b14_recovery.js (r55–r67, r69–r80, real browser): 169 PASS, 0 FAIL (R79's 166 and the 3 R80 checks).
+   Full real-API run: walkthrough 286 of 286, R59 screens 123 of 123, R77 rehearsal 33 of 33. A first full run stopped once
+     in the R59 screens (a 30 s wait for the weld row's Open button after Rework PASS); the R59 screens alone and a second
+     full run passed. The R80 changes are not on that path.
