@@ -318,7 +318,14 @@ async function axeAt(page, name, view) {
     await vp.locator('tr.drill').getByRole('button', { name: 'Rework PASS', exact: true }).first().click();
     await axeAt(vp, 'rework PASS dialog open', 'phone'); await axeAt(vp, 'rework PASS dialog open', 'tablet');
     await vp.locator('#dlgOk').click(); await settle(vp);
-    if (!(await vp.getByText(/Rework PASS recorded by/).count())) { await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp); }
+    // R81 (Astra R80 L2): after the result is recorded the screen is drawn again; the row may be open (its button reads Close) or
+    // closed (Open). Wait (bounded) for the recorded line or either state of the row's button, open the row only when it is closed,
+    // then wait for the recorded line. (R80 checked once and then waited only for Open, which a redrawn open row never shows.)
+    const passRow = vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' });
+    const recorded = vp.getByText(/Rework PASS recorded by/);
+    await recorded.or(passRow.getByRole('button', { name: /^(Open|Close)$/ })).first().waitFor({ timeout: 30000 }).catch(() => { });
+    if (!(await recorded.count()) && await passRow.getByRole('button', { name: 'Open', exact: true }).count()) { await passRow.getByRole('button', { name: 'Open', exact: true }).click(); await settle(vp); }
+    await recorded.first().waitFor({ timeout: 30000 }).catch(() => { });
     check('verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry', (await vp.getByText(/Rework PASS recorded by Synthetic/).count()) >= 1 &&
       (await listOf('qm.a', 'CNC', 'Submitted')).some(x => (x.submission.decisions || []).some(d => d.decision === 'ReworkPass')));
     await shot(vp, 'r59_verifier_rework_pass', 'desktop', 'Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry');

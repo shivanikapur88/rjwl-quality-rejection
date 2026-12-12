@@ -1016,6 +1016,24 @@ The owner tested R79 (`de1fb99`) on synthetic data and a disposable SQL Server: 
 
 **Decision (Astra, R78 review), unchanged:** one supervised release-signed tablet on the isolated synthetic instance: **yes, for diagnosis**. Plant-server installation, parallel running and live capture: **on hold**. The plant sheets and the DPR stay in use.
 
+## Round R81 (Astra's review of R80)
+
+Astra's decision on R80: R80 resolves the owner's three R79 issues, and the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis only. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay **on hold**. R81 carries Astra's M1, L1 and L2 and the range-note suggestion.
+
+| Finding | R81 |
+|---|---|
+| M1. Invalid casting dates remained confirmable | `isoDay` now takes exactly `yyyy-mm-dd` and a real day: year 1 to 9999 (as the server's `DateOnly`), month 1 to 12, and a day that month has. R80 read the first ten characters through `Date.parse`, which rolls 2031-02-29 over to 1 March, takes year 0 and ignored trailing text. The calendar rule is one helper, `realDate`, now used by both the casting date and the server-time reader (`timeOf`), which had its own copy. On the operator form, a casting date that is not a real day is refused with "Enter the wheel's casting date.". Test `r81_workflow.js m1_casting_dates_in_confirmation`: 2032-02-29 is confirmable; 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk, 2032-02-29T00:00:00 and "soon" are not, and nothing is sent |
+| L1. Keep native validation enabled | The browser's own checks stay on. They are not turned off, and the `novalidate` property name is left as it is. Each control the browser finds wrong is given the tablet's sentence (`setCustomValidity` on the `invalid` event) before the browser shows it, so its message is in the tablet's words and language: "Enter a whole number.", "Enter a number of 99999 or less." (or 999999, or another highest number), "Enter a number of {0} or more.", "Choose a date on or before {0}." (the latest casting date), "Choose a date on or after {0}.", "Enter the complete date.", "Fill in this field.". The sentence is cleared on the next input, so the browser judges a changed value afresh. The tablet's own check (`check()`) now also refuses fractions ("Enter a whole number.") for parts made, rejected, reworked, moved and counted. Test `r81_workflow.js l1_form_messages`, in English and in Hindi: 1.5 and 100,000 are stopped by the browser with the tablet's sentence; 1.5 is refused by the tablet's own check with the browser's check off; a casting date after the production day is stopped with the latest date named; 2 is sent |
+| Range note (Astra's suggestion) | The note names the date that moved and its new value: "The maximum range is 31 days. To date changed to 21 February 2032." (or "From date changed to …"). A From chosen after To, or a To before From, now says so too: "To date changed to {0}, so it is not before the From date." / "From date changed to {0}, so it is not after the To date.". In R80 that case moved the date silently. All with Hindi. Test `r81_workflow.js l1_range_notes` |
+| L2. Timing-sensitive browser assertions | Walkthrough check 09 waits (bounded, 30 s) for either valid state of the handover view (the *Close shift* button, or the shift already Closed with who worked it), then for the closed state, instead of network idle plus 150 ms. The R59 weld-row step waits for the recorded line or either state of the row's button (*Open* or *Close*), opens the row only when it is closed, then waits for the recorded line. R80 waited only for *Open*, which a redrawn open row never shows. The business assertions are unchanged |
+| Isolation (Astra's recommendation) | `R61_H3_H4_a_month_end_HOD_correction…` reads exact handover totals of its shop and shift (1 awaiting another HOD, 1 awaiting verification). It shared 29 May 2034 with R60, R61_H6 and R62, and now has a month-end day of its own, 27 July 2034, with July closed on 5 August. The other shared days Astra listed assert specific booking identities or outcomes and are left as they are |
+
+**Older checks changed:** `r80_workflow.js q2_range_31_days` accepts the new note wording as well as R80's.
+
+**Upgrade:** no schema change and no script. The tablet bundle changes (R81 bundle in `sw.js`). Mixed builds are not affected: the server is unchanged.
+
+**Decision (Astra, R80 review):** the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed builds run separately. Physical tablet acceptance is still required. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

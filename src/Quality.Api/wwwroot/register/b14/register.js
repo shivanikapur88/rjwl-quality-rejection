@@ -57,16 +57,51 @@
   // R80 (owner's R79 review 1, 2): the server's bounds, held on the tablet too
   const QTY_MAX = 99999, COUNT_MAX = 999999, RANGE_DAYS = 31;
   const QTY_MAX_SAID = 'Enter a number of 99999 or less.', COUNT_MAX_SAID = 'Enter a number of 999999 or less.';
-  const RANGE_MOVED = 'A range can be up to 31 days, so the other date was moved.';
+  // R81 (Astra R80 L1): a whole number, as the server's whole-number fields take it (1.5 is not a quantity)
+  const WHOLE_SAID = 'Enter a whole number.';
+  const VALUE_MISSING_SAID = 'Fill in this field.';
+  const NUMBER_MAX_SAID = 'Enter a number of {0} or less.';
+  const NUMBER_MIN_SAID = 'Enter a number of {0} or more.';
+  const DATE_BAD_SAID = 'Enter the complete date.';
+  const DATE_MAX_SAID = 'Choose a date on or before {0}.';
+  const DATE_MIN_SAID = 'Choose a date on or after {0}.';
+  // R81 (Astra R80 range note): the note names the date that moved and the date it moved to
+  const RANGE_TO_MOVED = 'The maximum range is 31 days. To date changed to {0}.';
+  const RANGE_FROM_MOVED = 'The maximum range is 31 days. From date changed to {0}.';
+  const ORDER_TO_MOVED = 'To date changed to {0}, so it is not before the From date.';
+  const ORDER_FROM_MOVED = 'From date changed to {0}, so it is not after the To date.';
+  /** R81 (Astra R80 M1): a day of the calendar: year 1 to 9999 (as the server's DateOnly), month 1 to 12, and a day that month has
+   *  (no 29 February outside a leap year, no 31 April). Shared by the casting date and the server's times (timeOf). */
+  const realDate = (y, mo, d) => {
+    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0), days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    return Number.isInteger(y) && Number.isInteger(mo) && Number.isInteger(d) && y >= 1 && y <= 9999 && mo >= 1 && mo <= 12 && d >= 1 && d <= days[mo - 1];
+  };
+  /** R81 (Astra R80 M1): exactly yyyy-mm-dd and a real day (R80 read the first ten characters through Date.parse, which rolls
+   *  2031-02-29 over to 1 March, takes year 0 and ignored anything after the day). */
+  const isoDay = v => { const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null; return !!m && realDate(+m[1], +m[2], +m[3]); };
+  const fmtLongDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'long', year: 'numeric' });
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   /** R80 (owner's R79 review 2): a review or sheet range is up to 31 days counting both ends, as the server takes it. Moving one
-   *  end past that (or before the other end) moves the other end with it, and the screen says so once. */
+   *  end past that (or before the other end) moves the other end with it, and the screen says so once.
+   *  R81 (Astra R80): the note names the date that moved and its new value, and a range turned round (From after To) says so too. */
   const keepRange = (q, fk, tk, moved) => {
-    if (q[tk] < q[fk]) { if (moved === fk) q[tk] = q[fk]; else q[fk] = q[tk]; }
+    let said = null, day = null;
+    if (q[tk] < q[fk]) {
+      if (moved === fk) { q[tk] = q[fk]; said = ORDER_TO_MOVED; day = q[tk]; } else { q[fk] = q[tk]; said = ORDER_FROM_MOVED; day = q[fk]; }
+    }
     const span = Math.round((Date.parse(q[tk] + 'T00:00:00Z') - Date.parse(q[fk] + 'T00:00:00Z')) / 864e5) + 1;
-    if (span > RANGE_DAYS) { if (moved === fk) q[tk] = addDays(q[fk], RANGE_DAYS - 1); else q[fk] = addDays(q[tk], -(RANGE_DAYS - 1)); q.rangeMoved = fk; }
+    if (span > RANGE_DAYS) {
+      if (moved === fk) { q[tk] = addDays(q[fk], RANGE_DAYS - 1); said = RANGE_TO_MOVED; day = q[tk]; }
+      else { q[fk] = addDays(q[tk], -(RANGE_DAYS - 1)); said = RANGE_FROM_MOVED; day = q[fk]; }
+    }
+    q.rangeMoved = said ? { card: fk, said, day } : null;
   };
-  const rangeMovedNote = (q, fk) => { if (q.rangeMoved !== fk) return ''; q.rangeMoved = null; return el('p', { class: 'note', role: 'status', text: RANGE_MOVED }); };
+  const rangeMovedNote = (q, fk) => {
+    const m = q.rangeMoved;
+    if (!m || m.card !== fk) return '';
+    q.rangeMoved = null;
+    return el('p', { class: 'note', role: 'status', text: T(m.said, fmtLongDate(m.day)) });
+  };
 
   let toastTimer = null;
   /** R52 (Fable UI/UX F01): the outcome of a Close is also kept on the handover card drawn next (a toast goes after 5 seconds).
@@ -194,6 +229,25 @@
     if (signoutNews(g) && s && s.token) endedElsewhere();
   };
   window.addEventListener('focus', checkSignedOut);
+  /** R81 (Astra R80 L1): the browser keeps its own checks on every form (whole numbers, the lowest and highest number, the latest
+   *  date, a field that must be filled), and says them in the tablet's words and language. Each control the browser finds wrong is
+   *  given the tablet's sentence before the browser shows it; the sentence is cleared as soon as the field is changed, so the
+   *  browser then judges the new value afresh. A case without a sentence here keeps the browser's own message. */
+  const validitySaid = n => {
+    const v = n.validity;
+    if (n.type === 'date' && v.badInput) return T(DATE_BAD_SAID);
+    if (v.badInput || v.stepMismatch) return T(WHOLE_SAID);
+    if (v.valueMissing) return T(VALUE_MISSING_SAID);
+    if (n.type === 'number' && v.rangeOverflow) return n.max === String(COUNT_MAX) ? T(COUNT_MAX_SAID) : n.max === String(QTY_MAX) ? T(QTY_MAX_SAID) : T(NUMBER_MAX_SAID, n.max);
+    if (n.type === 'number' && v.rangeUnderflow) return T(NUMBER_MIN_SAID, n.min);
+    if (n.type === 'date' && v.rangeOverflow && isoDay(n.max)) return T(DATE_MAX_SAID, fmtLongDate(n.max));
+    if (n.type === 'date' && v.rangeUnderflow && isoDay(n.min)) return T(DATE_MIN_SAID, fmtLongDate(n.min));
+    return '';
+  };
+  document.addEventListener('invalid', e => { const n = e.target; if (n && n.setCustomValidity && n.validity && !n.validity.customError) n.setCustomValidity(validitySaid(n)); }, true);
+  const clearSaid = e => { const n = e.target; if (n && n.setCustomValidity && n.validity && n.validity.customError) n.setCustomValidity(''); };
+  document.addEventListener('input', clearSaid, true);
+  document.addEventListener('change', clearSaid, true);
   window.addEventListener('pageshow', checkSignedOut);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
   const dashboardLink = () => { const a = $('toDash'); const d = readKey(DKEY); if (a) a.hidden = !(d && d.token); };
@@ -2145,6 +2199,8 @@
     const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
     if (needMachine && !p.machineId) return 'Choose the machine.';
     if (noMach && !keepMachine) delete p.machineId;
+    // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
+    if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
@@ -2158,6 +2214,7 @@
     switch (kind) {
       case 'Production':
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
+        if (!Number.isInteger(p.produced)) return WHOLE_SAID;   // R81: 1.5 is not a count
         if (p.produced > QTY_MAX) return QTY_MAX_SAID;   // R80: the server's bound, said before Save
         if (p.produced > 0 && !p.modelId) return 'Choose the model.';
         if (p.produced > 0 && station.stage === 'GDC' && !p.dieId) return 'Choose the die that cast the wheels.';
@@ -2166,6 +2223,7 @@
         if (!p.category) return 'Choose what was rejected.';
         if (['Casting', 'MR', 'CRAM'].includes(p.category) && !p.defect) return 'Choose the defect.';
         if (!(p.quantity >= 1)) return 'Enter how many parts were rejected (1 or more).';
+        if (!Number.isInteger(p.quantity)) return WHOLE_SAID;
         if (p.quantity > QTY_MAX) return QTY_MAX_SAID;
         if (!p.modelId) return 'Choose the model.';
         if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
@@ -2179,10 +2237,10 @@
           if (!p.reworkOperation) return 'Choose the rework operation.';
           if (!p.defect) return 'Choose the phenomenon (what was reworked).';
         }
-        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; if (p.operations > QTY_MAX) return QTY_MAX_SAID; break;
+        if (!p.reworkOperation) return 'Choose the rework operation.'; if (!(p.operations >= 1)) return 'Enter how many operations were done (1 or more).'; if (!Number.isInteger(p.operations)) return WHOLE_SAID; if (p.operations > QTY_MAX) return QTY_MAX_SAID; break;
       case 'LeakTest': if (!p.wheelId) return 'Enter the wheel number.'; if (!p.castingDate) return "Enter the wheel's casting date."; if (!p.leakResult) return 'Choose Pass or Fail.'; break;
-      case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; if (p.quantity > QTY_MAX) return QTY_MAX_SAID; break;
-      case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; if (p.countedQuantity > COUNT_MAX) return COUNT_MAX_SAID; break;
+      case 'Transfer': if (!p.fromLocation || !p.toLocation || p.fromLocation === p.toLocation) return 'Choose two different locations.'; if (!(p.quantity >= 1)) return 'Enter the quantity moved (1 or more).'; if (!Number.isInteger(p.quantity)) return WHOLE_SAID; if (p.quantity > QTY_MAX) return QTY_MAX_SAID; break;
+      case 'WipCount': if (p.countedQuantity === undefined || !(p.countedQuantity >= 0)) return 'Enter the counted quantity; enter 0 if the area is empty.'; if (!Number.isInteger(p.countedQuantity)) return WHOLE_SAID; if (p.countedQuantity > COUNT_MAX) return COUNT_MAX_SAID; break;
     }
     const opt = kind === 'Rejection' ? (S.catalogue[station.code] || []).find(o => o.category === p.category && o.name === p.defect)
       : kind === 'Rework' ? (S.catalogue[station.code] || []).find(o => o.category === 'ReworkCause' && o.stage === p.reworkStage && o.operation === p.reworkOperation && o.name === p.defect) : null;
@@ -3922,7 +3980,6 @@
   function payloadKnown(kind, p, qty) {
     const word = v => typeof v === 'string' && v.trim() !== '';
     const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-    const isoDay = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v.slice(0, 10) + 'T00:00:00Z'));
     switch (kind) {
       case 'Rejection':
         return REJECT_CATS.includes(p.category) && (!['Casting', 'MR', 'CRAM'].includes(p.category) || word(p.defect)) && posQty(p.quantity) && p.quantity === qty;
@@ -3931,7 +3988,7 @@
         return isGroup(p.reworkStage) ? word(p.bookingPoint) && word(p.reworkOperation) && word(p.defect)
           : REWORK_OLD_STAGES.includes(p.reworkStage) && REWORK_OLD_OPS.includes(p.reworkOperation);
       case 'LeakTest':
-        return qty === 1 && word(p.wheelId) && isoDay(p.castingDate) && (p.leakResult === 'Pass' || p.leakResult === 'Fail');   // R80: the casting date, as the server requires
+        return qty === 1 && word(p.wheelId) && isoDay(p.castingDate) && (p.leakResult === 'Pass' || p.leakResult === 'Fail');   // R80: the casting date, as the server requires; R81: a real day, exactly
       case 'Production':
         return qty === 1 && posInt(p.machineId) && whole(p.produced, 0, QTY_MAX);
       case 'Transfer':
@@ -4166,8 +4223,7 @@
     const m = typeof t === 'string' ? SERVER_TIME.exec(t) : null;
     if (!m) return null;
     const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
-    const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0), days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > days[mo - 1] || h > 23 || mi > 59 || se > 59) return null;
+    if (!realDate(y, mo, d) || h > 23 || mi > 59 || se > 59) return null;   // R81: the same calendar as the casting date (isoDay)
     let off = 0;
     // R75 (Astra R74 L2): an offset of 14 hours has no minutes (+14:30 is not an offset)
     if (m[9]) { const oh = Number(m[10]), om = Number(m[11]); if (oh > 14 || om > 59 || (oh === 14 && om !== 0)) return null; off = (oh * 60 + om) * (m[9] === '-' ? -1 : 1); }
