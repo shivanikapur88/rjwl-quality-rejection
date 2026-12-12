@@ -1,31 +1,44 @@
 # Register stage B14: verification evidence (synthetic data only)
 
-## R82 check (12 Dec 2026): Astra's review of R81
+## R82 check (12 Dec 2026): Astra's review of R81, the owner's corrections, the Fable check, Astra's four reviews of R82 and two complete checks
 
-Built on R81 (`5a157b9`), isolated test instances only. The branch head is `f38d44d`, which adds the owner's corrections on top of the first R82 commit (`f53994e`). Astra's decision on R81: the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+Built on R81 (`5a157b9`), isolated test instances only. The code under review is `364a249` (bundle **64c349b91d4e31cb**). It carries:
+- the first R82 round (`f53994e`);
+- the owner's corrections (`f38d44d`, `d69bfa3`);
+- the Fable check fixes (`791c297`);
+- Astra's review of `791c297` (`65991b8`: M1 across summary rows, L1);
+- Astra's review of `65991b8` (`7cb0375`: M1 across the pages of one row);
+- Astra's review of `7cb0375` (`bba52a9`: M1 after Refresh);
+- Astra's review of `bba52a9` (`a120a72`: Refresh on a server that ignores `through`);
+- the first complete Fable and Sonnet check (`656800a`: die rates, Top 3 and machine state without setting usage, booking points in Hindi, layout);
+- the second complete Sonnet check and then Fable check (`364a249`: Post Operations records no casting day, the operator summary's setting line, Hindi for the entry checks, dashboard rounding, labels and headings).
 
-What each finding became: [README.md](../../register/README.md), "Round R82" and "R82 review follow-up". Before and after: `r82_before_after.txt`, with the R82 checks on R81's tablet code and on `f53994e`, and Astra's failed R81 walkthrough check as reported. No schema change, no server change and no upgrade script.
+Astra's decision: PR #81 stays in draft until the mixed-build refresh case is corrected. The fix and its check are in `a120a72` and kept since. Supervised synthetic diagnosis can continue. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
 
-The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on `f38d44d`. Compared with the run on `f53994e`, only synthetic ids, run timestamps, the run-clock shift and which of two racing tabs posted first differ. The reconciliation totals, the walkthrough days and the expected export are unchanged. The top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API). `screenshots/r82/` comes from `r82_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+What each finding became: [README.md](../../register/README.md), "Round R82", "R82 review follow-up", "R82 Fable check", "Astra's R82 reviews", "R82 final Fable and Sonnet check" and "R82 second check". Before and after: `r82_before_after.txt`. It holds the R82 checks on R81's tablet code and on each R82 tablet change, Astra's failed R81 walkthrough check as reported, and the full runs on `f38d44d`, `d69bfa3`, `a120a72`, `656800a` and `364a249`. No schema change and no upgrade script; the complete checks changed four server figures and the Post Operations casting-day rule.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on `364a249`. Against the files from the `d69bfa3` run (`58432e3`), they differ only in run identifiers (booking, group and press IDs, times); `walkthrough_days.json` and `register_export_expected.json` are unchanged. 104 of the 112 top-level screenshots differ from R75's, the rest are identical. The top-level screenshots all come from that run (real API), because the complete checks changed the layout. `screenshots/r82/` comes from `r82_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
 
 | Check | Result |
 |---|---|
-| Unit | **641 pass** (on `f38d44d`) |
-| Integration on SQL Server (full run, real API) | **265 of 265** on `f53994e`. `f38d44d` changes no C#, server, test project or db file, so this was not run again |
-| `r82_workflow.js` (mocked server) | **5 of 5**; on R81's tablet code **0 of 5**; on `f53994e` **1 of 5**. On R81, a rejection with casting date 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk or "" (or 2031-02-29 on the booking) and a booking time of 2031-02-29T07:02:00Z or 2032-02-30T07:02:00Z kept Confirm on; typing cleared another check's custom error; the turned-round range used the older wording. On `f53994e`, single-booking Correct Entry, Approve and Rework PASS/FAIL stayed available for an unreadable booking, an invalid production day was not refused, an offset time was not converted on the card, and a custom error that replaced the tablet's sentence was overwritten at the next check |
-| `r81_workflow.js` / `r80_workflow.js` / `r79_workflow.js` on R82 | **3 of 3** / **3 of 3** / **9 of 9** |
-| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **177 PASS, 0 FAIL** |
-| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens. Check 09 and B3 H4 wait (bounded, 30 s) for the card of exactly the shop, day and shift meant and the server's answer for it; a timeout is a FAIL |
-| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots. The weld row's check names the booking selected and the booking sent (in this run `40a28cb4…fc35`, version 1): its card shows the PASS and the server records it at that version, still Submitted |
-| R59 reconciliation | totals as R81 (only booking ids differ) |
+| Unit | **643 of 643** on `364a249` |
+| Integration on SQL Server (full run) | **265 of 265** on `364a249` |
+| `r82_workflow.js` (mocked server, 12 checks) | **12 of 12**. On `bba52a9` **11 of 12**: `repeated_after_refresh` fails in Astra's case, pages [A, B] [A] on a server that ignores `through`. On `7cb0375` 11 of 12: `repeated_after_refresh` fails from its first case. On `65991b8` 10 of 12 (also `repeated_across_pages`). On `791c297` 8 of 12 (also `repeated_across_rows` and `l1_programmatic_value`). On `d69bfa3` and `a2ead37` 5 of 12. On R81 0 of 12 |
+| Earlier rounds' workflows (mocked) on `364a249` | all 21 pass: r60 4/4, r61 12/12, r62 10/10, r63 11/11, r64 7/7, r65 11/11, r66 10/10, r67 15/15, r69 16/16, r70 10/10, r71 6/6, r72 7/7, r73 6/6, r74 8/8, r75 9/9, r76 7/7, r77 6/6, r78 3/3, r79 9/9, r80 3/3, r81 3/3 |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **184** `PASS:` lines, 0 FAIL |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286** (91 screenshots; axe on 15 screens) |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R59 reconciliation | totals as before (only booking IDs differ) |
 | R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
-| Hindi (`i18n_check.js`) | 1014 screen sentences and 142 server refusals, every one with Hindi |
-| Bundle (`bundle.js --check`) | bundle **850fe8d090fa52e7** |
+| Hindi (`i18n_check.js`) | 1030 screen sentences and 187 server sentences (refusals and, new, the entry checks in `RegisterRules.cs`), every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **64c349b91d4e31cb** |
 | Password, plant-identifier, brand-name and name scans of every line added since `5a157b9` | 0 hits |
 | Mutation testing | **NOT RUN** (discontinued by the owner) |
 | Supervised release-signed tablet (the 12 trial cases in the README) | **NOT RUN here**: it needs the physical tablet |
 
-Astra's independent R81 run had the walkthrough at 285 of 286 (B3 H4 read before the card after the close); that result is kept in `r82_before_after.txt`. Two clean R82 runs do not prove the intermittent stops are gone; the checks now report a timeout as a failure with what was on screen.
+The full real-API runs on `a120a72` and `656800a` also passed (on `656800a`: recovery 184, walkthrough 286 of 286, R59 screens 123 of 123, rehearsal 33 of 33); they are intermediate evidence. The R82 screenshots were taken again on `364a249`: three show the complete checks' layout (`r82_range_order_hi`: wider filters; `r82_m1_rejection_2031_02_29` and `r82_m2_booking_time_2031_02_29`: the held card in view below the header) and were replaced; the other three are identical. The paging and refresh checks take no screenshot. Full real-API runs started on `791c297`, `65991b8`, `7cb0375` and `bba52a9` were each stopped part-way, unscored, when the next tablet fix began; their partial output is not used.
+
+Astra's independent R81 run had the walkthrough at 285 of 286 (B3 H4 read before the card after the close); that result is kept in `r82_before_after.txt`. Clean R82 runs do not prove the intermittent stops are gone; the checks now report a timeout as a failure with what was on screen.
 
 ## R81 check (12 Dec 2026): Astra's review of R80
 

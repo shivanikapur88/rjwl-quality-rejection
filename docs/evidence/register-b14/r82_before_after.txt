@@ -1,6 +1,6 @@
 R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
-Before = R81 (5a157b9), the first R82 commit (f53994e) and each later tablet change (f38d44d, d69bfa3, 791c297, 65991b8, 7cb0375, bba52a9). After = R82 at
-the branch head (the commit that adds the section "Astra's fourth R82 review: Refresh on a server that ignores through", tablet bundle 049a49d250d722b5).
+Before = R81 (5a157b9), the first R82 commit (f53994e) and each later change (f38d44d, d69bfa3, 791c297, 65991b8, 7cb0375, bba52a9, a120a72, 656800a). After = R82 at
+364a249 (bundle 64c349b91d4e31cb); the sections from "Astra's fourth R82 review" to its screenshots were written for a120a72.
 The sections up to "Full real-API run on f38d44d" were written for f38d44d; the sections after it cover d69bfa3, the Fable check and Astra's four R82 reviews.
 
 r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 5
@@ -396,3 +396,37 @@ Earlier rounds' mocked checks on the branch head
 
 Screenshots: the six R82 shots taken on the branch head match the committed ones (r82_range_order_hi differs only in a few
 anti-aliased pixels and is kept as committed). The paging and refresh checks take no screenshot.
+
+Full real-API run on a120a72 (Astra's fourth R82 review)
+   b14_recovery.js: 184 PASS lines, 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); r77_rehearsal 33 of 33; EXIT=0. Intermediate evidence.
+
+Complete check 1 (656800a): a Fable check and a Sonnet check of every page. Before = a120a72, after = 656800a
+   Period die table, a die whose machine-shift has no count     before: its rejects kept with no wheels (ranked worst)   after: left out, as on the tiles
+   Morning Top 3 with machine setting usage the largest          before: "Setting" first                                  after: setting left out; labels, not codes
+   Machine with only setting usage                               before: "Ran with rejects", zero never asked              after: zero must be confirmed
+   Old dashboard, GDC-only viewer, period from 7 Dec             before: 30 Nov note "Machine setting counts in CR"       after: no transfer note
+   Booking points screen in Hindi                                before: sheet rules, bridge and notes in English         after: Hindi
+   Full real-API run on 656800a: 184 PASS lines, 0 FAIL; walkthrough 286 of 286; R59 screens 123 of 123; r77_rehearsal 33 of 33; EXIT=0.
+   Intermediate evidence.
+
+Complete check 2 (364a249): a Sonnet check, then a Fable check. Before = 656800a, after = 364a249
+   Operator summary, CRAM 2 + MR 1 + setting 1                   before: "Rejected wheels 4"                              after: "Rejected wheels 3", "Setting usage (adds 0) 1"
+   Post Operations rejection with a casting date                 before: accepted                                         after: refused "The casting date and shift are recorded on rejects found at PT or FI."
+   Sheet CastingDayShift for points 1, 2, 3A, 4, 5               before: [false, true, false, true, true]                 after: [false, false, false, true, true]
+   Dashboard rate 29 / 20,000                                    before: 0.14% (toFixed on the binary value)              after: 0.15% (half away from zero, as the register)
+   Machine board, two counts that ran, one confirmed             before: "Ran, no rejects (confirmed)"                    after: not confirmed until both are (as the handover)
+   Hindi check (i18n_check.js)                                   before (a120a72): 1020 screen + 142 server sentences     after: 1030 screen + 187 server sentences (RegisterRules.cs read too)
+   "Reject · Warm-up × 2" in Hindi mode                          before: English labels inside the Hindi line            after: Hindi labels
+   Review table defect for setting usage                         before: "Setting" (category code)                        after: "Machine setting usage"
+   Unit 643 of 643; integration 265 of 265 on 364a249.
+
+Earlier rounds' mocked checks on 364a249: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10,
+   r71 6, r72 7, r73 6, r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); r82_workflow.js 12 of 12.
+
+Full real-API run on 364a249 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 184 PASS lines, 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation totals unchanged (only booking IDs differ); r77_rehearsal 33 of 33; EXIT=0.
+
+Screenshots on 364a249: r82_range_order_hi (wider filters), r82_m1_rejection_2031_02_29 and r82_m2_booking_time_2031_02_29 (the held
+card in view below the header) show the complete checks' layout and were replaced; the other three R82 shots are identical.
