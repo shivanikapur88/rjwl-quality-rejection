@@ -52,6 +52,8 @@ const I18N = (() => {
     "The production day could not be read. Press Try again.": "उत्पादन की तारीख नहीं पढ़ी जा सकी। “फिर से कोशिश करें” दबाएँ।",
     "This booking could not be shown in full.": "यह बुकिंग पूरी नहीं दिखाई जा सकी।",
     "Booking to void: {0}": "रद्द की जाने वाली बुकिंग: {0}",
+    "{0} booking in this row could not be shown in full and is not included. Refresh before deciding it.": "इस पंक्ति की {0} बुकिंग पूरी नहीं दिखाई जा सकी, इसलिए यह शामिल नहीं है। फैसला करने से पहले फिर से लोड करें।",
+    "{0} bookings in this row could not be shown in full and are not included. Refresh before deciding them.": "इस पंक्ति की {0} बुकिंग पूरी नहीं दिखाई जा सकीं, इसलिए ये शामिल नहीं हैं। फैसला करने से पहले फिर से लोड करें।",
     "Original: {0}": "मूल बुकिंग: {0}",
     "This booking could not be shown in full. Refresh before deciding it.": "यह बुकिंग पूरी नहीं दिखाई जा सकी। फैसला करने से पहले फिर से लोड करें दबाएँ।",
     "A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.": "आपकी चुनी एक बुकिंग पुष्टि में पूरी नहीं दिखाई जा सकी, इसलिए कुछ भी नहीं भेजा गया। फिर से लोड करें दबाएँ, फिर दोबारा पुष्टि करें।",

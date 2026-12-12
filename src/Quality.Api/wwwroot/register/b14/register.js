@@ -277,6 +277,15 @@
   };
   document.addEventListener('input', clearSaid, true);
   document.addEventListener('change', clearSaid, true);
+  // Astra R82 L1: a value changed without an input event (by a script or an assistive tool) is judged afresh when the form is sent:
+  // the tablet's own sentences are taken off first, the browser checks every value as it is now, and says them again where still wrong
+  function refreshSaid(form) {
+    for (const n of (form && form.elements) || []) if (ownsMessage(n)) { saidBy.delete(n); n.setCustomValidity(''); }
+  }
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('button, input') : null;
+    if (b && b.type === 'submit' && b.form) refreshSaid(b.form);
+  }, true);
   window.addEventListener('pageshow', checkSignedOut);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
   const dashboardLink = () => { const a = $('toDash'); const d = readKey(DKEY); if (a) a.hidden = !(d && d.token); };
@@ -2162,7 +2171,7 @@
     const title = opts.amend ? (opts.amend.reverse ? 'Reverse a posted entry' : 'Amend a posted entry') : opts.rebook ? T('Book again: {0}', kindLabel(kind)) : opts.correct ? T('Correct: {0}', kindLabel(kind)) : kindLabel(kind);
     // R55 (plant, 7 Dec): after a durable save the form opens again empty for the next booking (same station, day and shift)
     let next = false;
-    const saveNext = opts.amend || opts.correct || opts.replaceLocal || opts.rebook ? null : el('button', { type: 'button', class: 'btn', text: 'Save and book the next', onclick: () => { next = true; form.requestSubmit(); } });   // one submit button: Save stays the form's default
+    const saveNext = opts.amend || opts.correct || opts.replaceLocal || opts.rebook ? null : el('button', { type: 'button', class: 'btn', text: 'Save and book the next', onclick: () => { next = true; refreshSaid(form); form.requestSubmit(); } });   // one submit button: Save stays the form's default
     const submit = el('button', { type: 'submit', class: 'btn primary', onclick: () => { next = false; }, text: opts.amend ? 'Submit for the plant QM' : opts.rebook ? 'Book again' : opts.correct ? (opts.correct.amendsSubmissionId ? 'Send the revised amendment' : 'Send correction') : 'Save' });
     form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
@@ -2177,6 +2186,14 @@
       ev.preventDefault();
       if (busy) return;   // H3: the first Save is still running
       err.hidden = true;
+      // Astra R82 L1: every number is read as it is on screen now, also one set without an input event (by a script or an assistive
+      // tool); `num` keeps each one in v[name] only on input. A count changed between 0 and made parts redraws the form, as on input
+      for (const n of form.querySelectorAll('input[type=number][name]')) {
+        const x = n.value === '' ? null : Number(n.value);
+        if (v[n.name] === x) continue;
+        v[n.name] = x;
+        if (n.name === 'produced' && (x === 0) !== wasZero) { wasZero = x === 0; draw(); }
+      }
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
       const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId));
@@ -2837,6 +2854,8 @@
       + (q.rShift ? `&shift=${encodeURIComponent(q.rShift)}` : '') + (q.rGroup ? `&reviewGroup=${encodeURIComponent(q.rGroup)}` : '') + (rCur.at ? `&afterAt=${encodeURIComponent(rCur.at)}&afterId=${rCur.id}` : '')
       + (rCur.at && rPages[0].watermark ? `&fromWatermark=${encodeURIComponent(rPages[0].watermark)}` : ''));
     if (S.view !== 'review') return;
+    // Astra R82 M1: one booking ID anywhere in the answer (under two defects, models or shifts) is repeated, before any row is drawn
+    markTwice(r.groups.flatMap(g => Array.isArray(g.entries) ? g.entries : []));
     if (rPages.length === 1) { rPages[0].watermark = r.watermark || null; rPages[0].readAt = r.readAt; }
     rCur.seen = Object.fromEntries(r.groups.flatMap(g => g.entries.map(e => [e.submissionId, e.version])));
     const rBehind = behindNotShown(rPages, r.behind, r.arrivedBehind);
@@ -2932,6 +2951,8 @@
       return;
     }
     if (S.view !== 'review') return;
+    // Astra R82 M1: a booking ID on two rows of the answer is repeated, whichever row is opened
+    markTwice(r.rows.flatMap(g => Array.isArray(g.entries) ? g.entries : []));
     const restartNote = q.rRestart || null; q.rRestart = null;
     // R75 (Astra R74 H2): every count is over all the row's bookings in the range; the bookings themselves come a page at a time
     // (oldest first, a stable cursor), so a row of any size can be worked through: "Show the next bookings of this row"
@@ -3083,9 +3104,10 @@
       // as the lookup has it (its later state, e.g. a rework result recorded since); any other card stays as read and is judged below
       const fresher = e => { const y = resolved.get(String(e.submissionId).toLowerCase()); return y && !resolveFailed && y.rowKey === g0.key && y.entry.version === e.version && sameDetails(e, y.entry) ? y.entry : e; };
       const g = { ...g0, entries: g0.entries.map(fresher) };
-      markTwice(g.entries);
+      // Astra R82 M1: the open row as shown (its further pages too) against every other row of the answer
+      markTwice([...r.rows.filter(x => x.key !== g0.key).flatMap(x => Array.isArray(x.entries) ? x.entries : []), ...g.entries]);
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
-      const eligible = g.entries.filter(selEligible);
+      const eligible = g.entries.filter(e => selEligible(e) && !twice.has(e));
       // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
       // one neither looked up nor on screen is said as not checked (Refresh), never as changed
       // R77 (Astra R76 M1): a choice that was looked up is judged by the lookup FIRST, card or no card: absent from it (or in another
@@ -3176,7 +3198,7 @@
         const li = reviewEntryCard(g, e);
         li.id = 'card-' + e.submissionId; li.tabIndex = -1;
         const chosen = sel.some(i => i.submissionId === e.submissionId);
-        if (selEligible(e) || chosen) {
+        if ((selEligible(e) && !twice.has(e)) || chosen) {
           const id = 'sel-' + e.submissionId;
           const cb = el('input', { type: 'checkbox', id, checked: chosen, disabled: !chosen && room <= 0,
             onchange: ev => {
@@ -3236,13 +3258,16 @@
     const verify = q => q.status === 'Submitted', approve = q => q.status === 'Verified' && isPlantQm();
     const kind = g.entries.some(verify) ? 'Verify' : g.entries.some(approve) ? 'Approve' : null;
     if (!kind) return '';
-    const fits = e => (kind === 'Verify' ? verify(e) : approve(e)) && e.createdBy !== me && !(kind === 'Approve' && e.verifiedBy === me);
+    // Astra R82 M1: a booking whose ID is repeated in the answer is never a member of a group
+    const repeated = g.entries.filter(e => twice.has(e)).length;
+    const fits = e => !twice.has(e) && (kind === 'Verify' ? verify(e) : approve(e)) && e.createdBy !== me && !(kind === 'Approve' && e.verifiedBy === me);
     const all = g.entries.filter(fits).map(e => ({ submissionId: e.submissionId, version: e.version }));
     // R60 (Astra R59 M2): the server takes at most GROUP_MAX bookings in one group. A larger row is offered as explicit batches
     // (the oldest first, as listed), with the number still left after this batch.
     const items = all.slice(0, GROUP_MAX), rest = all.length - items.length;
-    const left = g.entries.length - all.length;
+    const left = g.entries.length - all.length - repeated;
     const bar = el('div', { class: 'row groupbar' });
+    if (repeated) bar.append(el('p', { class: 'note warn', role: 'status', text: Tn(repeated, REPEATED_ONE, REPEATED_MANY) }));
     // R62 (Astra R61 H3): without Web Locks no new group is signed here; each booking is decided on its own below
     if (items.length && !gpHasLocks()) bar.append(el('p', { class: 'note warn', role: 'status', text: GROUP_PAUSED }));
     else if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', onclick: () => groupDecide(g, kind, items),
@@ -4051,6 +4076,8 @@
   }
   const UNREADABLE_BOOKING = 'This booking could not be shown in full. Refresh before deciding it.';
   const UNREADABLE_SHOWN = 'This booking could not be shown in full.';
+  const REPEATED_ONE = '{0} booking in this row could not be shown in full and is not included. Refresh before deciding it.';
+  const REPEATED_MANY = '{0} bookings in this row could not be shown in full and are not included. Refresh before deciding them.';
   /** R79 (Astra R78 H1): every field the member line shows is checked by the same rules the server books by (RegisterRules.Validate),
    *  for every kind: a leak test with no Pass or Fail, a transfer with no direction, a production count with no machine, or a WIP count
    *  with no area is never confirmed. R78 checked only the quantity of kinds other than rejection and rework, and the line then said

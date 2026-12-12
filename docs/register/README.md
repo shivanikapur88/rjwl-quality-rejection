@@ -1073,18 +1073,35 @@ This update changes the tablet bundle. No schema or server upgrade is required. 
 
 A Fable check of the follow-up found no High issue. It found two Medium issues and seven Low ones, all fixed on the tablet:
 
-- **Repeated booking ID (M1).** The same booking ID can appear on two cards of one list, in any letter case. Neither card can then be decided: Approve, Verify, Correct Entry, Return and Void are all held. This covers the review rows, the summary drill-down, the amendments list, the HOD queues and the operator's list. Other cards stay usable.
+- **Repeated booking ID (M1).** The same booking ID can appear twice in one list, in any letter case. Neither card can then be decided: Approve, Verify, Correct Entry, Return and Void are all held. This covers the review rows, the summary drill-down, the amendments list, the HOD queues and the operator's list. Other cards stay usable. As first delivered (`791c297`), this was checked within one row only; Astra's R82 review below widens it to the whole answer.
 - **Unreadable cards (M2, L4, L5, L7).** A reviewer's unreadable card now has a **Refresh** button beside the note. Each held decision button points to the note (`aria-describedby`), and a held Void is explained the same way. The note appears only where something is held. The operator, who decides nothing, sees "This booking could not be shown in full."
 - **Production day (L1, L2).** When the production day cannot be read, the screen says "The production day could not be read. Press Try again." After a retry, the focus returns to **Try again**.
 - **Void dialog (L3, L4).** The dialog labels both bookings: "Booking to void: …" and "Original: …". If no original is chosen, the list is marked invalid and takes the focus. The request to choose clears once an original is chosen.
 - **Validity message (L6).** A validity message the tablet set on a field is cleared once it no longer applies.
 
-The R82 workflow now has eight checks:
+The Fable check brought the R82 workflow to eight checks:
 
 - `repeated_ids` is new.
 - `current_versions` and `duplicate_decisions` now also check the Refresh button, the labels and the focus.
 
 The change touches the tablet bundle only. There is no schema or server change.
+
+### Astra's R82 review (M1, L1)
+
+Astra kept PR #81 in draft for M1. Both findings are fixed on the tablet:
+
+- **M1. A repeated ID across rows.** Astra reproduced one booking ID under two defects of one summary answer. Approve, Return and the row's group approval stayed available, and the group was sent. The tablet now marks repeated IDs over the whole answer as soon as it arrives, before grouping or filtering:
+  - every entry of the summary answer;
+  - every row of the paged row answer, together with the further pages shown of the open row.
+
+  In both views, a booking whose ID is repeated anywhere in that answer cannot be decided from any card. It is never a group member and cannot be selected for a group. Its card says it could not be shown in full. In the summary view, the row's group bar also says how many bookings were left out ("1 booking in this row could not be shown in full and is not included."). The other bookings of each row are decided as before. The marking stays within one answer: the HOD queue, the amendments list and the rework list are separate answers, and each is checked on its own.
+- **L1. A quantity changed without an input event.** A script or an assistive tool can set a field's value without an input event. Save then failed, for two reasons: the form's values were updated only on input, and the tablet's own sentence ("Enter a whole number.") stayed on the field. Now, at Save and at Save and book the next:
+  - every number field is read as it is on screen;
+  - the tablet's own sentences are taken off first, so the browser judges each value afresh and the sentence returns only where the value is still wrong.
+
+  A custom error set by another check is still kept. Text fields (wheel number, remarks, notes) are still read on input only.
+
+New checks: `repeated_across_rows` and `l1_programmatic_value`. The R82 workflow now has ten checks. The change touches the tablet bundle only, with no schema or server change.
 
 ## API (`/api/register`)
 

@@ -6,6 +6,8 @@
 //   current_versions          A missing or ambiguous version cannot stand in for the current one. Other cards stay usable.
 //   duplicate_decisions       Void needs a readable pair and an explicit original. Return needs a reliable ID and version.
 //   repeated_ids              Fable R82 M1: one booking ID on two cards of a list cannot be decided from either; other cards can.
+//   repeated_across_rows      Astra R82 M1: one booking ID under two defects of one summary answer: no decision and no group holds it.
+//   l1_programmatic_value     Astra R82 L1: a quantity put right without an input event is sent at Save and Save and book the next.
 //   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
 //                              booking) is a real day written exactly; a rejection with no casting date (no key, or null) stays
@@ -396,7 +398,78 @@ async function repeated_ids(browser, base) {
   } finally { await c2.close(); }
 }
 
-const checks = { current_versions, duplicate_decisions, repeated_ids, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+/** Astra R82 M1: one booking ID under two defects of one summary answer is repeated in both rows: neither card decides it, the row's
+ *  group leaves it out (and says so), and nothing about it is sent. The other bookings of each row are decided as before. */
+async function repeated_across_rows(browser, base) {
+  const S0 = require('./r58_workflow.js').helpers;
+  const a = [S0.summaryEntry(8230, S0.rej('Synthetic Defect A')), S0.summaryEntry(8231, S0.rej('Synthetic Defect A'))];
+  const b = [S0.summaryEntry(8230, S0.rej('Synthetic Defect B')), S0.summaryEntry(8232, S0.rej('Synthetic Defect B'))];
+  b[0].submissionId = b[0].submissionId.toUpperCase();
+  const st = Q.newState({ summary: () => Q.twoRows(a, b) });
+  const { context, page } = await Q.regPage(browser, base, st, { user: 43 });
+  try {
+    for (const [defect, other] of [['Synthetic Defect A', '8231'], ['Synthetic Defect B', '8232']]) {
+      await Q.rowOpen(page, defect).click();
+      const cards = page.locator('tr.drill li.entry');
+      await cards.nth(1).waitFor({ timeout: 5000 });
+      assert.equal(await cards.count(), 2, defect);
+      assert.match(await cards.first().innerText(), MISSING, defect + ': the repeated booking says so');
+      const live = await cards.first().getByRole('button').evaluateAll(bs => bs.filter(x => !x.disabled).map(x => x.textContent.trim()));
+      assert.ok(live.every(t => ['Refresh', 'History'].includes(t)), defect + ': no decision on the repeated booking (' + live.join(', ') + ')');
+      await page.locator('tr.drill .groupbar').filter({ hasText: /1 booking in this row could not be shown in full and is not included/ }).waitFor({ timeout: 3000 });
+      if (defect.endsWith('A')) { await page.locator('tr.drill').evaluate(n => n.scrollIntoView({ block: 'start' })); await shot(page, 'repeated_across_rows'); }
+      // the row's group holds only the other booking
+      await page.getByRole('button', { name: 'Approve this booking', exact: true }).click();
+      await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+      const dlg = await page.locator('#dlg').innerText();
+      assert.ok(dlg.includes('…' + other) && !dlg.includes('…8230'), defect + ': the group holds only ' + other);
+      await page.locator('#dlgCancel').click();
+      // a forced press of the repeated booking's own Approve is refused
+      const own = cards.first().getByRole('button', { name: 'Approve', exact: true });
+      if (await own.count()) {
+        await own.evaluate(x => { document.getElementById('toast').hidden = true; x.disabled = false; x.click(); });
+        await page.locator('#toast').filter({ hasText: MISSING }).waitFor({ timeout: 3000 });
+      }
+      console.log(`  r82 M1 ${defect}: booking …8230 repeated across rows: no decision, group holds only …${other}`);
+      await Q.rowOpen(page, defect).count() && await page.getByRole('row', { name: new RegExp(defect) }).getByRole('button', { name: 'Close' }).click();
+    }
+    assert.equal(await page.locator('#dlg[open]').count(), 0);
+    assert.deepEqual(st.groups, []);
+    assert.deepEqual(st.singles, []);
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
+/** Astra R82 L1: a quantity put right without an input event (a script or an assistive tool sets the value) is judged afresh at Save
+ *  and at Save and book the next; another check's custom error is still kept. */
+async function l1_programmatic_value(browser, base) {
+  const st = { errors: [] };
+  const station = { code: 'MC-SYN', name: 'Machining', shopId: 2, stage: 'MC', kinds: ['Transfer'], machines: [{ id: 1, code: 'SYN-M1', name: 'Synthetic machine 1' }] };
+  const { context, page } = await H.makerPage(browser, base, st, { stations: [station], submit: () => null });
+  try {
+    const form = page.locator('#app form');
+    const posts = () => st.posts.filter(p => p.path.endsWith('/submissions')).length;
+    await page.locator('.actions button').filter({ hasText: 'Transfer / return' }).first().click(); await page.waitForSelector('form h2');
+    let sent = 0;
+    for (const how of ['Save and book the next', 'Save']) {
+      await form.locator('select[name=toLocation]').selectOption('PT');
+      const q = form.locator('input[name=quantity]');
+      const press = () => how === 'Save' ? form.locator('button[type=submit]').click() : form.getByRole('button', { name: how, exact: true }).click();
+      await q.fill('1.5'); await press(); await page.waitForTimeout(300);
+      assert.equal(await q.evaluate(n => n.validationMessage), 'Enter a whole number.', how + ': the tablet\'s sentence');
+      assert.equal(posts(), sent, how + ': nothing sent for 1.5');
+      await q.evaluate(n => { n.value = '3'; });   // no input or change event
+      await press();
+      await until(page, () => posts() === sent + 1, how + ': 3 is sent after a value set without an input event');
+      sent++;
+      console.log(`  r82 L1 ${how}: 1.5 refused, then 3 set without an input event is sent`);
+      if (how !== 'Save') await page.waitForSelector('form h2');
+    }
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
+const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 
