@@ -270,6 +270,7 @@
     if (!n || !n.setCustomValidity || !n.validity || (!ownsMessage(n) && n.validity.customError)) return;
     const said = validitySaid(n);
     if (said) { n.setCustomValidity(said); saidBy.set(n, said); }
+    else if (ownsMessage(n)) { saidBy.delete(n); n.setCustomValidity(''); }   // Fable R82 L6: its value was fixed without an input event
   }, true);
   const clearSaid = ({ target: n }) => {
     if (ownsMessage(n)) { saidBy.delete(n); n.setCustomValidity(''); }
@@ -539,9 +540,12 @@
       if (here()) { gpBanner(); ocBanner(); }
     }
     else if (!isoDay(S.cal?.productionDate)) {
+      // Fable R82 L1/L2: every reviewer and Management screen needs the production day. The note names the button it means, and a
+      // retry that fails again puts the focus back on that button
+      const again = el('button', { type: 'button', class: 'btn', text: 'Try again', onclick: () => { S.dayRetry = true; start(); } });
       $('app').replaceChildren(el('section', { class: 'card' },
-        el('p', { class: 'note bad', role: 'alert', text: 'The production day could not be read. Refresh before reviewing bookings.' }),
-        el('button', { type: 'button', class: 'btn', text: 'Try again', onclick: start })));
+        el('p', { class: 'note bad', role: 'alert', text: 'The production day could not be read. Press Try again.' }), again));
+      if (S.dayRetry) { S.dayRetry = false; again.focus(); }
     }
     else { S.q = defaultQuery(); go(hashView() || (S.ctx.registerRole === 'Management' ? 'morning' : 'review')); }
   }
@@ -1106,6 +1110,7 @@
     if (!all.length && !S.returnedError && !S.returnedMore) return null;
     // R63 (Astra R62 L1): a booking returned to the HODs after month-end is not the maker's to correct: it is counted and listed
     // under its own read-only heading, never under "Returned to me" with its "Correct them here"
+    markTwice(all);
     const hods = all.filter(v => hodCorrectionDue(v)), mine = all.filter(v => !hodCorrectionDue(v));
     const showMine = mine.length || S.returnedError || S.returnedMore;
     const line = v => entryCard({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v, other: true });
@@ -1271,7 +1276,7 @@
   /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
   function myItems() {
     const k = shiftKey();
-    const server = (S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
+    const server = markTwice(S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
     const known = new Set(server.map(x => x.id));
     // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
     // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
@@ -1286,11 +1291,33 @@
     return matches.length === 1 ? matches[0] : null;
   }
   const currentPayload = s => currentRecord(s)?.payload;
-  const identifiable = s => isGuid(s?.submissionId) && !!currentRecord(s);
-  function unreadableCard(s) {
+  // Fable R82 M1: one booking listed more than once in the same answer cannot be told apart, so no copy is decided or returned.
+  // markTwice marks every copy (the list item and its submission) and returns the list.
+  const twice = new WeakSet();
+  function markTwice(items) {
+    const by = new Map();
+    for (const it of Array.isArray(items) ? items : []) {
+      const s = it && typeof it === 'object' && it.submission && typeof it.submission === 'object' ? it.submission : it;
+      if (!s || typeof s !== 'object' || !isGuid(s.submissionId)) continue;
+      const k = s.submissionId.toLowerCase(), b = by.get(k) || { n: 0, copies: [] };
+      b.n++; b.copies.push(it, s); by.set(k, b);
+    }
+    for (const b of by.values()) if (b.n > 1) b.copies.forEach(o => twice.add(o));
+    return items;
+  }
+  const identifiable = s => isGuid(s?.submissionId) && !twice.has(s) && !!currentRecord(s);
+  // Fable R82 M2: a reviewer is told what to do and given the button for it; the operator, who decides nothing, is only told
+  function unreadableCard(s, decides = true) {
     return el('li', { class: 'entry' },
       isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', bookingRef(s.submissionId)) }) : '',
-      el('p', { class: 'note warn', role: 'status', text: UNREADABLE_BOOKING }));
+      decides ? unreadableNote() : el('p', { class: 'note warn', role: 'status', text: UNREADABLE_SHOWN }));
+  }
+  // Fable R82 M2/L4: the note with a Refresh button beside it; a button it holds back points to the note (aria-describedby)
+  function unreadableNote(...held) {
+    const id = nid('unread');
+    held.filter(b => b && b.disabled).forEach(b => b.setAttribute('aria-describedby', id));
+    return el('div', { class: 'row' }, el('p', { class: 'note warn', role: 'status', id, text: UNREADABLE_BOOKING }),
+      el('button', { type: 'button', class: 'btn', text: 'Refresh', onclick: () => go(S.view) }));
   }
 
   /** R62 (Astra R61 M7): a returned booking whose current version is an HOD's month-end resolution: the month is closed, so an HOD
@@ -1400,7 +1427,7 @@
 
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
   function entryCard(item) {
-    if (item.src === 'server' && !currentRecord(item.v.submission)) return unreadableCard(item.v.submission);
+    if (item.src === 'server' && (!currentRecord(item.v.submission) || twice.has(item.v.submission))) return unreadableCard(item.v.submission, false);
     const d = describe(item.kind, item.payload);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
@@ -2735,7 +2762,7 @@
 
   function renderQmList(body, view) {
     const want = WANT[view];
-    const rows = S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => compareTimes(a.submission.createdAt, b.submission.createdAt));
+    const rows = markTwice(S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => compareTimes(a.submission.createdAt, b.submission.createdAt)));
     const title = { review: 'Entries to review ({0})', returned: 'Returned for correction ({0})', posted: 'Posted entries ({0})' }[view];
     const card = el('section', { class: 'card' }, el('h2', { text: T(title, fmtN(S.listTotal)) }));
     if (rows.length < S.listTotal) card.append(el('p', { class: 'note warn', role: 'status', text: T('Showing the oldest {0} of {1}. Decide these, and the next ones appear.', fmtN(rows.length), fmtN(S.listTotal)) }));
@@ -2855,7 +2882,7 @@
             el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
             el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
-          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, g.entries.map(e => reviewEntryCard(g, e))))));
+          if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, markTwice(g.entries).map(e => reviewEntryCard(g, e))))));
           return rows;
         }).flat()))));
       labelScrolls(card);   // R61 (Astra R60 L1): the table is drawn after the card was built
@@ -3056,6 +3083,7 @@
       // as the lookup has it (its later state, e.g. a rework result recorded since); any other card stays as read and is judged below
       const fresher = e => { const y = resolved.get(String(e.submissionId).toLowerCase()); return y && !resolveFailed && y.rowKey === g0.key && y.entry.version === e.version && sameDetails(e, y.entry) ? y.entry : e; };
       const g = { ...g0, entries: g0.entries.map(fresher) };
+      markTwice(g.entries);
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
       const eligible = g.entries.filter(selEligible);
       // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
@@ -4004,7 +4032,7 @@
     return !!i && entryKnown(e, g) && e.submissionId.toLowerCase() === String(i.submissionId).toLowerCase() && e.version === i.version;
   }
   function entryKnown(e, g) {
-    if (!e || !isGuid(e.submissionId) || !posInt(e.version)) return false;
+    if (!e || twice.has(e) || !isGuid(e.submissionId) || !posInt(e.version)) return false;
     if (typeof e.makerName !== 'string' || !e.makerName.trim()) return false;
     return bookingKnown(g.kind, g.productionDate, e, e.payload, e.quantity);
   }
@@ -4022,6 +4050,7 @@
     return bookingKnown(s.kind, s.productionDate, s, p, quantity);
   }
   const UNREADABLE_BOOKING = 'This booking could not be shown in full. Refresh before deciding it.';
+  const UNREADABLE_SHOWN = 'This booking could not be shown in full.';
   /** R79 (Astra R78 H1): every field the member line shows is checked by the same rules the server books by (RegisterRules.Validate),
    *  for every kind: a leak test with no Pass or Fail, a transfer with no direction, a production count with no machine, or a WIP count
    *  with no area is never confirmed. R78 checked only the quantity of kinds other than rejection and rework, and the line then said
@@ -4153,8 +4182,7 @@
     const hist = el('div');
     li.append(hist);
     const row = el('div', { class: 'row' });
-    const known = entryKnown(e, g), canReturn = isGuid(e.submissionId) && posInt(e.version);
-    if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
+    const known = entryKnown(e, g), canReturn = isGuid(e.submissionId) && posInt(e.version) && !twice.has(e);
     const decideOne = decision => reviewDecide(e, decision, g);
     if (e.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another reviewer decides on it.' }));
     else if (e.status === 'Submitted') row.append(
@@ -4169,6 +4197,8 @@
     if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
       el('button', { type: 'button', class: 'btn', text: 'Rework PASS', disabled: !known, onclick: () => decideOne('ReworkPass') }),
       el('button', { type: 'button', class: 'btn', text: 'Rework FAIL', disabled: !known, onclick: () => decideOne('ReworkFail') }));
+    // Fable R82 L7: the note only on a card where it holds a decision back (not an approved booking or the maker's own)
+    if (!known || !canReturn) { const held = [...row.querySelectorAll('button:disabled')]; if (held.length) li.append(unreadableNote(...held)); }
     if (e.versions > 1 || e.status === 'Verified') row.append(el('button', { type: 'button', class: 'btn', text: 'History', onclick: async ev => {
       ev.target.disabled = true;
       try {
@@ -5235,7 +5265,7 @@
   const gpWaiting = () => { const p = gpPeek(); return !!(p.unreadable || p.foreign !== undefined || p.damaged !== undefined || p.rec); };
   async function reviewDecide(e, decision, g, submission = null) {
     // Returning an unreadable booking still requires an unambiguous target.
-    if (!isGuid(e.submissionId) || !posInt(e.version) ||
+    if (twice.has(e) || !isGuid(e.submissionId) || !posInt(e.version) ||
         (submission && (!identifiable(submission) || submission.submissionId !== e.submissionId || submission.currentVersion !== e.version)) ||
         (decision !== 'Return' && !(submission ? submissionKnown(submission, e.payload) : entryKnown(e, g)))) {
       toast(UNREADABLE_BOOKING); return;
@@ -5354,7 +5384,7 @@
     if (behind === null) sec.append(earlierUnchecked(() => go('review')));
     else if (behind > 0) sec.append(el('div', { class: 'note warn', role: 'status' }, el('span', { text: T('New work arrived on an earlier page ({0}). Refresh from the first page to see it.', fmtN(behind)) }), ' ',
       el('button', { type: 'button', class: 'btn', text: 'Refresh from the first page', onclick: () => { q.aPages = null; go('review'); } })));
-    sec.append(el('ul', { class: 'list' }, list.map(v => reviewCard(v, 'review'))));
+    sec.append(el('ul', { class: 'list' }, markTwice(list).map(v => reviewCard(v, 'review'))));
     const pager = el('div', { class: 'row' });
     if (pages.length > 1) pager.append(el('button', { type: 'button', class: 'btn', text: 'Previous', onclick: () => { pages.pop(); go('review'); } }));
     const lastV = list[list.length - 1];
@@ -5385,7 +5415,7 @@
       el('p', { class: 'muted', text: 'An HOD corrected each of these bookings after the month closed, with a reason. They are not verified: an HOD who did not correct the booking approves it or returns it.' }));
     if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
       : T(more ? 'Showing {0}–{1}, oldest first. More are waiting: press Next.' : 'Showing {0}–{1}, oldest first.', fmtN(skip + 1), fmtN(skip + list.length)) }));
-    sec.append(el('ul', { class: 'list' }, list.map(v => {
+    sec.append(el('ul', { class: 'list' }, markTwice(list).map(v => {
       const s = v.submission;
       if (!identifiable(s)) return unreadableCard(s);
       const cv = currentRecord(s), p = cv.payload, d = describe(s.kind, p);
@@ -5401,9 +5431,9 @@
       else if (s.versions.some(x => x?.submittedBy === me)) li.append(el('p', { class: 'note', text: 'You wrote an earlier version of this booking, so another HOD approves or returns it.' }));
       else {
         const known = submissionKnown(s, p);
-        if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
-        li.append(el('div', { class: 'row' },
-          el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }, s) }),
+        const approve = el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }, s) });
+        if (!known) li.append(unreadableNote(approve));
+        li.append(el('div', { class: 'row' }, approve,
           el('button', { type: 'button', class: 'btn danger', text: 'Return to the HODs for correction', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }, s) })));
       }
       return li;
@@ -5459,7 +5489,7 @@
       el('p', { class: 'muted', text: 'Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change.' }));
     if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
       : T(more ? 'Showing {0}–{1}, oldest first. More are waiting: press Next.' : 'Showing {0}–{1}, oldest first.', fmtN(skip + 1), fmtN(skip + list.length)) }));
-    sec.append(el('ul', { class: 'list' }, list.map(v => {
+    sec.append(el('ul', { class: 'list' }, markTwice(list).map(v => {
       // R64 (Astra R63 M4): a booking reversed and then reinstated by an approved amendment is shown as it stands now (the in-force
       // amendment's operation and quantity: `effective`), under the original booking's number, station and date; the result is
       // sent with the amendment it was recorded against (effectiveId), so a later change is refused instead of being misfiled.
@@ -5563,11 +5593,11 @@
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
       else {
         const known = submissionKnown(s, p);
-        if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
-        row.append(
-          el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', disabled: !known, onclick: () => decide(s, 'Approve', d) }),
-          el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
-          el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', disabled: !canCompare(s), onclick: () => decide(s, 'Void', d) }));
+        const approve = el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', disabled: !known, onclick: () => decide(s, 'Approve', d) });
+        const voidIt = el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', disabled: !canCompare(s), onclick: () => decide(s, 'Void', d) });
+        // Fable R82 L5: Void held back while the booking itself reads (its station, shift, maker or shop does not) is said too
+        if (!known || voidIt.disabled) li.append(unreadableNote(approve, voidIt));
+        row.append(approve, el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }), voidIt);
       }
     }
     // B3 (Astra M3): the Quality Manager who raised an amendment revises it when the plant QM returns it
@@ -5650,14 +5680,18 @@
       const original = el('p', { class: 'meta', role: 'status' });
       const select = el('select', { id, name: 'dup', onchange: ev => {
         const match = candidates.find(c => c.submissionId === ev.target.value);
-        original.textContent = match ? duplicateLabel(match) : '';
+        original.textContent = match ? T('Original: {0}', duplicateLabel(match)) : '';
+        // Fable R82 L4: once an original is chosen, the message asking for one goes too
+        if (match) { ev.target.removeAttribute('aria-invalid'); const e = $('dlgBody').querySelector('.error'); if (e && e.textContent === tr(choose)) e.remove(); }
       } }, el('option', { value: '', text: choose, selected: true }),
       candidates.map(c => el('option', { value: c.submissionId, text: duplicateLabel(c) })));
       values = await ask({ title: 'Void as duplicate', okText: 'Void as duplicate', okClass: 'danger', body: [
-        el('p', { class: 'meta', text: duplicateLabel(s) }),
+        el('p', { class: 'meta', text: T('Booking to void: {0}', duplicateLabel(s)) }),
         el('label', { for: id, text: 'It repeats this entry' }), select, original,
         el('label', { for: nid2, text: 'Reason (required)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
-        validate: v => !candidates.some(c => c.submissionId === v.dup) ? choose : (v.note || '').trim() ? null : 'Give the reason.' });
+        // Fable R82 L4: no original chosen: the list is marked invalid and takes the focus
+        validate: v => !candidates.some(c => c.submissionId === v.dup) ? (select.setAttribute('aria-invalid', 'true'), select.focus(), choose)
+          : (v.note || '').trim() ? null : 'Give the reason.' });
     }
     if (!values) return;
     if (await groupFirst()) return;

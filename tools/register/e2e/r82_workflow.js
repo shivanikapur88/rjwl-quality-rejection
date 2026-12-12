@@ -5,6 +5,7 @@
 // Each check is one of:
 //   current_versions          A missing or ambiguous version cannot stand in for the current one. Other cards stay usable.
 //   duplicate_decisions       Void needs a readable pair and an explicit original. Return needs a reliable ID and version.
+//   repeated_ids              Fable R82 M1: one booking ID on two cards of a list cannot be decided from either; other cards can.
 //   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
 //                              booking) is a real day written exactly; a rejection with no casting date (no key, or null) stays
@@ -267,7 +268,8 @@ async function current_versions(browser, base) {
       const text = await cards.nth(i).innerText();
       assert.match(text, MISSING);
       assert.doesNotMatch(text, /Synthetic Defect|Conflicting copy/);
-      assert.equal(await cards.nth(i).getByRole('button').count(), 0, 'no decision without one matching version and ID');
+      // Fable R82 M2: the only button left is Refresh (no decision without one matching version and ID)
+      assert.deepEqual(await cards.nth(i).getByRole('button').allInnerTexts(), ['Refresh'], 'no decision without one matching version and ID');
     }
     const btn = cards.nth(5).getByRole('button', { name: 'Approve', exact: true });
     assert.ok(await btn.isDisabled());
@@ -328,8 +330,16 @@ async function duplicate_decisions(browser, base) {
     await page.locator('#dlgOk').click();
     await page.locator('#dlg .error').filter({ hasText: 'Choose the original booking.' }).waitFor({ timeout: 3000 });
     assert.equal(st.singles.length, 1);
+    // Fable R82 L4: the list that needs a choice is marked and given the focus
+    assert.equal(await options.getAttribute('aria-invalid'), 'true');
+    assert.ok(await options.evaluate(n => n === document.activeElement));
     await options.selectOption(original.submission.submissionId);
-    assert.equal(await page.locator('#dlgBody [role=status]').innerText(), label);
+    // Fable R82 L3: both lines say which booking they are
+    assert.match(await page.locator('#dlgBody').innerText(), /^Booking to void: Booking 00000000…8210, version 2/);
+    assert.equal(await page.locator('#dlgBody [role=status]').filter({ hasText: /^Original: / }).innerText(), 'Original: ' + label);
+    assert.equal(await options.getAttribute('aria-invalid'), null);
+    assert.equal(await page.locator('#dlg .error').count(), 0, 'the request to choose goes once an original is chosen');
+    await shot(page, 'void_original');
     await page.locator('#dlgOk').click();
     await until(page, () => st.singles.length === 2, 'only the chosen original is sent');
     assert.deepEqual(st.singles[1].body, { version: 2, decision: 'Void', note: 'Synthetic duplicate', duplicateOf: original.submission.submissionId });
@@ -337,7 +347,56 @@ async function duplicate_decisions(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { current_versions, duplicate_decisions, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+/** Fable R82 M1: one booking ID on two cards of a list (the same entry twice, or in another letter case) is not one booking anyone
+ *  can decide from either card: both say so, with Refresh, and their held buttons point to that note. Other cards stay usable. */
+async function repeated_ids(browser, base) {
+  const one = Q.hodFixed(8220), again = JSON.parse(JSON.stringify(one));
+  again.submission.submissionId = again.submission.submissionId.toUpperCase();
+  const st = Q.newState({ summary: () => Q.twoRows([], []), list: Q.hodQueue([one, again, Q.hodFixed(8221)]) });
+  const { context, page } = await Q.regPage(browser, base, st, { user: 44 });
+  try {
+    const cards = Q.hodSection(page).locator('li.entry');
+    await cards.last().waitFor({ timeout: 5000 });
+    for (let i = 0; i < 2; i++) {
+      assert.match(await cards.nth(i).innerText(), MISSING);
+      assert.deepEqual(await cards.nth(i).getByRole('button').allInnerTexts(), ['Refresh']);
+    }
+    await cards.first().evaluate(n => n.closest('section').scrollIntoView({ block: 'start' }));
+    await shot(page, 'repeated_id_hod_queue');
+    await cards.last().getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+    await page.locator('#dlgCancel').click();
+    assert.deepEqual(st.singles, []);
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+  const list = () => [rowEntry(1, 'Submitted', 1, { payload: cram() }), rowEntry(1, 'Submitted', 1, { payload: cram() }), rowEntry(2, 'Submitted', 1, { payload: cram() })];
+  const { context: c2, page: p2, st: s2 } = await pagedRows(browser, base, 'QualityManager', 42, list, { extra: { kind: 'Rejection' } });
+  try {
+    const sent = [];
+    await p2.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
+    await openRow(p2);
+    const entries = p2.locator('#rowDrill li.entry');
+    for (const name of ['Correct Entry']) {
+      const buttons = entries.getByRole('button', { name, exact: true });
+      assert.equal(await buttons.count(), 3, name);
+      for (let i = 0; i < 2; i++) {
+        const b = buttons.nth(i);
+        assert.ok(await b.isDisabled(), name + ' held on a repeated ID');
+        const note = await b.evaluate(n => document.getElementById(n.getAttribute('aria-describedby'))?.textContent || '');
+        assert.match(note, MISSING);
+      }
+      assert.ok(await buttons.last().isEnabled(), name + ' available for the other booking');
+      await buttons.first().evaluate(b => { document.getElementById('toast').hidden = true; b.disabled = false; b.click(); });
+      await p2.locator('#toast').filter({ hasText: MISSING }).waitFor({ timeout: 3000 });
+    }
+    assert.equal(await entries.first().getByRole('button', { name: 'Refresh' }).count(), 1);
+    assert.equal(await p2.locator('#dlg[open]').count(), 0);
+    assert.deepEqual(sent, []);
+    assert.deepEqual(s2.errors, []);
+  } finally { await c2.close(); }
+}
+
+const checks = { current_versions, duplicate_decisions, repeated_ids, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 
