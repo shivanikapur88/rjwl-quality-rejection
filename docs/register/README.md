@@ -1034,6 +1034,37 @@ Astra's decision on R80: R80 resolves the owner's three R79 issues, and the comb
 
 **Decision (Astra, R80 review):** the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed builds run separately. Physical tablet acceptance is still required. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
 
+## Round R82 (Astra's review of R81)
+
+Astra's decision on R81: the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay **on hold**. R82 carries Astra's M1, M2, L1 and L2, the shorter wording for a range turned round, and the two maintenance points on the browser's checks.
+
+| Finding | R82 |
+|---|---|
+| M1. Impossible rejection casting dates remained confirmable | The confirmation of chosen bookings (`payloadKnown`) now refuses, for every kind, a casting date that the booking carries and that is not a real day written exactly (`isoDay`). This covers both the payload's casting date and the booking's own. A casting date that is absent (no key, or null) keeps each kind's rule: optional on a rejection, required on a leak test. R81 checked only the leak test's. The date formatters (`fmtDate`, `fmtShort`, `fmtLongDate`) now format only a real day. Anything else is shown as written ("Cast on 2031-02-29"), never rolled over by `Date` to "Sat, Mar 1 2031". A missing day reads "–". An empty casting date is refused in the confirmation, because the form never sends one (it sends none). Test `r82_workflow.js m1_rejection_casting_date`: a CRAM rejection found at PT with 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk or "" in its payload, or 2031-02-29 on the booking, is not confirmable and nothing is sent. 2032-02-29, null and no casting date are confirmable |
+| M2. Booking timestamps bypassed the strict calendar | `memberKnown` reads the booking time with `timeOf`, the strict reader already used for every other server time (a real day, a time of day, a real offset), instead of `Date.parse`. Test `r82_workflow.js m2_booking_time`: 2031-02-29T07:02:00Z, 2032-02-30T07:02:00Z and 25 o'clock are not confirmable. A time without an offset and a time with seven decimal places are confirmable |
+| Answer 2. Maintenance of the browser's checks | The whole-number sentence is given to number inputs only (another control keeps the browser's message). The tablet now clears only a sentence it set itself (a `WeakSet` of the controls it gave one to). A custom error set by any other check stays, and is what the browser says, until that check clears it. Test `r82_workflow.js l1_validity_ownership` |
+| Answer 3. Range turned round | "To date changed to {0} to match the From date." / "From date changed to {0} to match the To date.". The Hindi is as Astra proposed: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख {0} है।" (and the From form). The 31-day notes are unchanged. Test `r82_workflow.js l1_range_order_wording`, in English and Hindi |
+| L1. Bounded waits could pass on an unrelated state | Walkthrough check 09 now waits (bounded, 30 s) until five things hold together: the filters show GDC, day 1, shift A; the server's answer for exactly that shift has arrived; the card's own chip reads "Shop-shift: Closed"; its row of who worked has the operator at GDC-CAST, handed over; and that answer says Closed, with that operator's handover. The R59 weld row captures the booking the dialog decided, from the decision the tablet sends (number and version). It then waits for that booking's card, by its reference, to carry "Rework PASS recorded by", opening the row again if a redraw closed it. It also reads that booking from the server: a PASS at that version, still Submitted. In both checks a timeout is a FAIL that says what was on screen, with a capture `FAILED_*.jpg` |
+| L2. Another handover assertion read too early | B3 H4 presses Close only once the card for GDC, day 2, shift B shows its Close button. It then waits (bounded) for the answer after the close and the card drawn from it: chip "Shop-shift: Shift ended — exceptions open", the exception "Handover not confirmed: Synthetic Operator GDC at GDC-CAST", the operator listed under *Handover not confirmed*, their row "Not handed over", and the server's answer listing their pending handover. Astra's failed run is kept in the evidence record (the R82 evidence section quotes it) |
+
+**Older checks changed:** `r81_workflow.js l1_range_notes` accepts R81's or R82's wording for a range turned round. `b14_recovery.js` runs `r82_workflow.js` after `r81_workflow.js`.
+
+**Upgrade:** no schema change and no script. The tablet bundle changes (R82 bundle in `sw.js`). The server is unchanged. An R81 tablet still confirms an impossible rejection casting date or booking time that a server answer carries; the server's typed fields keep such values out of normal answers.
+
+**Decision (Astra, R81 review):** the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
+
+### R82 review follow-up
+
+The tablet checks the production day, booking time, casting dates and payload before a positive decision. This applies to individual decisions as well as selected groups. If a booking and its payload both give a casting date, the days must agree. Reviewers can still return an unreadable booking for correction. A missing rejection casting date remains optional in the confirmation. A leak test still needs one.
+
+Cards and confirmations use the same timestamp reader as receipts. An explicit offset is applied once, and time ordering includes the fractional digits after milliseconds. If another validator replaces a tablet message, the tablet leaves the replacement alone.
+
+The synthetic checks in `r82_workflow.js` cover individual decisions, disagreement between dates, invalid production days, offsets across midnight and both orders of custom validation. Run `node tools/register/e2e/r82_workflow.js` with Playwright and Chromium available. The recovery suite includes these checks. The R64 and R65 synthetic machining fixtures use booking point 3A and group G3A for their named operations.
+
+For the real-API checks, run SQL integration separately from the register walkthrough. The handover checks match fresh answers to the shift and operator, including the final B3 close. The period and R77 checks wait for the report rows. R59 compares the selected weld and version with the decision request, visible receipt and stored result. The R77 storage fixture installs the old record and its simulated cap in one browser task.
+
+This update changes the tablet bundle. No schema or server upgrade is required. The supervised physical tablet trial and plant holds remain unchanged.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

@@ -215,7 +215,7 @@ async function m3_same_minute_welds(browser, base) {
   const idA = 'abcd1234-0000-4000-8000-000000000001', idB = 'abcd1234-0000-4000-8000-000000000002';
   const weld = (id, at) => {
     const r = plainRow();
-    const versions = r.submission.versions.map(v => ({ ...v, payload: { ...v.payload, reworkOperation: 'Welding', operations: 1, defect: 'Synthetic weld fault' } }));
+    const versions = r.submission.versions.map(v => ({ ...v, payload: { modelId: v.payload.modelId, reworkStage: 'MC', reworkOperation: 'Welding', operations: 1, defect: 'Synthetic weld fault' } }));
     return { ...r, submission: { ...r.submission, submissionId: id, createdAt: at, versions } };
   };
   const rows = () => [weld(idA, `${H.date}T12:00:00Z`), weld(idB, `${H.date}T12:00:01Z`)];

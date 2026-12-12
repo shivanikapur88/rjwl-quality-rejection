@@ -1,0 +1,69 @@
+R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
+Before = R81 (5a157b9). After = R82 (this branch).
+
+r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 4
+   R81  r82 M1 rejection payload 2031-02-29: Confirm on
+   R81  r82 M1 rejection payload 2032-04-31: Confirm on
+   R81  r82 M1 rejection payload 0000-01-01: Confirm on
+   R81  r82 M1 rejection payload 2032-01-01junk: Confirm on
+   R81  r82 M1 rejection payload "": Confirm on
+   R81  r82 M1 rejection booking 2031-02-29: Confirm on
+   R81  r82 M1 rejection payload 2032-02-29: Confirm on
+   R81  r82 M1 rejection payload null: Confirm on
+   R81  r82 M1 rejection payload absent: Confirm on
+   R81FAIL: r82_workflow m1_rejection_casting_date
+   R81AssertionError [ERR_ASSERTION]: rejection casting dates judged as a real day written exactly
+   R81  r82 M2 booking time 2031-02-29T07:02:00Z: Confirm on
+   R81  r82 M2 booking time 2032-02-30T07:02:00Z: Confirm on
+   R81  r82 M2 booking time 2032-03-02T25:00:00Z: Confirm off, said: could not be shown in full
+   R81  r82 M2 booking time 2032-03-02T07:02:00: Confirm on
+   R81  r82 M2 booking time 2032-03-02T07:02:00.1234567Z: Confirm on
+   R81FAIL: r82_workflow m2_booking_time
+   R81AssertionError [ERR_ASSERTION]: booking times judged by the strict reader
+   R81FAIL: r82_workflow l1_validity_ownership
+   R81AssertionError [ERR_ASSERTION]: another check's error is not cleared by typing
+   R81FAIL: r82_workflow l1_range_order_wording
+   R81AssertionError [ERR_ASSERTION]: timed out waiting for en: the To note
+r82_workflow.js on R82: 4 of 4
+   R82  r82 M1 rejection payload 2031-02-29: Confirm off, said: could not be shown in full
+   R82  r82 M1 the card reads: "Cast on 2031-02-29 · Shift S1"
+   R82  r82 M1 rejection payload 2032-04-31: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 0000-01-01: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 2032-01-01junk: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload "": Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection booking 2031-02-29: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 2032-02-29: Confirm on
+   R82  r82 M1 rejection payload null: Confirm on
+   R82  r82 M1 rejection payload absent: Confirm on
+   R82PASS: r82_workflow m1_rejection_casting_date
+   R82  r82 M2 booking time 2031-02-29T07:02:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-02-30T07:02:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-03-02T25:00:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-03-02T07:02:00: Confirm on
+   R82  r82 M2 booking time 2032-03-02T07:02:00.1234567Z: Confirm on
+   R82PASS: r82_workflow m2_booking_time
+   R82  r82 L1 another check's error kept through typing and Save: "Synthetic other check"
+   R82  r82 L1 the tablet's own sentence cleared on change; 2 sent
+   R82PASS: r82_workflow l1_validity_ownership
+   R82  r82 range en From 2032-03-01 after To: "To date changed to March 1, 2032 to match the From date."
+   R82  r82 range en To 2032-02-20 before From: "From date changed to February 20, 2032 to match the To date."
+   R82  r82 range hi From 2032-03-01 after To: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख 1 मार्च 2032 है।"
+   R82  r82 range hi To 2032-02-20 before From: "“से” की तारीख “तक” के बराबर कर दी गई। नई तारीख 20 फ़रवरी 2032 है।"
+   R82PASS: r82_workflow l1_range_order_wording
+
+Older checks run again on R82
+   r81_workflow.js: 3 of 3 (l1_range_notes accepts R81's or R82's wording for a range turned round)
+   r80_workflow.js: 3 of 3
+   r79_workflow.js: 9 of 9
+
+Astra's independent R81 run (kept as reported): walkthrough 285 of 286; the failed check was
+   "B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over";
+   the capture after it showed GDC Shop, Shift B, "Shift ended — exceptions open" and the pending handover, which points to the page being
+   read before the card after the close was drawn (Astra: cause not proven). R82 waits (bounded) for that shift's answer after the close and the card drawn from it.
+
+Full real-API run on R82
+   bundle 06c4f36f7dbe1cf6 (14 files)
+   b14_recovery.js: 176 PASS, 0 FAIL (r55-r67, r69-r82)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens (check 09 and B3 H4 bound to their shift)
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: booking 65675b63…8ba8 version 1, card and server)
+   r77_rehearsal: 33 of 33

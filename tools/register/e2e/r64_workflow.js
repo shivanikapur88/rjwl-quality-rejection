@@ -282,7 +282,7 @@ async function m2_empty_guid_damaged(browser, base) {
 
 /** M4: the PASS/FAIL list shows a reinstated rework as amended and sends the amendment it was recorded against. */
 async function m4_effective_rework_shown(browser, base) {
-  const booked = { modelId: 1, reworkStage: 'MC', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
+  const booked = { modelId: 1, bookingPoint: '3A', reworkStage: 'G3A', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
   const view = (n, payload, effective) => ({ submission: { submissionId: uuid(n), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
     createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`, amendsSubmissionId: null, isReversal: false,
     versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],

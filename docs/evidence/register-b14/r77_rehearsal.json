@@ -16,40 +16,40 @@
     "chosen": [
       {
         "page": 1,
-        "id": "a74df4ff-158b-4224-8ec1-1244d9d8c61c",
-        "label": "Select booking: entry a74df4ff…c61c, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 04:18 pm, version 1"
+        "id": "dacc3e9d-197d-4d6c-8e6b-859a7a1eee0b",
+        "label": "Select booking: entry dacc3e9d…ee0b, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 05:46 pm, version 1"
       },
       {
         "page": 52,
-        "id": "06a33b75-f8b9-4354-b7ba-f367257c2f09",
-        "label": "Select booking: entry 06a33b75…2f09, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 04:18 pm, version 1"
+        "id": "ac4e92b4-9ffc-4101-99e5-d6437f6cad57",
+        "label": "Select booking: entry ac4e92b4…ad57, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 05:46 pm, version 1"
       }
     ],
     "signerSaw": {
-      "dialogText": "Correct Entry for 2 bookings? Sun, 13 Dec 2026 · B · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a booking that arrives after this is not included: Entry a74df4ff…c61c · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm Entry 06a33b75…2f09 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm Cancel Correct Entry for all",
+      "dialogText": "Correct Entry for 2 bookings? Sun, 13 Dec 2026 · B · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a booking that arrives after this is not included: Entry dacc3e9d…ee0b · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm Entry ac4e92b4…ad57 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm Cancel Correct Entry for all",
       "members": [
-        "Entry a74df4ff…c61c · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm",
-        "Entry 06a33b75…2f09 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm"
+        "Entry dacc3e9d…ee0b · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm",
+        "Entry ac4e92b4…ad57 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm"
       ],
       "result": "2 bookings verified as correct entries."
     },
     "stored": [
       {
-        "id": "a74df4ff-158b-4224-8ec1-1244d9d8c61c",
+        "id": "dacc3e9d-197d-4d6c-8e6b-859a7a1eee0b",
         "versionNo": 1,
         "decision": "Verify",
         "decidedBy": 9,
-        "decidedAt": "2026-12-12T10:48:23.735Z",
-        "note": "Group a62db032f15a4eff9a8597c34757e0be (2 entries)",
+        "decidedAt": "2026-12-12T12:17:03.688Z",
+        "note": "Group 3789a70cb02c411c95968cf97923f0dd (2 entries)",
         "status": "Verified"
       },
       {
-        "id": "06a33b75-f8b9-4354-b7ba-f367257c2f09",
+        "id": "ac4e92b4-9ffc-4101-99e5-d6437f6cad57",
         "versionNo": 1,
         "decision": "Verify",
         "decidedBy": 9,
-        "decidedAt": "2026-12-12T10:48:23.735Z",
-        "note": "Group a62db032f15a4eff9a8597c34757e0be (2 entries)",
+        "decidedAt": "2026-12-12T12:17:03.688Z",
+        "note": "Group 3789a70cb02c411c95968cf97923f0dd (2 entries)",
         "status": "Verified"
       }
     ],
@@ -152,7 +152,7 @@
     {
       "name": "the first and the 52nd booking are chosen, each found among the rehearsal's own bookings",
       "ok": true,
-      "detail": "[\"a74df4ff-158b-4224-8ec1-1244d9d8c61c\",\"06a33b75-f8b9-4354-b7ba-f367257c2f09\"]"
+      "detail": "[\"dacc3e9d-197d-4d6c-8e6b-859a7a1eee0b\",\"ac4e92b4-9ffc-4101-99e5-d6437f6cad57\"]"
     },
     {
       "name": "after Refresh neither chosen booking is called changed or missing",
@@ -167,12 +167,12 @@
     {
       "name": "the signer sees both members, each with its entry, version 1 and its maker",
       "ok": true,
-      "detail": "Entry a74df4ff…c61c · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm | Entry 06a33b75…2f09 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 04:18 pm"
+      "detail": "Entry dacc3e9d…ee0b · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm | Entry ac4e92b4…ad57 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 05:46 pm"
     },
     {
       "name": "stored: exactly the two chosen bookings are verified, at version 1, by qm77.a",
       "ok": true,
-      "detail": "[{\"id\":\"a74df4ff-158b-4224-8ec1-1244d9d8c61c\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-12T10:48:23.735Z\",\"note\":\"Group a62db032f15a4eff9a8597c34757e0be (2 entries)\",\"status\":\"Verified\"},{\"id\":\"06a33b75-f8b9-4354-b7ba-f367257c2f09\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-12T10:48:23.735Z\",\"note\":\"Group a62db032f15a4eff9a8597c34757e0be (2 entr"
+      "detail": "[{\"id\":\"dacc3e9d-197d-4d6c-8e6b-859a7a1eee0b\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-12T12:17:03.688Z\",\"note\":\"Group 3789a70cb02c411c95968cf97923f0dd (2 entries)\",\"status\":\"Verified\"},{\"id\":\"ac4e92b4-9ffc-4101-99e5-d6437f6cad57\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-12T12:17:03.688Z\",\"note\":\"Group 3789a70cb02c411c95968cf97923f0dd (2 entr"
     },
     {
       "name": "one group was sent",
@@ -192,7 +192,7 @@
     {
       "name": "takeover fits: the lost result is kept on the tablet under one key",
       "ok": true,
-      "detail": "qr-reg-outcome-pending:9:69a42e7e-2104-47ed-8ffd-f8865731112a:1"
+      "detail": "qr-reg-outcome-pending:9:8b912143-bbe6-42ea-94b6-bcd42ea4e4f1:1"
     },
     {
       "name": "takeover fits: the migration could not be kept, so the original bytes stay",
@@ -207,7 +207,7 @@
     {
       "name": "takeover fits check 1: rewritten in this build's format, still lookup-only, its own check marker cleared",
       "ok": true,
-      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"69a42e7e-2104-47ed-8ffd-f8865731112a\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-12T10:48:26.911Z\",\"pid\":\"20073dd28639d15cb96532da0c988e37\",\"lo\":true}}"
+      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"8b912143-bbe6-42ea-94b6-bcd42ea4e4f1\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-12T12:17:06.878Z\",\"pid\":\"b06b9bae6ff1cc5bc97b61558418235f\",\"lo\":true}}"
     },
     {
       "name": "takeover fits check 1: the dialog says it can only be checked",
@@ -222,7 +222,7 @@
     {
       "name": "takeover fits check 2: rewritten in this build's format, still lookup-only, its own check marker cleared",
       "ok": true,
-      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"69a42e7e-2104-47ed-8ffd-f8865731112a\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-12T10:48:26.911Z\",\"pid\":\"20073dd28639d15cb96532da0c988e37\",\"lo\":true}}"
+      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"8b912143-bbe6-42ea-94b6-bcd42ea4e4f1\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-12T12:17:06.878Z\",\"pid\":\"b06b9bae6ff1cc5bc97b61558418235f\",\"lo\":true}}"
     },
     {
       "name": "takeover fits check 2: the dialog says it can only be checked",
@@ -247,7 +247,7 @@
     {
       "name": "nothing fits: the lost result is kept on the tablet under one key",
       "ok": true,
-      "detail": "qr-reg-outcome-pending:9:69a42e7e-2104-47ed-8ffd-f8865731112a:1"
+      "detail": "qr-reg-outcome-pending:9:8b912143-bbe6-42ea-94b6-bcd42ea4e4f1:1"
     },
     {
       "name": "nothing fits: the migration could not be kept, so the original bytes stay",

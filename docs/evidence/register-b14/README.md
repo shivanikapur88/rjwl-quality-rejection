@@ -1,5 +1,32 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 check (12 Dec 2026): Astra's review of R81
+
+Built on R81 (`5a157b9`), isolated test instances only. Astra's decision on R81: the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Round R82". Before and after: `r82_before_after.txt`, with the R82 checks on R81's tablet code and Astra's failed R81 walkthrough check as reported. No schema change, no server change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on this branch. Only synthetic booking ids differ from R81's run; the reconciliation totals, the walkthrough days and the expected export do not. The top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API). `screenshots/r82/` comes from `r82_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **265 of 265** |
+| `r82_workflow.js` (mocked server) | **4 of 4**; on R81's tablet code **0 of 4**. On R81, a rejection with casting date 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk or "" (or 2031-02-29 on the booking) and a booking time of 2031-02-29T07:02:00Z or 2032-02-30T07:02:00Z kept Confirm on; typing cleared another check's custom error; the turned-round range used the older wording |
+| `r81_workflow.js` / `r80_workflow.js` / `r79_workflow.js` on R82 | **3 of 3** / **3 of 3** / **9 of 9** |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **176 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens. Check 09 and B3 H4 now wait (bounded, 30 s) for the card of exactly the shop, day and shift meant and the server's answer for it; a timeout is a FAIL |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots. The weld row's check names the booking it decided (in this run `65675b63…8ba8`, version 1): its card shows the PASS and the server records it at that version, still Submitted |
+| R59 reconciliation | totals as R81 (only booking ids differ) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | 1013 screen sentences and 142 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **06c4f36f7dbe1cf6** |
+| Password, plant-identifier, brand-name and name scans of every line added since `5a157b9` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (the 12 trial cases in the README) | **NOT RUN here**: it needs the physical tablet |
+
+Astra's independent R81 run had the walkthrough at 285 of 286 (B3 H4 read before the card after the close); that result is kept in `r82_before_after.txt`. One clean R82 run does not prove the intermittent stops are gone; the checks now report a timeout as a failure with what was on screen.
+
 ## R81 check (12 Dec 2026): Astra's review of R80
 
 Built on R80 (`644368e`), isolated test instances only. Astra's decision on R80: the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed builds run separately. Physical tablet acceptance is still required. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.

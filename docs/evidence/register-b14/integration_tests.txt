@@ -1,4 +1,5 @@
   total: 265
   failed: 0
   succeeded: 265
-(full run: R80's 265, all pass; R61_H3_H4, which reads exact handover totals, now has a month-end day of its own, 27 July 2034)
+  duration: 20m 19s
+(full run on R82: no server or test change in R82; all 265 pass)
