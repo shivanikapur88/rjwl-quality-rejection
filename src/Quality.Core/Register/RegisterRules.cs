@@ -23,7 +23,8 @@ public static class RegisterValidation
                 Need(p.DetectionStage is not null && Stages.Detection.Contains(p.DetectionStage), "Choose where the defect was found.");
                 Need(p.SourceStage is not null && Stages.Source.Contains(p.SourceStage), "Choose where the defect was made (casting or machining).");
                 // As the DPR sheets keep them: warm-up and casting defects are found and made at casting (GDC Stage); machine
-                // setting is punched in machining (the SETTING column of Machine shop MR) and booked once, under CR; MR is made and
+                // setting is punched in machining (the SETTING column of Machine shop MR); from 7 Dec it is usage that adds 0 (R59 revised,
+                // before that it was booked once, under CR); MR is made and
                 // found in machining; CRAM is a casting defect found after casting (Machine shop CRAM, PT or FI).
                 // R59: casting defects are also found at Post Operations (its own list); warm-up only at GDC
                 if (p.Category == RejectCategory.WarmUp) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up is booked at GDC only.");
@@ -111,7 +112,8 @@ public sealed record PeriodRate(string Name, int Rejects, int? Production, decim
 }
 
 /// <summary>
-/// Plant measurement rules. Overall target 5 %. CR = warm-up + setting + casting defects; MR and CRAM separately.
+/// Plant measurement rules. Overall target 5 %. CR = warm-up + casting defects (machine setting is usage that adds 0, plant rule of
+/// 7 Dec; before that it counted in CR); MR and CRAM separately.
 /// Period rate = Σ rejects / Σ production (never an average of daily rates). Overall and CR are on GDC (casting) production;
 /// MR and CRAM on machining production. No-casting convention: rejects found on a day without casting still count in the
 /// period's numerator; that day adds 0 to the denominator. A machine-shift whose production count is missing is named and
@@ -196,7 +198,9 @@ public static class MachineShiftRules
         {
             // a machine that changed die (or model) during the shift has one count per die: the machine's output is their sum
             var prod = shiftFacts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId == m).ToList();
-            var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m).Sum(f => f.Payload.Quantity ?? 0);
+            // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), so a machine with only setting usage has no
+            // rejects: it still needs its zero confirmed
+            var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m && RejectCategory.CountsAsRejection(f.Payload.Category)).Sum(f => f.Payload.Quantity ?? 0);
             int? produced = prod.Count == 0 ? null : prod.Sum(f => f.Payload.Produced ?? 0);
             var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
             var state = produced is null ? MachineShiftState.CountMissing

@@ -14,7 +14,7 @@ public sealed record SheetRow(string Model, string Cavity, IReadOnlyDictionary<s
 /// R59: one of the six revised rejection sheets, built from approved bookings. Columns are the booking point's catalogue labels in
 /// sheet order (a retired option appears only when an approved booking used it). <paramref name="TotalRule"/> says what the
 /// printed Total adds up, exactly as the sheet's own formula: GDC leaves Warm-Up out of Total (Warm-Up has its own column C);
-/// Machining MR includes SETTING in Total; the CRAM sheets and Post Operations add their defects.
+/// Machining MR leaves SETTING out of Total (usage that adds 0, R59 revised); the CRAM sheets and Post Operations add their defects.
 /// </summary>
 public sealed record SheetView(string Point, string Name, string Stage, IReadOnlyList<string> Columns, string TotalRule, IReadOnlyList<SheetRow> Rows, SheetRow TotalRow,
     bool HasWarmUp, bool HasSetting, bool CastingDayShift);
@@ -25,7 +25,8 @@ public sealed record ReworkLine(string Group, string GroupName, string BookingPo
     int Operations, int Bookings, string Dpr);
 
 /// <summary>R59: one line of the bridge: the sheet's printed figure, the register's headline and the DPR measure it feeds, with
-/// what makes them differ (Warm-Up out of the GDC Total; SETTING inside the MR Total but counted once, in CR).</summary>
+/// what makes them differ (Warm-Up out of the GDC Total; SETTING out of the MR Total and adding 0, R59 revised). Agrees compares the
+/// sheet with the register; the DPR figure can differ by rule (setting 0, unmapped rework), and its note says why.</summary>
 public sealed record BridgeLine(string Measure, string Printed, int PrintedQty, string Headline, int HeadlineQty, string DprMeasure, int? DprQty, bool Agrees, string Note);
 
 /// <summary>

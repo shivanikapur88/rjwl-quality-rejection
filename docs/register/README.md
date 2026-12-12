@@ -102,7 +102,7 @@ The operator only chooses. Free text is never a defect. Each station offers exac
 - GDC-CAST: Warm-up, and the 25 casting defects of *GDC Stage* (F:AD).
 - MC-LINE:
   - the 19 MR defects of *Machine shop MR* (E:X);
-  - SETTING, booked once under CR;
+  - SETTING: machine setting usage, which adds 0 from 7 Dec (R59 revised; before that it was booked once under CR);
   - the 34 casting defects of *Machine shop CRAM* (E:AL).
 - PT-INSP and FI-INSP: the 34 casting defects of the *PT* and *FI* sheets.
 - REWORK: the operations of *Detailed Rework Data*, by stage:
@@ -501,7 +501,7 @@ The table is configuration (`BookingPoints`, sent with the context as `layout`).
 | Stage-specific CRAM defects | Air Leakage only at MC (3B); Porosity only at PT (4), retired from MC; Paint Peel Off and Over DFT only at FI (5). A retired option is refused by name ("was retired from the …") | `A5_stage_specific_CRAM_defects_…`, catalogue asserts in `RegisterTests`, `R59_B1_…`, r59_screens (Air Leakage at PT refused) | pass |
 | Rework matrix: group → operation → phenomenon, with local numbering | `qa.RegisterDefects` rows `ReworkOperation` and `ReworkCause` per group, `OptionNo` restarting in each group and each operation, a `StableKey`, `CatalogueVersion`. The server checks point → group → operation → phenomenon, the count of operations (1 or more) and the work location. The screen offers only the station's groups, then that group's numbered operations, then their phenomena | `A6_every_allowed_rework_pair_…` (67 pairs and a disallowed pair per group), `R59_B1_…` (six refusals), r59_screens (cause picker) | pass |
 | Rework counted in operations beside bookings | The rework report lists operations and bookings per point, operation and phenomenon, with its DPR column or "unmapped" | `A7_rework_counts_operations_…`, `R59_B2_…`, `R59_B4_…` | pass |
-| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total includes SETTING. *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
+| Six revised rejection sheets | `GET sheets/views?from=&to=` (31 days at most; Quality Managers, Management and the administrator) returns the six views by model and cavity, the rework report and the bridge. The GDC printed Total leaves Warm-Up out (shown beside it); the MR Total leaves SETTING out (usage that adds 0, R59 revised). *Booking points* tab for Quality Managers (shop and plant) and Management | `A2_warm_up_3_and_casting_2_…`, `A8_MR_printed_Total_…`, `R59_B2_…`, r59_screens | pass |
 | Cavity and shift kept apart; unreadable cavity explicit | `cavityUnreadable` is a state with no die, never inferred from the shift. A row "cavity cannot be read" on the sheet | `A3_…` (two tests), r59_screens (PO unreadable row) | pass |
 | Incomplete ranges named | A range with waiting bookings, a removed source or an unmapped operation is `incomplete`. Each item is named once, with the right plural ("4 bookings awaiting approval", "1 booking returned to its maker") | `A11_an_incomplete_range_…`, `R59_B2_…`, r59_screens | pass |
 | Bridge to the headline and the DPR | Separate lines for Warm-Up, GDC and PO casting defects, Setting, MR, CR, CRAM at MC/PT/FI, RCM and rework operations, each naming its DPR measure and whether it agrees | `R59_B2_…`, r59_screens | pass |
@@ -1111,6 +1111,32 @@ Astra kept PR #81 in draft for M1, then for its paging case, then for its refres
   - A longer answer that ends elsewhere short of the number is the capped re-read (51 pages). As before, no page is read after it, and the screen says the row was shown further.
 
 New checks: `repeated_across_rows`, `l1_programmatic_value`, `repeated_across_pages` and `repeated_after_refresh`. The last runs two layouts, pages [A] [A] [B] and pages [A, B] [A], each on a server with `through` and on one that ignores it. The R82 workflow now has twelve checks. On `65991b8` only `repeated_across_pages` and `repeated_after_refresh` fail. On `7cb0375` and `bba52a9`, the commits Astra reviewed third and fourth, only `repeated_after_refresh` fails (11 of 12); on `bba52a9` only its [A, B] [A] case on a server that ignores `through` fails. The change touches the tablet bundle only, with no schema or server change.
+
+### R82 final Fable and Sonnet check (all pages: data and formulas, fonts and layout, Hindi)
+
+A complete Fable check and a complete Sonnet check read every page, the server's figures and the screenshots. No rate arithmetic was wrong (Σ rejects ÷ Σ production, rounded to two places, never an average of daily rates). The findings below were confirmed in the code before fixing; synthetic data only.
+
+**Figures (server).**
+- **Die rates (Fable H1).** The Period screen's die table counted every approved reject, while the rate tiles beside it leave out the rejects of a machine-shift with no production count. A die with a missing count kept those rejects with no wheels to divide them, so it could be ranked worst. Die rows are now read on the rate basis (`PeriodFacts.Kept`); the left-out rejects stay listed under "Left out of the rates".
+- **Top 3 defects (Fable H2, Sonnet M4).** The morning list could be headed by machine setting usage, which adds 0 to rejection (plant rule, 7 Dec). Setting is now left out (`RejectCategory.CountsAsRejection`), and categories are shown by their labels ("Warm-up", not `WarmUp`).
+- **Machine state (Fable H3).** A machine with only setting usage showed "Ran with rejects" and was never asked to confirm zero rejects. Setting is no longer counted as rejects, on the server (`MachineShiftRules.Classify`) and on the operator's machine board; such a machine needs its zero confirmed like any other.
+- **Old dashboard setting note (Fable M4).** A viewer who cannot see the machining shops was shown the 30 Nov sentence "Machine setting counts in CR" for a period entirely on or after 7 Dec. No transfer note is made for such a period now.
+
+**Booking points screen.**
+- **Hindi (Sonnet M1, Fable M2, M3).** The sheet rules, the bridge's cells and notes, the server's notes and the CR working line were in English in Hindi mode. They now have Hindi, including the composed sentences (patterns for values such as "Bridge "…": the sheet shows 4, the register 3."). The CR working key now matches the server's current sentence ("setting usage adds 0").
+- **Bridge column (Fable M1).** "Agrees" sat beside a DPR figure that differs by rule (setting 0, unmapped rework). The column is now "Sheet = register"; the notes say why the DPR figure differs.
+- **Phone layout (Sonnet M2).** On a phone the bridge reads as one card per measure: the measure, then each figure under its label.
+- A real 0 Total prints 0, not a dash (Fable L2).
+
+**Other pages.**
+- **Refresh and Try again (Sonnet M5, Fable L6).** Morning and Period have a Refresh button (the provisional note asks for one). A screen that cannot be read offers Try again.
+- **Dashboard links (Sonnet M3, Fable L5).** The Quality web dashboard offers Booking points to the roles the register offers it to. "To review" matches the register's own tab.
+- **Layout (Fable M5, M6, L8, L9, L11; Sonnet L1, L3, L4).** On a phone the header scrolls away instead of covering about 200 px. A focused heading or field is never left under the header (`scroll-padding-top`). Filters are wide enough to read their values (14 rem). Header buttons and `details` summaries are 48 px, and text links have a taller tap area. Hindi headings have room for vowel signs (line height 1.45). The morning rework table has column headings.
+- Stale comments and README lines that still described setting as counted in CR are corrected (Fable L4, Sonnet L5).
+
+**Not changed, with the reason.** "1 wheels" in the three-figures sentence (Fable L3) needs singular templates for three counts in one sentence; left for a wording round. Fable L7 (today taken as the UTC date in the DPR month build) depends on the plant's time zone, which is not configured; it is noted for the plant set-up. The register stays light while the dashboard follows dark mode (Fable L12): a design decision for the owner. The verifier's summary table on a phone (Fable M7) still scrolls sideways to its counts, with the scroll hint.
+
+Tests: unit `Setting_usage_alone_is_not_rejects_in_the_machine_state` and `Die_rates_leave_out_rejects_of_a_machine_shift_with_no_count`; integration: the R59 revised headline test also checks that the Top 3 leaves setting out, and the R60 setting-usage test checks a GDC-only viewer gets no transfer note after 7 Dec. The walkthrough expects Booking points among the dashboard's register tabs. There is no schema change.
 
 ## API (`/api/register`)
 

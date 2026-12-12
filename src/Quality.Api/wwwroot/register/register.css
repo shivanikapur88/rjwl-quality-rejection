@@ -13,6 +13,10 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Mangal", sans-serif; color: var(--ink); background: var(--bg); }
 h1, h2, h3 { line-height: 1.2; margin: 0 0 .5rem; }
+/* R82 (Sonnet check L3): Devanagari headings need room for the vowel signs above and below */
+:lang(hi) h1, :lang(hi) h2, :lang(hi) h3 { line-height: 1.45; }
+/* R82 (Sonnet L4, Fable M5): a focused heading or field is never left under the header */
+html { scroll-padding-top: 5rem; }
 h2 { font-size: 1.3rem; } h3 { font-size: 1.1rem; }
 p { margin: .4rem 0; }
 .skip { position: absolute; left: -999px; top: 0; background: #fff; padding: .6rem 1rem; z-index: 10; }
@@ -77,7 +81,7 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .tabs button { font: inherit; font-weight: 600; min-height: var(--tap); padding: .4rem .9rem; border: 0; border-bottom: 4px solid transparent;
   background: none; color: var(--muted); cursor: pointer; }
 .tabs button[aria-current=page] { color: var(--ink); border-bottom-color: var(--accent); }
-.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .6rem; align-items: end; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .6rem; align-items: end; }   /* R82 (Fable M6): values not clipped */
 .filters label { margin-top: 0; }
 
 /* state chips: always words, colour only supports them */
@@ -170,7 +174,7 @@ input[type=file] { max-width: 100%; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
 .kpi .w.strong { color: var(--ink); font-weight: 700; }
 /* F27: a short number with the whole number one tap away */
-.btn.link, button.link { font: inherit; font-size: .85rem; background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; padding: .2rem; min-height: 0; }
+.btn.link, button.link { font: inherit; font-size: .85rem; background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; padding: .7rem .3rem; min-height: 0; }   /* R82 (L1/L8): a taller tap area, same line */
 code.wrap { overflow-wrap: anywhere; }
 /* F08: "This tablet" carries a warning mark when the offline app needs a repair */
 #about.warn::after { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: #ffb000; margin-left: .4rem; box-shadow: 0 0 0 2px #0b3d5c; }
@@ -179,11 +183,13 @@ code.wrap { overflow-wrap: anywhere; }
   .top { padding: .4rem .7rem; gap: .3rem .6rem; }
   .top h1 { font-size: 1rem; }
   .who { gap: .4rem; font-size: .85rem; }
-  .top .btn.ghost { min-height: 40px; padding: .3rem .6rem; font-size: .85rem; }
+  .top .btn.ghost { min-height: var(--tap); padding: .3rem .6rem; font-size: .85rem; }   /* R82 (L1/L8): 48 px */
+  .top { position: static; }   /* R82 (Fable M5): on a phone the wrapped header scrolls away instead of covering the screen */
+  html { scroll-padding-top: 1rem; }
 }
 /* F15: the start-up guard's link looks like the other buttons */
 #booting a { margin-top: .4rem; }
-details > summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+details > summary { cursor: pointer; font-weight: 600; min-height: var(--tap); display: flex; align-items: center; }   /* R82 (L1/L8): 48 px */
 
 /* R55: verified chip, the review summary table and its drill-down */
 .chip.verified { background: #e6f0fb; color: #1d4f86; border-color: #a9c6e8; }
@@ -204,3 +210,14 @@ ul.list + h3#retHodTitle { margin-top: 1.25rem; }
 .selpick label { font-weight: 600; overflow-wrap: anywhere; }
 .selcount { font-weight: 700; margin: .4rem 0; }
 ol.members { max-height: 14rem; overflow-y: auto; margin: .3rem 0; padding-left: 1.6rem; overflow-wrap: anywhere; }
+/* R82 (Sonnet check M2): on a phone the bridge reads as one card per measure: the measure, then each figure with its label */
+@media (max-width: 600px) {
+  table.bridge thead { display: none; }
+  table.bridge, table.bridge tbody { display: block; }
+  table.bridge tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .8rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  table.bridge th[scope=row] { grid-column: 1 / -1; border: 0; padding: 0 0 .2rem; }
+  table.bridge td { border: 0; padding: 0; }
+  table.bridge td.num { align-self: end; }
+  table.bridge td.agree { grid-column: 1 / -1; }
+  table.bridge td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; color: var(--muted); }
+}

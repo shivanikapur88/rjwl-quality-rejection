@@ -875,7 +875,8 @@
   }
 
   // ---------- B4: the shop-floor register's screens, by register role (the API decides; this only hides what the role cannot open)
-  const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'sheets'], Management: ['morning', 'period', 'sheets'] };
+  // R82 (Sonnet check M3): Booking points, as the register offers it to these roles
+  const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets', 'sheets'], Management: ['morning', 'period', 'rejsheets', 'sheets'] };
   async function registerTabs() {
     const me = await api('/api/register/me');
     const show = REG_TABS[me && me.registerRole] || [];

@@ -1593,7 +1593,8 @@ async function main() {
     await dp.goto(BASE + '/dashboard/'); await dashSignIn();
     await dp.waitForSelector('#regGroup:not([hidden])', { timeout: 15000 }).catch(() => { });
     const regTabs = await dp.locator('#tabs a[data-reg]:not([hidden])').evaluateAll(xs => xs.map(x => x.dataset.reg));
-    check('B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning and Period, and not Sheets', regTabs.join(',') === 'review,handover,morning,period', regTabs.join(','));
+    // R82 (Sonnet check M3): Booking points too, as the register offers it to a Quality Manager
+    check('B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning, Period and Booking points, and not Sheets', regTabs.join(',') === 'review,handover,morning,period,rejsheets', regTabs.join(','));
     await shot(dp, '31_b4_dashboard_register_tabs', 'desktop', 'B4: the Quality web dashboard with the "Shop-floor register" tab group; only the screens of the person\'s register role are offered.');
     await axe(dp, 'dashboard with the register tabs');
     await dp.locator('#tabs a[data-reg=morning]').click();

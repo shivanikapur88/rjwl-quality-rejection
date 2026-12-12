@@ -2623,10 +2623,13 @@ public sealed class RegisterService
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
         if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], [], []));
-        var (rates, facts, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
+        var pf = await PeriodFactsAsync(await ReadableShopsAsync(u), from, to, asOf);
+        var (rates, facts, missing) = (pf.Rates, pf.Booked, pf.Missing);
         var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
         var casting = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
-        var dies = DieRules.FromFacts(facts, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
+        // R82 (Fable check H1): die rates on the rate basis (Kept), as the rate tiles beside them: a reject of a machine-shift with
+        // no production count is left out of both (it is listed under "left out"), never kept in a die's numerator with no wheels
+        var dies = DieRules.FromFacts(pf.Kept, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
         // A transfer into an area can be booked in a different shop. Only plant-wide readers can reconcile the whole balance.
         var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
             ? WipRules.ForPeriod(facts, from, to) : [];
@@ -2707,7 +2710,8 @@ public sealed class RegisterService
             if (_hook?.MorningBetweenReads is { } between) await between(attempt);
             var counts = await _store.CountByShiftAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
             var open = await OpenShiftsAsync(shops, date, counts);
-            var top = facts.Where(f => f.Kind == RegisterKinds.Rejection).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
+            // R82 (Fable/Sonnet check): setting usage adds 0 to rejection (plant rule, 7 Dec): it is never one of the top defects
+            var top = facts.Where(f => f.Kind == RegisterKinds.Rejection && RejectCategory.CountsAsRejection(f.Payload.Category)).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
                 .OrderByDescending(x => x.Qty).ThenBy(x => x.Defect).Take(3).ToList();
             var waiting = (await _store.ListAsync(new RegisterQuery(shops, date, date, null, null, null, 0))).Where(x => SubmissionStatus.IsAwaitingReview(x.Status)).ToList();
             var steady = await _store.RegisterStampAsync(date, date) == before;

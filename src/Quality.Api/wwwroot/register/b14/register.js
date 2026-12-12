@@ -1412,13 +1412,15 @@
       const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
       const prod = live.filter(i => i.kind === 'Production');
       const produced = prod.length ? prod.reduce((a, i) => a + (i.payload.produced || 0), 0) : null;
-      const rejects = live.filter(i => i.kind === 'Rejection').reduce((a, i) => a + (i.payload.quantity || 0), 0);
+      // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), as in the server's machine states
+      const counted = live.filter(i => i.kind === 'Rejection' && i.payload.category !== 'Setting');
+      const rejects = counted.reduce((a, i) => a + (i.payload.quantity || 0), 0);
       const confirmed = prod.some(i => i.payload.noRejectsConfirmed);
       let state, cls;
       // R53 (Astra M4): without the server's list only this tablet's own entries are known: never "No count yet" or 0 rejects
       if (unknown) {
         const tab = n => n === null || n === undefined ? '–' : T('{0} (tablet only)', fmtN(n));
-        const tabRejects = live.some(i => i.kind === 'Rejection') ? rejects : null;
+        const tabRejects = counted.length ? rejects : null;
         return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: tab(produced) }), el('td', { class: 'num', text: tab(tabRejects) }), el('td', {}, el('span', { class: 'chip submitted', text: 'Server figures unavailable' })));
       }
       if (produced === null) { state = 'No count yet'; cls = 'missing'; }
@@ -2684,7 +2686,9 @@
       else if (view === 'period') await renderPeriod(body);
       else if (view === 'sheets') await renderSheets(body);
       else if (view === 'rejsheets') await renderRejectionSheets(body);
-    } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
+    } catch (e) {   // R82 (Sonnet check M5): a screen that could not be read offers Try again
+      body.append(el('div', { class: 'note bad', role: 'alert' }, el('p', { text: e.message }), el('button', { type: 'button', class: 'btn', text: 'Try again', onclick: () => go(view) })));
+    }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
     if (S.view === view) { gpBanner(); ocBanner(); }   // R62 (Astra R61 H1, H3): a group of this signer waiting or damaged on this tablet; R67 (Astra R66 H1): a rework result not confirmed
   }
@@ -2705,6 +2709,7 @@
     const r = await call(`/api/register/sheets/views?from=${q.sFrom}&to=${q.sTo}`);
     if (S.session !== sess || S.visit !== v0 || S.view !== 'rejsheets') return;
     const cell = c => c && c.qty ? T('{0} ({1})', fmtN(c.qty), fmtN(c.bookings)) : '–';
+    const totalCell = c => c && c.bookings ? T('{0} ({1})', fmtN(c.qty || 0), fmtN(c.bookings)) : cell(c);   // R82 (Fable check L2): a real 0 prints 0
     const state = { complete: ['ok', 'Complete: every booking of the range is decided and on its sheet.'], incomplete: ['warn', 'Incomplete: not everything in this range is decided yet.'],
       awaiting_reconciliation: ['warn', 'Awaiting Quality reconciliation: the stage sheets agree, but a leak difference or unmapped rework is still open.'],
       unavailable: ['bad', 'Unavailable: a source could not be read.'] }[r.status] || ['bad', r.status];
@@ -2723,7 +2728,7 @@
       const shown = cols.length ? cols : [];
       const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown, 'Total'];
       const row = (x, th) => el('tr', {}, el(th ? 'th' : 'td', { scope: th ? 'row' : null, text: x.model }), el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
-        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: cell(x.total) }));
+        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: totalCell(x.total) }));
       body.append(el('section', { class: 'card', 'aria-labelledby': 'sh' + v.point.replace(/\W/g, '') },
         el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
         el('p', { class: 'hint', text: tr(v.totalRule) + (v.castingDayShift ? ' · ' + tr('No machine; the casting day and shift are recorded.') : '') }),
@@ -2738,16 +2743,18 @@
         el('thead', {}, el('tr', {}, ['Group', 'Point', 'Operation', 'Phenomenon', 'Operations', 'Bookings', 'DPR column'].map((h, i) => el('th', { scope: 'col', class: i === 4 || i === 5 ? 'num' : null, text: tr(h) })))),
         el('tbody', {}, r.rework.map(x => el('tr', {}, el('td', { text: tr(x.groupName) }), el('td', { text: x.bookingPoint || '–' }), el('td', { text: (x.optionNo ? x.optionNo + '. ' : '') + x.operationName }),
           el('td', { text: (x.phenomenonNo ? x.phenomenonNo + '. ' : '') + (x.phenomenon || '–') }), el('td', { class: 'num', text: fmtN(x.operations) }), el('td', { class: 'num', text: fmtN(x.bookings) }),
-          el('td', { class: x.dpr === 'unmapped' ? 'warn' : null, text: x.dpr === 'unmapped' ? tr('unmapped') : x.dpr }))))))
+          el('td', { class: x.dpr === 'unmapped' ? 'warn' : null, text: x.dpr === 'unmapped' ? tr('unmapped') : tr(x.dpr) }))))))
         : el('p', { class: 'muted', text: 'No approved rework in this range.' })));
     body.append(el('section', { class: 'card', 'aria-labelledby': 'shBr' }, el('h2', { id: 'shBr', text: 'Bridge: sheet total → register → DPR' }),
-      el('div', { class: 'scroll' }, el('table', { class: 'summary' },
-        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Agrees'].map((h, i) => el('th', { scope: 'col', class: [2, 4, 6].includes(i) ? 'num' : null, text: tr(h) })))),
-        el('tbody', {}, r.bridge.map(b => el('tr', {}, el('th', { scope: 'row', text: tr(b.measure) }), el('td', { text: tr(b.printed) }), el('td', { class: 'num', text: fmtN(b.printedQty) }),
-          el('td', { text: tr(b.headline) }), el('td', { class: 'num', text: fmtN(b.headlineQty) }), el('td', { text: tr(b.dprMeasure) }), el('td', { class: 'num', text: b.dprQty === null ? '–' : fmtN(b.dprQty) }),
-          el('td', { text: b.agrees ? tr('Yes') : tr('No') }))))),
+      // R82 (Fable check M1): "Agrees" compares the sheet with the register only (the DPR figure can differ by rule: setting 0,
+      // unmapped rework; the notes say why). R82 (Sonnet check M2): on a phone each measure is a card (register.css table.bridge).
+      el('div', { class: 'scroll' }, el('table', { class: 'summary bridge' },
+        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Sheet = register'].map((h, i) => el('th', { scope: 'col', class: [2, 4, 6].includes(i) ? 'num' : null, text: tr(h) })))),
+        el('tbody', {}, r.bridge.map(b => el('tr', {}, el('th', { scope: 'row', text: tr(b.measure) }), el('td', { 'data-label': tr('Sheet shows'), text: tr(b.printed) }), el('td', { class: 'num', text: fmtN(b.printedQty) }),
+          el('td', { 'data-label': tr('Register headline'), text: tr(b.headline) }), el('td', { class: 'num', text: fmtN(b.headlineQty) }), el('td', { 'data-label': tr('DPR measure'), text: tr(b.dprMeasure) }), el('td', { class: 'num', text: b.dprQty === null ? '–' : fmtN(b.dprQty) }),
+          el('td', { class: 'agree', 'data-label': tr('Sheet = register'), text: b.agrees ? tr('Yes') : tr('No') }))))),
       el('ul', { class: 'hint' }, r.bridge.filter(b => b.note).map(b => el('li', { text: `${tr(b.measure)}: ${tr(b.note)}` })))),
-      r.notes.length ? el('ul', {}, r.notes.map(n => el('li', { text: n }))) : ''));
+      r.notes.length ? el('ul', {}, r.notes.map(n => el('li', { text: tr(n) }))) : ''));
   }
 
   function qmShiftBanner() {
@@ -5831,7 +5838,9 @@
     const q = S.q;
     const id = nid('m');
     const date = el('input', { id, type: 'date', value: q.morning, onchange: e => { if (e.target.value) { q.morning = e.target.value; go('morning'); } } });
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, el('div', {}, el('label', { for: id, text: 'Day reviewed' }), date))));
+    // R82 (Sonnet check M5): the provisional note says "Refresh to read them again", so the screen has a Refresh
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, el('div', {}, el('label', { for: id, text: 'Day reviewed' }), date),
+      el('div', {}, el('button', { type: 'button', class: 'btn', text: 'Refresh', onclick: () => go('morning') })))));
     const m = await call(`/api/register/reports/morning?date=${q.morning}`);
     const head = el('section', { class: 'card' }, el('h2', { text: T('Morning meeting · {0}', fmtDate(m.date)) }), el('p', { class: 'muted', text: T('Source: {0}', tr(m.source)) }));
     if (m.provisional) head.append(el('p', { class: 'note warn', text: m.provisionalNote || 'Some shifts are still open: these figures are provisional.' }));
@@ -5842,7 +5851,7 @@
     body.append(el('section', { class: 'card' }, el('h2', { text: '1. Rates, with the working' }), rateKpis(m.rates)));
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
-      el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${t.defect === 'WarmUp' ? catLabel('WarmUp') : t.defect}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
+      el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${catLabel(t.defect)}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
       el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: m.figures && m.figures.twoLevel ? (m.figures.awaitingAnotherHod ? T('{0} awaiting verification · {1} awaiting approval · {2} awaiting another HOD · {3} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.figures.awaitingAnotherHod), fmtN(m.returned))
           : T('{0} awaiting verification · {1} awaiting approval · {2} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.returned))) : T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
       el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
@@ -5851,6 +5860,7 @@
           el('tbody', {}, m.leakage.map(l => el('tr', {}, el('th', { scope: 'row', text: fmtDate(l.castingDate) }), el('td', { class: 'num', text: fmtN(l.wheelsTested) }), el('td', { class: 'num', text: fmtN(l.wheelsFailed) }), el('td', { class: 'num', text: fmtN(l.runs) }), el('td', { class: 'num', text: fmtPct(l.perWheelTested) }))))))
           : el('p', { text: 'No leak tests.' }),
         Object.keys(m.reworkOperations).length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Rework, in operations' }),
+          el('thead', {}, el('tr', {}, el('th', { scope: 'col', text: 'Rework operation' }), el('th', { scope: 'col', class: 'num', text: 'Operations' }))),
           el('tbody', {}, Object.entries(m.reworkOperations).map(([k, n]) => { const [st, ...op] = k.split(' '); return el('tr', {}, el('th', { scope: 'row', text: `${reworkStageLabel(st)} ${op.join(' ')}` }), el('td', { class: 'num', text: fmtN(n) })); }))))
           : el('p', { text: 'No rework.' }))));
   }
@@ -5858,7 +5868,8 @@
   async function renderPeriod(body) {
     const q = S.q;
     const f = (label, key) => { const id = nid('p'); return el('div', {}, el('label', { for: id, text: label }), el('input', { id, type: 'date', value: q[key], onchange: e => { if (e.target.value) { q[key] = e.target.value; go('period'); } } })); };
-    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('From', 'from'), f('To', 'to'))));
+    body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('From', 'from'), f('To', 'to'),
+      el('div', {}, el('button', { type: 'button', class: 'btn', text: 'Refresh', onclick: () => go('period') })))));   // R82 (Sonnet check M5)
     const r = await call(`/api/register/reports/period?from=${q.from}&to=${q.to}`);
     const head = el('section', { class: 'card' }, el('h2', { text: T('Period {0} – {1}', fmtDate(r.from), fmtDate(r.to)) }), el('p', { class: 'muted', text: T('Source: {0} · {1}', tr(r.source), tr(r.view)) }));
     body.append(head);
