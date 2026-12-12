@@ -3,39 +3,39 @@
   "synthetic": true,
   "checks": [
     {
-      "name": "R59 books on its own production day 2026-12-12, apart from both walkthrough days (2026-12-10, 2026-12-11, as the walkthrough recorded them)",
+      "name": "R59 books on its own production day 2026-12-13, apart from both walkthrough days (2026-12-11, 2026-12-12, as the walkthrough recorded them)",
       "ok": true,
-      "detail": "{\"synthetic\":true,\"D1\":\"2026-12-10\",\"D2\":\"2026-12-11\"}"
+      "detail": "{\"synthetic\":true,\"D1\":\"2026-12-11\",\"D2\":\"2026-12-12\"}"
     },
     {
-      "name": "nothing is booked on 2026-12-12 at any status before R59 writes (plant QM counts and list: 0; read before any fixture write)",
+      "name": "nothing is booked on 2026-12-13 at any status before R59 writes (plant QM counts and list: 0; read before any fixture write)",
       "ok": true,
       "detail": "[]"
     },
     {
-      "name": "op59.gdc starts the shift at GDC-CAST (shift B, the first not closed on 2026-12-12)",
+      "name": "op59.gdc starts the shift at GDC-CAST (shift A, the first not closed on 2026-12-13)",
       "ok": true,
       "detail": ""
     },
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"e491a411-0ae3-4884-9675-c60ac569114b\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-12\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-11T10:50:09.2896724Z\",\"en"
+      "detail": "200 {\"id\":\"4fc9f555-909c-41f8-9b2d-f5fa449f480b\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.3852722Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"6cb8562b-ab93-4d70-b925-ca9d2e7700cf\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-12\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-11T10:50:09.3174078Z\",\"e"
+      "detail": "200 {\"id\":\"81601940-fd3f-43ab-962e-e8f5fa0fdf35\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-12T05:15:01.4097118Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"ad0cb875-a7aa-433a-ba9c-ae39b7930d8d\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-12\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-11T10:50:09.3681715Z\",\"en"
+      "detail": "200 {\"id\":\"97a86ef3-92b5-4a0f-a401-6bd7237be3e0\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.4473253Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"58521a35-9c4a-4eb5-83d8-8baa1c0ca449\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-12\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-11T10:50:09.4114186Z\",\"en"
+      "detail": "200 {\"id\":\"17538625-a1f6-47ea-a10b-b8a8b66fe869\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.4722497Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -245,7 +245,7 @@
     {
       "name": "R74 verifier (browser): the 3B weld row counts 2 bookings, 0 verified, 0 returned, 2 pending",
       "ok": true,
-      "detail": "Sat, 12 Dec 2026 | B | 3B | SYN-MODEL-R59 | Welding · Weld fault 1 | 2 | 0 | 0 | 2 | Open"
+      "detail": "Sun, 13 Dec 2026 | A | 3B | SYN-MODEL-R59 | Welding · Weld fault 1 | 2 | 0 | 0 | 2 | Open"
     },
     {
       "name": "R74 verifier (browser): each of the 2 weld bookings has a checkbox labelled by its booking",
@@ -295,7 +295,7 @@
     {
       "name": "verifier: the 3B rework row shows 2 operations from 2 bookings (R74: one weld per booking)",
       "ok": true,
-      "detail": "Sat, 12 Dec 2026 B 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 2 Open"
+      "detail": "Sun, 13 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 2 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",
@@ -390,7 +390,7 @@
     {
       "name": "verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart by its reference (R74, R75)",
       "ok": true,
-      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sat, 12 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking 0523"
+      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sun, 13 Dec 2026 · shift A · punched by Synthetic Maker Machining Booking 168c"
     },
     {
       "name": "layout: r74_si_two_weld_punches fits the tablet without sideways scrolling",
@@ -435,7 +435,7 @@
     {
       "name": "R74 HOD (browser): the verified GDC row reads Total 2, Verified 2, Approved 0, Pending approval 2, Returned 0",
       "ok": true,
-      "detail": "Sat, 12 Dec 2026 | B | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 0 | 2 | 0 | Open"
+      "detail": "Sun, 13 Dec 2026 | A | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 0 | 2 | 0 | Open"
     },
     {
       "name": "no stray null/undefined on r74_hod_rows_before_approval_desktop.jpg",
@@ -470,7 +470,7 @@
     {
       "name": "R74 HOD (browser): after approval the row reads Total 2, Verified 2, Approved 2, Pending approval 0, Returned 0",
       "ok": true,
-      "detail": "Sat, 12 Dec 2026 | B | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 2 | 0 | 0 | Open"
+      "detail": "Sun, 13 Dec 2026 | A | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 2 | 0 | 0 | Open"
     },
     {
       "name": "no script errors in the HOD session",
@@ -483,12 +483,12 @@
       "detail": "14 bookings awaiting verification"
     },
     {
-      "name": "approval: the 16 R59 bookings (by ID) are exactly the entries on 2026-12-12, each approved; nothing else was decided",
+      "name": "approval: the 16 R59 bookings (by ID) are exactly the entries on 2026-12-13, each approved; nothing else was decided",
       "ok": true,
       "detail": "16 booked, 16 on the day, 16 approved; "
     },
     {
-      "name": "sheets: on 2026-12-12 every row is the R59 model's (no walkthrough booking on the R59 day)",
+      "name": "sheets: on 2026-12-13 every row is the R59 model's (no walkthrough booking on the R59 day)",
       "ok": true,
       "detail": ""
     },
@@ -568,12 +568,12 @@
       "detail": "1 rows"
     },
     {
-      "name": "management: on 2026-12-12 the S1/S2 table shows R59's own figures (the API's rows for that day; 16 bookings in all)",
+      "name": "management: on 2026-12-13 the S1/S2 table shows R59's own figures (the API's rows for that day; 16 bookings in all)",
       "ok": true,
       "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"16\"]]}"
     },
     {
-      "name": "management: on 2026-12-12 the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API",
+      "name": "management: on 2026-12-13 the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API",
       "ok": true,
       "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"booked\":16}"
     },

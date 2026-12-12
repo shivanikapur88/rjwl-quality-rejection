@@ -1,0 +1,84 @@
+R79 before and after (Astra's review of R78 at 3eb89c5). Synthetic data only: loopback mocks for the tablet checks, the synthetic
+integration database for the server tests (the 20,000 bookings are synthetic clones), the synthetic seed for the walkthrough, the
+R59 screens and the R77 rehearsal. No plant data, names or figures.
+
+== Server ==
+New integration tests (RegisterR79Tests), run against 3eb89c5's server with the same test code:  0 of 3 pass
+  FAIL R79_M2_a_row_page_reads_only_that_rows_bookings   the second page of one row read every booking of the range: SQL pages
+       (1,1)…(1,9) where the row has 4 bookings (Astra M2: a row page read and projected the whole range)
+  FAIL R79_M2_through_reads_a_row_up_to_a_booking_in_one_answer   `through` was ignored: one page of 2 bookings, not the 5 up to
+       the booking named (R78 had no such read)
+  FAIL R79_M2_a_deep_page_refresh_of_20000_bookings_measured   the `through` read answered 100 bookings, not 5,100 (figures below
+       were written before the assertion)
+New hook tests (RegisterR79HookTests, 2): they need the FinalStamped hook, which 3eb89c5 does not have, so they were not compiled
+  there. On 3eb89c5 nothing re-read the signer's shops after the second stamp (code order): a shop taken away at that moment still
+  answered 200 with rows.
+After (R79): 5 of 5 pass; full integration suite 264 of 264; unit tests 641 of 641.
+
+Measurement, the same test on both builds (r79_measure_before.json on 3eb89c5, r79_measure.json on R79; in-process server and SQL
+Server in Docker on one 4-core machine; allocations and the peak working set are the whole process's, with the API's own logging):
+  20,000 bookings: 10,000 MR rejections and 10,000 reworks each with a PASS (one row each); row page 100.
+  Rows of the range (first read)
+    R78: 4,708 ms, 11 SQL pages, 1,301 MB allocated, 100 bookings
+    R79: 5,454 ms, 11 SQL pages, 1,302 MB allocated, 100 bookings
+  One further page of the rework row
+    R78: 4,603 ms, 11 SQL pages, 1,243 MB allocated, 100 bookings
+    R79: 5,095 ms, 6 SQL pages, 1,137 MB allocated, 100 bookings
+  Refresh to page 51 by 50 page reads
+    R78: 230,054 ms, 550 SQL pages, 59,775 MB allocated, 5,100 bookings
+    R79: 197,358 ms, 300 SQL pages, 54,245 MB allocated, 5,100 bookings
+  Refresh to page 51 by one `through` read
+    R78: 4,550 ms, 11 SQL pages, 1,180 MB allocated, 100 bookings
+    R79: 3,828 ms, 6 SQL pages, 1,126 MB allocated, 5,100 bookings
+  Two reviewers refresh to page 51 at once
+    R78: 5,629 ms, 22 SQL pages, 2,431 MB allocated, 200 bookings
+    R79: 4,433 ms, 12 SQL pages, 2,469 MB allocated, 10,200 bookings
+  Peak working set (highest reached): R78 1,814 MB, R79 1,625 MB.
+  Bookings made meanwhile in an unrelated shop: R78 63, R79 137; reads started again: 0 and 0.
+  The rework row holds 10,000 bookings and each read of it still reads the whole row for its digest, so one page costs about as
+  much as the row. What R79 removes is the 50 reads in a row: one read through the booking instead (3.8 s against 230 s).
+  Timings on this shared machine vary by about a fifth between runs.
+
+== Tablet (register.js) ==
+Before: R6X_WWW=<R78 wwwroot from 3eb89c5> node tools/register/e2e/r79_workflow.js   ->  1 of 9 pass
+  FAIL h1_every_kind_checked   a leak test with no result read "Leak test · wheel SYN-W-0001 · Pass" and kept Confirm on; so did
+       a result "fail" (not a result), no wheel, production with no machine, production of 2.5, a transfer with no direction, a
+       transfer MC to MC, an unknown WIP area, a group rework with no booking point, a casting reject with no defect and an unknown
+       category; a FAIL card whose looked-up entry had no result sent 1 group POST (Astra H1)
+  FAIL m1_same_version_details   the card and the lookup at the same version with other wheels: Confirm stayed on (Astra M1)
+  FAIL l1_reselect_corrected_entry   the old wording "version 1 on this screen, version 2 in the register now: choose it again";
+       taking it out did not read the list again (Astra L1)
+  FAIL m2_refresh_one_read   a refresh to page 4 made 4 reads, all page by page (Astra M2)
+  FAIL m3_late_401_after_bound   a late 401 of a check that had ended signed the reviewer out (Astra M3)
+  FAIL m3_late_failure_after_newer   a late network failure of an ended check marked the tablet Offline after a newer answer
+  FAIL m3_abort_at_bound_online   a lookup cancelled at its bound said "The server cannot be reached" and marked the tablet Offline
+  PASS m3_late_401_after_new_signin   (already held on R78: a late 401 after sign-out and another sign-in left the new session)
+  FAIL m4_access_changed_said   403 access_changed showed "Press Refresh", not the server's sentence (Astra M4)
+After (R79): 9 of 9 pass. H1: one valid case per kind Confirm on, fourteen incomplete or contradictory ones Confirm off ("could not
+be shown in full"), 0 group POSTs for the FAIL card with no looked-up result. L1: taken out, read again, version 2 chosen, one group
+POST at version 2. M2: 2 reads with `through` (1 through); against a server without it, 5 reads (1 through, 3 page by page).
+
+== Older checks ==
+Three expectations in r78_workflow.js change, each because R79 says more than R78 did. Confirm stays off and nothing is sent in every case:
+  m1 (v2 in the lookup): the R79 wording "This screen shows version 1. The register now holds version 2. …" is accepted beside R78's.
+  m1 (decided in the lookup): after "Take out" the row reads "Selected: 0 of 2", not "0 of 3", because the drill now shows the
+     register's looked-up entry (decided) instead of the old card. R78's count is still accepted.
+  m2 (lookup: quantity 0, card agrees): R79 calls this a conflict, details differing at the same version, and names the choice as
+     changed. R78 said "could not be shown in full". Either is accepted.
+No other older check's expectation changed. r79_workflow is added to b14_recovery.js.
+
+Found while verifying R79 and fixed before delivery: the first recovery run failed r76_workflow m3_selected_beyond_loaded_pages
+("timed out waiting for read again as far as its bound (51 bookings)"). With 52 bookings of one a page, the `through` read stopped
+at its cap of 51, and the tablet then went on reading pages past the bound. Now a `through` answer that is longer than the first page
+ends the re-read; only a first-page answer (a server without `through`) falls back to the page loop. The same check then passed,
+and the full recovery run below includes it.
+
+== Walkthrough, R59 screens and R77 rehearsal (real API, full run on this branch) ==
+Walkthrough (ApprovalLevels = 1): 286 of 286, 91 screenshots, axe on 15 screens; production days 2026-12-11 and 2026-12-12 (one day
+  later than R78's run, which is the only change in walkthrough_days.json and in the DPR export's day key; its figures are unchanged).
+R59 screens (two levels): 123 of 123, 19 screenshots; R59 on its own day 2026-12-13, shift A. Reconciliation totals unchanged (only
+  the day, the shift and the synthetic ids differ from R78's run).
+R77 rehearsal (own QRR77_* databases, seeded by seed.js): 33 of 33; "database": "QRR77_Master".
+b14_recovery.js (staged release, r55-r67, r69-r79): 166 PASS, 0 FAIL (R78: 157; the nine r79_workflow checks added). The full run
+  was made after the bound fix and the r78 expectation changes above; the two earlier runs that stopped at r76 m3 and r78 m1 are
+  described above.
