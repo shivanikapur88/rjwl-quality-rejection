@@ -1086,9 +1086,9 @@ The Fable check brought the R82 workflow to eight checks:
 
 The change touches the tablet bundle only. There is no schema or server change.
 
-### Astra's R82 reviews (M1, L1, M1 paging)
+### Astra's R82 reviews (M1, L1, M1 paging, M1 refresh)
 
-Astra kept PR #81 in draft for M1, and again for its paging case. All three findings are fixed on the tablet:
+Astra kept PR #81 in draft for M1, then for its paging case, then for its refresh case. All four findings are fixed on the tablet:
 
 - **M1. A repeated ID across rows.** Astra reproduced one booking ID under two defects of one summary answer. Approve, Return and the row's group approval stayed available, and the group was sent. The tablet now marks repeated IDs over the whole answer as soon as it arrives, before grouping or filtering:
   - every entry of the summary answer;
@@ -1104,8 +1104,13 @@ Astra kept PR #81 in draft for M1, and again for its paging case. All three find
   - A further page now keeps every booking it brings. Both copies are then marked as repeated, and neither can be decided.
   - A booking ticked for the group before its repeat arrived keeps one box, so it can be taken out. Until then, Confirm is held and the bar says the chosen booking could not be shown in full. Once it is taken out, it has no box, and the other bookings can be confirmed.
   - A booking ID never has more than one selection box, even when two cards show it.
+- **M1, refresh. A repeated ID shown last, then Refresh.** Astra's third review found the same gap after Refresh. A refresh reads the open row again as far as it was shown, and the tablet kept how far as the ID of the last booking shown. With the repeated copy shown last, page 1 already held that ID. So only page 1 was read again, the later copy was gone, nothing was marked, and Correct Entry sent Verify for the first copy. This stopping point dated from R76.
+  - How far is now the number of bookings shown, which a repeated ID cannot make ambiguous. The ID is still what the tablet asks the server for (`through`).
+  - A `through` answer that ends at a booking with that ID, short of the number shown, stopped at an earlier copy. The tablet keeps it and reads on, page by page, within the same bound of 50 pages.
+  - An answer that ends elsewhere short of the number is the capped re-read (51 pages). As before, no page is read after it and the screen says the row was shown further.
+  - A server that does not know `through` is read page by page until the number is reached, as before.
 
-New checks: `repeated_across_rows`, `l1_programmatic_value` and `repeated_across_pages`. The R82 workflow now has eleven checks. On `65991b8`, the commit Astra reviewed second, only `repeated_across_pages` fails (10 of 11). The change touches the tablet bundle only, with no schema or server change.
+New checks: `repeated_across_rows`, `l1_programmatic_value`, `repeated_across_pages` and `repeated_after_refresh`. The last runs on a server with `through` and on one without it. The R82 workflow now has twelve checks. On `65991b8` only `repeated_across_pages` and `repeated_after_refresh` fail. On `7cb0375`, the commit Astra reviewed third, only `repeated_after_refresh` fails (11 of 12). The change touches the tablet bundle only, with no schema or server change.
 
 ## API (`/api/register`)
 

@@ -2979,28 +2979,38 @@
       q.rFocus = 'selStatus';
       go('review');
     };
-    // a refresh reads the open row again as far as it was shown, so the bookings chosen there are still on screen
+    // a refresh reads the open row again as far as it was shown, so the bookings chosen there are still on screen.
+    // Astra R82 M1 (refresh): how far is the NUMBER of bookings shown ({ id, count }), not the ID of the last one: R76-R82 stopped
+    // at the first booking with that ID, so with a repeated ID shown last, page 1 alone was read again, the later copy was gone,
+    // nothing was marked repeated and the first copy could be decided again. The ID is still what `through` asks the server for
     const open0 = q.rOpen ? r.rows.find(g => g.key === q.rOpen) : null, upTo = q.rUpTo && open0 ? q.rUpTo[open0.key] : null;
+    const upToCount = upTo && Number.isInteger(upTo.count) && upTo.count > 0 ? upTo.count : 0;
+    const reached = c => c.entries.length >= upToCount;
+    const sameId = (x, y) => String(x).toLowerCase() === String(y).toLowerCase();
     let shortNote = null;
-    if (open0 && upTo) {
+    if (open0 && upToCount) {
       let cur = pageOf(open0), n = 0;
       // R79 (Astra R78 M2): the row is read again up to the booking shown last in ONE request (through), with the same digest check
       // as page by page; R78 read up to 50 further pages one after another, each re-reading the whole range on the server. A server
       // that does not know `through` answers its first page: the pages are then read on, as before
-      if (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo)) {
-        const x = await call(`${rowsUrl}&rowKey=${encodeURIComponent(open0.key)}&through=${encodeURIComponent(upTo)}`);
+      if (cur.more && cur.next && !reached(cur)) {
+        const x = await call(`${rowsUrl}&rowKey=${encodeURIComponent(open0.key)}&through=${encodeURIComponent(upTo.id)}`);
         if (S.view !== 'review') return;
         const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === open0.key) : null;
         if (cur.digest && (!row || row.digest !== cur.digest)) { restartRow(open0.key); return; }
         // a server that knows `through` answers more than the first page (or the booking itself): that one answer is the whole
         // re-read, capped at the same 51 pages as before, so no page is read after it; only a first-page answer falls back to the loop
+        // (Astra R82 M1, refresh) an answer that ends at a booking with that ID short of the count stopped at an earlier copy of
+        // a repeated ID: it is kept and the pages are read on from it, within the same bound. An answer that ends elsewhere short
+        // of the count is the capped re-read (51 pages), and no page is read after it, as before
         if (row && Array.isArray(row.entries) && row.entries.length >= cur.entries.length) {
-          const knew = row.entries.length > cur.entries.length || row.entries.some(e => e.submissionId === upTo);
+          const knew = row.entries.length > cur.entries.length || row.entries.some(e => sameId(e.submissionId, upTo.id));
+          const last = row.entries[row.entries.length - 1];
           cur = { entries: row.entries, more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
-          if (knew) n = ROW_PAGES_AGAIN;
+          if (reached(cur) || (knew && !(last && sameId(last.submissionId, upTo.id)))) n = ROW_PAGES_AGAIN;
         }
       }
-      while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) {
+      while (cur.more && cur.next && !reached(cur) && n++ < ROW_PAGES_AGAIN) {
         const nx = await nextPage(open0, cur);
         if (S.view !== 'review') return;
         if (nx.restart) { restartRow(open0.key); return; }
@@ -3010,7 +3020,7 @@
       loaded.set(open0.key, cur);
       // R76 (Astra R75 M3): the page shown last before the refresh could not be read again within the bound: said as such, and
       // nothing is called changed because of it (the chosen bookings are looked up by number below)
-      if (!cur.entries.some(e => e.submissionId === upTo) && cur.more) shortNote = T('Before Refresh this row was shown further than the {0} bookings read again now. Press Show the next bookings of this row to continue. Your choices are kept, and none of them is said to have changed because of this.', fmtN(cur.entries.length));
+      if (!reached(cur) && cur.more) shortNote = T('Before Refresh this row was shown further than the {0} bookings read again now. Press Show the next bookings of this row to continue. Your choices are kept, and none of them is said to have changed because of this.', fmtN(cur.entries.length));
     }
     // R76 (Astra R75 M3): the open row's chosen bookings are looked up by number, as the range holds them now, whatever pages are
     // loaded: R75 called a chosen booking changed when it was only beyond the pages read again (52 pages of one booking, or 5,100
@@ -3227,7 +3237,7 @@
             if (cur.restart) { restartRow(g.key); return; }   // R76 (Astra R75 H2)
             loaded.set(g.key, cur);
             const last = cur.entries[cur.entries.length - 1];
-            if (last) (q.rUpTo || (q.rUpTo = {}))[g.key] = last.submissionId;
+            if (last) (q.rUpTo || (q.rUpTo = {}))[g.key] = { id: last.submissionId, count: cur.entries.length };   // Astra R82 M1 (refresh)
             const first = cur.entries[g.entries.length];
             q.rFocus = first ? 'card-' + first.submissionId : 'selStatus';
             draw();
