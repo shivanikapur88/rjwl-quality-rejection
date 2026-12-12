@@ -1,28 +1,28 @@
 {
   "synthetic": true,
-  "day": "2026-12-12",
+  "day": "2026-12-13",
   "walkthroughDays": [
-    "2026-12-10",
-    "2026-12-11"
+    "2026-12-11",
+    "2026-12-12"
   ],
-  "shift": "B",
+  "shift": "A",
   "bookingIds": [
-    "eb988f4e-17ac-422c-bc4a-b219598b5b95",
-    "b51b1612-03d3-4b43-bc41-cddc44db179c",
-    "8f2c9ab3-7bb1-4283-b8ad-42af1a0c723c",
-    "27185577-1f33-486f-af55-f7b585fe4595",
-    "e319804b-1958-4fbb-917e-bc974240ea22",
-    "4f2c8a4b-9efb-42ac-9da4-338510a0559b",
-    "c2552b76-1f56-4769-91b9-5a5d94073027",
-    "8ea8d653-6084-4759-ad91-8b32d1f796fb",
-    "f9da6eaf-e78d-4dc1-a165-c458dee5b6ea",
-    "dd156dc5-275d-4f44-9783-445f13f3e5be",
-    "0523dd6f-2b96-4948-ad2c-ca0218da54cc",
-    "33e662a9-9393-46fb-b0b0-f4e48ac54758",
-    "3543e763-d212-4c00-b2ed-85555ab215e3",
-    "bb687130-6a4e-42f4-825f-d1a9ad1f8ec4",
-    "cca34b17-ba04-4d51-8feb-6cc26ef6d56d",
-    "7385cca0-1b9c-45f0-97bc-c682c2cffdfe"
+    "a9b09f69-109c-49b8-9750-4ac01e6329ac",
+    "2f9f6bb4-2e58-4cce-b81c-9feb0a192c69",
+    "235da25e-1e97-4212-bfe4-739793348ed5",
+    "8374c796-bfe0-4bc9-9ddb-b731a2734d52",
+    "ebe2fe76-6b64-4b88-b363-bd25871bb1ac",
+    "01231e3d-0036-4a38-810e-699c6ed3189e",
+    "ad11886c-d9cf-400a-9e39-8b27cb58eea6",
+    "04c7709b-2d68-4fe9-9639-391cd9fef071",
+    "b60262dd-ade6-497f-a3cc-39f268954d41",
+    "f5799203-28be-4539-8a68-759fc52d2d0e",
+    "168c2818-d8f7-4126-98d1-fbfadb073045",
+    "d64c8b20-331b-4dbf-81ae-96810714951f",
+    "ce2d32ce-1126-4575-add4-a65e6e396f7e",
+    "693ada51-bfae-47a1-bb3a-88fbc5d6299c",
+    "8bf3cb31-9f2d-44dc-b0f0-57b947c461ee",
+    "ce4d4c33-7c63-4d06-ab28-31531e6d7676"
   ],
   "bookings": [
     "1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",

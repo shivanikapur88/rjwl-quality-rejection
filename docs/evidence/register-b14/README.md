@@ -1,5 +1,30 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R79 check (12 Dec 2026): Astra's review of R78
+
+Built on R78 (`3eb89c5`), isolated test instances only. Astra's decision on R78: fit for the supervised diagnostic tablet trial. One supervised release-signed tablet on the isolated synthetic instance: yes, for diagnosis, with mixed builds run separately. Plant-server installation, parallel running and live capture stay on hold, and the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Round R79", which also holds the trial-case table and Astra's answers. Before and after: `r79_before_after.txt`, with the R79 tests failing on `3eb89c5` and the older expectations that changed. The 20,000-booking measurement on both builds: `r79_measure.json` (R79) and `r79_measure_before.json` (R78), on synthetic data. No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on this branch. Only the days and synthetic ids differ from R78's run; the figures do not. The top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API). `screenshots/r79/` comes from `r79_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **264 of 264** (new `RegisterR79Tests` 3, `RegisterR79HookTests` 2). On `3eb89c5`'s server: **0 of 3**. There a row page read every booking of the range (9 SQL pages for a row of 4), `through` was ignored (one page), and the deep refresh answered 100 bookings, not 5,100. The hook tests need a hook R78 does not have |
+| 20,000 bookings, refresh to page 51 | R78, 50 page reads: **230,054 ms**, 550 SQL pages, 59,775 MB allocated. R79, one `through` read: **3,828 ms**, 6 SQL pages, 1,126 MB. Two reviewers at once on R79: **4,433 ms**, with 0 reads started again while an unrelated shop booked 137 times. In-process server, SQL Server in Docker, one machine |
+| `r79_workflow.js` (mocked server) | **9 of 9**; on R78's tablet code **1 of 9**. On R78 a leak test with no result read Pass and stayed confirmable; same-version differences were not compared; the old wording was used; a refresh made 4 page reads; a late 401 signed out; a late failure marked the tablet Offline; a lookup ended at its bound said Offline; 403 showed "Press Refresh". The one that already held on R78 was the late 401 after a new sign-in |
+| `b14_recovery.js` (staged release, r55–r67, r69–r79) | **166 PASS, 0 FAIL**. Two earlier runs stopped: one at `r76 m3` (a capped `through` read was followed by more pages; the tablet is fixed), one at `r78 m1`/`m2` (R79 says more, so the expectations were widened). See `r79_before_after.txt` |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-13 |
+| R59 reconciliation | totals as R78 |
+| R77 rehearsal (real API, two levels, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | 1002 screen sentences and 142 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **be47f428a9000c89** |
+| Password, plant-identifier, brand-name and name scans of every line added since `3eb89c5` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (the 12 trial cases in the README) | **NOT RUN here**: it needs the physical tablet |
+
 ## R78 check (11 Dec 2026): Astra's review of R77
 
 Built on R77 (`7741c55`), isolated test instances only. Astra's decision on R77: one supervised release-signed tablet on the isolated synthetic instance, yes, for diagnosis (mixed builds run separately); plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R78". Before and after (the R78 tests failing on `7741c55`): `r78_before_after.txt`. The 20,000-booking measurement: `r78_measure.json` (synthetic clones). No schema change and no upgrade script.

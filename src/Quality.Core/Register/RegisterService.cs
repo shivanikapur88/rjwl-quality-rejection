@@ -19,7 +19,8 @@ public sealed record RegisterQuery(IReadOnlyCollection<int>? ShopIds, DateOnly? 
     bool? Amendments = null, int Skip = 0, DateTime? AfterAt = null, Guid? AfterId = null, int? CoverUserId = null, IReadOnlyCollection<int>? CoverShopIds = null,
     DateTime? EnteredSince = null, DateTime? UpToAt = null, Guid? UpToId = null, long? ChangedFromRv = null,
     IReadOnlyCollection<string>? StationCodes = null, IReadOnlyList<DatedShop>? DatedShops = null, bool AwaitingOutcome = false, bool? HodRoute = null,
-    bool ExcludeVoided = false, IReadOnlyCollection<Guid>? Ids = null);
+    bool ExcludeVoided = false, IReadOnlyCollection<Guid>? Ids = null, string? Kind = null);
+// R79 (Astra R78 M2): Kind narrows the query to one kind of booking, in SQL (a review row's own kind).
 // R78 (Astra R77 M3): Ids narrows the query to those bookings (the chosen bookings a screen looks up), in SQL.
 // R75 (Astra R74 H2): ExcludeVoided leaves voided duplicates out in SQL, BEFORE the limit (they are no bookings of a review row).
 // R61 (Astra R60 H3): HodRoute true = only the HOD's month-end resolutions awaiting ANOTHER HOD; false = every entry but those (the
@@ -1964,9 +1965,17 @@ public sealed class RegisterService
     /// status, so that a row says how many were verified, approved, returned and are still pending, and its bookings are opened and
     /// chosen one by one. Amendments and reversals stay on the HOD's own list (two levels), as in <see cref="ReviewSummaryAsync"/>.</summary>
     public async Task<ServiceResult<ReviewRows>> ReviewRowsAsync(CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift = null, string? reviewGroup = null,
-        string? rowKey = null, string? after = null)
+        string? rowKey = null, string? after = null, string? through = null)
     {
         if (after is not null && ParseRowCursor(after) is null) return Fail<ReviewRows>(ErrorKind.Validation, "cursor_invalid", "The page cursor is not valid. Refresh the rows.");
+        // R79 (Astra R78 M2): `through` (one row only) returns the row from its first booking up to and including that booking, in ONE
+        // answer, at most ThroughPages pages of the row: a screen restoring a deep page reads once instead of once per page
+        Guid? upTo = null;
+        if (through is not null)
+        {
+            if (rowKey is null || after is not null || !Guid.TryParse(through, out var th) || th == Guid.Empty) return Fail<ReviewRows>(ErrorKind.Validation, "cursor_invalid", "The page cursor is not valid. Refresh the rows.");
+            upTo = th;
+        }
         var readAt = Now;
         var watermark = await _store.WatermarkAsync();
         if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewRows>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
@@ -1982,7 +1991,18 @@ public sealed class RegisterService
         // with a stable cursor (time, then number). R74 read one page of 2,001 rows, removed the voided ones afterwards and could report
         // a complete range while leaving the newest pending booking out.
         var cursor = ParseRowCursor(after);
-        var read = await ReadReviewScopeAsync(u, shopId, from, to, shift, stationCodes);
+        // R79 (Astra R78 M2): one row's page (rowKey) reads that row's station, day, shift and kind only, in SQL: every booking of a row
+        // shares them (the first five parts of its key), so the row's bookings, counts and digest are the same as in the whole range.
+        // R78 read and projected every booking of the range (up to 20,000) for each page of one row. A key that cannot be read this way
+        // is answered from the whole range, as before
+        string? kind = null;
+        if (rowKey is not null && RowKeyScope(rowKey) is var (kStation, kDay, kShift, kKind))
+        {
+            if (kDay < from || kDay > to || (!string.IsNullOrWhiteSpace(shift) && shift != kShift) || (stationCodes is not null && !stationCodes.Contains(kStation)))
+                return ServiceResult<ReviewRows>.Ok(new ReviewRows(_options.TwoLevel, [], 0, false, 0, readAt, watermark.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            (from, to, shift, stationCodes, kind) = (kDay, kDay, kShift, [kStation], kKind);
+        }
+        var read = await ReadReviewScopeAsync(u, shopId, from, to, shift, stationCodes, kind: kind);
         if (!read.IsSuccess) return ServiceResult<ReviewRows>.Fail(read.Error!);
         var (members, views) = read.Value!;
         var RowPage = _options.Paging.RowPage;
@@ -1992,8 +2012,11 @@ public sealed class RegisterService
             int C(Func<ReviewEntry, bool> f) => es.Count(f);
             var hod = C(e => e.Status == SubmissionStatus.Submitted && e.Awaiting == Awaiting.AnotherHod);
             var shown = es.Where(e => cursor is not var (ct, cid) || e.CreatedAt > ct || (e.CreatedAt == ct && new System.Data.SqlTypes.SqlGuid(e.SubmissionId).CompareTo(new System.Data.SqlTypes.SqlGuid(cid)) > 0)).ToList();
-            var more = shown.Count > RowPage;
-            shown = shown.Take(RowPage).ToList();
+            // R79 (Astra R78 M2): through a booking: every page up to it (at most ThroughPages pages), else one page
+            var take = RowPage;
+            if (upTo is Guid ut) { var at = shown.FindIndex(e => e.SubmissionId == ut); take = Math.Min(at >= 0 ? at + 1 : int.MaxValue, RowPage * ThroughPages); }
+            var more = shown.Count > take;
+            shown = shown.Take(take).ToList();
             return new ReviewRow(g.Key, x.ShopId, x.StationCode, x.ProductionDate, x.ShiftCode, x.Kind, p.ModelId, g.First().Label, x.Kind == RegisterKinds.Rejection ? p.Category : null,
                 BookingPoints.Of(_options.Points, x.Kind, p)?.Code, x.Kind switch { RegisterKinds.Rejection => "wheels", RegisterKinds.Rework => "operations", _ => "entries" }, es.Sum(e => e.Quantity),
                 es.Count, C(e => e.Status == SubmissionStatus.Submitted) - hod,
@@ -2004,6 +2027,21 @@ public sealed class RegisterService
         }).OrderBy(r => r.ProductionDate).ThenBy(r => r.ShiftCode).ThenBy(r => r.StationCode).ThenBy(r => r.Defect, StringComparer.Ordinal).ToList();
         var partial = false; var inRange = views.Count;
         return ServiceResult<ReviewRows>.Ok(new ReviewRows(_options.TwoLevel, rows, views.Count, partial, inRange, readAt, watermark.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>R79 (Astra R78 M2): the most pages of one row a `through` read returns at once (the tablet read again at most 50 further
+    /// pages after the first on a refresh: the same reach, in one answer).</summary>
+    public const int ThroughPages = 51;
+
+    /// <summary>R79 (Astra R78 M2): the station, production day, shift and kind of a review row's key
+    /// (shop|station|yyyy-MM-dd|shift|kind|model|LABEL|*|point), or null when the key is not of that form.</summary>
+    private static (string Station, DateOnly Day, string Shift, string Kind)? RowKeyScope(string key)
+    {
+        var p = key.Split('|');
+        if (p.Length < 9 || !int.TryParse(p[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _)
+            || !DateOnly.TryParseExact(p[2], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day)
+            || string.IsNullOrEmpty(p[1]) || string.IsNullOrEmpty(p[3]) || !RegisterKinds.All.Contains(p[4])) return null;
+        return (p[1], day, p[3], p[4]);
     }
 
     /// <summary>R76 (Astra R75 H2): the most bookings one look-up of chosen bookings names (two confirmations' worth).</summary>
@@ -2054,11 +2092,11 @@ public sealed class RegisterService
     /// before and after the reads, and the range is read again while it changed in between, at most three times; then the screen is
     /// told to try again (503 rows_changing) rather than shown a mixture.</summary>
     private async Task<ServiceResult<(List<(string Key, string Label, ReviewEntry E, Submission S)> Members, List<SubmissionView> Views)>> ReadReviewScopeAsync(
-        CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift, IReadOnlyCollection<string>? stationCodes, IReadOnlyCollection<Guid>? only = null)
+        CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift, IReadOnlyCollection<string>? stationCodes, IReadOnlyCollection<Guid>? only = null, string? kind = null)
     {
         var page = _options.Paging.ReadPage; var ReviewRowsMax = _options.Paging.Max;
         var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, string.IsNullOrWhiteSpace(shift) ? null : shift, null, null, page, true, _options.TwoLevel ? false : null)
-            { StationCodes = stationCodes, ExcludeVoided = true, Ids = only };
+            { StationCodes = stationCodes, ExcludeVoided = true, Ids = only, Kind = kind };
         for (var attempt = 1; ; attempt++)
         {
             // R77 (Astra R76 M3): the reader's scope (shops, covered shifts, dated covers) is decided ONCE per attempt and used for the
@@ -2100,10 +2138,16 @@ public sealed class RegisterService
                 if (attempt < 3) continue;
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Unavailable, "rows_changing", "Bookings of this range were being changed while it was read. Try again in a moment.");
             }
+            if (_hook?.FinalStamped is { } finalStamped) await finalStamped(attempt);
+            // R79 (Astra R78 M4): the reader's EFFECTIVE access, decided again AFTER the final stamp (the slowest step) and checked last:
+            // the shops they read and their dated covers (the same scope, ScopeKey), then the account (active, the same role). R78 decided
+            // the scope before that stamp and read only the account after it, so a shop assignment taken away during the final stamp
+            // was not seen: an active account with the same role was still shown the shop's bookings
+            var final = await ScopeAsync(u, query);
             // R78 (Astra R77 M4): the reader's account as it is NOW (active, and the role the request was made with), read fresh from
             // the database after the read, as the token check reads it at the start of a request. R77 decided the scope again from the
             // request's own identity, so a role removed during the read was not seen until the next request
-            if (await _master.ReadAccessAsync(u.Id) is not { Active: true } access || access.Role != u.Role)
+            if (final is null || ScopeKey(final) != ScopeKey(scoped) || await _master.ReadAccessAsync(u.Id) is not { Active: true } access || access.Role != u.Role)
                 return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Forbidden, "access_changed", "Your access to the register changed while this range was read, so nothing is shown. Sign in again.");
             return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Ok((members, all));
         }
