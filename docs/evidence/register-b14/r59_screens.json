@@ -20,22 +20,22 @@
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"67233307-83ed-4d19-99d2-1b300bffddbf\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T10:47:24.3447465Z\",\"en"
+      "detail": "200 {\"id\":\"91dda75b-2586-48a6-8f4b-a4058d6660e3\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T12:16:04.6993173Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"fce2394f-9d36-457b-9f1f-4a9d76d3b61e\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-12T10:47:24.3834214Z\",\"e"
+      "detail": "200 {\"id\":\"14e38b0b-929e-48e6-ad1e-29aed876ded3\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-12T12:16:04.731499Z\",\"en"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"4de6e0d9-f001-421a-a0d6-8837c19c3cb0\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T10:47:24.4215817Z\",\"en"
+      "detail": "200 {\"id\":\"ce9f10ee-b819-4bf2-8b46-8ed778da1090\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T12:16:04.7640527Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"01493a03-4f68-4506-b79e-eb6080f89283\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T10:47:24.4767692Z\",\"en"
+      "detail": "200 {\"id\":\"ee05a705-0866-4cb3-b4df-401038eda293\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T12:16:04.813359Z\",\"end"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -390,7 +390,7 @@
     {
       "name": "verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart by its reference (R74, R75)",
       "ok": true,
-      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sun, 13 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking 0994"
+      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sun, 13 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking 6567"
     },
     {
       "name": "layout: r74_si_two_weld_punches fits the tablet without sideways scrolling",
@@ -415,7 +415,7 @@
     {
       "name": "verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry",
       "ok": true,
-      "detail": ""
+      "detail": "booking 65675b63…8ba8 version 1: card shows it, server records it, still Submitted"
     },
     {
       "name": "no stray null/undefined on r59_verifier_rework_pass_desktop.jpg",

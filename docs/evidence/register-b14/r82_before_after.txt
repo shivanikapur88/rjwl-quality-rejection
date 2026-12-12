@@ -60,3 +60,10 @@ Astra's independent R81 run (kept as reported): walkthrough 285 of 286; the fail
    "B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over";
    the capture after it showed GDC Shop, Shift B, "Shift ended — exceptions open" and the pending handover, which points to the page being
    read before the card after the close was drawn (Astra: cause not proven). R82 waits (bounded) for that shift's answer after the close and the card drawn from it.
+
+Full real-API run on R82
+   bundle 06c4f36f7dbe1cf6 (14 files)
+   b14_recovery.js: 176 PASS, 0 FAIL (r55-r67, r69-r82)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens (check 09 and B3 H4 bound to their shift)
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: booking 65675b63…8ba8 version 1, card and server)
+   r77_rehearsal: 33 of 33
