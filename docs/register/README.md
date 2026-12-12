@@ -1053,6 +1053,18 @@ Astra's decision on R81: the combined R79/R80/R81 build is approved for one supe
 
 **Decision (Astra, R81 review):** the combined R79/R80/R81 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed-build cases run separately. Physical tablet acceptance is pending. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR: **on hold**. The plant sheets and the DPR stay in use.
 
+### R82 review follow-up
+
+The tablet checks the production day, booking time, casting dates and payload before a positive decision. This applies to individual decisions as well as selected groups. If a booking and its payload both give a casting date, the days must agree. Reviewers can still return an unreadable booking for correction. A missing rejection casting date remains optional in the confirmation. A leak test still needs one.
+
+Cards and confirmations use the same timestamp reader as receipts. An explicit offset is applied once, and time ordering includes the fractional digits after milliseconds. If another validator replaces a tablet message, the tablet leaves the replacement alone.
+
+The synthetic checks in `r82_workflow.js` cover individual decisions, disagreement between dates, invalid production days, offsets across midnight and both orders of custom validation. Run `node tools/register/e2e/r82_workflow.js` with Playwright and Chromium available. The recovery suite includes these checks. The R64 and R65 synthetic machining fixtures use booking point 3A and group G3A for their named operations.
+
+For the real-API checks, run SQL integration separately from the register walkthrough. The handover checks match fresh answers to the shift and operator, including the final B3 close. The period and R77 checks wait for the report rows. R59 compares the selected weld and version with the decision request, visible receipt and stored result. The R77 storage fixture installs the old record and its simulated cap in one browser task.
+
+This update changes the tablet bundle. No schema or server upgrade is required. The supervised physical tablet trial and plant holds remain unchanged.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

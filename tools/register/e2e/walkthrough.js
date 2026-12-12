@@ -198,12 +198,22 @@ const HO = new WeakMap();
 function watchHandover(page) {
   if (HO.has(page)) return;
   const seen = new Map(); HO.set(page, seen);
-  page.on('response', async r => {
-    const u = new URL(r.url());
-    if (!u.pathname.endsWith('/api/register/shifts/handover') || r.request().method() !== 'GET' || r.status() !== 200) return;
+  page.on('request', async request => {
+    const u = new URL(request.url());
+    if (!u.pathname.endsWith('/api/register/shifts/handover') || request.method() !== 'GET') return;
     const k = [u.searchParams.get('shopId'), u.searchParams.get('productionDate'), u.searchParams.get('shiftCode')].join('|');
-    try { seen.set(k, await r.json()); } catch { /* a page closed meanwhile */ }
+    // A refresh invalidates the last result immediately. A late older answer cannot replace it.
+    const slot = { answer: null };
+    seen.set(k, slot);
+    try {
+      const r = await request.response();
+      if (r?.status() === 200) slot.answer = await r.json();
+    } catch { /* a cancelled request leaves this slot empty */ }
   });
+}
+async function closeHandover(page) {
+  HO.get(page).clear();
+  await page.getByRole('button', { name: 'Close shift', exact: true }).click();
 }
 /** The QM's handover screen as drawn: the filters (shop, day, shift), the card's chip, its rows of who worked, the operators whose
  *  handover is not confirmed, the exceptions listed and whether a Close shift button is there. */
@@ -211,7 +221,7 @@ const handoverState = page => page.evaluate(() => {
   const f = document.querySelectorAll('.filters select'), d = document.querySelector('.filters input[type=date]');
   const card = [...document.querySelectorAll('section.card')].find(c => c.querySelector('h2')?.textContent === 'Handover and shift close');
   return { shop: f[0]?.value ?? null, date: d?.value ?? null, shift: f[1]?.value ?? null, card: !!card,
-    chip: card?.querySelector('.chip')?.textContent.trim() ?? null,
+    closedChip: !!card?.querySelector('.chip.ok'), chip: card?.querySelector('.chip')?.textContent.trim() ?? null,
     closeBtn: !!card && [...card.querySelectorAll('button')].some(b => b.textContent.trim() === 'Close shift'),
     rows: card ? [...card.querySelectorAll('table tbody tr')].map(tr => [...tr.children].map(c => c.textContent.trim())) : [],
     pending: card ? [...card.querySelectorAll('.note.warn li > span')].map(x => x.textContent.trim()) : [],
@@ -225,15 +235,18 @@ async function waitHandover(page, want, pred, name, ms = 30000) {
   const key = [want.shop, want.date, want.shift].join('|'), end = Date.now() + ms;
   let s = null, api = null;
   while (Date.now() < end) {
-    s = await handoverState(page).catch(() => null); api = HO.get(page).get(key) || null;
-    if (s && s.card && s.shop === want.shop && s.date === want.date && s.shift === want.shift && api && pred(s, api)) return { ok: true, s, api, detail: '' };
+    s = await handoverState(page).catch(() => null); api = HO.get(page).get(key)?.answer || null;
+    if (s && s.card && s.shop === want.shop && s.date === want.date && s.shift === want.shift && api
+      && String(api.shopId) === want.shop && api.productionDate === want.date && api.shiftCode === want.shift
+      && s.chip === 'Shop-shift: ' + api.status && pred(s, api)) return { ok: true, s, api, detail: '' };
     await page.waitForTimeout(250);
   }
   if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
   return { ok: false, s, api, detail: `timed out after ${ms / 1000} s; screen ${s ? [s.shop, s.date, s.shift, s.chip].join(' / ') : 'unread'}; server ${api ? api.status : 'no answer for ' + key}` };
 }
 async function qmFilter(page, view, { shop, date, shift }) {
-  watchHandover(page);   // R82: before the handover is asked for
+  watchHandover(page);
+  if (view === 'handover') HO.get(page).clear();
   await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click();
   await settle(page);
   const sel = page.locator('.filters select').first();
@@ -376,7 +389,7 @@ async function main() {
     await gp.getByRole('button', { name: 'Close my shift' }).click(); await gp.waitForSelector('select[name=date]'); await settle(gp);
     check('operator: after closing, the tablet is back at the start screen', await onStart(gp));
     await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' });
-    const closeBtn = qp.getByRole('button', { name: 'Close shift' });
+    const isGdcOperator = a => a.userId === fx.ids['op.gdc'] && a.stationCode === 'GDC-CAST';
     // R81 (Astra R80 L2): wait (bounded) for either valid state, the Close button or the shift already Closed.
     // R82 (Astra R81 L1): bound to the shift meant: the filters show GDC, day 1, shift A; the server's answer for exactly that shift
     // is in; the card's own chip reads "Shop-shift: Closed"; its row of who worked has the operator at GDC-CAST, handed over; and the
@@ -384,9 +397,9 @@ async function main() {
     const want09 = { shop: String(GDC), date: D1, shift: 'A' };
     const opRow09 = s => s.rows.find(r => r[0] === 'Synthetic Operator GDC' && r[1] === 'GDC-CAST');
     const ready09 = await waitHandover(qp, want09, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'check09_handover');
-    if (ready09.ok && ready09.s.closeBtn) { await closeBtn.click(); await settle(qp); }
+    if (ready09.ok && ready09.s.closeBtn) await closeHandover(qp);
     const closed09 = ready09.ok ? await waitHandover(qp, want09, (s, api) => s.chip === 'Shop-shift: Closed' && !s.closeBtn && !!opRow09(s) && /^Handed over /.test(opRow09(s)[5] || '')
-      && api.status === 'Closed' && (api.attendance || []).some(a => a.stationCode === 'GDC-CAST' && a.handoverAt), 'check09_closed') : ready09;
+      && api.status === 'Closed' && (api.attendance || []).some(a => isGdcOperator(a) && a.handoverAt), 'check09_closed') : ready09;
     check('reviewer: day 1 shift A in GDC is Closed, with who worked it', closed09.ok, closed09.detail);
     await shot(qp, '09_qm_handover', 'desktop', 'Quality Manager: handover and shift close, with the machine states and who worked which station and machines.');
     await shot(qp, '09_qm_handover', 'phone', 'Quality Manager: handover on a phone.');
@@ -537,6 +550,12 @@ async function main() {
     await axe(xp, 'morning screen');
     await xp.locator('nav.tabs button', { hasText: 'Period' }).click(); await settle(xp);
     const from = xp.getByLabel('From'); if ((await from.inputValue()) !== D1) { await from.fill(D1); await settle(xp); }
+    // The date change redraws the report asynchronously. Wait for this range and the actual die row.
+    await xp.waitForFunction(([fromDay, toDay]) => {
+      const dates = document.querySelectorAll('#app .filters input[type=date]');
+      return dates[0]?.value === fromDay && dates[1]?.value === toDay &&
+        [...document.querySelectorAll('#app tbody tr')].some(row => row.cells[0]?.innerText.trim() === 'SYN-MODEL-A S1');
+    }, [D1, D2], { timeout: 30000 });
     t = await text(xp);
     check('period (day 1–2): overall 7 ÷ 100 = 7.00%', /7 ÷ 100 = 7\.00%/.test(t));
     check('period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional', /SYN-MODEL-A S1\s+100\s+6\s+6\.00%\s+Provisional/.test(t));
@@ -1431,12 +1450,12 @@ async function main() {
     // page once: the chip, the listed exception, the operator still waiting for handover and their row "Not handed over"
     const wantB = { shop: String(GDC), date: D2, shift: 'B' };
     const readyB = await waitHandover(q3p, wantB, s => s.closeBtn, 'b3_h4_before_close');
-    if (readyB.ok) { await q3p.getByRole('button', { name: 'Close shift' }).click(); await settle(q3p); }
+    if (readyB.ok) await closeHandover(q3p);
     const EX_OPEN = 'Shift ended — exceptions open', NOT_HANDED = 'Handover not confirmed: Synthetic Operator GDC at GDC-CAST';
     const openB = readyB.ok ? await waitHandover(q3p, wantB, (s, api) => api.status === EX_OPEN && s.chip === 'Shop-shift: ' + EX_OPEN
       && s.exceptions.some(x => x.startsWith(NOT_HANDED)) && s.pending.some(x => x.startsWith('Synthetic Operator GDC at GDC-CAST'))
       && s.rows.some(r => r[0] === 'Synthetic Operator GDC' && r[1] === 'GDC-CAST' && r[5] === 'Not handed over')
-      && (api.handovers || []).some(h => h.stationCode === 'GDC-CAST'), 'b3_h4_exceptions_open') : readyB;
+      && (api.handovers || []).some(isGdcOperator), 'b3_h4_exceptions_open') : readyB;
     check('B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over', openB.ok, openB.detail);
     await shot(q3p, '24_b3_qm_close_pending_handover', 'desktop', 'B3 trial: the Quality Manager closes while an operator still has an entry on the tablet: the shift stays "exceptions open" with "Handover not confirmed".');
     await tp.unroute('**/api/register/submissions');
@@ -1446,20 +1465,13 @@ async function main() {
     check('B3 H4: once the entry is sent, the operator hands over', await onStart(tp));
     await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' }); await approveAll(q3p);
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
-    const closeB2 = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB2.count()) { await closeB2.click(); await settle(q3p); }
-    // R65 (Astra R64 L1): wait, with a bound, for the selected shop-shift card's exact terminal state (its chip reads exactly
-    // "Shop-shift: Closed", no Close button, no pending handover) instead of reading the page once; on failure the card is captured
-    const closeCard = q3p.locator('section.card', { has: q3p.getByRole('heading', { name: 'Handover and shift close' }) });
-    const closedNow = await q3p.waitForFunction(() => {
-      const card = [...document.querySelectorAll('section.card')].find(c => c.querySelector('h2')?.textContent === 'Handover and shift close');
-      if (!card) return false;
-      const chip = card.querySelector('.chip');
-      return chip?.textContent.trim() === 'Shop-shift: Closed' && chip.classList.contains('ok')
-        && ![...card.querySelectorAll('button')].some(b => b.textContent.trim() === 'Close shift') && !/Handover not confirmed/.test(card.innerText);
-    }, null, { timeout: 15000 }).then(() => true, () => false);
-    if (!closedNow && await closeCard.count()) await closeCard.first().screenshot({ path: path.join(SHOTS, 'FAILED_b3_h4_close_card.jpg'), type: 'jpeg', quality: 80 }).catch(() => { });
-    const cardText = await closeCard.first().innerText().catch(() => '');
-    check('B3 H4: after the handover the QM closes the shift', closedNow, cardText.slice(0, 400).replace(/\s+/g, ' '));
+    const readyFinal = await waitHandover(q3p, wantB, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'b3_h4_before_final');
+    if (readyFinal.ok && readyFinal.s.closeBtn) await closeHandover(q3p);
+    const finalB = readyFinal.ok ? await waitHandover(q3p, wantB, (s, api) =>
+      api.status === 'Closed' && s.closedChip && !s.closeBtn && !s.pending.length && !(api.handovers || []).length
+      && !s.exceptions.some(x => x.includes('Handover not confirmed'))
+      && (api.attendance || []).some(a => isGdcOperator(a) && a.handoverAt), 'b3_h4_close_card') : readyFinal;
+    check('B3 H4: after the handover the QM closes the shift', finalB.ok, finalB.detail);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B3 H4: the resent entry is stored once', rem(bl, 'SYN-B3-RESEND').length === 1);
 

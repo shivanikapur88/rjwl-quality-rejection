@@ -50,9 +50,18 @@
   const dayOr = (iso, f) => isoDay(iso) ? f(new Date(iso + 'T00:00:00')) : iso === null || iso === undefined || iso === '' ? '–' : String(iso);
   const fmtDate = iso => dayOr(iso, d => d.toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,(\s+\d{4})$/, '$1'));
   const fmtShort = iso => dayOr(iso, d => d.toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' }));
-  const fmtTime = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : '';
-  // R75 (Astra R74 M3): the punch time to the second, where two bookings of the same minute must be told apart
-  const fmtTimeSec = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  // Use the same instant for display and comparison, including an explicit UTC offset.
+  function clockText(iso, seconds) {
+    const t = timeOf(iso);
+    if (!t) return iso == null ? '' : String(iso);
+    return new Date(t.ms).toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined });
+  }
+  const fmtTime = iso => clockText(iso, false);
+  const fmtTimeSec = iso => clockText(iso, true);
+  function compareTimes(a, b) {
+    const x = timeOf(a), y = timeOf(b);
+    return x && y ? x.ms - y.ms || x.sub - y.sub : Number(!!x) - Number(!!y);
+  }
   /** R75 (Astra R74 M3): a booking's reference on screen: the first 8 and the last 4 hex digits of its number (abcd1234…9f0e). It is
    *  the booking's own, so it never changes with the page, the filter or the order, and two bookings whose numbers start alike
    *  (abcd1234) are still told apart. */
@@ -248,16 +257,23 @@
     if (n.type === 'date' && v.rangeUnderflow && isoDay(n.min)) return T(DATE_MIN_SAID, fmtLongDate(n.min));
     return '';
   };
-  // R82 (Astra R81 answer 2): the sentence is cleared only on a control this listener gave it to (saidBy); a custom error set by any
-  // other check is left for that check to clear
-  const saidBy = new WeakSet();
+  // A different validator may replace our message before the next invalid or input event.
+  const saidBy = new WeakMap();
+  function ownsMessage(n) {
+    if (!saidBy.has(n)) return false;
+    if (n.validity.customError && n.validationMessage === saidBy.get(n)) return true;
+    saidBy.delete(n);
+    return false;
+  }
   document.addEventListener('invalid', e => {
     const n = e.target;
-    if (!n || !n.setCustomValidity || !n.validity || (n.validity.customError && !saidBy.has(n))) return;
+    if (!n || !n.setCustomValidity || !n.validity || (!ownsMessage(n) && n.validity.customError)) return;
     const said = validitySaid(n);
-    if (said) { n.setCustomValidity(said); saidBy.add(n); }
+    if (said) { n.setCustomValidity(said); saidBy.set(n, said); }
   }, true);
-  const clearSaid = e => { const n = e.target; if (n && saidBy.has(n)) { saidBy.delete(n); n.setCustomValidity(''); } };
+  const clearSaid = ({ target: n }) => {
+    if (ownsMessage(n)) { saidBy.delete(n); n.setCustomValidity(''); }
+  };
   document.addEventListener('input', clearSaid, true);
   document.addEventListener('change', clearSaid, true);
   window.addEventListener('pageshow', checkSignedOut);
@@ -1255,7 +1271,7 @@
     // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
     const me = owner();
     const local = (S.outbox || []).filter(o => o.owner === me && (!known.has(o.id) || o.state === 'refused')).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
-    return [...local, ...server].sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    return [...local, ...server].sort((a, b) => compareTimes(b.at, a.at));
   }
   const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
 
@@ -2700,7 +2716,7 @@
 
   function renderQmList(body, view) {
     const want = WANT[view];
-    const rows = S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => a.submission.createdAt.localeCompare(b.submission.createdAt));
+    const rows = S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => compareTimes(a.submission.createdAt, b.submission.createdAt));
     const title = { review: 'Entries to review ({0})', returned: 'Returned for correction ({0})', posted: 'Posted entries ({0})' }[view];
     const card = el('section', { class: 'card' }, el('h2', { text: T(title, fmtN(S.listTotal)) }));
     if (rows.length < S.listTotal) card.append(el('p', { class: 'note warn', role: 'status', text: T('Showing the oldest {0} of {1}. Decide these, and the next ones appear.', fmtN(rows.length), fmtN(S.listTotal)) }));
@@ -3058,7 +3074,7 @@
       // one booking each read as "1 bookings, 0 wheels". A choice without those details keeps Confirm off
       const members = new Map();
       // R78 (Astra R77 M1, M2): only an entry that is not disputed and passes the member check for THIS choice and this row's kind
-      for (const x of judged) if (x.s.e && !x.s.why && x.s.e.version === x.i.version && selEligible(x.s.e) && memberKnown(x.s.e, x.i, g.kind)) members.set(x.i.submissionId, x.s.e);
+      for (const x of judged) if (x.s.e && !x.s.why && x.s.e.version === x.i.version && selEligible(x.s.e) && memberKnown(x.s.e, x.i, g)) members.set(x.i.submissionId, x.s.e);
       const missing = sel.filter(i => !members.has(i.submissionId) && !stale.includes(i) && !unknown.includes(i));
       box.append(el('p', { class: 'meta', id: 'drillTitle', text: T('{0} · shift {1} · {2} · {3} · {4}', fmtDate(g.productionDate), g.shiftCode, g.bookingPoint || g.stationCode, modelLabel(g.modelId), rowDefect(g)) }),
         el('p', { class: 'meta', text: hod ? T('{0} bookings: {1} verified ({2} approved, {3} awaiting approval), {4} returned, {5} not verified yet.', fmtN(g.total), fmtN(g.verified), fmtN(g.approved), fmtN(g.awaitingApproval), fmtN(g.returned), fmtN(g.pendingVerification))
@@ -3965,19 +3981,27 @@
    *  quantity that AGREES with what the member line says: a rejection's wheels (payload.quantity) and category, a rework's operations
    *  (payload.operations) and booking point; any other booking counts 1. R77 accepted quantity 0 beside payload.quantity 1, so the
    *  headline said 0 wheels while the line said × 1. */
-  function memberKnown(e, i, kind) {
-    if (!e || !i || typeof e.submissionId !== 'string' || e.submissionId.toLowerCase() !== String(i.submissionId).toLowerCase()) return false;
-    if (!posInt(e.version) || e.version !== i.version) return false;
-    if (typeof e.makerName !== 'string' || !e.makerName.trim()) return false;
-    // R82 (Astra R81 M2): the booking time is read by the same strict reader as every other server time (timeOf: a real day, a time
-    // of day, a real offset); Date.parse took 2031-02-29T07:02:00Z as 1 March
-    if (!timeOf(e.createdAt)) return false;
-    if (e.castingDate != null && !isoDay(e.castingDate)) return false;   // R82 (Astra R81 M1): the booking's own casting date too
-    const p = e.payload;
-    if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
-    if (!Number.isInteger(e.quantity) || e.quantity < 0) return false;
-    return payloadKnown(kind, p, e.quantity);
+  function memberKnown(e, i, g) {
+    return !!i && entryKnown(e, g) && e.submissionId.toLowerCase() === String(i.submissionId).toLowerCase() && e.version === i.version;
   }
+  function entryKnown(e, g) {
+    if (!e || !isGuid(e.submissionId) || !posInt(e.version)) return false;
+    if (typeof e.makerName !== 'string' || !e.makerName.trim()) return false;
+    return bookingKnown(g.kind, g.productionDate, e, e.payload, e.quantity);
+  }
+  // The date in the row heading is part of the decision. Both copies of a casting day must agree.
+  function bookingKnown(kind, day, e, p, quantity) {
+    if (!isoDay(day) || !timeOf(e.createdAt) || !p || typeof p !== 'object' || Array.isArray(p)) return false;
+    if (e.castingDate != null && (!isoDay(e.castingDate) || (p.castingDate != null && e.castingDate !== p.castingDate))) return false;
+    return Number.isInteger(quantity) && quantity >= 0 && payloadKnown(kind, p, quantity);
+  }
+  // Submission cards have no separate summary quantity. Check the payload being shown (possibly amended).
+  function submissionKnown(s, p) {
+    if (!isGuid(s.submissionId) || !posInt(s.currentVersion)) return false;
+    const quantity = s.kind === 'Rejection' ? p?.quantity : s.kind === 'Rework' ? p?.operations : 1;
+    return bookingKnown(s.kind, s.productionDate, s, p, quantity);
+  }
+  const UNREADABLE_BOOKING = 'This booking could not be shown in full. Refresh before deciding it.';
   /** R79 (Astra R78 H1): every field the member line shows is checked by the same rules the server books by (RegisterRules.Validate),
    *  for every kind: a leak test with no Pass or Fail, a transfer with no direction, a production count with no machine, or a WIP count
    *  with no area is never confirmed. R78 checked only the quantity of kinds other than rejection and rework, and the line then said
@@ -4029,7 +4053,7 @@
     // whole row on the row's own button): the quantity and the list are the sum and the list of ALL of them, never of the cards on
     // screen. A member without its entry is not confirmed: nothing is reserved or sent
     const byId = members instanceof Map ? members : new Map(g.entries.map(e => [e.submissionId, e]));
-    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e, i, g.kind) ? e : null; });
+    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e, i, g) ? e : null; });
     if (ents.some(e => !e)) { const said = tr('A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.'); toast(said); return { state: 'notSent', text: said }; }
     const qty = ents.reduce((a, e) => a + e.quantity, 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
@@ -4109,20 +4133,22 @@
     const hist = el('div');
     li.append(hist);
     const row = el('div', { class: 'row' });
+    const known = entryKnown(e, g);
+    if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
     const decideOne = decision => reviewDecide(e, decision, g);
     if (e.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another reviewer decides on it.' }));
     else if (e.status === 'Submitted') row.append(
-      el('button', { type: 'button', class: 'btn ok', text: 'Correct Entry', onclick: () => decideOne('Verify') }),
+      el('button', { type: 'button', class: 'btn ok', text: 'Correct Entry', disabled: !known, onclick: () => decideOne('Verify') }),
       el('button', { type: 'button', class: 'btn danger', text: 'Wrong Entry', onclick: () => decideOne('Return') }));
     else if (e.status === 'Verified' && isPlantQm()) {
       if (e.verifiedBy === me) li.append(el('p', { class: 'note', text: 'You verified this booking, so another approver signs it.' }));
       else row.append(
-        el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => decideOne('Approve') }),
+        el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => decideOne('Approve') }),
         el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decideOne('Return') }));
     } else if (e.status === 'Verified') li.append(el('p', { class: 'note', text: 'Verified: the HOD approves it.' }));
     if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
-      el('button', { type: 'button', class: 'btn', text: 'Rework PASS', onclick: () => decideOne('ReworkPass') }),
-      el('button', { type: 'button', class: 'btn', text: 'Rework FAIL', onclick: () => decideOne('ReworkFail') }));
+      el('button', { type: 'button', class: 'btn', text: 'Rework PASS', disabled: !known, onclick: () => decideOne('ReworkPass') }),
+      el('button', { type: 'button', class: 'btn', text: 'Rework FAIL', disabled: !known, onclick: () => decideOne('ReworkFail') }));
     if (e.versions > 1 || e.status === 'Verified') row.append(el('button', { type: 'button', class: 'btn', text: 'History', onclick: async ev => {
       ev.target.disabled = true;
       try {
@@ -5187,7 +5213,11 @@
 
   /** R69 (Astra R68 H3): a group of this signer waiting (or damaged, another signer's, or a storage that cannot be read) on this tablet. */
   const gpWaiting = () => { const p = gpPeek(); return !!(p.unreadable || p.foreign !== undefined || p.damaged !== undefined || p.rec); };
-  async function reviewDecide(e, decision, g) {
+  async function reviewDecide(e, decision, g, submission = null) {
+    // Keep Return available so a reviewer can report an unreadable entry.
+    if (decision !== 'Return' && !(submission ? submissionKnown(submission, e.payload) : entryKnown(e, g))) {
+      toast(UNREADABLE_BOOKING); return;
+    }
     const sess = S.session;   // R66 (Astra R65 H2): the signer a rework result must be confirmed for
     // R60 (Astra R59 H7): a group whose answer was lost is confirmed before any other decision
     if (await groupFirst()) return;
@@ -5346,9 +5376,13 @@
       if (cv.submittedBy === me) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
       else if (s.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another HOD approves or returns it.' }));
       else if ((s.versions || []).some(x => x.submittedBy === me)) li.append(el('p', { class: 'note', text: 'You wrote an earlier version of this booking, so another HOD approves or returns it.' }));
-      else li.append(el('div', { class: 'row' },
-        el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }) }),
-        el('button', { type: 'button', class: 'btn danger', text: 'Return to the HODs for correction', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }) })));
+      else {
+        const known = submissionKnown(s, p);
+        if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
+        li.append(el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }, s) }),
+          el('button', { type: 'button', class: 'btn danger', text: 'Return to the HODs for correction', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }, s) })));
+      }
       return li;
     })));
     const pager = el('div', { class: 'row' });
@@ -5427,14 +5461,15 @@
       const amender = !!eff && Array.isArray(eff.authors) && eff.authors.includes(me);
       // R65 (Astra R64 M6): nor is a result recorded against a booking with no valid operation or number of operations
       const why = amender ? 'You made the amendment in force; another Section Incharge records the result.'
-        : !reworkReadable(p) ? 'This booking names no valid operation or number of operations, so its result cannot be recorded. Refresh the list, or ask the HOD.' : null;
+        : !reworkReadable(p) ? 'This booking names no valid operation or number of operations, so its result cannot be recorded. Refresh the list, or ask the HOD.'
+        : !submissionKnown(s, p) ? UNREADABLE_BOOKING : null;
       if (mine) li.append(el('p', { class: 'note', text: 'You booked or changed this rework: another Section Incharge records its result.' }));
       else if (eff === false) li.append(el('p', { class: 'note warn', role: 'status', text: 'This booking was changed by an amendment that cannot be read here, so its result cannot be recorded from this list. Refresh the list, or ask the HOD.' }));
       else {
         if (why) li.append(el('p', { class: 'note warn', role: 'status', text: why }));
         li.append(el('div', { class: 'row' },
-          el('button', { type: 'button', class: 'btn ok', text: 'Rework PASS', disabled: !!why, onclick: () => reviewDecide(e, 'ReworkPass', { kind: s.kind }) }),
-          el('button', { type: 'button', class: 'btn danger', text: 'Rework FAIL', disabled: !!why, onclick: () => reviewDecide(e, 'ReworkFail', { kind: s.kind }) })));
+          el('button', { type: 'button', class: 'btn ok', text: 'Rework PASS', disabled: !!why, onclick: () => reviewDecide(e, 'ReworkPass', { kind: s.kind }, s) }),
+          el('button', { type: 'button', class: 'btn danger', text: 'Rework FAIL', disabled: !!why, onclick: () => reviewDecide(e, 'ReworkFail', { kind: s.kind }, s) })));
       }
       return li;
     })));
@@ -5501,10 +5536,14 @@
     if (tab === 'review' && isReviewer()) {
       if (mine) li.append(el('p', { class: 'note', text: 'You made or changed this entry, so another Quality Manager decides on it.' }));
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
-      else row.append(
-        el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', onclick: () => decide(s, 'Approve', d) }),
-        el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
-        el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', onclick: () => decide(s, 'Void', d) }));
+      else {
+        const known = submissionKnown(s, p);
+        if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
+        row.append(
+          el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', disabled: !known, onclick: () => decide(s, 'Approve', d) }),
+          el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
+          el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', onclick: () => decide(s, 'Void', d) }));
+      }
     }
     // B3 (Astra M3): the Quality Manager who raised an amendment revises it when the plant QM returns it
     if (tab === 'returned' && isReviewer() && s.amendsSubmissionId && s.createdBy === me && !s.isReversal) {
@@ -5534,6 +5573,7 @@
   }
 
   async function decide(s, decision, d) {
+    if (decision === 'Approve' && !submissionKnown(s, currentPayload(s))) { toast(UNREADABLE_BOOKING); return; }
     // R61 (Astra R60 H2): the amendment decisions too wait for a group of this signer still waiting on this tablet (sent again
     // first), before the question and again after it (another tab may reserve one meanwhile); unreadable storage decides nothing
     if (await groupFirst()) return;

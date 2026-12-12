@@ -3,6 +3,7 @@
 // as r82_*_tablet.jpg (1x, synthetic, mocked server). R6X_WWW=<dir> serves another copy of the register (its wwwroot), as the
 // before/after run against the R81 tablet code does.
 // Each check is one of:
+//   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
 //                              booking) is a real day written exactly; a rejection with no casting date (no key, or null) stays
 //                              confirmable. The card never shows an impossible day as another day: 2031-02-29 is shown as written,
@@ -45,6 +46,9 @@ async function chosen(browser, base, two, extra, label, ok, look) {
     const off = await page.locator('#selConfirm').isDisabled();
     const text = await said(page.locator('#rowDrill'));
     console.log(`  r82 ${label}: Confirm ${off ? 'off' : 'on'}${MISSING.test(text) ? ', said: could not be shown in full' : ''}`);
+    const card = page.locator('#rowDrill li.entry').filter({ hasText: gid(2).slice(0, 8) });
+    assert.equal(await card.getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), ok, label + ': individual decision');
+    assert.ok(await card.getByRole('button', { name: 'Wrong Entry', exact: true }).isEnabled(), 'can report an unreadable booking');
     if (look) await look(page, (await page.locator('#rowDrill').innerText()).replace(/\s+/g, ' '));   // the whole row (said() keeps 500 characters)
     if (ok) {
       assert.equal(off, false, label + ': confirmable');
@@ -71,6 +75,7 @@ async function m1_rejection_casting_date(browser, base) {
     ['payload 2032-01-01junk', { castingDate: '2032-01-01junk' }, null, false],
     ['payload ""', { castingDate: '' }, null, false],
     ['booking 2031-02-29', { castingDate: '2032-02-28' }, '2031-02-29', false],
+    ['two different real days', { castingDate: '2032-02-28' }, '2032-02-27', false],
     ['payload 2032-02-29', { castingDate: '2032-02-29' }, null, true],
     ['payload null', { castingDate: null }, null, true],
     ['payload absent', {}, null, true],
@@ -91,6 +96,7 @@ async function m1_rejection_casting_date(browser, base) {
     try { if (!await chosen(browser, base, two, extra, 'M1 rejection ' + label, ok, look)) wrong.push(label); }
     catch (e) { wrong.push(label + ': ' + e.message.split('\n')[0]); }
   }
+  await chosen(browser, base, n => rowEntry(n, 'Submitted'), { productionDate: '2031-02-29' }, 'invalid row day', false);
   assert.deepEqual(wrong, [], 'rejection casting dates judged as a real day written exactly');
 }
 
@@ -99,6 +105,18 @@ async function m2_booking_time(browser, base) {
   const cases = [
     ['2031-02-29T07:02:00Z', false], ['2032-02-30T07:02:00Z', false], [`${H.date}T25:00:00Z`, false], [`${H.date}T07:02:00`, true], [`${H.date}T07:02:00.1234567Z`, true],
   ];
+  for (const t of ['2032-03-01T00:15:00+05:30', '2032-03-01T23:45:00-03:00']) {
+    const two = n => rowEntry(n, 'Submitted', 1, { createdAt: t });
+    await chosen(browser, base, two, {}, t, true, async page => {
+      const expected = await page.evaluate(value => new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }), t);
+      const card = page.locator('#rowDrill li.entry').filter({ hasText: gid(2).slice(0, 8) });
+      assert.ok((await card.innerText()).includes(expected), 'offset converted on card');
+      await page.locator('#selConfirm').click();
+      await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+      assert.ok((await page.locator('#dlg').innerText()).includes(expected), 'same instant in confirmation');
+      await page.locator('#dlgCancel').click();
+    });
+  }
   const wrong = [];
   for (const [t, ok] of cases) {
     const two = n => rowEntry(n, 'Submitted', 1, { payload: cram({ castingDate: '2032-02-28' }), createdAt: t });
@@ -134,6 +152,20 @@ async function l1_validity_ownership(browser, base) {
     await q.evaluate(n => n.setCustomValidity(''));
     await q.fill('1.5'); await save(); await page.waitForTimeout(300);
     assert.equal(await q.evaluate(n => n.validationMessage), 'Enter a whole number.', 'the tablet\'s sentence');
+    // Reverse order: a different validator replaces the tablet message on an already tracked field.
+    for (const event of ['invalid', 'input', 'change']) {
+      const kept = await q.evaluate((n, type) => {
+        n.setCustomValidity('');
+        n.checkValidity();
+        const first = n.validationMessage;
+        n.setCustomValidity('Synthetic replacement');
+        if (type === 'invalid') n.checkValidity();
+        else n.dispatchEvent(new Event(type, { bubbles: true }));
+        return [first, n.validationMessage];
+      }, event);
+      assert.deepEqual(kept, ['Enter a whole number.', 'Synthetic replacement'], event);
+    }
+    await q.evaluate(n => { n.setCustomValidity(''); n.checkValidity(); });
     await q.fill('2');
     assert.equal(await q.evaluate(n => n.validity.customError), false, 'the tablet\'s own sentence is cleared on change');
     await save();
@@ -180,7 +212,39 @@ async function l1_range_order_wording(browser, base) {
   }
 }
 
-const checks = { m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+async function individual_decisions(browser, base) {
+  for (const [role, status, kind, actions] of [
+    ['QualityManager', 'Submitted', 'Rejection', ['Correct Entry']],
+    ['PlantQualityManager', 'Verified', 'Rejection', ['Approve']],
+    ['QualityManager', 'Submitted', 'Rework', ['Correct Entry', 'Rework PASS', 'Rework FAIL']],
+  ]) {
+    const payload = kind === 'Rework' ? { reworkStage: 'MC', reworkOperation: 'Welding', operations: 1 } : cram();
+    const bad = kind === 'Rejection' && status === 'Submitted'
+      ? { payload: cram({ castingDate: '2031-02-29' }) }
+      : { payload, createdAt: '2031-02-29T07:02:00Z' };
+    const list = () => [rowEntry(1, status, 1, bad), rowEntry(2, status, 1, { payload })];
+    const { context, page, st } = await pagedRows(browser, base, role, role === 'QualityManager' ? 42 : 43, list, { extra: { kind } });
+    try {
+      const sent = [];
+      await page.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
+      await openRow(page);
+      for (const name of actions) {
+        const buttons = page.locator('#rowDrill li.entry').getByRole('button', { name, exact: true });
+        assert.equal(await buttons.count(), 2, name);
+        assert.ok(await buttons.first().isDisabled(), name + ' blocked');
+        assert.ok(await buttons.last().isEnabled(), name + ' available for valid booking');
+        // Exercise the decision guard independently of the disabled button.
+        await buttons.first().evaluate(b => { document.getElementById('toast').hidden = true; b.disabled = false; b.click(); });
+        await page.locator('#toast').filter({ hasText: 'could not be shown in full' }).waitFor({ timeout: 3000 });
+      }
+      assert.equal(await page.locator('#dlg[open]').count(), 0);
+      assert.deepEqual(sent, []);
+      assert.deepEqual(st.errors, []);
+    } finally { await context.close(); }
+  }
+}
+
+const checks = { individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

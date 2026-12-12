@@ -111,8 +111,10 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
       await signIn(page, 'qm77.a'); await toReview(page);
       await page.getByLabel('Review group').selectOption('MR+CRAM'); await settle(page);
       const row = page.locator('table.summary.rows > tbody > tr', { hasText: R77M }).filter({ hasText: 'CHATTERING' }).first();
+      await row.getByRole('button', { name: /Open the bookings of/ }).waitFor({ state: 'visible', timeout: 30000 });
+      const headers = (await page.locator('table.summary.rows > thead th').allTextContents()).map(x => x.trim());
       const cells = (await row.locator('td').allInnerTexts()).map(x => x.trim());
-      check('the R77 CHATTERING row counts 52 bookings, all pending', cells.includes('52'), cells.join(' | '));
+      check('the R77 CHATTERING row counts 52 bookings, all pending', cells[headers.indexOf('Total entries')] === '52' && cells[headers.indexOf('Pending')] === '52', cells.join(' | '));
       await row.getByRole('button', { name: /Open the bookings of/ }).click();
       await page.locator('#selStatus').waitFor({ timeout: 10000 });
       const cards = page.locator('#rowDrill li.entry');

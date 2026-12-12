@@ -233,9 +233,11 @@ async function axeAt(page, name, view) {
     // its bookings, each with a checkbox; choosing and clearing decides nothing (the decisions are exercised below and in acceptance B)
     const showV = vp.getByLabel('Show');
     check('R74 verifier (browser): the screen starts on "Summary by model and defect"', (await showV.inputValue()) === 'Rows');
+    // allInnerTexts returns an empty array during a redraw. Wait for the model and defect before reading counts.
+    const vWeld = vp.locator('table.summary.rows > tbody > tr', { hasText: 'Weld fault 1' }).filter({ hasText: R59M }).first();
+    await vWeld.waitFor({ state: 'visible', timeout: 30000 });
     const vHead = (await vp.locator('table.summary.rows thead th').allInnerTexts()).map(x => x.trim());
     check('R74 verifier (browser): the row columns are Model, Defect, Total entries, Verified OK, Returned NG, Pending', ['Model', 'Defect', 'Total entries', 'Verified OK', 'Returned NG', 'Pending'].every(h => vHead.includes(h)), vHead.join(' | '));
-    const vWeld = vp.locator('table.summary.rows > tbody > tr', { hasText: 'Weld fault 1' }).first();
     const vWeldCells = (await vWeld.locator('td').allInnerTexts()).map(x => x.trim());
     check('R74 verifier (browser): the 3B weld row counts 2 bookings, 0 verified, 0 returned, 2 pending', vWeldCells.slice(5, 9).join(',') === '2,0,0,2', vWeldCells.join(' | '));
     await vWeld.getByRole('button', { name: /Open the bookings of/ }).click(); await settle(vp);
@@ -250,6 +252,7 @@ async function axeAt(page, name, view) {
     await vp.getByRole('button', { name: 'Clear selection' }).click(); await settle(vp);
     check('R74 verifier (browser): Clear selection decides nothing', /Selected: 0 of 2/.test(await vp.locator('#selStatus').innerText()) && (await listOf0('qm.a', 'CNC', 'Verified')).length === verifiedBefore);
     await showV.selectOption('Submitted'); await settle(vp);   // the earlier checks below read the list awaiting verification
+    await vp.locator('table.summary:not(.rows) > tbody > tr', { hasText: 'Weld fault 1' }).filter({ hasText: R59M }).first().waitFor({ state: 'visible', timeout: 30000 });
     t = await appText(vp);
     const rows = await vp.locator('table.summary > tbody > tr').allInnerTexts();
     const weldRow = rows.find(r => /Weld fault 1/.test(r)) || '';
@@ -315,7 +318,10 @@ async function axeAt(page, name, view) {
       && /Another welding punch with the same operation and phenomenon/.test(await awaiting.innerText()) && !/ of 2 on this page/.test(await awaiting.innerText())
       && new Set((await awaiting.innerText()).match(/Booking [0-9a-f]{8}…[0-9a-f]{4} · punched at \d{1,2}:\d{2}:\d{2}/g) || []).size === 2, (await awaiting.innerText()).replace(/\s+/g, ' ').slice(0, 400));
     await shot(vp, 'r74_si_two_weld_punches', 'tablet', 'Section Incharge (R74): two welds of the same wheel are two punches, each with its own PASS or FAIL, told apart by booking reference and punch time to the second');
-    await vp.locator('tr.drill').getByRole('button', { name: 'Rework PASS', exact: true }).first().click();
+    const intended = vp.locator('tr.drill li.entry').filter({ has: vp.getByRole('button', { name: 'Rework PASS', exact: true }) }).first();
+    const punch = (await intended.innerText()).match(/Booking ([0-9a-f]{8}…[0-9a-f]{4}).*?Version (\d+)/s);
+    if (!punch) throw new Error('The selected weld has no booking reference or version');
+    await intended.getByRole('button', { name: 'Rework PASS', exact: true }).click();
     await axeAt(vp, 'rework PASS dialog open', 'phone'); await axeAt(vp, 'rework PASS dialog open', 'tablet');
     // R82 (Astra R81 L1): the booking the dialog decides is captured from the decision the tablet sends (its number and version)
     const passSent = vp.waitForRequest(r => r.method() === 'POST' && /\/api\/register\/submissions\/[0-9a-f-]{36}\/decision$/i.test(new URL(r.url()).pathname)
@@ -329,17 +335,18 @@ async function axeAt(page, name, view) {
     // redraw left it closed; a timeout is a FAIL that says so. The server's record of that booking, at that version, is read too.
     const passRow = vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' });
     const passCard = passRef ? vp.locator('li.entry', { hasText: 'Booking ' + passRef }).filter({ hasText: /Rework PASS recorded by Synthetic/ }) : null;
+    const intendedSent = passRef === punch[1] && passVer === Number(punch[2]);
     let passShown = false;
     for (const end = Date.now() + 30000; passCard && Date.now() < end;) {
-      if (await passCard.count()) { passShown = true; break; }
+      if (await passCard.count() === 1 && await passCard.getByText(/Rework PASS recorded by Synthetic/).isVisible()) { passShown = true; break; }
       const open = passRow.getByRole('button', { name: 'Open', exact: true });
       if (await open.count() && await open.first().isEnabled()) { await open.first().click(); await settle(vp); continue; }
       await vp.waitForTimeout(250);
     }
     const passRec = passId ? (await listOf('qm.a', 'CNC', 'Submitted')).find(x => String(x.submission.submissionId).toLowerCase() === passId) : null;
     const passStored = !!passRec && (passRec.submission.decisions || []).some(d => d.decision === 'ReworkPass' && d.versionNo === passVer);
-    check('verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry', passShown && passStored,
-      passId ? `booking ${passRef} version ${passVer}: card ${passShown ? 'shows it' : 'timed out after 30 s'}, server ${passStored ? 'records it, still Submitted' : 'has no PASS at that version'}` : 'no Rework PASS sent within 30 s');
+    check('verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry', intendedSent && passShown && passStored,
+      passId ? `selected ${punch[1]} v${punch[2]}, sent booking ${passRef} version ${passVer}: card ${passShown ? 'shows it' : 'timed out after 30 s'}, server ${passStored ? 'records it, still Submitted' : 'has no PASS at that version'}` : 'no Rework PASS sent within 30 s');
     await shot(vp, 'r59_verifier_rework_pass', 'desktop', 'Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry');
     check('no script errors in the verifier session', vq.errors.length === 0, vq.errors.join(' | '));
     await vq.ctx.close();
@@ -351,10 +358,14 @@ async function axeAt(page, name, view) {
     await onDay(hp, day);
     await hp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(hp);
     // R74 (part 3, real API): the HOD's rows: Total, Verified, Approved, Pending approval, Returned (Approved + Pending approval = Verified)
-    const hodRim = async () => (await hp.locator('table.summary.rows > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).first().locator('td').allInnerTexts()).map(x => x.trim());
+    const hodRow = hp.locator('table.summary.rows > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).first();
+    const hodRim = async () => {
+      await hodRow.waitFor({ state: 'visible', timeout: 30000 });
+      return (await hodRow.locator('td').allInnerTexts()).map(x => x.trim());
+    };
+    const rimBefore = await hodRim();
     const hHead = (await hp.locator('table.summary.rows thead th').allInnerTexts()).map(x => x.trim());
     check('R74 HOD (browser): the row columns are Model, Defect, Total, Verified, Approved, Pending approval, Returned', ['Model', 'Defect', 'Total', 'Verified', 'Approved', 'Pending approval', 'Returned'].every(h => hHead.includes(h)), hHead.join(' | '));
-    const rimBefore = await hodRim();
     check('R74 HOD (browser): the verified GDC row reads Total 2, Verified 2, Approved 0, Pending approval 2, Returned 0', rimBefore.slice(5, 10).join(',') === '2,2,0,2,0', rimBefore.join(' | '));
     await shot(hp, 'r74_hod_rows_before_approval', 'desktop', 'HOD (R74): the summary rows in bookings; the GDC row has 2 verified, both awaiting approval');
     await hp.getByLabel('Show').selectOption('Verified'); await settle(hp);   // the group approval below is the R59 row button

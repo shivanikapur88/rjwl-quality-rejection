@@ -378,7 +378,7 @@ async function m3_shift_calendar_rebook_retry(browser, base) {
 }
 
 // ---- the Section Incharge's rework list (PASS/FAIL)
-const booked = { modelId: 1, reworkStage: 'MC', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
+const booked = { modelId: 1, bookingPoint: '3A', reworkStage: 'G3A', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
 const outcomeView = (n, payload, effective) => ({ submission: { submissionId: uuid(n), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
   createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`, amendsSubmissionId: null, isReversal: false,
   versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
