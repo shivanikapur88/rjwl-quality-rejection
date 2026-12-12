@@ -1069,6 +1069,23 @@ Void as duplicate requires two readable bookings. The reviewer compares the refe
 
 This update changes the tablet bundle. No schema or server upgrade is required. The supervised physical tablet trial and plant holds remain unchanged.
 
+### R82 Fable check
+
+A Fable check of the follow-up found no High issue. It found two Medium issues and seven Low ones, all fixed on the tablet:
+
+- **Repeated booking ID (M1).** The same booking ID can appear on two cards of one list, in any letter case. Neither card can then be decided: Approve, Verify, Correct Entry, Return and Void are all held. This covers the review rows, the summary drill-down, the amendments list, the HOD queues and the operator's list. Other cards stay usable.
+- **Unreadable cards (M2, L4, L5, L7).** A reviewer's unreadable card now has a **Refresh** button beside the note. Each held decision button points to the note (`aria-describedby`), and a held Void is explained the same way. The note appears only where something is held. The operator, who decides nothing, sees "This booking could not be shown in full."
+- **Production day (L1, L2).** When the production day cannot be read, the screen says "The production day could not be read. Press Try again." After a retry, the focus returns to **Try again**.
+- **Void dialog (L3, L4).** The dialog labels both bookings: "Booking to void: …" and "Original: …". If no original is chosen, the list is marked invalid and takes the focus. The request to choose clears once an original is chosen.
+- **Validity message (L6).** A validity message the tablet set on a field is cleared once it no longer applies.
+
+The R82 workflow now has eight checks:
+
+- `repeated_ids` is new.
+- `current_versions` and `duplicate_decisions` now also check the Refresh button, the labels and the focus.
+
+The change touches the tablet bundle only. There is no schema or server change.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
