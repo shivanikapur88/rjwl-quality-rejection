@@ -62,3 +62,7 @@ Before = R79 (de1fb99). After = R80 (this branch).
 
 Older checks run again on R80
    r79_workflow.js: 9 of 9 (as on R79).
+   b14_recovery.js (r55–r67, r69–r80, real browser): 169 PASS, 0 FAIL (R79's 166 and the 3 R80 checks).
+   Full real-API run: walkthrough 286 of 286, R59 screens 123 of 123, R77 rehearsal 33 of 33. A first full run stopped once
+     in the R59 screens (a 30 s wait for the weld row's Open button after Rework PASS); the R59 screens alone and a second
+     full run passed. The R80 changes are not on that path.
