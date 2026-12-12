@@ -1371,6 +1371,34 @@ const I18N = (() => {
     'Choose the rework cause from the list.': 'सूची से रीवर्क का कारण चुनें।',
     'Warm-up and setting rejects have no defect name.': 'वार्म-अप और सेटिंग रिजेक्ट का कोई डिफ़ेक्ट नाम नहीं होता।',
 
+    // R82 (Sonnet check, second pass): the server's entry checks and sheet sources the tablet can show
+    "A cavity that could not be read has no die: clear the cavity or untick \"cavity unreadable\".": "जो कैविटी पढ़ी नहीं जा सकी, उसकी कोई डाई नहीं होती: कैविटी हटाएँ या \"cavity unreadable\" का निशान हटाएँ।",
+    "Warm-up is booked at GDC only.": "वार्म-अप केवल GDC पर बुक होता है।",
+    "Casting defects are made at casting and found at GDC or Post Operations.": "कास्टिंग डिफ़ेक्ट कास्टिंग में बनते हैं और GDC या पोस्ट ऑपरेशंस पर मिलते हैं।",
+    "Machine setting usage is punched in machining (an operational count: it adds 0 to MR, CR and total rejection).": "मशीन सेटिंग उपयोग मशीनिंग में दर्ज होता है (यह कामकाज की गिनती है: MR, CR और कुल रिजेक्शन में 0 जोड़ता है)।",
+    "An MR reject is made and found in machining.": "MR रिजेक्ट मशीनिंग में बनता है और मशीनिंग में ही मिलता है।",
+    "A CRAM reject is a casting defect found after casting (machining, PT or final).": "CRAM रिजेक्ट वह कास्टिंग डिफ़ेक्ट है जो कास्टिंग के बाद (मशीनिंग, PT या फ़ाइनल पर) मिलता है।",
+    "Choose where the rework was done.": "रीवर्क कहाँ हुआ, चुनें।",
+    "Unknown action.": "अज्ञात कार्य।",
+    "Unknown model.": "अज्ञात मॉडल।",
+    "This model is no longer in production.": "यह मॉडल अब प्रोडक्शन में नहीं है।",
+    "This die (cavity) is not one of the model's.": "यह डाई (कैविटी) इस मॉडल की नहीं है।",
+    "This die (cavity) is retired.": "यह डाई (कैविटी) अब उपयोग में नहीं है।",
+    "Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".": "जिस डाई (कैविटी नं.) से व्हील कास्ट हुआ, वह चुनें, या \"cavity unreadable\" पर निशान लगाएँ।",
+    "Rejects are not punched at this station.": "इस स्टेशन पर रिजेक्ट दर्ज नहीं होते।",
+    "Machine setting is not punched at this stage.": "इस स्टेज पर मशीन सेटिंग दर्ज नहीं होती।",
+    "This rework operation has no cause to choose.": "इस रीवर्क ऑपरेशन में चुनने के लिए कोई कारण नहीं है।",
+    "The catalogue (booking points' defect lists) could not be read: unavailable.": "कैटलॉग (बुकिंग पॉइंट्स की डिफ़ेक्ट सूचियाँ) पढ़ा नहीं जा सका: उपलब्ध नहीं।",
+    "The model and die master could not be read: unavailable.": "मॉडल और डाई मास्टर पढ़ा नहीं जा सका: उपलब्ध नहीं।",
+    "The approved bookings could not be read: unavailable.": "मंज़ूर बुकिंग पढ़ी नहीं जा सकीं: उपलब्ध नहीं।",
+    "Setting usage (adds 0)": "सेटिंग उपयोग (0 जोड़ता है)",
+    "{0} left out": "{0} शामिल नहीं",
+
+    // R82 (Fable check, second pass)
+    "Machine setting usage": "मशीन सेटिंग उपयोग",
+    "No wheels cast": "कोई व्हील कास्ट नहीं हुआ",
+    "Historical workbook period: the register is not the source before cutover (no cutover set)": "ऐतिहासिक वर्कबुक अवधि: कटओवर से पहले रजिस्टर स्रोत नहीं है (कटओवर तय नहीं)",
+
     // server refusals (by their sentences)
     "You have no register role.": "आपकी रजिस्टर में कोई भूमिका नहीं है।",
     "This group number was used by another person. Nothing of yours is recorded under it.": "यह ग्रुप नंबर किसी दूसरे व्यक्ति ने इस्तेमाल किया था। इसके तहत आपका कुछ भी दर्ज नहीं है।",
@@ -1584,6 +1612,19 @@ const I18N = (() => {
   /** Server sentences with numbers in them (handover exceptions, sources). */
   const hi = s => Object.prototype.hasOwnProperty.call(HI, s) ? HI[s] : s;   // R82: a value inside a composed server sentence
   const PATTERNS = [
+    // R82 (Sonnet check, second pass): composed entry checks and the period's missing-count line
+    [/^(.+) (\S+) (\S+): (\d+) machine counts? missing, left out$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} मशीन की प्रोडक्शन गिनती नहीं, शामिल नहीं`],
+    [/^At this station rejects are found at (\S+); choose a \1 defect\.$/, m => `इस स्टेशन पर रिजेक्ट ${m[1]} पर मिलते हैं; ${m[1]} का डिफ़ेक्ट चुनें।`],
+    [/^A (\S+) reject at (\S+) is booked at booking point (\S+), not (\S+)\.$/, m => `${m[2]} पर ${m[1]} रिजेक्ट बुकिंग पॉइंट ${m[3]} पर बुक होता है, ${m[4]} पर नहीं।`],
+    [/^Choose the defect from the (\S+) (\S+) list\.$/, m => `${m[1]} ${m[2]} सूची से डिफ़ेक्ट चुनें।`],
+    [/^Booking point (\S+) \((.+)\) is not booked at this station\.$/, m => `बुकिंग पॉइंट ${m[1]} (${hi(m[2])}) इस स्टेशन पर बुक नहीं होता।`],
+    [/^Booking point (\S+) books rework of group (\S+), not (\S+)\.$/, m => `बुकिंग पॉइंट ${m[1]} ग्रुप ${m[2]} का रीवर्क बुक करता है, ${m[3]} का नहीं।`],
+    [/^This rework operation is not in the (\S+) matrix\.$/, m => `यह रीवर्क ऑपरेशन ${m[1]} मैट्रिक्स में नहीं है।`],
+    [/^"(.+)" is not a phenomenon of (.+) in the (\S+) matrix\.$/, m => `"${m[1]}" ${m[3]} मैट्रिक्स में ${m[2]} का फ़िनोमिना नहीं है।`],
+    [/^"(.+)" was retired from the (.+) list; choose one in use now\.$/, m => `"${m[1]}" ${m[2]} सूची से हटा दिया गया है; अभी उपयोग में कोई एक चुनें।`],
+    [/^(\S+) rework is not done at (\S+)\.$/, m => `${m[1]} रीवर्क ${m[2]} पर नहीं होता।`],
+    [/^(\S+) is not booked at (\S+)\.$/, m => `${m[1]} ${m[2]} पर बुक नहीं होता।`],
+    [/^Historical workbook period: the register is not the source before cutover \((.+)\)$/, m => `ऐतिहासिक वर्कबुक अवधि: कटओवर (${m[1]}) से पहले रजिस्टर स्रोत नहीं है`],   // R82 (Fable check 6)
     // R82 (Fable/Sonnet check): the Booking points screen's composed server sentences
     [/^Each printed Total leaves Warm-Up out \((\d+) on GDC\); the headline adds it once\. Setting usage adds 0\.$/, m => `हर शीट का कुल वार्म-अप को छोड़ता है (GDC पर ${m[1]}); हेडलाइन इसे एक बार जोड़ती है। सेटिंग उपयोग 0 जोड़ता है।`],
     [/^(\d+) operations are unmapped \(no Detailed Rework Data column yet\); they stay in the register and are listed in the notes\.$/, m => `${m[1]} ऑपरेशन मैप नहीं हैं (Detailed Rework Data में अभी कॉलम नहीं); ये रजिस्टर में रहते हैं और नोट में दिखाए गए हैं।`],
@@ -1639,7 +1680,20 @@ const I18N = (() => {
     for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) { const out = f(m); if (out) return out; } }
     // a refusal made of several sentences: translate each one that is known
     const parts = s.split(/(?<=[.!?])\s+/);
-    if (parts.length > 1) return parts.map(p => Object.prototype.hasOwnProperty.call(HI, p) ? HI[p] : p).join(' ');
+    // R82 (Sonnet check, second pass): each sentence by its entry or, for one with values, by its pattern
+    // R82 (Fable check 6): a known message of several sentences inside the joined refusal is found as one (longest first)
+    if (parts.length > 1) {
+      const out = [];
+      for (let i = 0; i < parts.length;) {
+        let j = parts.length;
+        for (; j > i + 1; j--) if (Object.prototype.hasOwnProperty.call(HI, parts.slice(i, j).join(' '))) break;
+        const p = parts.slice(i, j).join(' ');
+        let t = Object.prototype.hasOwnProperty.call(HI, p) ? HI[p] : null;
+        if (t === null) for (const [re, f] of PATTERNS) { const m = p.match(re); if (m) { const o = f(m); if (o) { t = o; break; } } }
+        out.push(t === null ? p : t); i = j;
+      }
+      return out.join(' ');
+    }
     return s;
   }
   /** A sentence with values: the template is translated, then {0}, {1}… are filled in. */

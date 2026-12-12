@@ -100,7 +100,7 @@ public static class RegisterSheetViews
             var rule = warm ? "Total = the defect columns; Warm-Up (column C) is not in Total"
                 : setting ? "Total = the MR columns; SETTING is usage and adds 0"
                 : "Total = the defect columns";
-            views.Add(new SheetView(bp.Code, bp.Name, bp.Stage, cols, rule, rows, Row("Total", "", mine), warm, setting, Stages.NoMachine(bp.Stage)));
+            views.Add(new SheetView(bp.Code, bp.Name, bp.Stage, cols, rule, rows, Row("Total", "", mine), warm, setting, bp.Stage is Stages.PreTreatment or Stages.Final));   // R82 (Sonnet check B): PO records no casting day
         }
         foreach (var f in rejects.Where(f => !placed.Contains(f.SubmissionId)))
             unresolved.Add($"A {f.Payload.Category} reject found at {f.Payload.DetectionStage} on {f.ProductionDate:d MMM} ({f.Payload.Quantity} wheels) has no booking point in the configured table.");

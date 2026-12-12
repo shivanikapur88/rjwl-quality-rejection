@@ -35,7 +35,11 @@ public sealed class RegisterRuleTests
         Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S1")));
         Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final)));   // the server accepts it; the two-level screen asks for both
         Assert.Contains("Choose the machine.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining)));
-        Assert.Contains("The casting date and shift are recorded on rejects found at Post Operations, PT or FI.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast)));
+        Assert.Contains("The casting date and shift are recorded on rejects found at PT or FI.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast)));
+        // R82 (Sonnet check B): Post Operations books no machine and no casting day (booking point 2), as the tablet shows it
+        var po = new RegisterPayload { Quantity = 1, Category = RejectCategory.Casting, DetectionStage = Stages.PostOps, SourceStage = Stages.Gdc, Defect = "D" };
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, po));
+        Assert.Contains("The casting date and shift are recorded on rejects found at PT or FI.", RegisterValidation.Validate(RegisterKinds.Rejection, po with { CastingDate = cast, CastingShift = "S1" }));
         Assert.Contains("Choose the casting shift.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S 1")));
         // a null field is not written, so an entry saved before R55 keeps the same payload hash (and approval signature)
         Assert.DoesNotContain("castingShift", Cram(Stages.Machining, machine: 1).ToJson());

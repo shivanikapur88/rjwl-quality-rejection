@@ -29,6 +29,9 @@ for (const x of svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", (\w+)\)/g)) if
 // B14: constants chosen inside a Fail call (bad.Older ? AppOutOfDateAction : AppNotSupportedAction)
 for (const x of svc.matchAll(/Fail<[^>]+>\([^;]*;/g)) for (const [k, v] of Object.entries(consts)) if (new RegExp('\\b' + k + '\\b').test(x[0])) server.push(v);
 for (const x of svc.matchAll(/(?:return \(|\? \()"[a-z_]+", "((?:[^"\\]|\\.)*)"(?:, \[\])?\)/g)) server.push(x[1]);   // R63: with or without an empty list of values
+// R82 (Sonnet check): the entry checks the server joins into one invalid_entry refusal (RegisterRules.cs: Need(...) and e.Add(...))
+const rules = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', 'RegisterRules.cs'), 'utf8');
+for (const x of rules.matchAll(/(?:Need\([^;]*?,\s*|e\.Add\(|\? |: )(?<!\$)"((?:[^"\\]|\\.)*)"/g)) { const v = x[1].replace(/\\"/g, '"'); if (/^[A-Z"]/.test(v) && / /.test(v) && /[.?]$/.test(v)) server.push(v); }
 const missingServer = [...new Set(server)].filter(x => I18N.tr(x) === x).sort();
 if (missing.length || missingServer.length) {
   if (missing.length) { console.log(`${missing.length} screen sentence(s) without Hindi:`); missing.forEach(s => console.log('  ' + s)); }

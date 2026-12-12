@@ -253,6 +253,7 @@ public sealed class RegisterR59RuleTests
         Assert.Equal(5, v.Bridge.Single(b => b.Measure == "Total rejection").HeadlineQty);   // MR 2 + CRAM 3; setting 0
         Assert.Equal([1, 1, 1], new[] { "3B", "4", "5" }.Select(p => v.Views.Single(x => x.Point == p).TotalRow.Total.Qty));
         Assert.True(v.Views.Single(x => x.Point == "4").CastingDayShift);
+        Assert.Equal([false, false, false, true, true], new[] { "1", "2", "3A", "4", "5" }.Select(p => v.Views.Single(x => x.Point == p).CastingDayShift));   // R82: not PO
         Assert.All(v.Bridge.Where(x => x.Measure != LeakRule.Measure), x => Assert.True(x.Agrees, x.Measure));
         // no leak-tester record here: the one Air Leakage booking at 3B is flagged (a note), the sheets stay complete
         Assert.Equal((0, 1, false), v.Bridge.Single(b => b.Measure == LeakRule.Measure) is var l ? (l.PrintedQty, l.HeadlineQty, l.Agrees) : default);

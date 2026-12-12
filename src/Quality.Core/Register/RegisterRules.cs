@@ -16,7 +16,8 @@ public static class RegisterValidation
                 var ptFi = Stages.NoMachine(p.DetectionStage);
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
-                Need(ptFi || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at Post Operations, PT or FI.");
+                // R82 (Sonnet check B): only PT and FI record the casting day and shift; Post Operations books no machine and no casting day
+                Need(p.DetectionStage is Stages.PreTreatment or Stages.Final || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at PT or FI.");
                 Need(p.CavityUnreadable != true || p.DieId is null, "A cavity that could not be read has no die: clear the cavity or untick \"cavity unreadable\".");
                 Need(p.CastingShift is null || (p.CastingShift.Length is > 0 and <= 4 && p.CastingShift.All(char.IsLetterOrDigit)), "Choose the casting shift.");
                 Need(p.Category is not null && RejectCategory.All.Contains(p.Category), "Choose the reject category: warm-up, setting, casting defect, MR or CRAM.");

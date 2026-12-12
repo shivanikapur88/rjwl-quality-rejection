@@ -1138,6 +1138,30 @@ A complete Fable check and a complete Sonnet check read every page, the server's
 
 Tests: unit `Setting_usage_alone_is_not_rejects_in_the_machine_state` and `Die_rates_leave_out_rejects_of_a_machine_shift_with_no_count`; integration: the R59 revised headline test also checks that the Top 3 leaves setting out, and the R60 setting-usage test checks a GDC-only viewer gets no transfer note after 7 Dec. The walkthrough expects Booking points among the dashboard's register tabs. There is no schema change.
 
+### R82 second check: a complete Sonnet check, then a complete Fable check
+
+After the fixes above, a second complete Sonnet check and then a second complete Fable check read every page, the server's figures, the DPR export and about 40 screenshots each. Each finding was confirmed in the code before fixing; synthetic data only.
+
+**Sonnet check.**
+- **Operator summary (A).** "My bookings: summary" added machine setting usage to "Rejected wheels" (CRAM 2 + MR 1 + setting 1 printed 4). Setting usage now has its own line, "Setting usage (adds 0)".
+- **Post Operations casting day (B).** Post Operations books no machine and no casting day (booking point 2), yet the server's sentence and the sheet flag said its casting day and shift are recorded. Only PT and FI record them now, on the server (`RegisterValidation`), on the sheet (`SheetView.CastingDayShift`) and in the tablet's payload.
+- **Hindi (M1, M2, C).** The period's "8 Dec S1 GDC: 2 machine counts missing, left out" line and 45 entry checks (`RegisterValidation`, `RegisterMasterRules`: warm-up at GDC only, retired model or die, the booking-point and matrix rules) had no Hindi. They have it now, as entries or patterns. A refusal made of several checks is translated sentence by sentence, and a known message of two sentences is found whole. `tools/register/i18n_check.js` now also reads `RegisterRules.cs`, so a new check without Hindi fails the check (187 server sentences, up from 142).
+- **Dashboard rounding.** The dashboard printed rates with `toFixed`, which works on the binary value (29 ÷ 20,000 printed 0.14%; the register prints 0.15%). Rates now round half away from zero, as the register does. The By-shop setting note says "from 7 Dec setting usage adds 0".
+- **Screens (L3–L9, G, J).** WIP headings sit right-aligned over their figures. Unnamed headings have a screen-reader name. A heading cell is a column heading unless it heads a row. Each rejection-sheet row has its model as the row heading. Tooltips are translated. "Left out" is said once under the morning tiles instead of on every tile. A cleared date box shows the date still in use. Close shift, Reopen and Record as not worked send one request per tap. Text links have a 48 px tap area.
+
+**Fable check.**
+- **Hindi labels in composed lines (1).** The stage, category, kind and rework-stage labels were chosen after translating, so "Reject · Warm-up × 2" and "Found at GDC (casting)" stayed English in Hindi. The chosen label is translated now.
+- **Page width (2).** A screen-reader-only heading inside a wide table could widen the whole page on a phone. Each scrolling table is now its own positioning box.
+- **Focus (3), dates (5).** After a cancelled dialog, focus returns to its button. Every date box (shop and day, booking points, review range) shows the date still in use when cleared.
+- **Confirmed zero (4).** The operator's machine board said "Ran, no rejects (confirmed)" when only one of two counts was ticked; the handover (server) asks for every count that ran. The board now follows the server.
+- **Hindi source line (6).** "Historical workbook period: …" has Hindi.
+- **Category codes (7).** The review tables showed `WarmUp` and `Setting` as the defect. They show the labels now, and setting reads "Machine setting usage".
+- **Period tiles (8).** The left-out count was the same on every tile; it is shown once, in the "Left out of the rates" card. The last empty heading (Earlier reconciliations) has a name (9). A die with no wheels cast says so instead of "Provisional".
+
+**Not changed, with the reason.** Dates inside the server's composed lines stay in the English short form ("8 Dec") in Hindi; they are written by the server and read the same on the plant sheets. At tablet portrait width the verifier summary and Earlier reconciliations tables scroll sideways to their Open button, as on phones (scroll hint). The dashboard keeps its brand line as the page title (no `h1` change). A UncountedRejects gap for a machine that is off the producing roster but has rejects and no count could not be built from the tablet (it offers only the station's machines in service); it stays noted.
+
+Tests: unit tests check the Post Operations rule and that only PT and FI sheets carry the casting day; the Hindi check covers every entry check; the mocked workflows r60–r82 and the full real-API run cover the screens.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

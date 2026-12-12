@@ -13,11 +13,13 @@
   // ---------------------------------------------------------------- small helpers
   function el(tag, props, ...kids) {
     const n = document.createElement(tag);
+    if (tag === 'th' && !(props && props.scope)) n.scope = 'col';   // R82 (Sonnet check G): row headings pass scope 'row'
     for (const [k, v] of Object.entries(props || {})) {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') n.className = v;
       else if (k === 'text') n.textContent = tr(v);
       else if (k === 'placeholder' || k === 'aria-label') n.setAttribute(k, tr(v));
+      else if (k === 'title') n.title = tr(v);   // R82 (Sonnet check L6): a tooltip is translated like the text
       else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
       else if (k.startsWith('aria-') || k.startsWith('data-') || k === 'for' || k === 'role' || k === 'inputmode' || k === 'autocomplete' || k === 'list') n.setAttribute(k, v === true ? 'true' : v);
       else n[k] = v;
@@ -614,9 +616,9 @@
   const modelOf = id => S.models.find(m => m.id === id);
   const dieName = id => { for (const m of S.models) { const d = m.dies.find(x => x.id === id); if (d) return `${m.modelName} ${d.cavityNo}`; } return id ? T('die {0}', id) : ''; };
   const dieCavity = (modelId, dieId) => { const m = modelOf(modelId); const d = m && m.dies.find(x => x.id === dieId); return d ? d.cavityNo : null; };
-  const stageLabel = s => tr({ GDC: 'GDC (casting)', PO: 'Post Operations', RCM: 'RCM (casting rework)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s;
+  const stageLabel = s => tr(({ GDC: 'GDC (casting)', PO: 'Post Operations', RCM: 'RCM (casting rework)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment', LEAK: 'Leak test', REWORK: 'Rework', STORE: 'Store', CUSTOMER: 'Customer' })[s] || s);   // R82 (Fable check 1): the chosen label is translated
   const stockTiming = value => tr(value === 'Opening' ? 'Start of production day' : value === 'Closing' ? 'End of production day' : 'During the shift');
-  const reworkStageLabel = s => tr({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final', G12: 'Rework 1–2', G3A: 'Rework 3A', G3B4: 'Rework 3B–4', G5: 'Rework 5' })[s] || s;
+  const reworkStageLabel = s => tr(({ GDC: 'RCM (casting)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final', G12: 'Rework 1–2', G3A: 'Rework 3A', G3B4: 'Rework 3B–4', G5: 'Rework 5' })[s] || s);   // R82 (Fable check 1): the chosen label is translated
   // R59: the six booking points, the review groups and the rework groups come with the context (configuration); these are the
   // plant's 8 Dec layout, used when a context saved by an earlier version has none
   const POINTS0 = [{ code: '1', name: 'GDC', stage: 'GDC', categories: ['WarmUp', 'Casting'], reviewGroup: 'GDC+PO', reworkGroup: 'G12' },
@@ -644,8 +646,10 @@
   const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
   const opName = (group, op) => { for (const l of Object.values(S.catalogue || {})) { const o = (l || []).find(x => x.category === 'ReworkOperation' && x.stage === group && x.operation === op); if (o) return o.name; } return op; };
   const numbered = o => (o.optionNo ? o.optionNo + '. ' : '') + o.name;
-  const catLabel = c => tr({ WarmUp: 'Warm-up', Setting: 'Machine setting', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c;
-  const kindLabel = k => tr({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k;
+  const catLabel = c => tr(({ WarmUp: 'Warm-up', Setting: 'Machine setting usage', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c);   // R82 (Fable check 1): the chosen label is translated
+  /** R82 (Fable check 7): a review group's defect: a category code the server sends as the defect is shown by its label. */
+  const defectLabel = g => g.kind === 'Rejection' ? (g.defect && !['WarmUp', 'Setting', 'Casting', 'MR', 'CRAM'].includes(g.defect) ? g.defect : catLabel(g.category || g.defect)) : g.defect || kindLabel(g.kind);
+  const kindLabel = k => tr(({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k);   // R82 (Fable check 1): the chosen label is translated
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
   function describe(kind, p) {
@@ -1415,7 +1419,9 @@
       // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), as in the server's machine states
       const counted = live.filter(i => i.kind === 'Rejection' && i.payload.category !== 'Setting');
       const rejects = counted.reduce((a, i) => a + (i.payload.quantity || 0), 0);
-      const confirmed = prod.some(i => i.payload.noRejectsConfirmed);
+      // R82 (Fable check 4): as the server (MachineShiftRules.Classify): every count that ran must be ticked
+      const ran = prod.filter(i => (i.payload.produced || 0) > 0);
+      const confirmed = ran.length > 0 && ran.every(i => i.payload.noRejectsConfirmed);
       let state, cls;
       // R53 (Astra M4): without the server's list only this tablet's own entries are known: never "No count yet" or 0 rejects
       if (unknown) {
@@ -2295,6 +2301,8 @@
     // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
+    // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
+    if (kind === 'Rejection' && !ptFi) { delete p.castingDate; delete p.castingShift; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
@@ -2662,7 +2670,7 @@
   function shiftFilters(onchange) {
     const q = S.q;
     const shop = el('select', { onchange: e => { q.shopId = Number(e.target.value); onchange(); } }, (S.ctx.shops || []).map(s => el('option', { value: s.id, text: s.name, selected: s.id === q.shopId })));
-    const date = el('input', { type: 'date', value: q.date, onchange: e => { if (e.target.value) { q.date = e.target.value; onchange(); } } });
+    const date = el('input', { type: 'date', value: q.date, onchange: e => { if (e.target.value) { q.date = e.target.value; onchange(); } else e.target.value = q.date; } });   // R82 (Fable check 5)
     const shift = el('select', { onchange: e => { q.shift = e.target.value; onchange(); } }, S.cal.shifts.map(s => el('option', { value: s.shiftCode, text: T('Shift {0}', s.shiftCode), selected: s.shiftCode === q.shift })));
     const f = (label, input) => { input.id = nid('q'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
     return el('div', { class: 'filters' }, f('Shop', shop), f('Production day', date), f('Shift', shift));
@@ -2701,8 +2709,8 @@
     if (!q.sFrom) q.sFrom = q.date;
     if (!q.sTo) q.sTo = q.date;
     const f = (label, input) => { input.id = nid('s'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
-    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sFrom'); go('rejsheets'); } } });
-    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sTo'); go('rejsheets'); } } });
+    const from = el('input', { type: 'date', value: q.sFrom, onchange: e => { if (e.target.value) { q.sFrom = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sFrom'); go('rejsheets'); } else e.target.value = q.sFrom; } });
+    const to = el('input', { type: 'date', value: q.sTo, onchange: e => { if (e.target.value) { q.sTo = e.target.value; keepRange(q, 'sFrom', 'sTo', 'sTo'); go('rejsheets'); } else e.target.value = q.sTo; } });
     body.append(el('section', { class: 'card' }, el('h2', { text: 'Rejection sheets' }), el('div', { class: 'filters' }, f('From', from), f('To', to)), rangeMovedNote(q, 'sFrom'),
       el('p', { class: 'muted', text: 'The six booking points laid out as the plant\'s revised sheets, from approved bookings. Each figure shows the bookings it comes from.' })));
     const sess = S.session, v0 = S.visit;
@@ -2727,7 +2735,8 @@
       const cols = v.columns.filter(c => v.totalRow.cells[c] && v.totalRow.cells[c].qty > 0);
       const shown = cols.length ? cols : [];
       const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown, 'Total'];
-      const row = (x, th) => el('tr', {}, el(th ? 'th' : 'td', { scope: th ? 'row' : null, text: x.model }), el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
+      const row = (x, th) => el('tr', th ? { class: 'total' } : {}, el('th', { scope: 'row', text: x.model }),   // R82 (Sonnet check L5)
+        el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
         v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: totalCell(x.total) }));
       body.append(el('section', { class: 'card', 'aria-labelledby': 'sh' + v.point.replace(/\W/g, '') },
         el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
@@ -2749,7 +2758,8 @@
       // R82 (Fable check M1): "Agrees" compares the sheet with the register only (the DPR figure can differ by rule: setting 0,
       // unmapped rework; the notes say why). R82 (Sonnet check M2): on a phone each measure is a card (register.css table.bridge).
       el('div', { class: 'scroll' }, el('table', { class: 'summary bridge' },
-        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Sheet = register'].map((h, i) => el('th', { scope: 'col', class: [2, 4, 6].includes(i) ? 'num' : null, text: tr(h) })))),
+        el('thead', {}, el('tr', {}, ['Measure', 'Sheet shows', '', 'Register headline', '', 'DPR measure', '', 'Sheet = register'].map((h, i) => h ? el('th', { scope: 'col', text: tr(h) })
+          : el('th', { scope: 'col', class: 'num' }, el('span', { class: 'sr-only', text: 'Quantity' }))))),
         el('tbody', {}, r.bridge.map(b => el('tr', {}, el('th', { scope: 'row', text: tr(b.measure) }), el('td', { 'data-label': tr('Sheet shows'), text: tr(b.printed) }), el('td', { class: 'num', text: fmtN(b.printedQty) }),
           el('td', { 'data-label': tr('Register headline'), text: tr(b.headline) }), el('td', { class: 'num', text: fmtN(b.headlineQty) }), el('td', { 'data-label': tr('DPR measure'), text: tr(b.dprMeasure) }), el('td', { class: 'num', text: b.dprQty === null ? '–' : fmtN(b.dprQty) }),
           el('td', { class: 'agree', 'data-label': tr('Sheet = register'), text: b.agrees ? tr('Yes') : tr('No') }))))),
@@ -2836,8 +2846,8 @@
     if (!q.rTo) q.rTo = q.date;
     const f = (label, input) => { input.id = nid('r'); return el('div', {}, el('label', { for: input.id, text: label }), input); };
     const shop = el('select', { onchange: e => { q.shopId = Number(e.target.value); q.aPages = null; q.rPages = null; go('review'); } }, (S.ctx.shops || []).map(s => el('option', { value: s.id, text: s.name, selected: s.id === q.shopId })));
-    const from = el('input', { type: 'date', value: q.rFrom, onchange: e => { if (e.target.value) { q.rFrom = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rFrom'); q.aPages = null; q.rPages = null; go('review'); } } });
-    const to = el('input', { type: 'date', value: q.rTo, onchange: e => { if (e.target.value) { q.rTo = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rTo'); q.aPages = null; q.rPages = null; go('review'); } } });
+    const from = el('input', { type: 'date', value: q.rFrom, onchange: e => { if (e.target.value) { q.rFrom = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rFrom'); q.aPages = null; q.rPages = null; go('review'); } else e.target.value = q.rFrom; } });
+    const to = el('input', { type: 'date', value: q.rTo, onchange: e => { if (e.target.value) { q.rTo = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rTo'); q.aPages = null; q.rPages = null; go('review'); } else e.target.value = q.rTo; } });
     const status = el('select', { onchange: e => { q.rStatus = e.target.value; q.rOpen = null; q.rPages = null; go('review'); } },
       [...(rowsOn ? [['Rows', 'Summary by model and defect']] : []), ['Submitted', 'Awaiting verification'], ['Verified', 'Verified, awaiting approval'], ['Returned', 'Returned (wrong entry)']].map(([v, t]) => el('option', { value: v, text: t, selected: v === q.rStatus })));
     // R57 (Astra R56 M2): the shift is filtered by the server, and a range with more bookings than one page is read page by page,
@@ -2901,11 +2911,12 @@
       if (r.truncated && r.nextAt && r.nextId) pager.append(el('button', { type: 'button', class: 'btn', text: 'Next', onclick: () => { rPages.push({ at: r.nextAt, id: r.nextId }); q.rOpen = null; go('review'); } }));
       if (!groups.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); if (pager.childNodes.length) card.append(pager); return; }
       card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary' },
-        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })))),
+        el('thead', {}, el('tr', {}, ['Date', 'Shift', 'Point', 'Station', 'Model', 'Defect', 'Qty', 'Bookings', ''].map((c, i) => c ? el('th', { scope: 'col', class: i === 6 || i === 7 ? 'num' : null, text: c })
+          : el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' }))))),
         el('tbody', {}, groups.map(g => {
           const open = q.rOpen === g.key;
           const rows = [el('tr', { class: open ? 'open' : null }, el('td', { text: fmtDate(g.productionDate) }), el('td', { text: g.shiftCode }), el('td', { text: g.bookingPoint || '–' }), el('td', { text: g.stationCode }),
-            el('td', { text: modelLabel(g.modelId) }), el('td', { text: g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind) }),
+            el('td', { text: modelLabel(g.modelId) }), el('td', { text: defectLabel(g) }),
             el('td', { class: 'num', text: g.unit === 'wheels' ? Tn(g.quantity, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(g.quantity, '{0} operation', '{0} operations') : Tn(g.quantity, '{0} entry', '{0} entries') }), el('td', { class: 'num', text: fmtN(g.entries.length) }),
             el('td', {}, el('button', { type: 'button', class: 'btn', 'aria-expanded': open ? 'true' : 'false', text: open ? 'Close' : 'Open', onclick: () => { q.rOpen = open ? null : g.key; draw(); } })))];
           if (open) rows.push(el('tr', { class: 'drill' }, el('td', { colSpan: 9 }, groupBar(g), cavityLine(g), el('ul', { class: 'list' }, markTwice(g.entries).map(e => reviewEntryCard(g, e))))));
@@ -2933,7 +2944,7 @@
     return isPlantQm() ? e.status === 'Verified' && e.verifiedBy !== me
       : e.status === 'Submitted' && (e.awaiting == null || e.awaiting === 'verification');
   }
-  const rowDefect = g => g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind);
+  const rowDefect = defectLabel;
   const entryNo = e => bookingRef(e.submissionId);   // R75 (Astra R74 M3)
   // R75 (Astra R74 L1): a chosen booking keeps its number, the version chosen and its punch time (to name it if it leaves the row)
   const selItem = e => ({ submissionId: e.submissionId, version: e.version, at: e.createdAt || null });
@@ -4159,7 +4170,7 @@
     const qty = ents.reduce((a, e) => a + e.quantity, 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
     const ok = await ask({ title: decision === 'Verify' ? T('Correct Entry for {0} bookings?', fmtN(items.length)) : T('Approve {0} bookings?', fmtN(items.length)), okText: decision === 'Verify' ? 'Correct Entry for all' : 'Approve all', okClass: 'ok',
-      body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind)) }),
+      body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, defectLabel(g)) }),
         el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' }),
         // R74: the frozen members, each by its booking and the version that will be signed; nothing that arrives later is added
@@ -5594,8 +5605,10 @@
       if (i.src === 'server' && i.v.submission.status === 'Voided') continue;
       const day = i.src === 'server' ? i.v.submission.productionDate : (i.o.productionDate || shiftKey().date);
       const st = i.src === 'tablet' ? 'Not yet sent' : { Submitted: twoLevel() ? 'Awaiting verification' : 'Awaiting approval', Verified: 'Verified', Returned: 'Returned', Approved: 'Approved' }[i.v.submission.status] || i.v.submission.status;
-      const key = `${day}|${i.kind}|${i.payload.modelId || ''}|${st}`;
-      const row = by.get(key) || { day, kind: i.kind, modelId: i.payload.modelId, st, qty: 0 };
+      // R82 (Sonnet check A): machine setting usage adds 0 to rejection, so it has its own line and is never in "Rejected wheels"
+      const kind = i.kind === 'Rejection' && i.payload.category === 'Setting' ? 'Setting' : i.kind;
+      const key = `${day}|${kind}|${i.payload.modelId || ''}|${st}`;
+      const row = by.get(key) || { day, kind, modelId: i.payload.modelId, st, qty: 0 };
       row.qty += i.kind === 'Rejection' ? (i.payload.quantity || 0) : (i.payload.operations || 0);
       by.set(key, row);
     }
@@ -5603,7 +5616,7 @@
     const rows = [...by.values()].sort((a, b) => a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || modelLabel(a.modelId).localeCompare(modelLabel(b.modelId)));
     return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }),
       el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('thead', {}, el('tr', {}, ['Date', 'Model', 'Booking', 'Qty', 'State'].map((c, n) => el('th', { scope: 'col', class: n === 3 ? 'num' : null, text: c })))),
-        el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', { text: r.kind === 'Rejection' ? 'Rejected wheels' : 'Rework operations' }),
+        el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', { text: r.kind === 'Rejection' ? 'Rejected wheels' : r.kind === 'Setting' ? 'Setting usage (adds 0)' : 'Rework operations' }),
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));
   }
 
@@ -5781,25 +5794,25 @@
     if (h.status === 'Not worked') card.append(el('p', { class: 'note', text: T('Recorded as not worked: {0}', h.note || '–') }));
     const row = el('div', { class: 'row', style: 'margin-top:1rem' });
     const quiet = !h.attendance.length && !h.lastSync && !h.pending && !h.returned;
-    if (h.status !== 'Closed' && h.status !== 'Not worked' && quiet) row.append(el('button', { type: 'button', class: 'btn', text: 'Record as not worked', onclick: async () => {
+    if (h.status !== 'Closed' && h.status !== 'Not worked' && quiet) row.append(el('button', { type: 'button', class: 'btn', text: 'Record as not worked', onclick: oneTap(async () => {
       const id = nid('nw');
       const v = await ask({ title: 'Record this shift as not worked?', okText: 'Record as not worked', body: [el('p', { text: 'Only for a shift that did not run: nobody started it and it has no entries.' }), el('label', { for: id, text: 'Why was it not worked? (required)' }), el('textarea', { id, name: 'note', maxLength: 400 })],
         validate: x => (x.note || '').trim() ? null : 'Say why the shift was not worked.' });
       if (!v) return;
       try { await call('/api/register/shifts/not-worked', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, note: v.note.trim() } }); toast('Recorded as not worked.'); } catch (e) { toast(e.message); }
       go('handover');
-    } }));
-    if (h.status !== 'Closed' && h.status !== 'Not worked' && !quiet) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: async () => {
+    }) }));
+    if (h.status !== 'Closed' && h.status !== 'Not worked' && !quiet) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Close shift', onclick: oneTap(async () => {
       try { const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, app: APP_N } }); toast(r.status === 'Closed' ? 'Shift closed.' : T('Not closed: {0}. Clear the exceptions first.', tr(r.status))); } catch (e) { toast(e.message); }
       go('handover');
-    } }));
-    if ((h.status === 'Closed' || h.status === 'Not worked') && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: async () => {
+    }) }));
+    if ((h.status === 'Closed' || h.status === 'Not worked') && isPlantQm()) row.append(el('button', { type: 'button', class: 'btn danger', text: 'Reopen shift', onclick: oneTap(async () => {
       const id = nid('r');
       const v = await ask({ title: 'Reopen this closed shift?', okText: 'Reopen', okClass: 'danger', body: [el('label', { for: id, text: 'Reason (required)' }), el('textarea', { id, name: 'reason', maxLength: 500 })], validate: x => (x.reason || '').trim() ? null : 'Give the reason.' });
       if (!v) return;
       try { await call('/api/register/shifts/reopen', { method: 'POST', body: { shopId: q.shopId, productionDate: q.date, shiftCode: q.shift, reason: v.reason.trim() } }); toast('Shift reopened.'); } catch (e) { toast(e.message); }
       go('handover');
-    } }));
+    }) }));
     if (['QualityManager', 'PlantQualityManager'].includes(S.ctx.registerRole)) {
       const id = nid('alt'), loginId = nid('altLogin');
       const sel = el('select', { id }, (S.ctx.alternates || []).map(a => el('option', { value: a.id, text: a.displayName })));
@@ -5819,25 +5832,36 @@
     body.append(card);
   }
 
+  /** R82 (Sonnet check J): the button is disabled while its request runs, so a double tap sends one request. */
+  function oneTap(fn) {
+    return async e => {
+      const b = e.currentTarget; if (b.disabled) return; b.disabled = true;
+      try { await fn(e); } finally { if (b.isConnected) { b.disabled = false; if (!document.activeElement || document.activeElement === document.body) b.focus(); } }   // R82 (Fable check 3)
+    };
+  }
+
   // ---------------------------------------------------------------- morning screen and period report
   // R53 (Fable UI/UX F34): the rate names in words beside their abbreviations
   const RATE_NAMES = { CR: 'casting rejection', MR: 'machining rejection', CRAM: 'casting defects found after casting' };
-  function rateKpis(rates) {
-    return el('div', { class: 'kpis' }, rates.map(r => {
+  function rateKpis(rates, leftOut = true) {
+    // R82 (Sonnet check L7): the left-out list is said once under the tiles, not on every tile
+    const out = leftOut ? [...new Set(rates.flatMap(r => r.exclusions || []))] : [];
+    const tiles = el('div', { class: 'kpis' }, rates.map(r => {
       const over = r.rate !== null && r.rate > 5;
       return el('div', { class: 'kpi' }, el('div', { class: 'w strong', text: RATE_NAMES[r.name] ? T('{0} · {1}', r.name, tr(RATE_NAMES[r.name])) : r.name }), el('div', { class: 'v', text: r.production ? fmtPct(r.rate) : '–' }),
         r.production ? null : el('span', { class: 'chip ' + (r.production === null ? 'missing' : 'submitted'), text: r.production === null ? 'Count missing' : 'No production' }),
         el('div', { class: 'w', text: r.production ? `${fmtN(r.rejects)} ÷ ${fmtN(r.production)} = ${fmtPct(r.rate)}` : T('{0} rejects', fmtN(r.rejects)) }),
         el('div', { class: 'w', text: r.basis }),
         r.name === 'Overall' && r.rate !== null ? el('div', { class: 't ' + (over ? 'over' : 'under'), text: over ? 'Above the 5% target' : 'Within the 5% target' }) : null,
-        r.exclusions && r.exclusions.length ? el('div', { class: 'w', text: T('Left out: {0}', r.exclusions.map(tr).join('; ')) }) : null);
+        null);
     }));
+    return out.length ? el('div', {}, tiles, el('h3', { text: 'Left out of the rates' }), el('ul', { class: 'hint' }, out.map(x => el('li', { text: x })))) : tiles;
   }
 
   async function renderMorning(body) {
     const q = S.q;
     const id = nid('m');
-    const date = el('input', { id, type: 'date', value: q.morning, onchange: e => { if (e.target.value) { q.morning = e.target.value; go('morning'); } } });
+    const date = el('input', { id, type: 'date', value: q.morning, onchange: e => { if (e.target.value) { q.morning = e.target.value; go('morning'); } else e.target.value = q.morning; } });   // R82 (Sonnet check L9)
     // R82 (Sonnet check M5): the provisional note says "Refresh to read them again", so the screen has a Refresh
     body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, el('div', {}, el('label', { for: id, text: 'Day reviewed' }), date),
       el('div', {}, el('button', { type: 'button', class: 'btn', text: 'Refresh', onclick: () => go('morning') })))));
@@ -5867,7 +5891,7 @@
 
   async function renderPeriod(body) {
     const q = S.q;
-    const f = (label, key) => { const id = nid('p'); return el('div', {}, el('label', { for: id, text: label }), el('input', { id, type: 'date', value: q[key], onchange: e => { if (e.target.value) { q[key] = e.target.value; go('period'); } } })); };
+    const f = (label, key) => { const id = nid('p'); return el('div', {}, el('label', { for: id, text: label }), el('input', { id, type: 'date', value: q[key], onchange: e => { if (e.target.value) { q[key] = e.target.value; go('period'); } else e.target.value = q[key]; } })); };
     body.append(el('section', { class: 'card' }, el('div', { class: 'filters' }, f('From', 'from'), f('To', 'to'),
       el('div', {}, el('button', { type: 'button', class: 'btn', text: 'Refresh', onclick: () => go('period') })))));   // R82 (Sonnet check M5)
     const r = await call(`/api/register/reports/period?from=${q.from}&to=${q.to}`);
@@ -5879,7 +5903,7 @@
       const cols = ['Area', 'Opening count', 'Received', 'Returned to area', 'Issued', 'Expected closing', 'Physical closing', 'Physical minus expected'];
       body.append(el('section', { class: 'card' }, el('h2', { text: 'WIP reconciliation' }),
         el('p', { class: 'muted', text: 'Approved movements for the whole period. Opening and closing use the marked counts on the first and last production days.' }),
-        el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, cols.map(c => el('th', { scope: 'col', text: c })))),
+        el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, cols.map((c, i) => el('th', { scope: 'col', class: i ? 'num' : null, text: c })))),
           el('tbody', {}, r.wip.map(row => {
             const f = row.figures;
             const values = [boundary(row.openingCounts, f.opening), fmtN(f.receipts), fmtN(f.returns), fmtN(f.issues),
@@ -5888,7 +5912,7 @@
           }))))));
     }
     if (!r.rates.length) { head.append(el('p', { class: 'note', text: 'The register gives no figures for this period (before the cutover).' })); return; }
-    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates)));
+    body.append(el('section', { class: 'card' }, el('h2', { text: 'Rates (Σ rejects ÷ Σ production)' }), rateKpis(r.rates, false)));
     // R59 revised: the plant's S1/S2 shifts; old A/B/C bookings by the agreed mapping, the rest in "Unresolved" (never split)
     try {
       const m = await call(`/api/register/reports/shift-map?from=${q.from}&to=${q.to}`);
@@ -5905,7 +5929,7 @@
       el('p', { class: 'muted', text: 'Warm-up, casting defects and CRAM count against the die. Machining rejects (MR) and setting do not. Under 2,000 wheels cast a rate is provisional.' }),
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Die' }), el('th', { class: 'num', text: 'Wheels cast' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { class: 'num', text: 'Rate' }), el('th', { text: 'Exposure' }))),
         el('tbody', {}, r.dies.map(d => el('tr', {}, el('th', { scope: 'row', text: d.die }), el('td', { class: 'num', text: fmtN(d.wheelsCast) }), el('td', { class: 'num', text: fmtN(d.castingOriginRejects) }), el('td', { class: 'num', text: fmtPct(d.rate) }),
-          el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
+          el('td', {}, el('span', { class: 'chip ' + (d.provisional ? 'saved' : 'ok'), text: !d.wheelsCast ? 'No wheels cast' : d.provisional ? 'Provisional (under 2,000)' : 'Enough exposure' })))))))));
   }
 
   // ---------------------------------------------------------------- B3: the plant's DPR sheets beside the register
@@ -6079,7 +6103,7 @@
       let list; try { list = await sessionCall(`/api/register/reconciliations?month=${q.sheetMonth}`); } catch (e) { if (e.stale) return; throw e; }
       const detail = el('div');
       runs.replaceChildren(el('h2', { text: T('Earlier reconciliations · {0}', q.sheetMonth) }),
-        list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { class: 'num', text: 'Checks failed' }), el('th', { text: 'Month' }), el('th', { text: '' }))),
+        list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { class: 'num', text: 'Checks failed' }), el('th', { text: 'Month' }), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' })))),
           el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShort(x.runAt.slice(0, 10))} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
             el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
             el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' })),

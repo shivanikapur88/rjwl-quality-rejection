@@ -16,7 +16,8 @@
   QR.analysisShown = () => shownView !== null;
 
   // ---------- formatting ----------
-  const pct = (x, d = 1) => x === null || x === undefined ? '–' : (x * 100).toFixed(d) + '%';
+  // R82 (Sonnet check): half away from zero, as the register rounds
+  const pct = (x, d = 1) => x === null || x === undefined ? '–' : (Math.sign(x) * Math.round(Math.abs(x) * 10 ** (d + 2) + 1e-7) / 10 ** d).toFixed(d) + '%';
   const num = x => x === null || x === undefined ? '–' : fmt(x);
   const p100 = x => x === null || x === undefined ? '–' : x.toFixed(2);
   const dd = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
