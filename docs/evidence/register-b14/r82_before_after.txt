@@ -1,7 +1,7 @@
 R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
-Before = R81 (5a157b9), the first R82 commit (f53994e) and each later tablet change (f38d44d, d69bfa3, 791c297, 65991b8, 7cb0375). After = R82 at the branch
-head (the commit that adds the section "Astra's third R82 review: a repeated ID after Refresh", tablet bundle 76bfb470db89eed6).
-The sections up to "Full real-API run on f38d44d" were written for f38d44d; the sections after it cover d69bfa3, the Fable check and Astra's three R82 reviews.
+Before = R81 (5a157b9), the first R82 commit (f53994e) and each later tablet change (f38d44d, d69bfa3, 791c297, 65991b8, 7cb0375, bba52a9). After = R82 at
+the branch head (the commit that adds the section "Astra's fourth R82 review: Refresh on a server that ignores through", tablet bundle 049a49d250d722b5).
+The sections up to "Full real-API run on f38d44d" were written for f38d44d; the sections after it cover d69bfa3, the Fable check and Astra's four R82 reviews.
 
 r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 5
    R81FAIL: r82_workflow individual_decisions
@@ -287,6 +287,67 @@ r82_workflow.js on 7cb0375: 11 of 12 checks pass
    7cb0375  AssertionError [ERR_ASSERTION]: timed out waiting for server with through: both pages read again
    7cb0375  (within the wait, the refreshed row did not show both copies marked "could not be shown in full"; Astra's report: only page 1
    7cb0375   is read again, and Correct Entry sends Verify for the first copy)
+r82_workflow.js on bba52a9 (then the branch head): 12 of 12 checks pass
+   bba52a9  PASS: r82_workflow current_versions
+   bba52a9  PASS: r82_workflow duplicate_decisions
+   bba52a9  PASS: r82_workflow repeated_ids
+   bba52a9    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   bba52a9    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   bba52a9  PASS: r82_workflow repeated_across_rows
+   bba52a9    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
+   bba52a9  PASS: r82_workflow repeated_across_pages
+   bba52a9    r82 M1 refresh (server with through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (server without through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
+   bba52a9  PASS: r82_workflow repeated_after_refresh
+   bba52a9  PASS: r82_workflow l1_programmatic_value
+   bba52a9  PASS: r82_workflow individual_decisions
+   bba52a9  PASS: r82_workflow m1_rejection_casting_date
+   bba52a9  PASS: r82_workflow m2_booking_time
+   bba52a9  PASS: r82_workflow l1_validity_ownership
+   bba52a9  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on bba52a9
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+     r79 M2 refresh to page 4 (server with through): 2 reads (1 through, 0 page by page)
+     r79 M2 refresh to page 4 (server without through): 5 reads (1 through, 3 page by page)
+
+Screenshots: the six R82 shots taken on bba52a9 match the committed ones (r82_range_order_hi differs only in a few
+anti-aliased pixels and is kept as committed). The paging and refresh checks take no screenshot.
+A full real-API run started on bba52a9 was stopped part-way, unscored, when Astra's fourth R82 review arrived.
+
+Astra's fourth R82 review: Refresh on a server that ignores through
+(mocked server; repeated_after_refresh now runs two layouts, pages [A] [A] [B] and pages [A, B] [A], each on a server that knows
+ through (it answers up to the FIRST booking with the ID asked) and on one that ignores it (it answers page 1))
+repeated_after_refresh on 7cb0375: fails at its first case
+   7cb0375  AssertionError [ERR_ASSERTION]: timed out waiting for one per page, pages [A] [A] [B], server with through: read again as far as it was shown
+repeated_after_refresh on bba52a9: three cases pass, Astra's case fails
+   bba52a9    r82 M1 refresh (one per page, pages [A] [A] [B], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (one per page, pages [A] [A] [B], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (two per page, pages [A, B] [A], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9  AssertionError [ERR_ASSERTION]: timed out waiting for two per page, pages [A, B] [A], server without through: read again as far as it was shown
+r82_workflow.js on bba52a9: 11 of 12 checks pass
+r82_workflow.js on 7cb0375: 11 of 12 checks pass
+   (65991b8, 791c297, d69bfa3, a2ead37 and R81 already failed the first case, so their counts above are unchanged)
 r82_workflow.js on the branch head: 12 of 12 checks pass
    head  PASS: r82_workflow current_versions
    head  PASS: r82_workflow duplicate_decisions
@@ -296,8 +357,10 @@ r82_workflow.js on the branch head: 12 of 12 checks pass
    head  PASS: r82_workflow repeated_across_rows
    head    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
    head  PASS: r82_workflow repeated_across_pages
-   head    r82 M1 refresh (server with through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
-   head    r82 M1 refresh (server without through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
+   head    r82 M1 refresh (one per page, pages [A] [A] [B], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (one per page, pages [A] [A] [B], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (two per page, pages [A, B] [A], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (two per page, pages [A, B] [A], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
    head  PASS: r82_workflow repeated_after_refresh
    head  PASS: r82_workflow l1_programmatic_value
    head  PASS: r82_workflow individual_decisions

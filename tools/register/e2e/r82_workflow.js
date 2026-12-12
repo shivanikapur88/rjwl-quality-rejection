@@ -8,8 +8,8 @@
 //   repeated_ids              Fable R82 M1: one booking ID on two cards of a list cannot be decided from either; other cards can.
 //   repeated_across_rows      Astra R82 M1: one booking ID under two defects of one summary answer: no decision and no group holds it.
 //   repeated_across_pages     Astra R82 M1 (paging): one ID and version on two pages of a row: both copies held, nothing sent.
-//   repeated_after_refresh    Astra R82 M1 (refresh): that repeated ID shown last, then Refresh: both pages read again, both copies
-//                             still held, nothing sent (a server with and without `through`).
+//   repeated_after_refresh    Astra R82 M1 (refresh): a repeated ID shown last, then Refresh: read again as far as shown, both
+//                             copies still held, nothing sent (pages [A][A][B] and [A,B][A]; a server with and without `through`).
 //   l1_programmatic_value     Astra R82 L1: a quantity put right without an input event is sent at Save and Save and book the next.
 //   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
@@ -513,30 +513,42 @@ async function repeated_across_pages(browser, base) {
   } finally { await context.close(); }
 }
 
-/** Astra R82 M1 (refresh): the repeated booking of repeated_across_pages is the last one shown (pages 1 and 2 of one booking each),
- *  then Refresh. R76-7cb0375 kept the ID of the last booking shown as how far to read again; page 1 already holds that ID, so only
- *  page 1 was read again, the later copy was gone, nothing was marked and Correct Entry sent Verify for the first copy. Now how far
- *  is the number of bookings shown: both pages are read again, with a server that knows `through` (it answers up to the FIRST
- *  booking with that ID, so the tablet reads on) and with one that does not (page by page). */
+/** Astra R82 M1 (refresh): a repeated booking ID is the last one shown, then Refresh. R76-7cb0375 kept the ID of the last booking
+ *  shown as how far to read again; page 1 already holds that ID, so only page 1 was read again, the later copy was gone, nothing
+ *  was marked and Correct Entry sent Verify for the first copy. bba52a9 counted the bookings shown, but took a `through` answer
+ *  that merely CONTAINED the ID as the whole re-read: a server that ignores `through` answers page 1, so with pages [A, B] and [A]
+ *  the second A was lost again (Astra's fourth R82 finding). Now only an answer longer than page 1 counts as the server knowing
+ *  `through`. Two layouts, each on a server that knows `through` (it answers up to the FIRST booking with that ID) and on one that
+ *  ignores it (it answers page 1):
+ *    one per page: pages [A] [A] [B], two shown (A, A);
+ *    two per page: pages [A, B] [A], three shown (A, B, A); B stays decidable. */
 async function repeated_after_refresh(browser, base) {
   const one = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 1 }), quantity: 1 });
   const nine = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 9 }), quantity: 9 });
-  const list = () => [one, nine, rowEntry(2, 'Submitted', 1, { payload: cram() })];
-  for (const through of [true, false]) {
-    const how = through ? 'server with through' : 'server without through';
-    const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, list, { per: 1, extra: { kind: 'Rejection' }, through });
+  const other = rowEntry(2, 'Submitted', 1, { payload: cram() });
+  const layouts = [
+    { name: 'one per page, pages [A] [A] [B]', per: 1, list: [one, nine, other], shown: 2, held: [0, 1], free: [] },
+    { name: 'two per page, pages [A, B] [A]', per: 2, list: [one, other, nine], shown: 3, held: [0, 2], free: [1] },
+  ];
+  for (const lay of layouts) for (const through of [true, false]) {
+    const how = `${lay.name}, server ${through ? 'with' : 'without'} through`;
+    const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, () => lay.list, { per: lay.per, extra: { kind: 'Rejection' }, through });
     try {
       const sent = [];
       await page.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
       await openRow(page);
       const id = one.submissionId, cards = page.locator('#rowDrill li.entry');
       await page.locator('#rowMore').click();
-      await cards.nth(1).waitFor({ timeout: 5000 });
+      await cards.nth(lay.shown - 1).waitFor({ timeout: 5000 });
       const held = async when => {
-        assert.equal(await cards.count(), 2, how + ', ' + when + ': both copies on screen, the repeated one shown last');
-        for (let i = 0; i < 2; i++) {
-          assert.match(await cards.nth(i).innerText(), MISSING, how + ', ' + when + ': copy ' + (i + 1) + ' says it could not be shown in full');
-          assert.ok(await cards.nth(i).getByRole('button', { name: 'Correct Entry', exact: true }).isDisabled(), how + ', ' + when + ': copy ' + (i + 1) + ': no Correct Entry');
+        assert.equal(await cards.count(), lay.shown, how + ', ' + when + ': every booking shown, the repeated one last');
+        for (const i of lay.held) {
+          assert.match(await cards.nth(i).innerText(), MISSING, how + ', ' + when + ': card ' + (i + 1) + ' (a copy) says it could not be shown in full');
+          assert.ok(await cards.nth(i).getByRole('button', { name: 'Correct Entry', exact: true }).isDisabled(), how + ', ' + when + ': card ' + (i + 1) + ': no Correct Entry');
+        }
+        for (const i of lay.free) {
+          assert.doesNotMatch(await cards.nth(i).innerText(), MISSING, how + ', ' + when + ': card ' + (i + 1) + ' (another booking) is shown in full');
+          assert.ok(await cards.nth(i).getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), how + ', ' + when + ': card ' + (i + 1) + ' can still be decided');
         }
         assert.equal(await page.locator(`[id="sel-${id}"]`).count(), 0, how + ', ' + when + ': no box for the repeated booking');
       };
@@ -545,17 +557,18 @@ async function repeated_after_refresh(browser, base) {
       const n0 = st.reads.length;
       await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
       await until(page, () => st.reads.length > n0, how + ': read again');
-      await until(page, async () => (await cards.count()) === 2 && /could not be shown in full/.test(await cards.nth(1).innerText()), how + ': both pages read again');
+      const last = lay.held[lay.held.length - 1];
+      await until(page, async () => (await cards.count()) === lay.shown && MISSING.test(await cards.nth(last).innerText()), how + ': read again as far as it was shown');
       await page.waitForTimeout(300);
       await held('after Refresh');
       // forced, the held button still decides nothing
-      await cards.nth(0).getByRole('button', { name: 'Correct Entry', exact: true }).evaluate(b => { b.disabled = false; b.click(); });
+      await cards.nth(lay.held[0]).getByRole('button', { name: 'Correct Entry', exact: true }).evaluate(b => { b.disabled = false; b.click(); });
       await page.waitForTimeout(500);
       assert.deepEqual(sent, [], how + ': no decision is sent for the repeated booking');
       assert.equal(st.groups.length, 0, how + ': no group is sent');
       assert.deepEqual(st.errors, []);
-      const reads = st.reads.filter(s => s.includes('rowKey=')).length;
-      console.log(`  r82 M1 refresh (${how}): booking …0001 v1 shown last on page 2, Refresh read both pages again (${reads} row reads in all); both copies held, nothing sent`);
+      const reads = st.reads.slice(n0).filter(s => s.includes('rowKey='));
+      console.log(`  r82 M1 refresh (${how}): Refresh read the row again as far as shown (${reads.filter(s => s.includes('through=')).length} through, ${reads.filter(s => s.includes('after=')).length} page by page); both copies held, nothing sent`);
     } finally { await context.close(); }
   }
 }

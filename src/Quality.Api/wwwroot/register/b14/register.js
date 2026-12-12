@@ -2998,13 +2998,17 @@
         if (S.view !== 'review') return;
         const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === open0.key) : null;
         if (cur.digest && (!row || row.digest !== cur.digest)) { restartRow(open0.key); return; }
-        // a server that knows `through` answers more than the first page (or the booking itself): that one answer is the whole
-        // re-read, capped at the same 51 pages as before, so no page is read after it; only a first-page answer falls back to the loop
-        // (Astra R82 M1, refresh) an answer that ends at a booking with that ID short of the count stopped at an earlier copy of
-        // a repeated ID: it is kept and the pages are read on from it, within the same bound. An answer that ends elsewhere short
-        // of the count is the capped re-read (51 pages), and no page is read after it, as before
+        // a server that knows `through` answers more than the first page: that one answer is the whole re-read, capped at the same
+        // 51 pages as before, so no page is read after it; only a first-page answer falls back to the loop.
+        // (Astra R82 M1, refresh) `through` is asked only when the first page holds fewer bookings than were shown, so only an answer
+        // LONGER than the first page shows that the server knows it. An answer as long as the first page is read on page by page,
+        // whether it comes from a server that ignores `through` or one that stopped at an earlier copy on the first page; the ID
+        // appearing in it proves nothing (R82 bba52a9 took it as proof and stopped after page 1 of an older server). A longer
+        // answer that ends at a booking with that ID short of the count stopped at an earlier copy of a repeated ID: it is kept and
+        // the pages are read on from it, within the same bound. One that ends elsewhere short of the count is the capped re-read
+        // (51 pages), and no page is read after it, as before
         if (row && Array.isArray(row.entries) && row.entries.length >= cur.entries.length) {
-          const knew = row.entries.length > cur.entries.length || row.entries.some(e => sameId(e.submissionId, upTo.id));
+          const knew = row.entries.length > cur.entries.length;
           const last = row.entries[row.entries.length - 1];
           cur = { entries: row.entries, more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
           if (reached(cur) || (knew && !(last && sameId(last.submissionId, upTo.id)))) n = ROW_PAGES_AGAIN;
