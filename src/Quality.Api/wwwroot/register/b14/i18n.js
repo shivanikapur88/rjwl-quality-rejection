@@ -1134,6 +1134,15 @@ const I18N = (() => {
     'Found at {0}, made at {1}': 'मिला: {0}, बना: {1}',
     'Leak test · wheel {0} · Pass': 'लीक टेस्ट · व्हील {0} · पास',
     'Leak test · wheel {0} · FAIL': 'लीक टेस्ट · व्हील {0} · फ़ेल',
+    // R79 (Astra R78 H1): a leak booking whose result is missing is never shown as Pass
+    'Leak test · wheel {0} · result not recorded': 'लीक टेस्ट · व्हील {0} · नतीजा दर्ज नहीं',
+    // R79 (Astra R78 M1, L1): a chosen booking whose card is out of date, and an open row that left the range
+    'This screen shows version {0}. The register now holds version {1}. Take this booking out (the list is then read again), check the corrected entry and choose it again.': 'इस स्क्रीन पर वर्ज़न {0} है। रजिस्टर में अब वर्ज़न {1} है। इस बुकिंग को चुनाव से हटाएँ (फिर सूची दोबारा पढ़ी जाती है), सुधरी हुई एंट्री जाँचें और उसे फिर से चुनें।',
+    "The details on this screen differ from the register's for the same version {0}. Take this booking out; the list is read again, then check the entry and choose it again.": 'इसी वर्ज़न {0} के लिए इस स्क्रीन का ब्योरा रजिस्टर से अलग है। इस बुकिंग को चुनाव से हटाएँ; सूची दोबारा पढ़ी जाती है, फिर एंट्री जाँचें और उसे फिर से चुनें।',
+    'The row you had open is no longer in this range: its bookings were corrected into other rows, decided, voided or moved outside the range. The {0} booking you chose in it cannot be confirmed. Clear it, then choose again from the rows shown.': 'जो पंक्ति आपने खोली थी वह अब इस अवधि में नहीं है: उसकी बुकिंग दूसरी पंक्तियों में सुधारी गईं, तय हो गईं, रद्द हुईं या अवधि से बाहर चली गईं। उसमें आपकी चुनी {0} बुकिंग की पुष्टि नहीं हो सकती। उसे हटाएँ, फिर दिखाई गई पंक्तियों में से दोबारा चुनें।',
+    'The row you had open is no longer in this range: its bookings were corrected into other rows, decided, voided or moved outside the range. The {0} bookings you chose in it cannot be confirmed. Clear them, then choose again from the rows shown.': 'जो पंक्ति आपने खोली थी वह अब इस अवधि में नहीं है: उसकी बुकिंग दूसरी पंक्तियों में सुधारी गईं, तय हो गईं, रद्द हुईं या अवधि से बाहर चली गईं। उसमें आपकी चुनी {0} बुकिंग की पुष्टि नहीं हो सकती। उन्हें हटाएँ, फिर दिखाई गई पंक्तियों में से दोबारा चुनें।',
+    'Clear these choices': 'ये चुनाव हटाएँ',
+    'The answer came after this check had ended, so it was not used.': 'जवाब इस जाँच के खत्म होने के बाद आया, इसलिए उसका उपयोग नहीं हुआ।',
     'Cast {0}': 'कास्टिंग {0}', 'Cast {0} · tester {1}': 'कास्टिंग {0} · टेस्टर {1}',
     'Rework · {0} {1} × {2} operation': 'रीवर्क · {0} {1} × {2} ऑपरेशन',
     'Rework · {0} {1} × {2} operations': 'रीवर्क · {0} {1} × {2} ऑपरेशन',

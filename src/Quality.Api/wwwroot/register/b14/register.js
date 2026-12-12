@@ -202,21 +202,28 @@
     // when the person changes (opts.settle): it ends with an error marked `moved` instead of never settling, so its holder releases
     // what it holds; nothing of it is shown (the caller returns on `moved`), and the next person's screen is not touched
     const gone = () => { if (!opts.settle) return dropped(); const e = new Error('The person signed in changed.'); e.moved = true; throw e; };
+    // R79 (Astra R78 M3): a request whose caller has stopped waiting for it (opts.live() is false: its check was bounded and has ended)
+    // has no side effect when its answer or failure arrives late: the network state is not changed, a 401 does not end the session and
+    // nothing of it is read. R78 dropped the late answer only after call() had already acted on it
+    const over = () => !!opts.live && !opts.live();
+    const late = () => { const e = new Error('The answer came after this check had ended, so it was not used.'); e.late = true; throw e; };
     const headers = { Accept: 'application/json' };
     const token = opts.token !== undefined ? opts.token : opts.session ? opts.session.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
     if (token) headers.Authorization = 'Bearer ' + token;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     let r;
     try { r = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: 'no-store', signal: opts.signal }); }
-    catch { if (bound && S.visit !== visit) return gone(); setNet(false); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
+    catch { if (bound && S.visit !== visit) return gone(); if (over()) return late(); setNet(false); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
     if (bound && (S.visit !== visit || S.session !== sess0 || !fresh(S.session))) return gone();
+    if (over()) return late();
     setNet(true);
     let text;
     try { text = await r.text(); }
-    catch { if (bound && (S.visit !== visit || S.session !== sess0)) return gone(); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
+    catch { if (bound && (S.visit !== visit || S.session !== sess0)) return gone(); if (over()) return late(); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
     // B7 (Astra H3): the body can arrive long after the headers. The person on this screen is checked again once it has arrived,
     // so a late body (a 401 too) can neither draw the earlier person's screen nor end the next person's session.
     if (bound && (S.visit !== visit || S.session !== sess0 || !fresh(S.session))) return gone();
+    if (over()) return late();
     let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
     return { status: r.status, body };
   }
@@ -290,6 +297,7 @@
   async function call(path, opts) {
     const sess = S.session;
     const r = await api(path, opts);
+    if (opts && opts.live && !opts.live()) { const e = new Error('The answer came after this check had ended, so it was not used.'); e.late = true; throw e; }   // R79 (Astra R78 M3)
     // B7 (Astra H3): a 401 ends only the session that asked
     if (r.status === 401) { if (sess && S.session !== sess) { if (opts && opts.settle) { const e = new Error('The person signed in changed.'); e.moved = true; throw e; } return dropped(); } sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
     if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.args = r.body && r.body.args; e.status = r.status; e.request = r.body && r.body.request; throw e; }
@@ -546,7 +554,8 @@
         if (p.castingDate) lines.push(T('Cast on {0}', fmtDate(p.castingDate)) + (p.castingShift ? ' · ' + T('Shift {0}', p.castingShift) : ''));
         break;
       case 'LeakTest':
-        title = T(p.leakResult === 'Fail' ? 'Leak test · wheel {0} · Fail' : 'Leak test · wheel {0} · Pass', p.wheelId);
+        // R79 (Astra R78 H1): only a recorded Pass reads as Pass; a missing or unknown result is said, never taken for Pass
+        title = T(p.leakResult === 'Fail' ? 'Leak test · wheel {0} · Fail' : p.leakResult === 'Pass' ? 'Leak test · wheel {0} · Pass' : 'Leak test · wheel {0} · result not recorded', p.wheelId);
         lines.push(p.machineId ? T('Cast {0} · tester {1}', p.castingDate ? fmtDate(p.castingDate) : '–', machineName(p.machineId)) : T('Cast {0}', p.castingDate ? fmtDate(p.castingDate) : '–'));
         break;
       case 'Rework':
@@ -2807,6 +2816,16 @@
     let shortNote = null;
     if (open0 && upTo) {
       let cur = pageOf(open0), n = 0;
+      // R79 (Astra R78 M2): the row is read again up to the booking shown last in ONE request (through), with the same digest check
+      // as page by page; R78 read up to 50 further pages one after another, each re-reading the whole range on the server. A server
+      // that does not know `through` answers its first page: the pages are then read on, as before
+      if (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo)) {
+        const x = await call(`${rowsUrl}&rowKey=${encodeURIComponent(open0.key)}&through=${encodeURIComponent(upTo)}`);
+        if (S.view !== 'review') return;
+        const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === open0.key) : null;
+        if (cur.digest && (!row || row.digest !== cur.digest)) { restartRow(open0.key); return; }
+        if (row && Array.isArray(row.entries) && row.entries.length >= cur.entries.length) cur = { entries: row.entries, more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
+      }
       while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) {
         const nx = await nextPage(open0, cur);
         if (S.view !== 'review') return;
@@ -2823,7 +2842,8 @@
     // loaded: R75 called a chosen booking changed when it was only beyond the pages read again (52 pages of one booking, or 5,100
     // bookings at the usual page size)
     const asked = new Set(), resolved = new Map();
-    let resolveFailed = false;
+    // R79 (Astra R78 M4): a lookup refused because this person's access changed says the server's own sentence (sign in again)
+    let resolveFailed = false, resolveDenied = null;
     const sel0 = open0 ? rowSel(open0.key) : [];
     if (sel0.length) {
       // R77 (Astra R76 M1): every choice looked up is judged by this lookup, whether it answered or failed
@@ -2832,9 +2852,20 @@
         const x = await call('/api/register/review/rows/resolve', { method: 'POST', body: { shopId: q.shopId, from: q.rFrom, to: q.rTo, shift: q.rShift || null, reviewGroup: q.rGroup || null,
           selected: sel0.map(i => i.submissionId) } });
         if (x && typeof x === 'object' && Array.isArray(x.entries)) {
-          for (const y of x.entries) if (y && typeof y.rowKey === 'string' && y.entry && typeof y.entry.submissionId === 'string') resolved.set(y.entry.submissionId.toLowerCase(), y);
+          // R79 (Astra R78 M1): one answer per booking; the same booking answered twice in different ways (another row, version or
+          // details) is no answer at all: every choice is then unknown and Confirm stays off (Press Refresh)
+          for (const y of x.entries) {
+            if (!(y && typeof y.rowKey === 'string' && y.entry && typeof y.entry.submissionId === 'string')) continue;
+            const id = y.entry.submissionId.toLowerCase(), had = resolved.get(id);
+            if (had && (had.rowKey !== y.rowKey || had.entry.version !== y.entry.version || !sameDetails(had.entry, y.entry) || selEligible(had.entry) !== selEligible(y.entry))) resolveFailed = true;
+            else if (!had) resolved.set(id, y);
+          }
         } else resolveFailed = true;
-      } catch (x) { if (x.notSent) return; resolveFailed = true; }
+      } catch (x) {
+        if (x.notSent) return;
+        resolveFailed = true;
+        if (x.status === 403 && x.code === 'access_changed') resolveDenied = x.message;
+      }
       if (S.view !== 'review') return;
     }
     const models = [...new Set(r.rows.map(g => g.modelId).filter(Boolean))];
@@ -2862,6 +2893,12 @@
       card.append(el('div', { class: 'row' }, el('button', { type: 'button', class: 'btn', id: 'rowsRefresh', text: 'Refresh', onclick: () => { q.rFocus = 'rowsRefresh'; go('review'); } }),
         el('span', { class: 'muted', text: T('Read at {0}', fmtTime(r.readAt)) })));
       if (r.partial) card.append(el('p', { class: 'note warn', role: 'status', text: T('This range holds {0} bookings; these rows count only the oldest {1}, so they are not the totals. Choose fewer days or one shift to count every booking.', fmtN(r.inRange), fmtN(r.bookings)) }));
+      // R79 (Astra R78 L1): the row that was open is no longer in this range (its bookings were corrected into other rows, decided out of
+      // it, voided or moved outside the range) while choices made in it are kept: said, with a way to clear them. R78 kept them silently
+      const gone = q.rOpen && !r.rows.some(g => g.key === q.rOpen) && rowSel(q.rOpen).length ? q.rOpen : null;
+      if (gone) card.append(el('div', { class: 'note warn', role: 'alert', id: 'rowGone' },
+        el('span', { text: Tn(rowSel(gone).length, 'The row you had open is no longer in this range: its bookings were corrected into other rows, decided, voided or moved outside the range. The {0} booking you chose in it cannot be confirmed. Clear it, then choose again from the rows shown.', 'The row you had open is no longer in this range: its bookings were corrected into other rows, decided, voided or moved outside the range. The {0} bookings you chose in it cannot be confirmed. Clear them, then choose again from the rows shown.') }), ' ',
+        el('button', { type: 'button', class: 'btn', id: 'rowGoneClear', text: 'Clear these choices', onclick: () => { setRowSel(gone, []); q.rOpen = null; q.rFocus = 'rowsRefresh'; draw(); } })));
       if (!rows.length) { card.append(el('p', { class: 'muted', text: 'Nothing here for these filters.' })); focusAfter(); return; }
       const head = ['Date', 'Shift', 'Point', 'Model', 'Defect', ...cols.map(x => x[1]), ''];
       card.append(el('div', { class: 'scroll' }, el('table', { class: 'summary rows' },
@@ -2887,9 +2924,13 @@
       const t = q.rFocus && document.getElementById(q.rFocus);
       if (t && t.isConnected) { q.rFocus = null; t.focus(); }
     }
-    function rowDrill(g, pg) {
+    function rowDrill(g0, pg) {
       const box = el('div', { class: 'selbox' });
-      const sel = rowSel(g.key);
+      const sel = rowSel(g0.key);
+      // R79 (Astra R78 M1): a card the lookup answered for the same row, at the same version and with the same booking details is shown
+      // as the lookup has it (its later state, e.g. a rework result recorded since); any other card stays as read and is judged below
+      const fresher = e => { const y = resolved.get(String(e.submissionId).toLowerCase()); return y && !resolveFailed && y.rowKey === g0.key && y.entry.version === e.version && sameDetails(e, y.entry) ? y.entry : e; };
+      const g = { ...g0, entries: g0.entries.map(fresher) };
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
       const eligible = g.entries.filter(selEligible);
       // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
@@ -2907,14 +2948,20 @@
           // other) makes the choice CHANGED, with both versions said. R77 returned the card here, so a v1 card beside a lookup
           // that said v2 kept a v1 choice confirmable
           if (card && (card.version !== y.entry.version || selEligible(card) !== selEligible(y.entry))) return { e: y.entry, card, why: 'disagree' };
+          // R79 (Astra R78 M1): at the SAME version, a card whose booking details (wheels, payload, maker, booking time) differ from
+          // the lookup's is disputed: Confirm stays off and the choice is said as such. R78 compared only version and decidability
+          if (card && !sameDetails(card, y.entry)) return { e: y.entry, card, why: 'conflict' };
           return { e: y.entry };
         }
         if (card) return { e: card };
         return { why: 'unknown' };
       };
       const judged = sel.map(i => ({ i, s: stateOf(i) }));
+      // R79 (Astra R78 L1): a choice taken out because the card on screen is out of date (another version, or other details) reads the
+      // list again, so the card shown next is the corrected entry; R78 drew the same old card again and said "choose it again"
+      const takenOut = out => { q.rFocus = 'selStatus'; if (out.some(i => { const w = (stateById.get(i.submissionId) || {}).why; return w === 'disagree' || w === 'conflict'; })) go('review'); else draw(); };
       const unknown = judged.filter(x => x.s.why === 'unknown').map(x => x.i);
-      const stale = judged.filter(x => x.s.why === 'gone' || x.s.why === 'disagree' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
+      const stale = judged.filter(x => x.s.why === 'gone' || x.s.why === 'disagree' || x.s.why === 'conflict' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
       const stateById = new Map(judged.map(x => [x.i.submissionId, x.s]));
       // R77 (Astra R76 H2): the confirmation is built from the entry judged for EVERY frozen choice, at exactly its version (the
       // lookup's answer, or its card): its wheels, its booking and its maker. R76 counted only the cards on screen, so 52 pages of
@@ -2942,18 +2989,21 @@
           const s = stateById.get(i.submissionId) || {}, e = s.e || null, ref = bookingRef(i.submissionId);
           const why = !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
             // R78 (Astra R77 M1): the version chosen (above), the version on screen and the version the register now holds
-            : s.why === 'disagree' ? (s.card.version !== e.version ? T('version {0} on this screen, version {1} in the register now: choose it again', s.card.version, e.version) : tr('decided meanwhile, or no longer yours to decide'))
+            // R79 (Astra R78 L1): Take out reads the list again, so the corrected entry is what is then shown and can be chosen
+            : s.why === 'disagree' ? (s.card.version !== e.version ? T('This screen shows version {0}. The register now holds version {1}. Take this booking out (the list is then read again), check the corrected entry and choose it again.', s.card.version, e.version) : tr('decided meanwhile, or no longer yours to decide'))
+            : s.why === 'conflict' ? T('The details on this screen differ from the register\'s for the same version {0}. Take this booking out; the list is read again, then check the entry and choose it again.', e.version)
             : e.version !== i.version ? T('now at version {0}', e.version) : tr('decided meanwhile, or no longer yours to decide');
           return el('li', {}, el('span', { text: T('Booking {0}, version {1}', ref, i.version) + (i.at ? ' · ' + T('punched at {0}', fmtTimeSec(i.at)) : '') + ' — ' + why }), ' ',
             el('button', { type: 'button', class: 'btn', 'aria-label': T('Take booking {0} out of the selection', ref), text: 'Take out',
-              onclick: () => { setRowSel(g.key, rowSel(g.key).filter(x => x.submissionId !== i.submissionId)); q.rFocus = 'selStatus'; draw(); } }));
+              onclick: () => { setRowSel(g.key, rowSel(g.key).filter(x => x.submissionId !== i.submissionId)); takenOut([i]); } }));
         })),
-        el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); q.rFocus = 'selStatus'; draw(); } })));
+        el('button', { type: 'button', class: 'btn', text: 'Take the changed bookings out', onclick: () => { setRowSel(g.key, sel.filter(i => !stale.includes(i))); takenOut(stale); } })));
       // R76 (Astra R75 H2, M3): the row was read again from its first booking; the page shown before Refresh was not read again
       if (restartNote === g.key) box.append(el('p', { class: 'note warn', role: 'status', id: 'rowRestarted',
         text: 'This row changed while its bookings were being shown (a booking was corrected, decided, added or taken out), so it was read again from its first booking. Your choices are kept at the versions you chose; any that changed are listed here.' }));
       if (shortNote) box.append(el('p', { class: 'note', role: 'status', text: shortNote }));
-      if (unknown.length) box.append(el('p', { class: 'note warn', role: 'status', text: resolveFailed
+      if (unknown.length && resolveDenied) box.append(el('p', { class: 'note bad', role: 'alert', id: 'accessChanged', text: resolveDenied }));
+      else if (unknown.length) box.append(el('p', { class: 'note warn', role: 'status', text: resolveFailed
         ? Tn(unknown.length, '{0} booking you chose could not be checked just now and is not shown here. It is kept as you chose it. Press Refresh before confirming.', '{0} bookings you chose could not be checked just now and are not shown here. They are kept as you chose them. Press Refresh before confirming.')
         : Tn(unknown.length, '{0} booking you chose is not shown here and was not checked on this screen. It is kept as you chose it. Press Refresh before confirming.', '{0} bookings you chose are not shown here and were not checked on this screen. They are kept as you chose them. Press Refresh before confirming.') }));
       const bar = el('div', { class: 'row groupbar' });
@@ -3830,10 +3880,44 @@
     const p = e.payload;
     if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
     if (!Number.isInteger(e.quantity) || e.quantity < 0) return false;
+    return payloadKnown(kind, p, e.quantity);
+  }
+  /** R79 (Astra R78 H1): every field the member line shows is checked by the same rules the server books by (RegisterRules.Validate),
+   *  for every kind: a leak test with no Pass or Fail, a transfer with no direction, a production count with no machine, or a WIP count
+   *  with no area is never confirmed. R78 checked only the quantity of kinds other than rejection and rework, and the line then said
+   *  "Pass" for a leak booking whose result was missing. A production of 0 and a WIP count of 0 stay valid, as the server books them. */
+  /** R79 (Astra R78 M1): the details of one version of a booking that never change: its wheels, payload, maker and booking time. Two
+   *  answers for the same version that differ here are not the same booking as shown, whatever else agrees. Keys are compared sorted. */
+  const canonDeep = v => Array.isArray(v) ? '[' + v.map(canonDeep).join(',') + ']'
+    : v && typeof v === 'object' ? '{' + Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canonDeep(v[k])).join(',') + '}'
+    : JSON.stringify(v === undefined ? null : v);
+  const detailsOf = e => canonDeep({ quantity: e.quantity, payload: e.payload, makerName: e.makerName, createdBy: e.createdBy, createdAt: e.createdAt, stationCode: e.stationCode, machineId: e.machineId ?? null, castingDate: e.castingDate ?? null });
+  const sameDetails = (a, b) => !!a && !!b && detailsOf(a) === detailsOf(b);
+  const REJECT_CATS = ['WarmUp', 'Setting', 'Casting', 'MR', 'CRAM'];
+  const REWORK_OLD_STAGES = ['GDC', 'MC', 'PT', 'FI'], REWORK_OLD_OPS = ['Runout', 'Welding', 'Casting', 'BearingBore', 'Paint'];
+  const MOVE_PLACES = ['GDC', 'HT', 'MC', 'PT', 'FI', 'STORE', 'CUSTOMER'];
+  function payloadKnown(kind, p, qty) {
     const word = v => typeof v === 'string' && v.trim() !== '';
-    if (kind === 'Rejection') return word(p.category) && posInt(p.quantity) && p.quantity === e.quantity;
-    if (kind === 'Rework') return word(p.reworkStage) && posInt(p.operations) && p.operations === e.quantity;
-    return e.quantity === 1;
+    const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    switch (kind) {
+      case 'Rejection':
+        return REJECT_CATS.includes(p.category) && (!['Casting', 'MR', 'CRAM'].includes(p.category) || word(p.defect)) && posInt(p.quantity) && p.quantity === qty;
+      case 'Rework':
+        if (!posInt(p.operations) || p.operations !== qty) return false;
+        return isGroup(p.reworkStage) ? word(p.bookingPoint) && word(p.reworkOperation) && word(p.defect)
+          : REWORK_OLD_STAGES.includes(p.reworkStage) && REWORK_OLD_OPS.includes(p.reworkOperation);
+      case 'LeakTest':
+        return qty === 1 && word(p.wheelId) && (p.leakResult === 'Pass' || p.leakResult === 'Fail');
+      case 'Production':
+        return qty === 1 && posInt(p.machineId) && whole(p.produced, 0, 99999);
+      case 'Transfer':
+        return qty === 1 && (p.direction === 'Transfer' || p.direction === 'Return') && MOVE_PLACES.includes(p.fromLocation) && MOVE_PLACES.includes(p.toLocation)
+          && p.fromLocation !== p.toLocation && posInt(p.quantity);
+      case 'WipCount':
+        return qty === 1 && (p.wipLocation === 'HT' || p.wipLocation === 'MC') && (p.wipBoundary == null || p.wipBoundary === 'Opening' || p.wipBoundary === 'Closing')
+          && whole(p.countedQuantity, 0, 999999);
+      default: return false;   // a kind this tablet does not know is never confirmed
+    }
   }
   async function groupDecide(g, decision, items, members) {
     // R62 (Astra R61 H2): the confirmation, the reservation and the send belong to the session that confirmed
@@ -4755,7 +4839,10 @@
     let v, failed = null, lostCode = null;
     // R74 (Astra R73 H1): bounded, so a lookup that hangs releases this press's lookup lock (it then reads as not answered)
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctl ? setTimeout(() => ctl.abort(), OUTCOME_TIMEOUT_MS) : null;
+    // R79 (Astra R78 M3): once the bound has passed, this read is over: whatever arrives later (a 401, a network failure, an answer) has
+    // no effect on this screen, the network state or the session; R78 still signed the person out on a late 401
+    let ended = false;
+    const timer = ctl ? setTimeout(() => { ended = true; ctl.abort(); }, OUTCOME_TIMEOUT_MS) : null;
     // R75 (Astra R74 M1): a sign-out (or another person's sign-in) aborts this read and settles it (settle: `moved`), so the lookup ends
     // and its lock is released at once, in this tab too; R74 left the read waiting forever and the lock held until the tab closed
     const aborts = S.aborts;
@@ -4763,14 +4850,14 @@
     // R78 (Astra R77 L1): a browser without AbortController cannot cancel the read, so it is RACED against the same bound: after
     // OUTCOME_TIMEOUT_MS this check ends as not answered and its press lock is released; the late answer is dropped unread
     // (nothing is marked, kept, said or sent from it). R77 waited for that GET with no end while holding the lock
-    const read = call(`/api/register/submissions/${rec.submissionId}`, { session: sess, settle: true, ...(ctl ? { signal: ctl.signal } : {}) });
+    const read = call(`/api/register/submissions/${rec.submissionId}`, { session: sess, settle: true, live: () => !ended, ...(ctl ? { signal: ctl.signal } : {}) });
     let bound = null;
-    const bounded = ctl ? read : (read.catch(() => { }), Promise.race([read, new Promise((_, no) => { bound = setTimeout(() => no(new Error(tr(OC_NO_ANSWER))), OUTCOME_TIMEOUT_MS); })]));
+    const bounded = ctl ? read : (read.catch(() => { }), Promise.race([read, new Promise((_, no) => { bound = setTimeout(() => { ended = true; no(new Error(tr(OC_NO_ANSWER))); }, OUTCOME_TIMEOUT_MS); })]));
     try { v = await bounded; clearTimeout(timer); clearTimeout(bound); }
     catch (x) {
       clearTimeout(timer); clearTimeout(bound);
       if (x.notSent || x.moved || !sess || S.session !== sess) { if (ctl && aborts) aborts.delete(ctl); await endCheck(); return null; }
-      failed = x.message;
+      failed = x.late ? tr(OC_NO_ANSWER) : x.message;
       // R72 (Astra R71 M2): only the REGISTER's own refusal of the check keeps the press for the HOD, and that is saved with it
       // (ocKeepForHod), so a later readable check never offers "Send the same result again"
       // R73 (Astra R72 M2): the register's refusal is its status, its code and its echo of THIS read of THIS booking (outcomeRefused);

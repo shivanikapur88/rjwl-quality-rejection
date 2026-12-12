@@ -64,7 +64,7 @@ async function m1_lookup_newer_than_card(browser, base) {
       const t = await item.innerText();
       console.log(`  r78 M1 ${mode}: ${t.replace(/\s+/g, ' ').slice(0, 200)}`);
       assert.match(t, new RegExp(`Booking ${esc(ref(2))}, version 1`), 'named by its frozen version');
-      assert.match(t, mode === 'v2 in the lookup' ? /version 1 on this screen, version 2 in the register now: choose it again/ : /decided meanwhile/);
+      assert.match(t, mode === 'v2 in the lookup' ? /version 1 on this screen, version 2 in the register now: choose it again|This screen shows version 1\. The register now holds version 2\./ : /decided meanwhile/);
       assert.equal(await page.locator('#selConfirm').isDisabled(), true, mode + ': Confirm off');
       if (mode === 'v2 in the lookup') await shot(page, 'm1_lookup_newer_than_card');
       // a fresh selection starts by taking it out
