@@ -336,8 +336,13 @@ async function main() {
     check('operator: after closing, the tablet is back at the start screen', await onStart(gp));
     await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' });
     const closeBtn = qp.getByRole('button', { name: 'Close shift' });
-    await closeBtn.waitFor({ timeout: 10000 }).catch(() => { });   // the handover view is drawn after its request answers
+    // R81 (Astra R80 L2): the handover view is drawn after its request answers; wait (bounded) for either of its two valid states,
+    // the Close button or the shift already Closed, instead of a fixed pause, then for the closed state the check reads
+    const closedShown = () => { const t = document.getElementById('app').innerText; return /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t); };
+    await qp.waitForFunction(() => { const t = document.getElementById('app').innerText;
+      return [...document.querySelectorAll('#app button')].some(b => b.textContent.trim() === 'Close shift') || (/\bClosed\b/.test(t) && /Who worked this shift/.test(t)); }, null, { timeout: 30000 }).catch(() => { });
     if (await closeBtn.count()) { await closeBtn.click(); await settle(qp); }
+    await qp.waitForFunction(closedShown, null, { timeout: 30000 }).catch(() => { });
     t = await text(qp);
     check('reviewer: day 1 shift A in GDC is Closed, with who worked it', /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t));
     await shot(qp, '09_qm_handover', 'desktop', 'Quality Manager: handover and shift close, with the machine states and who worked which station and machines.');

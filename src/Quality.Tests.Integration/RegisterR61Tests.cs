@@ -86,14 +86,16 @@ public sealed partial class RegisterTests
     [Fact]
     public async Task R61_H3_H4_a_month_end_HOD_correction_waits_for_another_HOD_in_their_queue_whatever_roles_change_later()
     {
-        var D = new DateOnly(2034, 5, 29);
+        // R81 (Astra R80, isolation): this test reads exact handover totals of its shop and shift, so it has a month-end day of its own
+        // (27 July 2034, used by no other test). On 29 May 2034 it shared the day with R60, R61_H6 and R62.
+        var D = new DateOnly(2034, 7, 27);
         await using var fl = await FloorAsync(D, "R61A", levels: 2, plantPunch: true, extra: new Dictionary<string, string?> { ["Register:MonthEndLockDays"] = "2" });
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         RegisterPayload P(string defect) => Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, defect, model: fl.Model, die: fl.Die1);
         var wrong = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P("CHATTERING"));
         var plain = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, P("DIMENSION NG"));
         Assert.Equal(HttpStatusCode.OK, (await DecideWhy(fl.SupA, wrong, 1, Decisions.Return, ReturnReasons.WrongDefect)).Status);
-        fl.Clock.Now = new DateTimeOffset(2034, 6, 5, 9, 0, 0, TimeSpan.Zero);   // May is closed
+        fl.Clock.Now = new DateTimeOffset(2034, 8, 5, 9, 0, 0, TimeSpan.Zero);   // July is closed
         var fix = await Read(await fl.Pqm.PostAsJsonAsync($"/api/register/submissions/{wrong}/versions", new CorrectRequest(1, P("DIMENSION NG"), "month-end: wrong defect")));
         Assert.True(fix.Status == HttpStatusCode.OK, fix.ToString());
         Assert.Equal(Awaiting.AnotherHod, fix.Body.GetProperty("awaiting").GetString());
