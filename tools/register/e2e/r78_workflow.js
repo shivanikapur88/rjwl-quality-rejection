@@ -69,7 +69,10 @@ async function m1_lookup_newer_than_card(browser, base) {
       if (mode === 'v2 in the lookup') await shot(page, 'm1_lookup_newer_than_card');
       // a fresh selection starts by taking it out
       await item.getByRole('button', { name: /^Take booking .* out of the selection$/ }).click();
-      await until(page, async () => /Selected: 0 of 3/.test(await selStatus(page)), 'taken out');
+      // R79 (Astra R78 M1): the drill shows the register's looked-up entry where it is the same booking, version and details, so a
+      // booking the lookup says is decided is no longer counted as one to decide (R78: "0 of 3" from the card)
+      const left = mode === 'v2 in the lookup' ? /Selected: 0 of 3/ : /Selected: 0 of (2|3)/;
+      await until(page, async () => left.test(await selStatus(page)), 'taken out');
       assert.equal(st.groups.length, 0, 'nothing sent');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
@@ -110,8 +113,13 @@ async function m2_member_contradiction(browser, base) {
         await page.locator('#dlgCancel').click();
       } else {
         assert.equal(off, true, name + ': Confirm off');
-        assert.match(text, MISSING, name + ': said as not shown in full');
-        assert.equal(await page.locator('ul.stale').count(), 0, name + ': not called changed');
+        // R79 (Astra R78 M1): a lookup whose details differ from the card at the same version is a conflict: the choice is
+        // called changed ("The details on this screen differ from the register's…"), which also keeps Confirm off
+        if (odd === 'lookup' && /differ from the register's/.test(text)) assert.equal(await page.locator('ul.stale li').count(), 1, name + ': named as changed');
+        else {
+          assert.match(text, MISSING, name + ': said as not shown in full');
+          assert.equal(await page.locator('ul.stale').count(), 0, name + ': not called changed');
+        }
         if (name === 'quantity 0 beside payload quantity 1') await shot(page, 'm2_member_contradiction');
       }
       assert.equal(st.groups.length, 0, 'nothing sent');
