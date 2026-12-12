@@ -45,8 +45,11 @@
   const fmtN = n => n === null || n === undefined ? '–' : new Intl.NumberFormat(I18N.locale() || 'en-IN').format(n);   // one grouping in both languages (Astra M6)
   const fmtPct = r => r === null || r === undefined ? '–' : Number(r).toFixed(2) + '%';
   // R53 (Fable UI/UX F21): "Mon, 7 Dec 2026" (no comma before the year)
-  const fmtDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,(\s+\d{4})$/, '$1');
-  const fmtShort = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' });
+  // R82 (Astra R81 M1): a day is formatted only when it is a real day written exactly (isoDay); anything else is shown as it came,
+  // never rolled over by Date (2031-02-29 read as Sat, Mar 1 2031), and a missing day reads "–"
+  const dayOr = (iso, f) => isoDay(iso) ? f(new Date(iso + 'T00:00:00')) : iso === null || iso === undefined || iso === '' ? '–' : String(iso);
+  const fmtDate = iso => dayOr(iso, d => d.toLocaleDateString(I18N.locale(), { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,(\s+\d{4})$/, '$1'));
+  const fmtShort = iso => dayOr(iso, d => d.toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' }));
   const fmtTime = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }) : '';
   // R75 (Astra R74 M3): the punch time to the second, where two bookings of the same minute must be told apart
   const fmtTimeSec = iso => iso ? new Date(iso.endsWith('Z') ? iso : iso + 'Z').toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
@@ -68,8 +71,9 @@
   // R81 (Astra R80 range note): the note names the date that moved and the date it moved to
   const RANGE_TO_MOVED = 'The maximum range is 31 days. To date changed to {0}.';
   const RANGE_FROM_MOVED = 'The maximum range is 31 days. From date changed to {0}.';
-  const ORDER_TO_MOVED = 'To date changed to {0}, so it is not before the From date.';
-  const ORDER_FROM_MOVED = 'From date changed to {0}, so it is not after the To date.';
+  // R82 (Astra R81 answer 3): a range turned round says the plain fact, with no negative comparison to work out
+  const ORDER_TO_MOVED = 'To date changed to {0} to match the From date.';
+  const ORDER_FROM_MOVED = 'From date changed to {0} to match the To date.';
   /** R81 (Astra R80 M1): a day of the calendar: year 1 to 9999 (as the server's DateOnly), month 1 to 12, and a day that month has
    *  (no 29 February outside a leap year, no 31 April). Shared by the casting date and the server's times (timeOf). */
   const realDate = (y, mo, d) => {
@@ -79,7 +83,7 @@
   /** R81 (Astra R80 M1): exactly yyyy-mm-dd and a real day (R80 read the first ten characters through Date.parse, which rolls
    *  2031-02-29 over to 1 March, takes year 0 and ignored anything after the day). */
   const isoDay = v => { const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v) : null; return !!m && realDate(+m[1], +m[2], +m[3]); };
-  const fmtLongDate = iso => new Date(iso + 'T00:00:00').toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'long', year: 'numeric' });
+  const fmtLongDate = iso => dayOr(iso, d => d.toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'long', year: 'numeric' }));
   const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
   /** R80 (owner's R79 review 2): a review or sheet range is up to 31 days counting both ends, as the server takes it. Moving one
    *  end past that (or before the other end) moves the other end with it, and the screen says so once.
@@ -236,7 +240,7 @@
   const validitySaid = n => {
     const v = n.validity;
     if (n.type === 'date' && v.badInput) return T(DATE_BAD_SAID);
-    if (v.badInput || v.stepMismatch) return T(WHOLE_SAID);
+    if (n.type === 'number' && (v.badInput || v.stepMismatch)) return T(WHOLE_SAID);   // R82 (Astra R81 answer 2): numbers only
     if (v.valueMissing) return T(VALUE_MISSING_SAID);
     if (n.type === 'number' && v.rangeOverflow) return n.max === String(COUNT_MAX) ? T(COUNT_MAX_SAID) : n.max === String(QTY_MAX) ? T(QTY_MAX_SAID) : T(NUMBER_MAX_SAID, n.max);
     if (n.type === 'number' && v.rangeUnderflow) return T(NUMBER_MIN_SAID, n.min);
@@ -244,8 +248,16 @@
     if (n.type === 'date' && v.rangeUnderflow && isoDay(n.min)) return T(DATE_MIN_SAID, fmtLongDate(n.min));
     return '';
   };
-  document.addEventListener('invalid', e => { const n = e.target; if (n && n.setCustomValidity && n.validity && !n.validity.customError) n.setCustomValidity(validitySaid(n)); }, true);
-  const clearSaid = e => { const n = e.target; if (n && n.setCustomValidity && n.validity && n.validity.customError) n.setCustomValidity(''); };
+  // R82 (Astra R81 answer 2): the sentence is cleared only on a control this listener gave it to (saidBy); a custom error set by any
+  // other check is left for that check to clear
+  const saidBy = new WeakSet();
+  document.addEventListener('invalid', e => {
+    const n = e.target;
+    if (!n || !n.setCustomValidity || !n.validity || (n.validity.customError && !saidBy.has(n))) return;
+    const said = validitySaid(n);
+    if (said) { n.setCustomValidity(said); saidBy.add(n); }
+  }, true);
+  const clearSaid = e => { const n = e.target; if (n && saidBy.has(n)) { saidBy.delete(n); n.setCustomValidity(''); } };
   document.addEventListener('input', clearSaid, true);
   document.addEventListener('change', clearSaid, true);
   window.addEventListener('pageshow', checkSignedOut);
@@ -3957,7 +3969,10 @@
     if (!e || !i || typeof e.submissionId !== 'string' || e.submissionId.toLowerCase() !== String(i.submissionId).toLowerCase()) return false;
     if (!posInt(e.version) || e.version !== i.version) return false;
     if (typeof e.makerName !== 'string' || !e.makerName.trim()) return false;
-    if (typeof e.createdAt !== 'string' || !e.createdAt || !Number.isFinite(Date.parse(e.createdAt))) return false;
+    // R82 (Astra R81 M2): the booking time is read by the same strict reader as every other server time (timeOf: a real day, a time
+    // of day, a real offset); Date.parse took 2031-02-29T07:02:00Z as 1 March
+    if (!timeOf(e.createdAt)) return false;
+    if (e.castingDate != null && !isoDay(e.castingDate)) return false;   // R82 (Astra R81 M1): the booking's own casting date too
     const p = e.payload;
     if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
     if (!Number.isInteger(e.quantity) || e.quantity < 0) return false;
@@ -3980,6 +3995,10 @@
   function payloadKnown(kind, p, qty) {
     const word = v => typeof v === 'string' && v.trim() !== '';
     const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+    // R82 (Astra R81 M1): a casting date the booking carries, of any kind, is a real day written exactly; an absent one (no key, or
+    // null) keeps each kind's own rule below (a rejection's is optional, a leak test's is required). R81 checked only the leak test's,
+    // so a rejection cast on 2031-02-29 was confirmed and shown as "Cast on Sat, Mar 1 2031".
+    if (p.castingDate != null && !isoDay(p.castingDate)) return false;
     switch (kind) {
       case 'Rejection':
         return REJECT_CATS.includes(p.category) && (!['Casting', 'MR', 'CRAM'].includes(p.category) || word(p.defect)) && posQty(p.quantity) && p.quantity === qty;
