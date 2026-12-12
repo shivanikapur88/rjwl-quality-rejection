@@ -99,7 +99,9 @@ public sealed partial class RegisterTests
     [Fact]
     public async Task R57_M1_a_page_after_the_last_entry_shown_does_not_skip_an_entry_when_one_on_the_page_before_is_decided()
     {
-        var D = new DateOnly(2033, 4, 4);
+        // R80 (the owner's R79 review, 3): a day of its own. The list it pages is every station's Submitted bookings of the day, and
+        // R57_H3 books again onto 2033-04-04 (its day + 1) at the same station: run after it, page 1 began with that booking
+        var D = new DateOnly(2033, 4, 14);
         await using var fl = await FloorAsync(D, "R57C", levels: 2);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         var ids = new List<Guid>();

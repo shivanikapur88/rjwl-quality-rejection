@@ -220,7 +220,7 @@ public sealed class RegisterSheetsService
     {
         if (!MayReadAll(u) && RegisterService.RoleOf(u) != RegisterRoles.QualityManager)
             return Fail<SheetViews>(ErrorKind.Forbidden, "not_sheet_reader", "The rejection sheets are for Quality Managers, Management and the administrator.");
-        if (to < from || to.DayNumber - from.DayNumber > 31) return Fail<SheetViews>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        if (to < from || to.DayNumber - from.DayNumber > 30) return Fail<SheetViews>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
         IReadOnlyList<DefectOption> catalogue; IReadOnlyList<ModelInfo> models; IReadOnlyList<PostedFact> facts;
         try { catalogue = await _store.GetDefectsAsync(); }
         catch (Exception e) when (e is not OperationCanceledException) { return ServiceResult<SheetViews>.Ok(SheetViews.NotAvailable(from, to, "The catalogue (booking points' defect lists) could not be read: unavailable.", _options.Synthetic)); }
