@@ -2824,7 +2824,13 @@
         if (S.view !== 'review') return;
         const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === open0.key) : null;
         if (cur.digest && (!row || row.digest !== cur.digest)) { restartRow(open0.key); return; }
-        if (row && Array.isArray(row.entries) && row.entries.length >= cur.entries.length) cur = { entries: row.entries, more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
+        // a server that knows `through` answers more than the first page (or the booking itself): that one answer is the whole
+        // re-read, capped at the same 51 pages as before, so no page is read after it; only a first-page answer falls back to the loop
+        if (row && Array.isArray(row.entries) && row.entries.length >= cur.entries.length) {
+          const knew = row.entries.length > cur.entries.length || row.entries.some(e => e.submissionId === upTo);
+          cur = { entries: row.entries, more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
+          if (knew) n = ROW_PAGES_AGAIN;
+        }
       }
       while (cur.more && cur.next && !cur.entries.some(e => e.submissionId === upTo) && n++ < ROW_PAGES_AGAIN) {
         const nx = await nextPage(open0, cur);
