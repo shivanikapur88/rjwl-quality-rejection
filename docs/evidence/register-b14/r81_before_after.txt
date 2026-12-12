@@ -1,0 +1,42 @@
+R81 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
+Before = R80 (644368e). After = R81 (this branch).
+
+r81_workflow.js on the R80 tablet code (R6X_WWW = R80 wwwroot): 0 of 3
+   R80 r81 M1 casting date "2032-02-29": Confirm on
+   R80 r81 M1 casting date "2031-02-29": Confirm on
+   R80 r81 M1 casting date "2032-04-31": Confirm on
+   R80 r81 M1 casting date "0000-01-01": Confirm on
+   R80 r81 M1 casting date "2032-01-01junk": Confirm on
+   R80 r81 M1 casting date "2032-02-29T00:00:00": Confirm on
+   R80 r81 M1 casting date "soon": Confirm off, said: could not be shown in full
+   R80 AssertionError [ERR_ASSERTION]: confirmable with a casting date that is not a real day written exactly
+   R80 AssertionError [ERR_ASSERTION]: en: the browser says the tablet's whole-number sentence
+   R80 AssertionError [ERR_ASSERTION]: timed out waiting for the To note
+   R80 l1_form_messages: the browser said, for 1.5: Please enter a valid value. The two nearest valid values are 1 and 2.
+r81_workflow.js on R81: 3 of 3
+   R81 r81 M1 casting date "2032-02-29": Confirm on
+   R81 r81 M1 casting date "2031-02-29": Confirm off, said: could not be shown in full
+   R81 r81 M1 casting date "2032-04-31": Confirm off, said: could not be shown in full
+   R81 r81 M1 casting date "0000-01-01": Confirm off, said: could not be shown in full
+   R81 r81 M1 casting date "2032-01-01junk": Confirm off, said: could not be shown in full
+   R81 r81 M1 casting date "2032-02-29T00:00:00": Confirm off, said: could not be shown in full
+   R81 r81 M1 casting date "soon": Confirm off, said: could not be shown in full
+   R81 r81 L1 en transfer 1.5, the browser's check says: Enter a whole number.
+   R81 r81 L1 en transfer 100000, the browser's check says: Enter a number of 99999 or less.
+   R81 r81 L1 en transfer 1.5 with the browser's check off: the tablet says "Enter a whole number."
+   R81 r81 L1 en casting date 2099-01-01 (max 2032-03-02), the browser's check says: Choose a date on or before March 2, 2032.
+   R81 r81 L1 hi transfer 1.5, the browser's check says: पूरी संख्या डालें (दशमलव नहीं)।
+   R81 r81 L1 hi transfer 100000, the browser's check says: 99999 या उससे कम संख्या डालें।
+   R81 r81 L1 hi transfer 1.5 with the browser's check off: the tablet says "पूरी संख्या डालें (दशमलव नहीं)।"
+   R81 r81 L1 hi casting date 2099-01-01 (max 2032-03-02), the browser's check says: 2 मार्च 2032 या उससे पहले की तारीख चुनें।
+   R81 r81 range From 2032-01-22: "The maximum range is 31 days. To date changed to February 21, 2032."
+   R81 r81 range From 2032-03-01 after To: "To date changed to March 1, 2032, so it is not before the From date."
+   R81 r81 range To 2032-02-20 before From: "From date changed to February 20, 2032, so it is not after the To date."
+   R81 r81 range To 2032-03-31: "The maximum range is 31 days. From date changed to March 1, 2032."
+
+Isolation: R61_H3_H4 (exact handover totals of its shop and shift) moved from 29 May 2034 (shared with R60, R61_H6 and R62)
+   to 27 July 2034, used by no other test; July closed on 5 August. Full integration run: see integration_tests.txt.
+
+Older checks run again on R81
+   r80_workflow.js: 3 of 3 (q2 now accepts the new note wording as well as R80's)
+   r79_workflow.js: 9 of 9

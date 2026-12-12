@@ -1,4 +1,4 @@
   total: 265
   failed: 0
   succeeded: 265
-(full run: R79's 264 plus RegisterR80Tests 1, all pass. R57_M1 now uses its own day, 2033-04-14, apart from R57_H3's 2033-04-04; on the old day the two tests in one database failed exactly as the R79 review saw. The 31/32-day test fails on de1fb99's server: 32 days answered 200)
+(full run: R80's 265, all pass; R61_H3_H4, which reads exact handover totals, now has a month-end day of its own, 27 July 2034)
