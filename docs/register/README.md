@@ -1086,13 +1086,13 @@ The Fable check brought the R82 workflow to eight checks:
 
 The change touches the tablet bundle only. There is no schema or server change.
 
-### Astra's R82 review (M1, L1)
+### Astra's R82 reviews (M1, L1, M1 paging)
 
-Astra kept PR #81 in draft for M1. Both findings are fixed on the tablet:
+Astra kept PR #81 in draft for M1, and again for its paging case. All three findings are fixed on the tablet:
 
 - **M1. A repeated ID across rows.** Astra reproduced one booking ID under two defects of one summary answer. Approve, Return and the row's group approval stayed available, and the group was sent. The tablet now marks repeated IDs over the whole answer as soon as it arrives, before grouping or filtering:
   - every entry of the summary answer;
-  - every row of the paged row answer, together with the further pages shown of the open row.
+  - every row of the paged row answer, together with the further pages shown of the open row (each copy kept; see the paging case below).
 
   In both views, a booking whose ID is repeated anywhere in that answer cannot be decided from any card. It is never a group member and cannot be selected for a group. Its card says it could not be shown in full. In the summary view, the row's group bar also says how many bookings were left out ("1 booking in this row could not be shown in full and is not included."). The other bookings of each row are decided as before. The marking stays within one answer: the HOD queue, the amendments list and the rework list are separate answers, and each is checked on its own.
 - **L1. A quantity changed without an input event.** A script or an assistive tool can set a field's value without an input event. Save then failed, for two reasons: the form's values were updated only on input, and the tablet's own sentence ("Enter a whole number.") stayed on the field. Now, at Save and at Save and book the next:
@@ -1100,8 +1100,12 @@ Astra kept PR #81 in draft for M1. Both findings are fixed on the tablet:
   - the tablet's own sentences are taken off first, so the browser judges each value afresh and the sentence returns only where the value is still wrong.
 
   A custom error set by another check is still kept. Text fields (wheel number, remarks, notes) are still read on input only.
+- **M1, paging. A repeated ID on a later page.** Astra's second review found the same gap across the pages of one row. Two bookings with the same ID and version but different quantities (1 and 9) came on successive pages. When the tablet joined a further page to the row, it dropped every booking whose ID an earlier page had shown. So the second copy never reached the repeated-ID check, and Verify was sent for the first. This joining had been in place since R75.
+  - A further page now keeps every booking it brings. Both copies are then marked as repeated, and neither can be decided.
+  - A booking ticked for the group before its repeat arrived keeps one box, so it can be taken out. Until then, Confirm is held and the bar says the chosen booking could not be shown in full. Once it is taken out, it has no box, and the other bookings can be confirmed.
+  - A booking ID never has more than one selection box, even when two cards show it.
 
-New checks: `repeated_across_rows` and `l1_programmatic_value`. The R82 workflow now has ten checks. The change touches the tablet bundle only, with no schema or server change.
+New checks: `repeated_across_rows`, `l1_programmatic_value` and `repeated_across_pages`. The R82 workflow now has eleven checks. On `65991b8`, the commit Astra reviewed second, only `repeated_across_pages` fails (10 of 11). The change touches the tablet bundle only, with no schema or server change.
 
 ## API (`/api/register`)
 

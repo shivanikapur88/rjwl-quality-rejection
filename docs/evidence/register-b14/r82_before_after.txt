@@ -1,5 +1,7 @@
 R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
-Before = R81 (5a157b9), and the first R82 commit (f53994e). After = R82 at the branch head (f38d44d).
+Before = R81 (5a157b9), the first R82 commit (f53994e) and each later tablet change (f38d44d, d69bfa3, 791c297, 65991b8). After = R82 at the branch head
+(the commit that adds the section "Astra's second R82 review: repeated IDs across pages", tablet bundle 36d89c7d98331ca5).
+The sections up to "Full real-API run on f38d44d" were written for f38d44d; the sections after it cover d69bfa3, the Fable check and Astra's two R82 reviews.
 
 r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 5
    R81FAIL: r82_workflow individual_decisions
@@ -109,3 +111,159 @@ Full real-API run on f38d44d (branch head; the evidence JSON files come from thi
    r77_rehearsal: 33 of 33
    reconciliation totals, walkthrough days and expected export: unchanged (ids, timestamps and the run-clock shift differ)
    unit: 641 of 641. Integration not run again: f38d44d changes no C#, server, test project or db file
+
+Owner's corrections d69bfa3, Fable check 791c297 and Astra's R82 review: the R82 checks (10) on each tablet code
+(R6X_WWW = that commit's wwwroot; mocked server; the check list is that of 65991b8)
+r82_workflow.js on R81 5a157b9: 0 of 10 checks pass
+   R81  FAIL: r82_workflow current_versions
+   R81  locator.waitFor: Timeout 5000ms exceeded.
+   R81  FAIL: r82_workflow duplicate_decisions
+   R81  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+   R81  FAIL: r82_workflow repeated_ids
+   R81  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   R81  FAIL: r82_workflow repeated_across_rows
+   R81  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   R81  FAIL: r82_workflow l1_programmatic_value
+   R81  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+   R81  FAIL: r82_workflow individual_decisions
+   R81  AssertionError [ERR_ASSERTION]: Correct Entry blocked
+   R81  FAIL: r82_workflow m1_rejection_casting_date
+   R81  AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   R81  FAIL: r82_workflow m2_booking_time
+   R81  AssertionError [ERR_ASSERTION]: offset converted on card
+   R81  FAIL: r82_workflow l1_validity_ownership
+   R81  AssertionError [ERR_ASSERTION]: another check's error is not cleared by typing
+   R81  FAIL: r82_workflow l1_range_order_wording
+   R81  AssertionError [ERR_ASSERTION]: timed out waiting for en: the To note
+r82_workflow.js on a2ead37: 5 of 10 checks pass
+   a2ead37  FAIL: r82_workflow current_versions
+   a2ead37  locator.waitFor: Timeout 5000ms exceeded.
+   a2ead37  FAIL: r82_workflow duplicate_decisions
+   a2ead37  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+   a2ead37  FAIL: r82_workflow repeated_ids
+   a2ead37  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   a2ead37  FAIL: r82_workflow repeated_across_rows
+   a2ead37  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   a2ead37  FAIL: r82_workflow l1_programmatic_value
+   a2ead37  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on d69bfa3: 5 of 10 checks pass
+   d69bfa3  FAIL: r82_workflow current_versions
+   d69bfa3  AssertionError [ERR_ASSERTION]: no decision without one matching version and ID
+   d69bfa3  FAIL: r82_workflow duplicate_decisions
+   d69bfa3  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+   d69bfa3  FAIL: r82_workflow repeated_ids
+   d69bfa3  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   d69bfa3  FAIL: r82_workflow repeated_across_rows
+   d69bfa3  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   d69bfa3  FAIL: r82_workflow l1_programmatic_value
+   d69bfa3  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on 791c297: 8 of 10 checks pass
+   791c297  FAIL: r82_workflow repeated_across_rows
+   791c297  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   791c297  FAIL: r82_workflow l1_programmatic_value
+   791c297  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on 65991b8 (then the branch head): 10 of 10 checks pass
+   65991b8  PASS: r82_workflow current_versions
+   65991b8  PASS: r82_workflow duplicate_decisions
+   65991b8  PASS: r82_workflow repeated_ids
+   65991b8    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   65991b8    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   65991b8  PASS: r82_workflow repeated_across_rows
+   65991b8    r82 L1 Save and book the next: 1.5 refused, then 3 set without an input event is sent
+   65991b8    r82 L1 Save: 1.5 refused, then 3 set without an input event is sent
+   65991b8  PASS: r82_workflow l1_programmatic_value
+   65991b8  PASS: r82_workflow individual_decisions
+   65991b8  PASS: r82_workflow m1_rejection_casting_date
+   65991b8  PASS: r82_workflow m2_booking_time
+   65991b8  PASS: r82_workflow l1_validity_ownership
+   65991b8  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on 65991b8
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+
+Full real-API run on d69bfa3 (the evidence files committed in 58432e3)
+   bundle 8c03fa171ccf25f7 (14 files)
+   b14_recovery.js: 179 PASS, 0 FAIL (r55-r67, r69-r82; r82 had 7 checks)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: selected 15c15ee6…1436 v1, sent booking 15c15ee6…1436 version 1)
+   r77_rehearsal: 33 of 33
+   reconciliation totals, walkthrough days and expected export: unchanged (ids, timestamps and timings differ)
+
+A full real-API run started on 791c297 was stopped part-way, unscored, when Astra's R82 review arrived: the tablet files changed under
+it. Its partial output is not used.
+
+Astra's second R82 review: repeated IDs across pages
+(mocked server; R6X_WWW = that commit's wwwroot; the check list is the head's eleven checks)
+r82_workflow.js on R81: 0 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value individual_decisions m1_rejection_casting_date m2_booking_time l1_validity_ownership l1_range_order_wording 
+r82_workflow.js on a2ead37: 5 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on d69bfa3: 5 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on 791c297: 8 of 11 checks pass
+   failing: repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on 65991b8: 10 of 11 checks pass
+   65991b8  FAIL: r82_workflow repeated_across_pages
+   65991b8  locator.waitFor: Timeout 5000ms exceeded.
+r82_workflow.js on the branch head: 11 of 11 checks pass
+   head  PASS: r82_workflow current_versions
+   head  PASS: r82_workflow duplicate_decisions
+   head  PASS: r82_workflow repeated_ids
+   head    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   head    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   head  PASS: r82_workflow repeated_across_rows
+   head    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
+   head  PASS: r82_workflow repeated_across_pages
+   head  PASS: r82_workflow l1_programmatic_value
+   head  PASS: r82_workflow individual_decisions
+   head  PASS: r82_workflow m1_rejection_casting_date
+   head  PASS: r82_workflow m2_booking_time
+   head  PASS: r82_workflow l1_validity_ownership
+   head  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on the branch head
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+
+Screenshots: the six R82 shots taken on the branch head match the committed ones (r82_range_order_hi differs only in
+a few anti-aliased pixels and is kept as committed). The paging check takes no screenshot.
+A full real-API run started on 65991b8 was stopped part-way, unscored, when the paging fix began. Its partial output is not used.

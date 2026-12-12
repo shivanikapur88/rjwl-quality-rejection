@@ -7,6 +7,7 @@
 //   duplicate_decisions       Void needs a readable pair and an explicit original. Return needs a reliable ID and version.
 //   repeated_ids              Fable R82 M1: one booking ID on two cards of a list cannot be decided from either; other cards can.
 //   repeated_across_rows      Astra R82 M1: one booking ID under two defects of one summary answer: no decision and no group holds it.
+//   repeated_across_pages     Astra R82 M1 (paging): one ID and version on two pages of a row: both copies held, nothing sent.
 //   l1_programmatic_value     Astra R82 L1: a quantity put right without an input event is sent at Save and Save and book the next.
 //   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
@@ -469,7 +470,48 @@ async function l1_programmatic_value(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+/** Astra R82 M1 (paging): one booking ID and version on two pages of one row (quantity 1 on the first page, 9 on the second). The
+ *  later copy is kept, so both are repeated: the copy chosen on the first page cannot be confirmed once the second page shows the
+ *  other, neither copy can be chosen or decided, and nothing is sent. The row's other booking is decided as before. */
+async function repeated_across_pages(browser, base) {
+  const one = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 1 }), quantity: 1 });
+  const nine = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 9 }), quantity: 9 });
+  const list = () => [one, nine, rowEntry(2, 'Submitted', 1, { payload: cram() })];
+  const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, list, { per: 1, extra: { kind: 'Rejection' } });
+  try {
+    const sent = [];
+    await page.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
+    await openRow(page);
+    const id = one.submissionId;
+    // the first copy alone: chosen, as Astra did
+    await page.locator(`[id="sel-${id}"]`).check();
+    await page.locator('#selConfirm').waitFor({ timeout: 3000 });
+    for (let n = 0; n < 2; n++) { await page.locator('#rowMore').click(); await page.locator('#rowDrill li.entry').nth(n + 1).waitFor({ timeout: 5000 }); }
+    const cards = page.locator('#rowDrill li.entry');
+    assert.equal(await cards.count(), 3, 'the later copy is kept on screen');
+    for (let i = 0; i < 2; i++) {
+      assert.match(await cards.nth(i).innerText(), MISSING, 'copy ' + (i + 1) + ' says it could not be shown in full');
+      assert.ok(await cards.nth(i).getByRole('button', { name: 'Correct Entry', exact: true }).isDisabled(), 'copy ' + (i + 1) + ': no Correct Entry');
+    }
+    assert.equal(await page.locator(`[id="sel-${id}"]`).count(), 1, 'only the copy already chosen keeps its box (to take it out)');
+    const confirm = page.locator('#selConfirm');
+    assert.ok(await confirm.isDisabled(), 'the chosen copy cannot be confirmed');
+    await page.locator('#selMissing').waitFor({ timeout: 3000 });
+    await confirm.evaluate(b => { b.disabled = false; b.click(); });
+    await page.waitForTimeout(500);
+    assert.equal(st.groups.length, 0, 'no group is sent for the repeated booking');
+    // the other booking of the row is still chosen and decided as before
+    await page.locator(`[id="sel-${id}"]`).click();
+    await until(page, async () => await page.locator(`[id="sel-${id}"]`).count() === 0, 'taken out, the repeated booking has no box');
+    await page.getByRole('button', { name: /^Select all 1 you can decide$/ }).click();
+    assert.ok(await page.locator('#selConfirm').isEnabled(), 'the other booking can be confirmed');
+    assert.deepEqual(sent, []);
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable');
+  } finally { await context.close(); }
+}
+
+const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

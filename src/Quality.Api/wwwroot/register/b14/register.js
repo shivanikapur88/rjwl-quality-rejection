@@ -2967,8 +2967,9 @@
       const row = x && Array.isArray(x.rows) ? x.rows.find(y => y.key === g.key) : null;
       if (cur.digest && (!row || row.digest !== cur.digest)) return { restart: true };
       if (!row) return { ...cur, more: false, next: null };
-      const seen = new Set(cur.entries.map(e => e.submissionId));
-      return { entries: [...cur.entries, ...(row.entries || []).filter(e => !seen.has(e.submissionId))], more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
+      // Astra R82 M1 (paging): every booking a page brings is kept, also one whose ID an earlier page showed. Both copies are then
+      // marked as repeated (rowDrill) and neither can be decided; R75-R82 dropped the later copy and decided the first
+      return { entries: [...cur.entries, ...(Array.isArray(row.entries) ? row.entries : [])], more: !!row.more, next: row.nextAfter || null, digest: cur.digest };
     }
     // the row is read again from its first booking (the pages shown are forgotten, so this happens once): the open row stays open,
     // every choice stays as it was (frozen versions), and the members that changed are named (rowDrill)
@@ -3194,11 +3195,14 @@
       box.append(bar);
       if (room <= 0) box.append(el('p', { class: 'note', text: T('One confirmation takes at most {0} bookings. Confirm these, then choose the next ones.', fmtN(GROUP_MAX)) }));
       const list = el('ul', { class: 'list' });
+      const boxed = new Set();   // Astra R82 M1 (paging): one box per booking number, even when two cards repeat it
       for (const e of g.entries) {
         const li = reviewEntryCard(g, e);
         li.id = 'card-' + e.submissionId; li.tabIndex = -1;
         const chosen = sel.some(i => i.submissionId === e.submissionId);
-        if ((selEligible(e) && !twice.has(e)) || chosen) {
+        const key = String(e.submissionId).toLowerCase();
+        if (((selEligible(e) && !twice.has(e)) || chosen) && !boxed.has(key)) {
+          boxed.add(key);
           const id = 'sel-' + e.submissionId;
           const cb = el('input', { type: 'checkbox', id, checked: chosen, disabled: !chosen && room <= 0,
             onchange: ev => {
