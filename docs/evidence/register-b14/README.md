@@ -1,5 +1,33 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R81 check (12 Dec 2026): Astra's review of R80
+
+Built on R80 (`644368e`), isolated test instances only. Astra's decision on R80: the combined R79/R80 build is approved for one supervised release-signed tablet on the isolated synthetic instance, for diagnosis, with mixed builds run separately. Physical tablet acceptance is still required. Plant-server installation, parallel running, live capture and retiring the plant sheets or the DPR stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Round R81". Before and after: `r81_before_after.txt`, with the R81 checks on R80's tablet code, the isolation move and the older checks run again. No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on this branch. Only synthetic booking ids differ from R80's run; the reconciliation totals, the walkthrough days and the expected export do not. The top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API). `screenshots/r81/` comes from `r81_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **265 of 265**. `R61_H3_H4` now has a day of its own (27 July 2034) |
+| `r81_workflow.js` (mocked server) | **3 of 3**; on R80's tablet code **0 of 3**. On R80, casting dates 2031-02-29, 2032-04-31, 0000-01-01, 2032-01-01junk and 2032-02-29T00:00:00 kept Confirm on; the browser said "Please enter a valid value. The two nearest valid values are 1 and 2." for 1.5; no range note named the date that moved |
+| `r80_workflow.js` (mocked server) on R81 | **3 of 3** (q2 accepts R80's or R81's note wording) |
+| `r79_workflow.js` (mocked server) on R81 | **9 of 9** |
+| `b14_recovery.js` (staged release, r55–r67, r69–r81) | **172 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens. Check 09 now waits (bounded, 30 s) for either the Close shift button or the closed state |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots. The weld row now waits for either the recorded line or the row's button, and opens the row only when it is closed and nothing is recorded |
+| R59 reconciliation | totals as R80 (only booking ids differ) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | 1013 screen sentences and 142 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **4ce54f87918eb497** |
+| Password, plant-identifier, brand-name and name scans of every line added since `644368e` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (the 12 trial cases in the README) | **NOT RUN here**: it needs the physical tablet |
+
+The first full real-API run stopped at once: a quote in the recovery run's summary line made `b14_recovery.js` a syntax error, so nothing ran. That was fixed (`47a97bb`, `node --check` passes) and the second full run is the one above.
+
 ## R80 check (12 Dec 2026): the owner's review of R79
 
 Built on R79 (`de1fb99`), isolated test instances only. The owner tested R79 on synthetic data and a disposable SQL Server and asked for three issues to be resolved before approving it: the tablet accepting a transfer of 100,000 (the server's limit is 99,999), a 32-day inclusive range passing the stated 31-day limit, and a paging test that failed when another test had booked on its day. Astra's decision on R78 stands: one supervised release-signed tablet on the isolated synthetic instance, yes, for diagnosis; plant-server installation, parallel running and live capture on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.

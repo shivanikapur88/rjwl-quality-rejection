@@ -40,3 +40,10 @@ Isolation: R61_H3_H4 (exact handover totals of its shop and shift) moved from 29
 Older checks run again on R81
    r80_workflow.js: 3 of 3 (q2 now accepts the new note wording as well as R80's)
    r79_workflow.js: 9 of 9
+
+Full real-API run on R81 (second run; the first stopped on a syntax error in b14_recovery.js's summary line, fixed in 47a97bb)
+   bundle 4ce54f87918eb497 (14 files)
+   b14_recovery.js: 172 PASS, 0 FAIL
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens
+   r59_screens.js: 123 of 123, 19 screenshots
+   r77_rehearsal: 33 of 33
