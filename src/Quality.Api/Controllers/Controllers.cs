@@ -700,8 +700,8 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>R74: the summary rows with each row's bookings of every status (selected verification and approval).</summary>
     [HttpGet("review/rows")]
     public async Task<IActionResult> ReviewRows([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? shift, [FromQuery] string? reviewGroup,
-        [FromQuery] string? rowKey, [FromQuery] string? after) =>
-        Map(await _svc.ReviewRowsAsync(Me, shopId, from, to, shift, reviewGroup, rowKey, after));   // R75 (Astra R74 H2): one row's next page
+        [FromQuery] string? rowKey, [FromQuery] string? after, [FromQuery] string? through) =>
+        Map(await _svc.ReviewRowsAsync(Me, shopId, from, to, shift, reviewGroup, rowKey, after, through));   // R79 (Astra R78 M2): through = one read up to a booking   // R75 (Astra R74 H2): one row's next page
 
     /// <summary>R76 (Astra R75 M3): the chosen bookings as the range holds them now (by number), whatever pages a screen has loaded.</summary>
     [HttpPost("review/rows/resolve")]
