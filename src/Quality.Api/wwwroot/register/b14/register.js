@@ -538,6 +538,11 @@
       await operatorHome(); flush();
       if (here()) { gpBanner(); ocBanner(); }
     }
+    else if (!isoDay(S.cal?.productionDate)) {
+      $('app').replaceChildren(el('section', { class: 'card' },
+        el('p', { class: 'note bad', role: 'alert', text: 'The production day could not be read. Refresh before reviewing bookings.' }),
+        el('button', { type: 'button', class: 'btn', text: 'Try again', onclick: start })));
+    }
     else { S.q = defaultQuery(); go(hashView() || (S.ctx.registerRole === 'Management' ? 'morning' : 'review')); }
   }
   /** M5: keep this person's shift context on the tablet for an offline reload (never another person's; removed at sign-out). */
@@ -631,6 +636,7 @@
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
   function describe(kind, p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, lines: [] };
     const lines = [];
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
@@ -1273,7 +1279,19 @@
     const local = (S.outbox || []).filter(o => o.owner === me && (!known.has(o.id) || o.state === 'refused')).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
     return [...local, ...server].sort((a, b) => compareTimes(b.at, a.at));
   }
-  const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
+  // Never show an earlier payload under a later version number, even for a partial response.
+  function currentRecord(s) {
+    if (!s || !posInt(s.currentVersion) || !Array.isArray(s.versions)) return null;
+    const matches = s.versions.filter(v => v?.versionNo === s.currentVersion);
+    return matches.length === 1 ? matches[0] : null;
+  }
+  const currentPayload = s => currentRecord(s)?.payload;
+  const identifiable = s => isGuid(s?.submissionId) && !!currentRecord(s);
+  function unreadableCard(s) {
+    return el('li', { class: 'entry' },
+      isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', bookingRef(s.submissionId)) }) : '',
+      el('p', { class: 'note warn', role: 'status', text: UNREADABLE_BOOKING }));
+  }
 
   /** R62 (Astra R61 M7): a returned booking whose current version is an HOD's month-end resolution: the month is closed, so an HOD
    *  (never the maker) corrects it. The server says so (awaiting "hod_correction"); for older answers, the current version's route, or
@@ -1382,6 +1400,7 @@
 
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
   function entryCard(item) {
+    if (item.src === 'server' && !currentRecord(item.v.submission)) return unreadableCard(item.v.submission);
     const d = describe(item.kind, item.payload);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
@@ -3997,7 +4016,8 @@
   }
   // Submission cards have no separate summary quantity. Check the payload being shown (possibly amended).
   function submissionKnown(s, p) {
-    if (!isGuid(s.submissionId) || !posInt(s.currentVersion)) return false;
+    const current = currentRecord(s);
+    if (!current || !isGuid(s.submissionId) || !timeOf(current.submittedAt)) return false;
     const quantity = s.kind === 'Rejection' ? p?.quantity : s.kind === 'Rework' ? p?.operations : 1;
     return bookingKnown(s.kind, s.productionDate, s, p, quantity);
   }
@@ -4133,18 +4153,18 @@
     const hist = el('div');
     li.append(hist);
     const row = el('div', { class: 'row' });
-    const known = entryKnown(e, g);
+    const known = entryKnown(e, g), canReturn = isGuid(e.submissionId) && posInt(e.version);
     if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
     const decideOne = decision => reviewDecide(e, decision, g);
     if (e.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another reviewer decides on it.' }));
     else if (e.status === 'Submitted') row.append(
       el('button', { type: 'button', class: 'btn ok', text: 'Correct Entry', disabled: !known, onclick: () => decideOne('Verify') }),
-      el('button', { type: 'button', class: 'btn danger', text: 'Wrong Entry', onclick: () => decideOne('Return') }));
+      el('button', { type: 'button', class: 'btn danger', text: 'Wrong Entry', disabled: !canReturn, onclick: () => decideOne('Return') }));
     else if (e.status === 'Verified' && isPlantQm()) {
       if (e.verifiedBy === me) li.append(el('p', { class: 'note', text: 'You verified this booking, so another approver signs it.' }));
       else row.append(
         el('button', { type: 'button', class: 'btn ok', text: 'Approve', disabled: !known, onclick: () => decideOne('Approve') }),
-        el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decideOne('Return') }));
+        el('button', { type: 'button', class: 'btn', text: 'Return', disabled: !canReturn, onclick: () => decideOne('Return') }));
     } else if (e.status === 'Verified') li.append(el('p', { class: 'note', text: 'Verified: the HOD approves it.' }));
     if (g && g.kind === 'Rework' && !e.reworkOutcome && e.createdBy !== me && !isPlantQm() && ['Submitted', 'Verified', 'Approved'].includes(e.status)) row.append(
       el('button', { type: 'button', class: 'btn', text: 'Rework PASS', disabled: !known, onclick: () => decideOne('ReworkPass') }),
@@ -5214,8 +5234,10 @@
   /** R69 (Astra R68 H3): a group of this signer waiting (or damaged, another signer's, or a storage that cannot be read) on this tablet. */
   const gpWaiting = () => { const p = gpPeek(); return !!(p.unreadable || p.foreign !== undefined || p.damaged !== undefined || p.rec); };
   async function reviewDecide(e, decision, g, submission = null) {
-    // Keep Return available so a reviewer can report an unreadable entry.
-    if (decision !== 'Return' && !(submission ? submissionKnown(submission, e.payload) : entryKnown(e, g))) {
+    // Returning an unreadable booking still requires an unambiguous target.
+    if (!isGuid(e.submissionId) || !posInt(e.version) ||
+        (submission && (!identifiable(submission) || submission.submissionId !== e.submissionId || submission.currentVersion !== e.version)) ||
+        (decision !== 'Return' && !(submission ? submissionKnown(submission, e.payload) : entryKnown(e, g)))) {
       toast(UNREADABLE_BOOKING); return;
     }
     const sess = S.session;   // R66 (Astra R65 H2): the signer a rework result must be confirmed for
@@ -5364,8 +5386,9 @@
     if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
       : T(more ? 'Showing {0}–{1}, oldest first. More are waiting: press Next.' : 'Showing {0}–{1}, oldest first.', fmtN(skip + 1), fmtN(skip + list.length)) }));
     sec.append(el('ul', { class: 'list' }, list.map(v => {
-      const s = v.submission, p = currentPayload(s), d = describe(s.kind, p);
-      const cv = s.versions.find(x => x.versionNo === s.currentVersion) || {};
+      const s = v.submission;
+      if (!identifiable(s)) return unreadableCard(s);
+      const cv = currentRecord(s), p = cv.payload, d = describe(s.kind, p);
       const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
@@ -5375,7 +5398,7 @@
       const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status, createdAt: s.createdAt, hodFix: true };
       if (cv.submittedBy === me) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
       else if (s.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another HOD approves or returns it.' }));
-      else if ((s.versions || []).some(x => x.submittedBy === me)) li.append(el('p', { class: 'note', text: 'You wrote an earlier version of this booking, so another HOD approves or returns it.' }));
+      else if (s.versions.some(x => x?.submittedBy === me)) li.append(el('p', { class: 'note', text: 'You wrote an earlier version of this booking, so another HOD approves or returns it.' }));
       else {
         const known = submissionKnown(s, p);
         if (!known) li.append(el('p', { class: 'note warn', text: UNREADABLE_BOOKING }));
@@ -5441,6 +5464,7 @@
       // amendment's operation and quantity: `effective`), under the original booking's number, station and date; the result is
       // sent with the amendment it was recorded against (effectiveId), so a later change is refused instead of being misfiled.
       const s = v.submission, eff = outcomeEffective(v);
+      if (!identifiable(s)) return unreadableCard(s);
       const p = eff ? eff.payload : currentPayload(s), d = describe(s.kind, p);
       const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
@@ -5453,7 +5477,7 @@
       if (twins.length > 1) li.append(el('p', { class: 'note', text: tr(WELD_TWINS) }));
       if (eff) li.append(el('p', { class: 'note amended', text: T(AS_AMENDED, String(s.submissionId).slice(0, 8)) }),
         el('p', { class: 'meta', text: T(IN_FORCE, String(eff.submissionId).slice(0, 8), eff.version) }));
-      const mine = s.createdBy === me || s.versions.some(x => x.submittedBy === me);
+      const mine = s.createdBy === me || s.versions.some(x => x?.submittedBy === me);
       // R65 (Astra R64 H4): the result is bound to the amendment shown AND its version (both null for the booking as booked)
       const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status, createdAt: s.createdAt,
         effectiveId: eff ? eff.submissionId : null, effectiveVersion: eff ? eff.version : null };
@@ -5519,10 +5543,11 @@
   }
 
   function reviewCard(view0, tab) {
-    const s = view0.submission; const p = currentPayload(s); const d = describe(s.kind, p);
+    const s = view0.submission;
+    if (!identifiable(s)) return unreadableCard(s);
+    const cur = currentRecord(s), p = cur.payload, d = describe(s.kind, p);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v: view0 })));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
-    const cur = s.versions.find(x => x.versionNo === s.currentVersion);
     li.append(el('p', { class: 'meta', text: s.currentVersion > 1
       ? T('{0} · punched by {1} at {2} · version {3} by {4} at {5}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt), s.currentVersion, personName(cur.submittedBy), fmtTime(cur.submittedAt))
       : T('{0} · punched by {1} at {2}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt)) }));
@@ -5532,7 +5557,7 @@
     if (last && (s.status !== 'Submitted')) li.append(el('p', { class: 'meta', text: T(last.decision === 'Approve' ? 'Approved by {0} at {1}' : last.decision === 'Return' ? 'Returned by {0} at {1}' : last.decision === 'Verify' ? 'Verified by {0} at {1}' : 'Voided by {0} at {1}', personName(last.decidedBy), fmtTime(last.decidedAt)) + (last.reasonCode ? ' · ' + reasonLabel(last.reasonCode) : '') + (last.note ? ' · ' + last.note : '') }));
     const row = el('div', { class: 'row' });
     const me = S.session.userId;
-    const mine = s.createdBy === me || s.versions.some(x => x.submittedBy === me);
+    const mine = s.createdBy === me || s.versions.some(x => x?.submittedBy === me);
     if (tab === 'review' && isReviewer()) {
       if (mine) li.append(el('p', { class: 'note', text: 'You made or changed this entry, so another Quality Manager decides on it.' }));
       else if (s.amendsSubmissionId && !isPlantQm()) li.append(el('p', { class: 'note', text: 'Amendments and reversals are approved by the plant QM.' }));
@@ -5542,7 +5567,7 @@
         row.append(
           el('button', { type: 'button', class: 'btn ok', text: 'Ratify & approve', disabled: !known, onclick: () => decide(s, 'Approve', d) }),
           el('button', { type: 'button', class: 'btn', text: 'Return', onclick: () => decide(s, 'Return', d) }),
-          el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', onclick: () => decide(s, 'Void', d) }));
+          el('button', { type: 'button', class: 'btn danger', text: 'Void as duplicate', disabled: !canCompare(s), onclick: () => decide(s, 'Void', d) }));
       }
     }
     // B3 (Astra M3): the Quality Manager who raised an amendment revises it when the plant QM returns it
@@ -5572,8 +5597,36 @@
     return li;
   }
 
+  function canCompare(s) {
+    return submissionKnown(s, currentPayload(s)) && posInt(s.createdBy) && posInt(s.shopId)
+      && typeof s.stationCode === 'string' && !!s.stationCode.trim() && typeof s.shiftCode === 'string' && !!s.shiftCode.trim();
+  }
+  function duplicateLabel(s) {
+    const p = currentPayload(s);
+    return [T('Booking {0}, version {1}', bookingRef(s.submissionId), s.currentVersion),
+      placeText(s.stationCode, s.productionDate, s.shiftCode),
+      T('Booked by {0} at {1}', personName(s.createdBy), fmtTimeSec(s.createdAt)),
+      T('Quantity {0}', s.kind === 'LeakTest' ? '1' : qtyText(s.kind, p)), describe(s.kind, p).title].join(' · ');
+  }
+  function duplicateChoices(s, list) {
+    const choices = new Map();
+    for (const row of Array.isArray(list) ? list : []) {
+      const other = row?.submission;
+      if (!isGuid(other?.submissionId)) continue;
+      const key = other.submissionId.toLowerCase();
+      // Multiple copies of one ID do not establish a unique original.
+      if (choices.has(key)) { choices.set(key, null); continue; }
+      const eligible = key !== s.submissionId.toLowerCase() && other.kind === s.kind && other.shopId === s.shopId
+        && other.productionDate === s.productionDate && other.shiftCode === s.shiftCode
+        && ['Submitted', 'Verified', 'Approved', 'Returned'].includes(other.status) && canCompare(other);
+      choices.set(key, eligible ? other : null);
+    }
+    return [...choices.values()].filter(Boolean);
+  }
   async function decide(s, decision, d) {
-    if (decision === 'Approve' && !submissionKnown(s, currentPayload(s))) { toast(UNREADABLE_BOOKING); return; }
+    if (!identifiable(s) || (decision !== 'Return' && !submissionKnown(s, currentPayload(s)))) {
+      toast(UNREADABLE_BOOKING); return;
+    }
     // R61 (Astra R60 H2): the amendment decisions too wait for a group of this signer still waiting on this tablet (sent again
     // first), before the question and again after it (another tab may reserve one meanwhile); unreadable storage decides nothing
     if (await groupFirst()) return;
@@ -5587,15 +5640,24 @@
       values = await ask({ title: 'Return for correction', okText: 'Return', body: [el('p', { class: 'meta', text: d.title }), el('label', { for: id, text: 'What needs correcting? (required)' }), el('textarea', { id, name: 'note', maxLength: 500, required: true })],
         validate: v => (v.note || '').trim() ? null : 'Say what needs correcting.' });
     } else {
+      if (!canCompare(s)) { toast(UNREADABLE_BOOKING); return; }
       let shiftList = [];
       try { shiftList = await call(`/api/register/submissions?shopId=${s.shopId}&from=${s.productionDate}&to=${s.productionDate}&shift=${encodeURIComponent(s.shiftCode)}&order=oldest&limit=${LIST_LIMIT}`); } catch (e) { toast(e.message); return; }
-      const candidates = shiftList.filter(v => v.submission.submissionId !== s.submissionId && v.submission.kind === s.kind && v.submission.status !== 'Voided');
-      if (!candidates.length) { toast('There is no other entry of this kind in this shift to link as the original.'); return; }
+      const candidates = duplicateChoices(s, shiftList);
+      if (!candidates.length) { toast('No readable original booking was found for this shift. Refresh or return the booking for correction.'); return; }
       const id = nid('dup'), nid2 = nid('note');
-      values = await ask({ title: 'Void as duplicate', okText: 'Void as duplicate', okClass: 'danger', body: [el('p', { class: 'meta', text: d.title }),
-        el('label', { for: id, text: 'It repeats this entry' }), el('select', { id, name: 'dup' }, candidates.map(v => el('option', { value: v.submission.submissionId, text: `${describe(v.submission.kind, currentPayload(v.submission)).title} · ${personName(v.submission.createdBy)} ${fmtTime(v.submission.createdAt)}` }))),
+      const choose = 'Choose the original booking.';
+      const original = el('p', { class: 'meta', role: 'status' });
+      const select = el('select', { id, name: 'dup', onchange: ev => {
+        const match = candidates.find(c => c.submissionId === ev.target.value);
+        original.textContent = match ? duplicateLabel(match) : '';
+      } }, el('option', { value: '', text: choose, selected: true }),
+      candidates.map(c => el('option', { value: c.submissionId, text: duplicateLabel(c) })));
+      values = await ask({ title: 'Void as duplicate', okText: 'Void as duplicate', okClass: 'danger', body: [
+        el('p', { class: 'meta', text: duplicateLabel(s) }),
+        el('label', { for: id, text: 'It repeats this entry' }), select, original,
         el('label', { for: nid2, text: 'Reason (required)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
-        validate: v => (v.note || '').trim() ? null : 'Give the reason.' });
+        validate: v => !candidates.some(c => c.submissionId === v.dup) ? choose : (v.note || '').trim() ? null : 'Give the reason.' });
     }
     if (!values) return;
     if (await groupFirst()) return;

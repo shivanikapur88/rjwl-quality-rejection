@@ -47,6 +47,9 @@ const I18N = (() => {
     "Your access to the register changed while this range was read, so nothing is shown. Sign in again.": "यह अवधि पढ़ते समय रजिस्टर में आपकी पहुँच बदल गई, इसलिए कुछ नहीं दिखाया गया। फिर से साइन इन करें।",
     "Only operators punch at a station.": "स्टेशन पर सिर्फ़ ऑपरेटर पंच करते हैं।",
     // R77 (Astra R76)
+    "Choose the original booking.": "मूल बुकिंग चुनें।",
+    "No readable original booking was found for this shift. Refresh or return the booking for correction.": "इस शिफ्ट में कोई मूल बुकिंग पूरी नहीं पढ़ी जा सकी। फिर से लोड करें या बुकिंग सुधार के लिए लौटाएँ।",
+    "The production day could not be read. Refresh before reviewing bookings.": "उत्पादन की तारीख नहीं पढ़ी जा सकी। बुकिंग जाँचने से पहले फिर से लोड करें।",
     "This booking could not be shown in full. Refresh before deciding it.": "यह बुकिंग पूरी नहीं दिखाई जा सकी। फैसला करने से पहले फिर से लोड करें दबाएँ।",
     "A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.": "आपकी चुनी एक बुकिंग पुष्टि में पूरी नहीं दिखाई जा सकी, इसलिए कुछ भी नहीं भेजा गया। फिर से लोड करें दबाएँ, फिर दोबारा पुष्टि करें।",
     "Another tab is checking this result now. This browser cannot wait for it safely, so nothing was read or sent from here. Check again once that check has finished.": "एक दूसरा टैब अभी इस नतीजे की जाँच कर रहा है। यह ब्राउज़र उसका सुरक्षित रूप से इंतज़ार नहीं कर सकता, इसलिए यहाँ से कुछ भी पढ़ा या भेजा नहीं गया। वह जाँच पूरी होने के बाद दोबारा जाँचें।",

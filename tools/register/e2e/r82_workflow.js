@@ -3,6 +3,8 @@
 // as r82_*_tablet.jpg (1x, synthetic, mocked server). R6X_WWW=<dir> serves another copy of the register (its wwwroot), as the
 // before/after run against the R81 tablet code does.
 // Each check is one of:
+//   current_versions          A missing or ambiguous version cannot stand in for the current one. Other cards stay usable.
+//   duplicate_decisions       Void needs a readable pair and an explicit original. Return needs a reliable ID and version.
 //   individual_decisions      An unreadable entry cannot be verified, approved or given a rework result from its card.
 //   m1_rejection_casting_date  M1: a chosen rejection is confirmable only when the casting date it carries (in its payload or on the
 //                              booking) is a real day written exactly; a rejection with no casting date (no key, or null) stays
@@ -244,7 +246,98 @@ async function individual_decisions(browser, base) {
   }
 }
 
-const checks = { individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+const Q = require('./r62_workflow.js').helpers;
+
+async function current_versions(browser, base) {
+  const queue = Array.from({ length: 7 }, (_, i) => Q.hodFixed(8201 + i));
+  const [missing, duplicate, empty, absent, badId, badTime] = queue.map(v => v.submission);
+  missing.versions.pop();
+  duplicate.versions.push({ ...duplicate.versions[1], payload: H.rej('Conflicting copy') });
+  empty.versions = [];
+  delete absent.versions;
+  badId.submissionId = '';
+  badTime.versions[1].submittedAt = '2031-02-29T11:00:00Z';
+  const st = Q.newState({ summary: () => Q.twoRows([], []), list: Q.hodQueue(queue) });
+  const { context, page } = await Q.regPage(browser, base, st, { user: 44 });
+  try {
+    const cards = Q.hodSection(page).locator('li.entry');
+    await cards.last().waitFor({ timeout: 5000 });
+    assert.equal(await cards.count(), queue.length);
+    for (let i = 0; i < 5; i++) {
+      const text = await cards.nth(i).innerText();
+      assert.match(text, MISSING);
+      assert.doesNotMatch(text, /Synthetic Defect|Conflicting copy/);
+      assert.equal(await cards.nth(i).getByRole('button').count(), 0, 'no decision without one matching version and ID');
+    }
+    const btn = cards.nth(5).getByRole('button', { name: 'Approve', exact: true });
+    assert.ok(await btn.isDisabled());
+    await btn.evaluate(b => { b.disabled = false; b.click(); });
+    await page.locator('#toast').filter({ hasText: MISSING }).waitFor({ timeout: 3000 });
+    assert.equal(await page.locator('#dlg[open]').count(), 0);
+    assert.ok(await cards.nth(5).getByRole('button', { name: /Return/ }).isEnabled());
+    await cards.last().getByRole('button', { name: 'Approve', exact: true }).click();
+    await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+    assert.match(await page.locator('#dlg').innerText(), /Approve version 2\?[\s\S]*Synthetic Defect B/);
+    await page.locator('#dlgCancel').click();
+    assert.deepEqual(st.singles, []);
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
+async function duplicate_decisions(browser, base) {
+  const make = n => {
+    const row = Q.hodFixed(n);
+    row.submission.amendsSubmissionId = H.uuid(n + 100);
+    return row;
+  };
+  const source = make(8210), unreadable = make(8211), original = make(8212);
+  unreadable.submission.createdAt = '2031-02-29T07:02:00Z';
+  const wrongShift = make(8213), missing = make(8214), repeated = make(8215);
+  wrongShift.submission.shiftCode = 'S2';
+  missing.submission.versions = [];
+  const list = [source, unreadable, original, wrongShift, missing, repeated, repeated];
+  const st = Q.newState({ summary: () => Q.twoRows([], []), counts: () => [{ count: 2 }],
+    list: u => u.searchParams.has('hodRoute') ? [] : u.searchParams.has('amendments') ? [unreadable, source] : list });
+  const { context, page } = await Q.regPage(browser, base, st, { user: 44 });
+  try {
+    const cards = page.locator('section[aria-labelledby=amTitle] li.entry');
+    await cards.last().waitFor({ timeout: 5000 });
+    const voidButton = card => card.getByRole('button', { name: 'Void as duplicate' });
+    assert.ok(await cards.first().getByRole('button', { name: 'Ratify & approve' }).isDisabled());
+    const blocked = voidButton(cards.first());
+    assert.ok(await blocked.isDisabled());
+    await blocked.evaluate(b => { b.disabled = false; b.click(); });
+    await page.locator('#toast').filter({ hasText: MISSING }).waitFor({ timeout: 3000 });
+    assert.equal(await page.locator('#dlg[open]').count(), 0);
+    await cards.first().getByRole('button', { name: 'Return', exact: true }).click();
+    await page.locator('#dlg textarea').fill('Synthetic correction');
+    await page.locator('#dlgOk').click();
+    await until(page, () => st.singles.length === 1, 'return with a reliable version');
+    assert.equal(st.singles[0].body.decision, 'Return');
+    await voidButton(cards.last()).click();
+    const options = page.locator('#dlg select[name=dup]');
+    await options.waitFor({ timeout: 5000 });
+    assert.equal(await options.inputValue(), '');
+    assert.deepEqual(await options.locator('option').evaluateAll(ns => ns.map(n => n.value)), ['', original.submission.submissionId]);
+    const label = await options.locator('option').last().innerText();
+    assert.match(label, /Booking 00000000…8212, version 2/);
+    assert.ok(label.includes(original.submission.stationCode));
+    assert.match(label, /Booked by .+ at \d+:\d\d:\d\d/);
+    assert.match(label, /Quantity 1/);
+    await page.locator('#dlg textarea').fill('Synthetic duplicate');
+    await page.locator('#dlgOk').click();
+    await page.locator('#dlg .error').filter({ hasText: 'Choose the original booking.' }).waitFor({ timeout: 3000 });
+    assert.equal(st.singles.length, 1);
+    await options.selectOption(original.submission.submissionId);
+    assert.equal(await page.locator('#dlgBody [role=status]').innerText(), label);
+    await page.locator('#dlgOk').click();
+    await until(page, () => st.singles.length === 2, 'only the chosen original is sent');
+    assert.deepEqual(st.singles[1].body, { version: 2, decision: 'Void', note: 'Synthetic duplicate', duplicateOf: original.submission.submissionId });
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
+const checks = { current_versions, duplicate_decisions, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

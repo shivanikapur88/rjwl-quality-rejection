@@ -1063,6 +1063,10 @@ The synthetic checks in `r82_workflow.js` cover individual decisions, disagreeme
 
 For the real-API checks, run SQL integration separately from the register walkthrough. The handover checks match fresh answers to the shift and operator, including the final B3 close. The period and R77 checks wait for the report rows. R59 compares the selected weld and version with the decision request, visible receipt and stored result. The R77 storage fixture installs the old record and its simulated cap in one browser task.
 
+A submission card needs exactly one record for the current version. If it is missing or ambiguous, the tablet asks for a refresh and leaves other cards usable. A malformed submission time blocks approval. Return remains available for an unreadable booking only when its ID and version identify it unambiguously.
+
+Void as duplicate requires two readable bookings. The reviewer compares the references, versions, stations, times, makers and quantities, explicitly selects the original and gives a reason. The tablet excludes repeated IDs and candidates outside the shop, production day, shift or booking kind. The server still receives the original booking ID only. The `current_versions` and `duplicate_decisions` checks exercise these paths, bringing the R82 workflow to seven checks.
+
 This update changes the tablet bundle. No schema or server upgrade is required. The supervised physical tablet trial and plant holds remain unchanged.
 
 ## API (`/api/register`)
