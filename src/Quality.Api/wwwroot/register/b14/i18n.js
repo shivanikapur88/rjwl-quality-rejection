@@ -1284,6 +1284,10 @@ const I18N = (() => {
     'Choose two different locations.': 'दो अलग-अलग जगहें चुनें।',
     'Enter the quantity moved (1 or more).': 'भेजी गई मात्रा डालें (1 या ज़्यादा)।',
     'Enter the counted quantity; enter 0 if the area is empty.': 'गिनी गई मात्रा डालें; एरिया खाली हो तो 0 डालें।',
+    // R80: the server's bounds said on the tablet; a range moved to 31 days
+    'Enter a number of 99999 or less.': '99999 या उससे कम संख्या डालें।',
+    'Enter a number of 999999 or less.': '999999 या उससे कम संख्या डालें।',
+    'A range can be up to 31 days, so the other date was moved.': 'अवधि अधिकतम 31 दिनों की हो सकती है, इसलिए दूसरी तारीख बदल दी गई।',
     'Say what it was in the remarks ("Others").': 'टिप्पणी में बताएँ कि क्या था ("Others")।',
     'Choose the reject category: warm-up, setting, casting defect, MR or CRAM.': 'रिजेक्ट की श्रेणी चुनें: वार्म-अप, सेटिंग, कास्टिंग डिफ़ेक्ट, MR या CRAM।',
     'Choose where the defect was found.': 'डिफ़ेक्ट कहाँ मिला, चुनें।',
