@@ -1269,6 +1269,7 @@ const I18N = (() => {
     'Did not run (0 confirmed)': 'नहीं चली (0 की पुष्टि)',
     'Ran with rejects': 'चली, रिजेक्ट के साथ',
     'Ran, no rejects (confirmed)': 'चली, कोई रिजेक्ट नहीं (पुष्टि की गई)',
+    'Ran; cannot be confirmed while an entry is not shown in full': 'चली; जब तक कोई एंट्री पूरी नहीं दिखती, पुष्टि नहीं हो सकती',
     'Ran; confirm no rejects or punch them': 'चली; "कोई रिजेक्ट नहीं" की पुष्टि करें या रिजेक्ट दर्ज करें',
     'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.': 'हर शिफ्ट में हर मशीन की गिनती ज़रूरी है: न चली हो तो 0। जो मशीन बिना रिजेक्ट के चली, उसकी गिनती पर "कोई रिजेक्ट नहीं" पर टिक करें।',
     'saved {0}': 'सेव {0}', 'punched {0}': 'दर्ज {0}', 'for {0} shift {1}': '{0} शिफ्ट {1} के लिए',

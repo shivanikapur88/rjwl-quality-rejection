@@ -14,13 +14,13 @@
 'use strict';
 const BUILD = 'B14';
 // BUNDLE-BEGIN (written by tools/register/bundle.js --write; do not edit by hand)
-const BUNDLE_ID = 'c168cfdef82b5fbc';
+const BUNDLE_ID = 'fd04121bfa8fd2f4';
 const BUNDLE = {
   'index.html': '1e5e85fdf48cf9a43bd66115b61ff5ab77b0f56af7010a60a66e7d8caa4df6c0',
   'register.css': '5fa2be09408cd15aed7c96e7f5b4d8b78195f32eba689cc7d85d389f6217d83d',
-  'b14/i18n.js': 'fa7a2800aa43271dc4edb821867aea5959c12408db0891e6bedebdcfabf0cb79',
+  'b14/i18n.js': '4f5d1125e29aee53be59df21ad4caad03fd986e76ddec71064f66192da8038fd',
   'b14/outbox.js': '7ac2c417dd5a0f7426a9603ce546b7b0fe6292c09a5dc5c68ef42daed243c32c',
-  'b14/register.js': 'a6e713e563b808123f696b0d24f23a55f43c7a4aa30dead899e0cf127c7f3564',
+  'b14/register.js': '7921d6ec546d2862d9e2fdf79159efe1a53d607929c021ff1ded2b57fae4493a',
   'stale.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
   'i18n.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',
   'outbox.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',

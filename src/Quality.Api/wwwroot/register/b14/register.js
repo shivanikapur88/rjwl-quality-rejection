@@ -663,7 +663,7 @@
       case 'Production':
         title = p.produced === 0 ? T('Production · {0}: 0 (did not run)', machineName(p.machineId)) : T('Production · {0}: {1}', machineName(p.machineId), fmtN(p.produced));
         if (md) lines.push(md);
-        if (p.noRejectsConfirmed) lines.push(tr('No rejects on this machine this shift (confirmed)'));
+        if (p.noRejectsConfirmed === true) lines.push(tr('No rejects on this machine this shift (confirmed)'));
         break;
       case 'Rejection':
         title = T('Reject · {0} × {1}', catLabel(p.category) + (p.defect ? ': ' + p.defect : ''), fmtN(p.quantity));
@@ -836,8 +836,10 @@
   function holdsEntry(sub, it, userId) {
     if (!sub || sub.submissionId !== it.id || sub.createdBy !== userId) return false;
     if (sub.kind !== it.kind || sub.stationCode !== it.stationCode || sub.productionDate !== it.productionDate || sub.shiftCode !== it.shiftCode) return false;
-    const first = (sub.versions || []).find(v => v.versionNo === 1);
-    return !!first && canon(first.payload) === canon(it.payload);
+    // Astra R82 (seventh review) M2: exactly ONE original record (version 1). Two version-1 records are an ambiguous history: R82
+    // compared the first listed, so with quantities 3 and 8 the order of the answer decided whether the tablet copy was removed
+    const firsts = Array.isArray(sub.versions) ? sub.versions.filter(v => v && v.versionNo === 1) : [];
+    return firsts.length === 1 && canon(firsts[0].payload) === canon(it.payload);
   }
 
   /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. B3 (Astra H1): the batch is
@@ -1121,11 +1123,16 @@
    *  of this shift beyond the shift list's limit is listed here. The card has its own pages ("Show more"). */
   function returnedCard(k, shown) {
     if (!S.session || S.returnedFor !== S.session.userId) return null;
-    const all = (S.returned || []).filter(v => !(shown && shown.has(v.submission.submissionId)));
+    // Astra R82 (seventh review) M3: repeats are found in the WHOLE returned answer before anything is left out, and the bookings
+    // the list above shows are left out by ID in any letter case. R82 left them out first and compared the ID's exact spelling, so
+    // one ID listed in lower and upper case lost a copy to the filter and the other kept its Correct action. The copies of an ID
+    // repeated in this answer stay listed here (held, as not shown in full) even when the list above shows the ID (held there too)
+    markTwice(S.returned || []);
+    const low = x => typeof x === 'string' ? x.toLowerCase() : x, shownLow = new Set([...(shown || [])].map(low));
+    const all = (S.returned || []).filter(v => twice.has(v) || !shownLow.has(low(v?.submission?.submissionId)));
     if (!all.length && !S.returnedError && !S.returnedMore) return null;
     // R63 (Astra R62 L1): a booking returned to the HODs after month-end is not the maker's to correct: it is counted and listed
     // under its own read-only heading, never under "Returned to me" with its "Correct them here"
-    markTwice(all);
     const hods = all.filter(v => hodCorrectionDue(v)), mine = all.filter(v => !hodCorrectionDue(v));
     const showMine = mine.length || S.returnedError || S.returnedMore;
     const line = v => entryCard(serverItem(v, true));
@@ -1307,7 +1314,11 @@
   /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
   function myItems() {
     const k = shiftKey();
-    const server = markTwice(S.entries || []).map(v => serverItem(v));
+    const entries = markTwice(S.entries || []);
+    // Astra R82 (seventh review) M3: an ID repeated in the returned answer holds its copy in this list too (both copies are held)
+    const retTwice = returnedTwice();
+    for (const v of entries) { const sub = v && typeof v === 'object' ? v.submission : null; if (sub && typeof sub.submissionId === 'string' && retTwice.has(sub.submissionId.toLowerCase())) { twice.add(v); twice.add(sub); } }
+    const server = entries.map(v => serverItem(v));
     const known = new Set(server.map(x => x.id));
     // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
     // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
@@ -1325,6 +1336,8 @@
   // Fable R82 M1: one booking listed more than once in the same answer cannot be told apart, so no copy is decided or returned.
   // markTwice marks every copy (the list item and its submission) and returns the list.
   const twice = new WeakSet();
+  /** the review cards held only because their ID is remembered as repeated in their row (rowDrill): released by a whole-row read */
+  const heldByMemory = new WeakSet();
   function markTwice(items) {
     const by = new Map();
     for (const it of Array.isArray(items) ? items : []) {
@@ -1337,6 +1350,12 @@
     return items;
   }
   const identifiable = s => isGuid(s?.submissionId) && !twice.has(s) && !!currentRecord(s);
+  /** The IDs (lower case) listed more than once in this person's returned answer, all its pages. */
+  function returnedTwice() {
+    const list = S.session && S.returnedFor === S.session.userId && Array.isArray(S.returned) ? S.returned : [], n = new Map();
+    for (const v of list) { const id = v?.submission?.submissionId; if (isGuid(id)) n.set(id.toLowerCase(), (n.get(id.toLowerCase()) || 0) + 1); }
+    return new Set([...n].filter(([, c]) => c > 1).map(([id]) => id));
+  }
   /** Astra R82 M3: one of the operator's server bookings as listed: `bad` when it is repeated in the answer, has no single current
    *  version (exactly one record of the current version, with a payload). A bad booking shows only "could not be shown in full",
    *  has no Correct action and is counted in no figure; its payload is never read (R82 read machineId of a missing version and
@@ -1357,14 +1376,19 @@
   function figuresKnown(kind, p) {
     const whole = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
     if (p.machineId != null && !whole(p.machineId, 1, 2147483647)) return false;
+    // Astra R82 (seventh review) M4: as the server requires (RegisterValidation): a production count and a reject found at GDC or in
+    // machining name their machine (only PO, PT and FI book none), and "no rejects" is a true/false tick, never the string "false"
+    if (p.noRejectsConfirmed != null && typeof p.noRejectsConfirmed !== 'boolean') return false;
     switch (kind) {
-      case 'Production': return whole(p.produced, 0, QTY_MAX);
-      case 'Rejection': case 'Transfer': return whole(p.quantity, 1, QTY_MAX);
+      case 'Production': return p.machineId != null && whole(p.produced, 0, QTY_MAX);
+      case 'Rejection': return (p.machineId != null || noMachineStage(p.detectionStage)) && whole(p.quantity, 1, QTY_MAX);
+      case 'Transfer': return whole(p.quantity, 1, QTY_MAX);
       case 'Rework': return whole(p.operations, 1, QTY_MAX);
       case 'WipCount': return whole(p.countedQuantity, 0, COUNT_MAX);
       default: return true;   // a leak test (one wheel) and any other kind add nothing to these figures
     }
   }
+  const NOT_CONFIRMED_LEFT_OUT = 'Ran; cannot be confirmed while an entry is not shown in full';
   const LEFT_OUT_ONE = '{0} entry could not be shown in full and is not counted.';
   const LEFT_OUT_MANY = '{0} entries could not be shown in full and are not counted.';
   // Astra R82 follow-up M1: the form's controls whose key in the values differs from their name, the choices other choices depend
@@ -1479,7 +1503,7 @@
       const rejects = counted.reduce((a, i) => a + (i.payload.quantity || 0), 0);
       // R82 (Fable check 4): as the server (MachineShiftRules.Classify): every count that ran must be ticked
       const ran = prod.filter(i => (i.payload.produced || 0) > 0);
-      const confirmed = ran.length > 0 && ran.every(i => i.payload.noRejectsConfirmed);
+      const confirmed = ran.length > 0 && ran.every(i => i.payload.noRejectsConfirmed === true);
       let state, cls;
       // R53 (Astra M4): without the server's list only this tablet's own entries are known: never "No count yet" or 0 rejects
       if (unknown) {
@@ -1490,6 +1514,9 @@
       if (produced === null) { state = 'No count yet'; cls = 'missing'; }
       else if (produced === 0) { state = 'Confirmed zero production'; cls = 'ok'; }
       else if (rejects > 0) { state = 'Ran with rejects'; cls = 'ok'; }
+      // Astra R82 (seventh review) M4: never an affirmative "no rejects" while an entry of the shift is left out (it may be a reject
+      // of this machine)
+      else if (confirmed && unread) { state = NOT_CONFIRMED_LEFT_OUT; cls = 'missing'; }
       else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
       return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
@@ -3099,7 +3126,7 @@
     const upToCount = upTo && Number.isInteger(upTo.count) && upTo.count > 0 ? upTo.count : 0;
     const reached = c => c.entries.length >= upToCount;
     const sameId = (x, y) => String(x).toLowerCase() === String(y).toLowerCase();
-    let shortNote = null, fullKey = null;
+    let shortNote = null;
     if (open0 && upToCount) {
       let cur = pageOf(open0), n = 0;
       // R79 (Astra R78 M2): the row is read again up to the booking shown last in ONE request (through), with the same digest check
@@ -3136,7 +3163,6 @@
       loaded.set(open0.key, cur);
       // R76 (Astra R75 M3): the page shown last before the refresh could not be read again within the bound: said as such, and
       // nothing is called changed because of it (the chosen bookings are looked up by number below)
-      if (reached(cur) || !cur.more) fullKey = open0.key;
       if (!reached(cur) && cur.more) shortNote = T('Before Refresh this row was shown further than the {0} bookings read again now. Press Show the next bookings of this row to continue. Your choices are kept, and none of them is said to have changed because of this.', fmtN(cur.entries.length));
     }
     // R76 (Astra R75 M3): the open row's chosen bookings are looked up by number, as the range holds them now, whatever pages are
@@ -3235,16 +3261,22 @@
       // as the lookup has it (its later state, e.g. a rework result recorded since); any other card stays as read and is judged below
       const fresher = e => { const y = resolved.get(String(e.submissionId).toLowerCase()); return y && !resolveFailed && y.rowKey === g0.key && y.entry.version === e.version && sameDetails(e, y.entry) ? y.entry : e; };
       const g = { ...g0, entries: g0.entries.map(fresher) };
+      // Astra R82 (seventh review) M1: a hold that came only from the remembered set (below) is taken off the card first, so a read of
+      // the whole row judges every card afresh; markTwice then marks again whatever this answer itself repeats
+      for (const e of g.entries) if (heldByMemory.has(e)) { heldByMemory.delete(e); twice.delete(e); }
       // Astra R82 M1: the open row as shown (its further pages too) against every other row of the answer
       markTwice([...r.rows.filter(x => x.key !== g0.key).flatMap(x => Array.isArray(x.entries) ? x.entries : []), ...g.entries]);
       // Astra R82 M2: an ID found repeated in this row stays repeated until a read that covers it again shows it once: the whole row
-      // (no further page), or a Refresh that read again everything shown before. A capped Refresh (51 pages of a longer row) read
+      // (no further page; since the seventh review no Refresh short of that, see below). A capped Refresh (51 pages of a longer row) read
       // only part of it, and R82 then let the first copy be decided again
       const known = q.rTwice || (q.rTwice = {}), lower = x => String(x).toLowerCase();
       const tk = twiceKey(g0.key);   // these filters and this row only
       const before = known[tk] instanceof Set ? known[tk] : new Set();
-      const covered = !pg.more || fullKey === g0.key;
-      if (!covered) for (const e of g.entries) if (before.has(lower(e.submissionId))) twice.add(e);
+      // Astra R82 (seventh review) M1: only a read of the WHOLE row (no further page) shows the ID once. A Refresh that read as many
+      // bookings as were shown proves nothing: the row may have grown, moving the later copy to the next page ([A,B,C,A,E] read to
+      // 4, then [A,B,C,D,A,E] read to 4 released A in R82)
+      const covered = !pg.more;
+      if (!covered) for (const e of g.entries) if (before.has(lower(e.submissionId)) && !twice.has(e)) { twice.add(e); heldByMemory.add(e); }
       const seen = new Set(g.entries.filter(e => twice.has(e)).map(e => lower(e.submissionId)));
       known[tk] = covered ? seen : new Set([...before, ...seen]);
       // Astra R82 follow-up M2: a chosen booking whose ID is known to be repeated in this row is held whether or not a copy of it is
