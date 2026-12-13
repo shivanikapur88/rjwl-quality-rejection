@@ -1162,6 +1162,31 @@ After the fixes above, a second complete Sonnet check and then a second complete
 
 Tests: unit tests check the Post Operations rule and that only PT and FI sheets carry the casting day; the Hindi check covers every entry check; the mocked workflows r60–r82 and the full real-API run cover the screens.
 
+### Astra's fifth R82 review (queue boundary, capped Refresh, operator figures, text at Save)
+
+Astra's review of `e2817d4` kept PR #81 in draft and passed the basic checks. Four Medium findings, three Low items and one Hindi line were fixed together, each with a mocked regression check in `r82_workflow.js`. Each new check fails on the `e2817d4` tablet and passes now. Synthetic data only. The server and its figures are unchanged.
+
+- **M1, queue boundary.** The HOD queue and the rework queue ask for 101 bookings to learn whether more are waiting. The tablet cut the answer to 100 before looking for repeated IDs, so booking 101 repeating booking 1 left booking 1 decidable: Approve and Rework PASS were sent. The whole answer is checked for repeats first, then cut to the page. Check: `queue_boundary`.
+- **M2, capped Refresh.** In a row of 53 pages whose page 52 repeats page 1, a Refresh reads again only 51 pages (the bound is kept). The repeat it no longer saw was forgotten, and Correct Entry sent Verify for booking 1. An ID found repeated in a row is now remembered for that row and those filters, and stays held until a read covers the row again: the whole row (no further page) or a Refresh that read again everything shown before. A row read whole without the copy makes the booking decidable again. Check: `capped_refresh`, on a server with and without `through`.
+- **M3, operator screens.**
+  - "Show more returned bookings" now keeps every booking a page brings. If a page repeats an ID shown earlier, both copies are held and neither can be corrected.
+  - The operator's own bookings are judged before any figure is made from them. A booking listed twice, or without exactly one current-version record, is shown as "This booking could not be shown in full." It counts in no figure.
+  - The machine board and "My bookings: summary" say how many bookings are left out. With quantities 1 and 9 on two copies of one booking and a valid 2, the board shows 2, not 12.
+  - A booking with no current-version record no longer leaves the screen blank.
+  - Check: `operator_summaries`.
+- **M4, text at Save.** Save reads the wheel number, casting date, remarks, correction note and amendment reason from the form as they are on screen. A value set without an input event (a script, an assistive tool, autofill) was sent stale: SYN-W-0002 shown, SYN-W-0001 sent. Check: `m4_text_at_save`.
+- **Hindi.** The server's booking-point sentences now name the stage and category in the tablet's Hindi labels. Before: "PO पर 8 Dec को मिला Casting रिजेक्ट". After: "पोस्ट ऑपरेशंस पर 8 Dec को मिला कास्टिंग डिफ़ेक्ट रिजेक्ट". This covers the five composed patterns: the station's stage, the booking point, "not booked at", "no booking point" and "choose from the list". The date stays in the server's short form, as noted earlier. Check: `hindi_composed_labels`.
+- **Low items.**
+  - Earlier reconciliations show the day from the same local time as the clock time. Before, the day was taken from the first ten characters of the UTC stamp, so it could disagree with the time.
+  - Repeated cards of one ID get distinct element IDs (`card-<id>-2`, …), so focus after "Show more" lands on the right copy.
+  - The operator's start screen checks the production day before any calendar arithmetic. If the day cannot be read, it says so with Try again.
+
+**Answers recorded.** One checkbox stays. Return stays possible when the ID and version are unambiguous. Void needs two readable bookings. A repeated ID gets neither Return nor Void.
+
+**Limit.** A drop-down list changed by a script without a change event is not read again at Save. Every list on these forms redraws or records its choice on change.
+
+**Release.** Approved: the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets. All plant gates are unchanged.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

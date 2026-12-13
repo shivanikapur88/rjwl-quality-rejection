@@ -55,6 +55,8 @@ const I18N = (() => {
     "{0} booking in this row could not be shown in full and is not included. Refresh before deciding it.": "इस पंक्ति की {0} बुकिंग पूरी नहीं दिखाई जा सकी, इसलिए यह शामिल नहीं है। फैसला करने से पहले फिर से लोड करें।",
     "{0} bookings in this row could not be shown in full and are not included. Refresh before deciding them.": "इस पंक्ति की {0} बुकिंग पूरी नहीं दिखाई जा सकीं, इसलिए ये शामिल नहीं हैं। फैसला करने से पहले फिर से लोड करें।",
     "Original: {0}": "मूल बुकिंग: {0}",
+    "{0} booking could not be shown in full and is not counted in these figures.": "{0} बुकिंग पूरी नहीं दिखाई जा सकी, इसलिए यह इन आँकड़ों में शामिल नहीं है।",
+    "{0} bookings could not be shown in full and are not counted in these figures.": "{0} बुकिंग पूरी नहीं दिखाई जा सकीं, इसलिए ये इन आँकड़ों में शामिल नहीं हैं।",
     "This booking could not be shown in full. Refresh before deciding it.": "यह बुकिंग पूरी नहीं दिखाई जा सकी। फैसला करने से पहले फिर से लोड करें दबाएँ।",
     "A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.": "आपकी चुनी एक बुकिंग पुष्टि में पूरी नहीं दिखाई जा सकी, इसलिए कुछ भी नहीं भेजा गया। फिर से लोड करें दबाएँ, फिर दोबारा पुष्टि करें।",
     "Another tab is checking this result now. This browser cannot wait for it safely, so nothing was read or sent from here. Check again once that check has finished.": "एक दूसरा टैब अभी इस नतीजे की जाँच कर रहा है। यह ब्राउज़र उसका सुरक्षित रूप से इंतज़ार नहीं कर सकता, इसलिए यहाँ से कुछ भी पढ़ा या भेजा नहीं गया। वह जाँच पूरी होने के बाद दोबारा जाँचें।",
@@ -1611,26 +1613,32 @@ const I18N = (() => {
 
   /** Server sentences with numbers in them (handover exceptions, sources). */
   const hi = s => Object.prototype.hasOwnProperty.call(HI, s) ? HI[s] : s;   // R82: a value inside a composed server sentence
+  // Astra R82 (Hindi): a stage or category code inside a composed server sentence reads as the tablet's own translated label;
+  // models, machines, dies and defect names stay as written
+  const STAGE_EN = { GDC: 'GDC (casting)', PO: 'Post Operations', RCM: 'RCM (casting rework)', MC: 'Machining', PT: 'Pre-treatment', FI: 'Final inspection', HT: 'Heat treatment' };
+  const CAT_EN = { WarmUp: 'Warm-up', Setting: 'Machine setting usage', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' };
+  const stHi = c => Object.prototype.hasOwnProperty.call(STAGE_EN, c) ? hi(STAGE_EN[c]) : c;
+  const catHi = c => Object.prototype.hasOwnProperty.call(CAT_EN, c) ? hi(CAT_EN[c]) : c;
   const PATTERNS = [
     // R82 (Sonnet check, second pass): composed entry checks and the period's missing-count line
     [/^(.+) (\S+) (\S+): (\d+) machine counts? missing, left out$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} मशीन की प्रोडक्शन गिनती नहीं, शामिल नहीं`],
-    [/^At this station rejects are found at (\S+); choose a \1 defect\.$/, m => `इस स्टेशन पर रिजेक्ट ${m[1]} पर मिलते हैं; ${m[1]} का डिफ़ेक्ट चुनें।`],
-    [/^A (\S+) reject at (\S+) is booked at booking point (\S+), not (\S+)\.$/, m => `${m[2]} पर ${m[1]} रिजेक्ट बुकिंग पॉइंट ${m[3]} पर बुक होता है, ${m[4]} पर नहीं।`],
-    [/^Choose the defect from the (\S+) (\S+) list\.$/, m => `${m[1]} ${m[2]} सूची से डिफ़ेक्ट चुनें।`],
+    [/^At this station rejects are found at (\S+); choose a \1 defect\.$/, m => `इस स्टेशन पर रिजेक्ट ${stHi(m[1])} पर मिलते हैं; ${stHi(m[1])} का डिफ़ेक्ट चुनें।`],
+    [/^A (\S+) reject at (\S+) is booked at booking point (\S+), not (\S+)\.$/, m => `${stHi(m[2])} पर ${catHi(m[1])} रिजेक्ट बुकिंग पॉइंट ${m[3]} पर बुक होता है, ${m[4]} पर नहीं।`],
+    [/^Choose the defect from the (\S+) (\S+) list\.$/, m => `${stHi(m[1])} ${catHi(m[2])} सूची से डिफ़ेक्ट चुनें।`],
     [/^Booking point (\S+) \((.+)\) is not booked at this station\.$/, m => `बुकिंग पॉइंट ${m[1]} (${hi(m[2])}) इस स्टेशन पर बुक नहीं होता।`],
     [/^Booking point (\S+) books rework of group (\S+), not (\S+)\.$/, m => `बुकिंग पॉइंट ${m[1]} ग्रुप ${m[2]} का रीवर्क बुक करता है, ${m[3]} का नहीं।`],
     [/^This rework operation is not in the (\S+) matrix\.$/, m => `यह रीवर्क ऑपरेशन ${m[1]} मैट्रिक्स में नहीं है।`],
     [/^"(.+)" is not a phenomenon of (.+) in the (\S+) matrix\.$/, m => `"${m[1]}" ${m[3]} मैट्रिक्स में ${m[2]} का फ़िनोमिना नहीं है।`],
     [/^"(.+)" was retired from the (.+) list; choose one in use now\.$/, m => `"${m[1]}" ${m[2]} सूची से हटा दिया गया है; अभी उपयोग में कोई एक चुनें।`],
     [/^(\S+) rework is not done at (\S+)\.$/, m => `${m[1]} रीवर्क ${m[2]} पर नहीं होता।`],
-    [/^(\S+) is not booked at (\S+)\.$/, m => `${m[1]} ${m[2]} पर बुक नहीं होता।`],
+    [/^(\S+) is not booked at (\S+)\.$/, m => `${catHi(m[1])} ${stHi(m[2])} पर बुक नहीं होता।`],
     [/^Historical workbook period: the register is not the source before cutover \((.+)\)$/, m => `ऐतिहासिक वर्कबुक अवधि: कटओवर (${m[1]}) से पहले रजिस्टर स्रोत नहीं है`],   // R82 (Fable check 6)
     // R82 (Fable/Sonnet check): the Booking points screen's composed server sentences
     [/^Each printed Total leaves Warm-Up out \((\d+) on GDC\); the headline adds it once\. Setting usage adds 0\.$/, m => `हर शीट का कुल वार्म-अप को छोड़ता है (GDC पर ${m[1]}); हेडलाइन इसे एक बार जोड़ती है। सेटिंग उपयोग 0 जोड़ता है।`],
     [/^(\d+) operations are unmapped \(no Detailed Rework Data column yet\); they stay in the register and are listed in the notes\.$/, m => `${m[1]} ऑपरेशन मैप नहीं हैं (Detailed Rework Data में अभी कॉलम नहीं); ये रजिस्टर में रहते हैं और नोट में दिखाए गए हैं।`],
     [/^Bridge "(.+)": the sheet shows (\d+), the register (\d+)\.$/, m => `मिलान "${hi(m[1])}": शीट में ${m[2]}, रजिस्टर में ${m[3]}।`],
     [/^(.+): "(.+)" is not in the catalogue; shown in its own column\.$/, m => `${hi(m[1])}: "${m[2] === '(no defect)' ? '(कोई डिफ़ेक्ट नहीं)' : m[2]}" कैटलॉग में नहीं है; अपने अलग कॉलम में दिखाया गया।`],
-    [/^A (\S+) reject found at (\S+) on (.+) \((\d+) wheels\) has no booking point in the configured table\.$/, m => `${m[2]} पर ${m[3]} को मिला ${m[1]} रिजेक्ट (${m[4]} व्हील): तय तालिका में इसका कोई बुकिंग पॉइंट नहीं।`],
+    [/^A (\S+) reject found at (\S+) on (.+) \((\d+) wheels\) has no booking point in the configured table\.$/, m => `${stHi(m[2])} पर ${m[3]} को मिला ${catHi(m[1])} रिजेक्ट (${m[4]} व्हील): तय तालिका में इसका कोई बुकिंग पॉइंट नहीं।`],
     [/^(.+) · (.+) · (.+): (\d+) operations have no Detailed Rework Data column yet \(unmapped; plant decision\)\. They count in the register\.$/, m => `${hi(m[1])} · ${m[2]} · ${m[3]}: ${m[4]} ऑपरेशन का Detailed Rework Data में अभी कॉलम नहीं (मैप नहीं; प्लांट निर्णय)। ये रजिस्टर में गिने जाते हैं।`],
     [/^Flag: the leak tester failed (\d+) wheel\(s\) but (\d+) Air Leakage rejection\(s\) are approved at machining: (\d+) failure\(s\) not yet booked as scrap\.$/, m => `ध्यान दें: लीक टेस्टर में ${m[1]} व्हील फेल, पर मशीनिंग पर ${m[2]} एयर लीकेज रिजेक्ट स्वीकृत: ${m[3]} फेल अभी स्क्रैप में बुक नहीं।`],
     [/^Flag: (\d+) Air Leakage rejection\(s\) are approved at machining but the leak tester recorded (\d+) failed wheel\(s\): (\d+) booking\(s\) with no tester failure in the register\.$/, m => `ध्यान दें: मशीनिंग पर ${m[1]} एयर लीकेज रिजेक्ट स्वीकृत, पर लीक टेस्टर में ${m[2]} व्हील फेल दर्ज: ${m[3]} बुकिंग का रजिस्टर में टेस्टर फेल नहीं।`],

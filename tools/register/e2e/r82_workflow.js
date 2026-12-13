@@ -22,6 +22,14 @@
 //                              error set by another check stays (and is what the browser says) until that check clears it
 //   l1_range_order_wording     Astra R81 answer 3: a range turned round says "To date changed to {0} to match the From date." (and
 //                              From), in English and in Hindi
+//   queue_boundary            Astra R82 fifth review M1: booking 101 of the HOD and rework queues repeating booking 1: booking 1 is
+//                             held (Refresh only), nothing is sent; the page of 100 is cut only after the whole answer is checked
+//   capped_refresh            M2: a 53-page row whose page 52 repeats page 1, then a Refresh capped at 51 pages: booking 1 stays held
+//                             (server with and without `through`); a row read whole again without the copy is decidable again
+//   operator_summaries        M3: the operator's board and summary count no repeated or unreadable booking and say how many are
+//                             left out (2, not 12); no blank screen; "Show more returned bookings" keeps a repeat, held both times
+//   m4_text_at_save           M4: a wheel number, casting date and remarks set without an input event are sent as shown at Save
+//   hindi_composed_labels     Hindi: the booking-point sentences name the stage and category in the tablet's Hindi labels
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -573,7 +581,255 @@ async function repeated_after_refresh(browser, base) {
   }
 }
 
-const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording };
+/** Astra R82 M1 (queue boundary): the HOD queue and the rework queue ask for one booking more than a page (101) to know whether more
+ *  are waiting. Booking 101 repeats booking 1 (another quantity): R82 cut the page to 100 BEFORE looking for repeats, so booking 1
+ *  looked single and Approve / Rework PASS were sent. Now the whole answer is checked first: card 1 has only Refresh, nothing is
+ *  sent, and another card keeps its decision. */
+async function queue_boundary(browser, base) {
+  {
+    const queue = Array.from({ length: 100 }, (_, i) => Q.hodFixed(8300 + i));
+    const again = JSON.parse(JSON.stringify(queue[0]));
+    again.submission.versions[1].payload = { ...again.submission.versions[1].payload, quantity: 9 };
+    queue.push(again);
+    const st = Q.newState({ summary: () => Q.twoRows([], []), list: Q.hodQueue(queue) });
+    const { context, page } = await Q.regPage(browser, base, st, { user: 44 });
+    try {
+      const cards = Q.hodSection(page).locator('li.entry');
+      await cards.nth(99).waitFor({ timeout: 8000 });
+      assert.equal(await cards.count(), 100, 'HOD queue: one page of 100 cards');
+      assert.match(await cards.first().innerText(), MISSING, 'HOD queue: booking 1, repeated as booking 101, says it could not be shown in full');
+      assert.deepEqual(await cards.first().getByRole('button').allInnerTexts(), ['Refresh'], 'HOD queue: no decision on booking 1');
+      const read = st.reads.filter(r => r.includes('hodRoute=true')).pop();
+      assert.equal(new URL('http://x' + read).searchParams.get('limit'), '101', 'HOD queue: one booking more than a page is asked for');
+      await cards.nth(1).getByRole('button', { name: 'Approve', exact: true }).click();
+      await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+      await page.locator('#dlgCancel').click();
+      assert.deepEqual(st.singles, [], 'HOD queue: nothing sent');
+      assert.deepEqual(st.errors, []);
+      console.log('  r82 M1 queue: HOD queue, booking 101 repeats booking 1: booking 1 held (Refresh only), booking 2 keeps Approve, nothing sent');
+    } finally { await context.close(); }
+  }
+  {
+    const at = i => new Date(Date.UTC(2032, 2, 2, 6, 0, 0) + i * 60000).toISOString();
+    const sub = (i, ops = 1) => ({ submission: { submissionId: H.uuid(13300 + i), createdBy: 7, kind: 'Rework', stationCode: H.mc.code, shopId: 2, productionDate: H.date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
+      createdAt: at(i), amendsSubmissionId: null, isReversal: false,
+      versions: [{ versionNo: 1, payload: { modelId: 1, operations: ops, reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Synthetic weld fault ' + i }, submittedBy: 7, submittedAt: at(i) }],
+      decisions: [{ decision: 'Verify', decidedBy: 44, decidedAt: at(i), versionNo: 1 }, { decision: 'Approve', decidedBy: 43, decidedAt: at(i), versionNo: 1 }] }, statusText: 'Approved', changesFromPrevious: [] });
+    const all = Array.from({ length: 100 }, (_, i) => sub(i));
+    const again = sub(0, 3); again.submission.createdAt = at(200);
+    all.push(again);
+    const st = Q.newState({ users: { 42: { role: 'QualityManager', name: 'Demo SI' } },
+      summary: () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 }),
+      list: u => u.searchParams.get('awaitingOutcome') === 'true' ? all.slice(0, Number(u.searchParams.get('limit')) || 100) : [] });
+    const { context, page } = await Q.regPage(browser, base, st, { user: 42 });
+    try {
+      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+      await sec.waitFor({ timeout: 6000 });
+      const cards = sec.locator('li.entry');
+      await cards.nth(99).waitFor({ timeout: 8000 });
+      assert.equal(await cards.count(), 100, 'rework queue: one page of 100 cards');
+      assert.match(await cards.first().innerText(), MISSING, 'rework queue: booking 1, repeated as booking 101, says it could not be shown in full');
+      assert.equal(await cards.first().getByRole('button', { name: /Rework PASS|Rework FAIL/ }).count(), 0, 'rework queue: no result on booking 1');
+      const read = st.reads.filter(r => r.includes('awaitingOutcome=true')).pop();
+      assert.equal(new URL('http://x' + read).searchParams.get('limit'), '101', 'rework queue: one booking more than a page is asked for');
+      await shot(page, 'queue_boundary_rework');
+      await cards.nth(1).getByRole('button', { name: 'Rework PASS', exact: true }).click();
+      await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
+      await page.locator('#dlgCancel').click();
+      assert.deepEqual(st.singles, [], 'rework queue: nothing sent');
+      assert.deepEqual(st.errors, []);
+      console.log('  r82 M1 queue: rework queue, booking 101 repeats booking 1: no PASS/FAIL on booking 1, booking 2 keeps them, nothing sent');
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 M2 (capped Refresh): a row of 53 bookings, one per page; the booking on page 1 is repeated on page 52. Shown as far as
+ *  page 52, both copies are held. Refresh reads again only 51 pages (the bound): R82 then forgot the repeat and let Correct Entry
+ *  send Verify for booking 1. The repeat found is kept until a read that covers it again; the 51-page bound and its note stay.
+ *  On a server with and without `through`. */
+async function capped_refresh(browser, base) {
+  const first = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 1 }), quantity: 1 });
+  const again = rowEntry(1, 'Submitted', 1, { payload: cram({ quantity: 9 }), quantity: 9 });
+  const list = [first, ...Array.from({ length: 50 }, (_, i) => rowEntry(2 + i, 'Submitted', 1, { payload: cram() })), again, rowEntry(53, 'Submitted', 1, { payload: cram() })];
+  assert.equal(list.length, 53); assert.equal(list[51], again);
+  for (const through of [true, false]) {
+    const how = `server ${through ? 'with' : 'without'} through`;
+    const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, () => list, { per: 1, extra: { kind: 'Rejection' }, through });
+    try {
+      const sent = [];
+      await page.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
+      await openRow(page);
+      const cards = page.locator('#rowDrill li.entry');
+      for (let n = 1; n < 52; n++) { await page.locator('#rowMore').click(); await cards.nth(n).waitFor({ timeout: 5000 }); }
+      assert.equal(await cards.count(), 52, how + ': shown as far as page 52');
+      const correct = i => cards.nth(i).getByRole('button', { name: 'Correct Entry', exact: true });
+      assert.match(await cards.first().innerText(), MISSING, how + ': before Refresh, booking 1 is held');
+      assert.ok(await correct(0).isDisabled(), how + ': before Refresh, no Correct Entry on booking 1');
+      const n0 = st.reads.length;
+      await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+      await until(page, () => st.reads.length > n0, how + ': read again');
+      await page.locator('#rowDrill p.note[role=status]').filter({ hasText: /Before Refresh this row was shown further than the 51 bookings read again now/ }).waitFor({ timeout: 8000 });
+      await until(page, async () => (await cards.count()) === 51, how + ': 51 pages read again (the bound)');
+      assert.match(await cards.first().innerText(), MISSING, how + ': after the capped Refresh, booking 1 is still held');
+      assert.ok(await correct(0).isDisabled(), how + ': after the capped Refresh, no Correct Entry on booking 1');
+      assert.equal(await page.locator(`[id="sel-${first.submissionId}"]`).count(), 0, how + ': no box for booking 1');
+      assert.ok(await correct(1).isEnabled(), how + ': booking 2 can still be decided');
+      if (through) { await cards.first().evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'capped_refresh_held'); }
+      await correct(0).evaluate(b => { b.disabled = false; b.click(); });
+      await page.waitForTimeout(500);
+      assert.deepEqual(sent, [], how + ': no Verify is sent for booking 1');
+      assert.equal(st.groups.length, 0, how + ': no group is sent');
+      // shown on to page 52 again, the repeat is seen afresh; still held
+      await page.locator('#rowMore').click(); await cards.nth(51).waitFor({ timeout: 5000 });
+      assert.match(await cards.nth(51).innerText(), MISSING, how + ': page 52 shown again, its copy is held');
+      assert.match(await cards.first().innerText(), MISSING, how + ': page 52 shown again, booking 1 is held');
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 M2 capped Refresh (${how}): 52 pages shown, Refresh read 51; booking 1 still held, nothing sent; booking 2 decidable`);
+    } finally { await context.close(); }
+  }
+  // a row read whole again (no further page) clears a repeat it no longer holds
+  let rows = [first, rowEntry(2, 'Submitted', 1, { payload: cram() }), again];
+  const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, () => rows, { per: 1, extra: { kind: 'Rejection' } });
+  try {
+    await openRow(page);
+    const cards = page.locator('#rowDrill li.entry');
+    for (let n = 1; n < 3; n++) { await page.locator('#rowMore').click(); await cards.nth(n).waitFor({ timeout: 5000 }); }
+    assert.match(await cards.first().innerText(), MISSING, 'whole row: booking 1 held while repeated');
+    rows = [first, rowEntry(2, 'Submitted', 1, { payload: cram() })];   // the server no longer repeats it
+    const n0 = st.reads.length;
+    await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+    await until(page, () => st.reads.length > n0, 'whole row: read again');
+    await until(page, async () => (await cards.count()) === 2 && !MISSING.test(await cards.first().innerText()), 'whole row read again: booking 1 shown in full');
+    assert.ok(await cards.first().getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), 'whole row read again: booking 1 can be decided');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 M2 whole row read again without the copy: booking 1 is decidable again');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 M3 (operator): the operator's own screens. (a) Booking A listed twice (quantity 1 and 9) beside a valid booking of 2:
+ *  the machine board counts 2, not 12, and the board and the summary say the two copies are left out. (b) A booking with no current-
+ *  version record leaves the screen drawn (R82 threw on machineId: a blank screen). (c) "Show more returned bookings" bringing a
+ *  booking the first page showed keeps both copies, and neither can be corrected. */
+async function operator_summaries(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const booked = (n, payload, x = {}) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
+    status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [], ...x },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const count = { submission: { ...booked(8340, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: false }).submission, kind: 'Production' }, statusText: 'Awaiting verification', changesFromPrevious: [] };
+  const a1 = booked(8341, { ...H0.mcReject, quantity: 1 }), a9 = booked(8341, { ...H0.mcReject, quantity: 9 }), b2 = booked(8342, { ...H0.mcReject, quantity: 2 });
+  const machineRejects = async page => (await page.locator('section[aria-labelledby=boardTitle] tbody tr').first().locator('td').nth(1).innerText()).trim();
+  {
+    const st = { errors: [] };
+    const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [count, a1, a9, b2] });
+    try {
+      const board = page.locator('section[aria-labelledby=boardTitle]');
+      await board.waitFor({ timeout: 6000 });
+      await until(page, async () => /2 bookings could not be shown in full/.test(await board.innerText()), 'the board says both copies are left out');
+      assert.equal(await machineRejects(page), '2', 'the machine board counts only the valid booking (2), not 12');
+      const summary = page.locator('section[aria-labelledby=msTitle]');
+      assert.match(await summary.innerText(), /2 bookings could not be shown in full and are not counted in these figures\./);
+      assert.doesNotMatch(await summary.innerText(), /\b1[02]\b/, 'the summary has no 10 or 12 from the repeated booking');
+      const held = page.locator('li.entry').filter({ hasText: MISSING });
+      assert.equal(await held.count(), 2, 'both copies are listed as not shown in full');
+      assert.equal(await held.getByRole('button', { name: /Correct|Amend|Send/ }).count(), 0, 'no action on either copy');
+      await shot(page, 'operator_repeated');
+      assert.deepEqual(st.errors, []);
+      console.log('  r82 M3 operator: booking listed twice (1 and 9) beside 2: board and summary count 2, both copies said left out, no action on either copy');
+    } finally { await context.close(); }
+  }
+  {
+    const st = { errors: [] };
+    const broken = booked(8343, { ...H0.mcReject, quantity: 5 }); broken.submission.currentVersion = 2;   // no record of version 2
+    const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [count, broken, b2] });
+    try {
+      const board = page.locator('section[aria-labelledby=boardTitle]');
+      await board.waitFor({ timeout: 6000 });
+      await until(page, async () => /1 booking could not be shown in full/.test(await board.innerText()), 'the board says one booking is left out');
+      assert.equal(await machineRejects(page), '2', 'the board counts the readable booking only');
+      await page.locator('li.entry').filter({ hasText: MISSING }).first().waitFor({ timeout: 3000 });
+      assert.ok((await page.locator('#app').innerText()).trim().length > 0, 'the screen is drawn');
+      assert.deepEqual(st.errors, [], 'no page error (R82 threw on machineId)');
+      console.log('  r82 M3 operator: booking with no current-version record: screen drawn, said not shown in full, not counted');
+    } finally { await context.close(); }
+  }
+  {
+    const st = { errors: [] };
+    const ret = (n, q) => H0.returnedView(n, H0.mc, H0.earlier, 'S2', { ...H0.mcReject, quantity: q }, 'WrongQuantity');
+    const many = Array.from({ length: 200 }, (_, i) => ret(8400 + i, 4));
+    const later = ret(8400, 9); later.submission.createdAt = `${H0.earlier}T09:10:00Z`;   // booking 1 of page 1, again on page 2
+    const { context, page } = await H0.makerPage(browser, base, st, { open: null, returned: u => u.searchParams.get('afterId') ? [later] : many });
+    try {
+      await page.getByRole('heading', { name: 'Returned to me (200+)' }).waitFor({ timeout: 8000 });
+      const sec = page.locator('section[aria-labelledby=retTitle]');
+      assert.equal(await sec.locator('li.entry').filter({ hasText: MISSING }).count(), 0, 'page 1 alone: nothing repeated');
+      await page.getByRole('button', { name: 'Show more returned bookings' }).click();
+      await page.getByRole('heading', { name: 'Returned to me (201)' }).waitFor({ timeout: 5000 });
+      const held = sec.locator('li.entry').filter({ hasText: MISSING });
+      assert.equal(await held.count(), 2, 'both copies are kept and said as not shown in full');
+      assert.equal(await held.getByRole('button').count(), 0, 'neither copy can be corrected');
+      assert.deepEqual(st.errors, []);
+      console.log('  r82 M3 operator: "Show more returned bookings" repeating a booking: both copies kept (201), neither can be corrected');
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 M4: the text fields are sent as they are on screen at Save. A wheel number (and the casting date and remarks) put in
+ *  without an input event (a script, an assistive tool, autofill) was sent stale: SYN-W-0002 shown, SYN-W-0001 sent. */
+async function m4_text_at_save(browser, base) {
+  const st = { errors: [] };
+  const station = { code: 'MC-SYN', name: 'Machining', shopId: 2, stage: 'MC', kinds: ['LeakTest'], machines: [{ id: 1, code: 'SYN-M1', name: 'Synthetic machine 1' }] };
+  const { context, page } = await H.makerPage(browser, base, st, { stations: [station], submit: () => null });
+  try {
+    const form = page.locator('#app form');
+    await page.locator('.actions button').filter({ hasText: 'Leak test' }).first().click(); await page.waitForSelector('form input[name=wheelId]');
+    await form.locator('input[name=machineId]').first().check();
+    await form.locator('input[name=wheelId]').fill('SYN-W-0001');
+    await form.locator('input[name=castingDate]').fill(H.earlier);
+    await form.getByLabel('Fail', { exact: true }).check();
+    // put right without an input or change event
+    await form.locator('input[name=wheelId]').evaluate(n => { n.value = 'SYN-W-0002'; });
+    await form.locator('input[name=castingDate]').evaluate(n => { n.value = '2032-02-28'; });
+    const hasRemarks = await form.locator('[name=remarks]').count();
+    if (hasRemarks) await form.locator('[name=remarks]').evaluate(n => { n.value = 'SYN remark set without an event'; });
+    assert.equal(await form.locator('input[name=wheelId]').inputValue(), 'SYN-W-0002', 'the screen shows SYN-W-0002');
+    await form.locator('button[type=submit]').click();
+    await until(page, () => st.posts.some(p => p.path.endsWith('/submissions')), 'the leak test is sent');
+    const body = st.posts.find(p => p.path.endsWith('/submissions')).body;
+    assert.equal(body.payload.wheelId, 'SYN-W-0002', 'the wheel number on screen is the one sent');
+    assert.equal(body.payload.castingDate, '2032-02-28', 'the casting date on screen is the one sent');
+    if (hasRemarks) assert.equal(body.payload.remarks, 'SYN remark set without an event', 'the remarks on screen are sent');
+    assert.deepEqual(st.errors, []);
+    console.log(`  r82 M4: shown SYN-W-0002 (set without an input event), sent ${body.payload.wheelId}; casting date ${body.payload.castingDate}`);
+  } finally { await context.close(); }
+}
+
+/** Astra R82 (Hindi): the server's booking-point sentences name the stage and category in the tablet's Hindi labels, never the
+ *  English codes ("PO पर 8 Dec को मिला Casting रिजेक्ट" left both in English). */
+async function hindi_composed_labels(browser, base) {
+  const context = await browser.newContext(H.ctxOpts());
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('qr.register.lang', 'hi'));
+    await page.goto(base + '/register/');
+    await page.waitForFunction(() => typeof I18N === 'object' && I18N.locale && I18N.locale() === 'hi', null, { timeout: 8000 }).catch(() => {});
+    const cases = [
+      ['A Casting reject found at PO on 8 Dec (1 wheels) has no booking point in the configured table.', ['पोस्ट ऑपरेशंस', 'कास्टिंग डिफ़ेक्ट'], /\bPO\b|\bCasting\b/],
+      ['A CRAM reject at PT is booked at booking point 3B, not 3A.', ['प्री-ट्रीटमेंट', '(CRAM)'], /\bPT\b|^CRAM|\sCRAM\s/],
+      ['Choose the defect from the MC MR list.', ['मशीनिंग'], /\bMC\b/],
+      ['Setting is not booked at PO.', ['मशीन सेटिंग', 'पोस्ट ऑपरेशंस'], /\bSetting\b|\bPO\b/],
+      ['At this station rejects are found at PT; choose a PT defect.', ['प्री-ट्रीटमेंट'], /\bPT\b/],
+    ];
+    for (const [en, want, codes] of cases) {
+      const text = await page.evaluate(x => I18N.tr(x), en);
+      for (const w of want) assert.ok(text.includes(w), `${en} → ${text}: has ${w}`);
+      assert.doesNotMatch(text, codes, `${en} → ${text}: no English stage or category code`);
+      console.log(`  r82 Hindi: ${text}`);
+    }
+  } finally { await context.close(); }
+}
+
+const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
+  queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

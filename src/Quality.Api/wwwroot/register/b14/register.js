@@ -60,6 +60,8 @@
   }
   const fmtTime = iso => clockText(iso, false);
   const fmtTimeSec = iso => clockText(iso, true);
+  // Astra R82 (low): the day of an instant, read as fmtTime reads it (an offset that crosses midnight moves both together)
+  const fmtShortAt = iso => { const t = timeOf(iso); return t ? new Date(t.ms).toLocaleDateString(I18N.locale(), { day: 'numeric', month: 'short' }) : iso == null ? '–' : String(iso); };
   function compareTimes(a, b) {
     const x = timeOf(a), y = timeOf(b);
     return x && y ? x.ms - y.ms || x.sub - y.sub : Number(!!x) - Number(!!y);
@@ -1126,7 +1128,7 @@
     markTwice(all);
     const hods = all.filter(v => hodCorrectionDue(v)), mine = all.filter(v => !hodCorrectionDue(v));
     const showMine = mine.length || S.returnedError || S.returnedMore;
-    const line = v => entryCard({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v, other: true });
+    const line = v => entryCard(serverItem(v, true));
     const card = el('section', { class: 'card', 'aria-labelledby': showMine ? 'retTitle' : 'retHodTitle' });
     if (showMine) card.append(el('h2', { id: 'retTitle', text: T('Returned to me ({0})', fmtN(mine.length) + (S.returnedMore ? '+' : '')) }),
       el('p', { class: 'hint', text: k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct them here; you do not need to start that shift again.' : 'Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.' }));
@@ -1154,8 +1156,9 @@
     try {
       const page = await call(`/api/register/submissions?status=Returned&order=oldest&limit=${RETURNED_LIMIT}&afterAt=${encodeURIComponent(last.submission.createdAt)}&afterId=${last.submission.submissionId}`);
       if (S.session !== sess) return false;
-      const have = new Set(list.map(v => v.submission.submissionId));
-      S.returned = list.concat(page.filter(v => !have.has(v.submission.submissionId)));
+      // Astra R82 M3: every booking the next page brings is kept, also one whose ID an earlier page showed; both copies are then marked
+      // repeated (returnedCard) and neither can be corrected. R82 dropped the later copy, and the first kept its Correct action
+      S.returned = list.concat(Array.isArray(page) ? page : []);
       S.returnedMore = page.length >= RETURNED_LIMIT;
       return true;
     } catch { return false; }
@@ -1186,7 +1189,7 @@
     if (!same()) return;
     S.outbox = local;
     // H7: a tablet copy the server already holds is removed (the server's copy is shown)
-    for (const o of local) { const v = (S.entries || []).find(x => x.submission.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
+    for (const o of local) { const v = (S.entries || []).find(x => x?.submission?.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
     try { local = await Outbox.forOwner(own); } catch { local = null; }
     if (!same()) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
     if (local) S.outbox = local;
@@ -1203,6 +1206,14 @@
     let station = (prefill && stationOf(prefill.station)) || stations[0];
     // R53 (Astra H1): the production day and shift this screen offers by default; checked again against the server's calendar
     // when Start is pressed (the day or shift may have turned while the screen was open)
+    // Astra R82 (low): the operator's start screen counts days from the production day, so an unreadable one is said, with Try again,
+    // as on the reviewers' screens (R82 drew nothing: addDays threw on it)
+    if (!isoDay(S.cal?.productionDate)) {
+      const again = el('button', { type: 'button', class: 'btn', text: 'Try again', onclick: () => { S.dayRetry = true; start(); } });
+      app.replaceChildren(el('section', { class: 'card' }, el('p', { class: 'note bad', role: 'alert', text: 'The production day could not be read. Press Try again.' }), again));
+      if (S.dayRetry) { S.dayRetry = false; again.focus(); }
+      return;
+    }
     const date0 = S.cal.productionDate, shift0 = S.cal.currentShift;
     // R54 (Astra M1): the day and the shift each remember whether the person chose them (a choice survives the redraw below)
     let dayTouched = !!(prefill && prefill.touched && prefill.touched.day), shiftTouched = !!(prefill && prefill.touched && prefill.touched.shift);
@@ -1289,7 +1300,7 @@
   /** Merged list for the operator: entries the server has (with their state) and entries still on the tablet. */
   function myItems() {
     const k = shiftKey();
-    const server = markTwice(S.entries || []).map(v => ({ src: 'server', id: v.submission.submissionId, kind: v.submission.kind, station: v.submission.stationCode, payload: currentPayload(v.submission), at: v.submission.createdAt, v }));
+    const server = markTwice(S.entries || []).map(v => serverItem(v));
     const known = new Set(server.map(x => x.id));
     // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
     // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
@@ -1319,6 +1330,21 @@
     return items;
   }
   const identifiable = s => isGuid(s?.submissionId) && !twice.has(s) && !!currentRecord(s);
+  /** Astra R82 M3: one of the operator's server bookings as listed: `bad` when it is repeated in the answer, has no single current
+   *  version or cannot be read in full (the same check as a reviewer's card). A bad booking shows only "could not be shown in full",
+   *  has no Correct action and is counted in no figure; its payload is never read (R82 read machineId of a missing version and
+   *  left the operator's screen blank). */
+  function serverItem(v, other) {
+    const s = v && typeof v === 'object' ? v.submission : null;
+    let ok = false;
+    try { ok = !!s && typeof s === 'object' && !twice.has(s) && submissionKnown(s, currentPayload(s)); } catch { ok = false; }
+    const item = { src: 'server', id: s?.submissionId, kind: s?.kind, station: s?.stationCode, payload: (ok && currentPayload(s)) || {}, at: s?.createdAt, v: s && typeof s === 'object' ? v : { submission: {} }, bad: !ok };
+    if (other) item.other = true;
+    return item;
+  }
+  const LEFT_OUT_ONE = '{0} booking could not be shown in full and is not counted in these figures.';
+  const LEFT_OUT_MANY = '{0} bookings could not be shown in full and are not counted in these figures.';
+  const leftOutNote = n => n ? el('p', { class: 'note warn', role: 'status', text: Tn(n, LEFT_OUT_ONE, LEFT_OUT_MANY) }) : null;
   // Fable R82 M2: a reviewer is told what to do and given the button for it; the operator, who decides nothing, is only told
   function unreadableCard(s, decides = true) {
     return el('li', { class: 'entry' },
@@ -1392,7 +1418,9 @@
     const unknown = !!S.entriesError;
     // R54 (Astra M2): without a current server list the board counts only this tablet's own entries (rows of an older read are not
     // presented as figures)
-    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : mine, unknown));
+    // Astra R82 M3: bookings that cannot be shown in full are counted in no figure, and the board and the summary say how many
+    const unread = unknown ? 0 : mine.filter(i => i.bad).length, counted = mine.filter(i => !i.bad);
+    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : counted, unknown, unread));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
     if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
@@ -1402,7 +1430,7 @@
     if (!items.length) { if (!unknown) listCard.append(el('p', { class: 'muted', text: 'Nothing punched yet.' })); }
     else listCard.append(el('ul', { class: 'list' }, items.map(entryCard)));
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
-    const summary = unknown ? null : makerSummary(mine);
+    const summary = unknown ? null : makerSummary(counted, unread);
     if (summary) left.append(summary);
     $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server').map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
@@ -1410,7 +1438,7 @@
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
-  function machineBoard(machines, items, unknown) {
+  function machineBoard(machines, items, unknown, unread = 0) {
     const rows = machines.map(m => {
       // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
       const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
@@ -1437,14 +1465,14 @@
       return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: 'My machines this shift' }),
-      unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : null,
+      unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { text: 'State' }))), el('tbody', {}, rows))),
       el('p', { class: 'hint', text: 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
   }
 
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
   function entryCard(item) {
-    if (item.src === 'server' && (!currentRecord(item.v.submission) || twice.has(item.v.submission))) return unreadableCard(item.v.submission, false);
+    if (item.src === 'server' && item.bad) return unreadableCard(item.v.submission, false);   // Astra R82 M3
     const d = describe(item.kind, item.payload);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
@@ -2201,6 +2229,13 @@
         if (v[n.name] === x) continue;
         v[n.name] = x;
         if (n.name === 'produced' && (x === 0) !== wasZero) { wasZero = x === 0; draw(); }
+      }
+      // Astra R82 M4: the wheel number, casting date, remarks, note and reason are read as they are on screen too, also when set
+      // without an input event (by a script or an assistive tool): R82 sent the wheel number of the last input event
+      for (const [name, key] of [['wheelId', 'wheelId'], ['castingDate', 'castingDate'], ['remarks', 'remarks'], ['note', '_note'], ['reason', '_reason']]) {
+        const n = form.elements.namedItem(name);
+        if (!n || typeof n.value !== 'string') continue;
+        v[key] = name === 'castingDate' ? (n.value || null) : n.value;
       }
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
@@ -3005,7 +3040,7 @@
     const upToCount = upTo && Number.isInteger(upTo.count) && upTo.count > 0 ? upTo.count : 0;
     const reached = c => c.entries.length >= upToCount;
     const sameId = (x, y) => String(x).toLowerCase() === String(y).toLowerCase();
-    let shortNote = null;
+    let shortNote = null, fullKey = null;
     if (open0 && upToCount) {
       let cur = pageOf(open0), n = 0;
       // R79 (Astra R78 M2): the row is read again up to the booking shown last in ONE request (through), with the same digest check
@@ -3042,6 +3077,7 @@
       loaded.set(open0.key, cur);
       // R76 (Astra R75 M3): the page shown last before the refresh could not be read again within the bound: said as such, and
       // nothing is called changed because of it (the chosen bookings are looked up by number below)
+      if (reached(cur) || !cur.more) fullKey = open0.key;
       if (!reached(cur) && cur.more) shortNote = T('Before Refresh this row was shown further than the {0} bookings read again now. Press Show the next bookings of this row to continue. Your choices are kept, and none of them is said to have changed because of this.', fmtN(cur.entries.length));
     }
     // R76 (Astra R75 M3): the open row's chosen bookings are looked up by number, as the range holds them now, whatever pages are
@@ -3130,6 +3166,8 @@
       const t = q.rFocus && document.getElementById(q.rFocus);
       if (t && t.isConnected) { q.rFocus = null; t.focus(); }
     }
+    // Astra R82 (low): the card of entry n: 'card-<id>', and 'card-<id>-2', -3 ... for later copies of a repeated booking
+    const cardId = (list, n) => { const k = String(list[n].submissionId).toLowerCase(), c = list.slice(0, n).filter(x => String(x.submissionId).toLowerCase() === k).length; return 'card-' + list[n].submissionId + (c ? '-' + (c + 1) : ''); };
     function rowDrill(g0, pg) {
       const box = el('div', { class: 'selbox' });
       const sel = rowSel(g0.key);
@@ -3139,6 +3177,16 @@
       const g = { ...g0, entries: g0.entries.map(fresher) };
       // Astra R82 M1: the open row as shown (its further pages too) against every other row of the answer
       markTwice([...r.rows.filter(x => x.key !== g0.key).flatMap(x => Array.isArray(x.entries) ? x.entries : []), ...g.entries]);
+      // Astra R82 M2: an ID found repeated in this row stays repeated until a read that covers it again shows it once: the whole row
+      // (no further page), or a Refresh that read again everything shown before. A capped Refresh (51 pages of a longer row) read
+      // only part of it, and R82 then let the first copy be decided again
+      const known = q.rTwice || (q.rTwice = {}), lower = x => String(x).toLowerCase();
+      const tk = [q.shopId, q.rFrom, q.rTo, q.rShift || '', q.rGroup || '', g0.key].join('|');   // these filters and this row only
+      const before = known[tk] instanceof Set ? known[tk] : new Set();
+      const covered = !pg.more || fullKey === g0.key;
+      if (!covered) for (const e of g.entries) if (before.has(lower(e.submissionId))) twice.add(e);
+      const seen = new Set(g.entries.filter(e => twice.has(e)).map(e => lower(e.submissionId)));
+      known[tk] = covered ? seen : new Set([...before, ...seen]);
       const byId = new Map(g.entries.map(e => [e.submissionId, e]));
       const eligible = g.entries.filter(e => selEligible(e) && !twice.has(e));
       // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
@@ -3228,9 +3276,9 @@
       if (room <= 0) box.append(el('p', { class: 'note', text: T('One confirmation takes at most {0} bookings. Confirm these, then choose the next ones.', fmtN(GROUP_MAX)) }));
       const list = el('ul', { class: 'list' });
       const boxed = new Set();   // Astra R82 M1 (paging): one box per booking number, even when two cards repeat it
-      for (const e of g.entries) {
+      for (const [n, e] of g.entries.entries()) {
         const li = reviewEntryCard(g, e);
-        li.id = 'card-' + e.submissionId; li.tabIndex = -1;
+        li.id = cardId(g.entries, n); li.tabIndex = -1;   // Astra R82 (low): a repeated booking's second card has its own id
         const chosen = sel.some(i => i.submissionId === e.submissionId);
         const key = String(e.submissionId).toLowerCase();
         if (((selEligible(e) && !twice.has(e)) || chosen) && !boxed.has(key)) {
@@ -3261,7 +3309,7 @@
             const last = cur.entries[cur.entries.length - 1];
             if (last) (q.rUpTo || (q.rUpTo = {}))[g.key] = { id: last.submissionId, count: cur.entries.length };   // Astra R82 M1 (refresh)
             const first = cur.entries[g.entries.length];
-            q.rFocus = first ? 'card-' + first.submissionId : 'selStatus';
+            q.rFocus = first ? cardId(cur.entries, g.entries.length) : 'selStatus';
             draw();
           } catch (x) { btn.disabled = false; if (!x.notSent) toast(x.message); }
         };
@@ -5472,6 +5520,9 @@
     if (S.view !== 'review' || !Array.isArray(list) || (!list.length && pages.length === 1)) return;
     const me = S.session.userId;
     const more = list.length > HOD_PAGE;
+    // Astra R82 M1 (queues): the whole answer is checked for repeated IDs, the row asked for beyond the page too, before the page is
+    // cut: R82 cut first, so booking 101 repeating booking 1 left booking 1 decidable
+    markTwice(list);
     if (more) list = list.slice(0, HOD_PAGE);
     const last = list[list.length - 1];
     const sec = el('section', { class: 'card', 'aria-labelledby': 'hrTitle' }, el('h2', { id: 'hrTitle', text: T('Corrected after month-end, awaiting another HOD ({0})', more || pages.length > 1 ? fmtN(skip + list.length) + (more ? '+' : '') : fmtN(list.length)) }),
@@ -5546,6 +5597,9 @@
     if (S.view !== 'review' || !Array.isArray(list) || (!list.length && pages.length === 1)) return;
     const me = S.session.userId;
     const more = list.length > OUTCOME_PAGE;
+    // Astra R82 M1 (queues): the whole answer is checked for repeated IDs, the row asked for beyond the page too, before the page is
+    // cut: R82 cut first, so booking 101 repeating booking 1 left booking 1 decidable
+    markTwice(list);
     if (more) list = list.slice(0, OUTCOME_PAGE);
     const last = list[list.length - 1];
     const sec = el('section', { class: 'card', 'aria-labelledby': 'roTitle' }, el('h2', { id: 'roTitle', text: T('Rework awaiting PASS/FAIL ({0})', more || pages.length > 1 ? fmtN(skip + list.length) + (more ? '+' : '') : fmtN(list.length)) }),
@@ -5598,7 +5652,7 @@
   }
 
   /** R55: the maker's own shift in one table: Date | Model | Qty, by state (the plant asked for this summary on the maker screen). */
-  function makerSummary(items) {
+  function makerSummary(items, unread = 0) {
     const by = new Map();
     for (const i of items) {
       if (i.kind !== 'Rejection' && i.kind !== 'Rework') continue;
@@ -5612,10 +5666,10 @@
       row.qty += i.kind === 'Rejection' ? (i.payload.quantity || 0) : (i.payload.operations || 0);
       by.set(key, row);
     }
-    if (!by.size) return null;
+    if (!by.size && !unread) return null;
     const rows = [...by.values()].sort((a, b) => a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || modelLabel(a.modelId).localeCompare(modelLabel(b.modelId)));
-    return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }),
-      el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('thead', {}, el('tr', {}, ['Date', 'Model', 'Booking', 'Qty', 'State'].map((c, n) => el('th', { scope: 'col', class: n === 3 ? 'num' : null, text: c })))),
+    return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }), leftOutNote(unread),
+      !rows.length ? null : el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('thead', {}, el('tr', {}, ['Date', 'Model', 'Booking', 'Qty', 'State'].map((c, n) => el('th', { scope: 'col', class: n === 3 ? 'num' : null, text: c })))),
         el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', { text: r.kind === 'Rejection' ? 'Rejected wheels' : r.kind === 'Setting' ? 'Setting usage (adds 0)' : 'Rework operations' }),
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));
   }
@@ -6104,7 +6158,7 @@
       const detail = el('div');
       runs.replaceChildren(el('h2', { text: T('Earlier reconciliations · {0}', q.sheetMonth) }),
         list.length ? el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Run' }), el('th', { text: 'Workbook' }), el('th', { class: 'num', text: 'Agree' }), el('th', { class: 'num', text: 'Differ' }), el('th', { class: 'num', text: 'Register only' }), el('th', { class: 'num', text: 'Sheet only' }), el('th', { class: 'num', text: 'Checks failed' }), el('th', { text: 'Month' }), el('th', { scope: 'col' }, el('span', { class: 'sr-only', text: 'Details' })))),
-          el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShort(x.runAt.slice(0, 10))} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
+          el('tbody', {}, list.map(x => el('tr', {}, el('th', { scope: 'row', class: 'nowrap', text: `${fmtShortAt(x.runAt)} ${fmtTime(x.runAt)}` }), el('td', { lang: 'en', class: 'file' }, raw(x.fileName)),
             el('td', { class: 'num', text: fmtN(x.agree) }), el('td', { class: 'num', text: fmtN(x.differs) }), el('td', { class: 'num', text: fmtN(x.registerOnly) }), el('td', { class: 'num', text: fmtN(x.sheetOnly) }),
             el('td', { class: 'num', text: fmtN(x.controls || 0) }), el('td', {}, el('span', { class: 'chip ' + (x.monthComplete ? 'ok' : 'saved'), text: x.monthComplete ? 'Complete' : 'Interim' })),
             el('td', { class: 'nowrap' }, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': T('Open the run of {0}', x.fileName), onclick: async () => {
