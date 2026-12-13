@@ -28,7 +28,7 @@ The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.j
 | Hindi (`i18n_check.js`) | 1034 screen sentences and 187 server sentences, every one with Hindi |
 | Bundle (`bundle.js --check`, committed tree) | bundle **c168cfdef82b5fbc** |
 | Password, plant-identifier and name scans of every line added since `5a157b9` | 0 hits |
-| File-list scan (`r63` list of repository paths) | 1 hit: the path of the repository's own Hindi check script, named in `docs/register/README.md` (added in `364a249`); a repository file, not plant or brand text |
+| File-list scan (`r63` list of repository paths) | 1 hit: the path of the repository's own Hindi check script, named in the register documentation (added in `364a249`); a repository file, not plant or brand text |
 | Mutation testing | **NOT RUN** (discontinued by the owner) |
 | Supervised release-signed tablet | **NOT RUN here**: it needs the physical tablet |
 
