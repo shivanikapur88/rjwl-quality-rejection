@@ -1207,6 +1207,42 @@ Astra's review of `00bc7af` kept PR #81 in draft. It confirmed the earlier fixes
 
 **Release.** Unchanged: approved for the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets or the DPR.
 
+### Astra's seventh R82 review (shifted repeats, version-1 history, returned letter case, machine board)
+
+Astra's review of `1259cd9` kept PR #81 in draft. It confirmed the four earlier cases and the basic checks, and answered the six questions:
+- sending the visible leak result needs no extra confirmation;
+- the "entries" wording is accepted in English and Hindi;
+- a production count of 0 is valid;
+- a missing machine is valid only where the server allows it;
+- the tablet is fit for the supervised diagnostic run.
+
+It reproduced four more cases with synthetic fixtures. All four are inconsistent or malformed answers that the normal server is not known to produce. Each is now fixed and covered by a mocked check in `r82_workflow.js`, which fails on the `1259cd9` tablet and passes now. The server is unchanged.
+
+- **M1, a repeat moved to the next page.** A repeated ID remembered in a row is released only by a read of the **whole** row (no further page). A Refresh that read as many bookings as were shown is no longer taken as proof.
+  - Astra's case: the row `[A, B, C, A, E]` is shown to 4 bookings, so A is held. The row then becomes `[A, B, C, D, A, E]` with an unchanged digest, and Refresh reads `[A, B, C, D]`. R82 released A, although its copy was on the next page.
+  - A hold that comes only from the remembered set is taken off the card before each whole-row judgement, so a row read to its end with "Show the next bookings" is judged afresh. A copy in the answer itself is marked again.
+  - The 51-page bound is unchanged.
+  - Check: `shifted_repeat`, on a server with and without `through`.
+- **M2, two original records.** A tablet entry is removed only when the server's submission has exactly one version-1 record and it matches. Two version-1 records are an ambiguous history, so the entry is kept for reconciliation in either order. R82 compared the first listed: with quantities 3 and 8, the tablet entry of 3 was removed. Check: `outbox_history`.
+- **M3, returned bookings in any letter case.** Repeats are found in the whole returned answer, all pages, before the IDs shown in the list above are left out. IDs are compared in lower case.
+  - The copies of an ID repeated in the returned answer stay listed and held, even when the list above shows the ID. That copy in the list above is held too.
+  - Astra's case: one ID in lower and upper case, quantities 1 and 9. No Correct is offered on any copy.
+  - Check: `returned_case`.
+- **M4, the machine board.** The operator's figures follow the server's machine rules (`RegisterValidation`):
+  - a production count names its machine;
+  - a reject found at GDC or in machining names its machine, while PO, PT and FI book none;
+  - `noRejectsConfirmed` is `true`, `false` or absent, never text.
+  - A booking that breaks these rules is left out with the usual explanation. The board says "Ran, no rejects (confirmed)" only for a tick that is exactly `true`. Even then, while an entry of the shift is left out, it says "Ran; cannot be confirmed while an entry is not shown in full" (with Hindi).
+  - Astra's case: a count of 50 confirmed beside a machining reject of 3 with no machine. The board no longer confirms, and the reject is said to be left out. The text "false" is no confirmation.
+  - Check: `machine_board_confirm`.
+
+**Limit.** A row longer than the 51-page bound keeps a remembered repeat held until it is read to its end with "Show the next bookings". This holds rather than guesses.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

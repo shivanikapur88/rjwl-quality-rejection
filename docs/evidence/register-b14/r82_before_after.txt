@@ -493,3 +493,29 @@ Astra's sixth R82 review (00bc7af): M1-M4 and the left-out wording. Before = 00b
    b14_recovery.js: 194 PASS lines (189 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (only IDs, times and the shift letter differ);
    r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's seventh R82 review (1259cd9): M1-M4. Before = 1259cd9 tablet, after = 8ab407b (bundle fd04121bfa8fd2f4)
+   r82_workflow.js new checks on the 1259cd9 tablet (R6X_WWW): 0 of 4 pass
+     shifted_repeat         FAIL  server with through: after Refresh read [A, B, C, D] (copy of A on the next page), A has no Correct Entry
+     outbox_history         FAIL  version-1 records 3, 8: 1 tablet record(s) left
+     returned_case          FAIL  no Correct on any copy of the repeated returned ID
+     machine_board_confirm  FAIL  count 50 confirmed + machining reject of 3 without a machine: the board never confirms no rejects
+                                  (row: SYN-M1 50 0 Ran, no rejects (confirmed))
+   The same checks on 8ab407b: 4 of 4 pass (r82_workflow.js 26 of 26).
+   Row [A,B,C,A,E] shown to 4, becomes [A,B,C,D,A,E]     before: Refresh read 4, A released (Verify sent)      after: A held, nothing sent (with and without through);
+     (digest unchanged), Refresh                                                                                  the whole row read without the copy releases it
+   Tablet entry 3; one submission, version-1 records 3, 8  before: tablet entry removed (8, 3: kept)              after: kept in either order; one version-1 record of 3 removes it
+   Returned ID in lower and upper case (1 and 9),          before: Correct on both copies                        after: every copy held (3 cards), no Correct
+     lower copy also in the shift list
+   Count 50 confirmed + MC reject of 3 without a machine   before: "Ran, no rejects (confirmed)", reject counted   after: reject left out ("1 entry could not be shown in full and is not counted.");
+                                                           in the summary only                                    board "Ran; cannot be confirmed while an entry is not shown in full"
+   Count 50 with noRejectsConfirmed "false" (text)         before: "Ran, no rejects (confirmed)"                  after: count left out, "No count yet", 1 entry said left out
+   Hindi check: 1034 screen sentences and 187 server refusals (the new board state is a chip label, translated: "चली; जब तक कोई एंट्री
+   पूरी नहीं दिखती, पुष्टि नहीं हो सकती"). Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265).
+   Mocked r60-r81 on 8ab407b: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10, r71 6, r72 7, r73 6,
+   r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS, 0 FAIL.
+   Screenshots (mocked, synthetic): r82_shifted_repeat, r82_returned_case, r82_machine_board_confirm.
+   Full real-API run on 8ab407b (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 198 PASS lines (194 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).

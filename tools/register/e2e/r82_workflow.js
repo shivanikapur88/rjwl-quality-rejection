@@ -1094,7 +1094,7 @@ async function shifted_repeat(browser, base) {
       const correct = cards.first().getByRole('button', { name: 'Correct Entry', exact: true });
       assert.ok(await correct.isDisabled(), how + ': after Refresh read [A, B, C, D] (copy of A on the next page), A has no Correct Entry');
       assert.match(await cards.first().innerText(), MISSING, how + ': A still held');
-      if (through) await shot(page, 'shifted_repeat');
+      if (through) { await cards.first().evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'shifted_repeat'); }
       await correct.evaluate(b => { b.disabled = false; b.click(); });
       await page.waitForTimeout(500);
       assert.deepEqual(sent, [], how + ': no Verify is sent for A');
