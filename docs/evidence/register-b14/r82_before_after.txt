@@ -519,3 +519,36 @@ Astra's seventh R82 review (1259cd9): M1-M4. Before = 1259cd9 tablet, after = 8a
    b14_recovery.js: 198 PASS lines (194 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
    r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's eighth R82 review (d9d117d): M1-M4, the returned hint and two walkthrough waits. Before = d9d117d tablet, after = 9335c28
+(bundle 11a2ed92802a7bdd)
+   r82_workflow.js new checks on the d9d117d tablet (R6X_WWW): 0 of 5 pass
+     receipt_ambiguous  FAIL  new count, ambiguous receipt and look-up: not refused as "a different entry" (state refused, code receipt_mismatch)
+     amended_history    FAIL  version 1 (3) and two version-2 records (5, 7): 1 tablet record(s) left
+     row_total          FAIL  server with through: the row counts 6 but 4 were read: A has no Correct Entry
+     board_capped       FAIL  1,000 of 1,001 listed, count 50 with no rejects ticked: no confirmation (row: SYN-M1 50 0 Ran, no rejects (confirmed))
+     zero_unreadable    FAIL  no confirmed zero production beside an unreadable count (row: SYN-M1 0 0 Confirmed zero production)
+   The same checks on the new code: 5 of 5 pass (r82_workflow.js 31 of 31).
+   Production 3; receipt and look-up list version-1     before: refused as "a different entry", Correct and     after: awaiting under its own number, "The server lists more than one original
+     records 3 and 8                                    Discard offered (Correct books it again under a new    or current version of this entry...", no Correct, no Discard; every send under
+                                                        number: 2 POSTs, 2 IDs)                                the original number
+   The same copy left refused by an earlier build       before: stays refused, Correct offered                  after: looked up again, back to awaiting under its own number
+   Tablet copy 3; server v1 3 and one v2 5 (amended)    before: copy removed                                    after: copy removed (a real amendment)
+   Tablet copy 3; server v1 3 and two v2 records 5, 7   before: copy removed                                    after: copy kept for reconciliation
+   [A,B,C,A,E] shown to 4; Refresh sends [A,B,C,D],     before: A released                                      after: A held, "This row counts 6 bookings, but 4 were read. ... press
+     no further page, row counts 6                                                                              Refresh." (with and without through); 4 of 4 releases it
+   1,000 of 1,001 listed; count 50, no rejects ticked   before: "Ran, no rejects (confirmed)"                   after: "Ran; cannot be confirmed while not every entry of the shift is listed"
+   1,000 of 1,001 listed; count 0                       before: "Confirmed zero production"                     after: "Count 0; cannot be confirmed while not every entry of the shift is listed"
+   Count 0 beside an unreadable count ("5", text)       before: "Confirmed zero production"                     after: "Count 0; cannot be confirmed while an entry is not shown in full"
+   Returned copy that cannot be shown in full           before: "Correct them here; ..."                        after: "Correct the entries that have a Correct button. If an entry cannot be
+                                                                                                               shown in full, refresh or ask the Quality Manager." (Astra's Hindi)
+   Walkthrough "the Quality Manager records being on the shift" and "day 1 shift A in the machining shop is Closed": before, one
+   reading of the screen (failed on Astra's first run, passed on its rerun); after, a bounded wait for that state (the second bound to
+   the machining shop, day 1, shift A and the server's answer for it, as check 09). Both PASS in this run.
+   Hindi check: 1039 screen sentences (1034 + 5) and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed
+   since 364a249: 265 of 265). Mocked r60-r81: all pass with the same counts; shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): r82_receipt_ambiguous, r82_row_total, r82_board_capped.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 203 PASS lines (198 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).

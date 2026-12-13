@@ -1243,6 +1243,50 @@ It reproduced four more cases with synthetic fixtures. All four are inconsistent
 - pending: physical tablet acceptance;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's eighth R82 review (ambiguous history, row totals, incomplete board coverage, walkthrough waits)
+
+Astra's review of `d9d117d` kept PR #81 in draft and kept the supervised diagnostic approval. It confirmed the seventh-review cases and the basic checks. Its additional cases passed 1 of 7 on `d9d117d`. Each finding is now fixed and covered by a mocked check in `r82_workflow.js`. The five new checks fail on the `d9d117d` tablet and pass now. The server and the schema are unchanged.
+
+- **M1 and M2, one history assessment.** The tablet now judges the server's history of an entry in one place (`historyOf`). The send's receipt, the look-up, the settlement (retire) and the operator's refresh all use it. A history is clear only when it has:
+  - exactly one original record (version 1);
+  - exactly one record of the current version (`currentVersion`);
+  - a payload on each.
+
+  Anything else is an ambiguous history.
+  - **M1, an ambiguous receipt.** A receipt or look-up with an ambiguous history is no answer either way. The entry stays awaiting under its own number. It is checked again automatically, and the card says: "The server lists more than one original or current version of this entry, so it cannot be confirmed. It stays here under its own number and is checked again automatically; do not enter it again." (with Hindi). No "Correct and send again" and no Discard are offered.
+    - Astra's case: production 3, with a receipt and look-up that both list version-1 records 3 and 8. R82 recorded "a different entry" and offered Correct; pressing it booked the count again under a new number (2 POSTs, 2 IDs).
+    - A copy that an earlier build left refused as "a different entry" is looked up again. If its history is ambiguous, it goes back to awaiting under its own number.
+    - "Correct and send again" and Discard on such a copy look it up first. They act only while the server still holds a complete entry that differs.
+    - Check: `receipt_ambiguous`.
+  - **M2, the current version.** The tablet copy is removed only when the history is clear and the one original matches what the tablet sent.
+    - A legitimate amendment (one version 2 that differs) still removes the copy, because the tablet sent the original.
+    - Two version-2 records keep it. R82 compared only version 1 and removed it.
+    - Check: `amended_history`.
+- **M3, a contradictory last page.** A remembered repeat in a row is released only when two things hold:
+  - the last page has arrived;
+  - the bookings read are exactly the row's declared total (the server's `total`, which counts every booking of the row).
+
+  A last page short of that total keeps the hold. The row then says "This row counts {0} bookings, but {1} were read. Bookings found repeated earlier stay held until the row is read in full: press Refresh." (with Hindi).
+  - Astra's case: `[A, B, C, A, E]` shown to 4 bookings, then a row that counts 6 but sends `[A, B, C, D]` with no further page. R82 released A.
+  - Check: `row_total`, on a server with and without `through`. A Refresh where 4 of 4 bookings are read releases A.
+  - The 51-page bound is unchanged.
+- **M4, incomplete coverage on the machine board.** The rule stays shift-wide, as Astra asked. While an entry of the shift is not shown in full, or the shift list is cut at its limit (the latest 1,000 of 1,001), the board shows no affirmative confirmation:
+  - no "Ran, no rejects (confirmed)": it shows "Ran; cannot be confirmed while an entry is not shown in full" or "Ran; cannot be confirmed while not every entry of the shift is listed";
+  - no "Confirmed zero production": it shows "Count 0; cannot be confirmed while an entry is not shown in full" or "Count 0; cannot be confirmed while not every entry of the shift is listed".
+
+  The readable counts are still shown. A cut list adds the note "Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed." All of these have Hindi. Checks: `board_capped` (count 50 confirmed, and count 0) and `zero_unreadable` (a count of 0 beside an unreadable count of the same machine).
+- **Returned bookings, the hint (answer 3).** Every returned copy stays listed and held. When a copy cannot be shown in full, the hint now reads "Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.", with Astra's Hindi.
+- **Walkthrough waits (low).** Two checks that failed on Astra's first run now wait, with a time limit, for the state they check, as check 09 does:
+  - "the Quality Manager records being on the shift" waits for "You are on shift here since";
+  - "Machining shop day 1, shift A, closed" waits for the Close button, or for the shift already Closed. It closes the shift, then waits until the card's own chip and the server's answer for that shift both say Closed.
+
+  A timeout is a FAIL with what was on screen and a capture.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
