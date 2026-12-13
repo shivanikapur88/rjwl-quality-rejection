@@ -278,17 +278,29 @@ async function qmFilter(page, view, { shop, date, shift }, end = Infinity) {
 // Astra R82 (twelfth review) L1: the click itself is bounded by what is left of the deadline. Playwright waits for a button to become
 // usable (enabled, visible, still) before it clicks; R82 (eleventh) checked the time before that wait, so an OK enabled only after the
 // deadline was still clicked. Now a click that cannot be made in time is not made: the dialog is cancelled and false is returned
+// R82 Fable check (twelfth review, finding 4): without a deadline (the walkthrough's own calls) a dialog that never opens or an OK
+// that can never be pressed still fails the step (it throws, as before); with one, it is cancelled and false is returned. The fill is
+// bounded and cancelled the same way, and a dialog that opens just after the deadline is waited for briefly so that it is cancelled
+// too, never left open for the caller's next step. After an OK pressed in time, the wait for the server's answer and for the page
+// to settle is bounded by the deadline as well (finding 5)
 const timeLeft = end => Math.max(1, Math.min(30000, end - Date.now()));
 async function dialogOk(page, fill, end = Infinity) {
-  const left = () => timeLeft(end);
-  const cancel = async () => { if (await page.locator('#dlg[open]').count()) await page.click('#dlgCancel', { timeout: 2000 }).catch(() => { }); return false; };
+  const bounded = end !== Infinity, left = () => timeLeft(end);
+  const cancel = async () => {
+    await page.waitForSelector('#dlg[open]', { timeout: 500 }).catch(() => null);
+    if (await page.locator('#dlg[open]').count()) await page.click('#dlgCancel', { timeout: 2000 }).catch(() => { });
+    return false;
+  };
+  const step = async f => { try { await f(); return true; } catch (e) { if (!bounded) throw e; return false; } };
   if (Date.now() >= end) return cancel();
-  try { await page.waitForSelector('#dlg[open]', { timeout: left() }); } catch { return cancel(); }
-  if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v, { timeout: left() });
+  if (!(await step(() => page.waitForSelector('#dlg[open]', { timeout: left() })))) return cancel();
+  if (fill) for (const [sel, v] of Object.entries(fill)) if (!(await step(() => page.locator('#dlg ' + sel).fill(v, { timeout: left() })))) return cancel();
   if (Date.now() >= end) return cancel();
-  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: 15000 }).catch(() => null);
-  try { await page.click('#dlgOk', { timeout: left() }); } catch { return cancel(); }
-  await done; await settle(page);
+  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: bounded ? left() : 15000 }).catch(() => null);
+  if (!(await step(() => page.click('#dlgOk', { timeout: left() })))) return cancel();
+  await done;
+  if (bounded) { await page.waitForLoadState('networkidle', { timeout: left() }).catch(() => { }); await page.waitForTimeout(Math.max(1, Math.min(150, end - Date.now()))); }
+  else await settle(page);
   return true;
 }
 async function approveAll(page, end = Infinity) {
@@ -315,8 +327,9 @@ const byDeadline = (p, end) => Promise.race([p, new Promise(r => setTimeout(() =
 // Astra R82 (eleventh review) L2: the deadline is passed into the steps themselves (approveAll and dialogOk check it immediately before
 // each approval click), and every step still running when the time is up is waited for (it stops at its next check) before this
 // returns, so no approval started here carries on into the caller's next step. `read` (optional) replaces the server read in a check.
-// Astra R82 (twelfth review) L1: the server read is cut off at the deadline (its request is aborted) and the filter's every action
-// is bounded by it, so the wait for running steps at the end never outlasts the deadline by more than one step's clean-up.
+// Astra R82 (twelfth review) L1: the server read is cut off at the deadline (its request is aborted), the filter's every action is
+// bounded by it, and so are the approval clicks and the waits after them. The wait for running steps at the end can outlast the
+// deadline only by a step's clean-up: cancelling a dialog (at most about 2.5 s) or a click that Playwright was already making.
 // `read(end)` (optional) replaces the server read in a check.
 async function approveQueue(page, token, filter, ms = 30000, read = null) {
   const end = Date.now() + ms, q = { shopId: filter.shop, from: filter.date, to: filter.date, shift: filter.shift };

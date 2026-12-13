@@ -1363,31 +1363,39 @@ Astra's review of `e525311` kept PR #81 in draft and kept the supervised diagnos
 
 ### Astra's twelfth R82 review (Cancel during a wait, bounded approval clicks, the inserted identifier only)
 
-Astra's review of `17d87b4` kept PR #81 in draft and kept the supervised diagnostic approval. Astra ran the `e525311` regression package (52 of 52) and the basic suite against `17d87b4`, and found one Medium and three Low items. Each is now covered by a check in `r82_workflow.js`. The three tablet checks fail on the `17d87b4` tablet and pass now. The helper check fails on the `17d87b4` walkthrough helpers. The server and the schema are unchanged.
+Astra's review of `17d87b4` kept PR #81 in draft and kept the supervised diagnostic approval. Astra ran the `e525311` regression package (52 of 52) and the basic suite against `17d87b4`, and found one Medium and three Low items. M1, L1 and L2 are now covered by checks in `r82_workflow.js`: the three tablet checks fail on the `17d87b4` tablet and pass now, and the helper check fails on the `17d87b4` walkthrough helpers. L3 is a change to the diagnostic in `r70_workflow.js`. A complete Fable check of the result followed; its findings are fixed below. The server and the schema are unchanged.
 
 - **M1, Cancel during a wait.** A correction or rebook could still be sent after Cancel:
   - Book again waiting for another tab's rebook lock;
   - a correction waiting for the tablet's read of its saved entries.
 
   In both cases the form disappeared, and the request was sent once the wait ended. Cancel now ends the submission at once. The form's send is allowed only while the form is shown and Cancel has not been pressed, and this is checked after every wait. Nothing is awaited between the last check and the send.
-  - A rebook cancelled before its request was kept keeps nothing and sends nothing.
+  - A rebook cancelled before its request was written keeps nothing new and sends nothing. The write itself asks, inside the rebook lock and immediately before it writes, whether the send was cancelled (Fable check). A Cancel while the request waits for another tab's lock therefore leaves nothing behind. A request kept by an earlier press stays exactly as it was.
   - A rebook cancelled after its request was kept sends nothing. The request keeps its number and version under "Pending rebooks", and the tablet says: 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".' (Hindi: 'रद्द किया गया। कुछ भी नहीं भेजा गया। अनुरोध इस टैबलेट पर "लंबित दोबारा बुकिंग" में रखा गया है।').
+    Only the "Pending rebooks" card is drawn again (or put in before "Returned to me"); an open dialog and the choices on the Start screen stay (Fable check).
   - A correction cancelled during its read sends nothing.
+  - An ordinary Save is saved once pressed (the entry is the tablet's record). If Cancel is pressed while it is being saved, the screen the person moved to stays: no next form is opened over it (Fable check). A failure after the person left the form is shown as a message where they are now.
   - "Send the same request again" and "Check rebook" are unchanged: they are not form sends.
-  - Checks: `cancel_during_lock` (no `POST /rebook`; the request keeps its number under "Pending rebooks") and `cancel_during_read` (no `POST /versions`).
+  - Checks:
+    - `cancel_during_lock`, two parts:
+      - Cancel while waiting for the lock: nothing kept, nothing sent;
+      - Cancel after the request was kept, during the second check: no `POST /rebook`; the request keeps its number under "Pending rebooks".
+    - `cancel_during_read`: no `POST /versions`, after the held read has completed.
 - **L2, only the inserted identifier is kept.** R82 (eleventh) protected every occurrence of an identifier's text in a heading, so wheel number `wheel` left the label before it in lower case ("Leak Test · wheel wheel · Fail").
   - Each identifying value (wheel number, known machine code, rework operation code, booking reference, the person in the handover dialog) is now marked where it is put into the heading text (`idText`). It becomes a text node of its own, which Title Case never changes. Nothing else is protected by its spelling, and the `keep` lists are gone.
-  - `describe()` returns `heading` (marked) and `title` (plain). Text that is not a heading never shows the marks.
+  - `describe()` returns `heading` (marked) and `title` (plain). Text that is not a heading never shows the marks. Data without marks is shown exactly as stored (Fable check).
   - The text after an identifier is treated as the middle of the heading, so a joining word there stays lower case.
   - The hyphen rule (letters and digits across a hyphen) stays as a second guard.
   - Check: `heading_label` ("Leak Test · Wheel wheel · Fail" and "Leak Test · Wheel fail · Fail").
 - **L1, walkthrough approval clicks bounded by the deadline.** Playwright waits for a button to become usable before it clicks. R82 (eleventh) checked the deadline before that wait, so an OK enabled only after the deadline was still clicked. Now:
   - the "Ratify & approve" click and the dialog's OK click are each given the time left as their timeout; a click that cannot be made in time is not made, and the dialog is cancelled;
+  - after an OK pressed in time, the waits for the server's answer and for the page to settle are bounded by the deadline as well. The field fill is bounded and cancelled the same way. A dialog that opens just after the deadline is waited for briefly and cancelled, never left open (Fable check);
+  - without a deadline (the walkthrough's own calls), a dialog that never opens or an OK that can never be pressed still fails the step, as before (Fable check);
   - the server read in `approveQueue` is a fetch aborted at the deadline (`listBy`);
   - every action and wait of the review filter (`qmFilter`) is bounded by the deadline.
 
-  The final Close gate is unchanged.
-  - Check: `approval_actionable`. The dialog opens at once with OK disabled for 1.8 s; the deadline is 1 s. The helper returns within 0.6 s of the deadline, the dialog is cancelled, and no OK is clicked. A read from a server that never answers stops at its 0.8 s deadline. The filter stops at its 0.7 s deadline.
+  The final Close gate is unchanged. The wait for running steps can outlast the deadline only by a step's clean-up (cancelling a dialog, at most about 2.5 s).
+  - Check: `approval_actionable`. The dialog opens at once with OK disabled for 1.8 s; the deadline is 1 s. The helper returns soon after the deadline (the check allows 1.5 s; about 40 ms here), the dialog is cancelled, and no OK is clicked. A read from a server that never answers stops at its 0.8 s deadline. The filter stops at its 0.7 s deadline.
 - **L3, R70 diagnostic.** The two waits that end `m3_group_first_under_one_lock` (the two-booking approval confirmation and the group slot clearing) are now inside the diagnostic block. The diagnostic also reports the message shown and the group slots left. The assertion stays strict, and IndexedDB is not scheduled.
 
 **Release.** Unchanged:

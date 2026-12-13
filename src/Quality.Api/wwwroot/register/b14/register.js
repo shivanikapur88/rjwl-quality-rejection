@@ -63,7 +63,7 @@
   const idText = x => (typeof x === 'string' && x ? ID_OPEN + x.replace(ID_MARKS, '') + ID_CLOSE : x);
   const plainText = s => (typeof s === 'string' ? s.replace(ID_MARKS, '') : s);
   function setText(n, s) {
-    if (typeof s !== 'string' || !s.includes(ID_OPEN)) { n.textContent = plainText(s); return n; }
+    if (typeof s !== 'string' || !s.includes(ID_OPEN)) { n.textContent = s; return n; }   // Fable check finding 9: data shown as it is
     n.textContent = '';
     for (const part of s.split(/(\uE000[^\uE001]*\uE001)/)) {
       if (!part) continue;
@@ -1232,6 +1232,17 @@
    *  the old shift again. The server lists only the signed-in maker's own bookings. */
   const RETURNED_LIMIT = 200;
   let sweeping = null;
+  /** R82 Fable check (twelfth review, finding 2): the "Pending rebooks" card on screen is drawn again with what this tablet keeps, or
+   *  put in before "Returned to me" on the Start or shift screen; nothing else on the screen changes (an open dialog, the choices on
+   *  the Start screen and the screen's place stay). */
+  function showPendingRebooks() {
+    const next = pendingRebooksCard();
+    const sec = document.getElementById('pendRbTitle') && document.getElementById('pendRbTitle').closest('section');
+    if (sec) { if (next) sec.replaceWith(next); else sec.remove(); return; }
+    if (!next || (S.view !== 'start' && S.view !== 'shift')) return;
+    const ret = document.getElementById('retTitle') && document.getElementById('retTitle').closest('section');
+    if (ret && ret.parentNode === $('app')) $('app').insertBefore(next, ret); else $('app').append(next);
+  }
   function sweepInBackground(sess) {
     if (sweeping) return sweeping;
     sweeping = sweepRebooks(sess).catch(() => { }).finally(() => {
@@ -1867,9 +1878,13 @@
   const sameRev = (cur, exp) => (!cur && !exp) || (!!cur && !!exp && cur.id === exp.id && cur.rev === exp.rev);
   /** Writes a request, or a new revision of the same request, and reads it back. `expect` (optional): the request and revision this
    *  write replaces; without it, only an empty slot or the same request may be written. The record written, or null (nothing kept). */
-  async function rbPut(uid, origId, rec, expect) {
+  // R82 Fable check (twelfth review, finding 1): `abort` (optional) is asked inside the lock, immediately before anything is written:
+  // when it says so, nothing is written and 'aborted' is returned (a send cancelled while it waited for the lock keeps nothing new;
+  // a request kept by an earlier press stays exactly as it was)
+  async function rbPut(uid, origId, rec, expect, abort) {
     try {
       return await rbLock(uid, () => {
+        if (abort && abort()) return 'aborted';
         const cur = rbRead(uid, origId);
         if (expect !== undefined ? !sameRev(cur, expect) : (cur && cur.id !== rec.id)) return null;
         const next = { ...rec, v: 2, rev: (cur && cur.id === rec.id ? cur.rev || 1 : 0) + 1, savedAt: rec.savedAt || new Date().toISOString() };
@@ -2141,21 +2156,23 @@
     const here = () => same() && (!shown || shown());
     const say = m => { if (!same()) return; if (onError && here()) onError(m); else toast(m); };
     // Astra R82 (twelfth review) M1: `live` (the form's own send): false once the person pressed Cancel or left the form. It is
-    // asked after every wait; a send cancelled before the request was kept keeps and sends nothing, and one cancelled after keeps
-    // the request as it is (its new number and version) under "Pending rebooks" and sends nothing
+    // asked after every wait. A send cancelled before its request was written keeps nothing new and sends nothing (the write itself
+    // asks it, inside the rebook lock: R82 Fable check, finding 1); one cancelled after keeps the request as it is (its new number
+    // and version) under "Pending rebooks" and sends nothing
     const cancelled = () => !!live && !live();
-    const keptNotSent = async () => {
+    const keptNotSent = () => {
       if (!same()) return;
       toast(CANCELLED_KEPT);
-      if (S.view === 'start' || S.view === 'shift') await operatorHome();   // the screen Cancel led to lists the kept request
+      showPendingRebooks();
     };
     // Astra R82 (tenth review) M1: checked before the request is kept: nothing is kept or sent for an entry this tablet holds as
     // ambiguous. Astra R82 (eleventh review) M2: nor when the tablet could not read its saved entries
     const before = await ambiguityNow(s.submissionId);
     if (cancelled()) return;
     if (before !== 'clear') { say(before === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
-    const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null });
-    if (cancelled()) { if (kept) await keptNotSent(); return; }
+    const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null }, undefined, cancelled);
+    if (kept === 'aborted') return;   // cancelled while it waited for the lock: nothing written, nothing sent
+    if (cancelled()) { if (kept) keptNotSent(); return; }
     if (!kept) {
       say('Not sent: this tablet could not keep the request, so nothing was sent to the server. Close other register tabs or free space on the tablet, then press Book again.');
       return;
@@ -2165,7 +2182,7 @@
     // failed), nothing is sent; the kept request stays on this tablet as it is, with its own new number and version, under "Pending
     // rebooks", so a later send (once the entry is clear) is the same request
     const after = await ambiguityNow(s.submissionId);
-    if (cancelled()) { await keptNotSent(); return; }
+    if (cancelled()) { keptNotSent(); return; }
     if (after !== 'clear') { say(after === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
     let settled = false;
     try {
@@ -2562,6 +2579,7 @@
     form.addEventListener('submit', async ev => {
       ev.preventDefault();
       if (busy) return;   // H3: the first Save is still running
+      const who = S.session, seen = S.visit;   // the person and visit this Save was pressed in
       err.hidden = true;
       // Astra R82 follow-up M1: what is on screen is what is sent. Every control (number, text, date, radio, select, checkbox) is
       // read as it is on screen NOW, all of them before anything is redrawn, also one changed without an input or change event (by a
@@ -2642,12 +2660,18 @@
           const list = await Outbox.forOwner(own).catch(() => null);
           if (!same()) return;
           if (list) S.outbox = list;
+          // R82 Fable check (twelfth review, finding 3): Save was pressed first, so the entry is saved and sent; when Cancel was pressed
+          // (or the form left) while it was being saved, the screen the person moved to stays (no next form opened over it)
+          if (!live()) return;
           if (next && S.ctx.openShift && stationOf(station.code)) { renderForm({ kind, station: stationOf(station.code), saved: describe(kind, payload).title }); return; }
           renderShift();
           return;
         }
       } catch (e) {
-        err.textContent = tr(e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message); err.hidden = false; err.scrollIntoView({ block: 'center' });
+        const m = e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message;
+        // R82 Fable check (twelfth review, finding 3): a failure after the person left the form is said where they are now
+        if (!live()) { if (S.session === who && S.visit === seen && m && !e.late && !e.moved) toast(m); return; }
+        err.textContent = tr(m); err.hidden = false; err.scrollIntoView({ block: 'center' });
         if (e.stale) return;   // B8 (Astra H2): this form's entry was corrected already: Save stays off, Cancel shows the entries
       }
       busy = false; submit.disabled = false;
