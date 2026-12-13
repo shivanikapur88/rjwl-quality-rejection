@@ -319,7 +319,7 @@ async function current_versions(browser, base) {
     assert.ok(await cards.nth(5).getByRole('button', { name: /Return/ }).isEnabled());
     await cards.last().getByRole('button', { name: 'Approve', exact: true }).click();
     await page.locator('#dlgCancel').waitFor({ timeout: 3000 });
-    assert.match(await page.locator('#dlg').innerText(), /Approve version 2\?[\s\S]*Synthetic Defect B/);
+    assert.match(await page.locator('#dlg').innerText(), /Approve Version 2\?[\s\S]*Synthetic Defect B/);
     await page.locator('#dlgCancel').click();
     assert.deepEqual(st.singles, []);
     assert.deepEqual(st.errors, []);
@@ -651,7 +651,7 @@ async function queue_boundary(browser, base) {
       list: u => u.searchParams.get('awaitingOutcome') === 'true' ? all.slice(0, Number(u.searchParams.get('limit')) || 100) : [] });
     const { context, page } = await Q.regPage(browser, base, st, { user: 42 });
     try {
-      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
       await sec.waitFor({ timeout: 6000 });
       const cards = sec.locator('li.entry');
       await cards.nth(99).waitFor({ timeout: 8000 });
@@ -1466,12 +1466,165 @@ async function visible_hold(browser, base) {
   } finally { await context.close(); }
 }
 
+// ---------------------------------------------------------------- Astra R82 tenth review (443a062)
+/** A production booking A whose stored history is ambiguous (two version-1 records, `counts`), kept on the tablet under its own
+ *  number. `returned` and `shiftList` answer the server's lists. Returns once A is awaiting and marked ambiguous. */
+async function ambiguousTablet(browser, base, st, { id, payload, returned = [], shiftList = [], ctx, init, counts = [3, 8] }) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const stored = { submissionId: id, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: counts.map(q => ({ versionNo: 1, payload: { ...payload, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { ctx, init, returned, shiftList,
+    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }),
+    one: x => x.toLowerCase() === id.toLowerCase() ? { json: { submission: stored } } : null });
+  await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+  await page.evaluate(([a, pa, mc, date]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
+    payload: pa, savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null }), [id, payload, H0.mc.code, H0.date]);
+  await page.reload();
+  await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+  await until(page, async () => (r => !!r && r.state === 'awaiting' && r.ambiguous === true)(await page.evaluate(a => Outbox.get(a), id)), 'A awaiting, marked ambiguous');
+  await page.waitForTimeout(600);
+  return { context, page, stored };
+}
+/** A returned, readable copy of production booking `id` (one version, count `produced`). */
+const returnedProduction = (id, produced, payload) => {
+  const H0 = require('./r58_workflow.js').helpers;
+  return { submission: { submissionId: id, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Returned', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { ...payload, produced }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }],
+    decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${H0.date}T08:05:00Z`, versionNo: 1, reasonCode: 'WrongQuantity', note: null }] }, statusText: 'Returned', changesFromPrevious: [] };
+};
+const lettered = n => require('./r58_workflow.js').helpers.uuid(n).replace(/^00000000/, 'abcdef00');
+
+/** Astra R82 tenth review M1: A is ambiguous on the tablet and the returned list holds a readable copy of A. Neither the shift screen
+ *  nor the start screen ("Change station or machines") offers Correct or a rebook for it, and nothing is sent to A's versions. R82 at
+ *  443a062 hid the copy on the shift screen only: the start screen offered Correct, and a correction reached POST .../versions. */
+async function change_station(browser, base) {
+  const a = lettered(8841), pa = { machineId: 1, modelId: 1, produced: 3 };
+  const st = { errors: [] };
+  const { context, page } = await ambiguousTablet(browser, base, st, { id: a, payload: pa, returned: [returnedProduction(a, 3, pa)] });
+  try {
+    const noAction = async where => {
+      assert.equal(await page.getByRole('button', { name: 'Correct', exact: true }).count(), 0, where + ': no Correct for A');
+      assert.equal(await page.getByRole('button', { name: 'Wrong station, day or shift?', exact: true }).count(), 0, where + ': no rebook for A');
+    };
+    await noAction('shift screen');
+    await page.getByRole('button', { name: 'Change station or machines' }).click();
+    await page.locator('select[name=date], input[name=date]').first().waitFor({ timeout: 6000 }).catch(() => { });
+    await page.waitForTimeout(600);
+    await noAction('start screen');
+    const ret = page.locator('section[aria-labelledby=retTitle]');
+    assert.ok(!(await ret.count()) || !/Returned to Me \(1\)|Returned to me \(1\)/.test(await ret.innerText()), 'the start screen does not list A as returned');
+    assert.equal(st.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'nothing sent to A\'s versions');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 tenth M1: A ambiguous, its returned copy offers no Correct or rebook on the shift and the start screen; no POST to versions');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 tenth review M1 (second part): a correction opened BEFORE the entry was marked ambiguous (another tab marks it while the
+ *  form is open) is checked again at Save: nothing is sent, and the form says why. */
+async function correct_recheck(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8851, H0.mc, H0.date, 'S1', { ...H0.mcReject, quantity: 2 }, 'WrongQuantity');
+  const id = r.submission.submissionId;
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r], submit: () => 'abort' });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Correct', exact: true }).first().click();
+    await page.locator('#app form input[name=quantity]').waitFor({ timeout: 6000 });
+    // meanwhile this tablet holds the same entry with an ambiguous history (written as another tab would)
+    await page.evaluate(([a, p, mc, date]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Rejection', stationCode: mc, productionDate: date, shiftCode: 'S1',
+      payload: p, savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'awaiting', attempts: 1, ambiguous: true,
+      lastError: 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.' }),
+      [id, { ...H0.mcReject, quantity: 2 }, H0.mc.code, H0.date]);
+    await page.locator('#app form input[name=quantity]').fill('1');
+    const note = page.locator('#app form input[name=note]'); if (await note.count()) await note.fill('Recounted');
+    await page.locator('#app form button[type=submit]').click();
+    await until(page, async () => /version history is unclear/.test(await page.locator('#app form').innerText().catch(() => '')) || st.posts.some(x => /\/versions$/.test(x.path)), 'the form refuses, or a correction is sent');
+    assert.equal(st.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'no correction sent for the ambiguous entry');
+    assert.match(await page.locator('#app form').innerText(), /version history is unclear/, 'the form says why');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 tenth M1: a correction opened before the entry was marked ambiguous is refused at Save; nothing sent');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 tenth review M2: A's returned copy is listed twice (lower and upper case). The tablet card is A's one card: no
+ *  "Returned to me (2)", no held copies of A, on the shift screen and on the start screen. */
+async function returned_twice(browser, base) {
+  const a = lettered(8861), pa = { machineId: 1, modelId: 1, produced: 3 };
+  const lower = returnedProduction(a, 3, pa), upper = returnedProduction(a.toUpperCase(), 3, pa);
+  const st = { errors: [] };
+  const { context, page } = await ambiguousTablet(browser, base, st, { id: a, payload: pa, returned: [lower, upper] });
+  try {
+    const none = async where => {
+      const ret = page.locator('section[aria-labelledby=retTitle]');
+      const t = (await ret.count()) ? await ret.innerText() : '';
+      assert.doesNotMatch(t, /Returned to me \(\d+\)/i, where + ': A is not listed as returned (' + t.slice(0, 80) + ')');
+      assert.equal(await page.locator('li.entry').filter({ hasText: MISSING }).count(), 0, where + ': no held copy of A');
+    };
+    const card = page.locator('section[aria-labelledby=listTitle] li.entry').filter({ has: page.locator(`code[data-id="${a}"]`) });
+    assert.equal(await card.count(), 1, 'the tablet card is shown once');
+    await none('shift screen');
+    await page.getByRole('button', { name: 'Change station or machines' }).click();
+    await page.waitForTimeout(800);
+    await none('start screen');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 tenth M2: A returned twice (lower and upper case): one tablet card, no "Returned to me" copies');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 tenth review M3: A was saved with "No rejects" ticked. While its history is ambiguous its card does not say no rejects
+ *  are confirmed; it says the choice was made and confirmation is pending. */
+async function held_confirmation(browser, base) {
+  const a = lettered(8871), pa = { machineId: 1, modelId: 1, produced: 3, noRejectsConfirmed: true };
+  const st = { errors: [] };
+  const { context, page } = await ambiguousTablet(browser, base, st, { id: a, payload: pa });
+  try {
+    const card = page.locator('section[aria-labelledby=listTitle] li.entry').filter({ has: page.locator(`code[data-id="${a}"]`) });
+    await until(page, async () => await card.count() === 1, 'the tablet card for A');
+    const t = await card.innerText();
+    assert.doesNotMatch(t, /\(confirmed\)/, 'no "(confirmed)" on the waiting card');
+    assert.match(t, /No rejects was selected when this entry was saved\. Confirmation is pending\./, 'the saved choice, said neutrally');
+    await card.evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'held_confirmation');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 tenth M3: the waiting card says "No rejects was selected when this entry was saved. Confirmation is pending."');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 tenth review, answer 2: the waiting chips with a count present, in English and Hindi, on the 800 × 1280 tablet: a
+ *  machine with production 50 ("No rejects" ticked) or 0 beside the ambiguous A shows the pending chip, and the page does not scroll
+ *  sideways. */
+async function waiting_chips(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const results = [];
+  for (const [lang, produced, want] of [['en', 50, 'Ran — confirmation pending'], ['en', 0, 'Count 0 — confirmation pending'], ['hi', 50, 'चली — पुष्टि बाकी है'], ['hi', 0, 'गिनती 0 — पुष्टि बाकी है']]) {
+    const a = lettered(8880 + results.length), b = H0.uuid(8890 + results.length), pa = { machineId: 1, modelId: 1, produced: 3 };
+    const other = { submission: { submissionId: b, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+      createdAt: `${H0.date}T07:00:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, modelId: 1, produced, noRejectsConfirmed: produced > 0 }, submittedBy: 7, submittedAt: `${H0.date}T07:00:00Z` }], decisions: [] },
+      statusText: 'Awaiting verification', changesFromPrevious: [] };
+    const st = { errors: [] };
+    const ctx = await browser.newContext({ ...H.ctxOpts(), viewport: { width: 800, height: 1280 } });
+    const init = lang === 'hi' ? () => localStorage.setItem('qr.register.lang', 'hi') : undefined;
+    const { context, page } = await ambiguousTablet(browser, base, st, { id: a, payload: pa, shiftList: [other], ctx, init });
+    try {
+      const row = page.locator('section[aria-labelledby=boardTitle] tbody tr').first();
+      await until(page, async () => (await row.innerText()).includes(want), `${lang} ${produced}: the chip "${want}"`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(wide <= 0, `${lang} ${produced}: no sideways scrolling (${wide} px)`);
+      if (lang === 'en' && produced === 50) { await row.evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'waiting_chip'); }
+      assert.deepEqual(st.errors, []);
+      results.push(`${lang} ${produced}: ${want}`);
+    } finally { await context.close(); }
+  }
+  console.log('  r82 tenth chips: ' + results.join('; '));
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
   shifted_repeat, outbox_history, returned_case, machine_board_confirm,
   receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable,
-  later_booking, visible_hold };
+  later_booking, visible_hold,
+  change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

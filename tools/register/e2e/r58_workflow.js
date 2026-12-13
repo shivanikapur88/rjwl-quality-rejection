@@ -182,7 +182,7 @@ async function categoryAsked(browser, base) {
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByLabel('Station').selectOption(gdc.code);
     await dlg.getByRole('button', { name: 'Next' }).click();
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     assert.equal(await form.locator('input[name="category"]:checked').count(), 0, 'no category is chosen for the maker');
     await form.getByText('Choose what was rejected: this station books it differently from where it was booked.').waitFor();
     await form.locator('input[name="machineId"][value="3"]').check({ force: true });
@@ -277,12 +277,12 @@ async function lateAnswer(browser, base) {
       await until(page, () => st.posts.length === 1, 'the request');
       await form.getByRole('button', { name: 'Cancel' }).click();
       await page.getByRole('button', { name: 'Correct', exact: true }).nth(1).click();
-      await form.getByRole('heading', { name: /^Correct: / }).waitFor({ timeout: 3000 });
+      await form.getByRole('heading', { name: /^Correct: /i }).waitFor({ timeout: 3000 });
       await form.locator('input[name="quantity"]').fill('6');
       release();
       await page.getByText(which === 'rebook' ? /Booked again at MC-SYN · .* · shift S2\./ : 'Correction sent for verification.').waitFor({ timeout: 4000 });
       await page.waitForTimeout(400);
-      assert.equal(await form.getByRole('heading', { name: /^Correct: / }).count(), 1, 'the form the person moved to is still there (' + which + ')');
+      assert.equal(await form.getByRole('heading', { name: /^Correct: /i }).count(), 1, 'the form the person moved to is still there (' + which + ')');
       assert.equal(await form.locator('input[name="quantity"]').inputValue(), '6', 'with what they typed');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
@@ -301,7 +301,7 @@ async function backdatedRoster(browser, base) {
     await dlg.getByLabel('Production day').fill(earlier);
     await dlg.getByLabel('Shift').selectOption('S2');
     await dlg.getByRole('button', { name: 'Next' }).click();
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     const read = st.reads.filter(r => r.includes('/stations/')).pop() || '';
     assert.match(read, new RegExp(`/stations/${mc.code}/machines\\?date=${earlier}&shift=S2$`));
     assert.equal(await form.locator('input[name="machineId"][value="9"]').count(), 1, 'the machine of that day is offered');

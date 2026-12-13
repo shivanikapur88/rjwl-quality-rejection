@@ -221,7 +221,7 @@ async function m3_same_minute_welds(browser, base) {
   const rows = () => [weld(idA, `${H.date}T12:00:00Z`), weld(idB, `${H.date}T12:00:01Z`)];
   const { st, context, page, dlg } = await siPage(browser, base, rows, () => ({ json: {} }), () => empty());
   try {
-    const cards = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) }).locator('li.entry');
+    const cards = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) }).locator('li.entry');
     await until(page, async () => (await cards.count()) === 2, 'two welds listed');
     const refs = await cards.locator('p.ref').allInnerTexts();
     assert.equal(refs.length, 2);

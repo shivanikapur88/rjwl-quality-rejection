@@ -186,7 +186,7 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
       // the reply is lost: the POST is cut before it reaches the server
       await page.route('**/api/register/submissions/*/decision', route => { posts++; return route.abort('failed'); });
       await signIn(page, 'qm77.a'); await toReview(page);
-      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+      const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
       await sec.waitFor({ timeout: 10000 });
       const item = sec.locator('li.entry', { hasText: 'Machining fault 1' }).first();
       await item.getByRole('button', { name: 'Rework PASS', exact: true }).click();

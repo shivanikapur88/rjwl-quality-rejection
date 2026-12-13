@@ -129,7 +129,7 @@ async function outcomeList(browser, base) {
     list: u => u.searchParams.get('awaitingOutcome') === 'true' ? [sub] : [] });
   try {
     await routeGroup(page, st, () => ({ json: {} }));
-    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
     await sec.waitFor({ timeout: 4000 });
     assert.match(await sec.innerText(), /Approved/);
     await shot(page, 'r60_si_rework_awaiting_outcome');

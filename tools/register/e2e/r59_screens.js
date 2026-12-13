@@ -312,7 +312,7 @@ async function axeAt(page, name, view) {
     await vp.getByLabel('Review group').selectOption('MR+CRAM'); await settle(vp);
     await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp);
     // R60 (Astra R59 H2): the weld booking is also on the list of rework awaiting PASS/FAIL
-    const awaiting = vp.locator('section', { has: vp.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    const awaiting = vp.locator('section', { has: vp.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
     check('verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart by its reference (R74, R75)', (await awaiting.count()) === 1 && /Weld fault 1/.test(await awaiting.innerText())
       // R75 (Astra R74 M3): told apart by a booking reference and the punch time to the second, never by a position on the page
       && /Another welding punch with the same operation and phenomenon/.test(await awaiting.innerText()) && !/ of 2 on this page/.test(await awaiting.innerText())

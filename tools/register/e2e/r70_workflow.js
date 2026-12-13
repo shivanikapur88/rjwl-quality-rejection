@@ -364,22 +364,43 @@ async function m3_group_first_under_one_lock(browser, base) {
   const items = [{ submissionId: uuid(2001), version: 1 }, { submissionId: uuid(2002), version: 1 }];
   const group = n => JSON.stringify({ groupId: uuid(882000 + n), decision: 'Approve', items, at: `${date}T09:00:00Z`, uid: 42 });
   try {
+    // Astra R82 tenth review: the diagnostic records what the press saw AT its locked decision point: every read of the group slot made
+    // by gpSlotBusy (the check under the signer's lock) with its time and whether a record was there, and the order of the requests
+    const order = [];
+    page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/api/register/')) order.push(`${Date.now()} ${new URL(r.url()).pathname.replace(/^\/api\/register\//, '')}`); });
+    await page.evaluate(prefix => {
+      const get = Storage.prototype.getItem;
+      window.__slotReads = [];
+      Storage.prototype.getItem = function (k) {
+        const v = get.call(this, k);
+        if (typeof k === 'string' && k.startsWith(prefix) && /gpSlotBusy/.test(new Error().stack || '')) window.__slotReads.push({ at: Date.now(), record: v !== null });
+        return v;
+      };
+    }, SLOT);
     // another tab holds the signer's lock (the group's; and the R69 press lock, which R70 no longer uses)
     const h = await holdLocks(context, base, [lockName(base, 42), lockName(base, 42, 'oc')]);
     await press(page, row(PLAIN), 'Rework PASS');
     await until(page, async () => await pendingLock(page, lockName(base, 42)) || await pendingLock(page, lockName(base, 42, 'oc')), 'the press waits for the lock');
     // that tab reserves a group, then releases the lock
     await h.other.evaluate(([k, v]) => localStorage.setItem(k, v), [SLOT + '42', group(1)]);
+    const wroteAt = Date.now();
     await h.release();
+    const releasedAt = Date.now();
     await until(page, () => st.groups.length === 1 || st.decided.length > 0, 'the group, or the press');
     await page.waitForTimeout(300);
     // Astra R82 ninth review: this assertion failed once in Astra's full run and never alone. On a failure it now also says what was
     // sent first and whether this tab could see the other tab's group record at all (a stale cross-tab read of storage, or the test)
     if (st.decided.length) {
       const seen = await page.evaluate(k => localStorage.getItem(k) !== null, SLOT + '42').catch(() => 'unreadable');
-      assert.fail(`the press was not sent (sent ${st.decided.length} press(es) and ${st.groups.length} group(s); group record visible in this tab now: ${seen})`);
+      const reads = await page.evaluate(() => window.__slotReads || []).catch(() => 'unreadable');
+      const rel = x => `${x.at - wroteAt} ms after the write (${x.at - releasedAt} ms after the release): ${x.record ? 'record there' : 'NO record'}`;
+      assert.fail(`the press was not sent (sent ${st.decided.length} press(es) and ${st.groups.length} group(s); group record visible in this tab now: ${seen}; `
+        + `reads at the locked decision point: ${Array.isArray(reads) ? (reads.map(rel).join('; ') || 'none') : reads}; requests in order: ${order.map(o => (Number(o.split(' ')[0]) - wroteAt) + ' ms ' + o.split(' ')[1]).join(', ')})`);
     }
     assert.equal(st.groups.length, 1, 'the group went first');
+    // the diagnostic itself is checked: the press's decision under the lock read the slot and found the group record
+    const seenAt = await page.evaluate(() => window.__slotReads || []);
+    assert.ok(seenAt.some(x => x.record), `the press's locked decision read the group record (reads: ${JSON.stringify(seenAt)})`);
     assert.deepEqual(await kept(page), {}, 'nothing of the press reserved');
     await page.getByText('2 bookings approved and signed.').waitFor({ timeout: 4000 });
     await until(page, async () => Object.keys(await slots(page)).length === 0, 'the group settled');

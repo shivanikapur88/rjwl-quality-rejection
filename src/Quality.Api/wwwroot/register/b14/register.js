@@ -11,6 +11,37 @@
   const S = { visit: 0, aborts: new Set(), session: null, ctx: null, cal: null, catalogue: {}, models: [], entries: [], outbox: [], view: '', q: null, list: [], durable: true, online: navigator.onLine };
 
   // ---------------------------------------------------------------- small helpers
+  /** The owner's instruction (R82, tenth review round): headings are shown in Title Case in English. Only the display changes: the
+   *  sentence-case text stays the translation key, and Hindi is shown as translated. A word that already has a capital or a digit
+   *  (DPR, HOD, SYN-M1, S1) is kept as it is; short joining words stay lower case except at the start of the heading or of a part
+   *  after ':', '·', '—', '→', '(' or '/'. Text inside a <code> element (an entry number) is never changed. */
+  const MINOR_WORDS = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'off', 'on', 'onto', 'per', 'to', 'up', 'via', 'vs', 'with']);
+  const PHRASAL = new Set(['in', 'on', 'up', 'off', 'over', 'out']);
+  function titleCase(s) {
+    if (typeof s !== 'string' || !s) return s;
+    let start = true;
+    // a file name, address or code written as one word (a_b.xlsx, x@y, v1.2) is data: kept exactly as written
+    const asWritten = [];
+    for (const m of s.matchAll(/\S+/g)) if (/[_@\\]|[A-Za-z0-9]\.[A-Za-z0-9]/.test(m[0])) asWritten.push([m.index, m.index + m[0].length]);
+    return s.replace(/[A-Za-z0-9][A-Za-z0-9']*|[:·—→(\/]/g, (w, at) => {
+      if (asWritten.some(([a, b]) => at >= a && at < b)) { start = false; return w; }
+      if (/^[:·—→(\/]$/.test(w)) { start = true; return w; }
+      const first = start; start = false;
+      if (!/^[a-z][a-z']*$/.test(w)) return w;                 // has a capital or a digit: kept
+      // a particle of a phrasal verb is capitalised ("Sign In", "Hand Over"); other joining words stay lower case
+      if (!first && MINOR_WORDS.has(w) && !(PHRASAL.has(w) && /\b(sign|log|hand|check|start|book|set)\s*$/i.test(s.slice(0, at)))) return w;
+      const prev = at > 0 ? s[at - 1] : '';
+      if (/[A-Za-z0-9]/.test(prev)) return w;                  // inside a code such as 3fa85f64: kept
+      return w[0].toUpperCase() + w.slice(1);
+    });
+  }
+  /** Title Case for every text of a heading element (h1–h3) in English; nothing inside <code>. */
+  function titleHeading(n) {
+    if (!n || !/^H[1-3]$/.test(n.tagName) || (typeof I18N !== 'undefined' && I18N.get && I18N.get() === 'hi')) return n;
+    const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
+    for (let x = w.nextNode(); x; x = w.nextNode()) if (!x.asWritten && !(x.parentElement && x.parentElement.closest('code'))) x.nodeValue = titleCase(x.nodeValue);
+    return n;
+  }
   function el(tag, props, ...kids) {
     const n = document.createElement(tag);
     if (tag === 'th' && !(props && props.scope)) n.scope = 'col';   // R82 (Sonnet check G): row headings pass scope 'row'
@@ -29,6 +60,7 @@
     // the keyboard, and is announced by its card's heading
     if (n.classList.contains('scroll')) n.tabIndex = 0;
     if (tag === 'section') labelScrolls(n);
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3') titleHeading(n);
     return n;
   }
   /** R61 (Astra R60 L1): every .scroll wrapper of a section is a region named by the section's heading. el() calls it when a section
@@ -577,7 +609,7 @@
   function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false }) {
     if (dlgDone) dlgDone(null);   // one question at a time
     const d = $('dlg'), form = $('dlgForm'), visit = S.visit;
-    $('dlgTitle').textContent = tr(title); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
+    $('dlgTitle').textContent = tr(title); titleHeading($('dlgTitle')); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
     const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass; ok.disabled = false;
     return new Promise(resolve => {
       // B6 (Astra M1): an answer given after the person on the tablet changed is no answer
@@ -654,7 +686,7 @@
   const kindLabel = k => tr(({ Production: 'Production count', Rejection: 'Reject', Rework: 'Rework', LeakTest: 'Leak test', Transfer: 'Transfer / return', WipCount: 'WIP count' })[k] || k);   // R82 (Fable check 1): the chosen label is translated
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
-  function describe(kind, p) {
+  function describe(kind, p, pending) {
     if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, lines: [] };
     const lines = [];
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
@@ -663,7 +695,8 @@
       case 'Production':
         title = p.produced === 0 ? T('Production · {0}: 0 (did not run)', machineName(p.machineId)) : T('Production · {0}: {1}', machineName(p.machineId), fmtN(p.produced));
         if (md) lines.push(md);
-        if (p.noRejectsConfirmed === true) lines.push(tr('No rejects on this machine this shift (confirmed)'));
+        // Astra R82 (tenth review) M3: an entry whose history is ambiguous is not confirmed, so its saved choice is described neutrally
+        if (p.noRejectsConfirmed === true) lines.push(tr(pending ? NO_REJECTS_PENDING : 'No rejects on this machine this shift (confirmed)'));
         break;
       case 'Rejection':
         title = T('Reject · {0} × {1}', catLabel(p.category) + (p.defect ? ': ' + p.defect : ''), fmtN(p.quantity));
@@ -859,10 +892,27 @@
   // Ninth review: Astra's wording (the assessment also covers a missing record or payload, not only two versions), with the way out:
   // the entry number for the Quality Manager
   const AMBIGUOUS_HISTORY = 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.';
+  /** Astra R82 (tenth review) M3: the saved "No rejects" of an entry whose history is ambiguous (it is not confirmed). */
+  const NO_REJECTS_PENDING = 'No rejects was selected when this entry was saved. Confirmation is pending.';
   /** Astra R82 (ninth review) M2: an entry of this tablet whose server history was found ambiguous (`ambiguous`, kept until the server
    *  answers it either way). It is shown once, as this tablet's own card with its number and the explanation, never hidden behind the
    *  server's copy of the same number, and counted in no figure. */
   const ambiguousLocal = o => !!o && o.ambiguous === true && o.state !== 'refused';
+  /** Astra R82 (tenth review) M1: the signed-in operator's own entries with an ambiguous history (lower-case IDs), whatever screen is
+   *  shown. Every operator screen leaves their server copies out (the shift list, the returned bookings on the shift screen and on
+   *  the start screen, also when repeated in the returned answer) and offers no Correct and no rebook for them. */
+  const ambiguousIds = () => { const me = owner(); return new Set((S.outbox || []).filter(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string').map(o => o.id.toLowerCase())); };
+  /** Astra R82 (tenth review) M1: read again from this tablet's storage just before a correction or a rebook of `id` is opened or sent
+   *  (another tab may have marked it since the screen was drawn). True when the operator's own entry `id` is ambiguous; the read is
+   *  kept as the current outbox while the same visit is on screen. A failed read falls back to the outbox last read. */
+  async function ambiguousNow(id) {
+    if (typeof id !== 'string' || !S.session) return false;
+    const sess = S.session, v0 = S.visit, me = owner();
+    let list = null;
+    try { list = await Outbox.forOwner(me); } catch { list = null; }
+    if (list && S.session === sess && S.visit === v0) S.outbox = list;
+    return (list || S.outbox || []).some(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string' && o.id.toLowerCase() === id.toLowerCase());
+  }
   const ambiguousHistory = (sub, it) => !!sub && typeof sub === 'object' && sub.submissionId === it.id && Array.isArray(sub.versions) && !historyOf(sub).ok;
 
   /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. B3 (Astra H1): the batch is
@@ -1180,7 +1230,11 @@
     // repeated in this answer stay listed here (held, as not shown in full) even when the list above shows the ID (held there too)
     markTwice(S.returned || []);
     const low = x => typeof x === 'string' ? x.toLowerCase() : x, shownLow = new Set([...(shown || [])].map(low));
-    const all = (S.returned || []).filter(v => twice.has(v) || !shownLow.has(low(v?.submission?.submissionId)));
+    // Astra R82 (tenth review) M1, M2: the operator's own ambiguous entries are left out on EVERY screen (the start screen passes no
+    // `shown`), and before the repeated-copy rule: a repeated returned copy of such an ID is not listed either (the tablet's card is
+    // its one card). Other repeated IDs keep their held copies here, as before
+    const amb = ambiguousIds();
+    const all = (S.returned || []).filter(v => !amb.has(low(v?.submission?.submissionId)) && (twice.has(v) || !shownLow.has(low(v?.submission?.submissionId))));
     if (!all.length && !S.returnedError && !S.returnedMore) return null;
     // R63 (Astra R62 L1): a booking returned to the HODs after month-end is not the maker's to correct: it is counted and listed
     // under its own read-only heading, never under "Returned to me" with its "Correct them here"
@@ -1212,6 +1266,7 @@
       } });
       card.append(el('p', { class: 'note', text: 'More returned bookings are waiting, oldest first.' }), el('div', { class: 'row' }, more));
     }
+    card._redraw = () => returnedCard(k, shown);
     return card;
   }
   /** The next page of "Returned to me": after the last booking listed (its time and number). */
@@ -1380,7 +1435,7 @@
     // Astra R82 (ninth review) M2: an entry of this tablet with an ambiguous server history is shown ONCE, as this tablet's card (its
     // number, the explanation and the way to the Quality Manager): every server copy of that number is left out of this list, and
     // the card is counted in no figure (`bad`: it withholds the board's confirmations, as an unreadable booking does)
-    const amb = new Set((S.outbox || []).filter(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string').map(o => o.id.toLowerCase()));
+    const amb = ambiguousIds();
     const server = entries.map(v => serverItem(v)).filter(x => !(typeof x.id === 'string' && amb.has(x.id.toLowerCase())));
     const known = new Set(server.map(x => x.id));
     // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
@@ -1460,8 +1515,9 @@
   const ZERO_NOT_CONFIRMED_CAPPED = 'Count 0; cannot be confirmed while not every entry of the shift is listed';
   // Astra R82 (ninth review) M2: an entry of this tablet whose server history is ambiguous is shown in full (its own card) but is in
   // no figure: the board and the summary say so in their own words, and no machine is shown as confirmed meanwhile
-  const NOT_CONFIRMED_WAITING = 'Ran; cannot be confirmed while an entry awaits a check of its version history';
-  const ZERO_NOT_CONFIRMED_WAITING = 'Count 0; cannot be confirmed while an entry awaits a check of its version history';
+  // Astra R82 (tenth review), answer 2: the shorter chips Astra proposed; the note under the board gives the reason
+  const NOT_CONFIRMED_WAITING = 'Ran — confirmation pending';
+  const ZERO_NOT_CONFIRMED_WAITING = 'Count 0 — confirmation pending';
   const WAITING_ONE = '{0} entry awaits a check of its version history and is not counted.';
   const WAITING_MANY = '{0} entries await a check of their version history and are not counted.';
   const waitingNote = n => n ? el('p', { class: 'note warn', role: 'status', text: Tn(n, WAITING_ONE, WAITING_MANY) }) : null;
@@ -1616,9 +1672,21 @@
   }
 
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
+  /** Astra R82 (tenth review) M1: a Correct or rebook pressed on a server copy whose entry this tablet holds with an ambiguous history
+   *  is refused with the explanation, and the screen is drawn again without that copy. */
+  async function refuseAmbiguous(id, btn) {
+    if (btn) btn.disabled = true;
+    const amb = await ambiguousNow(id);
+    if (btn) btn.disabled = false;
+    if (!amb) return false;
+    toast(AMBIGUOUS_HISTORY);
+    if (S.view === 'shift') renderShift();
+    else { const sec = btn && btn.closest('section'); if (sec && sec.isConnected && typeof sec._redraw === 'function') { const n = sec._redraw(); if (n) sec.replaceWith(n); else sec.remove(); } }
+    return true;
+  }
   function entryCard(item) {
     if (item.src === 'server' && item.bad) return unreadableCard(item.v.submission, false);   // Astra R82 M3
-    const d = describe(item.kind, item.payload);
+    const d = describe(item.kind, item.payload, item.src === 'tablet' && ambiguousLocal(item.o));
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
     const meta = [item.station, T(item.src === 'tablet' ? 'saved {0}' : 'punched {0}', fmtTime(item.at))];
@@ -1701,10 +1769,10 @@
       else if (!own && s.status === 'Returned' && !s.amendsSubmissionId) li.append(el('p', { class: 'note', text: 'This station is no longer assigned to you, so it cannot be corrected here. Book it again at your station if that is where it belongs, or ask the Quality Manager.' }));
       else if (!own && s.status === 'Submitted' && !s.amendsSubmissionId) li.append(el('p', { class: 'note', text: 'This station is no longer assigned to you, so you cannot correct this booking. Ask the Quality Manager if it is wrong.' }));
       if ((s.status === 'Returned' || s.status === 'Submitted') && !s.amendsSubmissionId && own && !hodDue)
-        row.append(el('button', { type: 'button', class: s.status === 'Returned' ? 'btn primary' : 'btn', text: 'Correct', onclick: () => renderForm({ kind: s.kind, station: stationOf(s.stationCode), initial: item.payload, correct: s }) }));
+        row.append(el('button', { type: 'button', class: s.status === 'Returned' ? 'btn primary' : 'btn', text: 'Correct', onclick: async ev => { if (await refuseAmbiguous(s.submissionId, ev.currentTarget)) return; renderForm({ kind: s.kind, station: stationOf(s.stationCode), initial: item.payload, correct: s }); } }));
       // R56 (Astra R55 H2): a booking at the wrong station, day or shift is booked again at the right one (a new, linked entry)
       if (s.status === 'Returned' && !s.amendsSubmissionId && !s.isReversal && S.ctx.registerRole === 'Operator' && s.createdBy === S.session.userId && !hodDue)
-        row.append(el('button', { type: 'button', class: 'btn', text: 'Wrong station, day or shift?', onclick: () => rebook(item) }));
+        row.append(el('button', { type: 'button', class: 'btn', text: 'Wrong station, day or shift?', onclick: async ev => { if (await refuseAmbiguous(s.submissionId, ev.currentTarget)) return; rebook(item); } }));
       if (s.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === s.createdBy && last.duplicateOf)
         li.append(el('p', { class: 'note', text: T('Booked again as entry {0}. {1}', String(last.duplicateOf).slice(0, 8), last.note || '') }));
     }
@@ -2016,6 +2084,8 @@
     const sess = S.session, uid = sess.userId, v0 = S.visit, same = () => S.session === sess && S.visit === v0;
     const here = () => same() && (!shown || shown());
     const say = m => { if (!same()) return; if (onError && here()) onError(m); else toast(m); };
+    // Astra R82 (tenth review) M1: checked again just before sending: nothing is sent for an entry this tablet holds as ambiguous
+    if (await ambiguousNow(s.submissionId)) { say(AMBIGUOUS_HISTORY); return; }
     const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null });
     if (!kept) {
       say('Not sent: this tablet could not keep the request, so nothing was sent to the server. Close other register tabs or free space on the tablet, then press Book again.');
@@ -2451,6 +2521,11 @@
           return;
         } else if (opts.correct) {
           const sess0 = S.session;
+          // Astra R82 (tenth review) M1: checked again just before sending: no correction of an entry this tablet holds as ambiguous
+          if (await ambiguousNow(opts.correct.submissionId)) {
+            if (S.session !== sess0) return;
+            err.textContent = tr(AMBIGUOUS_HISTORY); err.hidden = false; err.scrollIntoView({ block: 'center' }); busy = false; submit.disabled = false; return;
+          }
           const fixed = await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
           if (S.session !== sess0) return;
           // R56 (Astra R55 L1): with two-level review an ordinary booking goes back to the verifier, not to approval.
@@ -6214,7 +6289,7 @@
   // for the morning dashboard's "Upload sheets".
   const RECON_STATUS = { Agree: ['ok', 'Agrees'], Differs: ['returned', 'Differs'], 'Register only': ['saved', 'Register only'], 'Sheet only': ['saved', 'Sheet only'] };
   const LEVELS = { Day: 'Day total', Model: 'Model', Defect: 'Defect (month)', Rework: 'Rework' };
-  const raw = x => document.createTextNode(String(x));   // names and file names as written (never translated)
+  const raw = x => { const n = document.createTextNode(String(x)); n.asWritten = true; return n; };   // names and file names as written (never translated, never put in Title Case)
   function reconVerdict(n) {
     const bad = n.differs + n.registerOnly + n.sheetOnly, compared = n.agree + bad;
     if (!compared) return tr('No figures to compare: neither the register nor the sheets record a figure on the dates compared.');
@@ -6408,7 +6483,7 @@
     const say = s => { try { return tr(s); } catch { return s; } };
     document.body.setAttribute('data-incomplete', wrong.join(' '));
     const box = document.createElement('section'); box.className = 'card'; box.id = 'incomplete'; box.setAttribute('role', 'alert');
-    const h = document.createElement('h2'); h.textContent = say('The register did not finish updating on this tablet');
+    const h = document.createElement('h2'); h.textContent = say('The register did not finish updating on this tablet'); try { titleHeading(h); } catch { }
     const p1 = document.createElement('p'); p1.className = 'note bad';
     p1.textContent = say('Some of its files are from another version, so the register stopped before opening the entries saved on this tablet. Nothing was sent, changed or deleted.');
     const p2 = document.createElement('p'); p2.className = 'meta'; p2.lang = 'en'; p2.textContent = (BUILD + ' · ') + wrong.map(f => f + ': ' + (files[f] === undefined ? 'not loaded' : files[f])).join(', ');
@@ -6600,7 +6675,7 @@
   // ---------------------------------------------------------------- language (English / हिन्दी), kept on this tablet
   function applyStatic() {
     document.title = tr('Shop-floor register');
-    document.querySelectorAll('[data-t]').forEach(n => { n.textContent = tr(n.dataset.t); });
+    document.querySelectorAll('[data-t]').forEach(n => { n.textContent = tr(n.dataset.t); titleHeading(n); });
     const b = $('lang'); const hi = I18N.get() === 'hi';
     b.textContent = hi ? 'English' : 'हिन्दी';
     b.setAttribute('lang', hi ? 'en' : 'hi');

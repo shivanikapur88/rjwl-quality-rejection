@@ -58,7 +58,7 @@ async function verifier(browser, base) {
   const st = { errors: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42);
   try {
-    await page.getByRole('heading', { name: /Bookings to verify \(11\)/ }).waitFor();
+    await page.getByRole('heading', { name: /Bookings to verify \(11\)/i }).waitFor();
     assert.equal(st.summaryReads[0], 'Submitted', 'the verifier starts on bookings awaiting verification');
     assert.match(await page.locator('#who').innerText(), /Section Incharge \(verifier\)/);
     const rows = page.locator('table.summary > tbody > tr');
@@ -83,7 +83,7 @@ async function verifier(browser, base) {
     assert.deepEqual([st.decisions[0].decision, st.decisions[0].version, st.decisions[0].reasonCode], ['Verify', 1, null]);
     assert.match(st.decisions[0].id, /15$/);
     // Wrong Entry on booking #19: a reason is required, Other needs a note
-    await page.getByRole('heading', { name: /Bookings to verify/ }).waitFor();
+    await page.getByRole('heading', { name: /Bookings to verify/i }).waitFor();
     // after a decision the list is read again with the filters and the open row kept: the reviewer carries on with the next booking
     assert.equal(await page.getByLabel('Defect').inputValue(), 'Synthetic Defect A');
     await page.locator('table.summary > tbody > tr').nth(0).getByRole('button', { name: 'Close' }).waitFor();
@@ -110,7 +110,7 @@ async function approver(browser, base) {
   const st = { errors: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 42);
   try {
-    await page.getByRole('heading', { name: /Verified bookings to approve \(11\)/ }).waitFor();
+    await page.getByRole('heading', { name: /Verified bookings to approve \(11\)/i }).waitFor();
     assert.equal(st.summaryReads[0], 'Verified', 'the approver starts on verified bookings');
     assert.match(await page.locator('#who').innerText(), /HOD \(approver\)/);
     await page.locator('table.summary > tbody > tr').nth(0).getByRole('button', { name: 'Open' }).click();

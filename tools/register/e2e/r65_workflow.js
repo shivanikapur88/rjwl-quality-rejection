@@ -407,7 +407,7 @@ async function siPage(browser, base, rows, answer) {
     const a = echoed(answer(call, st.decided.length) || {}, decisionOf(call));   // R73: the register's echo
     return route.fulfill({ status: a.status || 200, json: a.json ?? {} });
   });
-  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, sec, row, listReads: () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length };
@@ -461,7 +461,7 @@ async function m6_operation_required(browser, base) {
     const bad = [['Synthetic empty amendment', 'an empty payload'], ['Synthetic zero operations', '0 operations'], ['Synthetic part operation', '1.5 operations'],
       ['Synthetic blank operation', 'a blank operation'], ['Synthetic booked with no count', 'no count as booked']];
     // the first row's payload is {}: found by its amendment note, the only row with no title of its own
-    const rowsAll = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) }).locator('li.entry');
+    const rowsAll = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) }).locator('li.entry');
     await until(page, async () => (await rowsAll.count()) === 6, 'six rows');
     const first = rowsAll.first();
     await first.getByText(REASON).waitFor({ timeout: 4000 });

@@ -94,13 +94,13 @@ async function filterReset(browser, base) {
     : { status: 'Submitted', twoLevel: true, entries: 1, truncated: false, total: 1, groups: [group('a', 'Rejection', 1, 'Synthetic Defect A', 'Submitted', [rej(50, 1, 'Synthetic Defect A')])] };
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42, { summary });
   try {
-    await page.getByRole('heading', { name: /Bookings to verify \(1\)/ }).waitFor();
+    await page.getByRole('heading', { name: /Bookings to verify \(1\)/i }).waitFor();
     await page.getByLabel('Model').selectOption({ label: 'SYN-MODEL-A' });
     await page.getByLabel('Defect').selectOption({ label: 'Synthetic Defect A' });
     await page.getByLabel('To', { exact: true }).fill(other);
     await page.getByLabel('From', { exact: true }).fill(other);
-    await page.getByRole('heading', { name: /Bookings to verify \(2\)/ }).waitFor({ timeout: 4000 }).catch(async () =>
-      assert.fail('after the day changed: ' + await page.getByRole('heading', { name: /Bookings to verify/ }).innerText()));
+    await page.getByRole('heading', { name: /Bookings to verify \(2\)/i }).waitFor({ timeout: 4000 }).catch(async () =>
+      assert.fail('after the day changed: ' + await page.getByRole('heading', { name: /Bookings to verify/i }).innerText()));
     assert.equal(await page.getByLabel('Model').inputValue(), '', 'the selector shows "All models" and the list agrees');
     assert.equal(await page.getByLabel('Defect').inputValue(), '');
     assert.equal(await page.locator('table.summary > tbody > tr').count(), 1);

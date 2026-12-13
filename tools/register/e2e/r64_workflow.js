@@ -314,14 +314,14 @@ async function m4_effective_rework_shown(browser, base) {
   });
   const listReads = () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length;
   try {
-    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
     await sec.waitFor({ timeout: 4000 });
     const row = hasText => sec.locator('li.entry', { hasText });
     const am = row('Synthetic face fault (amended)');
     await am.waitFor({ timeout: 4000 });
     const amText = await am.innerText();
-    assert.match(amText, /FACE × 2 operations/, 'the amended operation and quantity: ' + amText);
-    assert.doesNotMatch(amText, /BORE|× 1 operation|Synthetic bore fault/, 'not the original booking');
+    assert.match(amText, /FACE × 2 operations/i, 'the amended operation and quantity: ' + amText);
+    assert.doesNotMatch(amText, /BORE|× 1 operation\b|Synthetic bore fault/i, 'not the original booking');
     assert.match(amText, new RegExp(`${mc.code} · `), 'the original booking\'s station');
     await am.getByText(AS_AMENDED(uuid(1461))).waitFor({ timeout: 2000 });
     assert.equal(await row('Synthetic plain fault').getByText(/As amended/).count(), 0, 'a booking as booked has no note');

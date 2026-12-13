@@ -87,7 +87,7 @@ async function rebookLost(browser, base) {
     await dlg.getByLabel('Shift').selectOption('S2');
     await dlg.getByRole('button', { name: 'Next' }).click();
     const form = page.locator('#app form');
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     await form.getByLabel('Note (optional)').fill('punched on the wrong shift');
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the first rebook request');
@@ -192,7 +192,7 @@ async function returnedToMe(browser, base) {
       await until(page, () => st.posts.length === 1, 'the correction');
       assert.match(st.posts[0].path, new RegExp(`/submissions/${uuid(503)}/versions$`));
       await page.getByText('Correction sent for verification.').waitFor({ timeout: 3000 });
-      await page.getByRole('heading', { name: open ? /Machining · Shift S1/ : 'Start your shift' }).waitFor({ timeout: 3000 });
+      await page.getByRole('heading', { name: open ? /Machining · Shift S1/i : 'Start your shift' }).waitFor({ timeout: 3000 });
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
