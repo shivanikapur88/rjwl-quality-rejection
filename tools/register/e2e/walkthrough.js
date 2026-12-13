@@ -286,6 +286,23 @@ async function approveAll(page) {
   return n;
 }
 
+/** Astra R82 ninth review (intermittent B3 H4): approveAll stops at the first moment no "Ratify & approve" button is drawn, which a
+ *  redraw can also produce. This approves until the SERVER lists no booking of the shift awaiting a decision (Submitted or Verified),
+ *  drawing the review list again between rounds, within a time limit. It never closes anything; the caller's Close assertion is
+ *  unchanged. Returns { ok, n, left } (left: bookings still awaiting when the time ran out). */
+async function approveQueue(page, token, filter, ms = 30000) {
+  const end = Date.now() + ms, q = { shopId: filter.shop, from: filter.date, to: filter.date, shift: filter.shift };
+  let n = 0, left = [];
+  while (true) {
+    n += await approveAll(page).catch(() => 0);
+    left = (await list(token, q)).filter(v => ['Submitted', 'Verified'].includes(v.submission.status));
+    if (!left.length || Date.now() >= end) break;
+    await page.waitForTimeout(500);
+    await qmFilter(page, 'review', filter);
+  }
+  return { ok: !left.length, n, left: left.length };
+}
+
 // ------------------------------------------------------------------------------------------------------------ server facts (read through the API)
 async function list(token, q) { return (await call(token, 'GET', '/api/register/submissions?limit=1000&' + new URLSearchParams(q))).body; }
 const cur = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
@@ -1484,7 +1501,10 @@ async function main() {
     await tp.waitForFunction(() => !document.body.innerText.includes('still on this tablet'), null, { timeout: 30000 });
     await tp.getByRole('button', { name: 'Close my shift' }).click(); await tp.waitForSelector('select[name=date]'); await settle(tp);
     check('B3 H4: once the entry is sent, the operator hands over', await onStart(tp));
-    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' }); await approveAll(q3p);
+    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' });
+    // Astra R82 ninth review: the final Close is pressed only once the server lists nothing of this shift awaiting approval (a redraw
+    // could end approveAll early, leaving 15 bookings awaiting and the shift with exceptions open)
+    const queueB = await approveQueue(q3p, tok.qm, { shop: GDC, date: D2, shift: 'B' });
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
     const readyFinal = await waitHandover(q3p, wantB, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'b3_h4_before_final');
     if (readyFinal.ok && readyFinal.s.closeBtn) await closeHandover(q3p);
@@ -1492,7 +1512,7 @@ async function main() {
       api.status === 'Closed' && s.closedChip && !s.closeBtn && !s.pending.length && !(api.handovers || []).length
       && !s.exceptions.some(x => x.includes('Handover not confirmed'))
       && (api.attendance || []).some(a => isGdcOperator(a) && a.handoverAt), 'b3_h4_close_card') : readyFinal;
-    check('B3 H4: after the handover the QM closes the shift', finalB.ok, finalB.detail);
+    check('B3 H4: after the handover the QM closes the shift', finalB.ok, (queueB.ok ? '' : `${queueB.left} booking(s) of the shift still awaiting approval after 30 s; `) + (finalB.detail || ''));
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B3 H4: the resent entry is stored once', rem(bl, 'SYN-B3-RESEND').length === 1);
 

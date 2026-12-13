@@ -373,7 +373,12 @@ async function m3_group_first_under_one_lock(browser, base) {
     await h.release();
     await until(page, () => st.groups.length === 1 || st.decided.length > 0, 'the group, or the press');
     await page.waitForTimeout(300);
-    assert.equal(st.decided.length, 0, 'the press was not sent');
+    // Astra R82 ninth review: this assertion failed once in Astra's full run and never alone. On a failure it now also says what was
+    // sent first and whether this tab could see the other tab's group record at all (a stale cross-tab read of storage, or the test)
+    if (st.decided.length) {
+      const seen = await page.evaluate(k => localStorage.getItem(k) !== null, SLOT + '42').catch(() => 'unreadable');
+      assert.fail(`the press was not sent (sent ${st.decided.length} press(es) and ${st.groups.length} group(s); group record visible in this tab now: ${seen})`);
+    }
     assert.equal(st.groups.length, 1, 'the group went first');
     assert.deepEqual(await kept(page), {}, 'nothing of the press reserved');
     await page.getByText('2 bookings approved and signed.').waitFor({ timeout: 4000 });

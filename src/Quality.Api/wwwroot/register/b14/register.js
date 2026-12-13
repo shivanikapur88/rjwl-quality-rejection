@@ -856,7 +856,13 @@
   }
   /** Astra R82 (eighth review) M1: the server's answer names this entry but its history is ambiguous. Not an answer: the entry stays
    *  awaiting under its own number, never offered for correction under a new number or discarded as though disproved. */
-  const AMBIGUOUS_HISTORY = 'The server lists more than one original or current version of this entry, so it cannot be confirmed. It stays here under its own number and is checked again automatically; do not enter it again.';
+  // Ninth review: Astra's wording (the assessment also covers a missing record or payload, not only two versions), with the way out:
+  // the entry number for the Quality Manager
+  const AMBIGUOUS_HISTORY = 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.';
+  /** Astra R82 (ninth review) M2: an entry of this tablet whose server history was found ambiguous (`ambiguous`, kept until the server
+   *  answers it either way). It is shown once, as this tablet's own card with its number and the explanation, never hidden behind the
+   *  server's copy of the same number, and counted in no figure. */
+  const ambiguousLocal = o => !!o && o.ambiguous === true && o.state !== 'refused';
   const ambiguousHistory = (sub, it) => !!sub && typeof sub === 'object' && sub.submissionId === it.id && Array.isArray(sub.versions) && !historyOf(sub).ok;
 
   /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. B3 (Astra H1): the batch is
@@ -958,9 +964,13 @@
             // awaiting confirmation under its own number and is sent again (the server answers a repeat with the stored entry). It is
             // never offered for correction under a new number on such an answer. Astra R82 (eighth review) M1: nor on a receipt whose
             // history is ambiguous (two originals, two current versions), said as such
-            const why = ambiguousHistory(sub, it) ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
-            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; });
-            if (mine()) scheduleRetry(); break;
+            const amb = ambiguousHistory(sub, it), why = amb ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
+            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; if (amb) x.ambiguous = true; });
+            // Astra R82 (ninth review) M1: an ambiguous history belongs to THIS entry, not to the server or the network: it is checked
+            // again later (with backoff) and the entries after it are still sent. A receipt that says nothing (201 {}) stops the batch.
+            if (mine()) scheduleRetry();
+            if (amb) continue;
+            break;
           }
           if (holdsEntry(sub, it, sess.userId)) {
             await Outbox.del(it.id).catch(() => { }); backoff = 5000;
@@ -972,12 +982,15 @@
             const found = await reconcile(it, sess);
             if (found === 'held') { changed = true; backoff = 5000; if (mine()) toast('Entry received. Do not enter it again.'); continue; }
             if (found === 'mismatch') await update(it.id, x => {   // the server holds another entry under this number: kept, never marked received
-              Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, code: 'receipt_mismatch', lastError: 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' });
+              Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, code: 'receipt_mismatch', lastError: 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' });
             });
             else {
-              const why = found === 'ambiguous' ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
-              await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; });
-              if (mine()) scheduleRetry(); break;
+              const amb = found === 'ambiguous', why = amb ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
+              await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; if (amb) x.ambiguous = true; });
+              // Astra R82 (ninth review) M1: as above, the entries after an ambiguous one are still sent
+              if (mine()) scheduleRetry();
+              if (amb) continue;
+              break;
             }
           }
         } else if (r.status === 401) { await update(it.id, x => { x.sending = null; }); if (mine()) sessionExpired(); break; }
@@ -1007,14 +1020,14 @@
           // Astra R82 (eighth review) M1: the server holds this number with an ambiguous history: a refusal of this send does not
           // disprove the entry, so it stays awaiting under its own number (never Correct under a new one, never Discard)
           if (found === 'ambiguous') {
-            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = AMBIGUOUS_HISTORY; });
+            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = AMBIGUOUS_HISTORY; x.ambiguous = true; });
             if (mine()) scheduleRetry(); continue;
           }
           if (priorUnknown && found === 'unavailable') {
             await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = 'Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.'; });
             if (mine()) scheduleRetry(); continue;
           }
-          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
+          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, ambiguous: false, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
             lastError: found === 'mismatch' ? 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' : problem(r),
             code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code }));
           if (mine()) toast('An entry was not accepted. Open it to correct it.');
@@ -1179,7 +1192,9 @@
       // Astra R82 (eighth review), answer 3: when a copy here cannot be shown in full (held), the hint says which ones to correct and
       // what to do about the others; every copy stays listed
       el('p', { class: 'hint', text: mine.some(v => serverItem(v, true).bad)
-        ? (k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.' : 'Bookings that a reviewer sent back to you. Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.')
+        // Astra R82 (ninth review), low: a held ID repeated in the returned answer is shown in both lists, so this opening never
+        // says "not in the list above"
+        ? 'Bookings that a reviewer sent back to you. Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.'
         : (k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct them here; you do not need to start that shift again.' : 'Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.') }));
     if (S.returnedError) card.append(el('p', { class: 'note warn', role: 'status', text: 'The bookings returned to you could not be loaded. They are listed once the server answers.' }));
     if (mine.length) card.append(el('ul', { class: 'list' }, mine.map(line)));
@@ -1360,12 +1375,20 @@
     // Astra R82 (seventh review) M3: an ID repeated in the returned answer holds its copy in this list too (both copies are held)
     const retTwice = returnedTwice();
     for (const v of entries) { const sub = v && typeof v === 'object' ? v.submission : null; if (sub && typeof sub.submissionId === 'string' && retTwice.has(sub.submissionId.toLowerCase())) { twice.add(v); twice.add(sub); } }
-    const server = entries.map(v => serverItem(v));
-    const known = new Set(server.map(x => x.id));
-    // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
     // B8 (Astra H3): only the signed-in person's own tablet entries, whatever the list holds
     const me = owner();
-    const local = (S.outbox || []).filter(o => o.owner === me && (!known.has(o.id) || o.state === 'refused')).map(o => ({ src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) }));
+    // Astra R82 (ninth review) M2: an entry of this tablet with an ambiguous server history is shown ONCE, as this tablet's card (its
+    // number, the explanation and the way to the Quality Manager): every server copy of that number is left out of this list, and
+    // the card is counted in no figure (`bad`: it withholds the board's confirmations, as an unreadable booking does)
+    const amb = new Set((S.outbox || []).filter(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string').map(o => o.id.toLowerCase()));
+    const server = entries.map(v => serverItem(v)).filter(x => !(typeof x.id === 'string' && amb.has(x.id.toLowerCase())));
+    const known = new Set(server.map(x => x.id));
+    // a tablet copy with the id of a server entry it does not match stays visible (never hidden behind the server copy)
+    const local = (S.outbox || []).filter(o => o.owner === me && (!known.has(o.id) || o.state === 'refused' || ambiguousLocal(o))).map(o => {
+      const x = { src: 'tablet', id: o.id, kind: o.kind, station: o.stationCode, payload: o.payload, at: o.savedAt, o, other: !(o.productionDate === k.date && o.shiftCode === k.shift) };
+      if (ambiguousLocal(o)) x.bad = true;
+      return x;
+    });
     return [...local, ...server].sort((a, b) => compareTimes(b.at, a.at));
   }
   // Never show an earlier payload under a later version number, even for a partial response.
@@ -1435,6 +1458,13 @@
   const ZERO_NOT_CONFIRMED_LEFT_OUT = 'Count 0; cannot be confirmed while an entry is not shown in full';
   const NOT_CONFIRMED_CAPPED = 'Ran; cannot be confirmed while not every entry of the shift is listed';
   const ZERO_NOT_CONFIRMED_CAPPED = 'Count 0; cannot be confirmed while not every entry of the shift is listed';
+  // Astra R82 (ninth review) M2: an entry of this tablet whose server history is ambiguous is shown in full (its own card) but is in
+  // no figure: the board and the summary say so in their own words, and no machine is shown as confirmed meanwhile
+  const NOT_CONFIRMED_WAITING = 'Ran; cannot be confirmed while an entry awaits a check of its version history';
+  const ZERO_NOT_CONFIRMED_WAITING = 'Count 0; cannot be confirmed while an entry awaits a check of its version history';
+  const WAITING_ONE = '{0} entry awaits a check of its version history and is not counted.';
+  const WAITING_MANY = '{0} entries await a check of their version history and are not counted.';
+  const waitingNote = n => n ? el('p', { class: 'note warn', role: 'status', text: Tn(n, WAITING_ONE, WAITING_MANY) }) : null;
   const LEFT_OUT_ONE = '{0} entry could not be shown in full and is not counted.';
   const LEFT_OUT_MANY = '{0} entries could not be shown in full and are not counted.';
   // Astra R82 follow-up M1: the form's controls whose key in the values differs from their name, the choices other choices depend
@@ -1519,11 +1549,13 @@
     // R54 (Astra M2): without a current server list the board counts only this tablet's own entries (rows of an older read are not
     // presented as figures)
     // Astra R82 M3: bookings that cannot be shown in full are counted in no figure, and the board and the summary say how many
-    const unread = unknown ? 0 : mine.filter(i => i.bad).length, counted = mine.filter(i => !i.bad);
+    const unread = unknown ? 0 : mine.filter(i => i.bad && i.src !== 'tablet').length, counted = mine.filter(i => !i.bad);
+    // Astra R82 (ninth review) M2: this tablet's entries awaiting a check of an ambiguous history (shown, counted in no figure)
+    const waiting = mine.filter(i => i.bad && i.src === 'tablet').length;
     // Astra R82 (eighth review) M4: a list cut at its limit (the latest 1,000 of 1,001) leaves entries of the shift out just as an
     // unreadable one does: no machine is then shown as confirmed (zero production or no rejects)
     const listed = (S.entries || []).length, capped = !unknown && listed >= LIST_LIMIT && S.totals !== listed;
-    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : counted, unknown, unread, capped));
+    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
     if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
@@ -1533,15 +1565,15 @@
     if (!items.length) { if (!unknown) listCard.append(el('p', { class: 'muted', text: 'Nothing punched yet.' })); }
     else listCard.append(el('ul', { class: 'list' }, items.map(entryCard)));
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
-    const summary = unknown ? null : makerSummary(counted, unread);
+    const summary = unknown ? null : makerSummary(counted, unread, waiting);
     if (summary) left.append(summary);
-    $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server').map(i => i.id)))].filter(Boolean));
+    $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
-  function machineBoard(machines, items, unknown, unread = 0, capped = false) {
+  function machineBoard(machines, items, unknown, unread = 0, capped = false, waiting = 0) {
     const rows = machines.map(m => {
       // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
       const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
@@ -1563,19 +1595,21 @@
       if (produced === null) { state = 'No count yet'; cls = 'missing'; }
       // Astra R82 (eighth review) M4: nor "confirmed zero production" while an entry of the shift is left out (unreadable, or beyond
       // a list cut at its limit): it may be another count of this machine. The readable count is still shown, with why
-      else if (produced === 0 && (unread || capped)) { state = unread ? ZERO_NOT_CONFIRMED_LEFT_OUT : ZERO_NOT_CONFIRMED_CAPPED; cls = 'missing'; }
+      else if (produced === 0 && (unread || capped || waiting)) { state = unread ? ZERO_NOT_CONFIRMED_LEFT_OUT : capped ? ZERO_NOT_CONFIRMED_CAPPED : ZERO_NOT_CONFIRMED_WAITING; cls = 'missing'; }
       else if (produced === 0) { state = 'Confirmed zero production'; cls = 'ok'; }
       else if (rejects > 0) { state = 'Ran with rejects'; cls = 'ok'; }
       // Astra R82 (seventh review) M4: never an affirmative "no rejects" while an entry of the shift is left out (it may be a reject
       // of this machine); eighth review M4: nor while the list is cut at its limit
       else if (confirmed && unread) { state = NOT_CONFIRMED_LEFT_OUT; cls = 'missing'; }
       else if (confirmed && capped) { state = NOT_CONFIRMED_CAPPED; cls = 'missing'; }
+      else if (confirmed && waiting) { state = NOT_CONFIRMED_WAITING; cls = 'missing'; }
       else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
       return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: 'My machines this shift' }),
       unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
+      unknown ? null : waitingNote(waiting),
       !unknown && capped ? el('p', { class: 'note warn', role: 'status', id: 'boardCapped', text: T('Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed.', fmtN((S.entries || []).length)) }) : null,
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { text: 'State' }))), el('tbody', {}, rows))),
       el('p', { class: 'hint', text: 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
@@ -1610,12 +1644,14 @@
       else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
       row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(o) }));
     } else if (item.src === 'tablet') {
-      if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : 'note', text: tr(item.o.lastError) }));
+      // Astra R82 (ninth review) M2: the explanation of an ambiguous history stays on the card whatever the last attempt said
+      if (ambiguousLocal(item.o) && item.o.lastError !== AMBIGUOUS_HISTORY) li.append(el('p', { class: 'note warn', role: 'status', text: tr(AMBIGUOUS_HISTORY) }));
+      if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : ambiguousLocal(item.o) && item.o.lastError === AMBIGUOUS_HISTORY ? 'note warn' : 'note', text: tr(item.o.lastError) }));
       // B7 (Astra M1): an entry whose send is unconfirmed shows its own number: the Quality Manager can find it under that number,
       // and the tablet keeps it until the server has settled it (received, or its number retired)
       if (item.o.uncertain || item.o.state === 'awaiting' || item.o.code === 'receipt_mismatch')
         li.append(idView('Entry number:', item.o.id));
-      if (item.o.uncertain && item.o.state !== 'refused')
+      if (item.o.uncertain && item.o.state !== 'refused' && !ambiguousLocal(item.o))   // the ambiguous history's note says it already
         li.append(el('p', { class: 'hint', text: 'If it stays waiting while the network works, show this entry number to the Quality Manager. Do not enter it again.' }));
       if (item.o.state === 'refused') {
         // B7 (Astra H1): the server retired this entry's number, so no earlier send of it can still arrive
@@ -5838,7 +5874,7 @@
   }
 
   /** R55: the maker's own shift in one table: Date | Model | Qty, by state (the plant asked for this summary on the maker screen). */
-  function makerSummary(items, unread = 0) {
+  function makerSummary(items, unread = 0, waiting = 0) {
     const by = new Map();
     for (const i of items) {
       if (i.kind !== 'Rejection' && i.kind !== 'Rework') continue;
@@ -5852,9 +5888,9 @@
       row.qty += i.kind === 'Rejection' ? (i.payload.quantity || 0) : (i.payload.operations || 0);
       by.set(key, row);
     }
-    if (!by.size && !unread) return null;
+    if (!by.size && !unread && !waiting) return null;
     const rows = [...by.values()].sort((a, b) => a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || modelLabel(a.modelId).localeCompare(modelLabel(b.modelId)));
-    return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }), leftOutNote(unread),
+    return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }), leftOutNote(unread), waitingNote(waiting),
       !rows.length ? null : el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('thead', {}, el('tr', {}, ['Date', 'Model', 'Booking', 'Qty', 'State'].map((c, n) => el('th', { scope: 'col', class: n === 3 ? 'num' : null, text: c })))),
         el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', { text: r.kind === 'Rejection' ? 'Rejected wheels' : r.kind === 'Setting' ? 'Setting usage (adds 0)' : 'Rework operations' }),
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));

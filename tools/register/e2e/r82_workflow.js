@@ -53,6 +53,10 @@
 //                             `through`); 4 of 4 releases it
 //   board_capped              M4: 1,000 of 1,001 entries listed: no "Ran, no rejects (confirmed)" and no "Confirmed zero production"
 //   zero_unreadable           M4: a count of 0 beside an unreadable count of the same machine: no "Confirmed zero production"
+//   later_booking             Astra R82 ninth review M1: A (3) with an ambiguous receipt, then B (5) saved a second later: A stays
+//                             awaiting under its own number and B is still sent and cleared (R82 stopped the batch at A: [A, A])
+//   visible_hold              M2: the ambiguous A also in the shift list: one tablet card with its entry number, the explanation
+//                             and the Quality Manager instruction; no generic unreadable card beside it; counted in no figure
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -1239,7 +1243,7 @@ async function receipt_ambiguous(browser, base) {
       assert.notEqual(rec.state, 'refused', `${name}: not refused as "a different entry" (state ${rec.state}, code ${rec.code})`);
       assert.equal(await page.getByRole('button', { name: 'Correct and send again', exact: true }).count(), 0, name + ': no Correct and send again');
       assert.equal(await page.getByRole('button', { name: 'Discard', exact: true }).count(), 0, name + ': no Discard');
-      assert.match(await card.first().innerText(), /more than one original or current version/, name + ': the card says why it cannot be confirmed');
+      assert.match(await card.first().innerText(), /version history is unclear/, name + ': the card says why it cannot be confirmed');
       if (state === 'saved') { await card.first().evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'receipt_ambiguous'); }
       const ids = [...new Set(st.posts.map(x => x.body.submissionId))];
       assert.deepEqual(ids, [id], `${name}: every send carries the original number (${ids.join(', ')})`);
@@ -1376,11 +1380,98 @@ async function zero_unreadable(browser, base) {
   } finally { await context.close(); }
 }
 
+/** Astra R82 ninth review M1: two independent production counts saved one second apart, A (3) whose receipt and look-up list two
+ *  version-1 records (3 and 8), and B (5) that receives an ordinary receipt. A stays awaiting under its own number; B is still sent
+ *  and cleared. R82 at 2a88bb0 stopped the whole batch at A: sends [A, A], B never left the tablet. */
+async function later_booking(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const a = H0.uuid(8821), b = H0.uuid(8822), pa = { machineId: 1, modelId: 1, produced: 3 }, pb = { machineId: 1, modelId: 1, produced: 5 };
+  const stored = { submissionId: a, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...pa, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, {
+    // B: an ordinary, complete receipt of what was sent (a production count)
+    submit: body => body.submissionId === a ? { status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }
+      : { status: 201, json: { submission: { submissionId: body.submissionId, createdBy: 7, kind: body.kind, stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate, shiftCode: body.shiftCode,
+        status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:31:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${H0.date}T07:31:00Z` }], decisions: [] }, statusText: 'Awaiting verification' } },
+    one: id => id === a ? { json: { submission: stored } } : null });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await page.evaluate(([a, b, pa, pb, mc, date]) => {
+      const t = Date.now(), rec = (id, payload, at) => ({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
+        payload, savedAt: new Date(at).toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null });
+      return Promise.all([Outbox.put(rec(a, pa, t - 1000)), Outbox.put(rec(b, pb, t))]);
+    }, [a, b, pa, pb, H0.mc.code, H0.date]);
+    await page.reload();
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await until(page, () => st.posts.some(x => x.body.submissionId === b), 'B is sent although A is unresolved', 15000);
+    await until(page, async () => !(await page.evaluate(b => Outbox.get(b), b)), 'B is cleared from the tablet');
+    const ra = await page.evaluate(a => Outbox.get(a), a);
+    assert.ok(ra, 'A is kept on the tablet');
+    assert.equal(ra.state, 'awaiting', 'A awaits under its own number');
+    assert.equal(ra.ambiguous, true, 'A is marked as an ambiguous history');
+    const seq = st.posts.map(x => x.body.submissionId === a ? 'A' : x.body.submissionId === b ? 'B' : '?');
+    assert.ok(seq[0] === 'A' && seq.includes('B') && !seq.includes('?'), 'sends in order, A then B: ' + seq.join(','));
+    assert.deepEqual(st.errors, []);
+    console.log(`  r82 ninth M1: sends ${seq.join(', ')}; A awaiting (ambiguous), B sent and cleared`);
+  } finally { await context.close(); }
+}
+
+/** Astra R82 ninth review M2: the ambiguous booking A (3) is in its receipt, its look-up AND the operator's shift list. It is shown
+ *  once, as the tablet's card with its entry number, the explanation and the way to the Quality Manager; the server's copy is not
+ *  shown beside it, and the count is in no figure (not 3, not 6). R82 at 2a88bb0 hid the tablet card behind a generic unreadable
+ *  server card. */
+async function visible_hold(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const a = H0.uuid(8831), pa = { machineId: 1, modelId: 1, produced: 3 };
+  const stored = { submissionId: a, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...pa, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, {
+    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }), one: () => ({ json: { submission: stored } }),
+    shiftList: [{ submission: stored, statusText: 'Awaiting verification', changesFromPrevious: [] }] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await page.evaluate(([a, pa, mc, date]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
+      payload: pa, savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null }), [a, pa, H0.mc.code, H0.date]);
+    await page.reload();
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    // the send was answered and judged (awaiting, with its reason), in this build and an earlier one alike
+    await until(page, async () => st.posts.length >= 1 && (r => !!r && r.state === 'awaiting' && !!r.lastError)(await page.evaluate(a => Outbox.get(a), a)), 'A was sent and kept awaiting');
+    await page.waitForTimeout(800);
+    const list = page.locator('section[aria-labelledby=listTitle]');
+    const card = list.locator('li.entry').filter({ has: page.locator(`code[data-id="${a}"]`) });
+    await until(page, async () => await card.count() === 1, 'one card for A, with its entry number');
+    const text = await card.innerText();
+    assert.match(text, /version history is unclear/, 'the card says why it cannot be confirmed');
+    assert.match(text, /Show this entry number to the Quality Manager/, 'the card says what to do');
+    assert.equal(await list.locator('li').filter({ hasText: MISSING }).count(), 0, 'no generic unreadable server card beside it');
+    assert.equal(await list.locator('li.entry').count(), 1, 'A is listed once');
+    assert.equal(await page.getByRole('button', { name: 'Correct and send again', exact: true }).count(), 0, 'no Correct and send again');
+    assert.equal(await page.getByRole('button', { name: 'Discard', exact: true }).count(), 0, 'no Discard');
+    const countCell = (await page.locator('section[aria-labelledby=boardTitle] tbody tr').first().locator('td').first().innerText()).trim();
+    assert.ok(!/\b[36]\b/.test(countCell), 'the count is in no figure (board count ' + countCell + ')');
+    assert.doesNotMatch(await page.locator('section[aria-labelledby=boardTitle] tbody tr').first().innerText(), /confirmed\)|Confirmed zero/, 'nothing confirmed beside it');
+    // it is shown, so the board and the summary say it awaits a check of its history (not that it could not be shown)
+    for (const sec of ['boardTitle', 'msTitle']) {
+      const t = await page.locator(`section[aria-labelledby=${sec}]`).innerText();
+      assert.match(t, /1 entry awaits a check of its version history and is not counted\./, sec + ': says the entry awaits a check');
+      assert.doesNotMatch(t, MISSING, sec + ': not said to be "not shown in full"');
+    }
+    assert.equal((text.match(/Quality Manager/g) || []).length, 1, 'the Quality Manager instruction once on the card');
+    assert.equal((await page.evaluate(a => Outbox.get(a), a)).ambiguous, true, 'A is kept as an ambiguous history');
+    await card.evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'visible_hold');
+    assert.deepEqual(st.errors, []);
+    console.log(`  r82 ninth M2: one tablet card for A with its number and the Quality Manager instruction; board count "${countCell}"`);
+  } finally { await context.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
   shifted_repeat, outbox_history, returned_case, machine_board_confirm,
-  receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable };
+  receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable,
+  later_booking, visible_hold };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 
