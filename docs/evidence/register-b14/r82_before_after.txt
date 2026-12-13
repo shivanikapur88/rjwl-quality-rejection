@@ -621,3 +621,42 @@ Before = 443a062 tablet, after = 013b25a (bundle c9bca1c3cb8ca99e)
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
    r77_rehearsal 33 of 33; exit code 0. Two earlier runs on drafts stopped on sentence-case test expectations; one was a real defect
    (the reconciliation heading changed the workbook file name), fixed before this run.
+
+Astra's eleventh R82 review (e525311): M1-M3, L1, L2, the quoted option and the R70 diagnostic.
+Before = e525311 tablet and walkthrough helpers, after = 9efa806 (bundle e5e7a542cfd30933)
+   r82_workflow.js new tablet checks on the e525311 tablet (R6X_WWW): 0 of 5 pass
+     during_lock         FAIL  nothing sent to /rebook after the booking became ambiguous
+     read_error_correct  FAIL  no correction sent while the tablet could not check
+     read_error_rebook   FAIL  nothing sent to /rebook while the tablet could not check
+     fresh_start         FAIL  Correct for B only
+     heading             FAIL  the wheel number exactly as stored: ["Leak Test · Wheel Syn-Abc-007 · Fail", "Leak Test · Wheel Syn-Wheel · Fail"]
+   approval_deadline on the e525311 walkthrough helpers (loaded with the same export added, nothing else changed):
+     the helper returned { ok: false, left: 1 } and the slow dialog's OK was clicked afterwards (1 click)
+   The same six checks on the new code: 6 of 6 pass.
+   Rebook waits for another tab's lock; the booking     before: POST /rebook sent                          after: nothing sent; "... its version history is unclear ...";
+     becomes ambiguous meanwhile                                                                          the request keeps its number under "Pending rebooks" and is
+                                                                                                          sent unchanged once the booking is clear
+   Correction / rebook open; booking becomes ambiguous  before: sent (the outbox in memory was taken as      after: nothing sent; "This tablet could not check the saved
+     and every fresh read fails                         still clear)                                       entry. Nothing was sent. Try again or ask the Quality
+                                                                                                          Manager." (Astra's Hindi); the form keeps its values
+   Correct pressed while reads fail                     before: the form opened (read from the code: the   after: nothing opens; the same sentence
+                                                        check stops at its first assertion on e525311)
+   Fresh load, no open shift, ambiguous A and clear B   before: Correct and rebook for A and B             after: for B only
+     returned
+   Leak test, wheel syn-abc-007                         before: "Leak Test · Wheel Syn-Abc-007 · Fail"     after: "Leak Test · Wheel syn-abc-007 · Fail"
+   Held production card                                 before: No rejects was selected ...                after: "No rejects" was selected ... (Hindi unchanged)
+   Walkthrough approval helpers: before, the deadline bounded only how long approveQueue waited, and an approval dialog opened
+   after it could still be confirmed; after, approveAll and dialogOk check the deadline immediately before each approval click,
+   a dialog reached late is cancelled, and approveQueue waits for its own steps to stop before it returns.
+   R70 m3_group_first_under_one_lock: the diagnostic (sent counts, the group record seen now, the slot reads at the locked
+   decision point, the requests in order) is now added to every failure of the sequence, timeouts included.
+   Hindi check: 1042 screen sentences (1041 + "This tablet could not check the saved entry. ..."; the M3 sentence, which now opens
+   with a quote mark, is collected again) and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed
+   since 364a249: 265 of 265). Mocked r60-r82: all pass with the same counts (r82 44); shop_handover, reviewer_cover, r53-r59
+   standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_rebook_during_lock, r82_read_error_correct, r82_read_error_rebook, r82_fresh_start,
+   r82_heading_wheel_number; r82_held_confirmation shows the quoted option.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 216 PASS lines (210 + 6 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ, and the shift chosen,
+   C instead of B); r77_rehearsal 33 of 33; exit code 0.

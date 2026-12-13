@@ -1339,6 +1339,28 @@ Astra's review of `443a062` kept PR #81 in draft and kept the supervised diagnos
 - pending: physical tablet acceptance;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's eleventh R82 review (a fresh check before every send, exact identifiers in headings)
+
+Astra's review of `e525311` kept PR #81 in draft and kept the supervised diagnostic approval. The tenth-review cases and the concurrent walkthrough passed on Astra's side (286 of 286). Astra found two remaining decision-safety gaps, two display gaps and one test-maintenance gap. Each is now covered by a check in `r82_workflow.js`: the five tablet checks fail on the `e525311` tablet and pass now; the helper check fails on the `e525311` walkthrough helpers. The server and the schema are unchanged.
+
+- **M1, a rebook that waited for another tab's lock.** Keeping a rebook request can wait for another tab's rebook lock. If the booking became ambiguous during that wait, the request was still sent. The tablet now checks its outbox again after the request is kept, immediately before `POST /rebook`. If the booking is now held (or the check fails, below), nothing is sent. The kept request stays on the tablet under "Pending rebooks" with its own new number and version, so a later send, once the booking is clear, is the same request. The earlier checks (before the form opens, and before the request is kept) stay.
+  - Check: `during_lock` (nothing sent while held; the form says why; once clear, Book again sends the same number).
+- **M2, a failed read no longer counts as "clear".** The fresh check now has three outcomes (`ambiguityNow`): `clear` only from a successful read, `ambiguous` (the Quality Manager explanation, as before), and `unknown` when the tablet could not read its saved entries. On `unknown` nothing is sent, the form and its values stay, and the tablet says Astra's sentence: "This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager." (Hindi: Astra's). A Correct or rebook pressed while reads fail opens nothing and says the same. The outbox read earlier is still used to show what was known; it is never taken as proof that a booking is still clear.
+  - Checks: `read_error_correct` and `read_error_rebook` (the booking becomes ambiguous and every fresh read fails after the form opened: no `POST /versions`, no `POST /rebook`).
+- **M3, identifiers keep their spelling in Title Case headings.** A heading now carries the values that identify something (`keep`): wheel numbers, machine codes, operation codes, booking references and person names in dialog titles. Each place such a value occurs in the heading is left exactly as supplied; only the surrounding interface words are put in Title Case. Any word that mixes letters and digits across a hyphen is also kept as written. A leak test now reads "Leak Test · Wheel syn-abc-007 · Fail". Defect, station and operation names from the catalogue are labels and stay in Title Case, as Astra's table allows. Explanatory text stays in sentence case; Hindi is unchanged.
+  - Check: `heading` (a hyphenated wheel number and a letters-only one, both shown as stored).
+- **Answer 3, the quoted option.** The held production card now says: '"No rejects" was selected when this entry was saved. Confirmation is pending.' The Hindi is unchanged (Astra accepted it).
+- **L1, the first Start screen after a fresh load.** With no open shift, the tablet reads the operator's saved entries before it draws the Start screen (as the shift screen already did), so its "Returned to me" card never offers Correct or rebook for an entry held as ambiguous. A failed read keeps what was read before; every action still checks again when pressed.
+  - Check: `fresh_start` (an ambiguous A and a clear B returned: Correct and rebook for B only).
+- **L2, walkthrough approval deadline.** `approveQueue` now passes its deadline into the steps themselves. `approveAll` and `dialogOk` check it immediately before each approval click, and a dialog reached after the deadline is cancelled, never approved. When the time is up, the helper waits for every step it started to stop before it returns, so no approval carries on into the next test step. The final-Close gate (`queueB.ok`) and the strict server-and-screen Close assertion are unchanged. The walkthrough now exports these helpers (its run starts only when it is run directly).
+  - Check: `approval_deadline` (a 1.5 s deadline and an approval dialog that opens after 2.5 s: the helper returns with the queue unproven, and no OK is clicked afterwards). On the `e525311` helpers the dialog's OK was clicked after the helper returned.
+- **R70 `m3_group_first_under_one_lock` (diagnostic only).** The diagnostic is now collected on every failure of the sequence: a timeout waiting for the lock, for the group or for the press; a missing group request; an unexpected individual press; and the checks after them. The assertion stays strict, and IndexedDB is not scheduled.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance (Astra asks that the rebook-during-lock, failed-read and identifier-display cases be part of it);
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

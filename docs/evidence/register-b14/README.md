@@ -1,5 +1,47 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 7 (13 Dec 2026): Astra's eleventh review of R82 (`e525311`)
+
+The code under review is `9efa806` (bundle **e5e7a542cfd30933**, service worker included in the same commit). It covers:
+- M1: a rebook that waited for another tab's rebook lock is checked again after the request is kept, immediately before `POST /rebook`. A booking that became ambiguous meanwhile sends nothing; the kept request keeps its number under "Pending rebooks";
+- M2: the fresh check has three outcomes. A failed read of the tablet's saved entries is "could not check", never "clear": nothing is sent, the form keeps its values, and the tablet says "This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager." (Astra's English and Hindi);
+- M3: identifiers in Title Case headings keep their exact spelling (wheel numbers, machine and operation codes, booking references, person names in dialog titles; also any word mixing letters and digits across a hyphen);
+- answer 3: the held card quotes the option: '"No rejects" was selected when this entry was saved. Confirmation is pending.';
+- L1: with no open shift, the operator's saved entries are read before the first Start screen is drawn;
+- L2: the walkthrough's approval helpers check the deadline immediately before each approval click, cancel a dialog reached late, and wait for their own steps to stop before returning;
+- the R70 diagnostic on every failure path of `m3_group_first_under_one_lock`; the assertion stays strict;
+- six new checks in `r82_workflow.js`: `during_lock`, `read_error_correct`, `read_error_rebook`, `fresh_start`, `heading` and `approval_deadline`.
+
+`tools/register/i18n_check.js` now also collects a sentence constant that opens with a quote mark, so the M3 sentence stays checked. No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft.
+- **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
+- **Pending:** physical tablet acceptance (with the rebook-during-lock, failed-read and identifier-display cases, as Astra asked).
+- **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's eleventh R82 review". Before and after: `r82_before_after.txt`, last section. Astra's package (`R82-e525311-review.zip`) was a sandbox link and was not reachable here; the checks were written from the reproduction steps in the review.
+
+The walkthrough files `results.json`, `r59_screens.json`, `r59_reconciliation.json` and `r77_rehearsal.json`, and the top-level screenshots, come from the full run on this code. `walkthrough_days.json` and `register_export_expected.json` are unchanged. Against the `e525311` files, `r59_reconciliation.json` differs in the 16 booking IDs and in the shift chosen (C instead of B: the fixture takes the current available shift first, as Astra observed); no number changed. 81 of the 112 top-level screenshots differ (times and booking numbers). In `screenshots/r82/`, five screenshots are new (`r82_rebook_during_lock`, `r82_read_error_correct`, `r82_read_error_rebook`, `r82_fresh_start`, `r82_heading_wheel_number`), and `r82_held_confirmation` shows the quoted option.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 44 checks) | **44 of 44**. The five new tablet checks on the `e525311` tablet: **0 of 5**; `approval_deadline` on the `e525311` helpers: the OK was clicked after the helper returned |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **216** `PASS:` lines (210 + the six new r82 checks), 0 FAIL; R70 `m3_group_first_under_one_lock` passed |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens), including the guarded final Close |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33**; exit code 0 |
+| Hindi check | **1042** screen sentences (1041 + the "could not check" sentence; the M3 sentence is collected again) and 187 server refusals, all with Hindi |
+| Committed bundle | OK `e5e7a542cfd30933` (14 files) on the committed tree |
+| Mutation testing | not run (owner's instruction) |
+
+Every walkthrough and R59 run here was standalone, not concurrent with another suite. The Docker daemons were restarted before the real-API run (their time limit was about to end).
+
 ## R82 follow-up 6 (13 Dec 2026): Astra's tenth review of R82 (`443a062`)
 
 The code under review is `013b25a` (bundle **c9bca1c3cb8ca99e**, service worker included in the same commit). It covers:
