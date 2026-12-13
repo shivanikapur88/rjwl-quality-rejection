@@ -1583,10 +1583,10 @@ async function held_confirmation(browser, base) {
     await until(page, async () => await card.count() === 1, 'the tablet card for A');
     const t = await card.innerText();
     assert.doesNotMatch(t, /\(confirmed\)/, 'no "(confirmed)" on the waiting card');
-    assert.match(t, /No rejects was selected when this entry was saved\. Confirmation is pending\./, 'the saved choice, said neutrally');
+    assert.match(t, /"No rejects" was selected when this entry was saved\. Confirmation is pending\./, 'the saved choice, said neutrally');
     await card.evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'held_confirmation');
     assert.deepEqual(st.errors, []);
-    console.log('  r82 tenth M3: the waiting card says "No rejects was selected when this entry was saved. Confirmation is pending."');
+    console.log('  r82 tenth M3: the waiting card says "\"No rejects\" was selected when this entry was saved. Confirmation is pending."');
   } finally { await context.close(); }
 }
 
@@ -1618,13 +1618,225 @@ async function waiting_chips(browser, base) {
   console.log('  r82 tenth chips: ' + results.join('; '));
 }
 
+// ---------------------------------------------------------------- Astra R82 eleventh review (e525311)
+const AMBIG = 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.';
+const CANNOT = 'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.';
+/** Marks the returned rejection `id` as this tablet's own entry with an ambiguous history (as another tab would). */
+const markAmbiguous = (page, id, payload) => {
+  const H0 = require('./r58_workflow.js').helpers;
+  return page.evaluate(([a, p, mc, date, m]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Rejection', stationCode: mc, productionDate: date, shiftCode: 'S1',
+    payload: p, savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'awaiting', attempts: 1, ambiguous: true, lastError: m }), [id, payload, H0.mc.code, H0.date, AMBIG]);
+};
+/** Every later read of this tablet's saved entries fails (a storage failure after the form opened). */
+const breakReads = page => page.evaluate(() => { window.__forOwner = Outbox.forOwner; Outbox.forOwner = () => Promise.reject(new DOMException('synthetic read failure', 'UnknownError')); });
+const mendReads = page => page.evaluate(() => { if (window.__forOwner) Outbox.forOwner = window.__forOwner; });
+/** Opens the rebook of the first returned booking for shift S2 and returns the form. */
+async function openRebook(page) {
+  const dlg = page.locator('#dlg'), form = page.locator('#app form');
+  await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+  await page.getByRole('button', { name: 'Wrong station, day or shift?' }).first().click();
+  await dlg.getByLabel('Shift').selectOption('S2');
+  await dlg.getByRole('button', { name: 'Next' }).click();
+  await form.getByRole('button', { name: 'Book again' }).waitFor({ timeout: 6000 });
+  return form;
+}
+
+/** Astra R82 eleventh review M1: Book is pressed while another tab holds the rebook lock; while the request waits for the lock the
+ *  original booking is marked ambiguous; the lock is released. Nothing is sent to /rebook; the form says why; the kept request keeps its
+ *  number, and once the booking is clear again the same request (same number) is what is sent. At e525311 the POST was sent. */
+async function during_lock(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8911, H0.mc, H0.date, 'S1', H0.mcReject, 'WrongDateShift');
+  const id = r.submission.submissionId;
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  try {
+    const form = await openRebook(page);
+    const lock = await page.evaluate(() => `rjwl-rb2-${location.host}-7`);
+    // another tab holds the rebook lock
+    await page.evaluate(n => { window.__held = new Promise(ok => navigator.locks.request(n, () => new Promise(rel => { window.__release = rel; ok(); }))); return window.__held; }, lock);
+    await form.getByRole('button', { name: 'Book again' }).click();
+    await until(page, async () => (await page.evaluate(async n => (await navigator.locks.query()).pending.some(x => x.name === n), lock)), 'the request waits for the lock');
+    await markAmbiguous(page, id, H0.mcReject);
+    await page.evaluate(() => window.__release());
+    await until(page, async () => new RegExp('version history is unclear').test(await form.innerText().catch(() => '')) || st.posts.some(x => /\/rebook$/.test(x.path)), 'the form refuses, or the request is sent');
+    await page.waitForTimeout(400);
+    assert.equal(st.posts.filter(x => /\/rebook$/.test(x.path)).length, 0, 'nothing sent to /rebook after the booking became ambiguous');
+    assert.match(await form.innerText(), /version history is unclear/, 'the form says why');
+    const k = await H0.kept(page);
+    assert.ok(k[id] && typeof k[id].id === 'string', 'the request is kept on this tablet, with its number');
+    const number = k[id].id;
+    await shot(page, 'rebook_during_lock');
+    // the booking is clear again (the server settled the entry): Book again sends the SAME request
+    await page.evaluate(a => Outbox.del(a), id);
+    await form.getByRole('button', { name: 'Book again' }).click();
+    await until(page, () => st.posts.some(x => /\/rebook$/.test(x.path)), 'the kept request is sent');
+    assert.equal(st.posts.find(x => /\/rebook$/.test(x.path)).body.submissionId, number, 'the same request number');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 eleventh M1: ambiguous while the rebook waited for the lock: nothing sent; the request kept its number ' + number.slice(0, 8) + ' and was sent once clear');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 eleventh review M2 (correction): the form is open; the booking becomes ambiguous and every fresh read of the tablet's
+ *  saved entries fails. Save sends nothing to /versions and says the tablet could not check; the values stay. A Correct pressed while
+ *  reads fail opens nothing. At e525311 the correction was sent. */
+async function read_error_correct(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8921, H0.mc, H0.date, 'S1', { ...H0.mcReject, quantity: 2 }, 'WrongQuantity');
+  const id = r.submission.submissionId;
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Correct', exact: true }).first().click();
+    const form = page.locator('#app form');
+    await form.locator('input[name=quantity]').waitFor({ timeout: 6000 });
+    await markAmbiguous(page, id, { ...H0.mcReject, quantity: 2 });
+    await breakReads(page);
+    await form.locator('input[name=quantity]').fill('1');
+    const note = form.locator('input[name=note]'); if (await note.count()) await note.fill('Recounted');
+    await form.locator('button[type=submit]').click();
+    await until(page, async () => (await form.innerText().catch(() => '')).includes(CANNOT) || st.posts.some(x => /\/versions$/.test(x.path)), 'the form refuses, or a correction is sent');
+    assert.equal(st.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'no correction sent while the tablet could not check');
+    assert.ok((await form.innerText()).includes(CANNOT), 'the form says the tablet could not check');
+    assert.equal(await form.locator('input[name=quantity]').inputValue(), '1', 'the values stay on the form');
+    await shot(page, 'read_error_correct');
+    // a fresh read succeeds again: the booking is now known to be ambiguous, so Save still sends nothing (and says why)
+    await mendReads(page);
+    await form.locator('button[type=submit]').click();
+    await until(page, async () => /version history is unclear/.test(await form.innerText().catch(() => '')), 'the ambiguous explanation');
+    assert.equal(st.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'still nothing sent');
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+  // open time: a Correct pressed while reads fail opens nothing
+  const st2 = { errors: [] };
+  const two = await H0.makerPage(browser, base, st2, { returned: [r], shiftList: [r] });
+  try {
+    const p2 = two.page;
+    await p2.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await breakReads(p2);
+    await p2.getByRole('button', { name: 'Correct', exact: true }).first().click();
+    await until(p2, async () => (await p2.locator('#toast').innerText().catch(() => '')).includes(CANNOT), 'the tablet says it could not check');
+    assert.equal(await p2.locator('#app form input[name=quantity]').count(), 0, 'no correction form opened');
+    assert.equal(st2.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'nothing sent');
+    assert.deepEqual(st2.errors, []);
+    console.log('  r82 eleventh M2: correction with a failed fresh read: nothing sent, form kept; Correct opens nothing while reads fail');
+  } finally { await two.context.close(); }
+}
+
+/** Astra R82 eleventh review M2 (rebook): the rebook form is open; the booking becomes ambiguous and fresh reads fail. Book again
+ *  sends nothing to /rebook and says the tablet could not check. At e525311 the rebook was sent. */
+async function read_error_rebook(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8931, H0.mc, H0.date, 'S1', H0.mcReject, 'WrongDateShift');
+  const id = r.submission.submissionId;
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  try {
+    const form = await openRebook(page);
+    await markAmbiguous(page, id, H0.mcReject);
+    await breakReads(page);
+    await form.getByRole('button', { name: 'Book again' }).click();
+    await until(page, async () => (await form.innerText().catch(() => '')).includes(CANNOT) || st.posts.some(x => /\/rebook$/.test(x.path)), 'the form refuses, or the request is sent');
+    await page.waitForTimeout(300);
+    assert.equal(st.posts.filter(x => /\/rebook$/.test(x.path)).length, 0, 'nothing sent to /rebook while the tablet could not check');
+    assert.ok((await form.innerText()).includes(CANNOT), 'the form says the tablet could not check');
+    assert.deepEqual(await H0.kept(page), {}, 'no request kept (refused before it was kept)');
+    await shot(page, 'read_error_rebook');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 eleventh M2: rebook with a failed fresh read: nothing sent, the form says the tablet could not check');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 eleventh review L1: a fresh page load with no open shift, A saved on the tablet with an ambiguous history and a readable
+ *  returned copy of A (and of another booking B). The first Start screen offers Correct and rebook for B only. At e525311 it also
+ *  offered them for A until one was pressed. */
+async function fresh_start(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const a = lettered(8941), pa = { machineId: 1, modelId: 1, produced: 3 };
+  const b = H0.returnedView(8942, H0.mc, H0.date, 'S1', H0.mcReject, 'WrongQuantity');
+  const stored = { submissionId: a, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...pa, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { open: null, returned: [returnedProduction(a, 3, pa), b],
+    one: x => x.toLowerCase() === a.toLowerCase() ? { json: { submission: stored } } : null });
+  try {
+    await page.getByRole('heading', { name: 'Start your shift' }).waitFor({ timeout: 8000 });
+    await page.evaluate(([id, p, mc, date, m]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
+      payload: p, savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'awaiting', attempts: 1, ambiguous: true, lastError: m }), [a, pa, H0.mc.code, H0.date, AMBIG]);
+    // a fresh page load: the first Start screen drawn
+    await page.reload();
+    await page.getByRole('heading', { name: 'Start your shift' }).waitFor({ timeout: 8000 });
+    const ret = page.locator('section[aria-labelledby=retTitle]');
+    await ret.waitFor({ timeout: 8000 });
+    assert.equal(await ret.getByRole('button', { name: 'Correct', exact: true }).count(), 1, 'Correct for B only');
+    assert.equal(await ret.getByRole('button', { name: 'Wrong station, day or shift?', exact: true }).count(), 1, 'rebook for B only');
+    assert.ok(!/abcdef00/.test(await ret.innerText()), 'A is not listed as returned');
+    assert.equal(st.posts.filter(x => /\/versions$|\/rebook$/.test(x.path)).length, 0, 'nothing sent');
+    await shot(page, 'fresh_start');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 eleventh L1: the first Start screen after a fresh load offers Correct and rebook for B only, none for ambiguous A');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 eleventh review M3: a leak-test booking with a lower-case, hyphenated wheel number. The heading is in Title Case, the
+ *  wheel number exactly as stored: "Leak Test · Wheel syn-abc-007 · Fail". At e525311 it read "Wheel Syn-Abc-007". Also a
+ *  letters-only wheel number, which no pattern could tell from a word. */
+async function heading(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const leak = (n, wheelId) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [leak(8951, 'syn-abc-007'), leak(8952, 'syn-wheel')] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    const heads = await page.locator('li.entry h3').allInnerTexts();
+    assert.ok(heads.includes('Leak Test · Wheel syn-abc-007 · Fail'), 'the wheel number exactly as stored: ' + JSON.stringify(heads));
+    assert.ok(heads.includes('Leak Test · Wheel syn-wheel · Fail'), 'a letters-only wheel number as stored: ' + JSON.stringify(heads));
+    await shot(page, 'heading_wheel_number');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 eleventh M3: ' + heads.filter(h => /Leak/.test(h)).join(' | '));
+  } finally { await context.close(); }
+}
+
+/** Astra R82 eleventh review L2: the walkthrough's approval helpers with a short deadline and a slow approval dialog (it opens after
+ *  the deadline). The helper returns unproven, waits for its own steps to stop, and no dialog OK is clicked afterwards. A synthetic
+ *  page; nothing is approved. At e525311 the dialog's OK was clicked after the helper had returned. */
+async function approval_deadline(browser) {
+  const W = require('./walkthrough.js');
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<ul><li class="entry"><button type="button" id="ratify">Ratify &amp; approve</button></li></ul>
+      <dialog id="dlg"><form method="dialog"><h2 id="dlgTitle">Ratify</h2><button id="dlgCancel" value="cancel">Cancel</button><button id="dlgOk" type="button">OK</button></form></dialog>`);
+    await page.evaluate(() => {
+      window.__ok = 0;
+      document.getElementById('ratify').onclick = () => setTimeout(() => document.getElementById('dlg').show(), 2500);   // a slow dialog
+      document.getElementById('dlgOk').onclick = () => { window.__ok++; document.getElementById('dlg').close(); };
+    });
+    const t0 = Date.now();
+    const q = await W.approveQueue(page, null, { shop: 1, date: '2032-03-02', shift: 'S1' }, 1500, async () => [{ submission: { status: 'Submitted' } }]);
+    const took = Date.now() - t0;
+    assert.equal(q.ok, false, 'not proven empty');
+    assert.equal(q.left, null, 'the queue is unproven when the time ran out');
+    await page.waitForTimeout(3500);   // the slow dialog has opened by now
+    assert.equal(await page.evaluate(() => window.__ok), 0, 'no approval OK clicked after the helper returned');
+    // a dialog that is open before the deadline but reached after it is cancelled, not approved
+    const ok = await W.dialogOk(page, null, Date.now() - 1);
+    assert.equal(ok, false, 'past the deadline the dialog is cancelled');
+    assert.equal(await page.evaluate(() => window.__ok), 0, 'nothing approved');
+    console.log(`  r82 eleventh L2: deadline 1.5 s, helper returned after ${(took / 1000).toFixed(1)} s with the queue unproven; no OK clicked afterwards`);
+  } finally { await page.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
   shifted_repeat, outbox_history, returned_case, machine_board_confirm,
   receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable,
   later_booking, visible_hold,
-  change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips };
+  change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips,
+  during_lock, read_error_correct, read_error_rebook, fresh_start, heading, approval_deadline };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

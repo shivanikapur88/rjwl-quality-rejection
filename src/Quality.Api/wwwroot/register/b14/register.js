@@ -17,12 +17,23 @@
    *  after ':', '·', '—', '→', '(' or '/'. Text inside a <code> element (an entry number) is never changed. */
   const MINOR_WORDS = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'off', 'on', 'onto', 'per', 'to', 'up', 'via', 'vs', 'with']);
   const PHRASAL = new Set(['in', 'on', 'up', 'off', 'over', 'out']);
-  function titleCase(s) {
+  // Astra R82 (eleventh review) M3: the values that identify something (a wheel number, a machine code, an operation code, a booking
+  // reference, a person) are kept exactly as supplied: the heading passes them as `keep`, and every place they occur in the heading
+  // is left as written. Only the surrounding interface words are put in Title Case
+  function titleCase(s, keep) {
     if (typeof s !== 'string' || !s) return s;
     let start = true;
-    // a file name, address or code written as one word (a_b.xlsx, x@y, v1.2) is data: kept exactly as written
+    // a file name, address or code written as one word (a_b.xlsx, x@y, v1.2) is data: kept exactly as written; so is a word that
+    // mixes letters and digits across a hyphen (syn-abc-007, m-12a), which reads as an identifier, not as words
     const asWritten = [];
-    for (const m of s.matchAll(/\S+/g)) if (/[_@\\]|[A-Za-z0-9]\.[A-Za-z0-9]/.test(m[0])) asWritten.push([m.index, m.index + m[0].length]);
+    for (const m of s.matchAll(/\S+/g)) {
+      const lead = m[0].match(/^[(\[]*/)[0].length, w = m[0].slice(lead).replace(/[)\]:;,.?!·]+$/, '');
+      if (/[_@\\]|[A-Za-z0-9]\.[A-Za-z0-9]/.test(w) || (/-/.test(w) && /[A-Za-z]/.test(w) && /\d/.test(w))) asWritten.push([m.index + lead, m.index + lead + w.length]);
+    }
+    for (const k of keep || []) {
+      if (typeof k !== 'string' || !k) continue;
+      for (let i = s.indexOf(k); i >= 0; i = s.indexOf(k, i + k.length)) asWritten.push([i, i + k.length]);
+    }
     return s.replace(/[A-Za-z0-9][A-Za-z0-9']*|[:·—→(\/]/g, (w, at) => {
       if (asWritten.some(([a, b]) => at >= a && at < b)) { start = false; return w; }
       if (/^[:·—→(\/]$/.test(w)) { start = true; return w; }
@@ -35,11 +46,13 @@
       return w[0].toUpperCase() + w.slice(1);
     });
   }
-  /** Title Case for every text of a heading element (h1–h3) in English; nothing inside <code>. */
-  function titleHeading(n) {
+  /** Title Case for every text of a heading element (h1–h3) in English; nothing inside <code>. `keep` (or the element's own `keep`,
+   *  set with el(…, { keep })): the identifying values in it, kept as supplied (Astra R82, eleventh review, M3). */
+  function titleHeading(n, keep) {
     if (!n || !/^H[1-3]$/.test(n.tagName) || (typeof I18N !== 'undefined' && I18N.get && I18N.get() === 'hi')) return n;
+    const ks = keep || n.keep || null;
     const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
-    for (let x = w.nextNode(); x; x = w.nextNode()) if (!x.asWritten && !(x.parentElement && x.parentElement.closest('code'))) x.nodeValue = titleCase(x.nodeValue);
+    for (let x = w.nextNode(); x; x = w.nextNode()) if (!x.asWritten && !(x.parentElement && x.parentElement.closest('code'))) x.nodeValue = titleCase(x.nodeValue, ks);
     return n;
   }
   function el(tag, props, ...kids) {
@@ -51,6 +64,7 @@
       else if (k === 'text') n.textContent = tr(v);
       else if (k === 'placeholder' || k === 'aria-label') n.setAttribute(k, tr(v));
       else if (k === 'title') n.title = tr(v);   // R82 (Sonnet check L6): a tooltip is translated like the text
+      else if (k === 'keep') n.keep = (Array.isArray(v) ? v : [v]).filter(x => typeof x === 'string' && x);   // Astra R82 (eleventh review) M3
       else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
       else if (k.startsWith('aria-') || k.startsWith('data-') || k === 'for' || k === 'role' || k === 'inputmode' || k === 'autocomplete' || k === 'list') n.setAttribute(k, v === true ? 'true' : v);
       else n[k] = v;
@@ -606,10 +620,10 @@
 
   // ---------------------------------------------------------------- dialog
   /** A modal question. Resolves to the form's values (object) on OK, or null on cancel. */
-  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false }) {
+  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false, keep = null }) {
     if (dlgDone) dlgDone(null);   // one question at a time
     const d = $('dlg'), form = $('dlgForm'), visit = S.visit;
-    $('dlgTitle').textContent = tr(title); titleHeading($('dlgTitle')); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
+    $('dlgTitle').textContent = tr(title); titleHeading($('dlgTitle'), keep || []); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
     const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass; ok.disabled = false;
     return new Promise(resolve => {
       // B6 (Astra M1): an answer given after the person on the tablet changed is no answer
@@ -687,7 +701,7 @@
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
   function describe(kind, p, pending) {
-    if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, lines: [] };
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, lines: [], keep: [] };
     const lines = [];
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
@@ -732,7 +746,12 @@
         break;
     }
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
-    return { title, lines };
+    // Astra R82 (eleventh review) M3: the identifying values in the title (wheel number, machine code, operation code), kept as
+    // supplied when the title is shown as a heading
+    // (a defect or operation name from the catalogue is a label, shown in Title Case; a machine the tablet does not know is said in words)
+    const mc = p.machineId != null ? machineName(p.machineId) : null;
+    const keep = [p.wheelId, mc !== T('machine {0}', p.machineId) ? mc : null, p.reworkOperation].filter(x => typeof x === 'string' && x);
+    return { title, lines, keep };
   }
 
   // ---------------------------------------------------------------- the outbox: save on the tablet first, then send
@@ -893,7 +912,8 @@
   // the entry number for the Quality Manager
   const AMBIGUOUS_HISTORY = 'This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager.';
   /** Astra R82 (tenth review) M3: the saved "No rejects" of an entry whose history is ambiguous (it is not confirmed). */
-  const NO_REJECTS_PENDING = 'No rejects was selected when this entry was saved. Confirmation is pending.';
+  // Astra R82 (eleventh review), answer 3: the option is quoted, as on the form
+  const NO_REJECTS_PENDING = '"No rejects" was selected when this entry was saved. Confirmation is pending.';
   /** Astra R82 (ninth review) M2: an entry of this tablet whose server history was found ambiguous (`ambiguous`, kept until the server
    *  answers it either way). It is shown once, as this tablet's own card with its number and the explanation, never hidden behind the
    *  server's copy of the same number, and counted in no figure. */
@@ -902,16 +922,22 @@
    *  shown. Every operator screen leaves their server copies out (the shift list, the returned bookings on the shift screen and on
    *  the start screen, also when repeated in the returned answer) and offers no Correct and no rebook for them. */
   const ambiguousIds = () => { const me = owner(); return new Set((S.outbox || []).filter(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string').map(o => o.id.toLowerCase())); };
+  /** Astra R82 (eleventh review) M2: what the tablet says when it could not read its own saved entries, so a correction or rebook
+   *  could not be checked. The form (or the kept request) stays; nothing is sent until a fresh read succeeds. */
+  const CANNOT_CHECK = 'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.';
   /** Astra R82 (tenth review) M1: read again from this tablet's storage just before a correction or a rebook of `id` is opened or sent
-   *  (another tab may have marked it since the screen was drawn). True when the operator's own entry `id` is ambiguous; the read is
-   *  kept as the current outbox while the same visit is on screen. A failed read falls back to the outbox last read. */
-  async function ambiguousNow(id) {
-    if (typeof id !== 'string' || !S.session) return false;
+   *  (another tab may have marked it since the screen was drawn); the read is kept as the current outbox while the same visit is on
+   *  screen. Astra R82 (eleventh review) M2: three outcomes. 'clear' only from a successful fresh read that does not hold the
+   *  operator's own entry `id` as ambiguous; 'ambiguous' when it does; 'unknown' when the read failed (the outbox last read is kept
+   *  for showing what was known, never as proof that the entry is still clear). */
+  async function ambiguityNow(id) {
+    if (typeof id !== 'string' || !S.session) return 'unknown';
     const sess = S.session, v0 = S.visit, me = owner();
     let list = null;
     try { list = await Outbox.forOwner(me); } catch { list = null; }
-    if (list && S.session === sess && S.visit === v0) S.outbox = list;
-    return (list || S.outbox || []).some(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string' && o.id.toLowerCase() === id.toLowerCase());
+    if (!Array.isArray(list)) return 'unknown';
+    if (S.session === sess && S.visit === v0) S.outbox = list;
+    return list.some(o => o.owner === me && ambiguousLocal(o) && typeof o.id === 'string' && o.id.toLowerCase() === id.toLowerCase()) ? 'ambiguous' : 'clear';
   }
   const ambiguousHistory = (sub, it) => !!sub && typeof sub === 'object' && sub.submissionId === it.id && Array.isArray(sub.versions) && !historyOf(sub).ok;
 
@@ -1169,7 +1195,16 @@
   const shiftKey = () => S.ctx.openShift ? { date: S.ctx.openShift.productionDate, shift: S.ctx.openShift.shiftCode, station: S.ctx.openShift.stationCode } : null;
 
   async function operatorHome() {
-    if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) { const sess = S.session; await loadReturned(); if (S.session === sess) renderStart(); return; }
+    // Astra R82 (eleventh review) L1: with no open shift the Start screen is drawn only after this operator's saved entries are read
+    // (as the shift screen does), so its "Returned to me" list never offers Correct or rebook on an entry held as ambiguous. A failed
+    // read keeps what was read before; each action still checks again when pressed
+    if (!S.ctx.openShift || !stationOf(S.ctx.openShift.stationCode)) {
+      const sess = S.session, v0 = S.visit, own = owner();
+      const [, local] = await Promise.all([loadReturned(), Outbox.forOwner(own).catch(() => null)]);
+      if (S.session !== sess) return;
+      if (Array.isArray(local) && S.visit === v0) S.outbox = local;
+      renderStart(); return;
+    }
     await refreshOperator(true);
   }
 
@@ -1534,7 +1569,7 @@
   // Fable R82 M2: a reviewer is told what to do and given the button for it; the operator, who decides nothing, is only told
   function unreadableCard(s, decides = true) {
     return el('li', { class: 'entry' },
-      isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', bookingRef(s.submissionId)) }) : '',
+      isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', bookingRef(s.submissionId)), keep: bookingRef(s.submissionId) }) : '',
       decides ? unreadableNote() : el('p', { class: 'note warn', role: 'status', text: UNREADABLE_SHOWN }));
   }
   // Fable R82 M2/L4: the note with a Refresh button beside it; a button it holds back points to the note (aria-describedby)
@@ -1674,11 +1709,13 @@
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
   /** Astra R82 (tenth review) M1: a Correct or rebook pressed on a server copy whose entry this tablet holds with an ambiguous history
    *  is refused with the explanation, and the screen is drawn again without that copy. */
+  // Astra R82 (eleventh review) M2: a failed read opens nothing either (the person is told the tablet could not check; nothing is sent)
   async function refuseAmbiguous(id, btn) {
     if (btn) btn.disabled = true;
-    const amb = await ambiguousNow(id);
+    const st = await ambiguityNow(id);
     if (btn) btn.disabled = false;
-    if (!amb) return false;
+    if (st === 'clear') return false;
+    if (st === 'unknown') { toast(CANNOT_CHECK); return true; }
     toast(AMBIGUOUS_HISTORY);
     if (S.view === 'shift') renderShift();
     else { const sec = btn && btn.closest('section'); if (sec && sec.isConnected && typeof sec._redraw === 'function') { const n = sec._redraw(); if (n) sec.replaceWith(n); else sec.remove(); } }
@@ -1687,7 +1724,7 @@
   function entryCard(item) {
     if (item.src === 'server' && item.bad) return unreadableCard(item.v.submission, false);   // Astra R82 M3
     const d = describe(item.kind, item.payload, item.src === 'tablet' && ambiguousLocal(item.o));
-    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip(item)));
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
     const meta = [item.station, T(item.src === 'tablet' ? 'saved {0}' : 'punched {0}', fmtTime(item.at))];
     const at = item.src === 'tablet' ? item.o : item.v.submission;
@@ -2084,13 +2121,21 @@
     const sess = S.session, uid = sess.userId, v0 = S.visit, same = () => S.session === sess && S.visit === v0;
     const here = () => same() && (!shown || shown());
     const say = m => { if (!same()) return; if (onError && here()) onError(m); else toast(m); };
-    // Astra R82 (tenth review) M1: checked again just before sending: nothing is sent for an entry this tablet holds as ambiguous
-    if (await ambiguousNow(s.submissionId)) { say(AMBIGUOUS_HISTORY); return; }
+    // Astra R82 (tenth review) M1: checked before the request is kept: nothing is kept or sent for an entry this tablet holds as
+    // ambiguous. Astra R82 (eleventh review) M2: nor when the tablet could not read its saved entries
+    const before = await ambiguityNow(s.submissionId);
+    if (before !== 'clear') { say(before === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
     const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null });
     if (!kept) {
       say('Not sent: this tablet could not keep the request, so nothing was sent to the server. Close other register tabs or free space on the tablet, then press Book again.');
       return;
     }
+    // Astra R82 (eleventh review) M1: keeping the request can wait for another tab's rebook lock, and the entry can be marked ambiguous
+    // meanwhile: it is checked again after the request is kept, immediately before the POST. When it is now held (or the check
+    // failed), nothing is sent; the kept request stays on this tablet as it is, with its own new number and version, under "Pending
+    // rebooks", so a later send (once the entry is clear) is the same request
+    const after = await ambiguityNow(s.submissionId);
+    if (after !== 'clear') { say(after === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
     let settled = false;
     try {
       const res = await call(`/api/register/submissions/${s.submissionId}/rebook`, { method: 'POST', body: { submissionId: kept.id, expectedVersion: kept.expectedVersion, ...kept.body } });
@@ -2521,10 +2566,12 @@
           return;
         } else if (opts.correct) {
           const sess0 = S.session;
-          // Astra R82 (tenth review) M1: checked again just before sending: no correction of an entry this tablet holds as ambiguous
-          if (await ambiguousNow(opts.correct.submissionId)) {
+          // Astra R82 (tenth review) M1: checked again just before sending: no correction of an entry this tablet holds as ambiguous.
+          // Astra R82 (eleventh review) M2: a failed read sends nothing either; the form and its values stay, to try again
+          const st = await ambiguityNow(opts.correct.submissionId);
+          if (st !== 'clear') {
             if (S.session !== sess0) return;
-            err.textContent = tr(AMBIGUOUS_HISTORY); err.hidden = false; err.scrollIntoView({ block: 'center' }); busy = false; submit.disabled = false; return;
+            err.textContent = tr(st === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); err.hidden = false; err.scrollIntoView({ block: 'center' }); busy = false; submit.disabled = false; return;
           }
           const fixed = await call(`/api/register/submissions/${opts.correct.submissionId}/versions`, { method: 'POST', body: { expectedVersion: opts.correct.currentVersion, payload, note: (v._note || '').trim() || null } });
           if (S.session !== sess0) return;
@@ -4573,7 +4620,7 @@
     const p = e.payload || {};
     const d = describe(g.kind, p);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' },
-      el('h3', { text: d.title }),
+      el('h3', { text: d.title, keep: d.keep }),
       el('span', { class: 'chip ' + e.status.toLowerCase(), text: tr(e.statusText) })));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));   // R57 (Astra R56 L1): the remarks are one of these lines
     const facts = [T('Booked by {0} at {1}', e.makerName, fmtTime(e.createdAt)), T('Version {0}', e.version) + (e.versions > 1 ? ' · ' + tr('corrected') : '')];
@@ -5830,7 +5877,7 @@
       const s = v.submission;
       if (!identifiable(s)) return unreadableCard(s);
       const cv = currentRecord(s), p = cv.payload, d = describe(s.kind, p);
-      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       li.append(el('p', { class: 'meta', text: T('Corrected by {0} at {1}', personName(cv.submittedBy), fmtTime(cv.submittedAt)) + (cv.note ? ` (“${cv.note}”)` : '') }));
@@ -5910,7 +5957,7 @@
       const s = v.submission, eff = outcomeEffective(v);
       if (!identifiable(s)) return unreadableCard(s);
       const p = eff ? eff.payload : currentPayload(s), d = describe(s.kind, p);
-      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v })));
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       // R74 (per-weld booking): each weld is its own punch with its own result; the punch time and entry number tell two apart
@@ -5992,7 +6039,7 @@
     const s = view0.submission;
     if (!identifiable(s)) return unreadableCard(s);
     const cur = currentRecord(s), p = cur.payload, d = describe(s.kind, p);
-    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title }), stateChip({ src: 'server', v: view0 })));
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v: view0 })));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
     li.append(el('p', { class: 'meta', text: s.currentVersion > 1
       ? T('{0} · punched by {1} at {2} · version {3} by {4} at {5}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt), s.currentVersion, personName(cur.submittedBy), fmtTime(cur.submittedAt))
@@ -6135,7 +6182,7 @@
         el('span', { text: T('{0} at {1} · since {2}', ph.name, ph.stationCode, fmtTime(ph.startedAt)) }),
         el('button', { type: 'button', class: 'btn', text: 'Confirm handover', onclick: async () => {
           const id = nid('hr');
-          const v = await ask({ title: T('Confirm the handover of {0}?', ph.name), okText: 'Confirm handover',
+          const v = await ask({ title: T('Confirm the handover of {0}?', ph.name), keep: [ph.name], okText: 'Confirm handover',
             body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it is refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
             validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
           if (!v) return;

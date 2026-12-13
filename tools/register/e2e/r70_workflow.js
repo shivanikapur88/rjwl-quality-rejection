@@ -377,31 +377,41 @@ async function m3_group_first_under_one_lock(browser, base) {
         return v;
       };
     }, SLOT);
-    // another tab holds the signer's lock (the group's; and the R69 press lock, which R70 no longer uses)
-    const h = await holdLocks(context, base, [lockName(base, 42), lockName(base, 42, 'oc')]);
-    await press(page, row(PLAIN), 'Rework PASS');
-    await until(page, async () => await pendingLock(page, lockName(base, 42)) || await pendingLock(page, lockName(base, 42, 'oc')), 'the press waits for the lock');
-    // that tab reserves a group, then releases the lock
-    await h.other.evaluate(([k, v]) => localStorage.setItem(k, v), [SLOT + '42', group(1)]);
-    const wroteAt = Date.now();
-    await h.release();
-    const releasedAt = Date.now();
-    await until(page, () => st.groups.length === 1 || st.decided.length > 0, 'the group, or the press');
-    await page.waitForTimeout(300);
-    // Astra R82 ninth review: this assertion failed once in Astra's full run and never alone. On a failure it now also says what was
-    // sent first and whether this tab could see the other tab's group record at all (a stale cross-tab read of storage, or the test)
-    if (st.decided.length) {
+    // Astra R82 (eleventh review): the diagnostic is collected on EVERY failure of this sequence (a timeout waiting for the lock, for
+    // the group or the press, a missing group request, an unexpected individual press, or the checks after them), not only on the
+    // individual-press assertion. It says what was sent, whether this tab sees the group record now, every read of the group slot at
+    // the locked decision point (relative to the other tab's write and release) and the requests in order
+    let wroteAt = null, releasedAt = null, h = null;
+    const diagnostic = async () => {
       const seen = await page.evaluate(k => localStorage.getItem(k) !== null, SLOT + '42').catch(() => 'unreadable');
       const reads = await page.evaluate(() => window.__slotReads || []).catch(() => 'unreadable');
-      const rel = x => `${x.at - wroteAt} ms after the write (${x.at - releasedAt} ms after the release): ${x.record ? 'record there' : 'NO record'}`;
-      assert.fail(`the press was not sent (sent ${st.decided.length} press(es) and ${st.groups.length} group(s); group record visible in this tab now: ${seen}; `
-        + `reads at the locked decision point: ${Array.isArray(reads) ? (reads.map(rel).join('; ') || 'none') : reads}; requests in order: ${order.map(o => (Number(o.split(' ')[0]) - wroteAt) + ' ms ' + o.split(' ')[1]).join(', ')})`);
+      const t0 = wroteAt || (order.length ? Number(order[0].split(' ')[0]) : Date.now());
+      const rel = x => wroteAt ? `${x.at - wroteAt} ms after the write (${releasedAt ? (x.at - releasedAt) + ' ms after the release' : 'lock not released yet'}): ${x.record ? 'record there' : 'NO record'}` : `${x.record ? 'record there' : 'NO record'} (before the other tab wrote)`;
+      return `sent ${st.decided.length} press(es) and ${st.groups.length} group(s); other tab wrote the group: ${wroteAt ? 'yes' : 'no'}, released the lock: ${releasedAt ? 'yes' : 'no'}; group record visible in this tab now: ${seen}; `
+        + `reads at the locked decision point: ${Array.isArray(reads) ? (reads.map(rel).join('; ') || 'none') : reads}; requests in order: ${order.map(o => (Number(o.split(' ')[0]) - t0) + ' ms ' + o.split(' ')[1]).join(', ') || 'none'}`;
+    };
+    try {
+      // another tab holds the signer's lock (the group's; and the R69 press lock, which R70 no longer uses)
+      h = await holdLocks(context, base, [lockName(base, 42), lockName(base, 42, 'oc')]);
+      await press(page, row(PLAIN), 'Rework PASS');
+      await until(page, async () => await pendingLock(page, lockName(base, 42)) || await pendingLock(page, lockName(base, 42, 'oc')), 'the press waits for the lock');
+      // that tab reserves a group, then releases the lock
+      await h.other.evaluate(([k, v]) => localStorage.setItem(k, v), [SLOT + '42', group(1)]);
+      wroteAt = Date.now();
+      await h.release();
+      releasedAt = Date.now();
+      await until(page, () => st.groups.length === 1 || st.decided.length > 0, 'the group, or the press');
+      await page.waitForTimeout(300);
+      if (st.decided.length) assert.fail('the press was not sent');
+      assert.equal(st.groups.length, 1, 'the group went first');
+      // the diagnostic itself is checked: the press's decision under the lock read the slot and found the group record
+      const seenAt = await page.evaluate(() => window.__slotReads || []);
+      assert.ok(seenAt.some(x => x.record), "the press's locked decision read the group record");
+      assert.deepEqual(await kept(page), {}, 'nothing of the press reserved');
+    } catch (e) {
+      const d = await diagnostic().catch(x => 'diagnostic unavailable: ' + x);
+      throw new Error(`${(e && e.message) || e} (${d})`);
     }
-    assert.equal(st.groups.length, 1, 'the group went first');
-    // the diagnostic itself is checked: the press's decision under the lock read the slot and found the group record
-    const seenAt = await page.evaluate(() => window.__slotReads || []);
-    assert.ok(seenAt.some(x => x.record), `the press's locked decision read the group record (reads: ${JSON.stringify(seenAt)})`);
-    assert.deepEqual(await kept(page), {}, 'nothing of the press reserved');
     await page.getByText('2 bookings approved and signed.').waitFor({ timeout: 4000 });
     await until(page, async () => Object.keys(await slots(page)).length === 0, 'the group settled');
     await shot(page, 'm3_group_first');

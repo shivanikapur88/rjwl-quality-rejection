@@ -14,7 +14,7 @@ const BASE = process.argv[2] || 'http://127.0.0.1:5091';
 const OUT = process.argv[3] || 'register-e2e';
 const AXE = process.argv[4] || '';
 const SHOTS = path.join(OUT, 'screenshots');
-fs.mkdirSync(SHOTS, { recursive: true });
+if (require.main === module) fs.mkdirSync(SHOTS, { recursive: true });   // Astra R82 (eleventh review) L2: the helpers can be loaded by a check
 const VIEW = { phone: { width: 390, height: 844 }, tablet: { width: 800, height: 1280 }, landscape: { width: 1280, height: 800 }, desktop: { width: 1440, height: 900 } };
 const VIEW_NAME = { phone: 'phone 390×844', tablet: 'Android tablet portrait 800×1280', landscape: 'Android tablet landscape 1280×800', desktop: 'desktop 1440×900' };
 const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
@@ -269,19 +269,29 @@ async function qmFilter(page, view, { shop, date, shift }) {
   const s = page.locator('.filters select').nth(1);
   if (shift && (await s.inputValue()) !== shift) { await s.selectOption(shift); await settle(page); }
 }
-async function dialogOk(page, fill) {
-  await page.waitForSelector('#dlg[open]');
+// Astra R82 (eleventh review) L2: `end` (optional) is a deadline checked immediately before each click that decides something. Past it,
+// the dialog is cancelled and nothing is approved (returns false); the wait for the dialog is bounded by it too
+async function dialogOk(page, fill, end = Infinity) {
+  const left = () => Math.max(1, Math.min(30000, end - Date.now()));
+  const cancel = async () => { if (await page.locator('#dlg[open]').count()) await page.click('#dlgCancel', { timeout: 2000 }).catch(() => { }); return false; };
+  if (Date.now() >= end) return cancel();
+  await page.waitForSelector('#dlg[open]', { timeout: left() });
   if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v);
+  if (Date.now() >= end) return cancel();
   const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: 15000 }).catch(() => null);
   await page.click('#dlgOk');
   await done; await settle(page);
+  return true;
 }
 async function approveAll(page, end = Infinity) {
   let n = 0;
   for (let i = 0; i < 60 && Date.now() < end; i++) {
     const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
     if (!(await b.count())) break;
-    await b.click(); await dialogOk(page); n++;
+    if (Date.now() >= end) break;   // L2: checked again immediately before the click that opens the approval
+    await b.click();
+    if (!(await dialogOk(page, null, end))) break;
+    n++;
   }
   return n;
 }
@@ -294,19 +304,27 @@ const byDeadline = (p, end) => Promise.race([p, new Promise(r => setTimeout(() =
  *  unchanged. Returns { ok, n, left } (left: bookings still awaiting when the time ran out). */
 // Astra R82 tenth review (L1): the time limit applies to every step (each approval, the server read and the redraw), and a read that
 // does not answer in time leaves the queue unproven (`left` null), never empty.
-async function approveQueue(page, token, filter, ms = 30000) {
+// Astra R82 (eleventh review) L2: the deadline is passed into the steps themselves (approveAll and dialogOk check it immediately before
+// each approval click), and every step still running when the time is up is waited for (it stops at its next check) before this
+// returns, so no approval started here carries on into the caller's next step. `read` (optional) replaces the server read in a check.
+async function approveQueue(page, token, filter, ms = 30000, read = null) {
   const end = Date.now() + ms, q = { shopId: filter.shop, from: filter.date, to: filter.date, shift: filter.shift };
+  const readQueue = read || (() => list(token, q));
+  const running = new Set(), track = p => { const t = Promise.resolve(p).catch(() => null).finally(() => running.delete(t)); running.add(t); return t; };
   let n = 0, left = null;
   while (Date.now() < end) {
-    const a = await byDeadline(approveAll(page, end).catch(() => 0), end);
+    const a = await byDeadline(track(approveAll(page, end).catch(() => 0)), end);
     if (typeof a === 'number') n += a;
-    const l = await byDeadline(list(token, q).catch(() => null), end);
+    if (Date.now() >= end) { left = null; break; }
+    const l = await byDeadline(track(readQueue()), end);
     left = Array.isArray(l) ? l.filter(v => ['Submitted', 'Verified'].includes(v.submission.status)) : null;
     if (left && !left.length) break;
     if (Date.now() >= end) break;
-    await page.waitForTimeout(500);
-    await byDeadline(qmFilter(page, 'review', filter).catch(() => { }), end);
+    await page.waitForTimeout(Math.max(1, Math.min(500, end - Date.now())));
+    await byDeadline(track(qmFilter(page, 'review', filter).catch(() => { })), end);
   }
+  // L2: nothing started here outlives the helper (each step stops at its next deadline check; a read is only awaited)
+  while (running.size) await Promise.all([...running]);
   return { ok: !!left && !left.length, n, left: left ? left.length : null };
 }
 const queueText = (qb, ms = 30) => qb.left === null ? `the approval queue could not be read within ${ms} s; ` : `${qb.left} booking(s) of the shift still awaiting approval after ${ms} s; `;
@@ -2760,7 +2778,7 @@ async function main() {
   }
 }
 
-main().then(() => {
+if (require.main === module) main().then(() => {
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ base: BASE, synthetic: true, checks: results, axe: axeRuns, screenshots: shots }, null, 2));
   const lines = results.map(r => `${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail && !r.ok ? ' — ' + r.detail : ''}`);
@@ -2772,3 +2790,5 @@ main().then(() => {
   console.log(lines.at(-1));
   process.exit(failed.length ? 1 : 0);
 });
+// Astra R82 (eleventh review) L2: the approval helpers, for the deadline check in r82_workflow.js
+module.exports = { dialogOk, approveAll, approveQueue, byDeadline };
