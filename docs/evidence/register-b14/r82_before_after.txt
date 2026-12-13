@@ -583,3 +583,41 @@ after = bf746cb (bundle 662795f2ad6353a6)
    b14_recovery.js: 205 PASS lines (203 + 2 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
    r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's tenth R82 review (443a062): M1-M3, the waiting chips, L1 and the R70 diagnostic; and the owner's Title Case headings.
+Before = 443a062 tablet, after = 013b25a (bundle c9bca1c3cb8ca99e)
+   r82_workflow.js new checks on the 443a062 tablet (R6X_WWW): 0 of 5 pass
+     change_station     FAIL  start screen: no Correct for A
+     correct_recheck    FAIL  no correction sent for the ambiguous entry
+     returned_twice     FAIL  shift screen: A is not listed as returned (Returned to me (2) ...)
+     held_confirmation  FAIL  no "(confirmed)" on the waiting card
+     waiting_chips      FAIL  timed out waiting for en 50: the chip "Ran — confirmation pending"
+   The same checks on the new code: 5 of 5 pass (r82_workflow.js 38 of 38).
+   A ambiguous, returned, start screen ("Change      before: A listed with Correct                       after: A left out of the returned card; no Correct,
+     station")                                                                                          no rebook, nothing sent
+   A becomes ambiguous while its correction form     before: the correction is sent (POST /versions)    after: nothing sent; "... its version history is unclear ..."
+     is open; Save                                                                                       in the form
+   A returned twice (a / A) and ambiguous            before: "Returned to me (2)" with both copies         after: one tablet card for A; no returned copies, no
+                                                                                                         missing-entry note, on the shift and start screens
+   Held production entry with "No rejects"           before: "No rejects on this machine this shift       after: "No rejects was selected when this entry was saved.
+                                                     (confirmed)"                                        Confirmation is pending."
+   Waiting chips                                     before: "Ran; cannot be confirmed while an entry      after: "Ran — confirmation pending" / "Count 0 — confirmation
+                                                     awaits a check of its version history"             pending" (Astra's Hindi)
+   Headings (English)                                before: sentence case ("Returned to me (2)")         after: Title Case ("Returned to Me (2)", "Hand Over / Close
+                                                                                                         My Shift"); file names and codes kept as written; Hindi
+                                                                                                         unchanged
+   Walkthrough, final Close of GDC day 2 shift B: before, approveQueue could return ok: false (or an unbounded inner read) and the
+   Close was still attempted; after, every inner step is bounded by the 30 s deadline, a failed or timed-out read counts as not done,
+   and Close runs only when the queue is ok. The GDC correction sequence's remaining immediate approval-list reads are bounded
+   state checks. PASS in this run.
+   R70 m3_group_first_under_one_lock: the check now records the group slot as read at the locked decision point (relative to the
+   other tab's write and release) and the order of group and individual requests. Not reproduced here; the assertion is strict.
+   Hindi check: 1041 screen sentences (1040 + the M3 sentence) and 187 server refusals. Unit 643 of 643. Integration not rerun
+   (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass with the same counts (r82 38); shop_handover,
+   reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): every r82 shot retaken (Title Case); new: r82_held_confirmation, r82_waiting_chip.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 210 PASS lines (205 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; exit code 0. Two earlier runs on drafts stopped on sentence-case test expectations; one was a real defect
+   (the reconciliation heading changed the workbook file name), fixed before this run.

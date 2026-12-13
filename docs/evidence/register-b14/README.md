@@ -1,5 +1,52 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 6 (13 Dec 2026): Astra's tenth review of R82 (`443a062`)
+
+The code under review is `013b25a` (bundle **c9bca1c3cb8ca99e**, service worker included in the same commit). It covers:
+- M1: no Correct and no rebook of an ambiguous booking from any screen. The tablet works out the operator's ambiguous numbers from its own outbox, whatever the screen, and reads the outbox again before a correction or rebook opens and again before it is sent;
+- M2: a booking returned twice (lower and upper case) is still one held card; the ambiguous exclusion comes before the repeated-copy rule;
+- M3: the held production card says "No rejects was selected when this entry was saved. Confirmation is pending." instead of "(confirmed)";
+- the shorter waiting chips (Astra's English and Hindi);
+- L1: the walkthrough's final Close of GDC day 2 shift B runs only when the queue is cleared within its 30 s deadline (every inner step bounded), and the remaining immediate approval-list reads of the GDC correction sequence are bounded state checks;
+- the R70 diagnostic Astra asked for (the group slot as read at the locked decision point, and the order of requests); the assertion stays strict;
+- the owner's request: English headings on the register screens are in Title Case. Workbook file names and other data written into a heading keep their exact spelling;
+- five new checks in `r82_workflow.js`: `change_station`, `correct_recheck`, `returned_twice`, `held_confirmation` and `waiting_chips`.
+
+The tests that compared heading text now expect Title Case or match without regard to case (38 heading locators in 20 test files). No assertion was removed. No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft.
+- **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
+- **Pending:** physical tablet acceptance.
+- **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's tenth R82 review". Before and after: `r82_before_after.txt`, last section. Astra's package (`R82-443a062-review.zip`) was not reachable here. The checks were written from the review's descriptions of `change_station`, `returned_twice` and `held_confirmation`.
+
+**For review:** the Hindi of the M3 sentence is my translation ("इस एंट्री को सेव करते समय 'कोई रिजेक्ट नहीं' चुना गया था। पुष्टि बाकी है।"). The chip Hindi is Astra's.
+
+The walkthrough files `results.json`, `r59_screens.json`, `r59_reconciliation.json` and `r77_rehearsal.json`, and the top-level screenshots, now come from the full run on this code. `walkthrough_days.json` and `register_export_expected.json` are unchanged. Against the `443a062` files, `r59_reconciliation.json` differs only in booking IDs (16 values); no number changed. 106 of the 112 top-level screenshots differ, mostly because headings are now in Title Case. In `screenshots/r82/`, every screenshot is retaken (Title Case headings) and `r82_held_confirmation` and `r82_waiting_chip` are new.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 38 checks) | **38 of 38**. The five new checks on the `443a062` tablet: **0 of 5** |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **210** `PASS:` lines (205 + the five new r82 checks), 0 FAIL |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens), including the guarded final Close |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | **1041** screen sentences (1040 + the M3 sentence) and 187 server sentences, every one with Hindi. The waiting chips are labels, outside the sentence count; their Hindi is in `i18n.js` |
+| Bundle (`bundle.js --check`, committed tree) | bundle **c9bca1c3cb8ca99e** |
+| Password, plant-identifier and name scans of every line added since `5a157b9` | 0 hits |
+| File-list scan (`r63` list of repository paths) | 1 hit: the path of the repository's own Hindi check script (as before); a repository file, not plant or brand text |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet | **NOT RUN here**: it needs the physical tablet |
+
+Two runs of the real-API suite on earlier drafts of this follow-up stopped on test expectations that still assumed sentence-case headings (the station heading, a dialog title, the cutover inventory, the plant QM's reconciliation wait). One of them was a real defect, fixed before the final run: the reconciliation heading changed the workbook's file name (`a_very_long…final.xlsx` → `A_Very_Long…Final.xlsx`). File names and other data written into a heading are now left exactly as written. The figures above are from the final run, on the committed code.
+
 ## R82 follow-up 5 (13 Dec 2026): Astra's ninth review of R82 (`2a88bb0`)
 
 The code under review is `bf746cb` (bundle **662795f2ad6353a6**, service worker included in the same commit). It covers:

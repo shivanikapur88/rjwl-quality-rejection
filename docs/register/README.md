@@ -1315,6 +1315,30 @@ Astra's review of `2a88bb0` kept PR #81 in draft and kept the supervised diagnos
 - pending: physical tablet acceptance;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's tenth R82 review (no action on an ambiguous booking, one held card, neutral waiting wording)
+
+Astra's review of `443a062` kept PR #81 in draft and kept the supervised diagnostic approval. It accepted the ninth-review corrections, then found three presentation and action paths that still treated an ambiguous booking as an ordinary one, plus a gap in the walkthrough's final-Close guard. Each tablet path is covered by a mocked check in `r82_workflow.js` that fails on the `443a062` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, no correction or rebook of an ambiguous booking from any screen.** The tablet now works out the operator's ambiguous entry numbers from its own outbox (`ambiguousIds()`), whatever the screen. It no longer relies on the shift screen having drawn them.
+  - The returned card on the start screen ("Change station") leaves them out, as the shift screen already did.
+  - Before a correction form or a rebook opens, and again before either is sent, the tablet reads its outbox again (`ambiguousNow()`). If the entry has become ambiguous meanwhile, nothing is sent and the operator sees the ambiguous-history explanation.
+  - Checks: `change_station` (no Correct and no rebook on the shift and start screens; nothing sent) and `correct_recheck` (a correction opened before the entry was marked ambiguous is refused at Save; no `POST /versions`).
+- **M2, a booking returned twice is still one held card.** When the server's returned list carries the same number twice (for example in lower and upper case), the ambiguous exclusion now comes first. The one-card rule for repeated returned copies still applies to every other booking.
+  - Check: `returned_twice` (one tablet card; no "Returned to me (n)" and no missing-entry note, on the shift and start screens).
+- **M3, no "(confirmed)" while confirmation is pending.** The held card of a production entry no longer says "No rejects on this machine this shift (confirmed)". It says "No rejects was selected when this entry was saved. Confirmation is pending." (Astra's wording).
+  - Check: `held_confirmation`.
+- **Waiting chips (answer 2).** The machine chips use Astra's shorter labels: "Ran — confirmation pending" / "चली — पुष्टि बाकी है" and "Count 0 — confirmation pending" / "गिनती 0 — पुष्टि बाकी है". The count-present checks are unchanged.
+  - Check: `waiting_chips` (English and Hindi, a count of 50 and of 0, at 800×1280, with no sideways scroll).
+- **Hindi for review.** The Hindi of the M3 sentence is mine: "इस एंट्री को सेव करते समय 'कोई रिजेक्ट नहीं' चुना गया था। पुष्टि बाकी है।" It needs Astra's or the plant's check.
+- **L1, walkthrough final Close.** `approveQueue` now applies its 30 s deadline to every inner step (approval, list read and filter). A read that fails or times out counts as not done, and the result is `ok: false`. The final Close of GDC day 2 shift B runs only when the queue is `ok`; otherwise the check fails with the count still awaiting. The remaining immediate reads of the approval lists in the GDC correction sequence (seven to review, the returned note, the operator's change, the reviewer's version 2, the corrected and amended approvals, machining and day 2) are now bounded state checks.
+- **R70 `m3_group_first_under_one_lock` (diagnostic only).** As Astra asked, the check now records, at the locked decision point, what the second tab read of the group slot (relative to the first tab's write and release), and the order of the group and individual requests. The assertion stays strict. IndexedDB is not scheduled.
+- **Headings in Title Case (owner's request).** English headings on the register screens (h1 to h3, dialog titles) are now in Title Case, for example "My Entries This Shift", "Returned to Me (2)" and "Hand Over / Close My Shift". The change applies only when the headings are shown: the translation keys and the Hindi are unchanged. Short words (a, the, of, to, with, …) stay in lower case except at the start, codes and words with a capital or a digit are left alone, a phrasal particle after sign, log, hand, check, start, book or set is capitalised ("Sign In"), and data written into a heading as it was given (a workbook's file name, an address, a code such as `v1.2`) is kept exactly as written. Tests that compared heading text now expect Title Case or match it without regard to case.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
