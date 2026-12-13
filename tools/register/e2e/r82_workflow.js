@@ -30,6 +30,15 @@
 //                             left out (2, not 12); no blank screen; "Show more returned bookings" keeps a repeat, held both times
 //   m4_text_at_save           M4: a wheel number, casting date and remarks set without an input event are sent as shown at Save
 //   hindi_composed_labels     Hindi: the booking-point sentences name the stage and category in the tablet's Hindi labels
+//   form_at_save              Astra R82 follow-up M1: every control is read as shown at Save before any redraw (leak result both
+//                             ways, transfer destination, a count put to 0 with its remarks, a ticked box); a choice others depend on
+//                             changed without its event is held (nothing sent) and sent as shown at the next Save
+//   hidden_repeat_member      M2: chosen on page 52 with its copy on page 53, then a Refresh capped at 51 pages: still held, Confirm
+//                             off, a forced Confirm sends no group (server with and without `through`)
+//   one_level_status          M3: the one-level list marks repeats before filtering by status (Submitted and Returned copies of one ID)
+//   outbox_ambiguous          M3: two server copies of a tablet entry's ID keep the tablet copy in either order; one matching copy
+//                             removes it
+//   operator_numbers          M4: a text quantity ("9") is left out of the operator's figures (2, never 92), said as 1 entry
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -506,7 +515,8 @@ async function repeated_across_pages(browser, base) {
     assert.equal(await page.locator(`[id="sel-${id}"]`).count(), 1, 'only the copy already chosen keeps its box (to take it out)');
     const confirm = page.locator('#selConfirm');
     assert.ok(await confirm.isDisabled(), 'the chosen copy cannot be confirmed');
-    await page.locator('#selMissing').waitFor({ timeout: 3000 });
+    // R82 follow-up M2: said by its reason, beside its own Take out (R82 said it as "could not be shown in full")
+    await page.locator('#rowDrill ul.stale').getByText(/listed more than once in this row, so it cannot be decided until the whole row is read again/).waitFor({ timeout: 3000 });
     await confirm.evaluate(b => { b.disabled = false; b.click(); });
     await page.waitForTimeout(500);
     assert.equal(st.groups.length, 0, 'no group is sent for the repeated booking');
@@ -724,10 +734,10 @@ async function operator_summaries(browser, base) {
     try {
       const board = page.locator('section[aria-labelledby=boardTitle]');
       await board.waitFor({ timeout: 6000 });
-      await until(page, async () => /2 bookings could not be shown in full/.test(await board.innerText()), 'the board says both copies are left out');
+      await until(page, async () => /2 entries could not be shown in full/.test(await board.innerText()), 'the board says both copies are left out');
       assert.equal(await machineRejects(page), '2', 'the machine board counts only the valid booking (2), not 12');
       const summary = page.locator('section[aria-labelledby=msTitle]');
-      assert.match(await summary.innerText(), /2 bookings could not be shown in full and are not counted in these figures\./);
+      assert.match(await summary.innerText(), /2 entries could not be shown in full and are not counted\./);
       assert.doesNotMatch(await summary.innerText(), /\b1[02]\b/, 'the summary has no 10 or 12 from the repeated booking');
       const held = page.locator('li.entry').filter({ hasText: MISSING });
       assert.equal(await held.count(), 2, 'both copies are listed as not shown in full');
@@ -744,7 +754,7 @@ async function operator_summaries(browser, base) {
     try {
       const board = page.locator('section[aria-labelledby=boardTitle]');
       await board.waitFor({ timeout: 6000 });
-      await until(page, async () => /1 booking could not be shown in full/.test(await board.innerText()), 'the board says one booking is left out');
+      await until(page, async () => /1 entry could not be shown in full/.test(await board.innerText()), 'the board says one booking is left out');
       assert.equal(await machineRejects(page), '2', 'the board counts the readable booking only');
       await page.locator('li.entry').filter({ hasText: MISSING }).first().waitFor({ timeout: 3000 });
       assert.ok((await page.locator('#app').innerText()).trim().length > 0, 'the screen is drawn');
@@ -828,8 +838,232 @@ async function hindi_composed_labels(browser, base) {
   } finally { await context.close(); }
 }
 
+/** Astra R82 follow-up M1: Save sends what the form shows, read from every control before anything is redrawn. Each value below is
+ *  changed WITHOUT its input or change event (a script, an assistive tool): a leak-test result both ways, a transfer destination, a
+ *  production count put to 0 with its remarks, a ticked box, and a model (a choice others depend on: held, nothing sent, Save again). */
+async function form_at_save(browser, base) {
+  const station = { code: 'MC-SYN', name: 'Machining', shopId: 2, stage: 'MC', kinds: ['Production', 'LeakTest', 'Transfer'], machines: [{ id: 1, code: 'SYN-M1', name: 'Synthetic machine 1' }] };
+  const open = async (label, run) => {
+    const st = { errors: [] };
+    const { context, page } = await H.makerPage(browser, base, st, { stations: [station], submit: () => null });
+    try {
+      const form = page.locator('#app form');
+      await page.locator('.actions button').filter({ hasText: label }).first().click();
+      await form.locator('button[type=submit]').waitFor({ timeout: 6000 });
+      const sent = () => st.posts.filter(p => p.path.endsWith('/submissions')).map(p => p.body);
+      await run(page, form, sent);
+      assert.deepEqual(st.errors, []);
+    } finally { await context.close(); }
+  };
+  const silently = (loc, fn, arg) => loc.evaluate(fn, arg);
+  for (const [shown, chosen] of [['Pass', 'Fail'], ['Fail', 'Pass']]) {
+    await open('Leak test', async (page, form, sent) => {
+      await form.locator('input[name=machineId]').first().check();
+      await form.locator('input[name=wheelId]').fill('SYN-W-0003');
+      await form.locator('input[name=castingDate]').fill(H.earlier);
+      await form.getByLabel(chosen, { exact: true }).check();
+      await silently(form.locator(`input[name=leakResult][value=${shown}]`), n => { n.checked = true; });
+      assert.ok(await form.locator(`input[name=leakResult][value=${shown}]`).isChecked(), `the screen shows ${shown}`);
+      await form.locator('button[type=submit]').click();
+      await until(page, () => sent().length === 1, 'the leak test is sent');
+      assert.equal(sent()[0].payload.leakResult, shown, `shown ${shown} (chosen ${chosen} with its event): ${shown} is sent`);
+      console.log(`  r82 follow-up M1: leak-test result chosen ${chosen}, shown ${shown} (set without an event): sent ${sent()[0].payload.leakResult}`);
+    });
+  }
+  await open('Transfer / return', async (page, form, sent) => {
+    await form.locator('select[name=toLocation]').selectOption('PT');
+    await form.locator('input[name=quantity]').fill('3');
+    await silently(form.locator('select[name=toLocation]'), n => { n.value = 'FI'; });
+    await form.locator('button[type=submit]').click();
+    await until(page, () => sent().length === 1, 'the transfer is sent');
+    assert.equal(sent()[0].payload.toLocation, 'FI', 'the destination shown (FI) is sent, not PT');
+    console.log(`  r82 follow-up M1: transfer destination chosen PT, shown FI (set without an event): sent ${sent()[0].payload.toLocation}`);
+  });
+  await open('Production count', async (page, form, sent) => {
+    await form.locator('input[name=machineId]').first().check();
+    await form.locator('input[name=produced]').fill('50');
+    await form.locator('select[name=modelId]').selectOption({ label: 'SYN-MODEL-A' });
+    await form.locator('textarea[name=remarks]').fill('SYN original');
+    await silently(form.locator('input[name=produced]'), n => { n.value = '0'; });
+    await silently(form.locator('textarea[name=remarks]'), n => { n.value = 'SYN visible'; });
+    await form.locator('button[type=submit]').click();
+    await until(page, () => sent().length === 1, 'the count is sent');
+    assert.equal(sent()[0].payload.produced, 0, 'the count shown (0) is sent');
+    assert.equal(sent()[0].payload.remarks, 'SYN visible', 'the remarks shown are sent, not those of the last input event');
+    console.log(`  r82 follow-up M1: count 50 → 0 and remarks set without events: sent produced ${sent()[0].payload.produced}, remarks "${sent()[0].payload.remarks}"`);
+  });
+  await open('Production count', async (page, form, sent) => {
+    await form.locator('input[name=machineId]').first().check();
+    await form.locator('input[name=produced]').fill('40');
+    await form.locator('select[name=modelId]').selectOption({ label: 'SYN-MODEL-A' });
+    await silently(form.locator('input[name=noRejects]'), n => { n.checked = true; });
+    await form.locator('button[type=submit]').click();
+    await until(page, () => sent().length === 1, 'the count is sent');
+    assert.equal(sent()[0].payload.noRejectsConfirmed, true, 'the ticked box shown is sent');
+    console.log('  r82 follow-up M1: "No rejects" ticked without an event: sent noRejectsConfirmed true');
+  });
+  await open('Production count', async (page, form, sent) => {
+    await form.locator('input[name=machineId]').first().check();
+    await form.locator('input[name=produced]').fill('40');
+    await form.locator('select[name=modelId]').selectOption({ label: 'SYN-MODEL-A' });
+    await silently(form.locator('select[name=modelId]'), n => { n.value = '2'; });
+    await form.locator('button[type=submit]').click();
+    await form.locator('p.error').filter({ hasText: /A choice on this form changed without being recorded, so nothing was saved/ }).waitFor({ timeout: 4000 });
+    await page.waitForTimeout(300);
+    assert.equal(sent().length, 0, 'nothing is sent while a choice others depend on changed without its event');
+    assert.equal(await form.locator('select[name=modelId]').inputValue(), '2', 'the form shows the model that was on screen');
+    assert.equal(await form.locator('input[name=produced]').inputValue(), '40', 'the other values are kept');
+    await shot(page, 'form_choice_moved');
+    await form.locator('button[type=submit]').click();
+    await until(page, () => sent().length === 1, 'sent at the second Save');
+    assert.equal(sent()[0].payload.modelId, 2, 'the model shown is sent at the second Save');
+    console.log('  r82 follow-up M1: model changed without an event: held with a note, nothing sent; second Save sends model 2');
+  });
+}
+
+/** Astra R82 follow-up M2: the chosen booking is on page 52 and its copy on page 53. Confirm is off. A Refresh capped at 51 pages
+ *  leaves both copies beyond the cards shown: the choice is still held (judged by the remembered repeat, not by the lookup), Confirm
+ *  stays off, and a forced Confirm sends no group. Run on a server with and without `through`. */
+async function hidden_repeat_member(browser, base) {
+  const x = rowEntry(52, 'Submitted', 1, { payload: cram({ quantity: 1 }), quantity: 1 });
+  const copy = rowEntry(52, 'Submitted', 1, { payload: cram({ quantity: 9 }), quantity: 9 });
+  const list = [...Array.from({ length: 51 }, (_, i) => rowEntry(1 + i, 'Submitted', 1, { payload: cram() })), x, copy];
+  assert.equal(list.length, 53);
+  for (const through of [true, false]) {
+    const how = `server ${through ? 'with' : 'without'} through`;
+    // the lookup answers the chosen ID once (as a server keyed by ID does), so the choice is judged by it alone after the Refresh
+    const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, () => list, { per: 1, extra: { kind: 'Rejection' }, through, resolve: found => found.slice(0, 1) });
+    try {
+      await openRow(page);
+      const cards = page.locator('#rowDrill li.entry');
+      for (let n = 1; n < 52; n++) { await page.locator('#rowMore').click(); await cards.nth(n).waitFor({ timeout: 5000 }); }
+      await choose(page, 52);
+      const confirm = page.locator('#selConfirm');
+      await confirm.waitFor({ timeout: 4000 });
+      assert.ok(await confirm.isEnabled(), how + ': chosen on page 52 (its copy not yet shown): Confirm is on');
+      await page.locator('#rowMore').click(); await cards.nth(52).waitFor({ timeout: 5000 });
+      assert.match(await cards.nth(52).innerText(), MISSING, how + ': page 53 shows the copy, held');
+      assert.ok(await confirm.isDisabled(), how + ': with the copy shown, Confirm is off');
+      const n0 = st.reads.length;
+      await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+      await until(page, () => st.reads.length > n0, how + ': read again');
+      await until(page, async () => (await cards.count()) === 51, how + ': 51 pages read again (the bound)');
+      await page.waitForTimeout(1000);   // the chosen booking's lookup is answered
+      assert.ok(await confirm.isDisabled(), how + ': after the capped Refresh (both copies beyond the cards shown), Confirm stays off');
+      await page.locator('#rowDrill').getByText(/listed more than once in this row, so it cannot be decided until the whole row is read again/).waitFor({ timeout: 6000 });
+      if (through) { await page.locator('#selStatus').evaluate(n => n.scrollIntoView({ block: 'start' })); await shot(page, 'hidden_repeat_member'); }
+      await confirm.evaluate(b => { b.disabled = false; b.click(); });
+      await page.locator('#selResult').filter({ hasText: /Nothing was sent: a booking you chose is listed more than once in this row/ }).waitFor({ timeout: 4000 });
+      assert.equal(await page.locator('#dlg[open]').count(), 0, how + ': no confirmation is asked');
+      assert.equal(st.groups.length, 0, how + ': no group is sent');
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 follow-up M2 (${how}): chosen on page 52, copy on page 53, capped Refresh: held, Confirm off, forced Confirm sends nothing`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 follow-up M3 (one level): the one-level list is marked before it is filtered by status. One ID answered as Submitted and
+ *  as Returned beside another booking: the Submitted copy is held (no Ratify & approve), the other booking is approved as before. */
+async function one_level_status(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const sub = (n, status, x = {}) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status, currentVersion: 1,
+    createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload: { ...H0.mcReject }, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [], ...x },
+    statusText: status, changesFromPrevious: [] });
+  const answer = [sub(8501, 'Submitted'), sub(8501, 'Returned', { decisions: [{ decision: 'Return', decidedBy: 8, decidedAt: `${H0.date}T07:40:00Z`, versionNo: 1, reasonCode: 'WrongQuantity', note: null }] }), sub(8502, 'Submitted')];
+  const st = { errors: [] }, decided = [];
+  const context = await browser.newContext(H0.ctxOpts());
+  const page = await context.newPage();
+  page.on('pageerror', e => st.errors.push(String(e)));
+  await page.addInitScript(() => sessionStorage.setItem('qr.register.session', JSON.stringify({ userId: 42, token: 'synthetic', role: 'Supervisor', gen: '0' })));
+  await page.route('**/api/register/**', async route => {
+    const url = new URL(route.request().url()), p = url.pathname, method = route.request().method();
+    if (p.endsWith('/context')) return route.fulfill({ json: { calendar: { productionDate: H0.date, currentShift: 'S1', shifts: [{ shiftCode: 'S1', startTime: '06:00:00' }, { shiftCode: 'S2', startTime: '18:00:00' }] }, context: {
+      userId: 42, displayName: 'Synthetic QualityManager', registerRole: 'QualityManager', synthetic: true, stations: [], openShift: null, shops: [{ id: 2, code: 'MC', name: 'Machine Shop (synthetic)' }], alternates: [],
+      shopMachines: [{ id: 1, shopId: 2, code: 'SYN-M1', name: 'Synthetic machine 1', stationCode: H0.mc.code, isActive: true }], people: [{ id: 42, displayName: 'Demo SI' }, { id: 7, displayName: 'Demo PE-1' }, { id: 8, displayName: 'Demo SI-2' }], approvalLevels: 1 } } });
+    if (p.endsWith('/models')) return route.fulfill({ json: [{ id: 1, modelName: 'SYN-MODEL-A', isActive: true, dies: [] }] });
+    if (p.endsWith('/submissions/counts')) return route.fulfill({ json: [{ shiftCode: 'S1', status: 'Submitted', count: 2 }, { shiftCode: 'S1', status: 'Returned', count: 1 }] });
+    if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: answer });   // the same answer for each status asked
+    if (p.endsWith('/decision') && method === 'POST') { decided.push({ id: p.split('/').slice(-2)[0], body: route.request().postDataJSON() }); return route.fulfill({ json: { ...answer[2].submission, status: 'Approved' } }); }
+    return route.fulfill({ json: [] });
+  });
+  try {
+    await page.goto(base + '/register/');
+    const cards = page.locator('ul.list li.entry');
+    await until(page, async () => (await cards.count()) >= 2, 'the review list');
+    const held = cards.filter({ hasText: MISSING });
+    assert.equal(await held.count(), 1, 'the Submitted copy of the repeated ID is held');
+    assert.equal(await held.getByRole('button', { name: 'Ratify & approve' }).count(), 0, 'no Ratify & approve on the repeated ID');
+    const ratify = page.getByRole('button', { name: 'Ratify & approve' });
+    assert.equal(await ratify.count(), 1, 'the other booking keeps Ratify & approve');
+    await shot(page, 'one_level_status');
+    await ratify.click();
+    await page.locator('#dlgOk').click();
+    await until(page, () => decided.length === 1, 'the other booking is approved');
+    assert.equal(decided[0].id, H0.uuid(8502), 'only the other booking is decided');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 follow-up M3 (one level): one ID as Submitted and Returned: held, no Ratify; the other booking approved');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 follow-up M3 (outbox): a booking kept on this tablet and two server copies of its ID (one matching it, one not). In
+ *  either order of the answer the tablet copy is kept for reconciliation; R82 removed it when the matching copy came first. One
+ *  server copy that matches still removes it, as before. */
+async function outbox_ambiguous(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const id = H0.uuid(8601), payload = { ...H0.mcReject, quantity: 3 };
+  const copy = (q, at) => ({ submission: { submissionId: id, createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:${at}:00Z`, versions: [{ versionNo: 1, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:${at}:00Z` }], decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const match = copy(3, '20'), other = copy(8, '21');
+  for (const [name, shiftList, keep] of [['matching copy first', [match, other], 1], ['conflicting copy first', [other, match], 1], ['one matching copy', [match], 0]]) {
+    const st = { errors: [] };
+    let list = [];
+    const { context, page } = await H0.makerPage(browser, base, st, { shiftList: () => list });
+    try {
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await page.evaluate(([id, payload, mc, date]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Rejection', stationCode: mc, productionDate: date, shiftCode: 'S1',
+        payload, savedAt: new Date().toISOString(), state: 'refused', attempts: 1, lastError: 'Synthetic: kept for reconciliation.' }), [id, payload, H0.mc.code, H0.date]);
+      list = shiftList;
+      await page.reload();
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await page.waitForTimeout(700);
+      const left = await page.evaluate(() => Outbox.forOwner(Outbox.ownerKey(7)).then(x => x.length));
+      assert.equal(left, keep, `${name}: ${keep} tablet record(s) left`);
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 follow-up M3 (outbox): ${name}: ${left} tablet record left`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 follow-up M4: a rejection quantity sent as the text "9" beside a valid 2: the operator's board and summary count 2 (never
+ *  92) and say "1 entry could not be shown in full and is not counted." */
+async function operator_numbers(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const booked = (n, payload, kind = 'Rejection') => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind, stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
+    status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const count = booked(8700, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: false }, 'Production');
+  const text9 = booked(8701, { ...H0.mcReject, quantity: '9' }), b2 = booked(8702, { ...H0.mcReject, quantity: 2 });
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [count, text9, b2] });
+  try {
+    const board = page.locator('section[aria-labelledby=boardTitle]');
+    await board.locator('tbody tr').first().waitFor({ timeout: 6000 });
+    await page.waitForTimeout(500);
+    const rejects = (await board.locator('tbody tr').first().locator('td').nth(1).innerText()).trim();
+    assert.equal(rejects, '2', `the machine board counts 2, never 92 (shown: ${rejects})`);
+    await until(page, async () => /1 entry could not be shown in full and is not counted\./.test(await board.innerText()), 'the board says one entry is left out');
+    const summary = page.locator('section[aria-labelledby=msTitle]');
+    assert.match(await summary.innerText(), /1 entry could not be shown in full and is not counted\./);
+    assert.doesNotMatch(await summary.innerText(), /\b92\b|\b29\b|\b11\b/, 'no joined or added text quantity in the summary');
+    assert.equal(await page.locator('li.entry').filter({ hasText: MISSING }).count(), 1, 'the entry with the text quantity is shown as not in full');
+    assert.deepEqual(st.errors, []);
+    console.log(`  r82 follow-up M4: quantity "9" (text) beside 2: board ${rejects}, said "1 entry could not be shown in full and is not counted."`);
+  } finally { await context.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
-  queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels };
+  queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
+  form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

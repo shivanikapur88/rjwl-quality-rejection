@@ -89,7 +89,7 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
     }
     const g = p.match(/\/submissions\/([0-9a-f-]{36})$/);
     if (g && method === 'GET' && one) { const a = one(g[1]); if (a) return answer(route, a, null); }
-    if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? (typeof returned === 'function' ? returned(url) : returned) : shiftList });
+    if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? (typeof returned === 'function' ? returned(url) : returned) : typeof shiftList === 'function' ? shiftList(url) : shiftList });   // R82 follow-up: a list that changes
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
     return route.fulfill({ json: [] });
   });

@@ -1189,7 +1189,14 @@
     if (!same()) return;
     S.outbox = local;
     // H7: a tablet copy the server already holds is removed (the server's copy is shown)
-    for (const o of local) { const v = (S.entries || []).find(x => x?.submission?.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
+    // Astra R82 follow-up M3: the server's answer is matched by ID only when the ID is listed ONCE in it. Two server copies of this
+    // ID (agreeing or not) are ambiguous, so the tablet copy is kept for reconciliation; R82 took the first copy listed, so the
+    // order of the answer decided whether the local entry was removed
+    const entries = Array.isArray(S.entries) ? S.entries : [], lowerId = x => typeof x === 'string' ? x.toLowerCase() : null;
+    for (const o of local) {
+      const hits = entries.filter(x => lowerId(x?.submission?.submissionId) === lowerId(o.id));
+      if (hits.length === 1 && holdsEntry(hits[0].submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { });
+    }
     try { local = await Outbox.forOwner(own); } catch { local = null; }
     if (!same()) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
     if (local) S.outbox = local;
@@ -1338,13 +1345,35 @@
   function serverItem(v, other) {
     const s = v && typeof v === 'object' ? v.submission : null;
     let ok = false;
-    try { const p = s && typeof s === 'object' ? currentPayload(s) : null; ok = identifiable(s) && !!p && typeof p === 'object' && !Array.isArray(p); } catch { ok = false; }
+    try { const p = s && typeof s === 'object' ? currentPayload(s) : null; ok = identifiable(s) && !!p && typeof p === 'object' && !Array.isArray(p) && figuresKnown(s.kind, p); } catch { ok = false; }
     const item = { src: 'server', id: s?.submissionId, kind: s?.kind, station: s?.stationCode, payload: (ok && currentPayload(s)) || {}, at: s?.createdAt, v: s && typeof s === 'object' ? v : { submission: {} }, bad: !ok };
     if (other) item.other = true;
     return item;
   }
-  const LEFT_OUT_ONE = '{0} booking could not be shown in full and is not counted in these figures.';
-  const LEFT_OUT_MANY = '{0} bookings could not be shown in full and are not counted in these figures.';
+  // Astra R82 follow-up (answer 4): the records left out are counted as entries, never as bookings (two copies are not two bookings)
+  /** Astra R82 follow-up M4: the fields the operator's figures add up or group by, by kind, within the server's bounds: a whole
+   *  number (never a string such as "9", which R82 joined to 2 as 92), and a machine as a whole number or none. Nothing else of the
+   *  booking is checked here (the reviewers' decisions and the server check every field). */
+  function figuresKnown(kind, p) {
+    const whole = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+    if (p.machineId != null && !whole(p.machineId, 1, 2147483647)) return false;
+    switch (kind) {
+      case 'Production': return whole(p.produced, 0, QTY_MAX);
+      case 'Rejection': case 'Transfer': return whole(p.quantity, 1, QTY_MAX);
+      case 'Rework': return whole(p.operations, 1, QTY_MAX);
+      case 'WipCount': return whole(p.countedQuantity, 0, COUNT_MAX);
+      default: return true;   // a leak test (one wheel) and any other kind add nothing to these figures
+    }
+  }
+  const LEFT_OUT_ONE = '{0} entry could not be shown in full and is not counted.';
+  const LEFT_OUT_MANY = '{0} entries could not be shown in full and are not counted.';
+  // Astra R82 follow-up M1: the form's controls whose key in the values differs from their name, the choices other choices depend
+  // on (cleared with them, as their own change event clears them), and what is said when such a choice changed without its event
+  const FORM_KEYS = Object.freeze({ note: '_note', reason: '_reason', noRejects: 'noRejectsConfirmed' });
+  const DEPENDS = Object.freeze({ category: ['defect'], reworkStage: ['reworkOperation', 'defect'], reworkOperation: ['defect'], bookingPoint: ['reworkOperation', 'defect'], modelId: ['dieId'], cavityUnreadable: ['dieId'] });
+  const FORM_MOVED = 'A choice on this form changed without being recorded, so nothing was saved. The form now shows that choice: check the form and press Save again.';
+  const normVal = x => x == null || x === false ? '' : String(x);   // an unticked box is false or absent alike
+  const sameVal = (a, b) => normVal(a) === normVal(b);
   const leftOutNote = n => n ? el('p', { class: 'note warn', role: 'status', text: Tn(n, LEFT_OUT_ONE, LEFT_OUT_MANY) }) : null;
   // Fable R82 M2: a reviewer is told what to do and given the button for it; the operator, who decides nothing, is only told
   function unreadableCard(s, decides = true) {
@@ -2033,7 +2062,7 @@
 
     const field = (label, input, hint) => { const id = input.id || (input.id = nid('f')); return el('div', {}, el('label', { for: id, text: label }), input, hint ? el('p', { class: 'hint', text: hint }) : null); };
     const radios = (legend, name, options, value, onpick) => el('fieldset', {}, el('legend', { text: legend }), el('div', { class: 'choices' }, options.map(o =>
-      el('label', { class: 'choice' }, el('input', { type: 'radio', name, value: o.value, checked: String(o.value) === String(value), onchange: () => onpick(o.value) }), el('span', {}, o.label, o.small ? el('small', { text: o.small }) : null)))));
+      el('label', { class: 'choice' }, Object.assign(el('input', { type: 'radio', name, value: o.value, checked: String(o.value) === String(value), onchange: () => onpick(o.value) }), { _v: o.value }), el('span', {}, o.label, o.small ? el('small', { text: o.small }) : null)))));
     const num = (name, value, min, max = 99999) => el('input', { type: 'number', name, inputmode: 'numeric', min: String(min), max: String(max), step: '1', value: value ?? '', oninput: e => {
       v[name] = e.target.value === '' ? null : Number(e.target.value);
       // only a change between "0" and "made parts" changes the form; redraw then, and keep the cursor in the count
@@ -2203,6 +2232,29 @@
         el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: o.name }))));
       return el('fieldset', {}, el('legend', { text: T(legend === 'Cause' ? 'Cause ({0} on the {1} sheet)' : 'Defect ({0} on the {1} sheet)', options.length, options[0] ? options[0].sourceSheet : '') }), options.length > 8 ? filter : null, list);
     }
+    /** Astra R82 follow-up M1: every named control of the form as it is on screen, by the key of `v` it edits. A radio group gives
+     *  its chosen option's own value (a number stays a number); none chosen gives null, but only when the value in `v` is one of its
+     *  options (a value the group never showed is left to check()). A select is read the same way. A checkbox gives true or null. */
+    function readForm() {
+      const out = new Map(), groups = new Set();
+      for (const n of form.querySelectorAll('input[name], select[name], textarea[name]')) {
+        const name = n.name, key = FORM_KEYS[name] || name;
+        if (n.type === 'radio') {
+          if (groups.has(name)) continue;
+          groups.add(name);
+          const group = [...form.querySelectorAll('input[type=radio]')].filter(r => r.name === name), val = r => r._v !== undefined ? r._v : r.value;
+          const on = group.find(r => r.checked);
+          if (on) out.set(key, val(on));
+          else if (group.some(r => sameVal(val(r), v[key]))) out.set(key, null);
+        } else if (n.type === 'checkbox') out.set(key, n.checked ? true : null);
+        else if (n.type === 'number') out.set(key, n.value === '' ? null : Number(n.value));
+        else if (n.tagName === 'SELECT') {
+          if (![...n.options].some(o => o.value === normVal(v[key])) && n.selectedIndex <= 0) continue;
+          out.set(key, name === 'modelId' ? (n.value ? Number(n.value) : null) : name === 'workLocation' ? (n.value || null) : n.value);
+        } else if (typeof n.value === 'string') out.set(key, name === 'castingDate' ? (n.value || null) : n.value);
+      }
+      return out;
+    }
     draw();
 
     const title = opts.amend ? (opts.amend.reverse ? 'Reverse a posted entry' : 'Amend a posted entry') : opts.rebook ? T('Book again: {0}', kindLabel(kind)) : opts.correct ? T('Correct: {0}', kindLabel(kind)) : kindLabel(kind);
@@ -2223,21 +2275,24 @@
       ev.preventDefault();
       if (busy) return;   // H3: the first Save is still running
       err.hidden = true;
-      // Astra R82 L1: every number is read as it is on screen now, also one set without an input event (by a script or an assistive
-      // tool); `num` keeps each one in v[name] only on input. A count changed between 0 and made parts redraws the form, as on input
-      for (const n of form.querySelectorAll('input[type=number][name]')) {
-        const x = n.value === '' ? null : Number(n.value);
-        if (v[n.name] === x) continue;
-        v[n.name] = x;
-        if (n.name === 'produced' && (x === 0) !== wasZero) { wasZero = x === 0; draw(); }
+      // Astra R82 follow-up M1: what is on screen is what is sent. Every control (number, text, date, radio, select, checkbox) is
+      // read as it is on screen NOW, all of them before anything is redrawn, also one changed without an input or change event (by a
+      // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
+      // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
+      const shown = readForm(), changed = [...shown.keys()].filter(key => !sameVal(shown.get(key), v[key]));
+      for (const key of changed) v[key] = shown.get(key);
+      // A choice that other choices depend on (what was rejected, stage, operation, booking point, model, unreadable cavity) changed
+      // without its event: its dependent choices are cleared as its own event clears them, the form is drawn again from what was on
+      // screen, and nothing is sent. The person checks the form and presses Save again
+      const parents = changed.filter(key => DEPENDS[key]);
+      if (parents.length) {
+        for (const key of parents) for (const c of DEPENDS[key]) v[c] = null;
+        wasZero = v.produced === 0; draw();
+        err.textContent = tr(FORM_MOVED); err.hidden = false; err.scrollIntoView({ block: 'center' });
+        return;
       }
-      // Astra R82 M4: the wheel number, casting date, remarks, note and reason are read as they are on screen too, also when set
-      // without an input event (by a script or an assistive tool): R82 sent the wheel number of the last input event
-      for (const [name, key] of [['wheelId', 'wheelId'], ['castingDate', 'castingDate'], ['remarks', 'remarks'], ['note', '_note'], ['reason', '_reason']]) {
-        const n = form.elements.namedItem(name);
-        if (!n || typeof n.value !== 'string') continue;
-        v[key] = name === 'castingDate' ? (n.value || null) : n.value;
-      }
+      // a count changed between 0 and made parts redraws the form, as on input; every other value was read above, so none is lost
+      if (changed.includes('produced') && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); }
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
       const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId));
@@ -2832,7 +2887,10 @@
 
   function renderQmList(body, view) {
     const want = WANT[view];
-    const rows = markTwice(S.list.filter(v => want.includes(v.submission.status)).sort((a, b) => compareTimes(a.submission.createdAt, b.submission.createdAt)));
+    // Astra R82 follow-up M3: the whole answer is marked BEFORE it is filtered by status, so one ID listed as Submitted and as Returned
+    // is held in either list (R82 filtered first, and the Submitted copy kept Ratify & approve)
+    markTwice(S.list);
+    const rows = S.list.filter(v => want.includes(v?.submission?.status)).sort((a, b) => compareTimes(a.submission.createdAt, b.submission.createdAt));
     const title = { review: 'Entries to review ({0})', returned: 'Returned for correction ({0})', posted: 'Posted entries ({0})' }[view];
     const card = el('section', { class: 'card' }, el('h2', { text: T(title, fmtN(S.listTotal)) }));
     if (rows.length < S.listTotal) card.append(el('p', { class: 'note warn', role: 'status', text: T('Showing the oldest {0} of {1}. Decide these, and the next ones appear.', fmtN(rows.length), fmtN(S.listTotal)) }));
@@ -3167,6 +3225,7 @@
       const t = q.rFocus && document.getElementById(q.rFocus);
       if (t && t.isConnected) { q.rFocus = null; t.focus(); }
     }
+    const twiceKey = key => [q.shopId, q.rFrom, q.rTo, q.rShift || '', q.rGroup || '', key].join('|');
     // Astra R82 (low): the card of entry n: 'card-<id>', and 'card-<id>-2', -3 ... for later copies of a repeated booking
     const cardId = (list, n) => { const k = String(list[n].submissionId).toLowerCase(), c = list.slice(0, n).filter(x => String(x.submissionId).toLowerCase() === k).length; return 'card-' + list[n].submissionId + (c ? '-' + (c + 1) : ''); };
     function rowDrill(g0, pg) {
@@ -3182,13 +3241,15 @@
       // (no further page), or a Refresh that read again everything shown before. A capped Refresh (51 pages of a longer row) read
       // only part of it, and R82 then let the first copy be decided again
       const known = q.rTwice || (q.rTwice = {}), lower = x => String(x).toLowerCase();
-      const tk = [q.shopId, q.rFrom, q.rTo, q.rShift || '', q.rGroup || '', g0.key].join('|');   // these filters and this row only
+      const tk = twiceKey(g0.key);   // these filters and this row only
       const before = known[tk] instanceof Set ? known[tk] : new Set();
       const covered = !pg.more || fullKey === g0.key;
       if (!covered) for (const e of g.entries) if (before.has(lower(e.submissionId))) twice.add(e);
       const seen = new Set(g.entries.filter(e => twice.has(e)).map(e => lower(e.submissionId)));
       known[tk] = covered ? seen : new Set([...before, ...seen]);
-      const byId = new Map(g.entries.map(e => [e.submissionId, e]));
+      // Astra R82 follow-up M2: a chosen booking whose ID is known to be repeated in this row is held whether or not a copy of it is
+      // on screen: after a capped Refresh both copies may lie beyond the 51 pages, and the choice was then judged by the lookup alone
+      const heldIds = known[tk];      const byId = new Map(g.entries.map(e => [e.submissionId, e]));
       const eligible = g.entries.filter(e => selEligible(e) && !twice.has(e));
       // R76 (Astra R75 M3): a chosen booking is judged by its number as looked up for this screen (resolved), else by its card;
       // one neither looked up nor on screen is said as not checked (Refresh), never as changed
@@ -3198,6 +3259,7 @@
       // judged here at all: Press Refresh
       const stateOf = i => {
         const id = String(i.submissionId).toLowerCase(), y = resolved.get(id), card = byId.get(i.submissionId);
+        if (heldIds.has(id)) return { why: 'twice' };
         if (asked.has(id)) {
           if (resolveFailed) return { why: 'unknown' };
           if (!y || y.rowKey !== g.key) return { why: 'gone' };
@@ -3218,7 +3280,7 @@
       // list again, so the card shown next is the corrected entry; R78 drew the same old card again and said "choose it again"
       const takenOut = out => { q.rFocus = 'selStatus'; if (out.some(i => { const w = (stateById.get(i.submissionId) || {}).why; return w === 'disagree' || w === 'conflict'; })) go('review'); else draw(); };
       const unknown = judged.filter(x => x.s.why === 'unknown').map(x => x.i);
-      const stale = judged.filter(x => x.s.why === 'gone' || x.s.why === 'disagree' || x.s.why === 'conflict' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
+      const stale = judged.filter(x => x.s.why === 'twice' || x.s.why === 'gone' || x.s.why === 'disagree' || x.s.why === 'conflict' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
       const stateById = new Map(judged.map(x => [x.i.submissionId, x.s]));
       // R77 (Astra R76 H2): the confirmation is built from the entry judged for EVERY frozen choice, at exactly its version (the
       // lookup's answer, or its card): its wheels, its booking and its maker. R76 counted only the cards on screen, so 52 pages of
@@ -3244,7 +3306,8 @@
         // R75 (Astra R74 L1): each one by the reference and version it was chosen at, with what changed, beside its own removal
         el('ul', { class: 'stale' }, stale.map(i => {
           const s = stateById.get(i.submissionId) || {}, e = s.e || null, ref = bookingRef(i.submissionId);
-          const why = !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
+          const why = s.why === 'twice' ? tr(CHOSEN_TWICE)
+            : !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
             // R78 (Astra R77 M1): the version chosen (above), the version on screen and the version the register now holds
             // R79 (Astra R78 L1): Take out reads the list again, so the corrected entry is what is then shown and can be chosen
             : s.why === 'disagree' ? (s.card.version !== e.version ? T('This screen shows version {0}. The register now holds version {1}. Take this booking out (the list is then read again), check the corrected entry and choose it again.', s.card.version, e.version) : tr('decided meanwhile, or no longer yours to decide'))
@@ -3321,6 +3384,12 @@
     async function confirmSelected(g, members) {
       // frozen HERE: exactly these numbers and versions are shown in the confirmation and sent; nothing is added or updated after
       const items = rowSel(g.key).map(i => ({ submissionId: i.submissionId, version: i.version }));
+      // Astra R82 follow-up M2: checked again at the moment of confirming, against the IDs known to be repeated in this row (a copy
+      // on screen or not): such a booking is never sent as a member
+      const held = (q.rTwice || {})[twiceKey(g.key)];
+      if (items.some(i => !members.has(i.submissionId) || (held instanceof Set && held.has(String(i.submissionId).toLowerCase())))) {
+        q.rLast = { key: g.key, state: 'notSent', text: tr(CHOSEN_TWICE_NOT_SENT) }; q.rFocus = 'selResult'; draw(); return;
+      }
       const out = await groupDecide(g, decision, items, members);
       if (!out || out.state === 'cancelled' || out.state === 'notSent') { if (out && out.text) q.rLast = { key: g.key, state: 'notSent', text: out.text }; q.rFocus = out && out.text ? 'selResult' : 'selConfirm'; draw(); return; }
       // decided, refused (nothing decided: a fresh selection) or pending (the tablet keeps the group with its frozen members until it is
@@ -4161,6 +4230,9 @@
   }
   const UNREADABLE_BOOKING = 'This booking could not be shown in full. Refresh before deciding it.';
   const UNREADABLE_SHOWN = 'This booking could not be shown in full.';
+  // Astra R82 follow-up M2: a chosen booking whose ID was found repeated in its row (a copy shown or not)
+  const CHOSEN_TWICE = 'listed more than once in this row, so it cannot be decided until the whole row is read again';
+  const CHOSEN_TWICE_NOT_SENT = 'Nothing was sent: a booking you chose is listed more than once in this row or could not be checked. Take it out, or read the whole row again, then confirm.';
   const REPEATED_ONE = '{0} booking in this row could not be shown in full and is not included. Refresh before deciding it.';
   const REPEATED_MANY = '{0} bookings in this row could not be shown in full and are not included. Refresh before deciding them.';
   /** R79 (Astra R78 H1): every field the member line shows is checked by the same rules the server books by (RegisterRules.Validate),

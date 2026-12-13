@@ -1183,9 +1183,29 @@ Astra's review of `e2817d4` kept PR #81 in draft and passed the basic checks. Fo
 
 **Answers recorded.** One checkbox stays. Return stays possible when the ID and version are unambiguous. Void needs two readable bookings. A repeated ID gets neither Return nor Void.
 
-**Limit.** A drop-down list changed by a script without a change event is not read again at Save. Every list on these forms redraws or records its choice on change.
+**Limit (since closed).** At `00bc7af` a drop-down list changed by a script without a change event was not read again at Save. Astra's sixth review (below) closed it: Save reads every control.
 
 **Release.** Approved: the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets. All plant gates are unchanged.
+
+### Astra's sixth R82 review (form at Save, hidden repeats, duplicates before filtering, operator numbers)
+
+Astra's review of `00bc7af` kept PR #81 in draft. It confirmed the earlier fixes and the basic checks. It found four remaining areas, each now fixed and covered by a mocked check in `r82_workflow.js`. Each new check fails on the `00bc7af` tablet and passes now. Synthetic data only. The server and its figures are unchanged.
+
+- **M1, Save sends what the form shows.** Save now reads every control of the form as it is on screen, before anything is redrawn: numbers, text, dates, radio buttons, drop-down lists and tick boxes. That includes a value changed without its input or change event (a script, an assistive tool).
+  - Before: a leak-test result shown as Fail was sent as Pass (and the reverse), a transfer shown going to FI was sent to PT, and a count put to 0 redrew the form before the remarks were read, so the remarks of the last input event were sent.
+  - A choice that other choices depend on (what was rejected, the rework stage, operation or booking point, the model, the unreadable-cavity box) changed without its event is not sent. Its dependent choices are cleared, as its own event clears them, the form is drawn again with that choice, and the person is asked to check the form and press Save again.
+  - A radio group or drop-down list whose value was never one of its own options is left as it was (the field checks still apply).
+  - Check: `form_at_save`.
+- **M2, hidden repeats in a selection.** A booking ID found repeated in a row is remembered for that row and those filters (R82 follow-up). The remembered set now also applies to chosen bookings that are not on screen: after a Refresh capped at 51 pages, a booking chosen on page 52 whose copy was on page 53 stays held, with its reason ("listed more than once in this row") and its own Take out. Confirm checks the set again at the moment it is pressed, and sends nothing if a chosen booking is in it. The 51-page bound and the single checkbox are unchanged. Check: `hidden_repeat_member`, on a server with and without `through`.
+- **M3, repeats found before anything is filtered or removed.**
+  - The one-level review list marks the whole answer before filtering it by status. One ID answered as Submitted and as Returned is held in either list: no Ratify & approve. Check: `one_level_status`.
+  - A booking kept on the tablet is matched with the server's answer only when its ID is listed once there. Two server copies of the ID, agreeing or not, are ambiguous: the tablet copy is kept for reconciliation, whatever the order of the answer. One matching copy still removes it, as before. Check: `outbox_ambiguous`.
+- **M4, operator numbers.** The operator's readability rule (one ID, one current-version record with a payload) now also checks the fields the figures use, by kind and within the server's bounds: a count or quantity is a whole number (a production count 0 to 99999, a rejection, transfer or rework 1 to 99999, a WIP count 0 to 999999), and a machine is a whole number or none. A quantity sent as the text "9" beside a valid 2 is left out (the board shows 2, never 92 or 29). Check: `operator_numbers`.
+- **Wording (answer 4).** Records left out are counted as entries: "{0} entry could not be shown in full and is not counted." and "{0} entries could not be shown in full and are not counted.", with Hindi. Two copies of one booking are two entries, not two bookings.
+
+**Limit.** The form is read at Save. A value changed without its event is not seen before Save, so a dependent part of the form (for example the list of dies under a model) follows the last event until Save redraws it.
+
+**Release.** Unchanged: approved for the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets or the DPR.
 
 ## API (`/api/register`)
 
