@@ -1361,6 +1361,40 @@ Astra's review of `e525311` kept PR #81 in draft and kept the supervised diagnos
 - pending: physical tablet acceptance (Astra asks that the rebook-during-lock, failed-read and identifier-display cases be part of it);
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's twelfth R82 review (Cancel during a wait, bounded approval clicks, the inserted identifier only)
+
+Astra's review of `17d87b4` kept PR #81 in draft and kept the supervised diagnostic approval. Astra ran the `e525311` regression package (52 of 52) and the basic suite against `17d87b4`, and found one Medium and three Low items. Each is now covered by a check in `r82_workflow.js`. The three tablet checks fail on the `17d87b4` tablet and pass now. The helper check fails on the `17d87b4` walkthrough helpers. The server and the schema are unchanged.
+
+- **M1, Cancel during a wait.** A correction or rebook could still be sent after Cancel:
+  - Book again waiting for another tab's rebook lock;
+  - a correction waiting for the tablet's read of its saved entries.
+
+  In both cases the form disappeared, and the request was sent once the wait ended. Cancel now ends the submission at once. The form's send is allowed only while the form is shown and Cancel has not been pressed, and this is checked after every wait. Nothing is awaited between the last check and the send.
+  - A rebook cancelled before its request was kept keeps nothing and sends nothing.
+  - A rebook cancelled after its request was kept sends nothing. The request keeps its number and version under "Pending rebooks", and the tablet says: 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".' (Hindi: 'रद्द किया गया। कुछ भी नहीं भेजा गया। अनुरोध इस टैबलेट पर "लंबित दोबारा बुकिंग" में रखा गया है।').
+  - A correction cancelled during its read sends nothing.
+  - "Send the same request again" and "Check rebook" are unchanged: they are not form sends.
+  - Checks: `cancel_during_lock` (no `POST /rebook`; the request keeps its number under "Pending rebooks") and `cancel_during_read` (no `POST /versions`).
+- **L2, only the inserted identifier is kept.** R82 (eleventh) protected every occurrence of an identifier's text in a heading, so wheel number `wheel` left the label before it in lower case ("Leak Test · wheel wheel · Fail").
+  - Each identifying value (wheel number, known machine code, rework operation code, booking reference, the person in the handover dialog) is now marked where it is put into the heading text (`idText`). It becomes a text node of its own, which Title Case never changes. Nothing else is protected by its spelling, and the `keep` lists are gone.
+  - `describe()` returns `heading` (marked) and `title` (plain). Text that is not a heading never shows the marks.
+  - The text after an identifier is treated as the middle of the heading, so a joining word there stays lower case.
+  - The hyphen rule (letters and digits across a hyphen) stays as a second guard.
+  - Check: `heading_label` ("Leak Test · Wheel wheel · Fail" and "Leak Test · Wheel fail · Fail").
+- **L1, walkthrough approval clicks bounded by the deadline.** Playwright waits for a button to become usable before it clicks. R82 (eleventh) checked the deadline before that wait, so an OK enabled only after the deadline was still clicked. Now:
+  - the "Ratify & approve" click and the dialog's OK click are each given the time left as their timeout; a click that cannot be made in time is not made, and the dialog is cancelled;
+  - the server read in `approveQueue` is a fetch aborted at the deadline (`listBy`);
+  - every action and wait of the review filter (`qmFilter`) is bounded by the deadline.
+
+  The final Close gate is unchanged.
+  - Check: `approval_actionable`. The dialog opens at once with OK disabled for 1.8 s; the deadline is 1 s. The helper returns within 0.6 s of the deadline, the dialog is cancelled, and no OK is clicked. A read from a server that never answers stops at its 0.8 s deadline. The filter stops at its 0.7 s deadline.
+- **L3, R70 diagnostic.** The two waits that end `m3_group_first_under_one_lock` (the two-booking approval confirmation and the group slot clearing) are now inside the diagnostic block. The diagnostic also reports the message shown and the group slots left. The assertion stays strict, and IndexedDB is not scheduled.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra asks that both Cancel-during-wait cases be added, alongside the rebook-during-lock, failed-read and identifier-display cases;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
