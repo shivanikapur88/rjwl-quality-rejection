@@ -1829,6 +1829,134 @@ async function approval_deadline(browser) {
   } finally { await page.close(); }
 }
 
+// ---------------------------------------------------------------------------------------------- Astra R82 twelfth review
+const CANCELLED_KEPT = 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".';
+
+/** Astra R82 twelfth review M1 (rebook): Book again waits for another tab's rebook lock; Cancel is pressed; the lock is released.
+ *  Nothing is sent to /rebook. The request kept while it waited keeps its number under "Pending rebooks", and the tablet says so.
+ *  At 17d87b4 one POST /rebook was sent after the form had gone. */
+async function cancel_during_lock(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8961, H0.mc, H0.date, 'S1', H0.mcReject, 'WrongDateShift');
+  const id = r.submission.submissionId;
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  try {
+    const form = await openRebook(page);
+    const lock = await page.evaluate(() => `rjwl-rb2-${location.host}-7`);
+    await page.evaluate(n => { window.__held = new Promise(ok => navigator.locks.request(n, () => new Promise(rel => { window.__release = rel; ok(); }))); return window.__held; }, lock);
+    await form.getByRole('button', { name: 'Book again' }).click();
+    await until(page, async () => (await page.evaluate(async n => (await navigator.locks.query()).pending.some(x => x.name === n), lock)), 'the request waits for the lock');
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await until(page, async () => !(await page.locator('#app form').count()), 'the form has gone');
+    await page.evaluate(() => window.__release());
+    await until(page, async () => (await page.locator('#toast').innerText().catch(() => '')).includes(CANCELLED_KEPT) || st.posts.some(x => /\/rebook$/.test(x.path)), 'the tablet says the request is kept, or it is sent');
+    await page.waitForTimeout(600);
+    assert.equal(st.posts.filter(x => /\/rebook$/.test(x.path)).length, 0, 'nothing sent to /rebook after Cancel');
+    const k = await H0.kept(page);
+    assert.ok(k[id] && typeof k[id].id === 'string', 'the request kept while it waited keeps its number');
+    await until(page, async () => /Pending rebooks \(1\)/i.test(await page.locator('#app').innerText().catch(() => '')), 'listed under "Pending rebooks"');
+    await shot(page, 'cancel_during_lock');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 twelfth M1: Cancel while the rebook waited for the lock: nothing sent; request ' + k[id].id.slice(0, 8) + ' kept under "Pending rebooks"');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 twelfth review M1 (correction): Save waits for this tablet's read of its saved entries; Cancel is pressed; the read then
+ *  completes. Nothing is sent to /versions. At 17d87b4 one POST /versions was sent after the form had gone. */
+async function cancel_during_read(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const r = H0.returnedView(8971, H0.mc, H0.date, 'S1', { ...H0.mcReject, quantity: 2 }, 'WrongQuantity');
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: 'Correct', exact: true }).first().click();
+    const form = page.locator('#app form');
+    await form.locator('input[name=quantity]').waitFor({ timeout: 6000 });
+    await form.locator('input[name=quantity]').fill('1');
+    const note = form.locator('input[name=note]'); if (await note.count()) await note.fill('Recounted');
+    // the check made at Save (ambiguityNow) is held until released; every other read goes through
+    await page.evaluate(() => {
+      const orig = Outbox.forOwner; window.__gated = 0;
+      const gate = new Promise(r => { window.__open = r; });
+      Outbox.forOwner = function (...a) { if (/ambiguityNow/.test(new Error().stack || '') && !window.__gated++) return gate.then(() => orig.apply(this, a)); return orig.apply(this, a); };
+    });
+    await form.locator('button[type=submit]').click();
+    await until(page, () => page.evaluate(() => window.__gated > 0), 'Save waits for the read');
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await until(page, async () => !(await page.locator('#app form').count()), 'the form has gone');
+    await page.evaluate(() => window.__open());
+    await page.waitForTimeout(800);
+    assert.equal(st.posts.filter(x => /\/versions$/.test(x.path)).length, 0, 'no correction sent after Cancel');
+    await shot(page, 'cancel_during_read');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 twelfth M1: Cancel while the correction waited for the read: nothing sent');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 twelfth review L2: a wheel number that is also an interface word ("wheel"). Only the inserted value is kept as supplied;
+ *  the label before it is in Title Case: "Leak Test · Wheel wheel · Fail". At 17d87b4 it read "Leak Test · wheel wheel · Fail". */
+async function heading_label(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const leak = (n, wheelId) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [leak(8981, 'wheel'), leak(8982, 'fail')] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    const heads = await page.locator('li.entry h3').allInnerTexts();
+    assert.ok(heads.includes('Leak Test · Wheel wheel · Fail'), 'the label in Title Case, the wheel number as supplied: ' + JSON.stringify(heads));
+    assert.ok(heads.includes('Leak Test · Wheel fail · Fail'), 'a wheel number equal to a later word: ' + JSON.stringify(heads));
+    await shot(page, 'heading_label');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 twelfth L2: ' + heads.filter(h => /Leak/.test(h)).join(' | '));
+  } finally { await context.close(); }
+}
+
+/** Astra R82 twelfth review L1: the approval dialog is open at once, but its OK stays disabled for 1.8 s; the deadline is 1 s. The
+ *  helper returns soon after the deadline, the dialog is cancelled and no OK is clicked later. The server read and the filter are
+ *  bounded by the deadline too. A synthetic page; nothing is approved. At 17d87b4 the OK was clicked 1,059 ms after the deadline. */
+async function approval_actionable(browser) {
+  const W = require('./walkthrough.js');
+  const http = require('node:http');
+  const page = await browser.newPage();
+  const hang = http.createServer(() => { });   // a server that never answers
+  try {
+    await page.setContent(`<ul><li class="entry"><button type="button" id="ratify">Ratify &amp; approve</button></li></ul>
+      <dialog id="dlg"><form method="dialog"><h2 id="dlgTitle">Ratify</h2><button id="dlgCancel" value="cancel">Cancel</button><button id="dlgOk" type="button" disabled>OK</button></form></dialog>`);
+    await page.evaluate(() => {
+      window.__ok = []; window.__t0 = 0;
+      document.getElementById('ratify').onclick = () => { document.getElementById('dlg').show(); setTimeout(() => { document.getElementById('dlgOk').disabled = false; }, 1800); };
+      document.getElementById('dlgOk').onclick = () => { window.__ok.push(Date.now()); document.getElementById('dlg').close(); };
+    });
+    const t0 = Date.now(), end = t0 + 1000;
+    const q = await W.approveQueue(page, null, { shop: 1, date: '2032-03-02', shift: 'S1' }, 1000, async () => [{ submission: { status: 'Submitted' } }]);
+    const back = Date.now();
+    assert.equal(q.ok, false, 'not proven empty');
+    assert.equal(q.left, null, 'the queue is unproven when the time ran out');
+    assert.ok(back - end < 600, `the helper returned ${back - end} ms after the deadline`);
+    assert.equal(await page.evaluate(() => document.getElementById('dlg').open), false, 'the dialog was cancelled');
+    await page.waitForTimeout(2000);   // OK became usable at 1.8 s
+    assert.deepEqual(await page.evaluate(() => window.__ok), [], 'no approval OK clicked');
+    // the server read: cut off at its deadline
+    await new Promise(r => hang.listen(0, '127.0.0.1', r));
+    const r0 = Date.now();
+    const l = await W.listBy('synthetic', { shopId: 1 }, r0 + 800, `http://127.0.0.1:${hang.address().port}`);
+    const rt = Date.now() - r0;
+    assert.equal(l, null, 'a read that does not answer in time leaves the queue unproven');
+    assert.ok(rt < 1400, `the read stopped ${rt} ms after it began (deadline 800 ms)`);
+    // the filter: every action bounded (this page has no tabs, so the first click can never be made)
+    const f0 = Date.now();
+    const fe = await W.qmFilter(page, 'review', { shop: 1 }, f0 + 700).then(() => null, e => e);
+    const ft = Date.now() - f0;
+    assert.ok(fe, 'the filter stops at its deadline');
+    assert.ok(ft < 1300, `the filter stopped ${ft} ms after it began (deadline 700 ms)`);
+    console.log(`  r82 twelfth L1: OK usable only after the deadline: helper back ${back - end} ms after it, dialog cancelled, no OK clicked; read stopped at ${rt} ms (deadline 800), filter at ${ft} ms (deadline 700)`);
+  } finally { await page.close(); hang.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
@@ -1836,7 +1964,8 @@ const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_a
   receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable,
   later_booking, visible_hold,
   change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips,
-  during_lock, read_error_correct, read_error_rebook, fresh_start, heading, approval_deadline };
+  during_lock, read_error_correct, read_error_rebook, fresh_start, heading, approval_deadline,
+  cancel_during_lock, cancel_during_read, heading_label, approval_actionable };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

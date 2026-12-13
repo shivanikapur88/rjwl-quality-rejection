@@ -1280,6 +1280,8 @@ const I18N = (() => {
     '"No rejects" was selected when this entry was saved. Confirmation is pending.': "इस एंट्री को सेव करते समय 'कोई रिजेक्ट नहीं' चुना गया था। पुष्टि बाकी है।",
     // Astra R82 (eleventh review) M2: Astra's wording and Hindi
     'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.': 'यह टैबलेट सेव की गई एंट्री की जाँच नहीं कर सका। कुछ भी नहीं भेजा गया। फिर कोशिश करें या क्वालिटी मैनेजर से पूछें।',
+    // Astra R82 (twelfth review) M1: a rebook cancelled while it waited, after its request was kept
+    'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".': 'रद्द किया गया। कुछ भी नहीं भेजा गया। अनुरोध इस टैबलेट पर "लंबित दोबारा बुकिंग" में रखा गया है।',
     'Ran; cannot be confirmed while not every entry of the shift is listed': 'चली; जब तक शिफ्ट की हर एंट्री सूची में नहीं है, पुष्टि नहीं हो सकती',
     'Count 0; cannot be confirmed while not every entry of the shift is listed': 'गिनती 0; जब तक शिफ्ट की हर एंट्री सूची में नहीं है, पुष्टि नहीं हो सकती',
     'Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed.': 'इस शिफ्ट की केवल सबसे नई {0} एंट्री सूची में हैं, इसलिए 0 की किसी गिनती और किसी "कोई रिजेक्ट नहीं" को पुष्टि के रूप में नहीं दिखाया जाता।',

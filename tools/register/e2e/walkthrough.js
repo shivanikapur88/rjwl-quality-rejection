@@ -257,29 +257,37 @@ async function waitScreen(page, re, name, ms = 30000, pred = null) {
   if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
   return { ok: false, t, detail: `timed out after ${ms / 1000} s; screen: ${t.slice(0, 400).replace(/\s+/g, ' ')}` };
 }
-async function qmFilter(page, view, { shop, date, shift }) {
+// Astra R82 (twelfth review) L1: `end` (optional) bounds every step of the filter (each action and each wait); past it, a step
+// throws at once instead of waiting, so a caller that waits for this to stop is never held beyond its own deadline
+async function qmFilter(page, view, { shop, date, shift }, end = Infinity) {
+  const t = () => { const ms = end - Date.now(); if (ms <= 0) throw new Error('qmFilter: deadline passed'); return { timeout: Math.min(30000, ms) }; };
+  const wait = async () => { if (end === Infinity) return settle(page); const o = t(); await page.waitForLoadState('networkidle', o).catch(() => { }); await page.waitForTimeout(Math.max(1, Math.min(150, end - Date.now()))); };
   watchHandover(page);
   if (view === 'handover') HO.get(page).clear();
-  await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click();
-  await settle(page);
+  await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click(t());
+  await wait();
   const sel = page.locator('.filters select').first();
-  if (shop && (await sel.inputValue()) !== String(shop)) { await sel.selectOption(String(shop)); await settle(page); }
+  if (shop && (await sel.inputValue(t())) !== String(shop)) { await sel.selectOption(String(shop), t()); await wait(); }
   const d = page.locator('.filters input[type=date]').first();
-  if (date && (await d.inputValue()) !== date) { await d.fill(date); await settle(page); }
+  if (date && (await d.inputValue(t())) !== date) { await d.fill(date, t()); await wait(); }
   const s = page.locator('.filters select').nth(1);
-  if (shift && (await s.inputValue()) !== shift) { await s.selectOption(shift); await settle(page); }
+  if (shift && (await s.inputValue(t())) !== shift) { await s.selectOption(shift, t()); await wait(); }
 }
 // Astra R82 (eleventh review) L2: `end` (optional) is a deadline checked immediately before each click that decides something. Past it,
-// the dialog is cancelled and nothing is approved (returns false); the wait for the dialog is bounded by it too
+// the dialog is cancelled and nothing is approved (returns false); the wait for the dialog is bounded by it too.
+// Astra R82 (twelfth review) L1: the click itself is bounded by what is left of the deadline. Playwright waits for a button to become
+// usable (enabled, visible, still) before it clicks; R82 (eleventh) checked the time before that wait, so an OK enabled only after the
+// deadline was still clicked. Now a click that cannot be made in time is not made: the dialog is cancelled and false is returned
+const timeLeft = end => Math.max(1, Math.min(30000, end - Date.now()));
 async function dialogOk(page, fill, end = Infinity) {
-  const left = () => Math.max(1, Math.min(30000, end - Date.now()));
+  const left = () => timeLeft(end);
   const cancel = async () => { if (await page.locator('#dlg[open]').count()) await page.click('#dlgCancel', { timeout: 2000 }).catch(() => { }); return false; };
   if (Date.now() >= end) return cancel();
-  await page.waitForSelector('#dlg[open]', { timeout: left() });
-  if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v);
+  try { await page.waitForSelector('#dlg[open]', { timeout: left() }); } catch { return cancel(); }
+  if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v, { timeout: left() });
   if (Date.now() >= end) return cancel();
   const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: 15000 }).catch(() => null);
-  await page.click('#dlgOk');
+  try { await page.click('#dlgOk', { timeout: left() }); } catch { return cancel(); }
   await done; await settle(page);
   return true;
 }
@@ -289,7 +297,7 @@ async function approveAll(page, end = Infinity) {
     const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
     if (!(await b.count())) break;
     if (Date.now() >= end) break;   // L2: checked again immediately before the click that opens the approval
-    await b.click();
+    try { await b.click({ timeout: timeLeft(end) }); } catch { break; }   // twelfth review L1: the click is bounded too
     if (!(await dialogOk(page, null, end))) break;
     n++;
   }
@@ -307,9 +315,12 @@ const byDeadline = (p, end) => Promise.race([p, new Promise(r => setTimeout(() =
 // Astra R82 (eleventh review) L2: the deadline is passed into the steps themselves (approveAll and dialogOk check it immediately before
 // each approval click), and every step still running when the time is up is waited for (it stops at its next check) before this
 // returns, so no approval started here carries on into the caller's next step. `read` (optional) replaces the server read in a check.
+// Astra R82 (twelfth review) L1: the server read is cut off at the deadline (its request is aborted) and the filter's every action
+// is bounded by it, so the wait for running steps at the end never outlasts the deadline by more than one step's clean-up.
+// `read(end)` (optional) replaces the server read in a check.
 async function approveQueue(page, token, filter, ms = 30000, read = null) {
   const end = Date.now() + ms, q = { shopId: filter.shop, from: filter.date, to: filter.date, shift: filter.shift };
-  const readQueue = read || (() => list(token, q));
+  const readQueue = read ? () => read(end) : () => listBy(token, q, end);
   const running = new Set(), track = p => { const t = Promise.resolve(p).catch(() => null).finally(() => running.delete(t)); running.add(t); return t; };
   let n = 0, left = null;
   while (Date.now() < end) {
@@ -321,7 +332,7 @@ async function approveQueue(page, token, filter, ms = 30000, read = null) {
     if (left && !left.length) break;
     if (Date.now() >= end) break;
     await page.waitForTimeout(Math.max(1, Math.min(500, end - Date.now())));
-    await byDeadline(track(qmFilter(page, 'review', filter).catch(() => { })), end);
+    await byDeadline(track(qmFilter(page, 'review', filter, end).catch(() => { })), end);
   }
   // L2: nothing started here outlives the helper (each step stops at its next deadline check; a read is only awaited)
   while (running.size) await Promise.all([...running]);
@@ -331,6 +342,14 @@ const queueText = (qb, ms = 30) => qb.left === null ? `the approval queue could 
 
 // ------------------------------------------------------------------------------------------------------------ server facts (read through the API)
 async function list(token, q) { return (await call(token, 'GET', '/api/register/submissions?limit=1000&' + new URLSearchParams(q))).body; }
+/** Astra R82 (twelfth review) L1: the same read, aborted when `end` passes (null then: the queue is not proven). */
+async function listBy(token, q, end, base = BASE) {
+  const ms = end - Date.now(); if (ms <= 0) return null;
+  try {
+    const r = await fetch(base + '/api/register/submissions?limit=1000&' + new URLSearchParams(q), { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(ms) });
+    return r.status === 200 ? await r.json() : null;
+  } catch { return null; }
+}
 const cur = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
 
 // ------------------------------------------------------------------------------------------------------------ the walkthrough
@@ -2791,4 +2810,4 @@ if (require.main === module) main().then(() => {
   process.exit(failed.length ? 1 : 0);
 });
 // Astra R82 (eleventh review) L2: the approval helpers, for the deadline check in r82_workflow.js
-module.exports = { dialogOk, approveAll, approveQueue, byDeadline };
+module.exports = { dialogOk, approveAll, approveQueue, byDeadline, listBy, qmFilter };

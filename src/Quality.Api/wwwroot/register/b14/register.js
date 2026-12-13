@@ -18,21 +18,19 @@
   const MINOR_WORDS = new Set(['a', 'an', 'the', 'and', 'but', 'or', 'nor', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'off', 'on', 'onto', 'per', 'to', 'up', 'via', 'vs', 'with']);
   const PHRASAL = new Set(['in', 'on', 'up', 'off', 'over', 'out']);
   // Astra R82 (eleventh review) M3: the values that identify something (a wheel number, a machine code, an operation code, a booking
-  // reference, a person) are kept exactly as supplied: the heading passes them as `keep`, and every place they occur in the heading
-  // is left as written. Only the surrounding interface words are put in Title Case
-  function titleCase(s, keep) {
+  // reference, a person) are kept exactly as supplied. Astra R82 (twelfth review) L2: only the value itself, where it was put in:
+  // the heading marks it with idText() when it is made, and it becomes a text node of its own that Title Case never changes. R82
+  // (eleventh) protected every occurrence of the value's text, so wheel "wheel" also kept the label before it in lower case.
+  // `atStart`: false for a text that follows other text of the same heading (a joining word there stays lower case)
+  function titleCase(s, atStart = true) {
     if (typeof s !== 'string' || !s) return s;
-    let start = true;
+    let start = atStart;
     // a file name, address or code written as one word (a_b.xlsx, x@y, v1.2) is data: kept exactly as written; so is a word that
     // mixes letters and digits across a hyphen (syn-abc-007, m-12a), which reads as an identifier, not as words
     const asWritten = [];
     for (const m of s.matchAll(/\S+/g)) {
       const lead = m[0].match(/^[(\[]*/)[0].length, w = m[0].slice(lead).replace(/[)\]:;,.?!·]+$/, '');
       if (/[_@\\]|[A-Za-z0-9]\.[A-Za-z0-9]/.test(w) || (/-/.test(w) && /[A-Za-z]/.test(w) && /\d/.test(w))) asWritten.push([m.index + lead, m.index + lead + w.length]);
-    }
-    for (const k of keep || []) {
-      if (typeof k !== 'string' || !k) continue;
-      for (let i = s.indexOf(k); i >= 0; i = s.indexOf(k, i + k.length)) asWritten.push([i, i + k.length]);
     }
     return s.replace(/[A-Za-z0-9][A-Za-z0-9']*|[:·—→(\/]/g, (w, at) => {
       if (asWritten.some(([a, b]) => at >= a && at < b)) { start = false; return w; }
@@ -46,13 +44,32 @@
       return w[0].toUpperCase() + w.slice(1);
     });
   }
-  /** Title Case for every text of a heading element (h1–h3) in English; nothing inside <code>. `keep` (or the element's own `keep`,
-   *  set with el(…, { keep })): the identifying values in it, kept as supplied (Astra R82, eleventh review, M3). */
-  function titleHeading(n, keep) {
+  /** Title Case for every text of a heading element (h1–h3) in English; nothing inside <code>, and no identifying value marked with
+   *  idText() (Astra R82, eleventh review M3, twelfth review L2): such a value is its own text node, kept as supplied. */
+  function titleHeading(n) {
     if (!n || !/^H[1-3]$/.test(n.tagName) || (typeof I18N !== 'undefined' && I18N.get && I18N.get() === 'hi')) return n;
-    const ks = keep || n.keep || null;
     const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT);
-    for (let x = w.nextNode(); x; x = w.nextNode()) if (!x.asWritten && !(x.parentElement && x.parentElement.closest('code'))) x.nodeValue = titleCase(x.nodeValue, ks);
+    let first = true;
+    for (let x = w.nextNode(); x; x = w.nextNode()) {
+      if (!x.asWritten && !(x.parentElement && x.parentElement.closest('code'))) x.nodeValue = titleCase(x.nodeValue, first);
+      if (/\S/.test(x.nodeValue)) first = false;
+    }
+    return n;
+  }
+  // Astra R82 (twelfth review) L2: an identifying value put into a heading's text is marked where it is put in (two private-use
+  // characters around it), and setText() makes it a text node of its own, kept exactly as supplied. plainText() removes the marks
+  // from a text that is not shown as a heading
+  const ID_OPEN = '\uE000', ID_CLOSE = '\uE001', ID_MARKS = /[\uE000\uE001]/g;
+  const idText = x => (typeof x === 'string' && x ? ID_OPEN + x.replace(ID_MARKS, '') + ID_CLOSE : x);
+  const plainText = s => (typeof s === 'string' ? s.replace(ID_MARKS, '') : s);
+  function setText(n, s) {
+    if (typeof s !== 'string' || !s.includes(ID_OPEN)) { n.textContent = plainText(s); return n; }
+    n.textContent = '';
+    for (const part of s.split(/(\uE000[^\uE001]*\uE001)/)) {
+      if (!part) continue;
+      if (part[0] === ID_OPEN) { const t = document.createTextNode(part.slice(1, -1)); t.asWritten = true; n.append(t); }
+      else n.append(document.createTextNode(plainText(part)));
+    }
     return n;
   }
   function el(tag, props, ...kids) {
@@ -61,10 +78,9 @@
     for (const [k, v] of Object.entries(props || {})) {
       if (v === undefined || v === null || v === false) continue;
       if (k === 'class') n.className = v;
-      else if (k === 'text') n.textContent = tr(v);
+      else if (k === 'text') setText(n, tr(v));   // Astra R82 (twelfth review) L2: a marked identifier is its own text node
       else if (k === 'placeholder' || k === 'aria-label') n.setAttribute(k, tr(v));
       else if (k === 'title') n.title = tr(v);   // R82 (Sonnet check L6): a tooltip is translated like the text
-      else if (k === 'keep') n.keep = (Array.isArray(v) ? v : [v]).filter(x => typeof x === 'string' && x);   // Astra R82 (eleventh review) M3
       else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
       else if (k.startsWith('aria-') || k.startsWith('data-') || k === 'for' || k === 'role' || k === 'inputmode' || k === 'autocomplete' || k === 'list') n.setAttribute(k, v === true ? 'true' : v);
       else n[k] = v;
@@ -620,10 +636,10 @@
 
   // ---------------------------------------------------------------- dialog
   /** A modal question. Resolves to the form's values (object) on OK, or null on cancel. */
-  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false, keep = null }) {
+  function ask({ title, body, okText = 'OK', okClass = 'primary', validate, noCancel = false }) {
     if (dlgDone) dlgDone(null);   // one question at a time
     const d = $('dlg'), form = $('dlgForm'), visit = S.visit;
-    $('dlgTitle').textContent = tr(title); titleHeading($('dlgTitle'), keep || []); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
+    setText($('dlgTitle'), tr(title)); titleHeading($('dlgTitle')); $('dlgBody').replaceChildren(...body); $('dlgCancel').textContent = tr('Cancel'); $('dlgCancel').hidden = noCancel;
     const ok = $('dlgOk'); ok.textContent = tr(okText); ok.className = 'btn ' + okClass; ok.disabled = false;
     return new Promise(resolve => {
       // B6 (Astra M1): an answer given after the person on the tablet changed is no answer
@@ -701,13 +717,18 @@
 
   /** One line title and detail lines describing an entry's payload, in floor words. */
   function describe(kind, p, pending) {
-    if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, lines: [], keep: [] };
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return { title: UNREADABLE_BOOKING, heading: UNREADABLE_BOOKING, lines: [] };
     const lines = [];
     const md = [p.modelId ? T('Model {0}', (modelOf(p.modelId) || {}).modelName || p.modelId) : null, p.dieId ? T('die {0}', dieCavity(p.modelId, p.dieId) || dieName(p.dieId)) : null].filter(Boolean).join(', ');
     let title = kindLabel(kind);
+    // Astra R82 (eleventh review) M3, twelfth review L2: the identifying values put into the title (wheel number, machine code,
+    // operation code) are marked where they are put in, so the heading keeps exactly those, and nothing else, as supplied
+    // (a defect or operation name from the catalogue is a label, shown in Title Case; a machine the tablet does not know is said in words)
+    const mc = p.machineId != null ? machineName(p.machineId) : null;
+    const mcId = mc !== null && mc !== T('machine {0}', p.machineId) ? idText(mc) : mc;
     switch (kind) {
       case 'Production':
-        title = p.produced === 0 ? T('Production · {0}: 0 (did not run)', machineName(p.machineId)) : T('Production · {0}: {1}', machineName(p.machineId), fmtN(p.produced));
+        title = p.produced === 0 ? T('Production · {0}: 0 (did not run)', mcId) : T('Production · {0}: {1}', mcId, fmtN(p.produced));
         if (md) lines.push(md);
         // Astra R82 (tenth review) M3: an entry whose history is ambiguous is not confirmed, so its saved choice is described neutrally
         if (p.noRejectsConfirmed === true) lines.push(tr(pending ? NO_REJECTS_PENDING : 'No rejects on this machine this shift (confirmed)'));
@@ -721,7 +742,7 @@
         break;
       case 'LeakTest':
         // R79 (Astra R78 H1): only a recorded Pass reads as Pass; a missing or unknown result is said, never taken for Pass
-        title = T(p.leakResult === 'Fail' ? 'Leak test · wheel {0} · Fail' : p.leakResult === 'Pass' ? 'Leak test · wheel {0} · Pass' : 'Leak test · wheel {0} · result not recorded', p.wheelId);
+        title = T(p.leakResult === 'Fail' ? 'Leak test · wheel {0} · Fail' : p.leakResult === 'Pass' ? 'Leak test · wheel {0} · Pass' : 'Leak test · wheel {0} · result not recorded', idText(p.wheelId));
         lines.push(p.machineId ? T('Cast {0} · tester {1}', p.castingDate ? fmtDate(p.castingDate) : '–', machineName(p.machineId)) : T('Cast {0}', p.castingDate ? fmtDate(p.castingDate) : '–'));
         break;
       case 'Rework':
@@ -732,7 +753,7 @@
           if (weldAggregate(p)) lines.push(T(WELD_AGGREGATE, fmtN(p.operations)));
           lines.push(pointLabel(p.bookingPoint) + ' · ' + reworkStageLabel(p.reworkStage) + (p.workLocation ? ' · ' + T('done at {0}', stageLabel(p.workLocation)) : ''));
         } else {
-          title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), p.reworkOperation, fmtN(p.operations));
+          title = T(p.operations === 1 ? 'Rework · {0} {1} × {2} operation' : 'Rework · {0} {1} × {2} operations', reworkStageLabel(p.reworkStage), idText(p.reworkOperation), fmtN(p.operations));
           if (p.defect) lines.push(T('Cause: {0}', p.defect));
           if (weldAggregate(p)) lines.push(T(WELD_AGGREGATE, fmtN(p.operations)));
         }
@@ -746,12 +767,8 @@
         break;
     }
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
-    // Astra R82 (eleventh review) M3: the identifying values in the title (wheel number, machine code, operation code), kept as
-    // supplied when the title is shown as a heading
-    // (a defect or operation name from the catalogue is a label, shown in Title Case; a machine the tablet does not know is said in words)
-    const mc = p.machineId != null ? machineName(p.machineId) : null;
-    const keep = [p.wheelId, mc !== T('machine {0}', p.machineId) ? mc : null, p.reworkOperation].filter(x => typeof x === 'string' && x);
-    return { title, lines, keep };
+    // `heading`: the title with its identifying values marked (for an h1–h3); `title`: the same words as plain text
+    return { title: plainText(title), heading: title, lines };
   }
 
   // ---------------------------------------------------------------- the outbox: save on the tablet first, then send
@@ -925,6 +942,8 @@
   /** Astra R82 (eleventh review) M2: what the tablet says when it could not read its own saved entries, so a correction or rebook
    *  could not be checked. The form (or the kept request) stays; nothing is sent until a fresh read succeeds. */
   const CANNOT_CHECK = 'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.';
+  // Astra R82 (twelfth review) M1: a rebook cancelled after its request was kept: nothing was sent, and the request keeps its number
+  const CANCELLED_KEPT = 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".';
   /** Astra R82 (tenth review) M1: read again from this tablet's storage just before a correction or a rebook of `id` is opened or sent
    *  (another tab may have marked it since the screen was drawn); the read is kept as the current outbox while the same visit is on
    *  screen. Astra R82 (eleventh review) M2: three outcomes. 'clear' only from a successful fresh read that does not hold the
@@ -1569,7 +1588,7 @@
   // Fable R82 M2: a reviewer is told what to do and given the button for it; the operator, who decides nothing, is only told
   function unreadableCard(s, decides = true) {
     return el('li', { class: 'entry' },
-      isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', bookingRef(s.submissionId)), keep: bookingRef(s.submissionId) }) : '',
+      isGuid(s?.submissionId) ? el('h3', { text: T('Booking {0}', idText(bookingRef(s.submissionId))) }) : '',
       decides ? unreadableNote() : el('p', { class: 'note warn', role: 'status', text: UNREADABLE_SHOWN }));
   }
   // Fable R82 M2/L4: the note with a Refresh button beside it; a button it holds back points to the note (aria-describedby)
@@ -1724,7 +1743,7 @@
   function entryCard(item) {
     if (item.src === 'server' && item.bad) return unreadableCard(item.v.submission, false);   // Astra R82 M3
     const d = describe(item.kind, item.payload, item.src === 'tablet' && ambiguousLocal(item.o));
-    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip(item)));
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.heading }), stateChip(item)));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
     const meta = [item.station, T(item.src === 'tablet' ? 'saved {0}' : 'punched {0}', fmtTime(item.at))];
     const at = item.src === 'tablet' ? item.o : item.v.submission;
@@ -2117,15 +2136,26 @@
    *  R59 (Astra R58): the answer settles the kept request whatever screen is shown when it comes (only the request and revision this
    *  send wrote); it moves the screen only while the screen it was sent from is still shown, in the same visit (`shown`). A server
    *  answer that the number holds an entry with other values keeps the request, marked, in "Pending rebooks". */
-  async function sendRebook(s, rec, onError, shown) {
+  async function sendRebook(s, rec, onError, shown, live) {
     const sess = S.session, uid = sess.userId, v0 = S.visit, same = () => S.session === sess && S.visit === v0;
     const here = () => same() && (!shown || shown());
     const say = m => { if (!same()) return; if (onError && here()) onError(m); else toast(m); };
+    // Astra R82 (twelfth review) M1: `live` (the form's own send): false once the person pressed Cancel or left the form. It is
+    // asked after every wait; a send cancelled before the request was kept keeps and sends nothing, and one cancelled after keeps
+    // the request as it is (its new number and version) under "Pending rebooks" and sends nothing
+    const cancelled = () => !!live && !live();
+    const keptNotSent = async () => {
+      if (!same()) return;
+      toast(CANCELLED_KEPT);
+      if (S.view === 'start' || S.view === 'shift') await operatorHome();   // the screen Cancel led to lists the kept request
+    };
     // Astra R82 (tenth review) M1: checked before the request is kept: nothing is kept or sent for an entry this tablet holds as
     // ambiguous. Astra R82 (eleventh review) M2: nor when the tablet could not read its saved entries
     const before = await ambiguityNow(s.submissionId);
+    if (cancelled()) return;
     if (before !== 'clear') { say(before === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
     const kept = await rbPut(uid, s.submissionId, { id: rec.id, expectedVersion: rec.expectedVersion, kind: s.kind, body: rec.body, savedAt: rec.savedAt || rec.at || null });
+    if (cancelled()) { if (kept) await keptNotSent(); return; }
     if (!kept) {
       say('Not sent: this tablet could not keep the request, so nothing was sent to the server. Close other register tabs or free space on the tablet, then press Book again.');
       return;
@@ -2135,9 +2165,11 @@
     // failed), nothing is sent; the kept request stays on this tablet as it is, with its own new number and version, under "Pending
     // rebooks", so a later send (once the entry is clear) is the same request
     const after = await ambiguityNow(s.submissionId);
+    if (cancelled()) { await keptNotSent(); return; }
     if (after !== 'clear') { say(after === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); return; }
     let settled = false;
     try {
+      // nothing is awaited between the last check above and the send
       const res = await call(`/api/register/submissions/${s.submissionId}/rebook`, { method: 'POST', body: { submissionId: kept.id, expectedVersion: kept.expectedVersion, ...kept.body } });
       const r = res && res.submission;
       if (rebookReceiptOk(r, kept, uid, s.kind)) {
@@ -2293,8 +2325,11 @@
     // replacement number after the server settled the old one); a form without one never reuses a refused entry's number
     const rl = opts.replaceLocal;
     const formId = opts.formId || (rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain && !rl.unknownSince ? rl.id : Outbox.newId());
-    let busy = false;
+    let busy = false, cancelled = false;
     const form = el('form', { class: 'card', novalidate: true });
+    // Astra R82 (twelfth review) M1: a send still waiting (for another tab's lock, or for this tablet's saved entries) is sent only
+    // while this form is still shown and Cancel was not pressed; Cancel ends it at once, as the form disappears
+    const live = () => !cancelled && form.isConnected;
     const fields = el('div');
     const err = el('p', { class: 'error', role: 'alert', hidden: true });
     const opts2 = S.catalogue[station.code] || [];
@@ -2522,7 +2557,7 @@
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
         submit, saveNext)].filter(Boolean));   // Save stays the default (Enter) button; native append would print a null as "null"
     // R57 (Astra R56 H3): a correction or rebook can be made with no shift open, so Cancel returns to whichever screen is current
-    function back() { if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
+    function back() { cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
 
     form.addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -2562,13 +2597,16 @@
           const rb = opts.rebook;
           await sendRebook(rb.s, { id: rb.id, expectedVersion: rb.expectedVersion, body: { stationCode: station.code, productionDate: k.date, shiftCode: k.shift, payload, note: (v._note || '').trim() || null }, at: new Date().toISOString() },
             m => { err.textContent = tr(m); err.hidden = false; err.scrollIntoView({ block: 'center' }); busy = false; submit.disabled = false; },
-            () => form.isConnected);   // R58 (Astra R57 M2): a late answer never replaces the screen the person moved to
+            () => form.isConnected,   // R58 (Astra R57 M2): a late answer never replaces the screen the person moved to
+            live);                    // Astra R82 (twelfth review) M1: Cancel during a wait sends nothing
           return;
         } else if (opts.correct) {
           const sess0 = S.session;
           // Astra R82 (tenth review) M1: checked again just before sending: no correction of an entry this tablet holds as ambiguous.
           // Astra R82 (eleventh review) M2: a failed read sends nothing either; the form and its values stay, to try again
           const st = await ambiguityNow(opts.correct.submissionId);
+          // Astra R82 (twelfth review) M1: Cancel pressed (or the form left) while the read was running: nothing is sent
+          if (!live()) return;
           if (st !== 'clear') {
             if (S.session !== sess0) return;
             err.textContent = tr(st === 'ambiguous' ? AMBIGUOUS_HISTORY : CANNOT_CHECK); err.hidden = false; err.scrollIntoView({ block: 'center' }); busy = false; submit.disabled = false; return;
@@ -4620,7 +4658,7 @@
     const p = e.payload || {};
     const d = describe(g.kind, p);
     const li = el('li', { class: 'entry' }, el('div', { class: 'row between' },
-      el('h3', { text: d.title, keep: d.keep }),
+      el('h3', { text: d.heading }),
       el('span', { class: 'chip ' + e.status.toLowerCase(), text: tr(e.statusText) })));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));   // R57 (Astra R56 L1): the remarks are one of these lines
     const facts = [T('Booked by {0} at {1}', e.makerName, fmtTime(e.createdAt)), T('Version {0}', e.version) + (e.versions > 1 ? ' · ' + tr('corrected') : '')];
@@ -5877,7 +5915,7 @@
       const s = v.submission;
       if (!identifiable(s)) return unreadableCard(s);
       const cv = currentRecord(s), p = cv.payload, d = describe(s.kind, p);
-      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v })));
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.heading }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       li.append(el('p', { class: 'meta', text: T('Corrected by {0} at {1}', personName(cv.submittedBy), fmtTime(cv.submittedAt)) + (cv.note ? ` (“${cv.note}”)` : '') }));
@@ -5957,7 +5995,7 @@
       const s = v.submission, eff = outcomeEffective(v);
       if (!identifiable(s)) return unreadableCard(s);
       const p = eff ? eff.payload : currentPayload(s), d = describe(s.kind, p);
-      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v })));
+      const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.heading }), stateChip({ src: 'server', v })));
       d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       // R74 (per-weld booking): each weld is its own punch with its own result; the punch time and entry number tell two apart
@@ -6039,7 +6077,7 @@
     const s = view0.submission;
     if (!identifiable(s)) return unreadableCard(s);
     const cur = currentRecord(s), p = cur.payload, d = describe(s.kind, p);
-    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.title, keep: d.keep }), stateChip({ src: 'server', v: view0 })));
+    const li = el('li', { class: 'entry' }, el('div', { class: 'row between' }, el('h3', { text: d.heading }), stateChip({ src: 'server', v: view0 })));
     d.lines.forEach(l => li.append(el('p', { class: 'meta', text: l })));
     li.append(el('p', { class: 'meta', text: s.currentVersion > 1
       ? T('{0} · punched by {1} at {2} · version {3} by {4} at {5}', s.stationCode, personName(s.createdBy), fmtTime(s.createdAt), s.currentVersion, personName(cur.submittedBy), fmtTime(cur.submittedAt))
@@ -6182,7 +6220,7 @@
         el('span', { text: T('{0} at {1} · since {2}', ph.name, ph.stationCode, fmtTime(ph.startedAt)) }),
         el('button', { type: 'button', class: 'btn', text: 'Confirm handover', onclick: async () => {
           const id = nid('hr');
-          const v = await ask({ title: T('Confirm the handover of {0}?', ph.name), keep: [ph.name], okText: 'Confirm handover',
+          const v = await ask({ title: T('Confirm the handover of {0}?', idText(ph.name)), okText: 'Confirm handover',
             body: [el('p', { text: 'Confirm only after checking the tablet: an entry still on it is refused once the shift is closed.' }), el('label', { for: id, text: 'How was it checked? (required)' }), el('textarea', { id, name: 'reason', maxLength: 400 })],
             validate: x => (x.reason || '').trim() ? null : 'Say how the handover was checked.' });
           if (!v) return;

@@ -387,7 +387,10 @@ async function m3_group_first_under_one_lock(browser, base) {
       const reads = await page.evaluate(() => window.__slotReads || []).catch(() => 'unreadable');
       const t0 = wroteAt || (order.length ? Number(order[0].split(' ')[0]) : Date.now());
       const rel = x => wroteAt ? `${x.at - wroteAt} ms after the write (${releasedAt ? (x.at - releasedAt) + ' ms after the release' : 'lock not released yet'}): ${x.record ? 'record there' : 'NO record'}` : `${x.record ? 'record there' : 'NO record'} (before the other tab wrote)`;
-      return `sent ${st.decided.length} press(es) and ${st.groups.length} group(s); other tab wrote the group: ${wroteAt ? 'yes' : 'no'}, released the lock: ${releasedAt ? 'yes' : 'no'}; group record visible in this tab now: ${seen}; `
+      // twelfth review L3: also what the tablet says now and what is left in the group slots (for the confirmation and settle waits)
+      const said = await page.evaluate(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.textContent : 'no message shown'; }).catch(() => 'unreadable');
+      const left = await slots(page).then(o => Object.keys(o).length + ' group slot(s) left').catch(() => 'group slots unreadable');
+      return `sent ${st.decided.length} press(es) and ${st.groups.length} group(s); other tab wrote the group: ${wroteAt ? 'yes' : 'no'}, released the lock: ${releasedAt ? 'yes' : 'no'}; group record visible in this tab now: ${seen}; message now: ${said}; ${left}; `
         + `reads at the locked decision point: ${Array.isArray(reads) ? (reads.map(rel).join('; ') || 'none') : reads}; requests in order: ${order.map(o => (Number(o.split(' ')[0]) - t0) + ' ms ' + o.split(' ')[1]).join(', ') || 'none'}`;
     };
     try {
@@ -408,12 +411,14 @@ async function m3_group_first_under_one_lock(browser, base) {
       const seenAt = await page.evaluate(() => window.__slotReads || []);
       assert.ok(seenAt.some(x => x.record), "the press's locked decision read the group record");
       assert.deepEqual(await kept(page), {}, 'nothing of the press reserved');
+      // Astra R82 (twelfth review) L3: the two waits that end the sequence (the group's confirmation, and its slot clearing) are
+      // inside the diagnostic too
+      await page.getByText('2 bookings approved and signed.').waitFor({ timeout: 4000 });
+      await until(page, async () => Object.keys(await slots(page)).length === 0, 'the group settled');
     } catch (e) {
       const d = await diagnostic().catch(x => 'diagnostic unavailable: ' + x);
       throw new Error(`${(e && e.message) || e} (${d})`);
     }
-    await page.getByText('2 bookings approved and signed.').waitFor({ timeout: 4000 });
-    await until(page, async () => Object.keys(await slots(page)).length === 0, 'the group settled');
     await shot(page, 'm3_group_first');
     await h.other.close();
     // a press afterwards goes through (the lock is never taken twice)
