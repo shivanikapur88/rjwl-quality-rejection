@@ -660,3 +660,41 @@ Before = e525311 tablet and walkthrough helpers, after = 9efa806 (bundle e5e7a54
    b14_recovery.js: 216 PASS lines (210 + 6 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ, and the shift chosen,
    C instead of B); r77_rehearsal 33 of 33; exit code 0.
+
+Astra's twelfth R82 review (17d87b4): M1 Cancel during a wait, L1 bounded approval clicks, L2 the inserted identifier only, L3 the R70 diagnostic.
+Then a complete Fable check of the first correction (0ac7c5d); its findings are fixed in 7ba0c34.
+Before = 17d87b4 tablet and walkthrough helpers, after = 7ba0c34 (bundle e94ec4ff448b5614)
+   r82_workflow.js new tablet checks on the 17d87b4 tablet (R6X_WWW): 0 of 3 pass
+     cancel_during_lock   FAIL  A: nothing sent to /rebook after Cancel
+     cancel_during_read   FAIL  no correction sent after Cancel
+     heading_label        FAIL  ["Leak Test · wheel wheel · Fail", "Leak Test · Wheel fail · Fail"]
+   approval_actionable on the 17d87b4 walkthrough helpers: FAIL, the helper returned 14220 ms after the deadline
+   cancel_during_lock on the 0ac7c5d tablet (before the Fable fixes): FAIL, A: nothing new kept for a send cancelled while it
+     waited for the lock (the Fable Medium)
+   The same four checks on 7ba0c34: 4 of 4 pass ("helper back 18 ms after it, dialog cancelled, no OK clicked; read stopped at
+     803 ms (deadline 800), filter at 702 ms (deadline 700)").
+   Book again waits for another tab's rebook lock;     before: POST /rebook sent when the lock was free      after: nothing kept, nothing sent
+     Cancel pressed
+   Book again: request kept, second check held;         before: (not reached: the 17d87b4 tablet sends     after: nothing sent; the request keeps its number under
+     Cancel pressed                                     in part A already)                                 "Pending rebooks"; 'Cancelled. Nothing was sent. The request
+                                                                                                          is kept on this tablet under "Pending rebooks".' (Hindi too);
+                                                                                                          only the "Pending rebooks" card is drawn again
+   Correction waits for its read of the saved entries;  before: POST /versions sent after the read          after: nothing sent
+     Cancel pressed
+   Ordinary Save; Cancel pressed while it is saved      before (read from the code, no check): the next    after: saved (as before); the screen the person moved to stays;
+                                                        form was drawn over the screen moved to            a failure is shown there as a message
+   Leak test, wheel number "wheel"                      before: "Leak Test · wheel wheel · Fail"           after: "Leak Test · Wheel wheel · Fail"
+   Walkthrough approval: OK enabled only after the      before: OK clicked 1,059 ms after the deadline     after: no click; the dialog is cancelled; the helper returns
+     deadline (Astra: disabled 1.8 s, deadline 1 s)     (Astra)                                            soon after the deadline
+   R70 m3_group_first_under_one_lock: the approval-confirmation wait and the group-slot wait are now inside the diagnostic,
+   which also reports the message shown and the group slots left. The assertion stays strict.
+   Fable check of 0ac7c5d: 1 Medium (written after Cancel), 6 Low, 3 nits; 9 fixed, 1 intended (callers that are not form sends
+   pass no form check).
+   Hindi check: 1043 screen sentences (1042 + the "Cancelled. Nothing was sent. ..." sentence) and 187 server refusals.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass
+   (r82 48); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_cancel_during_lock, r82_cancel_during_read, r82_heading_label.
+   Full real-API run on 7ba0c34 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 220 PASS lines (216 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ); r77_rehearsal 33 of 33;
+   exit code 0. A first run on 0ac7c5d was discarded (register.js was edited during it, so the B14 H2 repair check failed).

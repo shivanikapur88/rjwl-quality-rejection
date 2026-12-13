@@ -1842,7 +1842,8 @@ async function cancel_during_lock(browser, base) {
   const r = H0.returnedView(8961, H0.mc, H0.date, 'S1', H0.mcReject, 'WrongDateShift');
   const id = r.submission.submissionId;
   const st = { errors: [] };
-  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r] });
+  // the server answers for the booking (still returned at version 1), so "Pending rebooks" shows the ordinary not-yet-booked state
+  const { context, page } = await H0.makerPage(browser, base, st, { returned: [r], shiftList: [r], one: x => x === id ? { json: r } : null });
   try {
     // A: Cancel while the request waits for the lock
     let form = await openRebook(page);

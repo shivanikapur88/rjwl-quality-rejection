@@ -1,5 +1,50 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 8 (13 Dec 2026): Astra's twelfth review of R82 (`17d87b4`)
+
+The code under review is `7ba0c34` (bundle **e94ec4ff448b5614**, service worker included in the same commit). The evidence commit after it changes one test only (see the screenshot note below). It covers:
+- M1: Cancel during a wait ends the submission. The form's send is allowed only while the form is shown and Cancel has not been pressed, checked after every wait:
+  - a rebook cancelled while it waits for another tab's rebook lock keeps nothing new and sends nothing (the write asks, inside the lock, whether the send was cancelled);
+  - a rebook cancelled after its request was kept sends nothing. The request keeps its number under "Pending rebooks", and the tablet says 'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".' (with Hindi). Only the "Pending rebooks" card is drawn again;
+  - a correction cancelled during its read of the saved entries sends nothing;
+  - an ordinary Save is saved once pressed; after Cancel no next form is opened over the screen the person moved to, and a failure is shown as a message there;
+- L2: only the identifier put into a heading keeps its spelling. Each identifier is marked where it is inserted and becomes its own text node; the `keep` lists are gone, so wheel number `wheel` no longer leaves the label "wheel" in lower case;
+- L1: the walkthrough's approval clicks, the dialog's fill and OK, the waits after OK, the server read in `approveQueue` and the review filter are all bounded by the deadline. A click that cannot be made in time is not made and the dialog is cancelled. Without a deadline, a missing dialog still fails the step;
+- L3: the two final waits of R70 `m3_group_first_under_one_lock` are inside the diagnostic, which also reports the message shown and the group slots left. The assertion stays strict;
+- four new checks in `r82_workflow.js`: `cancel_during_lock` (two parts), `cancel_during_read`, `heading_label` and `approval_actionable`.
+
+A complete Fable check of the first correction (`0ac7c5d`) found one Medium, six Low and three nits. Nine are fixed in `7ba0c34`; the tenth (the non-form callers pass no form check) is intended. The Medium: a rebook cancelled while it waited for the lock was still written to the tablet after Cancel. Part A of `cancel_during_lock` fails on `0ac7c5d` ("nothing new kept for a send cancelled while it waited for the lock") and passes now. No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft.
+- **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
+- **Pending:** physical tablet acceptance. As Astra asked, it now includes both Cancel-during-wait cases, alongside the rebook-during-lock, failed-read and identifier-display cases.
+- **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's twelfth R82 review". Before and after: `r82_before_after.txt`, last section. Astra's package (`R82-17d87b4-review.zip`) was a sandbox link and was not reachable here; the checks were written from the review's reproduction steps (OK disabled 1.8 s, deadline 1 s).
+
+The walkthrough files `results.json`, `r59_screens.json`, `r59_reconciliation.json` and `r77_rehearsal.json`, and the top-level screenshots, come from the full run on `7ba0c34`. `walkthrough_days.json` and `register_export_expected.json` are unchanged. Against the `17d87b4` files, `r59_reconciliation.json` differs only in the 16 booking IDs; no number changed. 74 of the 112 top-level screenshots differ (times and booking numbers). In `screenshots/r82/`, three screenshots are new (`r82_cancel_during_lock`, `r82_cancel_during_read`, `r82_heading_label`), and seven were retaken with no change of content.
+
+Screenshot note: the first `r82_cancel_during_lock` showed the pending card saying "The server's answer was not about this booking and request". That came from the check's mocked server, which did not answer `GET /submissions/{id}` (the tablet correctly treated an empty answer as not about this booking). The check's mock now answers for the booking, and the card shows the ordinary state: "The server has not booked your request ... You can send the same request again." The tablet code is unchanged; the check passes as before.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 48 checks) | **48 of 48**. The three new tablet checks on the `17d87b4` tablet: **0 of 3**; `approval_actionable` on the `17d87b4` helpers: the helper returned 14,220 ms after the deadline. Part A of `cancel_during_lock` on `0ac7c5d`: fails (the Fable Medium) |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **220** `PASS:` lines (216 + the four new r82 checks), 0 FAIL; R70 `m3_group_first_under_one_lock` passed |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens), including the guarded final Close |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33**; exit code 0 |
+| Hindi check | **1043** screen sentences (1042 + the "Cancelled. Nothing was sent. ..." sentence) and 187 server refusals, all with Hindi |
+| Committed bundle | OK `e94ec4ff448b5614` (14 files) on the committed tree |
+| Mutation testing | not run (owner's instruction) |
+
+Every walkthrough and R59 run here was standalone, not concurrent with another suite. A first real-API run on `0ac7c5d` was discarded: I edited `register.js` while it ran, so its offline-app repair check (B14 H2) failed. The run reported here had no edits during it. The Docker daemons were restarted before it.
+
 ## R82 follow-up 7 (13 Dec 2026): Astra's eleventh review of R82 (`e525311`)
 
 The code under review is `9efa806` (bundle **e5e7a542cfd30933**, service worker included in the same commit). It covers:
