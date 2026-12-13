@@ -5,7 +5,7 @@
   "approvalLevels": 2,
   "rowPage": 1,
   "day": "2026-12-14",
-  "shift": "A",
+  "shift": "B",
   "model": "SYN-MODEL-R77",
   "bookings": {
     "mr": 52,
@@ -16,40 +16,40 @@
     "chosen": [
       {
         "page": 1,
-        "id": "b53d965f-b611-4ee5-ae51-bcdca69b9a88",
-        "label": "Select booking: entry b53d965f…9a88, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 01:18 pm, version 1"
+        "id": "900e187c-6eb9-4de1-a9b3-434de49d35cb",
+        "label": "Select booking: entry 900e187c…35cb, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 02:48 pm, version 1"
       },
       {
         "page": 52,
-        "id": "869be0bc-da22-4e8f-8003-ce96f60dae78",
-        "label": "Select booking: entry 869be0bc…ae78, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 01:18 pm, version 1"
+        "id": "7a25ce28-864d-4cad-8c19-871574b952c2",
+        "label": "Select booking: entry 7a25ce28…52c2, Reject · Machining defect (MR): CHATTERING × 1, booked by Synthetic Maker R77 at 02:48 pm, version 1"
       }
     ],
     "signerSaw": {
-      "dialogText": "Correct Entry for 2 bookings? Mon, 14 Dec 2026 · A · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a booking that arrives after this is not included: Entry b53d965f…9a88 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm Entry 869be0bc…ae78 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm Cancel Correct Entry for all",
+      "dialogText": "Correct Entry for 2 bookings? Mon, 14 Dec 2026 · B · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a booking that arrives after this is not included: Entry 900e187c…35cb · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm Entry 7a25ce28…52c2 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm Cancel Correct Entry for all",
       "members": [
-        "Entry b53d965f…9a88 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm",
-        "Entry 869be0bc…ae78 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm"
+        "Entry 900e187c…35cb · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm",
+        "Entry 7a25ce28…52c2 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm"
       ],
       "result": "2 bookings verified as correct entries."
     },
     "stored": [
       {
-        "id": "b53d965f-b611-4ee5-ae51-bcdca69b9a88",
+        "id": "900e187c-6eb9-4de1-a9b3-434de49d35cb",
         "versionNo": 1,
         "decision": "Verify",
         "decidedBy": 9,
-        "decidedAt": "2026-12-13T07:48:31.131Z",
-        "note": "Group fedb607b98124d42b666388574678e81 (2 entries)",
+        "decidedAt": "2026-12-13T09:19:09.127Z",
+        "note": "Group 1d89fdb174ed4f53b47e8b20f0d20368 (2 entries)",
         "status": "Verified"
       },
       {
-        "id": "869be0bc-da22-4e8f-8003-ce96f60dae78",
+        "id": "7a25ce28-864d-4cad-8c19-871574b952c2",
         "versionNo": 1,
         "decision": "Verify",
         "decidedBy": 9,
-        "decidedAt": "2026-12-13T07:48:31.131Z",
-        "note": "Group fedb607b98124d42b666388574678e81 (2 entries)",
+        "decidedAt": "2026-12-13T09:19:09.127Z",
+        "note": "Group 1d89fdb174ed4f53b47e8b20f0d20368 (2 entries)",
         "status": "Verified"
       }
     ],
@@ -125,7 +125,7 @@
   ],
   "checks": [
     {
-      "name": "op77.mc starts the shift at MC-LINE (shift A, 2026-12-14)",
+      "name": "op77.mc starts the shift at MC-LINE (shift B, 2026-12-14)",
       "ok": true,
       "detail": ""
     },
@@ -137,7 +137,7 @@
     {
       "name": "the R77 CHATTERING row counts 52 bookings, all pending",
       "ok": true,
-      "detail": "Mon, 14 Dec 2026 | A | 3A | SYN-MODEL-R77 | CHATTERING | 52 | 0 | 0 | 52 | Open"
+      "detail": "Mon, 14 Dec 2026 | B | 3A | SYN-MODEL-R77 | CHATTERING | 52 | 0 | 0 | 52 | Open"
     },
     {
       "name": "the row opens on one booking (Register:ReviewRows:RowPage = 1)",
@@ -152,7 +152,7 @@
     {
       "name": "the first and the 52nd booking are chosen, each found among the rehearsal's own bookings",
       "ok": true,
-      "detail": "[\"b53d965f-b611-4ee5-ae51-bcdca69b9a88\",\"869be0bc-da22-4e8f-8003-ce96f60dae78\"]"
+      "detail": "[\"900e187c-6eb9-4de1-a9b3-434de49d35cb\",\"7a25ce28-864d-4cad-8c19-871574b952c2\"]"
     },
     {
       "name": "after Refresh neither chosen booking is called changed or missing",
@@ -162,17 +162,17 @@
     {
       "name": "the signer sees \"2 bookings, 2 wheels, each at the version shown.\"",
       "ok": true,
-      "detail": "Correct Entry for 2 bookings? Mon, 14 Dec 2026 · A · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a boo"
+      "detail": "Correct Entry for 2 bookings? Mon, 14 Dec 2026 · B · CHATTERING 2 bookings, 2 wheels, each at the version shown. Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed. Exactly these 2 bookings are decided; a boo"
     },
     {
       "name": "the signer sees both members, each with its entry, version 1 and its maker",
       "ok": true,
-      "detail": "Entry b53d965f…9a88 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm | Entry 869be0bc…ae78 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 01:18 pm"
+      "detail": "Entry 900e187c…35cb · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm | Entry 7a25ce28…52c2 · version 1 · Reject · Machining defect (MR): CHATTERING × 1 · booked by Synthetic Maker R77 at 02:48 pm"
     },
     {
       "name": "stored: exactly the two chosen bookings are verified, at version 1, by qm77.a",
       "ok": true,
-      "detail": "[{\"id\":\"b53d965f-b611-4ee5-ae51-bcdca69b9a88\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-13T07:48:31.131Z\",\"note\":\"Group fedb607b98124d42b666388574678e81 (2 entries)\",\"status\":\"Verified\"},{\"id\":\"869be0bc-da22-4e8f-8003-ce96f60dae78\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-13T07:48:31.131Z\",\"note\":\"Group fedb607b98124d42b666388574678e81 (2 entr"
+      "detail": "[{\"id\":\"900e187c-6eb9-4de1-a9b3-434de49d35cb\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-13T09:19:09.127Z\",\"note\":\"Group 1d89fdb174ed4f53b47e8b20f0d20368 (2 entries)\",\"status\":\"Verified\"},{\"id\":\"7a25ce28-864d-4cad-8c19-871574b952c2\",\"versionNo\":1,\"decision\":\"Verify\",\"decidedBy\":9,\"decidedAt\":\"2026-12-13T09:19:09.127Z\",\"note\":\"Group 1d89fdb174ed4f53b47e8b20f0d20368 (2 entr"
     },
     {
       "name": "one group was sent",
@@ -192,7 +192,7 @@
     {
       "name": "takeover fits: the lost result is kept on the tablet under one key",
       "ok": true,
-      "detail": "qr-reg-outcome-pending:9:23f9b1ec-4403-4e54-b44f-ba5d3c248ff1:1"
+      "detail": "qr-reg-outcome-pending:9:52632aef-a364-4842-abe9-a2e6923dc967:1"
     },
     {
       "name": "takeover fits: the migration could not be kept, so the original bytes stay",
@@ -207,7 +207,7 @@
     {
       "name": "takeover fits check 1: rewritten in this build's format, still lookup-only, its own check marker cleared",
       "ok": true,
-      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"23f9b1ec-4403-4e54-b44f-ba5d3c248ff1\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-13T07:48:34.215Z\",\"pid\":\"a6033e883cd132d8bf43244303081bbe\",\"lo\":true}}"
+      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"52632aef-a364-4842-abe9-a2e6923dc967\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-13T09:19:12.134Z\",\"pid\":\"4406aaa0a884b4fa45c5336d4c9d1e63\",\"lo\":true}}"
     },
     {
       "name": "takeover fits check 1: the dialog says it can only be checked",
@@ -222,7 +222,7 @@
     {
       "name": "takeover fits check 2: rewritten in this build's format, still lookup-only, its own check marker cleared",
       "ok": true,
-      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"23f9b1ec-4403-4e54-b44f-ba5d3c248ff1\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-13T07:48:34.215Z\",\"pid\":\"a6033e883cd132d8bf43244303081bbe\",\"lo\":true}}"
+      "detail": "{\"oc\":5,\"press\":{\"uid\":9,\"submissionId\":\"52632aef-a364-4842-abe9-a2e6923dc967\",\"version\":1,\"decision\":\"ReworkPass\",\"effectiveId\":null,\"effectiveVersion\":null,\"note\":null,\"what\":\"Rework · Machining × 1 operation\",\"at\":\"2026-12-13T09:19:12.134Z\",\"pid\":\"4406aaa0a884b4fa45c5336d4c9d1e63\",\"lo\":true}}"
     },
     {
       "name": "takeover fits check 2: the dialog says it can only be checked",
@@ -247,7 +247,7 @@
     {
       "name": "nothing fits: the lost result is kept on the tablet under one key",
       "ok": true,
-      "detail": "qr-reg-outcome-pending:9:23f9b1ec-4403-4e54-b44f-ba5d3c248ff1:1"
+      "detail": "qr-reg-outcome-pending:9:52632aef-a364-4842-abe9-a2e6923dc967:1"
     },
     {
       "name": "nothing fits: the migration could not be kept, so the original bytes stay",

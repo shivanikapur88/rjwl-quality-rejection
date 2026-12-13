@@ -1,5 +1,37 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 2 (13 Dec 2026): Astra's sixth review of R82 (`00bc7af`)
+
+The code under review is `3797496` (bundle **c168cfdef82b5fbc**). Two commits on `00bc7af`:
+- `51dc7b2`: M1 (Save reads every control as shown), M2 (remembered repeats hold hidden chosen bookings, checked again at Confirm), M3 (repeats found before the one-level status filter and before the tablet's reconciliation), M4 (operator figures need whole-number quantities), the "entries" wording, and five new checks in `r82_workflow.js`;
+- `3797496`: the service worker's bundle list, which `51dc7b2` left naming the previous bundle. The runs below used the working tree, which already held it; the bundle check passes on the committed tree.
+
+No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft. Approved: the supervised diagnostic tablet on the isolated synthetic instance, with mixed-build cases run separately. Held: PR merge, plant-server installation, parallel running, live capture and retiring the sheets or the DPR. Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's sixth R82 review". Before and after: `r82_before_after.txt`, last section. Astra's own regression script was not available in this environment; the five checks were written from the review's descriptions.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) and the top-level screenshots now come from the full run on this code. Against the `40da311` files they differ only in booking IDs, times and the shift letter of the reconciliation day; every number in `r59_reconciliation.json` is unchanged. 84 of the 112 top-level screenshots differ, mostly in dates and IDs. Three new mocked shots are in `screenshots/r82/`: `r82_form_choice_moved`, `r82_hidden_repeat_member` and `r82_one_level_status`.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 22 checks) | **22 of 22**. The five new checks on the `00bc7af` tablet: **0 of 5** |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **194** `PASS:` lines (189 + the five new r82 checks), 0 FAIL |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens) |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | 1034 screen sentences and 187 server sentences, every one with Hindi |
+| Bundle (`bundle.js --check`, committed tree) | bundle **c168cfdef82b5fbc** |
+| Password, plant-identifier and name scans of every line added since `5a157b9` | 0 hits |
+| File-list scan (`r63` list of repository paths) | 1 hit: the path of the repository's own Hindi check script, named in `docs/register/README.md` (added in `364a249`); a repository file, not plant or brand text |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet | **NOT RUN here**: it needs the physical tablet |
+
 ## R82 follow-up (13 Dec 2026): Astra's fifth review of R82 (`e2817d4`)
 
 The code under review is `40da311` (bundle **d840ed0d0f3a666f**). Two commits on `e2817d4`:
@@ -12,7 +44,7 @@ Astra's decision stands. PR #81 stays in draft. Approved: the supervised diagnos
 
 What each finding became: [README.md](../../register/README.md), "Astra's fifth R82 review". Before and after: `r82_before_after.txt`, last section.
 
-The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) and the top-level screenshots now come from the full run on `40da311`. Against the `364a249` files, they differ only in run identifiers, run dates and the shift letter of the reconciliation day; the R59 reconciliation totals are unchanged. 100 of the 112 top-level screenshots differ, mostly in dates and IDs. Three new mocked shots are in `screenshots/r82/`: `r82_queue_boundary_rework`, `r82_capped_refresh_held` and `r82_operator_repeated`.
+The walkthrough files and the top-level screenshots came from the full run on `40da311` (since replaced by the run above). Against the `364a249` files, they differ only in run identifiers, run dates and the shift letter of the reconciliation day; the R59 reconciliation totals are unchanged. 100 of the 112 top-level screenshots differ, mostly in dates and IDs. Three new mocked shots are in `screenshots/r82/`: `r82_queue_boundary_rework`, `r82_capped_refresh_held` and `r82_operator_repeated`.
 
 | Check | Result |
 |---|---|

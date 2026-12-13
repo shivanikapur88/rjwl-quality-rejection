@@ -465,3 +465,31 @@ Full real-API run on 40da311 (the evidence JSON files and top-level screenshots 
    b14_recovery.js: 189 PASS lines (184 + five new r82 checks), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation totals unchanged (only booking IDs, run dates and the shift letter
    of the reconciliation day differ); r77_rehearsal 33 of 33; EXIT=0.
+
+Astra's sixth R82 review (00bc7af): M1-M4 and the left-out wording. Before = 00bc7af tablet, after = 51dc7b2 + 3797496 (code under review)
+   r82_workflow.js new checks on the 00bc7af tablet (R6X_WWW): 0 of 5 pass
+     form_at_save          FAIL  shown Pass (chosen Fail with its event): Pass is sent
+     hidden_repeat_member  FAIL  server with through: after the capped Refresh (both copies beyond the cards shown), Confirm stays off
+     one_level_status      FAIL  the Submitted copy of the repeated ID is held
+     outbox_ambiguous      FAIL  matching copy first: 1 tablet record(s) left
+     operator_numbers      FAIL  the machine board counts 2, never 92 (shown: 29)
+   The same checks on 51dc7b2: 5 of 5 pass (r82_workflow.js 22 of 22; repeated_across_pages now expects the reason in the changed list).
+   Leak-test result chosen Fail, shown Pass (no event)    before: Fail sent (the last event's value)                after: Pass sent; the reverse case sends Fail
+   Transfer to PT chosen, FI shown (no event)             before: PT sent                                            after: FI sent
+   Count 50 put to 0 and remarks changed (no events)      before: form redrawn first, remarks of the last event sent after: 0 and the remarks shown are sent
+   "No rejects" ticked without an event                   before: not sent                                           after: noRejectsConfirmed true sent
+   Model changed without an event (others depend on it)   before: sent with the old model's choices                 after: held, redrawn, "check the form and press Save again"; second Save sends model 2
+   Chosen on page 52, copy on page 53, capped Refresh     before: Confirm on, the group sent with the repeated ID    after: held ("listed more than once"), Confirm off, a forced Confirm sends nothing
+   One level: one ID as Submitted and Returned            before: Submitted copy kept Ratify & approve              after: held; the other booking approved as before
+   Tablet entry, two server copies (matching first)       before: tablet copy removed                               after: kept (either order); one matching copy still removes it
+   Operator: quantity "9" (text) beside 2                 before: machine rejects 29 (text joined)                  after: 2, "1 entry could not be shown in full and is not counted."
+   Left-out wording                                       before: "2 bookings could not be shown in full and are not counted in these figures."
+                                                          after:  "2 entries could not be shown in full and are not counted."
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265).
+   Mocked r60-r81 on 51dc7b2: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10, r71 6, r72 7, r73 6,
+   r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS, 0 FAIL.
+   Screenshots (mocked, synthetic): r82_form_choice_moved, r82_hidden_repeat_member, r82_one_level_status.
+   Full real-API run on the working tree of 3797496 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 194 PASS lines (189 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (only IDs, times and the shift letter differ);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
