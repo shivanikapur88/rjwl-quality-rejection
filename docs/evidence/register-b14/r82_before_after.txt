@@ -552,3 +552,34 @@ Astra's eighth R82 review (d9d117d): M1-M4, the returned hint and two walkthroug
    b14_recovery.js: 203 PASS lines (198 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
    r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's ninth R82 review (2a88bb0): M1, M2, the QM wording, the returned hint and two intermittent checks. Before = 2a88bb0 tablet,
+after = bf746cb (bundle 662795f2ad6353a6)
+   r82_workflow.js new checks on the 2a88bb0 tablet (R6X_WWW): 0 of 2 pass
+     later_booking  FAIL  timed out waiting for B is sent although A is unresolved
+     visible_hold   FAIL  timed out waiting for one card for A, with its entry number
+   The same checks on the new code: 2 of 2 pass (r82_workflow.js 33 of 33).
+   A (production 3) with a receipt listing version-1    before: sends [A, A]; B (5) never leaves the tablet      after: A, then B; B is cleared, A kept awaiting
+     records 3 and 8; B (5) saved one second later                                                             under its own number, checked again with backoff
+   A ambiguous and listed by the server (receipt,       before: the tablet card hidden; a generic "could not    after: one card under A's number with the explanation and
+     look-up and shift list)                            be shown in full" server card instead                    "Show this entry number to the Quality Manager.", only
+                                                                                                               "Check now"; no Correct, no Discard
+   Board and summary while A waits                      before: A's server copy counted as "not shown in full"  after: "1 entry awaits a check of its version history and is not
+                                                                                                               counted."; no machine confirmed ("Ran; cannot be confirmed
+                                                                                                               while an entry awaits a check of its version history")
+   Ambiguous-history explanation                        before: "The server lists more than one original ..."  after: Astra's wording and Hindi ("This entry cannot be confirmed
+                                                                                                               because its version history is unclear. ...")
+   Returned-bookings hint when a copy is held           before: "... that are not in the list above. ..."        after: "Bookings that a reviewer sent back to you. ..."
+   Walkthrough, final Close of GDC day 2 shift B: before, approveAll stopped when no button was drawn (failed once on Astra's run with
+   15 awaiting); after, approve until the server lists nothing of the shift awaiting a decision (bounded at 30 s), then the same strict
+   Close assertion. PASS in this run.
+   R70 m3_group_first_under_one_lock: not reproduced (25 of 25 isolated runs under CPU load; 700 cross-tab storage/lock trials, 0 stale
+   reads). Its failure now reports presses, groups and whether this tab saw the group record. Cause not established.
+   Hindi check: 1040 screen sentences (1039 - 1 removed hint + 2 waiting notes) and 187 server refusals. Unit 643 of 643. Integration
+   not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r81: all pass with the same counts; shop_handover,
+   reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): r82_receipt_ambiguous (new wording), r82_visible_hold.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 205 PASS lines (203 + 2 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).

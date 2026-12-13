@@ -20,22 +20,22 @@
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"1c5faa1e-bceb-4756-9a53-a1c8c8e59bb5\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T11:59:34.7402369Z\",\"en"
+      "detail": "200 {\"id\":\"887fba70-83b8-410b-8b76-5d4adf1858d0\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T13:48:51.2521449Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"1582537a-3c11-42b2-ad95-f3e17be84276\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-13T11:59:34.7656396Z\",\"e"
+      "detail": "200 {\"id\":\"4daca17f-4ce4-4cbd-9811-b03a5972c046\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-13T13:48:51.2803041Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"98c933fb-64f4-44ef-b957-013e0cbed134\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T11:59:34.7900984Z\",\"en"
+      "detail": "200 {\"id\":\"cd459e31-8016-4c85-87c0-f22751bc346a\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T13:48:51.3241386Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"1cc2fb71-f528-470c-94dc-e6e1f55aec5b\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T11:59:34.8281318Z\",\"en"
+      "detail": "200 {\"id\":\"a3423b57-c581-4c1d-a44a-ed760007a22d\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-14\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-13T13:48:51.3472436Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -390,7 +390,7 @@
     {
       "name": "verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart by its reference (R74, R75)",
       "ok": true,
-      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Mon, 14 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking 7f6b"
+      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Mon, 14 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking f0db"
     },
     {
       "name": "layout: r74_si_two_weld_punches fits the tablet without sideways scrolling",
@@ -415,7 +415,7 @@
     {
       "name": "verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry",
       "ok": true,
-      "detail": "selected 7f6be6f9…b1c0 v1, sent booking 7f6be6f9…b1c0 version 1: card shows it, server records it, still Submitted"
+      "detail": "selected f0db8ef7…c255 v1, sent booking f0db8ef7…c255 version 1: card shows it, server records it, still Submitted"
     },
     {
       "name": "no stray null/undefined on r59_verifier_rework_pass_desktop.jpg",

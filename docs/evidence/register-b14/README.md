@@ -1,5 +1,47 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 5 (13 Dec 2026): Astra's ninth review of R82 (`2a88bb0`)
+
+The code under review is `bf746cb` (bundle **662795f2ad6353a6**, service worker included in the same commit). It covers:
+- M1: an ambiguous history holds only its own entry. It stays awaiting under its number and is checked again with backoff, and the entries after it are still sent;
+- M2: the ambiguous entry is shown once, as the tablet's card, with its number, Astra's explanation and the Quality Manager instruction. Server copies of that number are left out of the list, the returned card and every figure. The board and summary say it is waiting and is not counted, and no machine is confirmed while it waits;
+- the Quality Manager wording (Astra's English and Hindi) and the returned-bookings hint without "not in the list above";
+- the walkthrough's final Close of GDC day 2 shift B now waits until the server lists nothing of the shift awaiting approval (bounded at 30 s). The strict Close assertion is kept;
+- the R70 `m3_group_first_under_one_lock` failure now reports what it saw. The intermittent failure is still open; its cause is not established;
+- two new checks in `r82_workflow.js`: `later_booking` and `visible_hold`.
+
+No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft.
+- **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
+- **Pending:** physical tablet acceptance.
+- **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's ninth R82 review". Before and after: `r82_before_after.txt`, last section. Astra's package (`R82-2a88bb0-review.zip`) was not reachable here. The two checks were written from the review's descriptions of `later_booking` and `visible_hold`.
+
+The walkthrough files `results.json`, `r59_screens.json`, `r59_reconciliation.json` and `r77_rehearsal.json`, and the top-level screenshots, now come from the full run on this code. `walkthrough_days.json` and `register_export_expected.json` are unchanged. Against the `2a88bb0` files, `r59_reconciliation.json` differs only in booking IDs (16 values); no number changed. 74 of the 112 top-level screenshots differ, mostly in dates and IDs. In `screenshots/r82/`, `r82_receipt_ambiguous` is retaken with the new wording and `r82_visible_hold` is new.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 33 checks) | **33 of 33**. The two new checks on the `2a88bb0` tablet: **0 of 2** |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **205** `PASS:` lines (203 + the two new r82 checks), 0 FAIL |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens), including the final Close that now waits for the approval queue |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| R70 `m3_group_first_under_one_lock` | 25 of 25 isolated runs under CPU load; not reproduced, cause not established |
+| Hindi (`i18n_check.js`) | **1040** screen sentences (1039, less the removed hint, plus two waiting notes) and 187 server sentences, every one with Hindi. The two new board chips are labels, outside the sentence count; their Hindi is in `i18n.js` |
+| Bundle (`bundle.js --check`, committed tree) | bundle **662795f2ad6353a6** |
+| Password, plant-identifier and name scans of every line added since `5a157b9` | 0 hits |
+| File-list scan (`r63` list of repository paths) | 1 hit: the path of the repository's own Hindi check script (as before); a repository file, not plant or brand text |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet | **NOT RUN here**: it needs the physical tablet |
+
 ## R82 follow-up 4 (13 Dec 2026): Astra's eighth review of R82 (`d9d117d`)
 
 The code under review is `9335c28` (bundle **11a2ed92802a7bdd**, service worker included in the same commit). It covers:

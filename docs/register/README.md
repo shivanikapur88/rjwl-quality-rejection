@@ -1287,6 +1287,34 @@ Astra's review of `d9d117d` kept PR #81 in draft and kept the supervised diagnos
 - pending: physical tablet acceptance;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's ninth R82 review (one ambiguous entry, independent bookings, one visible card)
+
+Astra's review of `2a88bb0` kept PR #81 in draft and kept the supervised diagnostic approval. It accepted the eighth-review corrections (the history assessment, the row-total release rule and the board coverage rule) and confirmed the basic checks. Its eight additional cases passed 6 of 8. The two that failed are fixed below. Each is covered by a mocked check in `r82_workflow.js` that fails on the `2a88bb0` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, one ambiguous entry no longer holds up the others.** An ambiguous history belongs to one entry, not to the server or the network. When a send's receipt or look-up finds one:
+  - the entry stays awaiting under its own number;
+  - it is checked again later, with backoff;
+  - the entries after it in the queue are still sent.
+
+  A receipt that says nothing (`201 {}`), no answer, or a server error still stops the batch, as before. Handover and Close still wait while any entry is on the tablet.
+  - Astra's case: A (production 3) with a receipt listing version-1 records 3 and 8, and B (5) saved one second later. R82 at `2a88bb0` sent `[A, A]`, and B never left the tablet. Now A, then B; B is cleared and A is kept.
+  - Check: `later_booking`.
+- **M2, the ambiguous entry stays visible with its explanation.** The tablet marks such an entry (`ambiguous`) until the server answers it either way. It is shown once, as the tablet's own card, with:
+  - its entry number ("Show the whole number");
+  - the explanation, in Astra's wording: "This entry cannot be confirmed because its version history is unclear. It is saved on this tablet and will be checked again. Do not enter it again. Show this entry number to the Quality Manager." (with Astra's Hindi).
+
+  Every server copy of that number is left out of the operator's list and the returned card, so it is never shown or counted twice. The entry is in no figure. The board and the summary say "1 entry awaits a check of its version history and is not counted." While it waits, no machine is shown as confirmed: "Ran; cannot be confirmed while an entry awaits a check of its version history" and "Count 0; cannot be confirmed while an entry awaits a check of its version history" (all with Hindi). The card offers only "Check now", with no Correct and no Discard.
+  - Astra's case: the ambiguous booking is in its receipt, its look-up and the shift list. R82 at `2a88bb0` hid the tablet card behind a generic "could not be shown in full" server card.
+  - Check: `visible_hold`.
+- **Returned bookings, the hint's opening (low).** When a returned copy is held, the hint opens "Bookings that a reviewer sent back to you." on every screen. It never says "not in the list above", because a held ID repeated in the returned answer is shown in both lists.
+- **Walkthrough, the final Close of GDC day 2 shift B (intermittent).** `approveAll` stops as soon as no "Ratify & approve" button is drawn, and a redraw can cause that too. Before the final Close, the walkthrough now approves until the server lists nothing of that shift awaiting a decision, redrawing the review list between rounds (bounded at 30 s). The strict Close assertion is unchanged; if bookings are still awaiting, its failure says how many.
+- **R70 `m3_group_first_under_one_lock` (intermittent, still open).** I could not reproduce it: 25 isolated runs under CPU load passed. A separate experiment (700 trials: a storage write in one tab, then a Web Lock released to another tab) never read stale storage. The tablet checks the group slot under the same signer lock as the reservation of a press. If the check fails again, it now says how many presses and groups were sent and whether this tab could see the other tab's group record. The cause is not established.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
