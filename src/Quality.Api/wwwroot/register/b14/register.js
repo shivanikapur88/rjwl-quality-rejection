@@ -832,15 +832,32 @@
 
   /** The payload with empty fields left out and keys in order, to compare what was sent with what the server holds. */
   const canon = p => JSON.stringify(Object.keys(p || {}).filter(k => p[k] !== null && p[k] !== undefined && p[k] !== '' && p[k] !== false).sort().reduce((o, k) => (o[k] = p[k], o), {}));
+  /** Astra R82 (eighth review) M1, M2: ONE assessment of the server's history of an entry, used by the send's receipt, the look-up
+   *  (reconcile), the settlement (retire) and the operator's refresh alike: exactly one original record (version 1) and exactly one
+   *  record of the current version, each with a payload. Anything else (two originals, two current versions, no current version
+   *  number) is an ambiguous history: { ok: false }, which never removes the tablet copy and never says "a different entry". */
+  function historyOf(sub) {
+    const obj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+    if (!obj(sub) || !Array.isArray(sub.versions) || !posInt(sub.currentVersion)) return { ok: false };
+    const firsts = sub.versions.filter(v => obj(v) && v.versionNo === 1), currents = sub.versions.filter(v => obj(v) && v.versionNo === sub.currentVersion);
+    if (firsts.length !== 1 || currents.length !== 1 || !obj(firsts[0].payload) || !obj(currents[0].payload)) return { ok: false };
+    return { ok: true, first: firsts[0], current: currents[0] };
+  }
   /** B3 (Astra H7): the server holds THIS entry: same id, same person, same action, place, day, shift and content. */
   function holdsEntry(sub, it, userId) {
     if (!sub || sub.submissionId !== it.id || sub.createdBy !== userId) return false;
     if (sub.kind !== it.kind || sub.stationCode !== it.stationCode || sub.productionDate !== it.productionDate || sub.shiftCode !== it.shiftCode) return false;
     // Astra R82 (seventh review) M2: exactly ONE original record (version 1). Two version-1 records are an ambiguous history: R82
-    // compared the first listed, so with quantities 3 and 8 the order of the answer decided whether the tablet copy was removed
-    const firsts = Array.isArray(sub.versions) ? sub.versions.filter(v => v && v.versionNo === 1) : [];
-    return firsts.length === 1 && canon(firsts[0].payload) === canon(it.payload);
+    // compared the first listed, so with quantities 3 and 8 the order of the answer decided whether the tablet copy was removed.
+    // Eighth review M2: and exactly one record of the current version (historyOf). A legitimate amendment (one version 2 that
+    // differs) still clears the tablet copy: what the tablet sent is the ORIGINAL, compared with the one version 1.
+    const h = historyOf(sub);
+    return h.ok && canon(h.first.payload) === canon(it.payload);
   }
+  /** Astra R82 (eighth review) M1: the server's answer names this entry but its history is ambiguous. Not an answer: the entry stays
+   *  awaiting under its own number, never offered for correction under a new number or discarded as though disproved. */
+  const AMBIGUOUS_HISTORY = 'The server lists more than one original or current version of this entry, so it cannot be confirmed. It stays here under its own number and is checked again automatically; do not enter it again.';
+  const ambiguousHistory = (sub, it) => !!sub && typeof sub === 'object' && sub.submissionId === it.id && Array.isArray(sub.versions) && !historyOf(sub).ok;
 
   /** Sends every waiting entry of the signed-in person, in the order saved, each with its own id. B3 (Astra H1): the batch is
    *  bound to the person who started it: it is sent with their token, stops the moment the person on the tablet changes, and
@@ -913,7 +930,11 @@
         if (queued.held && queued.state !== 'refused') continue;   // B10 (Astra H1): sent only once a person pressed Send on it
         if (queued.state === 'refused') {
           // a refused copy whose id the server holds after all (an earlier answer was lost) is not left on the tablet
-          if (await reconcile(queued, sess) === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
+          const found = await reconcile(queued, sess);
+          if (found === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
+          // Astra R82 (eighth review) M1: a copy refused as "a different entry" (by R82 or this tablet earlier) whose server history is
+          // ambiguous was never disproved: it goes back to awaiting under its own number; Correct and Discard are no longer offered
+          else if (found === 'ambiguous' && queued.code === 'receipt_mismatch' && await Outbox.requeue(queued.id, Outbox.revOf(queued), own).catch(() => false)) { changed = true; if (mine()) scheduleRetry(); }
           continue;
         }
         // B5 (Astra H1): the entry is marked "uncertain" on the tablet BEFORE it is sent, in the same transaction as the claim.
@@ -935,8 +956,10 @@
           if (!completeEntry(sub, it)) {
             // B10 (Astra H4): a success without a complete receipt (201 {}) says the server took something, not what: the entry stays
             // awaiting confirmation under its own number and is sent again (the server answers a repeat with the stored entry). It is
-            // never offered for correction under a new number on such an answer.
-            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.'; });
+            // never offered for correction under a new number on such an answer. Astra R82 (eighth review) M1: nor on a receipt whose
+            // history is ambiguous (two originals, two current versions), said as such
+            const why = ambiguousHistory(sub, it) ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
+            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; });
             if (mine()) scheduleRetry(); break;
           }
           if (holdsEntry(sub, it, sess.userId)) {
@@ -952,7 +975,8 @@
               Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, code: 'receipt_mismatch', lastError: 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' });
             });
             else {
-              await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.'; });
+              const why = found === 'ambiguous' ? AMBIGUOUS_HISTORY : 'The server accepted it but did not confirm what it stored. It is checked again automatically; do not enter it again.';
+              await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = why; });
               if (mine()) scheduleRetry(); break;
             }
           }
@@ -980,6 +1004,12 @@
           // entry (received), or the id is retired so that the earlier send is refused when it arrives. No clock decides it.
           const found = priorUnknown ? await settle(it, sess) : await reconcile(it, sess);
           if (found === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); continue; }
+          // Astra R82 (eighth review) M1: the server holds this number with an ambiguous history: a refusal of this send does not
+          // disprove the entry, so it stays awaiting under its own number (never Correct under a new one, never Discard)
+          if (found === 'ambiguous') {
+            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = AMBIGUOUS_HISTORY; });
+            if (mine()) scheduleRetry(); continue;
+          }
           if (priorUnknown && found === 'unavailable') {
             await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = 'Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.'; });
             if (mine()) scheduleRetry(); continue;
@@ -997,13 +1027,17 @@
   /** H7: looks the entry up by its id. When the server holds exactly this entry, the tablet copy is removed.
    *  B4 (Astra H6): the answer has four values, never a yes/no: 'held' (the server has exactly this entry; the copy is removed),
    *  'absent' (the server says it has no entry with this id), 'mismatch' (it holds something else under this id), and
-   *  'unavailable' (no network, a server error, a refusal to answer, no answer in time): nothing is known, so nothing is concluded. */
+   *  'unavailable' (no network, a server error, a refusal to answer, no answer in time): nothing is known, so nothing is concluded.
+   *  Astra R82 (eighth review) M1: and 'ambiguous' (an entry under this number whose history lists two originals or two current
+   *  versions): nothing is concluded either; the entry stays awaiting under its own number. */
   async function reconcile(it, sess) {
     let r;
     try { r = await outboxCall(`/api/register/submissions/${it.id}`, sess); } catch { return 'unavailable'; }
     if (r.status === 404) return 'absent';
     if (r.status !== 200) return 'unavailable';
     const sub = r.body && r.body.submission;
+    // Astra R82 (eighth review) M1: an entry under this number with an ambiguous history is no answer either way ('ambiguous')
+    if (ambiguousHistory(sub, it)) return 'ambiguous';
     // B9 (Astra M1): only a complete entry under this number is an answer; anything less says nothing
     if (!completeEntry(sub, it)) return 'unavailable';
     if (!holdsEntry(sub, it, sess.userId)) return 'mismatch';
@@ -1019,8 +1053,11 @@
   const has = x => x !== null && x !== undefined && x !== '';
   const completeEntry = (sub, it) => {
     if (!(sub && sub.submissionId === it.id && Number.isInteger(sub.createdBy) && sub.kind && sub.stationCode && sub.productionDate && sub.shiftCode && Array.isArray(sub.versions))) return false;
-    const first = sub.versions.find(v => v && v.versionNo === 1);
-    if (!first || !first.payload || typeof first.payload !== 'object') return false;
+    // Astra R82 (eighth review) M1: an ambiguous history (two originals, two current versions) is no complete answer: the caller
+    // keeps the entry awaiting (R82 found it "different", offered Correct and booked the count twice under a new number)
+    const h = historyOf(sub);
+    if (!h.ok) return false;
+    const first = h.first;
     // B12 (Astra H2): EVERY field the tablet sent (not only the required ones): a receipt or look-up that leaves out a remark the
     // tablet sent says the server took something, not what; it is never read as "a different entry" (that offered Correct and
     // stored the punch twice). The same fields as canon() compares.
@@ -1040,6 +1077,7 @@
     // complete entry under this number that is not this one.
     if (r.body.retired === true && !r.body.held) return 'retired';
     const sub = r.body.retired === false && r.body.held && r.body.held.submission;
+    if (ambiguousHistory(sub, it)) return 'ambiguous';   // Astra R82 (eighth review) M1
     if (!completeEntry(sub, it)) return 'unavailable';
     if (!holdsEntry(sub, it, sess.userId)) return 'mismatch';
     await Outbox.del(it.id).catch(() => { });
@@ -1138,7 +1176,11 @@
     const line = v => entryCard(serverItem(v, true));
     const card = el('section', { class: 'card', 'aria-labelledby': showMine ? 'retTitle' : 'retHodTitle' });
     if (showMine) card.append(el('h2', { id: 'retTitle', text: T('Returned to me ({0})', fmtN(mine.length) + (S.returnedMore ? '+' : '')) }),
-      el('p', { class: 'hint', text: k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct them here; you do not need to start that shift again.' : 'Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.' }));
+      // Astra R82 (eighth review), answer 3: when a copy here cannot be shown in full (held), the hint says which ones to correct and
+      // what to do about the others; every copy stays listed
+      el('p', { class: 'hint', text: mine.some(v => serverItem(v, true).bad)
+        ? (k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.' : 'Bookings that a reviewer sent back to you. Correct the entries that have a Correct button. If an entry cannot be shown in full, refresh or ask the Quality Manager.')
+        : (k ? 'Bookings a reviewer sent back to you that are not in the list above. Correct them here; you do not need to start that shift again.' : 'Bookings that a reviewer sent back to you. Correct them here; you do not need to start that shift again.') }));
     if (S.returnedError) card.append(el('p', { class: 'note warn', role: 'status', text: 'The bookings returned to you could not be loaded. They are listed once the server answers.' }));
     if (mine.length) card.append(el('ul', { class: 'list' }, mine.map(line)));
     if (hods.length) card.append(el(showMine ? 'h3' : 'h2', { id: 'retHodTitle', text: T('Returned to the HODs ({0})', fmtN(hods.length)) }),
@@ -1389,6 +1431,10 @@
     }
   }
   const NOT_CONFIRMED_LEFT_OUT = 'Ran; cannot be confirmed while an entry is not shown in full';
+  // Astra R82 (eighth review) M4
+  const ZERO_NOT_CONFIRMED_LEFT_OUT = 'Count 0; cannot be confirmed while an entry is not shown in full';
+  const NOT_CONFIRMED_CAPPED = 'Ran; cannot be confirmed while not every entry of the shift is listed';
+  const ZERO_NOT_CONFIRMED_CAPPED = 'Count 0; cannot be confirmed while not every entry of the shift is listed';
   const LEFT_OUT_ONE = '{0} entry could not be shown in full and is not counted.';
   const LEFT_OUT_MANY = '{0} entries could not be shown in full and are not counted.';
   // Astra R82 follow-up M1: the form's controls whose key in the values differs from their name, the choices other choices depend
@@ -1474,7 +1520,10 @@
     // presented as figures)
     // Astra R82 M3: bookings that cannot be shown in full are counted in no figure, and the board and the summary say how many
     const unread = unknown ? 0 : mine.filter(i => i.bad).length, counted = mine.filter(i => !i.bad);
-    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : counted, unknown, unread));
+    // Astra R82 (eighth review) M4: a list cut at its limit (the latest 1,000 of 1,001) leaves entries of the shift out just as an
+    // unreadable one does: no machine is then shown as confirmed (zero production or no rejects)
+    const listed = (S.entries || []).length, capped = !unknown && listed >= LIST_LIMIT && S.totals !== listed;
+    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : counted, unknown, unread, capped));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
     if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
@@ -1492,7 +1541,7 @@
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
-  function machineBoard(machines, items, unknown, unread = 0) {
+  function machineBoard(machines, items, unknown, unread = 0, capped = false) {
     const rows = machines.map(m => {
       // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
       const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
@@ -1512,17 +1561,22 @@
         return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: tab(produced) }), el('td', { class: 'num', text: tab(tabRejects) }), el('td', {}, el('span', { class: 'chip submitted', text: 'Server figures unavailable' })));
       }
       if (produced === null) { state = 'No count yet'; cls = 'missing'; }
+      // Astra R82 (eighth review) M4: nor "confirmed zero production" while an entry of the shift is left out (unreadable, or beyond
+      // a list cut at its limit): it may be another count of this machine. The readable count is still shown, with why
+      else if (produced === 0 && (unread || capped)) { state = unread ? ZERO_NOT_CONFIRMED_LEFT_OUT : ZERO_NOT_CONFIRMED_CAPPED; cls = 'missing'; }
       else if (produced === 0) { state = 'Confirmed zero production'; cls = 'ok'; }
       else if (rejects > 0) { state = 'Ran with rejects'; cls = 'ok'; }
       // Astra R82 (seventh review) M4: never an affirmative "no rejects" while an entry of the shift is left out (it may be a reject
-      // of this machine)
+      // of this machine); eighth review M4: nor while the list is cut at its limit
       else if (confirmed && unread) { state = NOT_CONFIRMED_LEFT_OUT; cls = 'missing'; }
+      else if (confirmed && capped) { state = NOT_CONFIRMED_CAPPED; cls = 'missing'; }
       else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
       return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: 'My machines this shift' }),
       unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
+      !unknown && capped ? el('p', { class: 'note warn', role: 'status', id: 'boardCapped', text: T('Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed.', fmtN((S.entries || []).length)) }) : null,
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { text: 'State' }))), el('tbody', {}, rows))),
       el('p', { class: 'hint', text: 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
   }
@@ -1982,10 +2036,14 @@
   async function correctLocal(item) {
     const sess = S.session, v = S.visit, same = () => S.session === sess && S.visit === v; if (!sess) return;
     let o = item.o;
+    // Astra R82 (eighth review) M1: "a different entry under this number" is asked again before a correction under a new number:
+    // an ambiguous history there was never a disproof (R82 booked the count twice this way)
+    if (o.code === 'receipt_mismatch' && await mismatchStands(o, sess, same) !== true) return;
     if (needsSettle(o)) {
       const found = await settle(o, sess);
       if (!same()) return;
       if (found === 'held') { toast('Entry received. Do not enter it again.'); await refreshOperator(true); return; }
+      if (found === 'ambiguous') { toast(AMBIGUOUS_HISTORY); await refreshOperator(true); return; }
       if (found !== 'retired' && found !== 'mismatch') { toast('The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.'); return; }
       let marked = null; try { marked = await Outbox.markSettled(o.id, Outbox.revOf(o), found); } catch { }
       if (!same()) return;
@@ -2002,6 +2060,21 @@
       if (!same()) return;
     }
     renderForm({ kind: item.kind, station: stationOf(item.station), initial: o.payload, replaceLocal: o, formId: id });
+  }
+
+  /** Astra R82 (eighth review) M1: a copy refused as "a different entry under this number" is looked up again before it is corrected
+   *  under a new number or discarded. true: the server still holds a complete, different entry (the refusal stands). Otherwise the
+   *  person is told why nothing is done: received after all, an ambiguous history (the copy goes back to awaiting under its own
+   *  number), or no answer. */
+  async function mismatchStands(o, sess, same) {
+    const found = await reconcile(o, sess);
+    if (!same()) return false;
+    if (found === 'mismatch') return true;
+    if (found === 'held') toast('Entry received. Do not enter it again.');
+    else if (found === 'ambiguous') { toast(AMBIGUOUS_HISTORY); if (await Outbox.requeue(o.id, Outbox.revOf(o), owner()).catch(() => false)) { backoff = 5000; flush(); } }
+    else toast('The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.');
+    await refreshOperator(true);
+    return false;
   }
 
   /** B9 (Astra H2): "Send again" puts back in the queue exactly the refused revision shown on this card (never this screen's copy);
@@ -2031,6 +2104,7 @@
     const sess = S.session, v = S.visit, own = owner(), rev = Outbox.revOf(o); if (!sess) return;
     const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: o.held ? 'It was saved by an earlier version of the register and has not been sent by this one. Discarding removes it from this tablet.' : 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
     if (!ok || S.visit !== v || S.session !== sess) return;
+    if (o.code === 'receipt_mismatch' && await mismatchStands(o, sess, () => S.visit === v && S.session === sess) !== true) return;   // Astra R82 (eighth review) M1
     // B7 (Astra H1): an entry an earlier send of which may still arrive is discarded only once the server has settled it: its
     // number retired (a late send is then refused), or the entry found there (then it was received and is not discarded)
     if (needsSettle(o)) {
@@ -2038,6 +2112,7 @@
       if (S.visit !== v || S.session !== sess) return;
       if (found === 'held') { toast('Entry received. Do not enter it again.'); await refreshOperator(true); return; }
       // 'mismatch': another entry holds this number, so this one can never be stored under it either
+      if (found === 'ambiguous') { toast(AMBIGUOUS_HISTORY); await refreshOperator(true); return; }
       if (found !== 'retired' && found !== 'mismatch') { toast('The server could not confirm this entry yet, so it is kept. Try again when the network works.'); return; }
     }
     // B9 (Astra H2): removed only if it is still that refused revision of this person (one transaction); a correction saved
@@ -3275,7 +3350,11 @@
       // Astra R82 (seventh review) M1: only a read of the WHOLE row (no further page) shows the ID once. A Refresh that read as many
       // bookings as were shown proves nothing: the row may have grown, moving the later copy to the next page ([A,B,C,A,E] read to
       // 4, then [A,B,C,D,A,E] read to 4 released A in R82)
-      const covered = !pg.more;
+      // Astra R82 (eighth review) M3: and only a whole row that ADDS UP: its last page has arrived and the bookings read are exactly
+      // the row's declared total. A last page short of that total (the row says 6, the pages hold [A,B,C,D]) contradicts itself:
+      // the hold stays and Refresh is asked for (R82 released A on such an answer, with or without through)
+      const counted = Number.isInteger(g0.total) && g0.total >= 0 && g.entries.length === g0.total;
+      const covered = !pg.more && counted, contradicts = !pg.more && !counted;
       if (!covered) for (const e of g.entries) if (before.has(lower(e.submissionId)) && !twice.has(e)) { twice.add(e); heldByMemory.add(e); }
       const seen = new Set(g.entries.filter(e => twice.has(e)).map(e => lower(e.submissionId)));
       known[tk] = covered ? seen : new Set([...before, ...seen]);
@@ -3354,6 +3433,8 @@
       if (restartNote === g.key) box.append(el('p', { class: 'note warn', role: 'status', id: 'rowRestarted',
         text: 'This row changed while its bookings were being shown (a booking was corrected, decided, added or taken out), so it was read again from its first booking. Your choices are kept at the versions you chose; any that changed are listed here.' }));
       if (shortNote) box.append(el('p', { class: 'note', role: 'status', text: shortNote }));
+      if (contradicts) box.append(el('p', { class: 'note warn', role: 'status', id: 'rowShort',
+        text: T('This row counts {0} bookings, but {1} were read. Bookings found repeated earlier stay held until the row is read in full: press Refresh.', fmtN(g0.total), fmtN(g.entries.length)) }));
       if (unknown.length && resolveDenied) box.append(el('p', { class: 'note bad', role: 'alert', id: 'accessChanged', text: resolveDenied }));
       else if (unknown.length) box.append(el('p', { class: 'note warn', role: 'status', text: resolveFailed
         ? Tn(unknown.length, '{0} booking you chose could not be checked just now and is not shown here. It is kept as you chose it. Press Refresh before confirming.', '{0} bookings you chose could not be checked just now and are not shown here. They are kept as you chose them. Press Refresh before confirming.')

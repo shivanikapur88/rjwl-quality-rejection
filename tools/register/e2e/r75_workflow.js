@@ -252,7 +252,7 @@ function rowOf(entries, extra = {}) {
     unit: 'wheels', quantity: entries.length, total: entries.length, pendingVerification: c('Submitted'), verified: c('Verified') + c('Approved'), approved: c('Approved'), awaitingApproval: c('Verified'),
     returned: c('Returned'), otherRoute: 0, approvedUnverified: 0, approvedDirectHod: 0, ...extra };
 }
-async function pagedRows(browser, base, role, userId, list, { per = 1000, extra = {}, viewport, lang, refuse, resolve, noRow, through = true, digest: digestOf } = {}) {
+async function pagedRows(browser, base, role, userId, list, { per = 1000, extra = {}, viewport, lang, refuse, resolve, noRow, through = true, digest: digestOf, row: rowOver } = {}) {
   const st = { errors: [], groups: [], reads: [] };
   const context = await browser.newContext({ ...H.ctxOpts(), ...(viewport ? { viewport } : { viewport: { width: 800, height: 1280 } }), deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -285,7 +285,8 @@ async function pagedRows(browser, base, role, userId, list, { per = 1000, extra 
       // R76 (Astra R75 H2): the row's digest, as the server sends it on every page; R77 (Astra R76 M2): of everything each card shows
       // R82 (Astra's seventh review): `digestOf(all)` may answer another digest (a server whose digest misses a change of the row)
       const digest = typeof digestOf === 'function' ? digestOf(all) : all.map(e => JSON.stringify(e)).join(';');
-      const row = { ...rowOf(all, extra), entries: shown, more, nextAfter: more ? `c:${end}` : null, digest };
+      // R82 (Astra's eighth review): `rowOver(all)` may change the row's own fields (a total that disagrees with the bookings sent)
+      const row = { ...rowOf(all, extra), entries: shown, more, nextAfter: more ? `c:${end}` : null, digest, ...(typeof rowOver === 'function' ? rowOver(all) : {}) };
       // R79 (Astra R78 L1): noRow() true: the open row is no longer in the range (none of its bookings is left in it)
       return route.fulfill({ json: { twoLevel: true, rows: noRow && noRow() ? [] : [row], bookings: all.length, partial: false, inRange: all.length, readAt: `${H.date}T08:00:00Z`, watermark: '9000' } });
     }

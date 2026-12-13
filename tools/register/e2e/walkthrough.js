@@ -244,6 +244,19 @@ async function waitHandover(page, want, pred, name, ms = 30000) {
   if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
   return { ok: false, s, api, detail: `timed out after ${ms / 1000} s; screen ${s ? [s.shop, s.date, s.shift, s.chip].join(' / ') : 'unread'}; server ${api ? api.status : 'no answer for ' + key}` };
 }
+/** R82 (Astra's eighth review, low): waits (bounded) until the screen's text matches `re` (and, given, `pred(text)` holds); on
+ *  timeout it says so (ok false, with the start of the last text seen and a capture), never passing on an earlier screen. */
+async function waitScreen(page, re, name, ms = 30000, pred = null) {
+  const end = Date.now() + ms;
+  let t = '';
+  while (Date.now() < end) {
+    t = await text(page).catch(() => '');
+    if (re.test(t) && (!pred || pred(t))) return { ok: true, t, detail: '' };
+    await page.waitForTimeout(250);
+  }
+  if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
+  return { ok: false, t, detail: `timed out after ${ms / 1000} s; screen: ${t.slice(0, 400).replace(/\s+/g, ' ')}` };
+}
 async function qmFilter(page, view, { shop, date, shift }) {
   watchHandover(page);
   if (view === 'handover') HO.get(page).clear();
@@ -351,7 +364,10 @@ async function main() {
     if (await startQm.count()) { await startQm.click(); await settle(qp); }
     // B8: the list is drawn after the shift start and the reload of the context; wait for it rather than for the network to go quiet
     await qp.waitForSelector('#app h2:has-text("Entries to review")', { timeout: 15000 }).catch(() => { });
-    check('reviewer: the Quality Manager records being on the shift', /You are on shift here since/.test(await text(qp)));
+    // R82 (Astra's eighth review, low): a bounded wait for the state this check is about (the QM's shift recorded and drawn), as for
+    // check 09; the first R82 run read the screen once, before the shift start was drawn
+    const onShiftQm = await waitScreen(qp, /You are on shift here since/, 'qm_on_shift');
+    check('reviewer: the Quality Manager records being on the shift', onShiftQm.ok, onShiftQm.detail);
     check('reviewer: seven entries wait for review', /Entries to review \(7\)/.test(await text(qp)));
     await shot(qp, '06_qm_review', 'desktop', 'Quality Manager: entries to review for a shop, day and shift; Ratify & approve, Return (with a note) or Void as duplicate (with a link).');
     await shot(qp, '06_qm_review', 'landscape', 'Quality Manager: review on a tablet in landscape.');
@@ -515,9 +531,14 @@ async function main() {
     const approvedM = await approveAll(qp);
     check('reviewer: the twelve machining-shop entries of day 1 are approved', approvedM === 12, `${approvedM} approved`);
     await qmFilter(qp, 'handover', { shop: CNC, date: D1, shift: 'A' });
-    const closeM = qp.getByRole('button', { name: 'Close shift' }); if (await closeM.count()) { await closeM.click(); await settle(qp); }
-    t = await text(qp);
-    check('reviewer: day 1 shift A in the machining shop is Closed', /\bClosed\b/.test(t), t.slice(0, 900).replace(/\s+/g, ' '));
+    // R82 (Astra's eighth review, low): as check 09, bound to the shift meant (machining, day 1, shift A) and to the server's answer for
+    // it: wait (bounded) for the Close button or the shift already Closed, close it, then wait for the card's own chip and the server
+    // to say Closed. The first R82 run looked once, right after the click, and found the screen not yet redrawn
+    const wantM = { shop: String(CNC), date: D1, shift: 'A' };
+    const readyM = await waitHandover(qp, wantM, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'machining_handover');
+    if (readyM.ok && readyM.s.closeBtn) await closeHandover(qp);
+    const closedM = readyM.ok ? await waitHandover(qp, wantM, (s, api) => s.chip === 'Shop-shift: Closed' && !s.closeBtn && api.status === 'Closed', 'machining_closed') : readyM;
+    check('reviewer: day 1 shift A in the machining shop is Closed', closedM.ok, closedM.detail);
     await shot(qp, '16b_qm_handover_machining', 'desktop', 'Quality Manager: day 1 in the machining shop, closed: two machining machines with counts; the leak testers need none.');
 
     // ======================================================== Day 2: no casting; 20 machined with one CRAM reject

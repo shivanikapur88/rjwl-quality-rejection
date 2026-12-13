@@ -45,6 +45,14 @@
 //   returned_case             M3: one returned ID in lower and upper case (1 and 9), the lower copy also in the shift list: all held
 //   machine_board_confirm     M4: no "Ran, no rejects (confirmed)" beside a machining reject without a machine (left out), nor
 //                             from noRejectsConfirmed "false"
+//   receipt_ambiguous         Astra R82 eighth review M1: a receipt and look-up listing two version-1 records (3, 8) keep the count
+//                             awaiting under its own number: no Correct, no Discard, every send under the original number; a copy
+//                             an earlier build left refused as "a different entry" goes back to awaiting
+//   amended_history           M2: one version 2 (an amendment) removes the tablet copy; two version-2 records keep it
+//   row_total                 M3: a last page [A,B,C,D] of a row that counts 6 keeps A held and asks for Refresh (with and without
+//                             `through`); 4 of 4 releases it
+//   board_capped              M4: 1,000 of 1,001 entries listed: no "Ran, no rejects (confirmed)" and no "Confirmed zero production"
+//   zero_unreadable           M4: a count of 0 beside an unreadable count of the same machine: no "Confirmed zero production"
 'use strict';
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -1100,8 +1108,13 @@ async function shifted_repeat(browser, base) {
       assert.deepEqual(sent, [], how + ': no Verify is sent for A');
       assert.equal(st.groups.length, 0, how + ': no group is sent');
       assert.ok(await cards.nth(1).getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), how + ': B can still be decided');
-      // the whole row read again (no further page) without the copy releases A
+      // the whole row read again (no further page) without the copy releases A. Since the eighth review (M3) the bookings read must
+      // also add up to the row's count: the row is read again by Refresh (it now counts 5), then to its end
       rows = [A, B, C, D, E];
+      const n2 = st.reads.length;
+      await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+      await until(page, () => st.reads.length > n2, how + ': read again (row of 5)');
+      await until(page, async () => (await cards.count()) === 4, how + ': 4 bookings read again (row of 5)');
       for (let n = 4; n < 5; n++) { await page.locator('#rowMore').click(); await cards.nth(n).waitFor({ timeout: 5000 }); }
       await until(page, async () => !MISSING.test(await cards.first().innerText()), how + ': whole row read without the copy: A shown in full');
       assert.ok(await cards.first().getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), how + ': whole row read: A can be decided');
@@ -1198,10 +1211,176 @@ async function machine_board_confirm(browser, base) {
   }
 }
 
+/** Astra R82 eighth review M1: a production count of 3 whose POST receipt and look-up both list two version-1 records (3 and 8). The
+ *  history is ambiguous: the entry stays awaiting under its own number, with no "Correct and send again" and no Discard, and every
+ *  send carries the original number (R82 recorded receipt_mismatch, offered Correct and sent the count again under a new number:
+ *  2 POSTs, 2 IDs). (b) a copy an earlier build left refused as receipt_mismatch goes back to awaiting under its own number. */
+async function receipt_ambiguous(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const id = H0.uuid(8801), payload = { machineId: 1, modelId: 1, produced: 3 };
+  const stored = { submissionId: id, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...payload, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
+  for (const [name, state] of [['new count, ambiguous receipt and look-up', 'saved'], ['copy left refused as "a different entry" by an earlier build', 'refused']]) {
+    const st = { errors: [] };
+    const { context, page } = await H0.makerPage(browser, base, st, { submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }), one: () => ({ json: { submission: stored } }) });
+    try {
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await page.evaluate(([id, payload, mc, date, state]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
+        payload, savedAt: new Date().toISOString(), rev: Outbox.newId(), state, attempts: state === 'saved' ? 0 : 1, lastError: state === 'saved' ? null : 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.',
+        ...(state === 'refused' ? { code: 'receipt_mismatch', uncertain: false } : {}) }), [id, payload, H0.mc.code, H0.date, state]);
+      await page.reload();
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await until(page, () => st.posts.length >= 1, name + ': sent under its own number');
+      await page.waitForTimeout(1200);
+      const card = page.locator('li.entry').filter({ has: page.locator(`code[data-id="${id}"]`) });
+      await card.first().waitFor({ timeout: 5000 });
+      const rec = await page.evaluate(id => Outbox.get(id), id);
+      assert.ok(rec, name + ': the tablet copy is kept');
+      assert.notEqual(rec.state, 'refused', `${name}: not refused as "a different entry" (state ${rec.state}, code ${rec.code})`);
+      assert.equal(await page.getByRole('button', { name: 'Correct and send again', exact: true }).count(), 0, name + ': no Correct and send again');
+      assert.equal(await page.getByRole('button', { name: 'Discard', exact: true }).count(), 0, name + ': no Discard');
+      assert.match(await card.first().innerText(), /more than one original or current version/, name + ': the card says why it cannot be confirmed');
+      if (state === 'saved') { await card.first().evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'receipt_ambiguous'); }
+      const ids = [...new Set(st.posts.map(x => x.body.submissionId))];
+      assert.deepEqual(ids, [id], `${name}: every send carries the original number (${ids.join(', ')})`);
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 eighth M1: ${name}: state ${rec.state}, ${st.posts.length} send(s), all under the original number, no Correct or Discard`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 eighth review M2: a tablet copy (quantity 3) beside the server's entry amended to version 2. One version 2 (5): a real
+ *  amendment, the copy is removed. Two version-2 records (5 and 7): the current version is ambiguous, the copy is kept (R82 compared
+ *  only version 1 and removed it). */
+async function amended_history(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const id = H0.uuid(8811), payload = { ...H0.mcReject, quantity: 3 };
+  const sub = v2 => ({ submission: { submissionId: id, createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 2,
+    createdAt: `${H0.date}T07:20:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:20:00Z` }, ...v2.map(q => ({ versionNo: 2, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:40:00Z` }))],
+    decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] });
+  for (const [name, v2, keep] of [['version 1 (3) and one version 2 (5)', [5], 0], ['version 1 (3) and two version-2 records (5, 7)', [5, 7], 1]]) {
+    const st = { errors: [] };
+    let list = [];
+    const { context, page } = await H0.makerPage(browser, base, st, { shiftList: () => list });
+    try {
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await page.evaluate(([id, payload, mc, date]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Rejection', stationCode: mc, productionDate: date, shiftCode: 'S1',
+        payload, savedAt: new Date().toISOString(), state: 'refused', attempts: 1, lastError: 'Synthetic: kept for reconciliation.' }), [id, payload, H0.mc.code, H0.date]);
+      list = [sub(v2)];
+      await page.reload();
+      await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+      await page.waitForTimeout(700);
+      const left = await page.evaluate(() => Outbox.forOwner(Outbox.ownerKey(7)).then(x => x.length));
+      assert.equal(left, keep, `${name}: ${keep} tablet record(s) left`);
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 eighth M2 (outbox): ${name}: ${left} tablet record left`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 eighth review M3: [A, B, C, A, E] shown to 4 holds A. The server then sends [A, B, C, D] as the whole row (no further
+ *  page) while the row still counts 6 bookings: the answer contradicts itself, so A stays held and Refresh is asked for (R82 released
+ *  A). Server with and without `through`. A whole row whose count agrees (4 of 4) releases it. */
+async function row_total(browser, base) {
+  const e = (n, q = 1) => rowEntry(n, 'Submitted', 1, { payload: cram({ quantity: q }), quantity: q });
+  const A = e(1, 1), A2 = e(1, 9), B = e(2), C = e(3), D = e(4), E = e(5);
+  for (const through of [true, false]) {
+    const how = `server ${through ? 'with' : 'without'} through`;
+    let rows = [A, B, C, A2, E], total = null;
+    const { context, page, st } = await pagedRows(browser, base, 'QualityManager', 42, () => rows, { per: 1, extra: { kind: 'Rejection' }, through, digest: () => 'synthetic-digest', row: () => total === null ? {} : { total } });
+    try {
+      const sent = [];
+      await page.route('**/submissions/*/decision', route => { sent.push(route.request().url()); return route.abort(); });
+      await openRow(page);
+      const cards = page.locator('#rowDrill li.entry');
+      for (let n = 1; n < 4; n++) { await page.locator('#rowMore').click(); await cards.nth(n).waitFor({ timeout: 5000 }); }
+      assert.match(await cards.first().innerText(), MISSING, how + ': [A, B, C, A] shown: A held');
+      rows = [A, B, C, D]; total = 6;
+      const n0 = st.reads.length;
+      await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+      await until(page, () => st.reads.length > n0, how + ': read again');
+      await until(page, async () => (await cards.count()) === 4, how + ': 4 bookings read again');
+      await page.waitForTimeout(600);
+      assert.equal(await page.locator('#rowMore').count(), 0, how + ': the server says there is no further page');
+      const correct = cards.first().getByRole('button', { name: 'Correct Entry', exact: true });
+      assert.ok(await correct.isDisabled(), how + ': the row counts 6 but 4 were read: A has no Correct Entry');
+      assert.match(await cards.first().innerText(), MISSING, how + ': A still held');
+      assert.match(await page.locator('#rowDrill').innerText(), /This row counts 6 bookings, but 4 were read\..*press Refresh/s, how + ': Refresh is asked for');
+      if (through) { await page.locator('#rowShort').evaluate(n => n.scrollIntoView({ block: 'center' })); await shot(page, 'row_total'); }
+      await correct.evaluate(b => { b.disabled = false; b.click(); });
+      await page.waitForTimeout(500);
+      assert.deepEqual(sent, [], how + ': no Verify is sent for A');
+      assert.equal(st.groups.length, 0, how + ': no group is sent');
+      // the whole row whose count agrees releases A
+      total = 4;
+      const n1 = st.reads.length;
+      await page.locator('button:not(#rowDrill button)', { hasText: /^Refresh$/ }).click();
+      await until(page, () => st.reads.length > n1, how + ': read again (count agrees)');
+      await until(page, async () => !MISSING.test(await cards.first().innerText()), how + ': 4 of 4 read: A shown in full');
+      assert.ok(await cards.first().getByRole('button', { name: 'Correct Entry', exact: true }).isEnabled(), how + ': 4 of 4 read: A can be decided');
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 eighth M3 (${how}): row says 6, last page brings [A,B,C,D]: A still held, Refresh asked for, nothing sent; 4 of 4 releases it`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 eighth review M4 (capped): the shift list cut at 1,000 of 1,001 entries. (a) a count of 50 with "no rejects" ticked:
+ *  never "Ran, no rejects (confirmed)"; (b) a count of 0: never "Confirmed zero production". The readable count is shown, the board
+ *  says why. */
+async function board_capped(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const booked = (n, payload, kind) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind, stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
+    status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:10:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const weld = { modelId: 1, operations: 1, reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Synthetic weld fault' };
+  const fill = Array.from({ length: 999 }, (_, i) => booked(9000 + i, weld, 'Rework'));
+  for (const [name, count, wrong, want] of [['1,000 of 1,001 listed, count 50 with no rejects ticked', { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: true }, /Ran, no rejects \(confirmed\)/, /Ran; cannot be confirmed while not every entry of the shift is listed/],
+    ['1,000 of 1,001 listed, count 0', { machineId: 1, modelId: 1, produced: 0 }, /Confirmed zero production/, /Count 0; cannot be confirmed while not every entry of the shift is listed/]]) {
+    const st = { errors: [] };
+    const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [booked(8821, count, 'Production'), ...fill] });
+    try {
+      await page.route('**/api/register/submissions/counts**', route => route.fulfill({ json: [{ status: 'Submitted', count: 1001 }] }));
+      await page.reload();
+      const board = page.locator('section[aria-labelledby=boardTitle]');
+      await board.locator('tbody tr').first().waitFor({ timeout: 15000 });
+      await until(page, async () => /Showing the latest 1,000 of 1,001 entries\./.test(await page.locator('#app').innerText()), name + ': the list says it is cut');
+      const row = (await board.locator('tbody tr').first().innerText()).replace(/\s+/g, ' ');
+      assert.doesNotMatch(row, wrong, `${name}: no confirmation (row: ${row})`);
+      assert.match(row, want, `${name}: said why (row: ${row})`);
+      assert.match(await board.innerText(), /Only the latest 1,000 entries of this shift are listed/, name + ': the board says why');
+      if (count.produced === 0) { await board.evaluate(n => n.scrollIntoView({ block: 'start' })); await shot(page, 'board_capped'); }
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 eighth M4 (capped): ${name}: board row "${row.trim()}"`);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 eighth review M4 (zero): a valid count of 0 beside an unreadable count (produced "5", text) of the same machine: never
+ *  "Confirmed zero production"; the board says one entry is left out. */
+async function zero_unreadable(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const booked = (n, payload) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
+    status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [booked(8831, { machineId: 1, modelId: 1, produced: 0 }), booked(8832, { machineId: 1, modelId: 1, produced: '5' })] });
+  try {
+    const board = page.locator('section[aria-labelledby=boardTitle]');
+    await board.locator('tbody tr').first().waitFor({ timeout: 6000 });
+    await until(page, async () => /1 entry could not be shown in full and is not counted\./.test(await board.innerText()), 'the board says one entry is left out');
+    const row = (await board.locator('tbody tr').first().innerText()).replace(/\s+/g, ' ');
+    assert.doesNotMatch(row, /Confirmed zero production/, `no confirmed zero production beside an unreadable count (row: ${row})`);
+    assert.match(row, /Count 0; cannot be confirmed while an entry is not shown in full/, `said why (row: ${row})`);
+    assert.deepEqual(st.errors, []);
+    console.log(`  r82 eighth M4 (zero): count 0 beside an unreadable count: board row "${row.trim()}"`);
+  } finally { await context.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
-  shifted_repeat, outbox_history, returned_case, machine_board_confirm };
+  shifted_repeat, outbox_history, returned_case, machine_board_confirm,
+  receipt_ambiguous, amended_history, row_total, board_capped, zero_unreadable };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 
