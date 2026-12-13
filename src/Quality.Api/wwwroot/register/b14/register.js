@@ -1331,13 +1331,14 @@
   }
   const identifiable = s => isGuid(s?.submissionId) && !twice.has(s) && !!currentRecord(s);
   /** Astra R82 M3: one of the operator's server bookings as listed: `bad` when it is repeated in the answer, has no single current
-   *  version or cannot be read in full (the same check as a reviewer's card). A bad booking shows only "could not be shown in full",
+   *  version (exactly one record of the current version, with a payload). A bad booking shows only "could not be shown in full",
    *  has no Correct action and is counted in no figure; its payload is never read (R82 read machineId of a missing version and
-   *  left the operator's screen blank). */
+   *  left the operator's screen blank). The reviewers' stricter check of every field (submissionKnown) is not applied here: the
+   *  operator's own list shows what the server holds, and a decision is never taken from it. */
   function serverItem(v, other) {
     const s = v && typeof v === 'object' ? v.submission : null;
     let ok = false;
-    try { ok = !!s && typeof s === 'object' && !twice.has(s) && submissionKnown(s, currentPayload(s)); } catch { ok = false; }
+    try { const p = s && typeof s === 'object' ? currentPayload(s) : null; ok = identifiable(s) && !!p && typeof p === 'object' && !Array.isArray(p); } catch { ok = false; }
     const item = { src: 'server', id: s?.submissionId, kind: s?.kind, station: s?.stationCode, payload: (ok && currentPayload(s)) || {}, at: s?.createdAt, v: s && typeof s === 'object' ? v : { submission: {} }, bad: !ok };
     if (other) item.other = true;
     return item;
