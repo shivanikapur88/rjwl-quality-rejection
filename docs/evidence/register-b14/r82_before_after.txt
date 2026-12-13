@@ -430,3 +430,38 @@ Full real-API run on 364a249 (the evidence JSON files and top-level screenshots 
 
 Screenshots on 364a249: r82_range_order_hi (wider filters), r82_m1_rejection_2031_02_29 and r82_m2_booking_time_2031_02_29 (the held
 card in view below the header) show the complete checks' layout and were replaced; the other three R82 shots are identical.
+
+Astra's fifth R82 review (e2817d4): M1-M4, three Low items, Hindi. Before = e2817d4 tablet, after = 3407708 and 40da311 (code under review)
+   r82_workflow.js new checks on the e2817d4 tablet (R6X_WWW): 0 of 4 pass
+     queue_boundary      FAIL  HOD queue: booking 1, repeated as booking 101, says it could not be shown in full
+     capped_refresh      FAIL  server with through: after the capped Refresh, booking 1 is still held
+     operator_summaries  FAIL  timed out waiting for the board says both copies are left out
+     m4_text_at_save     FAIL  the wheel number on screen is the one sent
+   The same checks on 3407708 and on 40da311: 4 of 4 pass; hindi_composed_labels passes (r82_workflow.js 17 of 17).
+   HOD queue, booking 101 repeats booking 1          before: booking 1 decidable (Approve sent)          after: Refresh only, nothing sent; booking 2 keeps Approve
+   Rework queue, booking 101 repeats booking 1       before: Rework PASS on booking 1                     after: no PASS/FAIL on booking 1; booking 2 keeps them
+   53-page row, page 52 repeats page 1, Refresh      before: 51 pages read, booking 1 decidable (Verify)  after: booking 1 still held, 51 pages and the note kept
+   Operator: copies of one booking (1 and 9) + 2     before: machine rejects 12                           after: 2, "2 bookings could not be shown in full and are not counted"
+   Operator: booking with no current version         before: page error on machineId, blank screen        after: drawn, said not shown in full, not counted
+   Show more returned bookings repeating an ID       before: later copy dropped, first kept Correct      after: both kept (201), neither can be corrected
+   Wheel number set without an input event           before: shown SYN-W-0002, sent SYN-W-0001            after: sent SYN-W-0002 (casting date and remarks too)
+   "A Casting reject found at PO on 8 Dec ..." (hi)  before: "PO पर 8 Dec को मिला Casting रिजेक्ट"       after: "पोस्ट ऑपरेशंस पर 8 Dec को मिला कास्टिंग डिफ़ेक्ट रिजेक्ट"
+   Hindi check: 1032 screen sentences and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed).
+
+Earlier rounds' mocked checks on 40da311: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10,
+   r71 6, r72 7, r73 6, r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); r82_workflow.js 17 of 17.
+
+Screenshots on 3407708: three new R82 shots (r82_queue_boundary_rework, r82_capped_refresh_held, r82_operator_repeated); the six
+earlier R82 shots are kept as committed (r82_range_order_hi differs only in anti-aliased pixels).
+
+First full real-API run on 3407708 (stopped, not scored)
+   b14_recovery.js stopped in r54_regressions m2: "timed out waiting for the first list on the board". The operator's list then
+   used the reviewers' full field check (submissionKnown); r54's production fixture carries no version stamps (submittedAt), so
+   the board held it back. 40da311 holds back only a repeated ID or a missing/ambiguous current version. shop_handover,
+   reviewer_cover, r53 and r54 (all nine checks) and r55-r59 then pass on 40da311 (mocked, run alone).
+   (An earlier start had failed at once: the Docker daemon was down after a container restart.)
+
+Full real-API run on 40da311 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 189 PASS lines (184 + five new r82 checks), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation totals unchanged (only booking IDs, run dates and the shift letter
+   of the reconciliation day differ); r77_rehearsal 33 of 33; EXIT=0.
