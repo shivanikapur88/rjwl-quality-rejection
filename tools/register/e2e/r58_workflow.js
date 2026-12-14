@@ -409,4 +409,4 @@ module.exports = async function r58(browser, base) {
 };
 module.exports.checks = checks;
 // R59: the synthetic screens and answers, shared with r59_workflow.js
-module.exports.helpers = { makerPage, reviewerPage, returnedView, receipt, uuid, mcReject, ptReject, mc, pt, gdc, date, other, earlier, until, kept, summaryEntry, group, rej, ctxOpts };
+module.exports.helpers = { catalogue, makerPage, reviewerPage, returnedView, receipt, uuid, mcReject, ptReject, mc, pt, gdc, date, other, earlier, until, kept, summaryEntry, group, rej, ctxOpts };

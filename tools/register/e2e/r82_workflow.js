@@ -1985,6 +1985,116 @@ async function approval_actionable(browser) {
   } finally { await page.close(); hang.close(); }
 }
 
+/** Astra R82 thirteenth review M1: an ordinary production entry of 47; Save, then Cancel while the tablet stores it. (a) The store
+ *  succeeds: the entry is kept, sent once, and the shift screen stays. (b) The store fails: the form is gone, so the person is told
+ *  the entry was not saved or sent and is asked to enter it again (never "your values are still here"), and a note stays on the
+ *  shift screen until they press "I have entered it again". At dd113c8 (b) showed "Your values are still here. Try Save again". */
+async function save_failed_after_cancel(browser, base) {
+  const station = { code: 'MC-SYN', name: 'Machining', shopId: 2, stage: 'MC', kinds: ['Production'], machines: [{ id: 1, code: 'SYN-M1', name: 'Synthetic machine 1' }] };
+  for (const stored of [true, false]) {
+    const st = { errors: [] };
+    const { context, page } = await H.makerPage(browser, base, st, { stations: [station], submit: () => null });
+    try {
+      const form = page.locator('#app form');
+      const sent = () => st.posts.filter(p => p.path.endsWith('/submissions'));
+      await page.locator('.actions button').filter({ hasText: 'Production count' }).first().click();
+      await form.locator('button[type=submit]').waitFor({ timeout: 6000 });
+      await form.locator('input[name=machineId]').first().check();
+      await form.locator('input[name=produced]').fill('47');
+      await form.locator('select[name=modelId]').selectOption({ label: 'SYN-MODEL-A' });
+      // the tablet's store waits until released; released with false, it fails as a storage failure does
+      await page.evaluate(() => {
+        const orig = Outbox.save; window.__saves = 0;
+        const gate = new Promise(r => { window.__release = r; });
+        Outbox.save = function (...a) { window.__saves++; return gate.then(ok => ok ? orig.apply(this, a) : Promise.reject(new Error('synthetic storage failure'))); };
+      });
+      await form.locator('button[type=submit]').click();
+      await until(page, () => page.evaluate(() => window.__saves > 0), 'Save waits for the store');
+      await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await until(page, async () => !(await page.locator('#app form').count()), 'the form has gone');
+      await page.evaluate(ok => window.__release(ok), stored);
+      const card = page.locator('section[aria-labelledby=notSavedTitle]');
+      if (stored) {
+        await until(page, () => sent().length === 1, 'the saved entry is sent');
+        assert.equal(sent()[0].body.payload.produced, 47, 'the entry of 47 is sent');
+        await page.waitForTimeout(500);
+        assert.equal(sent().length, 1, 'sent once');
+        assert.equal(await page.locator('#app form').count(), 0, 'no next form opened over the screen');
+        assert.ok(await page.locator('#actTitle').isVisible(), 'the shift screen stays');
+        assert.equal(await card.count(), 0, 'no "not saved" note');
+        console.log('  r82 thirteenth M1 (a): store succeeded after Cancel: entry kept, sent once, shift screen kept');
+      } else {
+        await card.waitFor({ timeout: 6000 });
+        const text = await card.innerText();
+        assert.match(text, /An Entry Was Not Saved/i, 'the note says an entry was not saved');
+        assert.match(text, /This entry was not saved or sent\. Please enter it again\. If the problem continues, write it on the paper slip and inform the Quality Manager\./);
+        assert.match(text, /Production · SYN-M1: 47 · Save pressed at/, 'the note names the entry (machine and count)');
+        const toast = await page.locator('#toast').innerText();
+        assert.match(toast, /This entry was not saved or sent\. Please enter it again/, 'the message on screen asks for the entry again');
+        assert.doesNotMatch(await page.locator('#app').innerText() + toast, /Your values are still here|Try Save again/, 'never "your values are still here" once the form is gone');
+        await page.waitForTimeout(500);
+        assert.equal(sent().length, 0, 'nothing sent');
+        assert.doesNotMatch(await page.locator('section[aria-labelledby=listTitle]').innerText(), /: 47/, 'nothing of it kept on the tablet');
+        await shot(page, 'save_failed_after_cancel');
+        // the note stays when the shift screen is drawn again, and goes when the person says it was entered again
+        await page.locator('.actions button').filter({ hasText: 'Production count' }).first().click();
+        await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await page.locator('#actTitle').waitFor({ timeout: 6000 });
+        assert.equal(await card.count(), 1, 'the note stays when the shift screen is drawn again');
+        await card.getByRole('button', { name: 'I have entered it again' }).click();
+        assert.equal(await card.count(), 0, 'the note goes once the person has entered it again');
+        console.log('  r82 thirteenth M1 (b): store failed after Cancel: "' + text.split('\n').find(l => /not saved or sent/.test(l)) + '" (kept on the shift screen until confirmed), nothing sent or kept');
+      }
+      assert.deepEqual(st.errors, []);
+    } finally { await context.close(); }
+  }
+}
+
+/** Astra R82 thirteenth review L1: a grouped rework whose operation the catalogue no longer lists is shown by its code as stored
+ *  ("bore"); a name the catalogue gives is a label in Title Case. At dd113c8: "Rework · Bore × 1 Operation". */
+async function operation_fallback(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const rework = (n, reworkOperation, operations) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Rework', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { reworkStage: 'G12', reworkOperation, operations, bookingPoint: 'G12' }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const cat = { ...H0.catalogue, [H0.mc.code]: [...H0.catalogue[H0.mc.code], { category: 'ReworkOperation', stage: 'G12', operation: 'GRP', name: 'grind and polish' }] };
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { cat, shiftList: [rework(8991, 'bore', 1), rework(8992, 'GRP', 2)] });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    const heads = await page.locator('li.entry h3').allInnerTexts();
+    assert.ok(heads.includes('Rework · bore × 1 Operation'), 'an operation the catalogue does not list: its code as stored: ' + JSON.stringify(heads));
+    assert.ok(heads.includes('Rework · Grind and Polish × 2 Operations'), 'a catalogue name: a label in Title Case: ' + JSON.stringify(heads));
+    await shot(page, 'operation_fallback');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 thirteenth L1: ' + heads.filter(h => /Rework/.test(h)).join(' | '));
+  } finally { await context.close(); }
+}
+
+/** Astra R82 thirteenth review L2: a wheel number and remarks holding the characters U+E000 and U+E001 (which R82 used as marks)
+ *  are shown exactly as stored, in the heading and in the remarks line. At dd113c8 both characters disappeared. */
+async function marker_data(browser, base) {
+  const H0 = require('./r58_workflow.js').helpers;
+  const leak = (n, wheelId, remarks) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
+    createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date, remarks }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
+    statusText: 'Awaiting verification', changesFromPrevious: [] });
+  const cases = [['SYNW-7', 'note a'], ['SYNW-8', 'note b'], ['syn', 'x y z']];
+  const st = { errors: [] };
+  const { context, page } = await H0.makerPage(browser, base, st, { shiftList: cases.map(([w, r], i) => leak(8995 + i, w, r)) });
+  try {
+    await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
+    const heads = await page.locator('li.entry h3').allInnerTexts();
+    const texts = await page.locator('li.entry').allInnerTexts();
+    const esc = x => JSON.stringify(x);
+    for (const [w, r] of cases) {
+      assert.ok(heads.includes(`Leak Test · Wheel ${w} · Fail`), 'wheel number as stored: ' + esc(w) + ' in ' + esc(heads));
+      assert.ok(texts.some(t => t.includes(`Remarks: ${r}`)), 'remarks as stored: ' + esc(r));
+    }
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 thirteenth L2: wheel numbers ' + cases.map(c => esc(c[0])).join(', ') + ' and their remarks shown as stored');
+  } finally { await context.close(); }
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
@@ -1993,7 +2103,8 @@ const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_a
   later_booking, visible_hold,
   change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips,
   during_lock, read_error_correct, read_error_rebook, fresh_start, heading, approval_deadline,
-  cancel_during_lock, cancel_during_read, heading_label, approval_actionable };
+  cancel_during_lock, cancel_during_read, heading_label, approval_actionable,
+  save_failed_after_cancel, operation_fallback, marker_data };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 

@@ -1281,6 +1281,15 @@ const I18N = (() => {
     // Astra R82 (eleventh review) M2: Astra's wording and Hindi
     'This tablet could not check the saved entry. Nothing was sent. Try again or ask the Quality Manager.': 'यह टैबलेट सेव की गई एंट्री की जाँच नहीं कर सका। कुछ भी नहीं भेजा गया। फिर कोशिश करें या क्वालिटी मैनेजर से पूछें।',
     // Astra R82 (twelfth review) M1: a rebook cancelled while it waited, after its request was kept
+    // Astra R82 (thirteenth review) M1: an ordinary Save that failed after its form was left
+    'This entry was not saved or sent. Please enter it again. If the problem continues, write it on the paper slip and inform the Quality Manager.': 'यह एंट्री सेव नहीं हुई और न ही भेजी गई। कृपया इसे दोबारा दर्ज करें। यदि समस्या बनी रहती है, तो इसे कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को सूचित करें।',
+    'This correction was not saved or sent. The entry it corrects is still on this tablet; please correct it again. If the problem continues, write it on the paper slip and inform the Quality Manager.': 'यह सुधार सेव नहीं हुआ और न ही भेजा गया। जिस एंट्री को यह सुधारता है, वह अभी भी इस टैबलेट पर है; कृपया उसे दोबारा सुधारें। यदि समस्या बनी रहती है, तो इसे कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को सूचित करें।',
+    'This entry was not saved or sent, because the shift it was opened for was being closed, was handed over or was changed while it was saved. Enter it again only in the shift it belongs to; if you are not sure, write it on the paper slip and inform the Quality Manager.': 'यह एंट्री सेव नहीं हुई और न ही भेजी गई, क्योंकि जिस शिफ्ट के लिए यह खोली गई थी, वह सेव होते समय बंद की जा रही थी, हैंडओवर हो गई थी या बदल गई थी। इसे केवल उसी शिफ्ट में दोबारा दर्ज करें जिसकी यह है; यदि आप निश्चित नहीं हैं, तो इसे कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को सूचित करें।',
+    'This entry was not saved or sent, because a newer version of the register was opened on this tablet. Reload this page, then enter it again.': 'यह एंट्री सेव नहीं हुई और न ही भेजी गई, क्योंकि इस टैबलेट पर रजिस्टर का नया संस्करण खोला गया था। यह पेज फिर से लोड करें, फिर इसे दोबारा दर्ज करें।',
+    'An entry was not saved': 'एक एंट्री सेव नहीं हुई',
+    '{0} entries were not saved': '{0} एंट्री सेव नहीं हुईं',
+    '{0} · Save pressed at {1}': '{0} · सेव {1} बजे दबाया गया',
+    'I have entered it again': 'मैंने इसे दोबारा दर्ज कर दिया है',
     'Cancelled. Nothing was sent. The request is kept on this tablet under "Pending rebooks".': 'रद्द किया गया। कुछ भी नहीं भेजा गया। अनुरोध इस टैबलेट पर "लंबित दोबारा बुकिंग" में रखा गया है।',
     'Ran; cannot be confirmed while not every entry of the shift is listed': 'चली; जब तक शिफ्ट की हर एंट्री सूची में नहीं है, पुष्टि नहीं हो सकती',
     'Count 0; cannot be confirmed while not every entry of the shift is listed': 'गिनती 0; जब तक शिफ्ट की हर एंट्री सूची में नहीं है, पुष्टि नहीं हो सकती',

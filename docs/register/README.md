@@ -1403,6 +1403,30 @@ Astra's review of `17d87b4` kept PR #81 in draft and kept the supervised diagnos
 - pending: physical tablet acceptance. Astra asks that both Cancel-during-wait cases be added, alongside the rebook-during-lock, failed-read and identifier-display cases;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's thirteenth R82 review (a failed Save after Cancel, stored codes and stored characters kept)
+
+Astra's review of `dd113c8` closed the twelfth review's M1, L1, L2 and L3, kept PR #81 in draft and kept the supervised diagnostic approval. Astra found one Medium and two Low items in independent testing. Each is covered by a new check in `r82_workflow.js` that fails on the `dd113c8` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, a failed ordinary Save after Cancel.** Save was pressed, then Cancel while the tablet stored the entry. When the store succeeded, the entry was kept and sent and the screen stayed, which was right. When the store failed, the tablet said "Your values are still here. Try Save again…", but the form had closed and the values were gone.
+  - While the form is open, the message is unchanged.
+  - Once the person has left the form, a failure that shows nothing was recorded gives a separate message:
+    - 'This entry was not saved or sent. Please enter it again. If the problem continues, write it on the paper slip and inform the Quality Manager.' (Hindi: 'यह एंट्री सेव नहीं हुई और न ही भेजी गई। कृपया इसे दोबारा दर्ज करें। यदि समस्या बनी रहती है, तो इसे कागज़ की पर्ची पर लिखें और क्वालिटी मैनेजर को सूचित करें।', Astra's wording);
+    - a correction of an entry this tablet refused: the entry it corrects is still on the tablet, so it is to be corrected again;
+    - a refusal because the shift was being closed, was handed over or changed: enter it again only in the shift it belongs to;
+    - a page a newer version of the register has taken over: reload, then enter it again.
+  - These failures show that nothing was recorded: the tablet's store refused the entry (its transaction was not committed), or the save was refused before it was written. A correction already saved elsewhere (`stale`) is not such a failure, and nothing that reaches the server is changed: an uncertain receipt keeps its reconciliation.
+  - The message is shown on the screen the person is on, and a note "An entry was not saved" stays at the top of the shift and Start screens. It names the entry, for example "Production · SYN-M1: 47 · Save pressed at 10:42", and stays until the person presses "I have entered it again". The note is kept in the page's memory for that person and visit only; a reload or a sign-out clears it.
+  - Check: `save_failed_after_cancel`. A production entry of 47; Save; Cancel while the store waits. (a) The store succeeds: kept, sent once, the shift screen stays. (b) The store fails: the new message, the note on the shift screen (still there when the screen is drawn again, gone after "I have entered it again"), nothing sent or kept. At `dd113c8` (b) said "Your values are still here. Try Save again".
+- **L1, an operation code the catalogue no longer lists.** A grouped rework operation not in the current catalogue was shown by its code and then put in Title Case ("Rework · Bore × 1 Operation"). The code is now an identifier kept as stored ("Rework · bore × 1 Operation"); a name found in the catalogue is still a label in Title Case.
+  - Check: `operation_fallback` ("Rework · bore × 1 Operation" and "Rework · Grind and Polish × 2 Operations").
+- **L2, stored marker characters.** R82 (twelfth) marked an identifier with the private-use characters U+E000 and U+E001 inside the text. A wheel number or a remark holding those characters lost them. An identifier is now an object (`Ident`), never a character in the text. A sentence that holds one is a `Marked` text, made of the pieces of the translated sentence and the identifiers themselves (`T`), so no character of the data is ever read as a mark. Without an identifier, `T` returns the same string as before.
+  - Check: `marker_data` (wheel numbers and remarks with U+E000, U+E001 and both, shown exactly as stored).
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra asks that the failed ordinary-Save-after-Cancel case be added, alongside the Cancel-during-wait, rebook-during-lock, failed-read and identifier-display cases;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

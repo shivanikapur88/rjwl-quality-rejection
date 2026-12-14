@@ -5,7 +5,24 @@
 (() => {
   const SKEY = 'qr.register.session';
   const $ = id => document.getElementById(id);
-  const tr = s => I18N.tr(s), T = (s, ...a) => I18N.T(s, ...a);
+  const tr = s => I18N.tr(s);
+  // Astra R82 (thirteenth review) L2: an identifier put into a sentence (idText) and a sentence holding one (see setText)
+  class Ident { constructor(s) { this.s = s; } toString() { return this.s; } }
+  class Marked { constructor(parts) { this.parts = parts; } toString() { return this.parts.map(String).join(''); } }
+  /** A sentence with values (I18N.T). Astra R82 (thirteenth review) L2: when a value is an identifier made with idText(), the result
+   *  is a Marked text (pieces of the translated sentence and the identifiers themselves), never one string, so no character of the
+   *  data (a private-use character included) is ever read as a mark. Without an identifier the result is the same string as before. */
+  const T = (s, ...a) => {
+    if (!a.some(x => x instanceof Ident || x instanceof Marked)) return I18N.T(s, ...a);
+    const t = I18N.T(s, ...a.map((_, i) => '{' + i + '}'));   // the translated sentence with its places, our own text only
+    const parts = [];
+    t.split(/\{(\d+)\}/).forEach((x, j) => {
+      if (!(j % 2)) { if (x) parts.push(x); return; }
+      const v = a[Number(x)];
+      if (v instanceof Marked) parts.push(...v.parts); else if (v instanceof Ident) parts.push(v); else parts.push(String(v ?? ''));
+    });
+    return new Marked(parts);
+  };
   /** One/many sentence with a count: the template for 1, or the template for other counts. */
   const Tn = (n, one, many) => T(n === 1 ? one : many, fmtN(n));
   const S = { visit: 0, aborts: new Set(), session: null, ctx: null, cal: null, catalogue: {}, models: [], entries: [], outbox: [], view: '', q: null, list: [], durable: true, online: navigator.onLine };
@@ -56,19 +73,19 @@
     }
     return n;
   }
-  // Astra R82 (twelfth review) L2: an identifying value put into a heading's text is marked where it is put in (two private-use
-  // characters around it), and setText() makes it a text node of its own, kept exactly as supplied. plainText() removes the marks
-  // from a text that is not shown as a heading
-  const ID_OPEN = '\uE000', ID_CLOSE = '\uE001', ID_MARKS = /[\uE000\uE001]/g;
-  const idText = x => (typeof x === 'string' && x ? ID_OPEN + x.replace(ID_MARKS, '') + ID_CLOSE : x);
-  const plainText = s => (typeof s === 'string' ? s.replace(ID_MARKS, '') : s);
+  // Astra R82 (twelfth review) L2: an identifying value put into a heading's text is marked where it is put in, and setText() makes
+  // it a text node of its own, kept exactly as supplied. Astra R82 (thirteenth review) L2: the mark is an object (Ident), never a
+  // character inside the text, so data holding U+E000 or U+E001 (a wheel number, a remark) is shown exactly as stored.
+  // plainText() gives the same words as one plain string, for a text that is not shown as a heading
+  const idText = x => (typeof x === 'string' && x ? new Ident(x) : x);
+  const plainText = s => (s instanceof Marked || s instanceof Ident ? String(s) : s);
   function setText(n, s) {
-    if (typeof s !== 'string' || !s.includes(ID_OPEN)) { n.textContent = s; return n; }   // Fable check finding 9: data shown as it is
+    if (!(s instanceof Marked || s instanceof Ident)) { n.textContent = s; return n; }   // Fable check finding 9: data shown as it is
     n.textContent = '';
-    for (const part of s.split(/(\uE000[^\uE001]*\uE001)/)) {
-      if (!part) continue;
-      if (part[0] === ID_OPEN) { const t = document.createTextNode(part.slice(1, -1)); t.asWritten = true; n.append(t); }
-      else n.append(document.createTextNode(plainText(part)));
+    for (const part of s instanceof Marked ? s.parts : [s]) {
+      const t = document.createTextNode(String(part));
+      if (part instanceof Ident) t.asWritten = true;
+      n.append(t);
     }
     return n;
   }
@@ -708,7 +725,9 @@
   const noMachineStage = s => s === 'PO' || s === 'PT' || s === 'FI';
   /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
   const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
-  const opName = (group, op) => { for (const l of Object.values(S.catalogue || {})) { const o = (l || []).find(x => x.category === 'ReworkOperation' && x.stage === group && x.operation === op); if (o) return o.name; } return op; };
+  // Astra R82 (thirteenth review) L1: an operation the catalogue no longer lists is shown by its code, an identifier kept as stored
+  // (idText), never put in Title Case; a name found in the catalogue is a label, shown in Title Case in a heading
+  const opName = (group, op) => { for (const l of Object.values(S.catalogue || {})) { const o = (l || []).find(x => x.category === 'ReworkOperation' && x.stage === group && x.operation === op); if (o) return o.name; } return idText(op); };
   const numbered = o => (o.optionNo ? o.optionNo + '. ' : '') + o.name;
   const catLabel = c => tr(({ WarmUp: 'Warm-up', Setting: 'Machine setting usage', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' })[c] || c);   // R82 (Fable check 1): the chosen label is translated
   /** R82 (Fable check 7): a review group's defect: a category code the server sends as the defect is shown by its label. */
@@ -1232,6 +1251,37 @@
    *  the old shift again. The server lists only the signed-in maker's own bookings. */
   const RETURNED_LIMIT = 200;
   let sweeping = null;
+  // Astra R82 (thirteenth review) M1: an ordinary Save that failed after the person left its form (Cancel, or another screen). Nothing
+  // of it was saved or sent; the person is asked to enter it again. Kept in memory for this person and visit only, shown on the
+  // shift and Start screens until they press "I have entered it again"
+  const NOT_SAVED_LEFT = 'This entry was not saved or sent. Please enter it again. If the problem continues, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_LEFT_FIX = 'This correction was not saved or sent. The entry it corrects is still on this tablet; please correct it again. If the problem continues, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_LEFT_SHIFT = 'This entry was not saved or sent, because the shift it was opened for was being closed, was handed over or was changed while it was saved. Enter it again only in the shift it belongs to; if you are not sure, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_LEFT_RELOAD = 'This entry was not saved or sent, because a newer version of the register was opened on this tablet. Reload this page, then enter it again.';
+  const notSavedText = x => x.why === 'outdated' ? NOT_SAVED_LEFT_RELOAD : x.why === 'shift' ? NOT_SAVED_LEFT_SHIFT : x.fix ? NOT_SAVED_LEFT_FIX : NOT_SAVED_LEFT;
+  const notSavedHere = () => (S.notSaved || []).filter(x => x.sess === S.session && x.visit === S.visit);
+  function keepNotSaved(x) {
+    S.notSaved = [...(S.notSaved || []).filter(y => y.sess === S.session), { ...x, sess: S.session, visit: S.visit, key: Outbox.newId() }];
+    showNotSaved();
+  }
+  function notSavedCard() {
+    const list = notSavedHere();
+    if (!list.length) return null;
+    return el('section', { class: 'card', 'aria-labelledby': 'notSavedTitle' },
+      el('h2', { id: 'notSavedTitle', text: Tn(list.length, 'An entry was not saved', '{0} entries were not saved') }),
+      el('ul', { class: 'list' }, list.map(x => el('li', { class: 'entry' },
+        el('p', { class: 'note bad', text: notSavedText(x) }),   // announced once by the message on screen (toast), not at every redraw
+        el('p', { text: T('{0} · Save pressed at {1}', x.title, fmtTime(x.at)) }),
+        el('button', { type: 'button', class: 'btn', text: 'I have entered it again', onclick: () => { S.notSaved = (S.notSaved || []).filter(y => y.key !== x.key); showNotSaved(); } })))));
+  }
+  /** the "not saved" card on screen is drawn again, or put in at the top of the Start or shift screen; nothing else changes */
+  function showNotSaved() {
+    const next = notSavedCard();
+    const sec = document.getElementById('notSavedTitle') && document.getElementById('notSavedTitle').closest('section');
+    if (sec) { if (next) sec.replaceWith(next); else sec.remove(); return; }
+    if (!next || (S.view !== 'start' && S.view !== 'shift')) return;
+    $('app').prepend(next);
+  }
   /** R82 Fable check (twelfth review, finding 2): the "Pending rebooks" card on screen is drawn again with what this tablet keeps, or
    *  put in before "Returned to me" on the Start or shift screen; nothing else on the screen changes (an open dialog, the choices on
    *  the Start screen and the screen's place stay). */
@@ -1479,7 +1529,7 @@
         await operatorHome();
       } catch (e) { if (!same()) return; err.textContent = tr(e.message); err.hidden = false; startBtn.disabled = false; }
     });
-    app.replaceChildren(...[form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
+    app.replaceChildren(...[notSavedCard(), form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
     closeBanner();
     // R52: while the saved entries are still opening (a slow or held upgrade: see the note at the top) the tablet CAN store
     // entries; only a queue that failed to open is reported as unable to store
@@ -1688,7 +1738,7 @@
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
     const summary = unknown ? null : makerSummary(counted, unread, waiting);
     if (summary) left.append(summary);
-    $('app').replaceChildren(...[head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
+    $('app').replaceChildren(...[notSavedCard(), head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
   }
@@ -2647,11 +2697,16 @@
             await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : visit0, stintCheck: !r0 }, r0);
           } catch (x) {
             if (!same()) return;
-            if (x && (x.stale || x.closing)) throw x;
+            // Astra R82 (thirteenth review) M1: a failure that shows nothing was recorded carries what was not saved (`notSaved`), so a
+            // person who has left the form is told to enter it again (never "your values are still here"). A correction already
+            // saved (stale) is not such a failure
+            const lost = why => ({ why, fix: !!r0, title: describe(kind, payload).title, at: new Date().toISOString() });
+            if (x && x.stale) throw x;
+            if (x && x.closing) { x.notSaved = lost('shift'); throw x; }
             // R53 (Fable UI/UX F14): a page a newer version has taken over can never save: one instruction, note the values and reload
-            if (Outbox.isOutdated && Outbox.isOutdated()) { const e = new Error('Not saved: a newer version of the register was opened on this tablet, so this page cannot save. Write your values on the paper slip, reload this page, then enter them again.'); e.storage = true; throw e; }
+            if (Outbox.isOutdated && Outbox.isOutdated()) { const e = new Error('Not saved: a newer version of the register was opened on this tablet, so this page cannot save. Write your values on the paper slip, reload this page, then enter them again.'); e.storage = true; e.notSaved = lost('outdated'); throw e; }
             const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
-            e.storage = true; throw e;
+            e.storage = true; e.notSaved = lost('storage'); throw e;
           }
           if (!same()) return;
           toast('Saved on this tablet. Sending…');
@@ -2670,7 +2725,13 @@
       } catch (e) {
         const m = e.network && opts.correct ? 'A correction needs the network. Try again when the tablet is online.' : e.message;
         // R82 Fable check (twelfth review, finding 3): a failure after the person left the form is said where they are now
-        if (!live()) { if (S.session === who && S.visit === seen && m && !e.late && !e.moved) toast(m); return; }
+        // Astra R82 (thirteenth review) M1: the form is gone, so a failure that shows nothing was recorded says so and asks for the entry
+        // again, on the screen and in a note that stays on the shift and Start screens until the person says it was entered again
+        if (!live()) {
+          if (S.session !== who || S.visit !== seen || !m || e.late || e.moved) return;
+          if (e.notSaved) { keepNotSaved(e.notSaved); toast(notSavedText(e.notSaved)); } else toast(m);
+          return;
+        }
         err.textContent = tr(m); err.hidden = false; err.scrollIntoView({ block: 'center' });
         if (e.stale) return;   // B8 (Astra H2): this form's entry was corrected already: Save stays off, Cancel shows the entries
       }
