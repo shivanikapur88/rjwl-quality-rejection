@@ -164,6 +164,8 @@ async function sent(page) {
     await axe(gp, 'plant-profile MR reject form');
     await gp.locator('#app form button[type=submit]').click(); await gp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(gp);
     const after = await text(gp);
+    check('R85: the maker subtotal names the chosen MR defect and its quantity',
+      (await gp.locator('section[aria-labelledby=msTitle]').innerText()).includes(mrDefect + ' × 1'));
     check('shift screen: the MR reject is listed with its casting date and "Pending For Verification"', /Cast on/.test(after) && /Pending For Verification/.test(after), after.match(/Reject[^\n]*\n[^\n]*\n[^\n]*/)?.[0]);
     await shot(gp, 'r83_05_operator_shift', 'tablet', 'Plant profile: the shift screen; the reject reads "Pending For Verification" with its cavity and casting date.');
 
@@ -207,6 +209,13 @@ async function sent(page) {
     await pickDie(pp, '3');
     await shot(pp, 'r83_03b_pt_reject_form', 'tablet', 'Plant profile: a PT CRAM reject: casting date and casting shift (S1 or S2), one wheel, model and cavity with the HOLD rule; PT books no machine.');
     await axe(pp, 'plant-profile PT reject form');
+    let ptPosts = 0;
+    pp.on('request', r => { if (r.method() === 'POST' && r.url().endsWith('/register/submissions')) ptPosts++; });
+    await pp.locator('input[name=castingDate]').evaluate((el, date) => { el.value = date; }, addDays(cutDay, -1));
+    await pp.locator('#app form button[type=submit]').click(); await settle(pp);
+    check('R85: silent casting date change clears S1 before sending anything',
+      ptPosts === 0 && JSON.stringify(await castChoices()) === '["A","B","C"]');
+    await pp.locator('input[name=castingDate]').fill(castDay); await radio(pp, 'castingShift', 'S1');
     await pp.locator('#app form button[type=submit]').click(); await pp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(pp);
     await b.ctx.close();
     check('no page errors on the PT maker\'s screens', !b.errors.length, b.errors.join(' | '));
@@ -257,6 +266,21 @@ async function sent(page) {
     check('empty roster: Save is stopped with the same words (nothing is stored)', refusedSave === NO_MACHINES, refusedSave);
     await shot(ep, 'r84_01_empty_roster_form', 'tablet', 'R84: a shift with no machine in service at the station: the reject form offers no machine, says why, and Save is stopped.');
     await e6.ctx.close();
+    const empty = await actor(browser, 'tablet');
+    await empty.page.route('**/api/register/context**', async route => {
+      const res = await route.fetch(), body = await res.json();
+      body.context.openShift.machineIds = [];
+      body.context.stations.find(x => x.code === 'MC-LINE').machines = [];
+      await route.fulfill({ response: res, json: body });
+    });
+    await signIn(empty.page, 'op83.mc');
+    check('R85: no machines all day still warns on the board', await empty.page.locator('#noMachinesInService').isVisible());
+    await openAction(empty.page, 'Reject');
+    await radio(empty.page, 'category', 'MR');
+    await empty.page.locator('#app form button[type=submit]').click(); await settle(empty.page);
+    check('R85: no machines all day stops Save', await empty.page.locator('#formNoMachines').isVisible()
+      && (await empty.page.locator('#app form p.error').innerText()).trim() === NO_MACHINES);
+    await empty.ctx.close();
     check('no page errors on the empty-roster screens', !e6.errors.length, e6.errors.join(' | '));
   } finally { await browser.close(); }
 

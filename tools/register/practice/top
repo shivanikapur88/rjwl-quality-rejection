@@ -1,0 +1,16 @@
+<aside id="try"><div class="trybar"><b>R85 · Operator practice</b> <span>Synthetic only · No server</span> <button id="restartDemo">Reset</button></div>
+<div id="activity" role="status">Choose a station and S1 or S2. All entries are simulated.</div>
+<details id="help"><summary>What to try &amp; downloads</summary>
+<ol><li>Select Machining line and S1 or S2. Start without choosing machines. Use Change station to visit GDC and PT.</li>
+<li>Choose Reject, SYN-M1 and Machining defect. Pick a defect, SYN-MODEL-P83, cavity 2 and a casting date on or before the displayed day. Check one wheel per punch and the HOLD rule. Try CRAM too.</li>
+<li>Save and check My Bookings and My Entries. Try GDC with SYN-G1. Check PT with a casting shift. For rework, choose 3B, Welding and a reason. Each weld needs its own punch.</li>
+<li>To test the formula, use Machining production and setting usage. Open the worksheet below. Only MR and SETTING at machining contribute to B.</li></ol>
+<p>This preview uses R85 forms with the updated defect breakdown. The yellow date and time field is a proposal for recording when a defect was found. The current release records server receipt time. The pre-cutover calendar here uses S1/S2 for illustration. The machine master still needs confirmation.</p>
+<p>Practice only. Do not enter real data. No live login, approval, sync, close or handover. Reset or reload to clear this practice session. The header’s online state refers to the simulator.</p>
+<a id="example">Worked shift Excel</a> &nbsp; <a id="blank">Blank machine master</a></details>
+<details id="sheet"><summary>Practice entries &amp; machining calculations</summary><p>Filter the practice entries by shift. Proposed detection time is local to this demo.</p><label>Shift <select id="shiftView"><option>S1+S2</option><option>S1</option><option>S2</option></select></label><div id="ledger"></div>
+<h3>Machine Shop MR · model and cavity</h3><p>Scroll across to see the 20 columns. Total includes setting.</p><div id="cav"></div><div id="breakdown"></div>
+<h3>Production basis</h3><select id="basis"><option value="gross">Punched quantity includes setting (A)</option><option value="net">Punched quantity excludes setting (D)</option></select>
+<p>A is gross production. B includes setting C. D = A − C. E = B − C. The percentage is E ÷ D × 100. A dash means production is missing or inconsistent.</p>
+<div id="formula"></div>
+<h3>Try the worked example separately</h3><div class="trybar"><label>Gross A <input type="number" id="gross" min="0" value="200"></label><label>All rejects B <input type="number" id="rejects" min="0" value="10"></label><label>Setting C <input type="number" id="setting" min="0" value="4"></label></div><p id="result"></p></details></aside>

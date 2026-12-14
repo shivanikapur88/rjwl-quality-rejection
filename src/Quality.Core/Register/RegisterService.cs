@@ -1475,7 +1475,8 @@ public sealed class RegisterService
         // wheel per punch, the cavity HOLD rule, the Machine Shop casting date, the casting checks) are checked again under the chain's
         // lock against the booking in force NOW, as at submission: an older pending amendment that kept an unreadable cavity cannot be
         // approved after another amendment established the die, so the corrected die and the approved figures stay in force.
-        if (s.Kind == RegisterKinds.Rejection && s.AmendsSubmissionId is not null && !s.IsReversal && r.Decision == Decisions.Approve)
+        // A reversal also changes what is in force. Serialize it on the same chain before sampling the decision time.
+        if (s.Kind == RegisterKinds.Rejection && s.AmendsSubmissionId is not null && r.Decision == Decisions.Approve)
         {
             var root = await RootOfAsync(s);
             return await _store.InTransactionAsync(async () => { await _store.HoldKeyAsync(ChainKey(root.SubmissionId)); return await DecideNowAsync(async () =>

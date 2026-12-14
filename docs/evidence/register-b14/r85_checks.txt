@@ -1,0 +1,13 @@
+R85 local review, 14 December 2026, based on 635c0b9.
+Bundle d3e69a3feb129ca8, 14 files. API build succeeded.
+Unit 656/656. Focused SQL Server R83 follow-up, R84 and R85 10/10.
+R82 mocked 55/55. R59 fresh test databases 123/123 with 19 screenshots.
+R83 plant profile including new R85 checks 64/64.
+Hindi 1082 screen sentences and 188 server refusals.
+Management download verified S1, S2 and combined. Combined matched the sum.
+Worked shift 59/59, 63 summary cells and seven calculation values.
+Operator practice ran again from the extracted ZIP with simulated network replies.
+Seven practice entries including a corrected MR, 2.17% gross and 2.00% net.
+12 screen images and 12 PDF pages checked. Synthetic data only.
+The full SQL suite, recovery, one-level walkthrough and R77 were not rerun for R85.
+No mutation run, no device acceptance and no plant connection.

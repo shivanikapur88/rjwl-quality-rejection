@@ -455,3 +455,11 @@ Every figure is synthetic. The workbook's formulas are recalculated and compared
 - the Plant Head summary layout;
 - the DPR headings;
 - the machine master.
+
+### S.3 · R85 review scope
+
+The MR worksheet total includes SETTING. The register's MR measure excludes it. Both values are shown together. The monthly review export is an approved-only snapshot of S1, S2 or their union. Earlier A/B/C shifts are outside that export. The existing DPR and official rate are unchanged. Customer assignments are supplied privately by model ID through the optional Register:ModelCustomers configuration section. Missing assignments appear under Unassigned. No customer or machine master is shipped.
+
+Actual detection time remains a proposed field in operator practice only. Retain receipt time on the server. Confirm time capture, historical shifts, maximum casting age, late punches, approval windows, production basis, machine numbers, the adjustment statement and DPR headings with the plant. One-wheel rejection and one-weld rules remain. Setting is usage and other rework is counted in operations.
+
+The HOLD instruction remains physical. No wheel is booked as a new unreadable MR or CRAM. A separate HOLD log, a new equipment import workflow, expanded rework trace, delay analysis and the outstanding-action report are separate proposals. No live trial, parallel operation or replacement of the current paper records is authorised.

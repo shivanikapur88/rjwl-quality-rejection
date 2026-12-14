@@ -1600,3 +1600,12 @@ The integration tests cover:
 | Parallel run beside the sheets (Astra, B10 and B11 reviews: hold) | **On hold** | Even after the device tests pass: until the duplicate-punch and handover findings are closed and the plant QM has reviewed the counted headings and recorded each discrepancy in the first supervised reconciliation. Demonstrate both ambiguous-heading refusals with synthetic sheets. The sheets stay in use |
 | Merge, deployment, live plant connection | **Not done** | Each needs separate authorization |
 
+
+## Round R85 · operator review
+
+This review branch builds on R84 at `635c0b9`. It has no schema migration. The [screen guide](R85_REVIEW.md) separates the operator simulator from the register. Existing sheets and the DPR remain in use.
+
+* Rejection approvals, including reversals, acquire the same chain lock before reading the decision clock. A competing child can no longer retain a legacy unreadable cavity after an approved reversal. The concurrent regression pauses the first database update, starts the child and then releases the reversal.
+* A station with no machines in service for the whole day now warns on the board and form. Empty rebook targets also block a new machine-dependent booking. Existing corrections keep the existing exception. A PT or FI casting date changed without an input event requires choosing a casting shift again before submission.
+* The two-level operator is labelled Quality maker. My Bookings shows defect names and quantities under the existing subtotal. Rework operations and setting usage stay separate. The MR table displays DENT MR and both totals. Management and the plant Quality Manager can select the monthly comparison in Sheets.
+* The management screen test now waits for the fixture model and all eight tables. It checks the selected dates and reads the displayed shift rows together, retaining the independent expectation of 11 wheels, four operations and 16 bookings.

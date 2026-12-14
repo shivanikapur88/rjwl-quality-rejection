@@ -65,6 +65,28 @@ public sealed class RegisterWorkedShiftTests
 
     private static string Pct(int e, int d) => (e * 100m / d).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
+    [Theory]
+    [InlineData("S1", true)]
+    [InlineData("S2", false)]
+    [InlineData("S1+S2", true)]
+    public void R85_review_splits_shifts_and_shows_both_denominators(string shift, bool hasRows)
+    {
+        var fx = Load();
+        var file = MachiningReview.Write(fx.Date.ToString("yyyy-MM"), shift, Facts(fx), Models(fx),
+            new HashSet<int> { fx.Shop("MC") }, id => "SYN-CUSTOMER", true);
+        var book = Xlsx.Read(new MemoryStream(file));
+        var grid = book.Sheet("Machine shop MR (Stage 3A)");
+        Assert.Equal("DENT MR", grid.Text(3, 8));
+        Assert.Equal("SETTING", grid.Text(3, 7));
+        Assert.Equal(hasRows ? "10" : "0", grid.Text(grid.MaxRow, 22));
+        Assert.Equal(hasRows ? "6" : "0", grid.Text(grid.MaxRow, 23));
+        var f = book.Sheet("Machining formula");
+        var total = Enumerable.Range(0, f.MaxRow + 1).Single(i => f.Text(i, 0) == "Overall");
+        Assert.Equal(hasRows ? "3.06" : "", f.Text(total, 7));
+        Assert.Equal(hasRows ? "3" : "", f.Text(total, 9));
+        if (hasRows) Assert.Equal("3.06", f.Text(total - 1, 7));
+    }
+
     [Fact]
     public void Worked_shift_MR_sheet_DPR_day_and_machining_formula_agree_with_the_plant_rule()
     {

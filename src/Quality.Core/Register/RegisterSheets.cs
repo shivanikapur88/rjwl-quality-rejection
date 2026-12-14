@@ -214,6 +214,18 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    public async Task<ServiceResult<byte[]>> MachiningReviewAsync(CurrentUser u, string? month, string? shift, Func<int, string?> customer)
+    {
+        if (!MayReadAll(u)) return Fail<byte[]>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<byte[]>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<byte[]>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
+        var facts = (await _register.PeriodFactsAsync(null, first, first.AddMonths(1).AddDays(-1))).Booked;
+        return ServiceResult<byte[]>.Ok(MachiningReview.Write(month!, shift, facts, await _store.GetModelsAsync(), shops, customer, _options.Synthetic));
+    }
+
     /// <summary>
     /// R59: the six revised rejection sheets and the rework report for a range (up to 31 days), built from APPROVED bookings, with the
     /// bridge to the register's headlines and the DPR measures. For the plant Quality Manager, Quality Managers, Management and the

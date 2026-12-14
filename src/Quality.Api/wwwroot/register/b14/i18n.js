@@ -10,6 +10,15 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Choose S1, S2 or S1+S2.': 'S1, S2 या S1+S2 चुनें।',
+    'This export is for Management, the plant Quality Manager and the administrator.': 'यह एक्सपोर्ट प्रबंधन, प्लांट क्वालिटी मैनेजर और एडमिनिस्ट्रेटर के लिए है।',
+    'Quality maker': 'क्वालिटी मेकर',
+    'Download machining review': 'मशीनिंग समीक्षा डाउनलोड करें',
+    'Machine Shop MR review': 'मशीन शॉप एमआर समीक्षा',
+    'Approved entries only. Compare gross and net production before choosing a rate. The DPR is unchanged.': 'केवल अनुमोदित एंट्रियाँ। दर चुनने से पहले कुल उत्पादन और सेटिंग घटाने के बाद के उत्पादन की तुलना करें। डीपीआर में कोई बदलाव नहीं है।',
+    'Reported shifts': 'रिपोर्ट की शिफ्टें',
+    'Total including setting': 'सेटिंग सहित कुल',
+    'MR excluding setting': 'सेटिंग के बिना एमआर',
     // R74 (Astra R73 H1, M2): a check that waits for another; a resend withdrawn; a reminder not cleared; who records instead
     "Another check of this result is under way on this tablet. This check follows it.": "इस टैबलेट पर इस नतीजे की एक और जाँच चल रही है। यह जाँच उसके बाद होगी।",
     "Another check or send of this result on this tablet changed what is kept, so it can no longer be sent again from here. Check it again.": "इस टैबलेट पर इस नतीजे की किसी और जाँच या भेजने से रखी हुई जानकारी बदल गई है, इसलिए इसे अब यहाँ से फिर से नहीं भेजा जा सकता। इसे फिर से जाँचें।",

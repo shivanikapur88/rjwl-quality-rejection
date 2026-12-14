@@ -651,7 +651,7 @@
   }
   // R55 (plant, 7 Dec): with two-level review the roles read as the plant names them (maker, verifier, approver)
   const roleLabel = r => (S.ctx && (S.ctx.approvalLevels || 1) >= 2
-    ? { Operator: 'Process Engineer (maker)', QualityManager: 'Section Incharge (verifier)', PlantQualityManager: 'HOD (approver)', Management: 'Management (read only)' }
+    ? { Operator: 'Quality maker', QualityManager: 'Section Incharge (verifier)', PlantQualityManager: 'HOD (approver)', Management: 'Management (read only)' }
     : { Operator: 'Operator', QualityManager: 'Quality Manager', PlantQualityManager: 'Plant Quality Manager', Management: 'Management (read only)' })[r] || r;
 
   // ---------------------------------------------------------------- dialog
@@ -1821,7 +1821,7 @@
     // R84 (Astra R83 follow-up M2): with no machine list at Start the shift's roster (resolved by the server) is the list, even when it
     // is empty: a shift can have no machine in service although the station had machines earlier in the day
     const boardMachines = machinesAtStart() ? (shiftMachines.length ? shiftMachines : station.machines) : shiftMachines;
-    if (!machinesAtStart() && !shiftMachines.length && (station.machines || []).length) left.append(el('p', { class: 'note warn', role: 'status', id: 'noMachinesInService', text: NO_MACHINES_IN_SERVICE }));
+    if (!machinesAtStart() && !shiftMachines.length && (station.kinds.includes('Production') || station.kinds.includes('LeakTest') || (station.kinds.includes('Rejection') && !noMachineStage(station.stage)))) left.append(el('p', { class: 'note warn', role: 'status', id: 'noMachinesInService', text: NO_MACHINES_IN_SERVICE }));
     if (station.kinds.includes('Production')) left.append(machineBoard(boardMachines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
@@ -2510,7 +2510,7 @@
     // R84 (Astra R83 follow-up M2): with no machine list at Start, the open shift's roster is authoritative, also when it is empty
     const rosterOnly = !opts.rebook && !machinesAtStart() && os && os.stationCode === station.code;
     const machines = opts.rebook ? (opts.rebook.machines || []) : rosterOnly ? shiftMs : shiftMs.length ? shiftMs : (station.machines || []);
-    const noneInService = rosterOnly && !shiftMs.length && (station.machines || []).length > 0;
+    const noneInService = (rosterOnly || !!opts.rebook) && !machines.length;
     const v = { ...p0 };   // the values being edited
     // R74: a stored booking of several welds in one booking being corrected, rebooked or amended; or several welds in an entry kept
     // on this tablet (queued by an older screen, refused by the server): each is said on the form
@@ -2790,6 +2790,13 @@
       // A choice that other choices depend on (what was rejected, stage, operation, booking point, model, unreadable cavity) changed
       // without its event: its dependent choices are cleared as its own event clears them, the form is drawn again from what was on
       // screen, and nothing is sent. The person checks the form and presses Save again
+      // PT and FI choices depend on the casting date, including edits made without an input event.
+      if (kind === 'Rejection' && ['PT', 'FI'].includes(station.stage) && changed.includes('castingDate')) {
+        v.castingShift = null;
+        draw();
+        err.textContent = tr(FORM_MOVED); err.hidden = false; err.scrollIntoView({ block: 'center' });
+        return;
+      }
       const parents = changed.filter(key => DEPENDS[key]);
       if (parents.length) {
         for (const key of parents) for (const c of DEPENDS[key]) v[c] = null;
@@ -3382,10 +3389,14 @@
     for (const v of r.views) {
       const cols = v.columns.filter(c => v.totalRow.cells[c] && v.totalRow.cells[c].qty > 0);
       const shown = cols.length ? cols : [];
-      const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown, 'Total'];
+      const head = ['Model', 'Cavity', ...(v.hasWarmUp ? ['Warm-Up'] : []), ...shown.map(c => v.hasSetting && c === 'DENT' ? 'DENT MR' : c),
+        ...(v.hasSetting ? ['Total including setting', 'MR excluding setting'] : ['Total'])];
       const row = (x, th) => el('tr', th ? { class: 'total' } : {}, el('th', { scope: 'row', text: x.model }),   // R82 (Sonnet check L5)
         el('td', { text: x.cavity === 'unreadable' ? tr('unreadable') : x.cavity === 'not recorded' ? tr('not recorded') : x.cavity }),
-        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })), el('td', { class: 'num strong', text: totalCell(x.total) }));
+        v.hasWarmUp ? el('td', { class: 'num', text: cell(x.warmUp) }) : '', shown.map(c => el('td', { class: 'num', text: cell(x.cells[c]) })),
+        v.hasSetting ? el('td', { class: 'num', text: totalCell({
+          qty: x.total.qty + (x.cells.SETTING?.qty || 0), bookings: x.total.bookings + (x.cells.SETTING?.bookings || 0)
+        }) }) : null, el('td', { class: 'num strong', text: totalCell(x.total) }));
       body.append(el('section', { class: 'card', 'aria-labelledby': 'sh' + v.point.replace(/\W/g, '') },
         el('h2', { id: 'sh' + v.point.replace(/\W/g, ''), text: T('{0} · {1}', T('Booking point {0}', v.point), tr(v.name)) }),
         el('p', { class: 'hint', text: tr(v.totalRule) + (v.castingDayShift ? ' · ' + tr('No machine; the casting day and shift are recorded.') : '') }),
@@ -6312,7 +6323,13 @@
       // R82 (Sonnet check A): machine setting usage adds 0 to rejection, so it has its own line and is never in "Rejected wheels"
       const kind = i.kind === 'Rejection' && i.payload.category === 'Setting' ? 'Setting' : i.kind;
       const key = `${day}|${kind}|${i.payload.modelId || ''}|${st}`;
-      const row = by.get(key) || { day, kind, modelId: i.payload.modelId, st, qty: 0 };
+      const row = by.get(key) || { day, kind, modelId: i.payload.modelId, st, qty: 0, defects: new Map() };
+      // Show the causes behind each subtotal without mixing setting or rework into MR.
+      if (kind === 'Rejection') {
+        const name = typeof i.payload.defect === 'string' ? i.payload.defect : '';
+        const label = catLabel(i.payload.category) + (name ? ' · ' + name : '');
+        row.defects.set(label, (row.defects.get(label) || 0) + (i.payload.quantity || 0));
+      }
       row.qty += i.kind === 'Rejection' ? (i.payload.quantity || 0) : (i.payload.operations || 0);
       by.set(key, row);
     }
@@ -6320,7 +6337,9 @@
     const rows = [...by.values()].sort((a, b) => a.day.localeCompare(b.day) || a.kind.localeCompare(b.kind) || modelLabel(a.modelId).localeCompare(modelLabel(b.modelId)));
     return el('section', { class: 'card', 'aria-labelledby': 'msTitle' }, el('h2', { id: 'msTitle', text: 'My bookings: summary' }), leftOutNote(unread), waitingNote(waiting),
       !rows.length ? null : el('div', { class: 'scroll' }, el('table', { class: 'summary' }, el('thead', {}, el('tr', {}, ['Date', 'Model', 'Booking', 'Qty', 'State'].map((c, n) => el('th', { scope: 'col', class: n === 3 ? 'num' : null, text: c })))),
-        el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', { text: r.kind === 'Rejection' ? 'Rejected wheels' : r.kind === 'Setting' ? 'Setting usage (adds 0)' : 'Rework operations' }),
+        el('tbody', {}, rows.map(r => el('tr', {}, el('td', { text: fmtDate(r.day) }), el('td', { text: modelLabel(r.modelId) }), el('td', {},
+          r.kind === 'Rejection' ? 'Rejected wheels' : r.kind === 'Setting' ? 'Setting usage (adds 0)' : 'Rework operations',
+          [...r.defects].map(([label, qty]) => el('div', { class: 'note' }, raw(label + ' × ' + qty)))),
           el('td', { class: 'num', text: fmtN(r.qty) }), el('td', { text: r.st })))))));
   }
 
@@ -6760,6 +6779,24 @@
     body.append(el('section', { class: 'card' }, el('h2', { text: "The plant's DPR sheets" }),
       el('p', { class: 'muted', text: "The plant's sheets stay in use beside the register. Reconcile each month's DPR workbook with the register here; the differences are listed day by day and each run is kept." }),
       el('div', { class: 'filters' }, el('div', {}, el('label', { for: mid, text: 'Month' }), el('input', { id: mid, type: 'month', value: q.sheetMonth, onchange: e => { if (/^\d{4}-\d{2}$/.test(e.target.value)) { q.sheetMonth = e.target.value; go('sheets'); } } })))));
+    if (canExport) {
+      const sid = nid('mrShift'), feedback = el('p', { role: 'status' });
+      const select = el('select', { id: sid }, ['S1+S2', 'S1', 'S2'].map(value => el('option', { value, text: value })));
+      const save = el('button', { type: 'button', class: 'btn', text: 'Download machining review', onclick: async () => {
+        const month = q.sheetMonth, shift = select.value;
+        save.disabled = select.disabled = true;
+        feedback.textContent = '';
+        try {
+          const file = await download(`/api/register/export/machining-review?month=${month}&shift=${encodeURIComponent(shift)}`, `Machining_review_${month}_${shift}.xlsx`);
+          feedback.textContent = file.name;
+        } catch (e) { if (!e.stale) feedback.textContent = e.message; }
+        finally { save.disabled = select.disabled = false; }
+      } });
+      body.append(el('section', { class: 'card' },
+        el('h2', { text: 'Machine Shop MR review' }),
+        el('p', { class: 'note', text: 'Approved entries only. Compare gross and net production before choosing a rate. The DPR is unchanged.' }),
+        el('label', { for: sid, text: 'Reported shifts' }), select, save, feedback));
+    }
     if (canReconcile) {
       const fid = nid('sf'), out = el('div', { role: 'status' });
       out.style.marginTop = '.8rem';

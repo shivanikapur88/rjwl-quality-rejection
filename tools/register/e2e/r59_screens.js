@@ -440,6 +440,12 @@ async function axeAt(page, name, view) {
     await signIn(gp, 'mgmt');
     await gp.getByRole('button', { name: 'Booking points', exact: true }).click(); await settle(gp);
     await onDay(gp, day);
+    // Wait for this fixture's model and all the tables before testing the management view.
+    await gp.waitForFunction(model => {
+      const app = document.querySelector('#app');
+      return app && app.querySelectorAll('table').length >= 8 && app.innerText.includes(model)
+        && /Rework/.test(app.innerText) && /Warm-Up/.test(app.innerText);
+    }, R59M, { timeout: 15000 });
     t = await appText(gp);
     check('management: the Booking points view shows six sheets, the rework report and the bridge', (await gp.locator('#app table').count()) >= 8 && /Rework/.test(t) && /Warm-Up/.test(t));
     await shot(gp, 'r59_management_six_booking_points', 'desktop', 'Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; SETTING usage outside the MR Total), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR');
@@ -451,11 +457,20 @@ async function axeAt(page, name, view) {
     // and its bookings are the 16 R59 bookings (R74: the two two-weld bookings are four one-weld punches)
     await onDay(gp, day);
     const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
-    const mapRows = await mapCard.locator('tbody tr').count();
-    check('management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)', mapRows >= 1, mapRows + ' rows');
     const sm = ok(await call(tok.mgmt, 'GET', `/api/register/reports/shift-map?from=${day}&to=${day}`), 'shift map');
-    const shownMap = await mapCard.locator('tbody tr').evaluateAll(rs => rs.map(r => [...r.children].map(c => c.textContent.trim())));
     const apiMap = sm.byReported.map(t => [t.shift, String(t.wheels), String(t.operations), String(t.bookings)]);
+    // Wait for the selected day and the matching table. Count and compare one rendered snapshot.
+    const endMap = Date.now() + 15000;
+    let shownMap = [];
+    do {
+      const dates = await Promise.all(['From', 'To'].map(name => gp.getByLabel(name, { exact: true }).inputValue({ timeout: 1500 })));
+      shownMap = dates.every(d => d === day) ? await mapCard.locator('tbody tr').evaluateAll(rs =>
+        rs.map(r => [...r.children].map(c => c.textContent.trim()))) : [];
+      if (shownMap.length && JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap)) break;
+      await gp.waitForTimeout(200);
+    } while (Date.now() < endMap);
+    const mapRows = shownMap.length;
+    check('management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)', mapRows >= 1, mapRows + ' rows');
     const smBookings = sm.byReported.reduce((a, t) => a + t.bookings, 0);
     check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));

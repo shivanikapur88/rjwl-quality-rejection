@@ -1,0 +1,51 @@
+const dir=process.argv[2];
+const {chromium}=require('playwright');
+(async()=>{
+ const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+ const page=await b.newPage({viewport:{width:800,height:1280},timezoneId:'Asia/Kolkata'});
+ page.setDefaultTimeout(12000);
+ page.on('pageerror',e=>console.log('error',e.message));page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,130))});
+ const sim='http://127.0.0.1:5198/';
+ await page.route('**/*',r=>{if(r.request().url()===sim)return r.fulfill({path:dir+'/01-TRY-IN-BROWSER.html',contentType:'text/html'});console.log('unexpected',r.request().url().slice(0,60));return r.abort()});
+ try{
+ await page.goto(sim);await page.context().setOffline(true);await page.waitForTimeout(650);
+ const shot=async name=>{
+   await page.waitForTimeout(320);
+   await page.evaluate(()=>{document.getElementById('toast').hidden=true;window.scrollTo(0,0)});
+   await page.screenshot({path:dir+'/screens/'+name+'.jpg',fullPage:true,quality:89});
+ };
+ const txt=()=>page.locator('body').innerText();
+ console.log((await txt()).slice(0,700));
+ const btn=async label=>page.getByRole('button',{name:label,exact:true}).first().click();
+ const pick=async (n,v)=>page.locator('input[name='+n+'][value="'+v+'"]').check();
+ const submit=async()=>{await page.locator('#app form button[type=submit]').first().click();await page.waitForTimeout(1200)};
+ await pick('station','MC-LINE');await pick('shift','S1');await shot('01-start');await submit();
+ await btn('Reject'); await pick('category','MR');await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await page.fill('#whenFound','2026-12-14T08:45');await shot('02-machining');await submit();
+ console.log((await txt()).slice(-980));
+ const ok=require('node:assert/strict');
+ const has=async t=>{await page.locator('#app').getByText(t,{exact:false}).first().waitFor({state:'visible',timeout:4500})};
+ await has('Pending For Verification');
+ console.log('MR saved',await page.locator('#activity').innerText());await shot('03-summary');
+ await btn('Correct');await page.locator('[name=defect]').nth(1).check();await page.locator('[name=note]').fill('Synthetic review');await shot('04-correction');await submit();await has('CHATTERING');
+ console.log('Correction OK');
+ await btn('Reject');await pick('category','CRAM');await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await page.fill('#whenFound','2026-12-14T08:45');await shot('05-cram');await submit();await has('Pending For Verification');
+ console.log('CRAM OK');
+ await btn('Reject');await pick('category','Setting');await page.locator('[name=machineId]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.fill('[name=quantity]','4');if(await page.locator('[name=dieId]').count())await page.locator('[name=dieId]').first().check();await shot('06-setting');await submit();console.log('Setting',await page.locator('#formula').textContent());
+ await btn('Rework');await page.getByLabel(/Booking point 3B/).check();await page.getByLabel(/^1[.] Welding/).check();await page.locator('[name=defect]').first().check();console.log('causes',await page.locator('[name=defect]').count());await shot('07-rework');await submit();
+ console.log('after weld',(await txt()).slice(-240));
+ await btn('Production count');await page.locator('[name=machineId]').first().check();if(await page.locator('[name=modelId]').count())await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.fill('[name=produced]','50');await shot('08-production');await submit();
+ console.log('production',await page.locator('#formula').textContent());
+ await btn('Change station');await pick('station','GDC-CAST');await pick('shift','S2');await submit();
+ await btn('Reject');await pick('category','Casting');console.log('gdc',await page.locator('[name=defect]').count());await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await shot('09-gdc');await submit();
+ await btn('Change station');await pick('station','PT-INSP');await submit();await btn('Reject');await page.fill('[name=castingDate]','2026-12-11');await pick('castingShift','S1');await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await shot('10-pt');await submit();
+ await page.locator('#sheet summary').click();console.log(await page.locator('#ledger').innerText());ok.equal(await page.locator('#ledger tr').count(),8);
+ console.log(await page.locator('#formula').innerText());
+ await page.locator('#sheet').screenshot({path:dir+'/screens/11-calculation.jpg',quality:90});
+ ok.match(await page.locator('#formula').innerText(),/2.17%/);
+ await page.selectOption('#basis','net');ok.match(await page.locator('#formula').innerText(),/2.00%/);
+ await page.selectOption('#shiftView','S1');ok.equal(await page.locator('#ledger tr').count(),6);
+ await page.selectOption('#shiftView','S2');ok.equal(await page.locator('#ledger tr').count(),3);
+ ok.match(await page.locator('#result').innerText(),/3.06%/);
+ console.log('PASS operator practice');
+ }catch(e){console.log(e.message.slice(0,250),await page.locator('#app').innerText().then(t=>t.slice(-320)));process.exitCode=1}finally{await b.close()}
+})();
