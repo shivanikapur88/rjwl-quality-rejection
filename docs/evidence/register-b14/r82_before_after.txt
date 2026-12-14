@@ -698,3 +698,33 @@ Before = 17d87b4 tablet and walkthrough helpers, after = 7ba0c34 (bundle e94ec4f
    b14_recovery.js: 220 PASS lines (216 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ); r77_rehearsal 33 of 33;
    exit code 0. A first run on 0ac7c5d was discarded (register.js was edited during it, so the B14 H2 repair check failed).
+
+Astra's thirteenth R82 review (dd113c8): M1 a failed ordinary Save after Cancel, L1 an operation code the catalogue no longer
+lists, L2 stored marker characters.
+Before = dd113c8 tablet (bundle e94ec4ff448b5614), after = 7e4597d (bundle 00bf6b621d7d9383)
+   r82_workflow.js new checks on the dd113c8 tablet (R6X_WWW): 0 of 3 pass
+     save_failed_after_cancel  FAIL  (a) store succeeded: passes; (b) store failed: no "not saved" note (timed out)
+     operation_fallback        FAIL  ["Rework · Bore × 1 Operation", "Rework · Grind and Polish × 2 Operations"]
+     marker_data               FAIL  wheel number "SYNW-7" shown as "SYNW-7" (the character removed)
+   The same three checks on 7e4597d: 3 of 3 pass.
+   Production entry of 47; Save; Cancel while the     before: form gone; message "Not saved: this tablet   after: "This entry was not saved or sent. Please enter it
+     tablet stores it; the store fails                could not store the entry, so it is NOT recorded.  again. If the problem continues, write it on the paper slip
+                                                      Your values are still here. Try Save again; if it  and inform the Quality Manager." (Astra's Hindi too); a note
+                                                      fails again, write it on the paper slip and tell   "An entry was not saved" naming "Production · SYN-M1: 47"
+                                                      the Quality Manager." (a 5 s message only)         stays on the shift and Start screens until "I have entered
+                                                                                                         it again"; nothing sent or kept
+   The same, the store succeeds                       before: kept, sent once, screen stays              after: the same
+   The same, the form still open                      before: "Not saved: ... Your values are still     after: the same (unchanged while the form is open)
+                                                      here. Try Save again ..."
+   Grouped rework, operation "bore" not in the        before: "Rework · Bore × 1 Operation"              after: "Rework · bore × 1 Operation"
+     catalogue
+   Grouped rework, catalogue name "grind and polish"  before: "Rework · Grind and Polish × 2 Operations" after: the same
+   Wheel number / remarks with U+E000, U+E001 or both before: the characters removed                     after: shown exactly as stored
+   Hindi check: 1051 screen sentences (1043 + 8 new) and 187 server refusals.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of
+   265). Mocked r60-r82: all pass (r82 51); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_save_failed_after_cancel, r82_operation_fallback.
+   Full real-API run on 7e4597d (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 223 PASS lines (220 + 3 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs, the dates and the shift chosen,
+   A instead of C, differ); r77_rehearsal 33 of 33; exit code 0.
