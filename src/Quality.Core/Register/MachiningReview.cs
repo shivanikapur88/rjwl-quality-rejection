@@ -14,8 +14,24 @@ public static class MachiningReview
         var selected = facts.Where(f => f.ProductionDate.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture) == month
             && (shift == "S1+S2" ? f.ShiftCode is "S1" or "S2" : f.ShiftCode == shift)
             && machining.Contains(f.ShopId)).ToList();
-        var rejects = selected.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.DetectionStage == Stages.Machining
-            && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting).Select(f => f.Payload).ToList();
+        var rejectFacts = selected.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.DetectionStage == Stages.Machining
+            && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting).ToList();
+        // A count from another day or shift cannot cover missing production.
+        var made = selected.Where(f => f.Kind == RegisterKinds.Production)
+            .ToLookup(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId));
+        var missing = new HashSet<int>();
+        var invalidGross = new HashSet<int>();
+        var invalidNet = new HashSet<int>();
+        foreach (var bucket in rejectFacts.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId)))
+        {
+            int id = bucket.Key.ModelId ?? 0;
+            var n = Punched(made[bucket.Key].Select(f => f.Payload).ToList());
+            if (n is null) { missing.Add(id); continue; }
+            if (n < bucket.Sum(f => (long)(f.Payload.Quantity ?? 0))) invalidGross.Add(id);
+            if (n < bucket.Where(f => f.Payload.Category == RejectCategory.MR)
+                    .Sum(f => (long)(f.Payload.Quantity ?? 0))) invalidNet.Add(id);
+        }
+        var rejects = rejectFacts.Select(f => f.Payload).ToList();
         var production = selected.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload).ToList();
         string Model(int id) => names.GetValueOrDefault(id, $"Unknown model ({id})");
         string Customer(int id) => customer(id) is { Length: > 0 } name ? name : "Unassigned";
@@ -59,6 +75,8 @@ public static class MachiningReview
                 Rejected = rejects.Where(p => (p.ModelId ?? 0) == id).ToList() }).ToList();
         void Rate(string cust, string model, IEnumerable<RegisterPayload> entries, long? n)
         {
+            var ids = entries.Select(p => p.ModelId ?? 0).ToHashSet();
+            if (missing.Overlaps(ids)) n = null;
             var b = entries.Sum(p => (long)(p.Quantity ?? 0));
             var c = entries.Where(p => p.Category == RejectCategory.Setting).Sum(p => (long)(p.Quantity ?? 0));
             var e = b - c;
@@ -68,8 +86,8 @@ public static class MachiningReview
                 if (d is > 0 && d >= e)
                     summary.Set(line, column, d).Set(line, column + 1, Math.Round(100m * e / d.Value, 2, MidpointRounding.AwayFromZero));
             }
-            Scenario(6, n - c);
-            Scenario(8, n);
+            if (!invalidGross.Overlaps(ids)) Scenario(6, n - c);
+            if (!invalidNet.Overlaps(ids)) Scenario(8, n);
             line++;
         }
         long? Punched(IReadOnlyList<RegisterPayload> rows) => rows.Count == 0 || rows.Any(p => p.Produced is null) ? null : rows.Sum(p => (long)p.Produced!.Value);
@@ -85,7 +103,7 @@ public static class MachiningReview
         }
         Counts("Total", "", rejects);
         Rate("Overall", "", rejects, totals.Any(t => Punched(t.Made) == null) ? null : Punched(production));
-        summary.Set(++line, 0, "Gross uses punched minus setting. Net uses punched as entered. Blank rates require checking production.");
+        summary.Set(++line, 0, "Gross uses punched minus setting. Net uses punched as entered. For blank rates check production by day, shift and model.");
         summary.Set(++line, 0, "No cavity production is recorded. Combined shifts include only S1 and S2. Customer totals are weighted.");
         return Xlsx.Write([sheet, summary]);
     }

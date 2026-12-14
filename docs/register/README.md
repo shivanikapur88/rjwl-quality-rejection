@@ -1609,3 +1609,11 @@ This review branch builds on R84 at `635c0b9`. It has no schema migration. The [
 * A station with no machines in service for the whole day now warns on the board and form. Empty rebook targets also block a new machine-dependent booking. Existing corrections keep the existing exception. A PT or FI casting date changed without an input event requires choosing a casting shift again before submission.
 * The two-level operator is labelled Quality maker. My Bookings shows defect names and quantities under the existing subtotal. Rework operations and setting usage stay separate. The MR table displays DENT MR and both totals. Management and the plant Quality Manager can select the monthly comparison in Sheets.
 * The management screen test now waits for the fixture model and all eight tables. It checks the selected dates and reads the displayed shift rows together, retaining the independent expectation of 11 wheels, four operations and 16 bookings.
+
+### R85 calculation and presentation review
+
+The monthly comparison and practice calculator check production for each model, production day and shift before adding counts. For example, S1 production of 50 cannot cover a lone S2 rejection. The rejection remains visible, but the affected model, customer subtotal and overall percentage stay blank until S2 production is present. Each basis is checked independently. A count too small to include setting can still be valid as a net count. Both calculators round 3 out of 4,000 to 0.08%.
+
+The worked example uses 200 gross and 196 net for the same shift. The browser keeps the entered number fixed when the basis changes. The simulator assumes S1 and S2 before and after 14 November 2026. Confirm the actual historical schedule before installation.
+
+The operator kit includes twelve numbered screens and a bookmarked PDF. The practice tables can be reached by keyboard and scrolled horizontally. The Quality maker and lost-answer checks verify the defect subtotal separately from the single booking card and the server record.

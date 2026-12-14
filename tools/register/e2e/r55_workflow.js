@@ -181,14 +181,14 @@ async function maker(browser, base) {
   await page.goto(base + '/register/');
   try {
     await page.getByRole('heading', { name: 'My bookings: summary' }).waitFor();
-    assert.match(await page.locator('#who').innerText(), /Process Engineer \(maker\)/);
+    assert.match(await page.locator('#who').innerText(), /· Quality maker$/);
     await page.getByText('Returned by Demo SI: Wrong quantity').waitFor();
     await shot(page, 'r55_maker_summary_and_returned');
     const sum = await page.locator('section', { has: page.getByRole('heading', { name: 'My bookings: summary' }) }).locator('tbody tr').allInnerTexts();
     assert.equal(sum.length, 3, 'one row per model and state');
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+2\s+Approved/.test(r)), sum.join(' | '));
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+1\s+Verified/.test(r)), sum.join(' | '));
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+4\s+Returned/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 2\s+2\s+Approved/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 1\s+1\s+Verified/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 4\s+4\s+Returned/.test(r)), sum.join(' | '));
     // Save and book the next: the form opens again, empty (the plant's "clear after save")
     await page.getByRole('button', { name: 'Reject', exact: true }).click().catch(async () => page.locator('.actions button').nth(1).click());
     const form = page.locator('#app form');

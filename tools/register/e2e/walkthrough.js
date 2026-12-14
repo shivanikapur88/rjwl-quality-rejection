@@ -549,9 +549,9 @@ async function main() {
     await reject(mp, { machine: M['SYN-M1'], category: 'Setting', qty: 1, model: 'SYN-MODEL-A' }); await sent(mp);
 
     // lost acknowledgement: the server stores the entry, the answer never reaches the tablet; the same id is sent again
-    let dropped = 0;
+    let dropped = 0, lostId;
     await mp.route('**/api/register/submissions', async route => {
-      if (route.request().method() === 'POST' && dropped === 0) { dropped++; await route.fetch(); return route.abort('failed'); }
+      if (route.request().method() === 'POST' && dropped === 0) { dropped++; lostId = route.request().postDataJSON().submissionId; await route.fetch(); return route.abort('failed'); }
       return route.continue();
     });
     await reject(mp, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 1, model: 'SYN-MODEL-A' });
@@ -561,12 +561,20 @@ async function main() {
     // and the server's copy is shown once. The operator is never left with a "not yet confirmed" copy of a stored entry.
     await mp.waitForFunction(() => /Every entry has reached the server/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
     t = await text(mp);
-    check('failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy', dropped === 1 && (t.match(/CHATTERING/g) || []).length === 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
+    // The operator sees both a subtotal and the actual booking. Verify each independently.
+    const lostCards = mp.locator('li.entry').filter({ hasText: 'CHATTERING' });
+    const lostSummary = mp.locator('section[aria-labelledby="msTitle"] tbody tr').filter({ hasText: 'CHATTERING' });
+    await lostCards.first().waitFor();
+    await lostSummary.first().waitFor();
+    t = await text(mp);
+    check('failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy', dropped === 1 && await lostCards.count() === 1
+      && await lostSummary.count() === 1 && /CHATTERING × 1/.test(await lostSummary.first().innerText()) && !/Saved on this tablet|Awaiting server confirmation/.test(t));
     await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet looks the entry up by its id, finds it stored, removes its own copy and shows the server copy once.');
     await mp.unroute('**/api/register/submissions');
     await sent(mp);
     let ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
-    check('server: the resent entry is stored once (same id, no second copy)', dropped === 1 && ml.filter(v => cur(v.submission).defect === 'CHATTERING').length === 1);
+    check('server: the resent entry is stored once (same id, no second copy)', dropped === 1 && ml.filter(v => cur(v.submission).defect === 'CHATTERING').length === 1
+      && ml.some(v => v.submission.submissionId === lostId && cur(v.submission).defect === 'CHATTERING'));
     await reject(mp, { machine: M['SYN-M1'], category: 'CRAM', defect: 'CASTING CRACK', qty: 2, model: 'SYN-MODEL-A', die: 'S1' }); await sent(mp);
 
     // leak test at the LEAK station with two leak-testing machines

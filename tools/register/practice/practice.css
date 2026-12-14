@@ -1,0 +1,42 @@
+#try {
+  max-width: 1050px;
+  margin: auto;
+  background: #edf5f8;
+  color: #162a3e;
+  padding: 12px clamp(14px, 3vw, 26px);
+  border-top: 5px solid #0d7864;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+#try .trybar { display: flex; gap: 6px 16px; align-items: center; flex-wrap: wrap }
+#try b { font-size: 19px }
+#try button { margin-left: auto; padding: 6px 16px; background: white; color: #113950; border: 1px solid #446078; border-radius: 6px; font-size: 16px; min-height: 48px }
+#try summary { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 48px; padding: 8px 2px; font-weight: 650; color: #124362 }
+#try summary::before { content: '+'; color: #075f55; font: bold 22px system-ui }
+#try details { border-top: 1px solid #acc5d1; margin-top: 4px }
+#try details[open] { padding-bottom: 12px }
+#try li { margin-bottom: 8px }
+#try h3 { margin: 20px 0 6px; color: #113950; font-size: 19px }
+#try table { white-space: nowrap; font-size: 16px; margin: 8px 0; background: white; border-collapse: collapse; font-variant-numeric: tabular-nums }
+#try td, #try th { padding: 8px 10px; border: 1px solid #c1d2db }
+#try th { background: #134b60; color: white; text-align: left }
+#try tr:nth-child(odd) td { background: #f6fafc }
+#formula tr:last-child td, #result { background: #d5efea; color: #143446; font-weight: 700 }
+#result { padding: 12px; border-left: 4px solid #0d7864; margin-top: 14px }
+#try :is(#formula,#cav,#breakdown) :is(td,th):not(:first-child) { text-align: right }
+#try :is(#ledger,#cav,#breakdown,#formula) { overflow-x: auto; margin-bottom: 10px }
+#try .numbers { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(185px,100%),1fr)); gap: 14px }
+#try input { width: 100%; display: block; font-size: 17px; margin-top: 5px }
+#activity { font-size: 16px; margin: 4px 0 10px; overflow-wrap: anywhere }
+#try a { text-decoration: underline; cursor: pointer; color: #064963; display: inline-block; padding: 12px 0 }
+#try :focus-visible { outline: 3px solid #075f55; outline-offset: 2px }
+.proposal { padding: 12px; background: #ffefc2; color: #543800; display: block; border-left: 4px solid #865500 }
+#about,#signout,#net,.brand-logo { display: none !important }
+@media(max-width: 540px) {
+  #try .trybar span { order: 3; width: 100% }
+  #try select { white-space: normal; width: 100% }
+  #try b { font-size: 17px }
+}
+#try details[open] > summary::before { content: "−" }
+@media (max-width: 520px) {
+  .choices.shifts:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}

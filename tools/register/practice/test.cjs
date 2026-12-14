@@ -38,14 +38,44 @@ const {chromium}=require('playwright');
  await btn('Change station');await pick('station','GDC-CAST');await pick('shift','S2');await submit();
  await btn('Reject');await pick('category','Casting');console.log('gdc',await page.locator('[name=defect]').count());await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await shot('09-gdc');await submit();
  await btn('Change station');await pick('station','PT-INSP');await submit();await btn('Reject');await page.fill('[name=castingDate]','2026-12-11');await pick('castingShift','S1');await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await shot('10-pt');await submit();
- await page.locator('#sheet summary').click();console.log(await page.locator('#ledger').innerText());ok.equal(await page.locator('#ledger tr').count(),8);
+ await page.locator('#sheet > summary').click();console.log(await page.locator('#ledger').innerText());ok.equal(await page.locator('#ledger tr').count(),8);
  console.log(await page.locator('#formula').innerText());
+ // Capture the complete rate and worked example without clipping scrollable columns.
+ await page.locator('#entryTables > summary').click();
+ await page.setViewportSize({width:800,height:1800});
+ await page.evaluate(()=>{document.getElementById('toast').hidden=true;window.scrollTo(0,0)});
  await page.locator('#sheet').screenshot({path:dir+'/screens/11-calculation.jpg',quality:90});
  ok.match(await page.locator('#formula').innerText(),/2.17%/);
  await page.selectOption('#basis','net');ok.match(await page.locator('#formula').innerText(),/2.00%/);
  await page.selectOption('#shiftView','S1');ok.equal(await page.locator('#ledger tr').count(),6);
  await page.selectOption('#shiftView','S2');ok.equal(await page.locator('#ledger tr').count(),3);
  ok.match(await page.locator('#result').innerText(),/3.06%/);
- console.log('PASS operator practice');
+ // A half-hundredth must round up, and a cleared field is not zero.
+ for(const [id,v] of [['gross','4000'],['rejects','3'],['setting','0']])await page.fill('#'+id,v);
+ ok.match(await page.locator('#result').innerText(),/0.08%/);
+ await page.fill('#setting','');
+ ok.match(await page.locator('#result').innerText(),/Check/);
+ await page.locator('#sheet > summary').click();
+ // S1 production must not silently cover an S2 reject of the same model.
+ await btn('Change station');await pick('station','MC-LINE');await pick('shift','S2');await submit();
+ await btn('Reject');await pick('category','MR');
+ await page.locator('[name=machineId]').first().check();
+ await page.locator('[name=defect]').first().check();
+ await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});
+ await page.locator('[name=dieId]').first().check();
+ await page.fill('[name=castingDate]','2026-12-10');await page.fill('#whenFound','2026-12-14T20:45');
+ await submit();await has('Pending For Verification');
+ await page.locator('#sheet > summary').click();
+ for(const basis of ['net','gross']){
+   await page.selectOption('#basis',basis);
+   for(const view of ['S2','S1+S2']){
+     await page.selectOption('#shiftView',view);
+     ok.deepEqual(await page.locator('#formula td:last-child').allTextContents(),['–','–','–']);
+     ok.equal(await page.locator('#formula tr').last().locator('td').nth(5).textContent(),view==='S2'?'1':'2');
+   }
+   await page.selectOption('#shiftView','S1');
+   ok.equal(await page.locator('#formula td').last().textContent(),basis==='net'?'2.00%':'2.17%');
+ }
+ console.log('PASS operator practice, rounding and independent shift coverage');
  }catch(e){console.log(e.message.slice(0,250),await page.locator('#app').innerText().then(t=>t.slice(-320)));process.exitCode=1}finally{await b.close()}
 })();

@@ -87,6 +87,36 @@ public sealed class RegisterWorkedShiftTests
         if (hasRows) Assert.Equal("3.06", f.Text(total - 1, 7));
     }
 
+    [Theory]
+    [InlineData("shift", "", "")]
+    [InlineData("date", "", "")]
+    [InlineData("complete", "0.08", "0.08")]
+    [InlineData("setting", "", "0.08")]
+    public void Review_checks_coverage_before_pooling(string variant, string gross, string net)
+    {
+        var fx = Load();
+        var all = Facts(fx);
+        var mr = all.First(f => f.Payload.Category == RejectCategory.MR);
+        var prod = all.First(f => f.Kind == RegisterKinds.Production && f.ShopId == fx.Shop("MC"));
+        var facts = new List<PostedFact> {
+            mr with { Payload = mr.Payload with { Quantity = 3 } },
+            prod with { Payload = prod.Payload with { Produced = 4000, ModelId = mr.Payload.ModelId },
+                ShiftCode = variant == "shift" ? "S2" : "S1",
+                ProductionDate = variant == "date" ? fx.Date.AddDays(1) : fx.Date }
+        };
+        if (variant == "setting")
+            facts.Add(mr with { SubmissionId = Guid.NewGuid(), Payload = mr.Payload with { Category = RejectCategory.Setting, Quantity = 3999 } });
+        var file = MachiningReview.Write(fx.Date.ToString("yyyy-MM"), "S1+S2", facts, Models(fx),
+            new HashSet<int> { fx.Shop("MC") }, _ => "SYN", true);
+        var sheet = Xlsx.Read(new MemoryStream(file)).Sheet("Machining formula");
+        foreach (int row in new[] { 2, 3, 4 })
+        {
+            Assert.Equal("3", sheet.Text(row, 5));
+            Assert.Equal(gross, sheet.Text(row, 7));
+            Assert.Equal(net, sheet.Text(row, 9));
+        }
+    }
+
     [Fact]
     public void Worked_shift_MR_sheet_DPR_day_and_machining_formula_agree_with_the_plant_rule()
     {

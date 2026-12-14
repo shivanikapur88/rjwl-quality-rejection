@@ -47,19 +47,69 @@ for r,(label,ref,note) in enumerate([('A','C','Total machined, including setting
 s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A3;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
-a=w['Read me'];a['A1']='Machine Shop review  |  Synthetic S1 example'
-a['A8']='Machine shop MR shows counts by cavity, then by customer and model. Total includes setting. The register MR Total excludes setting.'
-a['A19']='Which count do operators enter for 200 machined, including 4 setting and 6 other rejects? 200 gross, 196 excluding setting, or another count?'
-a['A20']='The Machining formula sheet compares gross and net inputs. Deduct setting once only. An accepted-only count needs a separate calculation.'
-a['A22']='S1 in the cavity column is a cavity code. This example covers one shift only. Monthly totals would combine S1 and S2.'
-a['A23']='The MR totals and percentages are calculated. The example inputs are fixed to the existing rows. Change category and defect together.'
-for r in (8,19,20,22,23):
- a.row_dimensions[r].height=34;a[f'A{r}'].alignment=Alignment(wrap_text=True,vertical='center')
-for sheet in w:
- sheet.sheet_view.showGridLines=False if sheet==a else True
-a['A1']='R85  |  Machine Shop review  |  Synthetic S1'
-a['A8']='Machine shop MR includes setting in Total. The register shows both Total and MR excluding setting.'
-a['A23']='Use the existing input rows only. Record one wheel per punch. Keep category and defect consistent.'
+a=w['Read me']
+a['A1']='R85  |  Machine Shop Review  |  Synthetic S1'
+a['A2']='All names, dates and figures in this example are fictional.'
+a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
+a['A7']='Production shows the end-of-shift count for each machine.'
+a['A8']='Machine shop MR shows totals by cavity and model. The total includes setting.'
+a['A9']='Machining formula shows the rejection rate by model, customer and shift.'
+a['A10']='Rej. Trends (day) shows the daily line exported to the DPR.'
+a['A12']='Machining Formula'
+a['A13']='A = gross production. B = all MR sheet rejects including setting. C = setting wheels.'
+a['A14']='D = A − C. E = B − C. Final rejection % = E ÷ D × 100. Balance = D − E.'
+a['A19']='Of 200 machined, 4 are setting wheels and 6 are other rejects. What count do you enter?'
+a['A20']='Is it 200 gross, 196 excluding setting, or another figure? Deduct setting only once.'
+a['A22']='S1 in the cavity column is a cavity code. The example covers a single shift.'
+a['A23']='Edit existing rows only. Keep the category and defect consistent.'
+f=w['Machining formula']
+f['A11']='H is the target rate. J and K divide by different raw punches for this same shift.'
+f['A12']='J uses 196 net. K uses 200 gross without adjustment. Only J matches H in this example.'
+f['A13']='In the browser, switching basis keeps the input fixed. To match this shift enter 200 gross OR 196 net.'
+f['A14']='Either basis gives 6 ÷ 196 = 3.06% after accounting for setting exactly once. The remaining balance is 190.'
+# Give the exported workbook the same reading order and contrast as the kit.
+a['A16']='How the register calculates MR'
+a['A17']='Setting wheels count towards the MR sheet total. They add zero to the MR count in the DPR.'
+a['A18']='The DPR divides MR by the production count entered by the operator.'
+s['C1']='Rejections by model and cavity'
+s['A3']='Model'
+s.merge_cells('C1:W1')
+s.merge_cells('C3:W3')
+s.merge_cells('A11:W11')
+for row in range(11,15):
+ f.merge_cells(start_row=row,start_column=1,end_row=row,end_column=11)
+w['Rej. Trends (day)']['A4']='The DPR records zero under machine setting and reports the number of setting wheels separately.'
+w['Rej. Trends (day)'].merge_cells('A4:N4')
+for sheet,widths,freeze,headers in [
+ (a,[110],None,[1,5,12,16]),
+ (w['Punches'],[8,12,14,17,21,12,18,15,15,30],'C2',[1]),
+ (w['Production'],[12,16,18,22,16],'B2',[1]),
+ (s,[25,24]+[8]*20+[11],'C5',[3,4,13,14,19]),
+ (f,[21,23,15,15,14,17,17,18,18,21,21],'C2',[1]),
+ (w['Rej. Trends (day)'],[18]*14,'B2',[1])]:
+ sheet.sheet_view.showGridLines=False
+ sheet.freeze_panes=freeze
+ sheet.column_dimensions.clear()
+ for i,width in enumerate(widths,1):
+  sheet.column_dimensions[L(i)].width=width
+ sheet.sheet_properties.pageSetUpPr.fitToPage=True
+ sheet.page_setup.orientation='landscape'
+ sheet.page_setup.paperSize=sheet.PAPERSIZE_A3 if len(widths)>10 else sheet.PAPERSIZE_A4
+ sheet.page_setup.fitToWidth=1
+ sheet.page_setup.fitToHeight=1
+ if sheet==a: sheet.page_setup.orientation='portrait'
+ for row in sheet.rows:
+  r=row[0].row
+  header=r in headers
+  vertical=sheet==s and r in (4,14)
+  note=sheet==a or sheet==f and r>=11 or sheet==s and r in (1,11,13,19) or sheet.title.startswith('Rej.') and r==4
+  sheet.row_dimensions[r].height=(148 if vertical else 78 if header and sheet in (f,w['Rej. Trends (day)']) else 34 if header or note else 23)
+  for c in row:
+   if c.value is None: continue
+   total=(sheet==s and r in (9,17,25,26)) or (sheet==f and r in (6,7,9))
+   c.font=Font(name='Calibri',size=14 if sheet==a and header else 11,bold=header or total,color='FFFFFF' if header else '142F43')
+   c.fill=PatternFill('solid',fgColor='134B60' if header else 'D5EFEA' if total else 'F0F6FA' if r%2==0 else 'FFFFFF')
+   c.alignment=Alignment(horizontal='left' if note or sheet==s and c.column==1 else 'center',vertical='center',wrap_text=True,text_rotation=90 if vertical and 3<=c.column<=22 else 0)
 w.save('unrecalculated.xlsx')
 assert ws.check(fx,layout,'unrecalculated.xlsx','worked_shift_register.json')
 path=ws.recalc('unrecalculated.xlsx')
