@@ -1,0 +1,134 @@
+using System.Text.Json;
+using Quality.Core.Register;
+
+namespace Quality.Tests.Unit;
+
+/// <summary>
+/// R84: the worked shift for the plant (docs/register/WORKED_SHIFT.md). One synthetic S1 shift, one wheel per punch, read from
+/// tools/register/worked_shift/shift.synthetic.json, goes through the register's own Machine Shop MR sheet (RegisterSheetViews) and
+/// DPR day (RegisterDpr). The figures are checked against the plant's machining formula: A total production, B total rejection
+/// (SETTING included), C setting, D = A - C, E = B - C, final rejection % = E / D x 100. All names and figures are synthetic.
+/// </summary>
+public sealed class RegisterWorkedShiftTests
+{
+    private sealed record Fixture(JsonElement Root)
+    {
+        public DateOnly Date => DateOnly.Parse(Root.GetProperty("date").GetString()!);
+        public string Shift => Root.GetProperty("shift").GetString()!;
+        public int Shop(string station) => Root.GetProperty("shops").GetProperty(station).GetInt32();
+        public JsonElement Expected => Root.GetProperty("expected");
+    }
+
+    private static string Root()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d is not null && !File.Exists(Path.Combine(d.FullName, "tools", "register", "worked_shift", "shift.synthetic.json"))) d = d.Parent;
+        return d!.FullName;
+    }
+
+    private static Fixture Load() => new(JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "tools", "register", "worked_shift", "shift.synthetic.json"))).RootElement.Clone());
+
+    private static IReadOnlyList<ModelInfo> Models(Fixture fx) => fx.Root.GetProperty("models").EnumerateArray()
+        .Select(m => new ModelInfo(m.GetProperty("id").GetInt32(), m.GetProperty("name").GetString()!, true,
+            m.GetProperty("dies").EnumerateArray().Select(d => new DieInfo(d.GetProperty("id").GetInt32(), m.GetProperty("id").GetInt32(), d.GetProperty("cavity").GetString()!, true)).ToList()))
+        .ToList();
+
+    private static string Stage(string station) => station switch { "GDC" => Stages.Gdc, "MC" => Stages.Machining, "PT" => Stages.PreTreatment, "FI" => Stages.Final, _ => throw new ArgumentException(station) };
+
+    private static IReadOnlyList<PostedFact> Facts(Fixture fx)
+    {
+        var at = fx.Date.ToDateTime(new TimeOnly(18, 0), DateTimeKind.Utc);
+        var facts = new List<PostedFact>();
+        var machine = 0;
+        foreach (var p in fx.Root.GetProperty("production").EnumerateArray())
+            facts.Add(new PostedFact(Guid.NewGuid(), RegisterKinds.Production, fx.Shop(p.GetProperty("station").GetString()!), fx.Date, fx.Shift,
+                new RegisterPayload { MachineId = ++machine, ModelId = p.GetProperty("model").GetInt32(), Produced = p.GetProperty("produced").GetInt32() }, at));
+        foreach (var p in fx.Root.GetProperty("punches").EnumerateArray())
+        {
+            var station = p.GetProperty("station").GetString()!;
+            var cat = p.GetProperty("category").GetString()!;
+            facts.Add(new PostedFact(Guid.NewGuid(), RegisterKinds.Rejection, fx.Shop(station), fx.Date, fx.Shift, new RegisterPayload
+            {
+                Quantity = 1,   // one wheel per punch (plant profile)
+                Category = cat,
+                DetectionStage = Stage(station),
+                SourceStage = cat is RejectCategory.MR or RejectCategory.Setting ? Stages.Machining : Stages.Gdc,
+                Defect = cat is RejectCategory.WarmUp or RejectCategory.Setting ? null : p.GetProperty("defect").GetString(),
+                ModelId = p.GetProperty("model").GetInt32(),
+                DieId = p.GetProperty("die").GetInt32(),
+                CastingDate = p.GetProperty("castingDate").ValueKind == JsonValueKind.String ? DateOnly.Parse(p.GetProperty("castingDate").GetString()!) : null,
+                CastingShift = p.GetProperty("castingShift").ValueKind == JsonValueKind.String ? p.GetProperty("castingShift").GetString() : null,
+            }, at));
+        }
+        return facts;
+    }
+
+    private static string Pct(int e, int d) => (e * 100m / d).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+
+    [Fact]
+    public void Worked_shift_MR_sheet_DPR_day_and_machining_formula_agree_with_the_plant_rule()
+    {
+        var fx = Load();
+        Assert.True(fx.Root.GetProperty("synthetic").GetBoolean());
+        var models = Models(fx);
+        var facts = Facts(fx);
+        var views = RegisterSheetViews.Build(fx.Date, fx.Date, facts, RegisterR59RuleTests.Catalogue(), models, BookingPoints.Default, [], true);
+        Assert.Equal(SheetViews.Complete, views.Status);
+
+        // the Machine Shop MR sheet, cavity-wise: the register's Total leaves SETTING out (it is E); SETTING sits in its own column (C)
+        var mr = views.Views.Single(v => v.Point == "3A");
+        Assert.True(mr.HasSetting);
+        foreach (var c in fx.Expected.GetProperty("mrCavities").EnumerateArray())
+        {
+            var row = mr.Rows.Single(r => r.Model == c.GetProperty("model").GetString() && r.Cavity == c.GetProperty("cavity").GetString());
+            var setting = row.Cells.TryGetValue(RegisterSheetViews.SettingColumn, out var s) ? s.Qty : 0;
+            Assert.Equal((c.GetProperty("B").GetInt32(), c.GetProperty("C").GetInt32(), c.GetProperty("E").GetInt32()), (row.Total.Qty + setting, setting, row.Total.Qty));
+        }
+
+        // the DPR day the morning dashboard reads
+        string Name(int? id) => models.FirstOrDefault(m => m.Id == id)?.ModelName ?? RegisterDpr.NoModel;
+        var month = RegisterDpr.Build(fx.Root.GetProperty("month").GetString()!, facts, new HashSet<DateOnly> { fx.Date }, new HashSet<int> { fx.Shop("GDC") }, new HashSet<int> { fx.Shop("MC") }, Name);
+        var day = month.Days.Single();
+        var e = fx.Expected.GetProperty("dprDay");
+        Assert.Equal(
+            (e.GetProperty("gdcProduction").GetInt32(), e.GetProperty("warmUp").GetInt32(), e.GetProperty("castingDefects").GetInt32(), e.GetProperty("machineSetting").GetInt32(), e.GetProperty("cr").GetInt32()),
+            (day.GdcProduction!.Value, day.WarmUp!.Value, day.CastingDefects!.Value, day.MachineSetting!.Value, day.Cr!.Value));
+        Assert.Equal(
+            (e.GetProperty("machiningProduction").GetInt32(), e.GetProperty("mr").GetInt32(), e.GetProperty("settingUsage").GetInt32()),
+            (day.MachiningProduction!.Value, day.Mr!.Value, day.SettingUsage!.Value));
+        Assert.Equal(
+            (e.GetProperty("cramMachining").GetInt32(), e.GetProperty("cramPt").GetInt32(), e.GetProperty("cramFinal").GetInt32(), e.GetProperty("cram").GetInt32()),
+            (day.CramMachining!.Value, day.CramPt!.Value, day.CramFinal!.Value, day.Cram!.Value));
+
+        // the plant's formula per model and for the shift, from the register's figures
+        var machining = fx.Expected.GetProperty("machining");
+        var mrRows = month.Rows.Where(r => r.Sheet == DprSheets.Mr).ToList();
+        foreach (var x in machining.EnumerateObject())
+        {
+            var rows = x.Name == "Shift" ? mrRows : mrRows.Where(r => r.Model == x.Name).ToList();
+            var a = rows.Sum(r => r.Processed ?? 0);                 // A: Machine Shop production as punched
+            var c = rows.Sum(r => r.SettingUsage);                    // C: setting
+            var ee = rows.Sum(r => r.Defects.Values.Sum());           // E: the register's MR (setting adds 0)
+            var b = ee + c;                                           // B: the plant sheet's Total, SETTING included
+            var want = x.Value;
+            Assert.Equal((want.GetProperty("A").GetInt32(), want.GetProperty("B").GetInt32(), want.GetProperty("C").GetInt32(), want.GetProperty("D").GetInt32(), want.GetProperty("E").GetInt32()),
+                (a, b, c, a - c, b - c));
+            Assert.Equal(want.GetProperty("pct").GetString(), Pct(b - c, a - c));             // E / D x 100 (plant rule)
+            Assert.Equal(want.GetProperty("pctIfDividedByA").GetString(), Pct(ee, a));      // what E / A would give if A is gross
+        }
+
+        if (Environment.GetEnvironmentVariable("REGISTER_WORKED_SHIFT_DIR") is { Length: > 0 } folder)
+        {
+            Directory.CreateDirectory(folder);
+            var observed = new
+            {
+                synthetic = true,
+                mrSheet = mr.Rows.Select(r => new { r.Model, r.Cavity, total = r.Total.Qty, setting = r.Cells.TryGetValue(RegisterSheetViews.SettingColumn, out var s) ? s.Qty : 0,
+                    cells = r.Cells.Where(kv => kv.Value.Qty > 0).ToDictionary(kv => kv.Key, kv => kv.Value.Qty) }),
+                dprDay = day,
+                bridge = views.Bridge.Select(b => new { b.Measure, b.PrintedQty, b.HeadlineQty, b.DprQty, b.Agrees }),
+            };
+            File.WriteAllText(Path.Combine(folder, "worked_shift_register.json"), JsonSerializer.Serialize(observed, new JsonSerializerOptions { WriteIndented = true }));
+        }
+    }
+}

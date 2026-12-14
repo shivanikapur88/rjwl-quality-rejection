@@ -1282,7 +1282,10 @@ const I18N = (() => {
     'No count yet': 'गिनती अभी नहीं',
     // R83 follow-up (Fable M6): the board without a machine list at Start
     'No count from you': 'आपकी गिनती नहीं',
-    'Every machine at the station': 'स्टेशन की सभी मशीनें',
+    'No shift is known for this casting date. Check the date or ask the Quality Manager.': 'इस कास्टिंग तारीख के लिए कोई शिफ्ट ज्ञात नहीं है। तारीख जाँचें या क्वालिटी मैनेजर से पूछें।',
+    'Nothing was approved: the booking in force changed after this amendment was made, and against it the amendment breaks a booking rule (for example an unreadable cavity or a missing casting date). The figures in force are unchanged. Return this amendment, or record a new one from the booking in force.': 'कुछ भी स्वीकृत नहीं हुआ: यह संशोधन बनने के बाद लागू बुकिंग बदल गई, और उसके सामने यह संशोधन बुकिंग का एक नियम तोड़ता है (जैसे न पढ़ी जा सकने वाली कैविटी या कास्टिंग की छूटी हुई तारीख)। लागू आँकड़े नहीं बदले। यह संशोधन लौटाएँ, या लागू बुकिंग से नया संशोधन दर्ज करें।',
+    'All machines in service at this station for the shift': 'इस शिफ्ट में इस स्टेशन की सेवा में सभी मशीनें',
+    'No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager.': 'इस शिफ्ट में इस स्टेशन पर कोई मशीन सेवा में नहीं है। स्टेशन और शिफ्ट की जाँच करें या क्वालिटी मैनेजर से पूछें।',
     'Casting date: {0}': 'कास्टिंग की तारीख़: {0}',
     'Machines at this station this shift': 'इस शिफ्ट में इस स्टेशन की मशीनें',
     "The station's machines in service this shift. The counts and rejects are your own entries only.": 'इस शिफ्ट में स्टेशन की चालू मशीनें। गिनती और रिजेक्ट केवल आपकी अपनी एंट्री हैं।',

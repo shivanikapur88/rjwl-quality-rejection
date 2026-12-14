@@ -66,6 +66,9 @@ public sealed class RegisterReadHook
     /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
     /// here, between two pages of one read.</summary>
     public Func<int, int, Task>? RowsBetweenPages { get; set; }
+    /// <summary>R84 (Astra R83 follow-up M4): runs in Reopen and Mark Not Worked after their reads, just before the instant the record
+    /// is stamped with is taken (a test moves the clock across the final-month boundary here).</summary>
+    public Func<Task>? BeforeShiftStamp { get; set; }
 }
 
 /// <summary>

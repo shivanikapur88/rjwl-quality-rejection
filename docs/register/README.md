@@ -549,6 +549,7 @@ Acceptance test 8 (S1/S2 with the plant's times) is now covered by the shared re
    - `Register:ReciprocalCover:n:ShopA`, `:ShopB`, `:From`, `:To`
    - `Register:ShiftCutover`
    - `Register:HistoricalShifts` (R63; default `A,B,C`: the shifts of the schedule in force before the cutover)
+   - `Register:CastingShiftsBeforeCutover` (R84; the casting shifts offered for a casting date before the cutover; default: `Register:HistoricalShifts`). A plant decision: confirm the historical casting schedule before installation
    - `Register:ShiftMap:<old shift>` = `S1` or `S2`
    - `Register:OneWheelPerPunch`, `Register:CavityRequired`, `Register:UnreadableCavityAllowed`, `Register:LeakNoRetest`
 
@@ -1502,6 +1503,21 @@ Details in [DECISIONS_R59.md](DECISIONS_R59.md), section S.1. In short:
 - **A final month** is refused for rebook (both days), reopen and not-worked as well (`403 month_final`); Close stays allowed. A negative `MonthEndLockDays` stops the API at start-up.
 - **The casting shift** at PT/FI must be in force on the casting date (`casting_shift_not_in_force`); a casting date over 366 days old is refused (`casting_too_old`, `Register:CastingDateMaxAgeDays`).
 - **Open plant decisions**: approval of an HOD amendment on the 3rd, late offline punches of the month's last shift, and decisions during the HOD's days.
+
+## Round R84 (Astra's review of the R83 follow-up, and the worked shift)
+
+Details in [DECISIONS_R59.md](DECISIONS_R59.md), section S.2. In short:
+
+- **A stale amendment cannot be approved.** At approval the amendment is checked again, under the chain lock, against the booking in force at that moment. Approval is refused `409 approval_rules` if the amendment would now restore an unreadable cavity or a missing casting date, or break another punch or casting rule. A correction of a pending amendment is judged against the booking in force too.
+- **An empty roster means no machine.** With `Register:MachinesAtStart` off, the shift board and the reject form offer no machine and say why. Save of an entry that needs a machine is stopped. The handover reads "All machines in service at this station for the shift".
+- **The casting shift follows the casting date** on the server and the tablet:
+  - before `Register:ShiftCutover`, the shifts worked then (new `Register:CastingShiftsBeforeCutover`, else `Register:HistoricalShifts`);
+  - from the cutover, S1/S2.
+  
+  The tablet refreshes the choices when the date changes and clears a choice that no longer applies. **Confirm the historical casting schedule with the plant before installation.** The plant has said its earlier records are under S1/S2, so the setting would be `S1,S2`.
+- **Reopen and Mark Not Worked** check `month_final` at the instant they write, after every read. Reopen holds the shift lock.
+- **A rebook** checks both days for `month_final` before either for `month_closed`, outside and inside the transaction.
+- **Worked shift for the plant:** [WORKED_SHIFT.md](WORKED_SHIFT.md) has one synthetic S1 shift, with the Machine Shop MR sheet in the plant's layout and the machining formula A to E. The workbook is written by `tools/register/worked_shift/worked_shift.py`, which checks it against the register's own figures (`RegisterWorkedShiftTests`).
 
 ## API (`/api/register`)
 

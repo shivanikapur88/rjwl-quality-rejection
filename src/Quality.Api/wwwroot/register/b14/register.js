@@ -450,6 +450,8 @@
     // R65: approving a production amendment after that machine's production for the shift was recorded again
     // R75 (Astra R74 H1): an amendment that would put back a several-weld count no longer in force (proposed, in force now)
     approval_weld_count: 'Nothing was approved: this amendment books {0} welding operations, but the booking in force now records {1}. An earlier several-weld booking keeps the count in force or is corrected to 1. Return this amendment, or record a new one from the booking in force.',
+    // R84 (Astra R83 follow-up M1): a rejection amendment that no longer keeps its booking rules against the booking in force now
+    approval_rules: 'Nothing was approved: the booking in force changed after this amendment was made, and against it the amendment breaks a booking rule (for example an unreadable cavity or a missing casting date). The figures in force are unchanged. Return this amendment, or record a new one from the booking in force.',
     // R75 (Astra R74 H2): the range holds more bookings than one screen counts (bookings, limit)
     range_too_large: 'This range holds {0} bookings, more than the {1} one screen counts. Choose fewer days, one shift or one review group.',
     cursor_invalid: 'The list could not be continued from where it was. Press Refresh.',
@@ -1694,6 +1696,16 @@
   }
   const NOT_CONFIRMED_LEFT_OUT = 'Ran; cannot be confirmed while an entry is not shown in full';
   // Astra R82 (eighth review) M4
+  /** R84 (Astra R83 follow-up M3): the casting shifts of a casting date: the shifts in force, or before the S1/S2 cutover the
+   *  schedule in force then (the server's CastingSchedule). Without a cutover, or without a valid date, the shifts in force. */
+  function castingShiftsOn(day) {
+    const now = ((S.cal && S.cal.shifts) || []).map(x => x.shiftCode);
+    const cs = S.ctx && S.ctx.castingShifts;
+    if (!cs || !cs.cutover || !day || !isoDay(day) || day >= cs.cutover) return now;
+    return Array.isArray(cs.before) ? cs.before.slice() : [];
+  }
+  // R84 (Astra R83 follow-up M2)
+  const NO_MACHINES_IN_SERVICE = 'No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager.';
   const ZERO_NOT_CONFIRMED_LEFT_OUT = 'Count 0; cannot be confirmed while an entry is not shown in full';
   const NOT_CONFIRMED_CAPPED = 'Ran; cannot be confirmed while not every entry of the shift is listed';
   const ZERO_NOT_CONFIRMED_CAPPED = 'Count 0; cannot be confirmed while not every entry of the shift is listed';
@@ -1806,7 +1818,11 @@
     // Astra R82 (eighth review) M4: a list cut at its limit (the latest 1,000 of 1,001) leaves entries of the shift out just as an
     // unreadable one does: no machine is then shown as confirmed (zero production or no rejects)
     const listed = (S.entries || []).length, capped = !unknown && listed >= LIST_LIMIT && S.totals !== listed;
-    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting));
+    // R84 (Astra R83 follow-up M2): with no machine list at Start the shift's roster (resolved by the server) is the list, even when it
+    // is empty: a shift can have no machine in service although the station had machines earlier in the day
+    const boardMachines = machinesAtStart() ? (shiftMachines.length ? shiftMachines : station.machines) : shiftMachines;
+    if (!machinesAtStart() && !shiftMachines.length && (station.machines || []).length) left.append(el('p', { class: 'note warn', role: 'status', id: 'noMachinesInService', text: NO_MACHINES_IN_SERVICE }));
+    if (station.kinds.includes('Production')) left.append(machineBoard(boardMachines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
     if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
@@ -2491,7 +2507,10 @@
     // R57: a rebook is for another day or shift than the one open here.
     // R58 (Astra R57 M3): it offers the target station's machines of THAT day and shift (read from the server, its own rule)
     const shiftMs = os && os.stationCode === station.code && !opts.rebook ? (station.machines || []).filter(m => os.machineIds.includes(m.id)) : [];
-    const machines = opts.rebook ? (opts.rebook.machines || []) : shiftMs.length ? shiftMs : (station.machines || []);
+    // R84 (Astra R83 follow-up M2): with no machine list at Start, the open shift's roster is authoritative, also when it is empty
+    const rosterOnly = !opts.rebook && !machinesAtStart() && os && os.stationCode === station.code;
+    const machines = opts.rebook ? (opts.rebook.machines || []) : rosterOnly ? shiftMs : shiftMs.length ? shiftMs : (station.machines || []);
+    const noneInService = rosterOnly && !shiftMs.length && (station.machines || []).length > 0;
     const v = { ...p0 };   // the values being edited
     // R74: a stored booking of several welds in one booking being corrected, rebooked or amended; or several welds in an entry kept
     // on this tablet (queued by an older screen, refused by the server): each is said on the form
@@ -2508,7 +2527,8 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const machinePick = (legend) => machines.length ? radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); }) : '';
+    const machinePick = (legend) => machines.length ? radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); })
+      : noneInService ? el('p', { class: 'note warn', role: 'status', id: 'formNoMachines', text: NO_MACHINES_IN_SERVICE }) : '';
     function modelPick(needDie) {
       const box = el('div');
       const models = S.models.filter(m => m.isActive || m.id === v.modelId);
@@ -2540,10 +2560,10 @@
 
     /** The casting date, with the chosen day written out under it (R83 follow-up, Fable M5): the browser shows a date box in its own
      *  order (12/11/2026 may read as 11 December or 12 November), so the day is also said as "12 Nov 2026". */
-    function castingDateField() {
+    function castingDateField(changed) {
       const said = el('p', { class: 'hint', id: 'castingDateSaid', 'aria-live': 'polite', text: v.castingDate && isoDay(v.castingDate) ? T('Casting date: {0}', fmtDate(v.castingDate)) : '' });
       const input = el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => {
-        v.castingDate = e.target.value || null; said.textContent = v.castingDate && isoDay(v.castingDate) ? T('Casting date: {0}', fmtDate(v.castingDate)) : ''; } });
+        v.castingDate = e.target.value || null; said.textContent = v.castingDate && isoDay(v.castingDate) ? T('Casting date: {0}', fmtDate(v.castingDate)) : ''; if (changed) changed(); } });
       const box = field('Casting date of the wheel', input); box.append(said); return box;
     }
     function draw() {
@@ -2568,8 +2588,21 @@
           if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (station.stage === 'PT' || station.stage === 'FI') {
-            fields.append(castingDateField());
-            fields.append(radios('Casting shift', 'castingShift', S.cal.shifts.map(x => ({ value: x.shiftCode, label: T('Shift {0}', x.shiftCode) })), v.castingShift, x => { v.castingShift = x; }));
+            // R84 (Astra R83 follow-up M3): the casting shifts are those of the schedule in force on the casting date (A/B/C before
+            // the S1/S2 cutover, S1/S2 from it), as the server checks; a changed date offers its own shifts and clears a choice that
+            // is not among them. A record being corrected keeps its recorded date and shift while the date is unchanged.
+            const shiftBox = el('div');
+            const drawCastShifts = () => {
+              const codes = castingShiftsOn(v.castingDate);
+              const keptCode = p0.castingShift && v.castingDate === p0.castingDate && (opts.correct || opts.amend || opts.rebook) ? p0.castingShift : null;
+              const list = keptCode && !codes.includes(keptCode) ? codes.concat([keptCode]) : codes;
+              if (v.castingShift && !list.includes(v.castingShift)) v.castingShift = null;
+              shiftBox.replaceChildren(list.length ? radios('Casting shift', 'castingShift', list.map(c => ({ value: c, label: T('Shift {0}', c) })), v.castingShift, x => { v.castingShift = x; })
+                : el('p', { class: 'note warn', role: 'status', id: 'noCastingShifts', text: 'No shift is known for this casting date. Check the date or ask the Quality Manager.' }));
+            };
+            fields.append(castingDateField(drawCastShifts));
+            drawCastShifts();
+            fields.append(shiftBox);
           } else if (!noMachineStage(station.stage)) fields.append(machinePick());
           // R59: where a station has two booking points (machining: 3A MR and setting, 3B CRAM) each category names its point
           if (pts.length === 1) fields.append(el('p', { class: 'note', text: pointLabel(pts[0].code) }));
@@ -2769,7 +2802,9 @@
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
       // R83 follow-up (Fable L5/L9): a correction, rebook or amendment is checked against the record it changes, as the server does
-      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0);
+      // R84 (Astra R83 follow-up M2): a new entry that needs a machine cannot be saved when no machine is in service this shift
+      const needsMachineNow = kind === 'Production' || kind === 'LeakTest' || (kind === 'Rejection' && !noMachineStage(station.stage));
+      const msg = opts.amend && opts.amend.reverse ? null : noneInService && needsMachineNow && !opts.correct && !opts.amend ? NO_MACHINES_IN_SERVICE : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0);
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; checkSaid = true; err.scrollIntoView({ block: 'center' }); return; }
       busy = true; submit.disabled = true;
@@ -6442,7 +6477,7 @@
     const card = el('section', { class: 'card' }, el('h2', { text: 'Handover and shift close' }), handoverSummary(h, null));
     if (h.attendance.length) card.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Who worked this shift' }),
       el('thead', {}, el('tr', {}, el('th', { text: 'Person' }), el('th', { text: 'Station' }), el('th', { text: 'Machines' }), el('th', { text: 'From' }), el('th', { text: 'To' }), el('th', { text: 'Handover' }))),
-      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || (a.stationCode && !machinesAtStart() ? 'Every machine at the station' : '–') }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' }),
+      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || (a.stationCode && !machinesAtStart() ? 'All machines in service at this station for the shift' : '–') }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' }),
         el('td', { text: !a.stationCode ? '–' : a.handoverAt ? (a.handoverBy === a.userId ? T('Handed over {0}', fmtTime(a.handoverAt)) : T('Confirmed by {0}: {1}', personName(a.handoverBy), a.handoverNote || '')) : 'Not handed over' })))))))
     labelScrolls(card);   // R61 (Astra R60 L1)
     // B3 (Astra H4): each operator hands over from their tablet; if one could not, the Quality Manager confirms it with a reason

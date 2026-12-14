@@ -414,3 +414,44 @@ Fixed in one consolidated follow-up; each fix has a regression test that fails o
 - **Fable M4:** with `MonthEndLockDays = 0`, an offline punch from the month's last shift that reaches the server on the 1st is refused `month_closed` and can only be entered by the HOD's amendment. Is that acceptable, or should the last shift's punches get a grace period?
 - **Astra:** during the HOD's correction days (1st and 2nd), may pending bookings of the closed month still be **verified or approved**, or are only the HOD's corrections allowed? The build currently allows the decisions until the month is final.
 
+
+### S.2 R84: Astra's review of the R83 follow-up (`3264c81`)
+
+Fixed in one consolidated correction. Each fix has a reproduction:
+
+- M1, M3 and L1 tests (`RegisterR84Tests.cs`) fail on `3264c81` and pass now;
+- the M4 test needs the new clock seam, so it cannot run on `3264c81`. Astra reproduced M4 independently;
+- the tablet checks for M2 and M3 are in `r83_plant.js`.
+
+The regression suite is kept as it was.
+
+| Point | Rule now |
+|---|---|
+| Stale amendment (Astra M1) | Approving a rejection amendment takes the chain lock, reads the booking **in force at that moment** and checks the amendment against it again: the punch rules (cavity unreadable under HOLD, die needed) and the casting rules (casting date, casting shift, age). If the amendment would now break one, approval is refused `409 approval_rules` ("This amendment can no longer be approved: the booking in force changed after it was made…"). Nothing is approved and the figures in force are unchanged. The amendment stays pending; the approver returns it, or a new amendment is recorded from the booking in force. A correction of a pending amendment is judged against the booking in force too, not against the record it replaced. The same applies to a missing casting date and a grandfathered quantity |
+| Empty roster (Astra M2) | With `Register:MachinesAtStart` off, the shift's roster is authoritative **even when it is empty**. The shift board and the reject form then offer no machine and say: "No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager." (Hindi: "इस शिफ्ट में इस स्टेशन पर कोई मशीन सेवा में नहीं है। स्टेशन और शिफ्ट की जाँच करें या क्वालिटी मैनेजर से पूछें।"). Save of a new entry that needs a machine is stopped with the same sentence. The handover reads "All machines in service at this station for the shift" |
+| Casting shift follows the casting date (Astra M3) | Server and tablet use one schedule. A casting date **before** `Register:ShiftCutover` offers the shifts worked before the cutover; a casting date **on or after** it offers the shifts in force (S1/S2). An older record keeps its combination. The tablet rebuilds the casting-shift choices whenever the casting date changes and clears a choice that is no longer offered. The context reports the schedule as `castingShifts` (cutover date and the shifts before it) |
+| Final month at the instant written (Astra M4) | Reopen and Mark Not Worked check `month_final` **after** every awaited read, at the same instant that is written to the record (`ReopenedAt`, `ClosedAt`). A request that starts before the 3rd and writes after midnight is refused `403 month_final`. Reopen now holds the shift lock, as Close and Mark Not Worked do |
+| Rebook order (Astra L1) | A rebook checks **both** days for `month_final` first, then both for `month_closed`, before the lock and again inside the transaction. A final destination month is no longer hidden behind a closed source month |
+
+**New setting, a plant decision: `Register:CastingShiftsBeforeCutover`.** It lists the shifts the plant worked before the register's first day (the cutover). If it is not set, the historical calendar's shifts are used (`Register:HistoricalShifts`, A, B and C by default). The plant has said that all of its earlier records are under S1/S2, so for the plant the setting would be `S1,S2`. **The historical casting schedule must be confirmed with the plant before installation.** The register does not invent an A/B/C history for castings made before its first day. The synthetic tests use A/B/C before a synthetic cutover only to exercise both schedules.
+
+**Worked shift (owed to the plant, now built).** [WORKED_SHIFT.md](WORKED_SHIFT.md) traces one synthetic S1 shift:
+
+- from the punches to the Machine Shop MR sheet in the plant's layout;
+- through the machining formula, A to E and the final rejection %;
+- to the day line the register exports.
+
+Every figure is synthetic. The workbook's formulas are recalculated and compared with the register's own figures (59 of 59 agree). The gross/net question stays open: with gross production the register would show E ÷ A (3.00 % in the example) instead of E ÷ D (3.06 %).
+
+**Still open with the plant (unchanged by R84):**
+
+- the HOD amendment filed on the 2nd and approved on the 3rd;
+- an offline late entry after month-end;
+- verification and approval during the HOD days;
+- detection time vs receipt time;
+- the historical casting calendar (above);
+- the maximum casting age (366 days, provisional);
+- the gross/net Machine Shop production;
+- the Plant Head summary layout;
+- the DPR headings;
+- the machine master.

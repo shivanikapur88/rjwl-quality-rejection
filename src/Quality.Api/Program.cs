@@ -96,7 +96,11 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     CastingDateAtMachiningSetting: builder.Configuration.GetValue<bool?>("Register:CastingDateAtMachining"),
     MonthEndHodDays: builder.Configuration.GetValue<int?>("Register:MonthEndHodDays"),
     // R83 follow-up (Fable L10): the oldest casting date accepted, in days before the reject was found (366 with the plant workflow)
-    CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"));
+    CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"),
+    // R84 (Astra R83 follow-up M3): the casting shifts of a casting date before Register:ShiftCutover (comma-separated; the historical
+    // schedule, Register:HistoricalShifts, when not set). The plant states its old stock was cast on S1/S2: confirm before installation.
+    CastingShiftsBeforeCutover: builder.Configuration["Register:CastingShiftsBeforeCutover"] is { Length: > 0 } csb
+        ? csb.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null);
 // R83 follow-up (Astra R83 M4, Fable L6): one rule for both month-end settings (lock days 0 or more; HOD days need lock days and
 // are at least as many), so a negative lock (which turned the lock off) cannot pass beside an HOD limit
 if (registerOptions.MonthEndProblem() is { } monthEnd) throw new InvalidOperationException(monthEnd);

@@ -21,6 +21,7 @@ const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
 const results = [], shots = [], axeRuns = [];
 const check = (name, good, detail = '') => { results.push({ name, ok: !!good, detail: String(detail || '') }); console.log(`${good ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`); return !!good; };
 const HOLD_NOTE = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
+const NO_MACHINES = 'No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager.';
 const HOLD_REFUSED = 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
 
 const PEOPLE = [
@@ -187,6 +188,18 @@ async function sent(page) {
     await openAction(pp, 'Reject');
     const castShifts = await pp.locator('input[name=castingShift]').evaluateAll(es => es.map(e => e.value));
     check('PT form: the casting shift choices are S1 and S2 only', JSON.stringify(castShifts) === '["S1","S2"]', JSON.stringify(castShifts));
+    // R84 (Astra R83 follow-up M3): the choices follow the casting date: the day before the cutover offers A, B and C (the synthetic
+    // history), the cutover day S1 and S2 again, and a choice that is not among the new date's shifts is cleared
+    const cutDay = (ctx.castingShifts || {}).cutover;
+    check('context: the casting schedule names the S1/S2 cutover and the shifts before it (A, B, C)', !!cutDay && JSON.stringify((ctx.castingShifts || {}).before) === '["A","B","C"]', JSON.stringify(ctx.castingShifts));
+    const castChoices = () => pp.locator('input[name=castingShift]').evaluateAll(es => es.map(e => e.value + (e.checked ? '*' : '')));
+    await pp.locator('input[name=castingDate]').fill(addDays(cutDay, -1)); await settle(pp);
+    const beforeCut = await castChoices();
+    check('PT form: a casting date before the cutover offers shifts A, B and C', JSON.stringify(beforeCut) === '["A","B","C"]', JSON.stringify(beforeCut));
+    await radio(pp, 'castingShift', 'A');
+    await pp.locator('input[name=castingDate]').fill(cutDay); await settle(pp);
+    const onCut = await castChoices();
+    check('PT form: changing the casting date to the cutover day offers S1 and S2 and clears the chosen A', JSON.stringify(onCut) === '["S1","S2"]', JSON.stringify(onCut));
     await pp.locator('input[name=castingDate]').fill(castDay); await radio(pp, 'castingShift', 'S1');
     await pp.locator('input[name=defect]').first().check();
     await pp.locator('select[name=modelId]').selectOption({ label: P83M }); await settle(pp);
@@ -210,10 +223,41 @@ async function sent(page) {
     r = await ptPost({ castingShift: 'S1', dieId: null });
     check('server: a PT CRAM reject without its cavity is asked for the die only (no "tick cavity unreadable")', r.status === 400 && JSON.stringify(r.body).includes('Choose the die (cavity no.) that cast the wheel.') && !/tick/.test(JSON.stringify(r.body)), r.status + ' ' + JSON.stringify(r.body).slice(0, 240));
 
+    // R84 (Astra R83 follow-up M3): the casting date decides the casting shift's schedule on the server, in both directions; the
+    // casting-age limit (366 days with the plant workflow) is a typing-slip check
+    for (const [castOn, cs, want, what] of [[addDays(cutDay, -1), 'A', 201, 'the day before the cutover, shift A'], [addDays(cutDay, -1), 'S1', 400, 'the day before the cutover, shift S1'],
+      [cutDay, 'A', 400, 'the cutover day, shift A'], [cutDay, 'S1', 201, 'the cutover day, shift S1'], [addDays(day, -366), 'A', 201, '366 days before, shift A'], [addDays(day, -367), 'A', 400, '367 days before, shift A']]) {
+      r = await ptPost({ castingDate: castOn, castingShift: cs, dieId: die['3'] });
+      const code = JSON.stringify(r.body);
+      check(`server: a PT reject cast ${what} is ${want === 201 ? 'accepted' : 'refused'}`, r.status === want && (want === 201 || (castOn === addDays(day, -367) ? code.includes('casting_too_old') : code.includes('casting_shift_not_in_force'))), r.status + ' ' + code.slice(0, 200));
+    }
+
     // ---- 5. the Section Incharge's handover lists the pending entry as "pending for verification"
     const si = await login('qm83.mc');
     const h = ok(await call(si, 'GET', `/api/register/shifts/handover?shopId=${shops.CNC.id}&productionDate=${day}&shiftCode=${shiftCode}`), 'handover');
     check('handover: the Machine Shop shift lists "1 pending for verification"', (h.exceptions || []).includes('1 pending for verification'), JSON.stringify(h.exceptions));
+
+    // ---- 6. R84 (Astra R83 follow-up M2): a shift whose roster is empty (no machine in service) shows no machines, says why, and a
+    // new entry that needs a machine is not saved. The server's context is given an empty roster (as Astra's synthetic context did)
+    const e6 = await actor(browser, 'tablet'); const ep = e6.page;
+    await ep.route('**/api/register/context**', async route => {
+      const res = await route.fetch(); const body = await res.json();
+      if (body && body.context && body.context.openShift) body.context.openShift.machineIds = [];
+      await route.fulfill({ response: res, json: body });
+    });
+    await signIn(ep, 'op83.mc');
+    const emptyHead = await text(ep);
+    check('empty roster: the shift screen says no machines are in service at this station for this shift', (await ep.locator('#noMachinesInService').innerText().catch(() => '')).trim() === NO_MACHINES, emptyHead.slice(0, 200));
+    check('empty roster: the machine board has no rows (never the station\'s whole list)', (await ep.locator('section[aria-labelledby=boardTitle] tbody tr').count()) === 0);
+    await openAction(ep, 'Reject');
+    await radio(ep, 'category', 'MR'); await settle(ep);
+    check('empty roster: the reject form offers no machine and says why', (await ep.locator('input[name=machineId]').count()) === 0 && (await ep.locator('#formNoMachines').innerText()).trim() === NO_MACHINES);
+    await ep.locator('#app form button[type=submit]').click(); await settle(ep);
+    const refusedSave = (await ep.locator('#app form p.error').innerText().catch(() => '')).trim();
+    check('empty roster: Save is stopped with the same words (nothing is stored)', refusedSave === NO_MACHINES, refusedSave);
+    await shot(ep, 'r84_01_empty_roster_form', 'tablet', 'R84: a shift with no machine in service at the station: the reject form offers no machine, says why, and Save is stopped.');
+    await e6.ctx.close();
+    check('no page errors on the empty-roster screens', !e6.errors.length, e6.errors.join(' | '));
   } finally { await browser.close(); }
 
   const failed = results.filter(x => !x.ok);
