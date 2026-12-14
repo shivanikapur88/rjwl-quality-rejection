@@ -6,7 +6,7 @@ data.calendar.currentShift='S1';
 const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
- for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=v??'–';tr.append(cell);}}
+ for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=v??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';tr.append(cell);}}
  $(id).replaceChildren(table);
 };
 // Integer hundredths of a percent, half up as in the register export.
@@ -25,7 +25,7 @@ function calc(){
  for(const {submission:s,found} of list){
   if ($('shiftView').value!=='S1+S2' && $('shiftView').value!==s.shiftCode) continue;
   const p=s.versions.at(-1).payload,m=find(data.models,p.modelId),model=m?.modelName||'—',die=m?.dies?.find(x=>x.id===p.dieId)?.cavityNo||'—',st=data.stations.find(x=>x.code===s.stationCode),machine=find(st.machines,p.machineId)?.code||'—';
-  rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,found?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations]);
+  rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
   const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId]);
   if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,false]});
@@ -57,25 +57,22 @@ function calc(){
  render('formula',['Model / customer','A','B','C','D','E','Final %'],[...tot,...customers,['Overall',grand]].map(([name,[n,b,k,ok]])=>{const a=n+($('basis').value==='net'?k:0),d=a-k;return [name,ok?a:null,b,k,ok?d:null,b-k,ok&&a>=b&&d>0?percentage(b-k,d)+'%':null]}));
 }
 $('shiftView').onchange=calc;$('basis').onchange=calc;calc();
-let found;
-new MutationObserver(()=>{
- const note=$('detectedAt');
- if(!note||$('whenFound'))return;
- const label=document.createElement('label');label.className='proposal';label.textContent='When was the defect found? (Practice only) ';
- const input=document.createElement('input');input.type='datetime-local';input.id='whenFound';
- const {productionDate,shiftCode}=c.openShift;
- const next=new Date(Date.parse(productionDate+'T00:00:00Z')+86400000).toISOString().slice(0,10);
- input.min=productionDate+(shiftCode==='S1'?'T06:00':'T18:00');
- input.max=shiftCode==='S1'?productionDate+'T17:59':next+'T05:59';
- input.value=productionDate+(shiftCode==='S1'?'T08:45':'T20:45');
- input.required=true;label.append(input);note.after(label);
-}).observe($('app'),{subtree:true,childList:true});
-document.addEventListener('submit',()=>{found=$('whenFound')?.value},true);
+const issues=[];
 window.fetch=async (url,o={})=>{
  const u=new URL(url,'http://localhost'),p=u.pathname;
  const ok=(data,status=200)=>new Response(JSON.stringify(data),{status,headers:{'Content-Type':'application/json'}});
+ if(p.endsWith('/issues') && o.method!=='POST')return ok(issues);
  if(o.method==='POST'){
  const b=JSON.parse(o.body||'{}');
+ if(p.endsWith('/issues')) {
+   const r={...b,created:new Date().toISOString()};
+   issues.unshift(r);return ok(r);
+ }
+ if(p.endsWith('/resolve')){
+   const r=issues.find(i=>i.id===p.split('/').at(-2));
+   if(!r || r.resolved || (r.issue===8&&!b.cavity))return ok({},409);
+   r.resolved=new Date().toISOString();r.cavity=b.cavity;return ok(r);
+ }
  if(p.endsWith('/shift/start')){
  const st=data.stations.find(x=>x.code===b.stationCode);
  c.openShift={id:crypto.randomUUID(),userId:7,shopId:st.shopId,stationCode:st.code,productionDate:b.productionDate,shiftCode:b.shiftCode,startedAt:new Date().toISOString(),machineIds:st.machines.map(m=>m.id)};
@@ -91,7 +88,7 @@ window.fetch=async (url,o={})=>{
  if(p.endsWith('/submissions')){
  const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
  const now=new Date().toISOString();
- const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
+ const found=b.payload.detectedLocal;const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
  list.unshift(r);calc();$('activity').textContent='Saved in practice only · '+list.length+(list.length===1?' entry · ':' entries · ')+(found?'Found '+found.replace('T',' at ')+' · ':'')+'No data sent';return ok(r,201);
  }
  return ok({title:'Outside this local demo. Use Reset to start again.'},400);

@@ -1,4 +1,4 @@
-R86   |   SAM'S SHOP-FLOOR REVIEW
+R87   |   SAM'S SHOP-FLOOR REVIEW
 Synthetic examples only. Please review on a desktop or laptop.
 
 1. Extract the ZIP. Open 01-TRY-IN-BROWSER.html with Chrome or Edge.
@@ -11,7 +11,7 @@ Synthetic examples only. Please review on a desktop or laptop.
    machine on each applicable entry. Use Change station to try S2 or GDC.
 3. Choose Reject, SYN-M1 and Machining defect. Pick Bearing Bore O/S and
    SYN-MODEL-P83. Select cavity 1. Try saving with no casting date. Then use
-   10 December 2026. Check the proposed detection date and time, then Save.
+   10 December 2026. Check the optional detection date and time, then Save.
    MR and CRAM require a readable cavity. If unreadable, keep the wheel on
    HOLD for the Section Incharge. Each rejected wheel needs its own punch.
 4. Check the defect breakdown in My Bookings and the detail in My Entries.
@@ -41,11 +41,20 @@ Synthetic examples only. Please review on a desktop or laptop.
    The separate machine-master file is blank. Please return machine details
    only via an approved private channel. Keep real data out of the demo.
 
-TRY THE NEW CONTROLS  |  SCREENS 13–17
+MANAGEMENT REPORT  |  SCREENS 21–22
+Open Management Report at the top. Expand the sections and try Print or save
+PDF. For a ready-to-read copy, open Management-review.pdf.
+Open Instructions and Excel Downloads for Management-review.xlsx.
+This is a fixed June 2031 example, separate from practice entries. Review
+the two percentage bases, Pareto order and the count by cavity. Changes
+compare approved figures with the baseline shown in UTC. The signed DPR
+remains in use. Empty queues and decision sections have no sample events.
+
+TRY THE NEW CONTROLS  |  SCREENS 13–20
 - Report entry links a problem to the selected booking. Report a Problem
-  works without a booking. Pick one of the eight reasons. Check My reports,
-  then open QM preview and mark the problem resolved. Check My reports again.
-  Show the report to the Quality Manager directly. No notification is sent.
+  works without a booking. Pick one of the eight reasons. Check Alerts,
+  then open QM preview and mark the problem resolved. Check Alerts again.
+  Only the connected register shares reports with Quality. The browser demo simulates this.
   Reports and entries in this demo disappear on reset or reload.
 - Preview handover shows what to check before closing. It closes no shift.
 - Within two minutes, repeat the last MR entry exactly. Check for the warning.
@@ -56,8 +65,17 @@ TRY THE NEW CONTROLS  |  SCREENS 13–17
 - Check the last save time, machine and queue message. Practice replies
   are simulated. For a real entry awaiting confirmation, do not enter it again.
 
+- Open Repeat last entry after a rejection or rework. Check the new punch
+  before saving. Detection time and remarks start blank.
+- Type part of a defect name or choose a recent defect. Press Keep draft,
+  then Resume draft. Finish or discard drafts before handover.
+- Use Record HOLD on a rejection. Type a synthetic wheel tag. Leave the form
+  without saving a reject. In QM preview open HOLD register, choose Mark
+  resolved and enter the cavity confirmed by the Section Incharge.
+  Resolving a HOLD never creates a punch. Check the shift checklist too.
+
 PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
-- Do you need the actual detection time as well as the server receipt time?
+- Should the plant make detection time mandatory on every rejection?
 - Are the rework operations and causes correct? Is a count above one ever
   allowed for non-welding operations and machine setting usage?
 - For 200 machined including 4 setting and 6 other MR rejects, what does
@@ -66,8 +84,7 @@ PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
 - Which machine numbers, names, stations and service dates are needed?
 
 LIMITS
-The detection date/time picker and interactive calculation panel are demo
-features. The register still stores server receipt time. The reviewed build
+The register keeps optional detection time separately from receipt time. The reviewed build
 adds the defect summary and a monthly Excel comparison under Sheets for
 authorised users. No official DPR formula has changed. Practice includes
 synthetic entries before approval. Its workbook is a separate example.

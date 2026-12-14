@@ -301,6 +301,8 @@ async function axeAt(page, name, view) {
     await onDay(vp, day);
     if ((await vp.getByLabel('Show').inputValue()) !== 'Submitted') { await vp.getByLabel('Show').selectOption('Submitted'); await settle(vp); }
     const checkBtn = vp.getByRole('button', { name: 'Check the pending group' });
+    // The group card is drawn after the review list. Keep the unique-button assertion below.
+    await checkBtn.waitFor({ state: 'visible', timeout: 15000 });
     check('verifier (browser): after a reload the pending group is still offered for checking', (await checkBtn.count()) === 1);
     await checkBtn.click(); await settle(vp);
     check('verifier (browser): the same group sent again is confirmed from the record (recorded once)', (await vp.getByText('Confirmed: this group of 2 bookings had been recorded.').count()) === 1 && (await checkBtn.count()) === 0);

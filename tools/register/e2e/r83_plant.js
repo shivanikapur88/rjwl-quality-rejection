@@ -157,6 +157,8 @@ async function sent(page) {
     await gp.locator('input[name=castingDate]').fill(castDay); await settle(gp);
     // R83 follow-up (Fable M5): the message is gone once the date is filled, and the day is said in words under the date box
     check('MR form: filling the casting date clears "Enter the wheel\'s casting date."', await gp.locator('#app form p.error').isHidden());
+    const found = day + (stint.shiftCode === 'S1' ? 'T06:00' : 'T18:00');
+    await gp.fill('#whenFound',found);
     const castSaid = (await gp.locator('#castingDateSaid').innerText()).trim();
     check('MR form: the chosen casting date is written out under the box (never only dd/mm or mm/dd)', /^Casting date: \w{3},? \d{1,2} \w{3} \d{4}$/.test(castSaid), castSaid);
     await shot(gp, 'r83_03_operator_reject_form', 'tablet', 'Plant profile: a Machine Shop MR reject: machine, defect, one wheel, model, cavity (with the HOLD rule for an unreadable cavity), casting date, and the detection day and shift (time taken at Save).');
@@ -164,6 +166,7 @@ async function sent(page) {
     await axe(gp, 'plant-profile MR reject form');
     await gp.locator('#app form button[type=submit]').click(); await gp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(gp);
     const after = await text(gp);
+    check('R87: detection time is present after server receipt', after.includes(found.replace('T',' ')));
     check('R85: the maker subtotal names the chosen MR defect and its quantity',
       (await gp.locator('section[aria-labelledby=msTitle]').innerText()).includes(mrDefect + ' × 1'));
     check('shift screen: the MR reject is listed with its casting date and "Pending For Verification"', /Cast on/.test(after) && /Pending For Verification/.test(after), after.match(/Reject[^\n]*\n[^\n]*\n[^\n]*/)?.[0]);
@@ -173,6 +176,8 @@ async function sent(page) {
     const shiftCode = (/Shift (S[12])/.exec(head) || [])[1];
     const post = payload => call(mk, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'MC-LINE', productionDate: day, shiftCode, payload, app: 14 });
     const base = { machineId: Number(mcMachine), category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: mrDefect, modelId: model.id, bookingPoint: '3A' };
+    const invalidTime = await post({...base, dieId:die['1'], castingDate:castDay, detectedLocal:castDay+'T06:00'});
+    check('R87: detection outside the shift is refused',invalidTime.status===400 && invalidTime.body.code==='detection_time');
     let r = await post({ ...base, cavityUnreadable: true, castingDate: castDay });
     check('server: an MR reject with an unreadable cavity is refused with the HOLD rule (nothing saved)', r.status === 400 && JSON.stringify(r.body).includes(HOLD_REFUSED), r.status + ' ' + JSON.stringify(r.body).slice(0, 240));
     r = await post({ ...base, dieId: die['1'] });

@@ -8,6 +8,7 @@ public sealed class MasterDbContext : DbContext
 {
     public MasterDbContext(DbContextOptions<MasterDbContext> options) : base(options) { }
 
+    public DbSet<RegisterIssue> RegisterIssues => Set<RegisterIssue>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<User> Users => Set<User>();
     public DbSet<Shop> Shops => Set<Shop>();

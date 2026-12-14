@@ -49,3 +49,10 @@
 }
 .support .btn { line-height: 1.4; overflow-wrap: anywhere }
 .support .btn:active { color: white; background: #103d57 }
+#try .mgPanel th:not(:first-child) { text-align:right }
+#try .mgPanel .mgTotal td { background:#d9f2eb; color:#074f49 }
+#try :is(#breakdown,#cav) :is(td,th):first-child { position:sticky; left:0; background:#eef5fa; color:#103951; font-weight:700; box-shadow:2px 0 #97b2c2 }
+#try :is(#breakdown,#cav) th:first-child { background:#143a56; color:white }
+#try :is(#breakdown,#cav) th:not(:first-child) { min-width:7rem; padding:12px; white-space:normal; line-height:1.35; vertical-align:middle }
+#try :is(#breakdown,#cav) td.hit, #try #ledger td:nth-child(11) { color:#073d57; font-weight:700; background:#dbeffa }
+#try :is(#breakdown,#cav) td:last-child { background:#d9f2eb; color:#064d46; font-weight:700 }

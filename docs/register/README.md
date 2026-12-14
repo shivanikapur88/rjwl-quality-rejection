@@ -1623,3 +1623,8 @@ The operator kit includes twelve numbered screens and a bookmarked PDF. The prac
 The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. Sam can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
 
 The report flow demonstrates a handoff on the same tablet. A local report does not contact a manager, change any figure, settle an outbox entry or release a hold. Operators must still show problems to the Quality Manager. No release or plant trial is authorised.
+
+## Round R87 · operator controls, shared alerts and management reporting
+
+See the [operator, Quality and management guide](R87_REVIEW.md) for scope, calculations and remaining trial checks.
+This round adds a new master database script, `db/28_upgrade_master_register_r87.sql`, for shared problem reports and HOLD tracking. It is required before running the updated API. Detection time is optional. Existing approvals, closure rules and DPR calculations remain in force. Only the synthetic rehearsal is authorised.

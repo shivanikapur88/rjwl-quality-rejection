@@ -645,8 +645,23 @@ public sealed class RegisterService
     /// only for a casting date before the S1/S2 cutover. (Fable L10): the casting date is at most
     /// <see cref="RegisterOptions.CastingDateMaxAgeDays"/> days before the day the reject was found. A record keeps the casting date
     /// and shift it already had (<paramref name="before"/>, unchanged), so older bookings can still be corrected.</summary>
-    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, RegisterPayload? before = null)
+    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, string shiftCode, RegisterPayload? before = null)
     {
+        if (p.DetectedLocal is { } detected)
+        {
+            var schedule = _calendar is null ? null : await _calendar.GetAsync();
+            var valid = false;
+            if (kind == RegisterKinds.Rejection && schedule != null && schedule.HasWindow(shiftCode, productionDate)
+                && DateTime.TryParseExact(detected, "yyyy-MM-dd'T'HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var local) && local.Year is >= 1900 and <= 9998)
+            {
+                var window = schedule.ShiftWindow(productionDate, shiftCode);
+                var instant = schedule.ToUtc(local);
+                valid = instant >= window.FromUtc && instant < window.ToUtc && instant <= Now;
+            }
+            if (!valid) return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
+        }
+
         if (kind != RegisterKinds.Rejection) return null;
         var kept = before is not null && before.CastingDate == p.CastingDate && before.CastingShift == p.CastingShift;
         // R83: an MR or CRAM reject at the Machine Shop may carry the casting date (required there by PunchRules under the plant
@@ -989,7 +1004,7 @@ public sealed class RegisterService
             // R63 (Astra R62 H4): "keeps the wheel" is judged against the booking IN FORCE (its latest approved amendment), not the row named
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
-            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null);
+            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -1265,7 +1280,7 @@ public sealed class RegisterService
             if (await CorrectionLeakAsync(s, r.Payload, false) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
                 return Fail<SubmissionView>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
-            if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate, basis) is { } badCast)
+            if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate, s.ShiftCode, basis) is { } badCast)
                 return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message, badCast.Args);
         }
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
@@ -1349,7 +1364,7 @@ public sealed class RegisterService
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
         if (WeldRules.Check(_options, s.Kind, r.Payload, s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId)) is { } weld) return Fail<SubmissionView>(ErrorKind.Validation, weld.Code, weld.Message, weld.Arg);   // R74; R75 H1: an amendment's correction against the booking in force
         if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
-        if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate, s.Current)) is { } bad)
+        if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate, r.ShiftCode, s.Current)) is { } bad)
             return Fail<SubmissionView>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
         if (_hook?.RebookBeforeLock is { } overtake) await overtake();
@@ -1518,7 +1533,7 @@ public sealed class RegisterService
         var errors = PunchRules.Check(_options, cur.Kind, cur.Current, inForceNow);
         if (errors.Count > 0) return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost + " " + string.Join(" ", errors));
         if ((await _store.GetStationsAsync()).FirstOrDefault(x => x.Code == cur.StationCode) is { } station
-            && await CheckCastingAsync(station, cur.Kind, cur.Current, cur.ProductionDate, inForceNow) is { } bad)
+            && await CheckCastingAsync(station, cur.Kind, cur.Current, cur.ProductionDate, cur.ShiftCode, inForceNow) is { } bad)
             return bad.Code == "shift_calendar_unavailable" ? new ServiceError(ErrorKind.Unavailable, bad.Code, bad.Message, bad.Args)
                 : new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost + " " + bad.Message, [bad.Code]);
         return null;

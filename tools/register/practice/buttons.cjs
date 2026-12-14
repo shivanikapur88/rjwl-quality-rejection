@@ -18,7 +18,7 @@ const dir = process.argv[2];
     await p.context().setOffline(true);
     await p.waitForSelector('.support');
     await p.locator('#help summary').click();
-    for (const [link, file] of [['example','Worked-shift.xlsx'],['blank','Machine-master-blank.xlsx']]) {
+    for (const [link, file] of [['overview','Management-review.xlsx'],['example','Worked-shift.xlsx'],['blank','Machine-master-blank.xlsx']]) {
       const [d] = await Promise.all([p.waitForEvent('download'),p.click('#'+link)]);
       assert.equal(d.suggestedFilename(), file);
       assert.ok(fs.readFileSync(await d.path()).equals(fs.readFileSync(dir + '/' + file)));
@@ -79,6 +79,12 @@ const dir = process.argv[2];
     await press('रिजेक्ट');
     await p.waitForSelector('input[name=category]');
     await layout('Hindi form');
+    await p.check('[name=category][value=MR]');
+    await p.locator('.defects input').first().check();
+    for(const width of [360,390,800,1280]) {
+      await p.setViewportSize({width,height:1024});
+      await require('./defects.cjs')(p,'Hindi MR '+width);
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS touch targets, alignment, font, contrast, keyboard focus and Back');
   } finally { await browser.close(); }

@@ -48,7 +48,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A3;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R86  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R87  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -110,6 +110,25 @@ for sheet,widths,freeze,headers in [
    c.font=Font(name='Calibri',size=14 if sheet==a and header else 11,bold=header or total,color='FFFFFF' if header else '142F43')
    c.fill=PatternFill('solid',fgColor='134B60' if header else 'D5EFEA' if total else 'F0F6FA' if r%2==0 else 'FFFFFF')
    c.alignment=Alignment(horizontal='left' if note or sheet==s and c.column==1 else 'center',vertical='center',wrap_text=True,text_rotation=90 if vertical and 3<=c.column<=22 else 0)
+ sheet.sheet_properties.tabColor='106762' if sheet in [f,s] else '173954'
+ sheet.oddHeader.left.text='QUALITY    /    SYNTHETIC SHIFT'
+ sheet.oddHeader.right.text='S1    /    03 JUN 2031'
+ sheet.oddFooter.left.text='REVIEW COPY     /     &A'
+ sheet.oddFooter.right.text='&P / &N'
+ sheet.page_margins.left=sheet.page_margins.right=.35
+ if sheet.title in ('Punches','Production'):
+  sheet.auto_filter.ref=sheet.dimensions
+  for cell in sheet[1]:cell.fill=PatternFill('solid',fgColor='12324A')
+ if sheet==a:
+  sheet.row_dimensions[1].height=46
+  sheet['A1'].fill=PatternFill('solid',fgColor='12324A')
+ if sheet==f:
+  for r in (2,3,6,7,9):
+   for col in 'HJK':sheet[f'{col}{r}'].number_format='0.00"%"'
+  for c in sheet[9]:
+   c.fill=PatternFill('solid',fgColor='106762')
+   c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
+  sheet.row_dimensions[9].height=32
 w.save('unrecalculated.xlsx')
 assert ws.check(fx,layout,'unrecalculated.xlsx','worked_shift_register.json')
 path=ws.recalc('unrecalculated.xlsx')

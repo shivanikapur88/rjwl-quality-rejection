@@ -183,4 +183,38 @@ public sealed class RegisterWorkedShiftTests
             File.WriteAllText(Path.Combine(folder, "worked_shift_register.json"), JsonSerializer.Serialize(observed, new JsonSerializerOptions { WriteIndented = true }));
         }
     }
+    [Fact]
+    public void Management_an_approved_shift_and_its_comparison_export()
+    {
+        var fx = Load();
+        var machines = fx.Root.GetProperty("production").EnumerateArray().Select((p,i) =>
+            (Name:p.GetProperty("machine").GetString()!,Id:i+1)).ToDictionary(t=>t.Id,t=>t.Name);
+        var customers = fx.Root.GetProperty("models").EnumerateArray().ToDictionary(m=>m.GetProperty("id").GetInt32(),m=>m.GetProperty("customer").GetString());
+        var punches = fx.Root.GetProperty("punches").EnumerateArray().ToArray();
+        var i = 0;
+        var rows = Facts(fx).Select(f => {
+            if (f.Kind == RegisterKinds.Production) return f;
+            var name = punches[i++].GetProperty("machine").GetString();
+            return f with { Payload = f.Payload with { MachineId = machines.FirstOrDefault(t=>t.Value==name).Key } };
+        }).Where(f=>f.ShopId == fx.Shop("MC")).ToArray();
+        var noon = fx.Date.ToDateTime(new TimeOnly(18,0),DateTimeKind.Utc);
+        ManagementReport Build(PostedFact[] facts) => ManagementReport.Build("2031-06","S1",true,noon.Date,noon,
+            facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),[]);
+        var report = Build(rows);
+        var totals = report.Tables[0].Rows[0];
+        Assert.Equal(new object?[]{"Total",200L,4L,6L,3.06m,3m}, totals);
+        Assert.Equal(100m,report.Tables[3].Rows.Last()[3]);
+        Assert.Equal(6L,report.Tables[4].Rows.Sum(r=>(long)r[3]!));
+        Assert.Equal(6L,report.Tables[6].Rows[1][2]);
+        var missing = Build([..rows, rows.First(f=>f.Payload.Category==RejectCategory.MR) with { ProductionDate=fx.Date.AddDays(1) }]);
+        Assert.Null(missing.Tables[0].Rows[0][4]);
+        Assert.Null(missing.Tables[0].Rows[0][5]);
+        var bytes = report.Workbook();
+        Assert.True(bytes.Length>1000);
+        if (Environment.GetEnvironmentVariable("R87_REPORT_DIR") is string path)
+        {
+            File.WriteAllBytes(Path.Combine(path,"Management-review.xlsx"),bytes);
+            File.WriteAllText(Path.Combine(path,"report.json"),JsonSerializer.Serialize(report,JsonSerializerOptions.Web));
+        }
+    }
 }

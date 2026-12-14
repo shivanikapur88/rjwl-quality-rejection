@@ -822,6 +822,16 @@ public sealed class RegisterController : ApiControllerBase
     public async Task<IActionResult> SheetViews([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
         Map(await sheets.SheetViewsAsync(Me, from, to));
 
+    [HttpGet("reports/management")]
+    public async Task<IActionResult> ManagementReview([FromQuery] string? month, [FromQuery] string? shift,
+        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"]);
+        if (!result.IsSuccess || !excel) return Map(result);
+        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{month}_{shift}.xlsx");
+    }
+
     [HttpGet("export/machining-review")]
     public async Task<IActionResult> MachiningReview([FromQuery] string? month, [FromQuery] string? shift,
         [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config)

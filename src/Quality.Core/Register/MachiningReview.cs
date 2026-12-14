@@ -41,12 +41,18 @@ public static class MachiningReview
             p.Defect is "DENT" or "DENT MR" ? "DENT MR" : p.Defect is null or "" ? "Unclassified" :
             p.Defect == "SETTING" ? "SETTING (MR)" : p.Defect;
         var columns = Columns.Concat(rejects.Select(Column).Except(Columns).Order(StringComparer.Ordinal)).ToArray();
-        var sheet = new Xlsx.SheetBuilder("Machine shop MR (Stage 3A)");
+        var sheet = new Xlsx.SheetBuilder("Machine shop MR (Stage 3A)") {
+            FrozenRows = 4, ColumnWidths = [28, 24, ..Enumerable.Repeat(8, columns.Length), 14, 18] };
+        sheet.Merges.AddRange([$"C1:{Xlsx.ColName(columns.Length+3)}1", $"C2:{Xlsx.ColName(columns.Length+3)}2"]);
+        sheet.NoteRows.Add(1);
         sheet.Set(0, 0, "Month").Set(0, 1, month).Set(0, 2, "Consolidated sheet by cavity")
             .Set(1, 0, "Shift").Set(1, 1, shift).Set(1, 2, (synthetic ? "SYNTHETIC • " : "") + "Approved only • pending entries excluded • review copy");
         var r = 2;
         void Header(string a, string b)
         {
+            sheet.HeaderRows.Add(r);
+            sheet.VerticalRows.Add(r+1);
+            sheet.Merges.Add($"C{r+1}:{Xlsx.ColName(columns.Length+3)}{r+1}");
             sheet.Set(r, 0, a).Set(r, 1, b).Set(r++, 2, "Machining rejection");
             for (int j = 0; j < columns.Length; ++j) sheet.Set(r, j + 2, columns[j]);
             sheet.Set(r, columns.Length + 2, "Total").Set(r++, columns.Length + 3, "MR excluding setting");
@@ -54,6 +60,7 @@ public static class MachiningReview
         void Counts(string a, string b, IEnumerable<RegisterPayload> entries)
         {
             var values = entries.GroupBy(Column).ToDictionary(g => g.Key, g => g.Sum(p => (long)(p.Quantity ?? 0)));
+            if (a == "Total" || b == "Subtotal") sheet.TotalRows.Add(r);
             sheet.Set(r, 0, a).Set(r, 1, b);
             for (int j = 0; j < columns.Length; ++j) sheet.Set(r, j + 2, values.GetValueOrDefault(columns[j]));
             var total = values.Values.Sum();
@@ -65,7 +72,10 @@ public static class MachiningReview
         Counts("Total", "", rejects);
         r++;
         Header("Customer", "Model");
-        var summary = new Xlsx.SheetBuilder("Machining formula");
+        var summary = new Xlsx.SheetBuilder("Machining formula") {
+            FrozenRows = 2, ColumnWidths = [28, 26, 16, 16, 16, 16, 16, 18, 16, 18] };
+        summary.Merges.Add("C1:J1");
+        summary.HeaderRows.Add(1);
         summary.Set(0, 0, month).Set(0, 1, shift).Set(0, 2, "Approved only • comparison, not a final rate");
         string[] headings = ["Customer", "Model", "Punched", "B incl. setting", "C setting", "E = B - C", "D if gross", "% if gross", "D if net", "% if net"];
         for (int j = 0; j < headings.Length; j++) summary.Set(1, j, headings[j]);
@@ -80,6 +90,7 @@ public static class MachiningReview
             var b = entries.Sum(p => (long)(p.Quantity ?? 0));
             var c = entries.Where(p => p.Category == RejectCategory.Setting).Sum(p => (long)(p.Quantity ?? 0));
             var e = b - c;
+            if (cust == "Overall" || model == "Subtotal") summary.TotalRows.Add(line);
             summary.Set(line, 0, cust).Set(line, 1, model).Set(line, 2, n).Set(line, 3, b).Set(line, 4, c).Set(line, 5, e);
             void Scenario(int column, long? d)
             {
@@ -105,6 +116,8 @@ public static class MachiningReview
         Rate("Overall", "", rejects, totals.Any(t => Punched(t.Made) == null) ? null : Punched(production));
         summary.Set(++line, 0, "Gross uses punched minus setting. Net uses punched as entered. For blank rates check production by day, shift and model.");
         summary.Set(++line, 0, "No cavity production is recorded. Combined shifts include only S1 and S2. Customer totals are weighted.");
+        summary.Merges.AddRange([$"A{line}:J{line}", $"A{line+1}:J{line+1}"]);
+        summary.NoteRows.UnionWith([line-1,line]);
         return Xlsx.Write([sheet, summary]);
     }
 }

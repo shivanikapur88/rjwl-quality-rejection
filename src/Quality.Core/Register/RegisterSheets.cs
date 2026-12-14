@@ -214,6 +214,27 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
+        Func<int, string?> customer)
+    {
+        if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<ManagementReport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<ManagementReport>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
+        if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
+        var end = first.AddMonths(1);
+        var all = await _store.ListAsync(new RegisterQuery(shops, first, end.AddDays(-1), null, null, null, 0));
+        var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var now = _time.GetUtcNow().UtcDateTime;
+        var boundary = end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var baseline = now < boundary ? now.Date : boundary;
+        return ServiceResult<ManagementReport>.Ok(ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected));
+    }
+
     public async Task<ServiceResult<byte[]>> MachiningReviewAsync(CurrentUser u, string? month, string? shift, Func<int, string?> customer)
     {
         if (!MayReadAll(u)) return Fail<byte[]>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
