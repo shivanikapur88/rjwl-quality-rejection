@@ -1,5 +1,47 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R84 (14 Dec 2026): Astra's review of the R83 follow-up (`3264c81`) and the worked shift
+
+This is one consolidated correction on the R83 follow-up. The rules are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S.2, and the summary is in [README.md](../../register/README.md), "Round R84". `r84_before_after.txt` compares the behaviour before and after, including Astra's six casting-shift cases.
+
+**Fixed**
+- **M1, stale amendment:** approval re-checks the amendment against the booking in force, under the chain lock, and refuses with `409 approval_rules` when a rule fails. The amendment stays pending and the figures are unchanged.
+- **M2, empty roster:** no machine is offered, the board and form say why, and Save is stopped. The handover wording is updated.
+- **M3, casting shift:** the shift follows the casting date on both the server and the tablet. The new `Register:CastingShiftsBeforeCutover` setting is a plant decision; confirm it before installation.
+- **M4, final month:** Reopen and Mark Not Worked check `month_final` at the instant they write. Reopen holds the shift lock.
+- **L1, rebook:** both days are checked for `month_final` before `month_closed`.
+
+**Reproductions** are in `RegisterR84Tests.cs` (4 integration tests) and `r83_plant.js` (section 6 and the M3 cases).
+- M1, M3 and L1 were run against `3264c81` and failed there. They pass here.
+- M4 needs the new clock seam, so it could not run against `3264c81`.
+
+**Worked shift:** see [WORKED_SHIFT.md](../../register/WORKED_SHIFT.md).
+- The synthetic workbook comes from `tools/register/worked_shift/worked_shift.py`.
+- `RegisterWorkedShiftTests` puts the same fixture through the register's own code.
+- The LibreOffice check found 59 of 59 figures agree.
+
+**Screenshots**, in `screenshots/r84/`:
+- `r84_01_empty_roster_form_tablet` (real API, plant profile);
+- `r84_02` to `r84_04`: the worked shift's MR sheet, formula and day line.
+
+The walkthrough and plant-profile screenshots were refreshed from this run.
+
+No schema change and no upgrade script.
+
+| Check | Result |
+|---|---|
+| Unit | **653 of 653** (1 new: the worked shift) |
+| Integration | **275 of 275** (4 new), 21 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82: 55 of 55) |
+| `b14_recovery.js` (real API) | **227** `PASS:` lines, 0 failures |
+| Full real-API walkthrough | **286 of 286**. R59 screens **123 of 123**; r77 rehearsal **33 of 33** |
+| Plant profile (`r83_plant.js`) | **60 of 60** (16 new: M2 empty roster, M3 form and the six API cases) |
+| Worked shift workbook check | **59 of 59** figures agree with the register |
+| i18n | 1,078 screen sentences and 186 server refusals, all with Hindi |
+| Bundle | `c95ba31fc4582eeb`, checked in the committed tree |
+| Password, plant, name, brand and figure scans since `52f53f5` | 0 hits |
+| Mutation testing | not run (owner's instruction) |
+
 ## R83 follow-up (15 Dec 2026): Astra's review of R83 (`f0d4c44`) and the Fable check
 
 One consolidated follow-up on R83 (`f0d4c44`). The rules are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S.1; the summary is in [README.md](../../register/README.md), "Round R83 follow-up". Before and after: the second table of `r83_before_after.txt`.
