@@ -728,3 +728,49 @@ Before = dd113c8 tablet (bundle e94ec4ff448b5614), after = 7e4597d (bundle 00bf6
    b14_recovery.js: 223 PASS lines (220 + 3 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
    R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs, the dates and the shift chosen,
    A instead of C, differ); r77_rehearsal 33 of 33; exit code 0.
+
+Astra's fourteenth R82 review (0d13082): M1 the failed-entry warning loses its shift and disappears, M2 the instructions after a
+failed local correction, L1 the time shown is the failure's, L2 the warnings stay in memory after sign-out.
+Before = 0d13082 tablet (bundle 00bf6b621d7d9383), after = 9fe2711 (bundle d485bb73502f022c)
+   r82_workflow.js new and changed checks on the 0d13082 tablet (R6X_WWW): 0 of 5 pass
+     save_failed_after_cancel     FAIL  (b) the instruction "Please enter it again" names no shift
+     failed_entry_context         FAIL  card "Production · SYN-M1: 47 · Save pressed at 06:19 AM": no station, day or shift, and the
+                                        failure's time (Save was pressed at 06:09; the clock moved on 10 minutes while the store waited)
+     failed_entry_handover        FAIL  the handover screen shows no warning (Close my shift on)
+     failed_entry_not_kept        FAIL  no word that the note is not kept
+     failed_correction_variants   FAIL  store failure: the instruction right, no "correction" label; original removed meanwhile:
+                                        "This correction was already saved (in another tab or earlier) ..." and no warning; newer version:
+                                        "... Reload this page, then enter it again."
+   The same five checks after: 5 of 5 pass.
+   Failed new entry (47, shift S1), then          before: "Please enter it again", entry and failure     after: card names "Machining · Tue, Mar 2 2032 · shift
+     shift S2, EN→HI→EN switch                    time only; gone after the language switch          S1", "New entry", "Save pressed at" the press time;
+                                                                                                     "Enter it again only in the shift shown here ..."; kept
+                                                                                                     after both reloads (in Hindi too), still naming S1
+   Another person signed in on the tablet          before: (no warning after any reload)             after: no warning; the same person again: the warning
+   Failed new entry, then Handover                 before: no warning, Close my shift on              after: the warning above the Close card, "1 entry of this
+                                                                                                     shift was not saved on this tablet ...", Close off;
+                                                                                                     "Recorded on paper and informed the Quality Manager"
+                                                                                                     removes it (from the tablet too) and Close is on
+   The tablet cannot keep the warning              before: (memory only, no word)                     after: "This tablet could not keep this note: it goes when
+                                                                                                     the page is reloaded. Write the entry on the paper slip now."
+   Correction 40 → 47, store fails after Cancel    before: correction instruction; 40 kept            after: the same, with "Correction of an entry on this
+                                                                                                     tablet" and "I have corrected it again"
+   Correction, original removed meanwhile          before: "This correction was already saved (in     after: "This entry has changed or is no longer on this
+                                                    another tab or earlier) ..."                      tablet. Your correction was not saved. Check your entries
+                                                                                                     before trying again. If you are unsure, ask the Quality
+                                                                                                     Manager."; the list read again (the 40 no longer listed)
+   Correction, newer register version              before: "... Reload this page, then enter it       after: "This correction was not saved. Reload the register,
+                                                    again."                                           find the original entry and correct it again. If you
+                                                                                                     cannot find it, ask the Quality Manager."; 40 kept
+   Sign-out                                        before: notSaved left in memory                    after: resetPersonState clears notSaved and the resolved set
+   Hindi check: 1063 screen sentences (1051 - 4 + 16) and 187 server refusals.
+   Walkthrough T21 (two tabs correcting one retired entry) now expects "This entry has changed or is no longer on this tablet, so
+   your correction was NOT saved ..." and no "already saved" (e6a3ae0); the behaviour (one stored, Save off) is unchanged.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass (r82 55);
+   shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_failed_entry_context, r82_failed_entry_handover, r82_failed_correction_changed;
+   r82_save_failed_after_cancel shows the new card.
+   Full real-API run on e6a3ae0 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 227 PASS lines (223 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (only the 16 booking IDs differ; shift A as
+   before); r77_rehearsal 33 of 33; exit code 0. A first run on 9fe2711 failed only T21 on the old wording (285 of 286).

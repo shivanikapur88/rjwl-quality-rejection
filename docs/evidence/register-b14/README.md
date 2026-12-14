@@ -1,5 +1,56 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R82 follow-up 10 (14 Dec 2026): Astra's fourteenth review of R82 (`0d13082`)
+
+The code under review is `9fe2711` (bundle **d485bb73502f022c**, service worker included in the same commit). `e6a3ae0` updates one walkthrough check for the new wording. It covers:
+- **M1:** a warning for an entry the tablet failed to save is a separate exception record. It names:
+  - the entry ("Production · SYN-M1: 47");
+  - "New entry" or "Correction of an entry on this tablet";
+  - the station, production day and shift it was opened for ("Machining · Tue, Mar 2 2032 · shift S1");
+  - "Save pressed at …".
+
+  A new entry is to be entered again "only in the shift shown here". The record is kept on the tablet (local storage, per person and server, best effort), so a language switch, a reload or the same person signing in again shows it again. Another person never sees it, and it is never sent. Each warning has two outcomes: "I have entered it again" (or its correction variants) and "Recorded on paper and informed the Quality Manager". The handover shows the warnings and keeps "Close my shift" off while one of that shift is unresolved. When the tablet cannot keep a warning, the card says so and asks for the paper slip now.
+- **M2:** a correction whose refused entry changed or went meanwhile says 'This entry has changed or is no longer on this tablet. Your correction was not saved. Check your entries before trying again. If you are unsure, ask the Quality Manager.' (never "already saved"), and the list is read again. A correction stopped by a newer register version says 'This correction was not saved. Reload the register, find the original entry and correct it again. If you cannot find it, ask the Quality Manager.' A correction stopped by the shift asks for the original entry to be found and corrected again;
+- **L1:** the time shown is when Save was pressed;
+- **L2:** sign-out clears the warnings from memory;
+- four new checks in `r82_workflow.js` (`failed_entry_context`, `failed_entry_handover`, `failed_entry_not_kept`, `failed_correction_variants`), and `save_failed_after_cancel` updated.
+
+No server file, schema or upgrade script changed.
+
+Astra's decision stands. PR #81 stays in draft.
+- **Approved:** one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis.
+- **Continue:** Sam's functional review.
+- **Pending:** physical tablet acceptance. Astra added six cases: a failed Save followed by a shift change, by an English/Hindi switch and by handover; a failed correction after the original changed or disappeared; a failed correction during a register upgrade; actual low-storage behaviour and the paper-slip escalation.
+- **Held:** PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each finding became: [README.md](../../register/README.md), "Astra's fourteenth R82 review". Before and after: `r82_before_after.txt`, last section. Astra's package (`R82-0d13082-review.zip`, with `follow.cjs`, `variants.cjs` and `ident.cjs`) was a sandbox link and was not reachable here; the checks were written from the review's descriptions.
+
+The walkthrough files `results.json`, `r59_screens.json`, `r59_reconciliation.json` and `r77_rehearsal.json`, and the top-level screenshots, come from the full run on `e6a3ae0` (14 December, the same day as the `0d13082` files; `walkthrough_days.json` and `register_export_expected.json` are unchanged). Against the `0d13082` files, `r59_reconciliation.json` differs only in the 16 booking IDs; shift A was chosen as before, and no number changed. 76 of the 112 top-level screenshots differ (times and booking numbers). A first full run on `9fe2711` failed one walkthrough check, T21 (two tabs correcting one retired entry), which still looked for the "already saved" wording that M2 removes. The behaviour was right: one entry stored, Save off. `e6a3ae0` changes that check to require the new wording and no "already saved"; the full run was then repeated.
+
+In `screenshots/r82/`:
+- new: `r82_failed_entry_context`, `r82_failed_entry_handover` and `r82_failed_correction_changed`;
+- `r82_save_failed_after_cancel` shows the new card;
+- six were retaken with no change of content.
+
+| Check | Result |
+|---|---|
+| Unit | **643 of 643** (on `9fe2711`) |
+| Integration | not rerun (no server file changed since `364a249`: 265 of 265) |
+| `r82_workflow.js` (mocked server, 55 checks) | **55 of 55**. The five new or changed checks on the `0d13082` tablet: **0 of 5** |
+| Earlier rounds' workflows (mocked) | all 21 pass, with the same counts as before |
+| `shop_handover`, `reviewer_cover`, r53–r59 (mocked, as the real-API run calls them) | **47** checks pass, 0 fail |
+| `b14_recovery.js` (staged release, r55–r67, r69–r82) | **227** `PASS:` lines (223 + the four new r82 checks), 0 FAIL; R70 `m3_group_first_under_one_lock` passed |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens), including the guarded final Close |
+| `r59_screens.js`, real API, two levels | **123 of 123** (19 screenshots) |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33**; exit code 0 |
+| Hindi check | **1063** screen sentences (1051 − 4 + 16) and 187 server refusals, all with Hindi |
+| Committed bundle | OK `d485bb73502f022c` (14 files) on the committed tree |
+| Mutation testing | not run (owner's instruction) |
+
+Every walkthrough and R59 run here was standalone, not concurrent with another suite, and no file was edited during the real-API run. The Docker daemons were restarted before it.
+
 ## R82 follow-up 9 (14 Dec 2026): Astra's thirteenth review of R82 (`dd113c8`)
 
 The code under review is `7e4597d` (bundle **00bf6b621d7d9383**, service worker included in the same commit). It covers:
