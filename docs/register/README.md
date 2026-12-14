@@ -1427,6 +1427,59 @@ Astra's review of `dd113c8` closed the twelfth review's M1, L1, L2 and L3, kept 
 - pending: physical tablet acceptance. Astra asks that the failed ordinary-Save-after-Cancel case be added, alongside the Cancel-during-wait, rebook-during-lock, failed-read and identifier-display cases;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+### Astra's fourteenth R82 review (failed-entry warnings keep their shift, survive a reload and hold the handover)
+
+Astra's review of `0d13082` closed the thirteenth review's M1, L1 and L2, kept PR #81 in draft and kept the supervised diagnostic approval. Astra found two Medium and two Low items about the warning for an entry the tablet failed to save. Each is covered by a check in `r82_workflow.js` that fails on the `0d13082` tablet and passes now. The server and the schema are unchanged.
+
+- **M1, the warning lost its shift and disappeared.**
+  - At `0d13082` the warning named only the entry ("Production · SYN-M1: 47"). After a change to shift S2 it still said "Please enter it again", without saying it belonged to S1. A language switch reloads the page, and the warning was gone. The handover screen did not show it, and "Close my shift" stayed on: the queue check could not see an entry that was never stored.
+  - Each warning is now a separate exception record. It holds:
+    - the entry's kind and values, shown by its heading, for example "Production · SYN-M1: 47";
+    - "New entry" or "Correction of an entry on this tablet";
+    - the station, production day and shift it was opened for, for example "Machining · Tue, Mar 2 2032 · shift S1", and its stint;
+    - "Save pressed at …".
+  - A new entry's instruction: 'This entry was not saved or sent. Enter it again only in the shift shown here. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager.' The shift and newer-version variants say the same about the shift.
+  - **Kept on the tablet (best effort).** The record is kept in the browser's local storage under `rjwl.register.ns1.<host>.<user>`: for this person on this server only.
+    - A language switch, a reload, or the same person signing in again shows it again.
+    - Another person signed in on the tablet never sees it.
+    - It never makes a booking, never enters the outbox and is never sent or retried.
+    - When the tablet cannot keep it (storage refused), the card says 'This tablet could not keep this note: it goes when the page is reloaded. Write the entry on the paper slip now.', and the warning is held in the page's memory only.
+  - **Two outcomes.** Each warning offers two buttons. Either one removes it, from the tablet too:
+    - "I have entered it again" (for a correction, "I have corrected it again"; for a changed entry, "I have checked my entries");
+    - "Recorded on paper and informed the Quality Manager".
+  - **Handover.** The handover screen shows the warnings above the Close card. When one belongs to the shift being closed (same production day, shift and shop), it says "1 entry of this shift was not saved on this tablet (shown above). Enter it again, or record it on the paper slip and inform the Quality Manager, before you close your shift.", and "Close my shift" stays off.
+    - The Close button checks again when pressed, and after a refused Close.
+    - Close is on again once every warning of that shift is resolved.
+  - Checks:
+    - `failed_entry_context`: shift S1, the store fails after Cancel. The card names Machining, the day and shift S1. The shift then changes to S2 and the language is switched English → Hindi → English (two reloads); the warning stays, naming S1, while the shift open is S2. Another person signed in sees no warning; the same person again does. At `0d13082` the card had no day or shift.
+    - `failed_entry_handover`: the warning on the handover screen, the note, and Close off. After "Recorded on paper and informed the Quality Manager", Close is on and nothing is kept. At `0d13082` the handover showed nothing.
+    - `failed_entry_not_kept`: storage refuses the record, and the card says so.
+- **M2, the instructions after a failed correction.** A refused entry of 40 on the tablet was corrected to 47. The tablet's replace was held, then Cancel was pressed.
+  - **The original was removed meanwhile (another tab).** The replace finds no refused entry of that revision and writes nothing. At `0d13082` the tablet said "This correction was already saved (in another tab or earlier)". That answer only says the entry is no longer that refused revision: it changed, went, or was already corrected.
+    - After the form was left, it now says (Astra's wording): 'This entry has changed or is no longer on this tablet. Your correction was not saved. Check your entries before trying again. If you are unsure, ask the Quality Manager.'
+    - With the form still open, the same in its own words, with "Press Cancel and check your entries".
+    - The entries on screen are read again, so the list shows what the tablet holds now.
+  - **A newer version of the register took over.** It now says 'This correction was not saved. Reload the register, find the original entry and correct it again. If you cannot find it, ask the Quality Manager.' (at `0d13082`: "Reload this page, then enter it again"). With the form open: "Note your values, reload the register, find the original entry and correct it again".
+  - **The shift was being closed or handed over.** It now says 'This correction was not saved or sent, because the shift of the entry was being closed or was handed over while it was saved. Find the original entry on this tablet and correct it again. If you cannot find it, write it on the paper slip and inform the Quality Manager.'
+  - **An ordinary storage failure** keeps its correction instruction (Astra: PASS).
+  - None of these tells the person to make a fresh entry.
+  - Check: `failed_correction_variants`. In all three cases nothing is sent, and the 40 is kept where it still exists. At `0d13082` the "removed" and "newer version" cases fail with the old sentences.
+- **L1, the time.** The time is taken when Save is pressed (`pressedAt`), before anything waits. In `failed_entry_context` the browser's clock moves on 10 minutes while the store waits; the card shows the press time. At `0d13082` it showed the failure time.
+- **L2, sign-out.** `resetPersonState()` now also clears `notSaved` and the set of warnings resolved on this page. A warning kept on the tablet stays there for its own person only.
+
+Hindi: 16 new sentences; four sentences of the thirteenth review were replaced (the three new-entry instructions now name the shift, and "{0} · Save pressed at {1}" became "Save pressed at {0}"). The i18n check counts 1,063 screen sentences (1,051 − 4 + 16) and 187 server sentences, all with Hindi.
+
+**Release.** Unchanged:
+- approved: one supervised, release-signed diagnostic tablet on the isolated synthetic instance, and separately supervised mixed-build diagnosis;
+- pending: physical tablet acceptance. Astra adds six cases:
+  - a failed Save followed by a shift change;
+  - a failed Save followed by an English/Hindi switch;
+  - a failed Save followed by handover;
+  - a failed correction after the original changed or disappeared;
+  - a failed correction during a register upgrade;
+  - actual low-storage behaviour and the paper-slip escalation;
+- held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

@@ -501,7 +501,8 @@
     // B4 (Astra H7): a download or upload started by the previous person is cancelled and can no longer act on this screen
     for (const c of S.aborts || []) { try { c.abort(); } catch { } }
     S.aborts = new Set();
-    Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, entriesAt: null, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null });
+    Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, entriesAt: null, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null,
+      notSaved: [], notSavedDone: new Set() });   // Astra R82 (fourteenth review) L2: the previous person's failed-entry warnings leave memory too
     clearTimeout(retryTimer); backoff = 5000;
   }
 
@@ -847,7 +848,9 @@
     }
     // B8 (Astra H2): the correction replaces the refused entry only if it is still that refused revision; a second form on it (another
     // tab, or a form left open) finds it already corrected and saves nothing
-    if (!done) { const e = new Error('This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.'); e.stale = true; throw e; }
+    // Astra R82 (fourteenth review) M2: "no" from the replace says only that the refused entry is no longer that revision on this
+    // tablet (changed, gone or already corrected), never that this correction was saved
+    if (!done) { const e = new Error('This entry has changed or is no longer on this tablet, so your correction was NOT saved. Press Cancel and check your entries before trying again. If you are unsure, ask the Quality Manager.'); e.stale = true; throw e; }
     // B9 (Astra H4): the toast, the send and the screen after a save are the caller's, and only while the same visit is on screen
     return item;
   }
@@ -1252,30 +1255,91 @@
   const RETURNED_LIMIT = 200;
   let sweeping = null;
   // Astra R82 (thirteenth review) M1: an ordinary Save that failed after the person left its form (Cancel, or another screen). Nothing
-  // of it was saved or sent; the person is asked to enter it again. Kept in memory for this person and visit only, shown on the
-  // shift and Start screens until they press "I have entered it again"
-  const NOT_SAVED_LEFT = 'This entry was not saved or sent. Please enter it again. If the problem continues, write it on the paper slip and inform the Quality Manager.';
+  // of it was saved or sent; the person is asked to enter it again.
+  // Astra R82 (fourteenth review) M1, M2, L1: each warning is a separate exception record that names the entry (its kind and values),
+  // the station, production day and shift it was opened for, whether it was a new entry or a correction, and when Save was pressed
+  // (taken at the press, not at the failure). Its instruction says what to do for that case: a new entry is entered again only in
+  // the shift shown; a correction is made again on the original entry; a correction whose entry changed or is gone sends the person
+  // to check their entries first. It never makes a booking and is never sent or retried.
+  // Kept on this tablet (best effort, localStorage) for this person on this server only, so a language switch, a reload or the
+  // same person signing in again shows it again; another person never sees it. Sign-out clears it from memory (resetPersonState).
+  // When the tablet cannot keep it, the card says so and asks for the paper slip now. The shift's handover shows it and keeps
+  // "Close my shift" off until the person says it was entered again or recorded on paper (with the Quality Manager informed).
+  const NOT_SAVED_LEFT = 'This entry was not saved or sent. Enter it again only in the shift shown here. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_LEFT_SHIFT = 'This entry was not saved or sent, because the shift it was opened for was being closed, was handed over or was changed while it was saved. Enter it again only in the shift shown here; if that shift has ended, or you are not sure, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_LEFT_RELOAD = 'This entry was not saved or sent, because a newer version of the register was opened on this tablet. Reload this page, then enter it again only in the shift shown here. If that shift has ended, write it on the paper slip and inform the Quality Manager.';
   const NOT_SAVED_LEFT_FIX = 'This correction was not saved or sent. The entry it corrects is still on this tablet; please correct it again. If the problem continues, write it on the paper slip and inform the Quality Manager.';
-  const NOT_SAVED_LEFT_SHIFT = 'This entry was not saved or sent, because the shift it was opened for was being closed, was handed over or was changed while it was saved. Enter it again only in the shift it belongs to; if you are not sure, write it on the paper slip and inform the Quality Manager.';
-  const NOT_SAVED_LEFT_RELOAD = 'This entry was not saved or sent, because a newer version of the register was opened on this tablet. Reload this page, then enter it again.';
-  const notSavedText = x => x.why === 'outdated' ? NOT_SAVED_LEFT_RELOAD : x.why === 'shift' ? NOT_SAVED_LEFT_SHIFT : x.fix ? NOT_SAVED_LEFT_FIX : NOT_SAVED_LEFT;
-  const notSavedHere = () => (S.notSaved || []).filter(x => x.sess === S.session && x.visit === S.visit);
+  const NOT_SAVED_FIX_SHIFT = 'This correction was not saved or sent, because the shift of the entry was being closed or was handed over while it was saved. Find the original entry on this tablet and correct it again. If you cannot find it, write it on the paper slip and inform the Quality Manager.';
+  const NOT_SAVED_FIX_RELOAD = 'This correction was not saved. Reload the register, find the original entry and correct it again. If you cannot find it, ask the Quality Manager.';
+  const NOT_SAVED_FIX_CHANGED = 'This entry has changed or is no longer on this tablet. Your correction was not saved. Check your entries before trying again. If you are unsure, ask the Quality Manager.';
+  const notSavedText = x => x.why === 'changed' ? NOT_SAVED_FIX_CHANGED
+    : x.fix ? (x.why === 'outdated' ? NOT_SAVED_FIX_RELOAD : x.why === 'shift' ? NOT_SAVED_FIX_SHIFT : NOT_SAVED_LEFT_FIX)
+      : x.why === 'outdated' ? NOT_SAVED_LEFT_RELOAD : x.why === 'shift' ? NOT_SAVED_LEFT_SHIFT : NOT_SAVED_LEFT;
+  const NS_KEY = uid => `rjwl.register.ns1.${location.host}.${uid}`;
+  const NS_MAX = 100;
+  const nsUid = () => S.session ? S.session.userId : null;
+  const nsOk = x => x && typeof x === 'object' && typeof x.key === 'string' && typeof x.kind === 'string' && typeof x.at === 'string';
+  /** the warnings kept on this tablet for this person on this server; null when they cannot be read */
+  function nsRead(uid) {
+    try { const a = JSON.parse(localStorage.getItem(NS_KEY(uid)) || '[]'); return Array.isArray(a) ? a.filter(nsOk) : []; } catch { return null; }
+  }
+  /** writes the list (read again just before, so another tab's warnings are kept) and says whether it was written */
+  function nsWrite(uid, list) {
+    try {
+      const k = NS_KEY(uid), t = JSON.stringify(list.slice(-NS_MAX));
+      if (list.length) localStorage.setItem(k, t); else localStorage.removeItem(k);
+      return localStorage.getItem(k) === (list.length ? t : null);
+    } catch { return false; }
+  }
+  /** this person's unresolved warnings: those kept on the tablet and those only this page holds (not kept), oldest first */
+  function notSavedHere() {
+    const uid = nsUid(); if (uid === null || uid === undefined) return [];
+    const done = S.notSavedDone || new Set();
+    const kept = (nsRead(uid) || []).filter(x => !done.has(x.key)).map(x => ({ ...x, kept: true }));
+    const mem = (S.notSaved || []).filter(x => x.uid === uid && !done.has(x.key) && !kept.some(y => y.key === x.key));
+    return [...kept, ...mem].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);
+  }
   function keepNotSaved(x) {
-    S.notSaved = [...(S.notSaved || []).filter(y => y.sess === S.session), { ...x, sess: S.session, visit: S.visit, key: Outbox.newId() }];
+    const uid = nsUid(); if (uid === null || uid === undefined) return;
+    const rec = { ...x, key: Outbox.newId() };
+    const now = nsRead(uid);
+    const kept = now !== null && nsWrite(uid, [...now, rec]);
+    if (!kept) S.notSaved = [...(S.notSaved || []).filter(y => y.uid === uid), { ...rec, uid, kept: false }];
     showNotSaved();
   }
-  function notSavedCard() {
-    const list = notSavedHere();
+  /** "entered again" or "recorded on paper": the warning goes from the tablet and from this page */
+  function resolveNotSaved(key) {
+    const uid = nsUid(); if (uid === null || uid === undefined) return;
+    const now = nsRead(uid);
+    if (now !== null && now.some(y => y.key === key)) nsWrite(uid, now.filter(y => y.key !== key));
+    S.notSaved = (S.notSaved || []).filter(y => y.key !== key);
+    S.notSavedDone = new Set([...(S.notSavedDone || []), key]);   // gone from this page even if the tablet could not write it
+    if (S.view === 'handover') renderOperatorHandover(); else showNotSaved();
+  }
+  /** the warnings of the shift a handover closes (same production day and shift, same shop) */
+  const notSavedOf = (date, shift, shopId, stations) => notSavedHere().filter(x => Outbox.belongsToHandover(x, date, shift, shopId, stations));
+  function notSavedCard(only) {
+    const list = only || notSavedHere();
     if (!list.length) return null;
+    const placeOf = x => { const st = stationOf(x.stationCode); return T('{0} · {1} · shift {2}', st ? st.name : idText(x.stationCode || ''), fmtDate(x.productionDate), idText(x.shiftCode || '')); };
+    const done = x => x.why === 'changed' ? 'I have checked my entries' : x.fix ? 'I have corrected it again' : 'I have entered it again';
     return el('section', { class: 'card', 'aria-labelledby': 'notSavedTitle' },
       el('h2', { id: 'notSavedTitle', text: Tn(list.length, 'An entry was not saved', '{0} entries were not saved') }),
-      el('ul', { class: 'list' }, list.map(x => el('li', { class: 'entry' },
+      el('ul', { class: 'list' }, list.map(x => el('li', { class: 'entry', 'data-ns': x.key },
+        el('h3', { text: describe(x.kind, x.payload).title }),
+        el('p', { class: 'muted', text: x.fix ? 'Correction of an entry on this tablet' : 'New entry' }),
+        el('p', { text: placeOf(x) }),
+        el('p', { text: T('Save pressed at {0}', fmtTime(x.at)) }),
         el('p', { class: 'note bad', text: notSavedText(x) }),   // announced once by the message on screen (toast), not at every redraw
-        el('p', { text: T('{0} · Save pressed at {1}', x.title, fmtTime(x.at)) }),
-        el('button', { type: 'button', class: 'btn', text: 'I have entered it again', onclick: () => { S.notSaved = (S.notSaved || []).filter(y => y.key !== x.key); showNotSaved(); } })))));
+        x.kept ? null : el('p', { class: 'note warn', text: 'This tablet could not keep this note: it goes when the page is reloaded. Write the entry on the paper slip now.' }),
+        el('div', { class: 'row' },
+          el('button', { type: 'button', class: 'btn', text: done(x), onclick: () => resolveNotSaved(x.key) }),
+          el('button', { type: 'button', class: 'btn', text: 'Recorded on paper and informed the Quality Manager', onclick: () => resolveNotSaved(x.key) }))))));
   }
-  /** the "not saved" card on screen is drawn again, or put in at the top of the Start or shift screen; nothing else changes */
+  /** the "not saved" card on screen is drawn again, or put in at the top of the Start or shift screen; the handover is drawn again
+   *  (its Close depends on it); nothing else changes */
   function showNotSaved() {
+    if (S.view === 'handover') { renderOperatorHandover(); return; }
     const next = notSavedCard();
     const sec = document.getElementById('notSavedTitle') && document.getElementById('notSavedTitle').closest('section');
     if (sec) { if (next) sec.replaceWith(next); else sec.remove(); return; }
@@ -2630,6 +2694,7 @@
       ev.preventDefault();
       if (busy) return;   // H3: the first Save is still running
       const who = S.session, seen = S.visit;   // the person and visit this Save was pressed in
+      const pressedAt = new Date().toISOString();   // Astra R82 (fourteenth review) L1: when Save was pressed, not when it failed
       err.hidden = true;
       // Astra R82 follow-up M1: what is on screen is what is sent. Every control (number, text, date, radio, select, checkbox) is
       // read as it is on screen NOW, all of them before anything is redrawn, also one changed without an input or change event (by a
@@ -2698,13 +2763,20 @@
           } catch (x) {
             if (!same()) return;
             // Astra R82 (thirteenth review) M1: a failure that shows nothing was recorded carries what was not saved (`notSaved`), so a
-            // person who has left the form is told to enter it again (never "your values are still here"). A correction already
-            // saved (stale) is not such a failure
-            const lost = why => ({ why, fix: !!r0, title: describe(kind, payload).title, at: new Date().toISOString() });
-            if (x && x.stale) throw x;
+            // person who has left the form is told to enter it again (never "your values are still here").
+            // Astra R82 (fourteenth review) M1, M2, L1: with the station, day, shift and stint it was opened for, whether it was a
+            // correction, and the time Save was pressed. A correction whose entry changed or is gone (stale: the tablet's replace
+            // found no refused entry of that revision, so nothing was written) says so: the person checks their entries first
+            const lost = why => ({ why, fix: !!r0, kind, payload, stationCode: r0 ? r0.stationCode : station.code, shopId: r0?.shopId ?? station.shopId ?? null,
+              productionDate: k.date, shiftCode: k.shift, stint: r0 ? r0.visit ?? null : visit0 ?? null, at: pressedAt });
+            if (x && x.stale) { x.notSaved = lost('changed'); throw x; }
             if (x && x.closing) { x.notSaved = lost('shift'); throw x; }
             // R53 (Fable UI/UX F14): a page a newer version has taken over can never save: one instruction, note the values and reload
-            if (Outbox.isOutdated && Outbox.isOutdated()) { const e = new Error('Not saved: a newer version of the register was opened on this tablet, so this page cannot save. Write your values on the paper slip, reload this page, then enter them again.'); e.storage = true; e.notSaved = lost('outdated'); throw e; }
+            if (Outbox.isOutdated && Outbox.isOutdated()) {
+              const e = new Error(r0 ? 'Not saved: a newer version of the register was opened on this tablet, so this page cannot save. Note your values, reload the register, find the original entry and correct it again. If you cannot find it, ask the Quality Manager.'
+                : 'Not saved: a newer version of the register was opened on this tablet, so this page cannot save. Write your values on the paper slip, reload this page, then enter them again.');
+              e.storage = true; e.notSaved = lost('outdated'); throw e;
+            }
             const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
             e.storage = true; e.notSaved = lost('storage'); throw e;
           }
@@ -2730,6 +2802,9 @@
         if (!live()) {
           if (S.session !== who || S.visit !== seen || !m || e.late || e.moved) return;
           if (e.notSaved) { keepNotSaved(e.notSaved); toast(notSavedText(e.notSaved)); } else toast(m);
+          // Astra R82 (fourteenth review) M2: the entry changed or went (another tab): the entries on screen are read again, so the
+          // person checks what the tablet holds now, not the list as it was
+          if (e.notSaved && e.notSaved.why === 'changed') Outbox.forOwner(owner()).then(l => { if (S.session === who && S.visit === seen) { S.outbox = l; if (S.view === 'shift') renderShift(); } }).catch(() => { });
           return;
         }
         err.textContent = tr(m); err.hidden = false; err.scrollIntoView({ block: 'center' });
@@ -2953,6 +3028,12 @@
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', disabled: !S.online, onclick: async () => { backoff = 5000; await flush(); if (onCard()) renderOperatorHandover(); } }),
       S.online ? null : el('p', { class: 'hint', text: 'They are sent when the network returns.' }));
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds, S.ctx.displayName));
+    // Astra R82 (fourteenth review) M1: an entry of this shift that the tablet failed to save is in no queue, so the count above cannot
+    // see it. Its warning is shown above, and "Close my shift" stays off until the person says it was entered again or recorded on
+    // the paper slip with the Quality Manager informed
+    const unsavedNow = () => notSavedOf(k.date, k.shift, station.shopId, stations).length;
+    const unsaved = unsavedNow();
+    if (unsaved) card.append(el('p', { class: 'note bad', id: 'closeNotSaved', text: Tn(unsaved, '{0} entry of this shift was not saved on this tablet (shown above). Enter it again, or record it on the paper slip and inform the Quality Manager, before you close your shift.', '{0} entries of this shift were not saved on this tablet (shown above). Enter each again, or record it on the paper slip and inform the Quality Manager, before you close your shift.') }));
     const visit0 = S.ctx.openShift ? S.ctx.openShift.id : null;
     // R53 (Astra H2): a Close's answer redraws the screen only while THIS card is still shown; after Back (a form opened, values being
     // typed) the outcome is kept for the next handover card or shift screen of this stint, and said in a toast
@@ -3030,10 +3111,11 @@
       await Outbox.endClose(owner0, token).catch(() => { });
       return { outcome: 'refused', r };
     }
-    const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0, 'data-close-guard': 'close',
+    const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0 || unsaved > 0, 'data-close-guard': 'close',
       'data-stint': visit0 ?? '', 'data-shop': station.shopId ?? '', 'data-date': k.date, 'data-shift': k.shift, onclick: async () => {
       // B9 (Astra H3): the count is taken again when Close is pressed, in ONE tablet transaction that also marks this shift as being
       // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close is settled.
+      if (unsavedNow()) { renderOperatorHandover(); return; }   // Astra R82 (fourteenth review) M1: a warning of this shift came meanwhile
       close.disabled = true;
       let res = null;
       if (!hasLocks) res = await runClose(false);
@@ -3046,7 +3128,7 @@
       await afterClose(res);
     } });
     async function afterClose(res) {
-      const again = () => { if (onCard()) close.disabled = false; };
+      const again = () => { if (onCard() && !unsavedNow()) close.disabled = false; };
       // the shift screen holds nothing being typed: it is drawn again too (with the note); a form is never replaced
       const onShift = () => here() && S.view === 'shift';
       const redraw = () => { if (onCard()) renderOperatorHandover(); else if (onShift()) renderShift(); };
@@ -3091,7 +3173,7 @@
       }
     }
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
-    $('app').replaceChildren(card);
+    $('app').replaceChildren(...[notSavedCard(), card].filter(Boolean));
     closeBanner();
   }
 

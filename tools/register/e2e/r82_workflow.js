@@ -2027,10 +2027,10 @@ async function save_failed_after_cancel(browser, base) {
         await card.waitFor({ timeout: 6000 });
         const text = await card.innerText();
         assert.match(text, /An Entry Was Not Saved/i, 'the note says an entry was not saved');
-        assert.match(text, /This entry was not saved or sent\. Please enter it again\. If the problem continues, write it on the paper slip and inform the Quality Manager\./);
-        assert.match(text, /Production · SYN-M1: 47 · Save pressed at/, 'the note names the entry (machine and count)');
+        assert.match(text, /This entry was not saved or sent\. Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager\./);
+        assert.match(text, /Production · SYN-M1: 47\n[^]*Machining · .+ · shift S1\n+Save pressed at /, 'the note names the entry (machine and count), its station, day and shift, and the press time: ' + JSON.stringify(text));
         const toast = await page.locator('#toast').innerText();
-        assert.match(toast, /This entry was not saved or sent\. Please enter it again/, 'the message on screen asks for the entry again');
+        assert.match(toast, /This entry was not saved or sent\. Enter it again only in the shift shown here/, 'the message on screen asks for the entry again');
         assert.doesNotMatch(await page.locator('#app').innerText() + toast, /Your values are still here|Try Save again/, 'never "your values are still here" once the form is gone');
         await page.waitForTimeout(500);
         assert.equal(sent().length, 0, 'nothing sent');
@@ -2095,6 +2095,201 @@ async function marker_data(browser, base) {
   } finally { await context.close(); }
 }
 
+/** Astra R82 fourteenth review: a production entry of 47 at SYN-M1 (Machining, shift S1) whose store is held after Save and then
+ *  fails after Cancel. `before` runs in the page before Save (a clock that can be moved on, say). Returns the page with its card. */
+const NS_STATION = { code: 'MC-SYN', name: 'Machining', shopId: 2, stage: 'MC', kinds: ['Production'], machines: [{ id: 1, code: 'SYN-M1', name: 'Synthetic machine 1' }] };
+const nsCard = page => page.locator('section[aria-labelledby=notSavedTitle]');
+async function failAfterCancel(page, { skewMs = 0 } = {}) {
+  const form = page.locator('#app form');
+  await page.locator('.actions button').filter({ hasText: 'Production count' }).first().click();
+  await form.locator('button[type=submit]').waitFor({ timeout: 6000 });
+  await form.locator('input[name=machineId]').first().check();
+  await form.locator('input[name=produced]').fill('47');
+  await form.locator('select[name=modelId]').selectOption({ label: 'SYN-MODEL-A' });
+  await page.evaluate(() => {
+    const orig = Outbox.save; window.__saves = 0;
+    const gate = new Promise(r => { window.__release = r; });
+    Outbox.save = function (...a) { window.__saves++; return gate.then(ok => ok ? orig.apply(this, a) : Promise.reject(new Error('synthetic storage failure'))); };
+    // a clock that can be moved on while the store waits (the browser's own Date, shifted)
+    if (!window.__D) { const D = window.__D = Date; window.__skew = 0; window.Date = class extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + window.__skew); } static now() { return D.now() + window.__skew; } }; }
+  });
+  const hm = () => page.evaluate(() => new Date().toLocaleTimeString(I18N.locale(), { hour: '2-digit', minute: '2-digit' }));
+  const pressed = [await hm()];
+  await form.locator('button[type=submit]').click();
+  pressed.push(await hm());
+  await until(page, () => page.evaluate(() => window.__saves > 0), 'Save waits for the store');
+  await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await until(page, async () => !(await page.locator('#app form').count()), 'the form has gone');
+  await page.evaluate(ms => { window.__skew = ms; }, skewMs);
+  const failed = await hm();
+  await page.evaluate(() => window.__release(false));
+  await nsCard(page).waitFor({ timeout: 6000 });
+  return { pressed, failed };
+}
+/** the place line of the one warning: "Machining · <day> · shift S1" */
+const placeLine = async page => (await nsCard(page).innerText()).split('\n').find(l => /^Machining · /.test(l)) || '';
+
+/** Astra R82 fourteenth review M1, L1: the warning names the station, production day and shift it was opened for and the time Save
+ *  was pressed (the clock moved on 10 minutes while the store waited: the press time, not the failure time). The shift is then
+ *  changed to S2 and the language switched (a reload) both ways: the warning stays, still naming shift S1, in Hindi and in English.
+ *  Another person signed in on this tablet never sees it; the same person signed in again does. At 0d13082: no day or shift, the
+ *  failure time, and the warning gone after the language switch. */
+async function failed_entry_context(browser, base) {
+  const st = { errors: [] };
+  const { context, page } = await H.makerPage(browser, base, st, { stations: [NS_STATION], submit: () => null,
+    init: () => { const u = localStorage.getItem('__r82_as'); if (u) sessionStorage.setItem('qr.register.session', JSON.stringify({ userId: Number(u), token: 'synthetic', role: 'Inspector', gen: '0' })); } });
+  try {
+    const { pressed, failed } = await failAfterCancel(page, { skewMs: 10 * 60 * 1000 });
+    const card = nsCard(page);
+    let text = await card.innerText();
+    assert.match(text, /Production · SYN-M1: 47/, 'the entry: kind, machine and count');
+    const place = await placeLine(page);
+    assert.match(place, /^Machining · .+ · shift S1$/, 'station, production day and shift: ' + JSON.stringify(text));
+    const at = (text.match(/Save pressed at (.+)/) || [])[1];
+    assert.ok(pressed.includes(at), `Save pressed at the press (${pressed.join(' or ')}), not at the failure (${failed}): ${at}`);
+    assert.match(text, /New Entry|New entry/, 'a new entry, not a correction');
+    assert.notEqual(at, failed, 'not the time of the failure');
+    assert.match(text, /Enter it again only in the shift shown here\. If that shift has ended, or the problem continues, write it on the paper slip and inform the Quality Manager\./);
+    assert.equal(await card.getByRole('button', { name: 'Recorded on paper and informed the Quality Manager' }).count(), 1, 'the paper-slip outcome is offered');
+    console.log(`  r82 fourteenth M1/L1: "${place}", Save pressed at ${at} (failed at ${failed})`);
+    // the shift changes to S2 and the language is switched (the page reloads): the warning stays and names shift S1
+    const ctx = await page.evaluate(() => fetch('/api/register/context').then(r => r.json()));
+    ctx.calendar.currentShift = 'S2'; Object.assign(ctx.context.openShift, { id: 'stint-r82-s2', shiftCode: 'S2', startedAt: ctx.context.openShift.productionDate + 'T18:00:00Z' });
+    await page.route('**/api/register/context', route => route.fulfill({ json: ctx }));
+    await page.locator('#lang').click();
+    await page.waitForLoadState('load');
+    await card.waitFor({ timeout: 8000 });
+    const hi = await card.innerText();
+    assert.match(hi, /एक एंट्री सेव नहीं हुई/, 'shown again in Hindi after the language switch');
+    assert.match(hi, /S1/, 'still names shift S1 in Hindi');
+    await page.locator('#lang').click();
+    await page.waitForLoadState('load');
+    await card.waitFor({ timeout: 8000 });
+    await page.locator('#actTitle').waitFor({ timeout: 8000 });
+    assert.match(await placeLine(page), /· shift S1$/, 'English again: still shift S1');
+    { const app = await page.locator('#app').innerText(); assert.match(app, /shift S2/i, 'while the shift open now is S2: ' + JSON.stringify(app.slice(0, 600))); }
+    text = await card.innerText();
+    assert.ok(text.includes('Save pressed at ' + at), 'the same press time after two reloads');
+    console.log('  r82 fourteenth M1: after the change to shift S2 and EN→HI→EN reloads the warning stays: "' + await placeLine(page) + '"');
+    // another person on this tablet never sees it; the same person signed in again does
+    await page.evaluate(() => localStorage.setItem('__r82_as', '8'));
+    await page.reload(); await page.locator('#actTitle').waitFor({ timeout: 8000 });
+    assert.equal(await card.count(), 0, 'another person never sees the warning');
+    await page.evaluate(() => localStorage.removeItem('__r82_as'));
+    await page.reload(); await card.waitFor({ timeout: 8000 });
+    console.log('  r82 fourteenth answer 2: another person: no warning; the same person again: the warning');
+    await shot(page, 'failed_entry_context');
+    await page.waitForTimeout(300);
+    assert.equal(st.posts.filter(p => p.path.endsWith('/submissions')).length, 0, 'nothing sent');
+    assert.deepEqual(st.errors, []);
+  } finally { await context.close(); }
+}
+
+/** Astra R82 fourteenth review M1 (handover): after the failure the handover screen shows the warning, says the entry of this shift
+ *  was not saved, and keeps "Close my shift" off; "Recorded on paper and informed the Quality Manager" removes it (from the tablet
+ *  too) and Close is on again. At 0d13082 the handover showed nothing and Close was on. */
+async function failed_entry_handover(browser, base) {
+  const st = { errors: [] };
+  const { context, page } = await H.makerPage(browser, base, st, { stations: [NS_STATION], submit: () => null });
+  try {
+    await failAfterCancel(page);
+    await page.getByRole('button', { name: 'Hand Over / Close My Shift' }).or(page.getByRole('button', { name: 'Hand over / close my shift' })).first().click();
+    const close = page.getByRole('button', { name: 'Close my shift', exact: true });
+    await close.waitFor({ timeout: 8000 });
+    const card = nsCard(page);
+    assert.equal(await card.count(), 1, 'the warning is on the handover screen');
+    assert.match(await page.locator('#closeNotSaved').innerText(), /1 entry of this shift was not saved on this tablet/, 'the handover says so');
+    assert.ok(await close.isDisabled(), 'Close my shift is off while the warning is unresolved');
+    await shot(page, 'failed_entry_handover');
+    await card.getByRole('button', { name: 'Recorded on paper and informed the Quality Manager' }).click();
+    await until(page, async () => !(await nsCard(page).count()) && !(await page.locator('#closeNotSaved').count()), 'the warning goes');
+    await until(page, async () => (await page.getByRole('button', { name: 'Close my shift', exact: true }).count()) === 1 && !(await page.getByRole('button', { name: 'Close my shift', exact: true }).isDisabled()), 'Close is on again');
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('rjwl.register.ns1.')).map(k => JSON.parse(localStorage.getItem(k)).length).reduce((a, b) => a + b, 0)), 0, 'nothing kept on the tablet');
+    assert.equal(st.posts.filter(p => p.path.endsWith('/submissions')).length, 0, 'nothing sent');
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 fourteenth M1 (handover): warning shown, Close off; after "Recorded on paper and informed the Quality Manager" Close on');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 fourteenth review answer 2: when the tablet cannot keep the warning (its storage refuses), the card says so and asks
+ *  for the paper slip now; it is shown on this page only. */
+async function failed_entry_not_kept(browser, base) {
+  const st = { errors: [] };
+  const { context, page } = await H.makerPage(browser, base, st, { stations: [NS_STATION], submit: () => null });
+  try {
+    await page.locator('#actTitle').waitFor({ timeout: 8000 });
+    await page.evaluate(() => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('rjwl.register.ns1.')) throw new Error('synthetic quota'); return set.call(this, k, v); }; });
+    await failAfterCancel(page);
+    const text = await nsCard(page).innerText();
+    assert.match(text, /This tablet could not keep this note: it goes when the page is reloaded\. Write the entry on the paper slip now\./);
+    assert.match(await placeLine(page), /· shift S1$/);
+    assert.deepEqual(st.errors, []);
+    console.log('  r82 fourteenth answer 2 (no storage): the card says it is not kept and asks for the paper slip now');
+  } finally { await context.close(); }
+}
+
+/** Astra R82 fourteenth review M2: a refused production entry of 40 on this tablet is corrected to 47; the tablet's replace is held,
+ *  Cancel is pressed, then: (a) the store fails: the correction warning, the 40 kept; (b) the 40 is removed meanwhile (another tab):
+ *  "This entry has changed or is no longer on this tablet. Your correction was not saved ...", never "already saved"; (c) a newer
+ *  version of the register takes over: "Reload the register, find the original entry and correct it again", the 40 kept. Nothing is
+ *  sent in any case. At 0d13082 (b) said "This correction was already saved" and (c) "Reload this page, then enter it again". */
+async function failed_correction_variants(browser, base) {
+  const id = require('./r58_workflow.js').helpers.uuid(9141), fails = [];
+  for (const [name, how, expect, keep] of [
+    ['store failed', 'fail', /This correction was not saved or sent\. The entry it corrects is still on this tablet; please correct it again\./, 40],
+    ['original removed meanwhile', 'gone', /This entry has changed or is no longer on this tablet\. Your correction was not saved\. Check your entries before trying again\. If you are unsure, ask the Quality Manager\./, null],
+    ['newer register version', 'outdated', /This correction was not saved\. Reload the register, find the original entry and correct it again\. If you cannot find it, ask the Quality Manager\./, 40]]) {
+    const st = { errors: [] };
+    const { context, page } = await H.makerPage(browser, base, st, { stations: [NS_STATION], submit: () => null });
+    try {
+      await page.locator('#actTitle').waitFor({ timeout: 8000 });
+      await page.evaluate(([id, date]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, visit: 'stint-r58', kind: 'Production', stationCode: 'MC-SYN', shopId: 2, productionDate: date, shiftCode: 'S1',
+        payload: { machineId: 1, produced: 40, modelId: 1 }, savedAt: new Date().toISOString(), rev: 'r-9141', state: 'refused', attempts: 1, lastError: 'Synthetic: refused by the server.' }), [id, H.date]);
+      await page.reload();
+      const fix = page.getByRole('button', { name: 'Correct and send again' }).first();
+      await fix.waitFor({ timeout: 8000 });
+      await fix.click();
+      const form = page.locator('#app form');
+      await form.locator('input[name=produced]').waitFor({ timeout: 6000 });
+      await form.locator('input[name=produced]').fill('47');
+      await page.evaluate(() => {
+        const orig = Outbox.replace; window.__reps = 0;
+        const gate = new Promise(r => { window.__release = r; });
+        Outbox.replace = function (...a) { window.__reps++; return gate.then(how => how === 'gone' ? Outbox.del(a[0]).then(() => orig.apply(this, a))
+          : how === 'outdated' ? (Outbox.isOutdated = () => true, Promise.reject(new Error('synthetic: a newer version took over'))) : Promise.reject(new Error('synthetic storage failure'))); };
+      });
+      await form.locator('button[type=submit]').click();
+      await until(page, () => page.evaluate(() => window.__reps > 0), 'the correction waits for the store');
+      await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await until(page, async () => !(await page.locator('#app form').count()), 'the form has gone');
+      await page.evaluate(how => window.__release(how), how);
+      const card = nsCard(page);
+      await card.waitFor({ timeout: 6000 });
+      const text = await card.innerText(), toast = await page.locator('#toast').innerText();
+      assert.match(toast, expect, name + ': said on screen');
+      assert.match(text, expect, name + ': the instruction');
+      assert.match(text, /Correction of an Entry on This Tablet|Correction of an entry on this tablet/, name + ': a correction');
+      assert.doesNotMatch(text + toast, /already saved|enter it again|Enter it again/, name + ': never "already saved", never a fresh entry');
+      const left = await page.evaluate(id => Outbox.forOwner(Outbox.ownerKey(7)).then(x => x.filter(o => o.id === id).map(o => o.payload.produced)), id);
+      assert.deepEqual(left, keep === null ? [] : [keep], name + ': the original on the tablet');
+      await page.waitForTimeout(300);
+      assert.equal(st.posts.length, 0, name + ': nothing sent');
+      if (how === 'gone') {
+        // the entries on screen are read again: the removed 40 is no longer listed
+        await until(page, async () => !/Production · SYN-M1: 40/.test(await page.locator('#app').innerText()), 'the list shows what the tablet holds now');
+        await shot(page, 'failed_correction_changed');
+      }
+      assert.deepEqual(st.errors, []);
+      console.log(`  r82 fourteenth M2 (${name}): "${text.split('\n').find(l => expect.test(l))}"; original ${keep === null ? 'gone' : keep}`);
+    } catch (e) {
+      // every case is run; a failure is reported with what the screen said
+      const said = await page.locator('#toast').innerText().catch(() => '');
+      fails.push(`${name}: ${String(e.message).split('\n')[0]} | on screen: "${said}"`);
+    } finally { await context.close(); }
+  }
+  assert.deepEqual(fails, [], fails.join('\n'));
+}
+
 const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_across_rows, repeated_across_pages, repeated_after_refresh, l1_programmatic_value, individual_decisions, m1_rejection_casting_date, m2_booking_time, l1_validity_ownership, l1_range_order_wording,
   queue_boundary, capped_refresh, operator_summaries, m4_text_at_save, hindi_composed_labels,
   form_at_save, hidden_repeat_member, one_level_status, outbox_ambiguous, operator_numbers,
@@ -2104,7 +2299,8 @@ const checks = { current_versions, duplicate_decisions, repeated_ids, repeated_a
   change_station, correct_recheck, returned_twice, held_confirmation, waiting_chips,
   during_lock, read_error_correct, read_error_rebook, fresh_start, heading, approval_deadline,
   cancel_during_lock, cancel_during_read, heading_label, approval_actionable,
-  save_failed_after_cancel, operation_fallback, marker_data };
+  save_failed_after_cancel, operation_fallback, marker_data,
+  failed_entry_context, failed_entry_handover, failed_entry_not_kept, failed_correction_variants };
 module.exports = async function r82(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
 
