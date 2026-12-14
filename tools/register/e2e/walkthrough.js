@@ -1207,12 +1207,13 @@ async function main() {
     await ub.locator('#app form button[type=submit]').click(); await ub.waitForTimeout(1000);
     const staleMsg = await ub.locator('#app form .error').innerText().catch(() => '');
     const saveOff = await ub.locator('#app form button[type=submit]').isDisabled().catch(() => false);
-    await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the correction already saved and saves nothing (Save stays off).');
+    await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the entry changed (no longer the refused entry) and saves nothing (Save stays off).');
     await ub.getByRole('button', { name: 'Cancel' }).click(); await settle(ub);
     for (let i = 0; i < 20; i++) { bl = await gdcB(); if (rem(bl, 'SYN-B8-TWO').length) break; await ub.waitForTimeout(250); }
     const onTablet = await ub.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const t = o.result.transaction('outbox'); const g = t.objectStore('outbox').getAll(); g.onsuccess = () => { res(g.result.filter(x => x.payload && x.payload.remarks === 'SYN-B8-TWO').length); o.result.close(); }; }; }));
-    check('B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the correction already saved and saves nothing; one entry in the register, none left on the tablet',
-      /already saved/.test(staleMsg) && saveOff && rem(bl, 'SYN-B8-TWO').length === 1 && onTablet === 0, `message "${staleMsg}", save off ${saveOff}, stored ${rem(bl, 'SYN-B8-TWO').length}, on tablet ${onTablet}`);
+    // R82 (Astra fourteenth review M2): the second form says its entry changed or is no longer on the tablet, never "already saved"
+    check('B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the entry changed (the correction already saved) and saves nothing; one entry in the register, none left on the tablet',
+      /has changed or is no longer on this tablet, so your correction was NOT saved/.test(staleMsg) && !/already saved/.test(staleMsg) && saveOff && rem(bl, 'SYN-B8-TWO').length === 1 && onTablet === 0, `message "${staleMsg}", save off ${saveOff}, stored ${rem(bl, 'SYN-B8-TWO').length}, on tablet ${onTablet}`);
 
     // ======================================================== B8 M1: a late answer never changes an entry another send has settled
     const m1 = await ua.evaluate(async () => {
