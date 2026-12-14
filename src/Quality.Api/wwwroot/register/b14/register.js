@@ -1558,9 +1558,11 @@
     form.addEventListener('submit', async ev => {
       ev.preventDefault(); err.hidden = true;
       const fd = new FormData(form);
-      // R83: without the machine list at Start, every machine of the station is offered on the entries
-      const machines = machinesAtStart() ? fd.getAll('machine').map(Number) : (station.machines || []).map(m => m.id);
-      const needs = (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
+      // R83: without the machine list at Start, every machine of the station is offered on the entries. R83 follow-up (Astra R83 M2):
+      // the SERVER takes the station's machines in service for the chosen day AND shift; the tablet sends none (its list is the
+      // day's, which can hold a machine retired between shifts) and shows the set the server recorded (the open shift's machines)
+      const machines = machinesAtStart() ? fd.getAll('machine').map(Number) : [];
+      const needs = machinesAtStart() && (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
       if (needs && !machines.length) { err.textContent = tr('Choose at least one machine you run this shift.'); err.hidden = false; return; }
       const v0 = S.visit, sess0 = S.session, same = () => S.visit === v0 && S.session === sess0;
       startBtn.disabled = true;
@@ -1739,6 +1741,17 @@
     if (cur.route) return cur.route === 'HodResolution' ? cur : null;
     return cur.submittedBy !== s.createdBy ? cur : null;
   }
+  /** R83 follow-up (Fable L7): the server's refusal for a change to a FINAL month, said before the form is filled: from the context's
+   *  month-end setting (the HOD's correction days) and the plant's production day now. Null while the month may still change (or the
+   *  server sends no setting). The server stays the judge: it checks again on Save. */
+  function monthFinalText(date) {
+    const n = S.ctx && S.ctx.monthEndHodDays, today = S.cal && S.cal.productionDate;
+    if (!Number.isInteger(n) || n < 0 || !isoDay(date) || !isoDay(today)) return null;
+    const [y, m] = date.split('-').map(Number);
+    if (today < new Date(Date.UTC(y, m, 1 + n)).toISOString().slice(0, 10)) return null;   // month m (1-12): index m is the next month
+    const name = new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return `${name} is final: the HOD's correction days after month-end have passed. Nothing in it can be changed now.`;
+  }
   const hodCorrectionText = cur => T('Returned to the HODs: correct it after month-end (last corrected by {0})', personName(cur.submittedBy));
   function stateChip(item) {
     if (item.src === 'tablet') {
@@ -1812,6 +1825,7 @@
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
   function machineBoard(machines, items, unknown, unread = 0, capped = false, waiting = 0) {
+    const soft = !machinesAtStart();
     const rows = machines.map(m => {
       // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
       const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
@@ -1830,7 +1844,9 @@
         const tabRejects = counted.length ? rejects : null;
         return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: tab(produced) }), el('td', { class: 'num', text: tab(tabRejects) }), el('td', {}, el('span', { class: 'chip submitted', text: 'Server figures unavailable' })));
       }
-      if (produced === null) { state = 'No count yet'; cls = 'missing'; }
+      // R83 follow-up (Fable M6): without a machine list at Start the board lists the station's machines in service, which the person
+      // may not run: a missing count is said plainly, not in red
+      if (produced === null) { state = soft ? 'No count from you' : 'No count yet'; cls = soft ? 'submitted' : 'missing'; }
       // Astra R82 (eighth review) M4: nor "confirmed zero production" while an entry of the shift is left out (unreadable, or beyond
       // a list cut at its limit): it may be another count of this machine. The readable count is still shown, with why
       else if (produced === 0 && (unread || capped || waiting)) { state = unread ? ZERO_NOT_CONFIRMED_LEFT_OUT : capped ? ZERO_NOT_CONFIRMED_CAPPED : ZERO_NOT_CONFIRMED_WAITING; cls = 'missing'; }
@@ -1845,12 +1861,12 @@
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
       return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
     });
-    return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: 'My machines this shift' }),
+    return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: soft ? 'Machines at this station this shift' : 'My machines this shift' }),
       unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
       unknown ? null : waitingNote(waiting),
       !unknown && capped ? el('p', { class: 'note warn', role: 'status', id: 'boardCapped', text: T('Only the latest {0} entries of this shift are listed, so no count of 0 and no "no rejects" is shown as confirmed.', fmtN((S.entries || []).length)) }) : null,
       el('div', { class: 'scroll' }, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }), el('th', { text: 'State' }))), el('tbody', {}, rows))),
-      el('p', { class: 'hint', text: 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
+      el('p', { class: 'hint', text: soft ? 'The station\'s machines in service this shift. The counts and rejects are your own entries only.' : 'Every machine needs a count each shift: 0 if it did not run. A machine that ran with no rejects needs "No rejects" ticked on its count.' }));
   }
 
   const twinQty = o => { const p = o.payload || {}; return p.quantity ?? p.produced ?? p.countedQuantity ?? p.operations ?? null; };
@@ -2447,6 +2463,7 @@
     S.view = 'form';
     const { kind, station } = opts;
     const p0 = opts.initial || {};
+    const before0 = opts.correct || opts.rebook || opts.amend ? p0 : null;   // R83 follow-up: the record a change is checked against
     // H5: a correction of a refused tablet entry keeps the entry's own day and shift (never the shift open now)
     const k = opts.rebook ? { date: opts.rebook.date, shift: opts.rebook.shift } : opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode }
       : opts.replaceLocal ? { date: opts.replaceLocal.productionDate, shift: opts.replaceLocal.shiftCode } : shiftKey();
@@ -2506,17 +2523,29 @@
         // R59: a cavity number that cannot be read is booked as such (never guessed); the cavity is not the shift
         // R83 (plant rule): where MR and CRAM need the cavity, an unreadable one is never booked: the wheel goes on HOLD instead
         const hold = kind === 'Rejection' && cavityStrict(v.category);
-        if (hold && v.cavityUnreadable) v.cavityUnreadable = null;
-        const unread = hold ? el('p', { class: 'note warn', id: 'cavityHold', text: CAVITY_HOLD }) : kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
+        // R83 follow-up (Fable L9, Astra R83 M1): only an older record ALREADY booked as unreadable (before the HOLD rule, same
+        // category, no die) keeps that when it is changed, as the server allows; anything else never books an unreadable cavity
+        const keptUnreadable = hold && keptUnreadableOf(before0, v.category);
+        if (hold && v.cavityUnreadable && !keptUnreadable) v.cavityUnreadable = null;
+        if (keptUnreadable && !v.dieId && before0.cavityUnreadable) v.cavityUnreadable = true;
+        const unread = hold ? el('p', { class: 'note warn', id: 'cavityHold', text: keptUnreadable && v.cavityUnreadable ? CAVITY_KEPT : CAVITY_HOLD }) : kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
           onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
-        dieBox.replaceChildren(v.cavityUnreadable ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
-          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }), unread || '');
+        dieBox.replaceChildren(v.cavityUnreadable && !hold ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
+          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); v.cavityUnreadable = null; }), unread || '');
       }
       drawDie();
       box.append(field('Model', sel), dieBox);
       return box;
     }
 
+    /** The casting date, with the chosen day written out under it (R83 follow-up, Fable M5): the browser shows a date box in its own
+     *  order (12/11/2026 may read as 11 December or 12 November), so the day is also said as "12 Nov 2026". */
+    function castingDateField() {
+      const said = el('p', { class: 'hint', id: 'castingDateSaid', 'aria-live': 'polite', text: v.castingDate && isoDay(v.castingDate) ? T('Casting date: {0}', fmtDate(v.castingDate)) : '' });
+      const input = el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => {
+        v.castingDate = e.target.value || null; said.textContent = v.castingDate && isoDay(v.castingDate) ? T('Casting date: {0}', fmtDate(v.castingDate)) : ''; } });
+      const box = field('Casting date of the wheel', input); box.append(said); return box;
+    }
     function draw() {
       fields.replaceChildren();
       switch (kind) {
@@ -2539,7 +2568,7 @@
           if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
           if (station.stage === 'PT' || station.stage === 'FI') {
-            fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
+            fields.append(castingDateField());
             fields.append(radios('Casting shift', 'castingShift', S.cal.shifts.map(x => ({ value: x.shiftCode, label: T('Shift {0}', x.shiftCode) })), v.castingShift, x => { v.castingShift = x; }));
           } else if (!noMachineStage(station.stage)) fields.append(machinePick());
           // R59: where a station has two booking points (machining: 3A MR and setting, 3B CRAM) each category names its point
@@ -2553,9 +2582,11 @@
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
           // R83 (plant, Sam): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
-          if (mcCastingDate(station.stage, v.category)) fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
+          if (mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
           else if (station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
-          fields.append(el('p', { class: 'note', id: 'detectedAt', text: T('Detected: {0}, shift {1}. The time is taken when you press Save.', fmtDate(k.date), k.shift) }));
+          // R83 follow-up (Astra R83 M3, Fable L8): the booking time is when the SERVER receives the entry (at Save when the tablet is
+          // online; later when it was offline). Said only on a new punch: a correction, amendment or rebook keeps its own times
+          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(DETECTED_NOTE, fmtDate(k.date), k.shift) }));
           break;
         }
         case 'Rework': {
@@ -2691,7 +2722,12 @@
     let next = false;
     const saveNext = opts.amend || opts.correct || opts.replaceLocal || opts.rebook ? null : el('button', { type: 'button', class: 'btn', text: 'Save and book the next', onclick: () => { next = true; refreshSaid(form); form.requestSubmit(); } });   // one submit button: Save stays the form's default
     const submit = el('button', { type: 'submit', class: 'btn primary', onclick: () => { next = false; }, text: opts.amend ? 'Submit for the plant QM' : opts.rebook ? 'Book again' : opts.correct ? (opts.correct.amendsSubmissionId ? 'Send the revised amendment' : 'Send correction') : 'Save' });
+    // R83 follow-up (Fable L7): a correction, amendment or rebook of (or into) a final month is said at once, and Save is not offered
+    const finalSaid = opts.correct ? monthFinalText(opts.correct.productionDate) : opts.amend ? monthFinalText(opts.amend.target.productionDate)
+      : opts.rebook ? monthFinalText(opts.rebook.s.productionDate) || monthFinalText(opts.rebook.date) : null;
+    if (finalSaid) { submit.disabled = true; if (saveNext) saveNext.disabled = true; }
     form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
+      finalSaid ? el('p', { class: 'note bad', role: 'alert', id: 'monthFinal', text: finalSaid }) : null,
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
       opts.saved ? el('p', { class: 'note ok', role: 'status', text: T('Saved: {0}. The form is clear for the next booking.', opts.saved) }) : null, fields, err,
       el('div', { class: 'row end', style: 'margin-top:1rem' },
@@ -2700,9 +2736,15 @@
     // R57 (Astra R56 H3): a correction or rebook can be made with no shift open, so Cancel returns to whichever screen is current
     function back() { cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
 
+    // R83 follow-up (Fable M5): what the tablet's own check said before Save ("Enter the wheel's casting date.") is cleared as soon as
+    // the person changes the form, so a filled field never stands under a stale message; the server's refusals stay until Save
+    let checkSaid = false;
+    const clearCheck = () => { if (checkSaid) { checkSaid = false; err.hidden = true; } };
+    form.addEventListener('input', clearCheck); form.addEventListener('change', clearCheck);
     form.addEventListener('submit', async ev => {
       ev.preventDefault();
       if (busy) return;   // H3: the first Save is still running
+      checkSaid = false;
       const who = S.session, seen = S.visit;   // the person and visit this Save was pressed in
       const pressedAt = new Date().toISOString();   // Astra R82 (fourteenth review) L1: when Save was pressed, not when it failed
       err.hidden = true;
@@ -2726,9 +2768,10 @@
       if (changed.includes('produced') && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); }
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
-      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), opts.correct ? p0 : null);
+      // R83 follow-up (Fable L5/L9): a correction, rebook or amendment is checked against the record it changes, as the server does
+      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0);
       const reasonMissing = opts.amend && !(v._reason || '').trim();
-      if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
+      if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; checkSaid = true; err.scrollIntoView({ block: 'center' }); return; }
       busy = true; submit.disabled = true;
       try {
         if (opts.amend) {
@@ -2888,9 +2931,11 @@
         if (p.quantity > QTY_MAX) return QTY_MAX_SAID;
         if (!p.modelId) return 'Choose the model.';
         if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
-        if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
-        // R83 (plant rule): MR and CRAM need the cavity; an unreadable one is never booked (the wheel is kept on HOLD)
-        if (cavityStrict(p.category) && p.cavityUnreadable) return 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
+        // R83 follow-up (Fable L9): an older MR record (same category) keeps the missing die it already had, as the server allows
+        if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable && !(p.category === 'MR' && before && before.category === 'MR' && !before.dieId)) return 'Choose the die that cast the wheel.';
+        // R83 (plant rule): MR and CRAM need the cavity; an unreadable one is never booked (the wheel is kept on HOLD). R83 follow-up
+        // (Astra R83 M1): an older record already booked as unreadable keeps that; nothing newly declares it
+        if (cavityStrict(p.category) && p.cavityUnreadable && !keptUnreadableOf(before, p.category)) return 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
         break;
       case 'Rework':
         if (isGroup(p.reworkStage) || (S.catalogue[station.code] || []).some(o => isGroup(o.stage))) {
@@ -3190,13 +3235,14 @@
 
   /** The handover facts: what is pending, returned, missing, unconfirmed or still on tablets, and the state of each machine. */
   // R53 (Fable UI/UX F25): the tiles carry the counts; a bullet that only repeats a tile's count is not listed again
-  const TILE_REPEAT = /^\d+ (awaiting approval|returned for correction|machines? without a production count|machines? ran with no rejects punched|saved on a (device|tablet) and not yet confirmed)/;
+  // R83 follow-up (Fable L1): with two levels the tile is "Pending For Verification", and its bullet is not listed again either
+  const TILE_REPEAT = /^\d+ (awaiting approval|pending for verification|returned for correction|machines? without a production count|machines? ran with no rejects punched|saved on a (device|tablet) and not yet confirmed)/;
   function handoverSummary(h, onlyMachines, operatorName) {
     const box = el('div');
     // R53 (Fable UI/UX F09, F25): the chip is the SHOP-shift's state (not the operator's own), and an open shift is amber, not red
     const st = h.status === 'Open' ? 'Open' : h.status;
     box.append(el('p', {}, el('span', { class: 'chip ' + (h.status === 'Closed' || h.status === 'Not worked' ? 'ok' : h.exceptions.length ? 'saved' : 'submitted'), text: T('Shop-shift: {0}', tr(st)) })));
-    const facts = [['Awaiting approval', h.pending], ['Returned for correction', h.returned], ['Machines without a count', h.missingCounts], ['Ran, but rejects not entered or confirmed', h.unconfirmedZero], ['Entries still on tablets', h.unsynced]];
+    const facts = [[twoLevel() ? 'Pending For Verification' : 'Awaiting approval', h.pending], ['Returned for correction', h.returned], ['Machines without a count', h.missingCounts], ['Ran, but rejects not entered or confirmed', h.unconfirmedZero], ['Entries still on tablets', h.unsynced]];
     box.append(el('div', { class: 'kpis' }, facts.map(([l, n]) => el('div', { class: 'kpi' }, el('div', { class: 'v', text: fmtN(n) }), el('div', { class: 'w', text: l })))));
     box.append(el('p', { class: 'muted', text: h.lastSync ? T('Last entry received {0}', fmtTime(h.lastSync)) : 'No entry received yet' }));
     const rest = h.exceptions.filter(x => !TILE_REPEAT.test(x));
@@ -3405,6 +3451,11 @@
   const machinesAtStart = () => !(S.ctx && S.ctx.machinesAtStart === false);
   const mcCastingDate = (stage, cat) => !!(S.ctx && S.ctx.castingDateAtMachining) && stage === 'MC' && (cat === 'MR' || cat === 'CRAM');
   const CAVITY_HOLD = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
+  const CAVITY_KEPT = 'This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.';
+  /** R83 follow-up (Astra R83 M1): an older record booked as "cavity unreadable" (no die) in this category keeps that when changed */
+  const keptUnreadableOf = (before, cat) => !!(before && before.category === cat && !before.dieId && before.cavityUnreadable);
+  // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, so the note says exactly that
+  const DETECTED_NOTE = 'Detected: {0}, shift {1}. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline.';
   const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
@@ -6391,7 +6442,7 @@
     const card = el('section', { class: 'card' }, el('h2', { text: 'Handover and shift close' }), handoverSummary(h, null));
     if (h.attendance.length) card.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Who worked this shift' }),
       el('thead', {}, el('tr', {}, el('th', { text: 'Person' }), el('th', { text: 'Station' }), el('th', { text: 'Machines' }), el('th', { text: 'From' }), el('th', { text: 'To' }), el('th', { text: 'Handover' }))),
-      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || '–' }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' }),
+      el('tbody', {}, h.attendance.map(a => el('tr', {}, el('th', { scope: 'row', text: personName(a.userId) }), el('td', { text: a.stationCode || 'Quality Manager' }), el('td', { text: a.machineIds.map(machineName).join(', ') || (a.stationCode && !machinesAtStart() ? 'Every machine at the station' : '–') }), el('td', { text: fmtTime(a.startedAt) }), el('td', { text: a.endedAt ? fmtTime(a.endedAt) : 'on shift' }),
         el('td', { text: !a.stationCode ? '–' : a.handoverAt ? (a.handoverBy === a.userId ? T('Handed over {0}', fmtTime(a.handoverAt)) : T('Confirmed by {0}: {1}', personName(a.handoverBy), a.handoverNote || '')) : 'Not handed over' })))))))
     labelScrolls(card);   // R61 (Astra R60 L1)
     // B3 (Astra H4): each operator hands over from their tablet; if one could not, the Quality Manager confirms it with a reason

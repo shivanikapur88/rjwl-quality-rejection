@@ -1,5 +1,47 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R83 follow-up (15 Dec 2026): Astra's review of R83 (`f0d4c44`) and the Fable check
+
+One consolidated follow-up on R83 (`f0d4c44`). The rules are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S.1; the summary is in [README.md](../../register/README.md), "Round R83 follow-up". Before and after: the second table of `r83_before_after.txt`.
+
+Fixed:
+- **M1, HOLD:** an older MR/CRAM without a die can no longer newly declare its cavity unreadable through a correction, rebook or HOD amendment. Only a record already booked as unreadable keeps the flag.
+- **M2, Start:** with no machine list at Start, the server takes the station's roster for that day and shift and ignores what the tablet sent. The stint stores no list; the context names the machines, so a station of any size fits the stint record.
+- **M3, detection time:** the wording now says the time is the server's receipt time. Whether the plant needs the time found is a question for the plant.
+- **M4, final month:** a rebook checks both days for `403 month_final`, again under the lock. Reopen and not-worked are refused too; Close stays allowed. A negative `MonthEndLockDays` stops the API at start-up.
+- **L1:** a PT/FI casting shift must be in force on the casting date. Under HOLD there is no "tick cavity unreadable" alternative.
+- **L2:** the plant-profile run sets and asserts lock days 0, HOD days 2 and the cutover.
+- **L3:** `r59_screens` waits for the group approval to land.
+- **Fable:** M1, M2, M5, M6, L1, L2, L5, L6, L7, L8 and L10 are fixed as listed in section S.1.
+
+**Open plant decisions** (documented, not changed):
+- Fable M3: an HOD's approval on the 3rd;
+- Fable M4: a late offline punch from the month's last shift;
+- Astra's question: may pending bookings be verified or approved during the HOD's days?
+
+**Independent reproductions** are in `RegisterR83FollowUpTests.cs`, now part of the permanent suite.
+- All four were run against `f0d4c44` first and all four failed there:
+  - `month_closed` instead of `month_final`;
+  - the HOLD bypass accepted (200);
+  - no stop at start-up;
+  - the stale Start refused.
+- They pass here.
+- Astra's three integration timeouts in `qa.RegisterUnresolvedBindings` were not seen: the suite passed in full twice, the second time after the change below.
+
+**Found during verification.** The first full integration run had 18 failures, all one cause. The server stored the whole station roster in the stint's `MachineIds` column (`nvarchar(400)`). The test database holds hundreds of synthetic machines, so the value was truncated and Start answered 400. A plant station with many machines could have hit the same limit. Fix: the stint stores no list under the plant profile, and the roster is worked out when the context is read. `R58_M3` now sets `MachinesAtStart` on, since it tests the machine list at Start.
+
+No schema change and no upgrade script.
+
+| Check | Result |
+|---|---|
+| Unit | **652 of 652** (4 new) |
+| Integration | **271 of 271** (4 new), 19 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82 55 of 55) |
+| Full real-API walkthrough | **286 of 286**; R59 screens **123 of 123**; r77 rehearsal **33 of 33** |
+| Plant profile (`r83_plant.js`) | **44 of 44** (R83 had 37; 7 new). In the full run 42 of 44: the two new checks were stricter than the screen. The heading is title-cased and the date has a comma. Both checks were corrected and the phase run again |
+| i18n | 1,075 screen sentences and 186 server refusals, all with Hindi |
+| Bundle | service worker regenerated and checked in the committed tree |
+
 ## R83 (14 Dec 2026): the plant's answers of 14 Dec and the review of the R82 screens
 
 The code is `861a279` (bundle **40a7968187d2d01b**, service worker included in the same commit), stacked on R82 (`52f53f5`). The confirmed rules and what was built are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S; the summary is in [README.md](../../register/README.md), "Round R83". Before and after: `r83_before_after.txt`.

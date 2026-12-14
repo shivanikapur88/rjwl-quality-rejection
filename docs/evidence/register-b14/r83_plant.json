@@ -13,6 +13,11 @@
    "detail": "{\"a\":2,\"w\":true,\"c\":true,\"u\":false,\"d\":true,\"m\":false}"
   },
   {
+   "name": "plant profile on the server: the month closes on the 1st (lock days 0) and the HOD corrects until the 2nd (HOD days 2)",
+   "ok": true,
+   "detail": "{\"lock\":0,\"hod\":2}"
+  },
+  {
    "name": "start: the shift choices are S1 and S2 only",
    "ok": true,
    "detail": "[\"S1\",\"S2\"]"
@@ -53,9 +58,19 @@
    "detail": ""
   },
   {
+   "name": "start: the server recorded the station's machines in service for the shift (the tablet sent none)",
+   "ok": true,
+   "detail": "{\"stint\":[3,4],\"station\":[3,4]}"
+  },
+  {
+   "name": "shift screen: the board is titled for the station's machines, with a plain (not red) \"No count from you\"",
+   "ok": true,
+   "detail": "Machines at This Station This Shift"
+  },
+  {
    "name": "shift screen: the header names the station and the S1/S2 shift, and offers \"Change station\" (not machines)",
    "ok": true,
-   "detail": "Machining Line · Shift S1 |  | Mon, 14 Dec 2026 · started 03:56 pm"
+   "detail": "Machining Line · Shift S2 |  | Mon, 14 Dec 2026 · started 06:16 pm"
   },
   {
    "name": "MR form: no quantity box; one punch is one wheel",
@@ -68,7 +83,7 @@
    "detail": ""
   },
   {
-   "name": "MR form: the detection day and shift are shown, with the time taken at Save",
+   "name": "MR form: the detection day and shift are shown, and the time is said to be when the server receives the entry",
    "ok": true,
    "detail": ""
   },
@@ -86,6 +101,16 @@
    "name": "MR form: Save without the casting date is stopped with \"Enter the wheel's casting date.\"",
    "ok": true,
    "detail": "Enter the wheel's casting date."
+  },
+  {
+   "name": "MR form: filling the casting date clears \"Enter the wheel's casting date.\"",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: the chosen casting date is written out under the box (never only dd/mm or mm/dd)",
+   "ok": true,
+   "detail": "Casting date: Fri, 11 Dec 2026"
   },
   {
    "name": "layout: r83_03_operator_reject_form fits the tablet without sideways scrolling",
@@ -181,6 +206,16 @@
    "name": "no page errors on the PT maker's screens",
    "ok": true,
    "detail": ""
+  },
+  {
+   "name": "server: a PT reject naming retired shift A as the casting shift (cast after the S1/S2 cutover) is refused",
+   "ok": true,
+   "detail": "400 {\"title\":\"Shift A was not worked on the casting date. Choose the casting shift from the shifts in force that day.\",\"status\":400,\"code\":\"casting_shift_not_in_force\",\"args\":[\"A\"]}"
+  },
+  {
+   "name": "server: a PT CRAM reject without its cavity is asked for the die only (no \"tick cavity unreadable\")",
+   "ok": true,
+   "detail": "400 {\"title\":\"Choose the die (cavity no.) that cast the wheel.\",\"status\":400,\"code\":\"invalid_entry\"}"
   },
   {
    "name": "handover: the Machine Shop shift lists \"1 pending for verification\"",

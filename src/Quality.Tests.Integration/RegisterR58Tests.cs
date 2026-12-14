@@ -67,7 +67,8 @@ public sealed partial class RegisterTests
     public async Task R58_M3_the_station_machines_for_a_booking_are_those_of_its_own_day_and_shift_by_the_rule_the_server_checks()
     {
         var D = new DateOnly(2033, 5, 2);
-        await using var fl = await FloorAsync(D, "R58B", levels: 2);
+        // R83 follow-up: the machine list at Start (the rule under test) is asked only with Register:MachinesAtStart on
+        await using var fl = await FloorAsync(D, "R58B", levels: 2, extra: new Dictionary<string, string?> { ["Register:MachinesAtStart"] = "true" });
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
         fl.Clock.Now = fl.Clock.Now.AddHours(20);   // G1 retired late on D
         Assert.Equal(HttpStatusCode.OK, (await fl.Admin.PatchAsJsonAsync($"/api/admin/machines/{fl.G1}/status", new SetStatusRequest(false))).StatusCode);

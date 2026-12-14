@@ -1,5 +1,5 @@
-  total: 267
+  total: 271
   failed: 0
-  succeeded: 267
-  duration: 17m 19s
-(R83 at 861a279: 265 + 2 new in RegisterR83Tests)
+  succeeded: 271
+  duration: 19m 21s
+(R83 follow-up: 267 + 4 new in RegisterR83FollowUpTests; each of the 4 fails on f0d4c44)

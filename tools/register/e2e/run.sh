@@ -75,6 +75,9 @@ eval "$SQLCMD" -b -d QRR83_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "
 export ConnectionStrings__Master="$QR_SQL;Database=QRR83_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRR83_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRR83_Cnc"
 export ConnectionStrings__PreEntries="$QR_SQL;Database=QRR83_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRR83_Master"
 export Register__OneWheelPerPunch=true Register__CavityRequired=true Register__UnreadableCavityAllowed=false Register__CastingDateAtMachining=true Register__MachinesAtStart=false
+# R83 follow-up (Astra R83 L2): the documented section S settings too: the month closes on the 1st, the HOD corrects until the 2nd,
+# and the S1/S2 cutover (30 days back, so the run's own days are S1/S2 days and A/B/C are history); r83_plant.js asserts them
+export Register__MonthEndLockDays=0 Register__MonthEndHodDays=2 Register__ShiftCutover="$(date -u -d '-30 days' +%F)"
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api_r83.log" 2>&1) & API=$!
 for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1

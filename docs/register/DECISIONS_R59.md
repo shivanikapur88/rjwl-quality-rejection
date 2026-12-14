@@ -390,3 +390,27 @@ Setting rejection is deducted from **both** production and rejection. Example wi
 How the register matches it: setting usage adds 0 to the rejection (plant rule of 7 Dec), so the register's MR count is already E. The register divides by the machining production **net of setting** (`DprMonth`: "Machining production is NET"; `RegisterAnalysis` subtracts the setting column from a workbook's received count). That is D only if the production counted at the Machine Shop **excludes** the wheels used for setting. **Question for the plant:** is the Machine Shop production that will be entered gross (setting wheels included, like A)? If so, the register must subtract the setting usage from it before dividing. Nothing in the calculation was changed in R83; it changes only once the plant confirms.
 
 **Still owed to the plant:** the worked shift (made-up figures in the plant's sheet format), now with the formula above. **Still awaited from the plant:** the answer on gross or net Machine Shop production, the DPR headings for the blank revised sheet, and the layout of the Plant Head's adjustment summary.
+
+### S.1 R83 follow-up: Astra's review of R83 (`f0d4c44`) and the Fable check
+
+Fixed in one consolidated follow-up; each fix has a regression test that fails on `f0d4c44` (`RegisterR83FollowUpTests.cs`, `RegisterR83RuleTests.cs`, `r83_plant.js`).
+
+| Point | Rule now |
+|---|---|
+| HOLD on older records (Astra M1) | Only a record **already booked** as "cavity unreadable" (same category, no die) keeps that flag when other fields are corrected, rebooked or amended. Any other record (an older MR or CRAM booked without a die included) cannot **newly** declare the cavity unreadable: the server refuses it with the HOLD sentence, and the tablet shows the HOLD note instead of the box |
+| Start without a machine list (Astra M2, Fable M1) | With `Register:MachinesAtStart` off, the server starts a Quality maker's shift with the **shift's roster** (every machine in service at the station that day and shift) and ignores the ids sent, so a tablet holding an older list is never refused `machine_not_in_service`. The tablet sends none. With the setting on, the R58 rule stands |
+| Detection time (Astra M3) | The time recorded is the **server's receipt** of the entry: at Save when the tablet is online, later when it is offline. The form now says so. **Question for the plant:** is the time the wheel was found needed (the tablet would then send the time of Save, checked against the shift), or is the receipt time enough? |
+| Final month (Astra M4, Fable L2, M2) | A rebook checks both days for `month_final` before `month_closed`, again under the lock: `403 month_final` out of or into a final month. Reopening a shift and marking a shift not worked are refused `month_final` too. **Close** is still allowed in a final month: it seals a worked shift and changes no figure. The tablet disables Save on a correction, amendment or rebook of a final month and says why |
+| Month-end settings (Astra M4, Fable L6) | The API refuses to start when `Register:MonthEndLockDays` is negative (−1 used to turn the lock off silently beside `MonthEndHodDays`) |
+| Casting shift (Astra L1) | At PT and FI the casting shift must be one of the shifts **in force on the casting date**; a retired shift (A/B/C after the cutover) is accepted only for a casting date before `Register:ShiftCutover` when the historical calendar lists it, or when an older record keeps it (`casting_shift_not_in_force`) |
+| HOLD wording (Astra L1) | Under the HOLD rule a missing MR or CRAM die says "Choose the die (cavity no.) that cast the wheel." with no "or tick cavity unreadable" |
+| Plant profile (Astra L2) | The plant-profile run sets `MonthEndLockDays = 0`, `MonthEndHodDays = 2` and `ShiftCutover`, and checks them in the context |
+| Casting date age (Fable L10) | A casting date more than **366 days** before the detection day is refused `casting_too_old` (a typing slip), unless an older record keeps it. `Register:CastingDateMaxAgeDays` sets another limit; 0 turns it off. One-level: off unless set |
+| HOD amendment (Fable L5) | An HOD amendment of a posted MR booked without a casting date keeps that (the amendment is checked against the booking in force) |
+| Screens (Fable M5, M6, L1, L7, L8) | A local check message clears as soon as the field is changed; the casting date is echoed as a date ("Casting date: Mon, 7 Aug 2034"); the machine board under the plant profile is titled "Machines at this station this shift" with "No count from you" (not a fault); the handover tile reads "Pending For Verification"; Hindi for every new sentence |
+
+**Open plant decisions (documented, not changed):**
+- **Fable M3:** an HOD amendment filed on the 2nd (the last correction day) cannot be approved by another HOD on the 3rd, because the month is final. Should the second HOD's approval be allowed on the 3rd, or must both happen by the 2nd?
+- **Fable M4:** with `MonthEndLockDays = 0`, an offline punch from the month's last shift that reaches the server on the 1st is refused `month_closed` and can only be entered by the HOD's amendment. Is that acceptable, or should the last shift's punches get a grace period?
+- **Astra:** during the HOD's correction days (1st and 2nd), may pending bookings of the closed month still be **verified or approved**, or are only the HOD's corrections allowed? The build currently allows the decisions until the month is final.
+

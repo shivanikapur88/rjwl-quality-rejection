@@ -106,6 +106,9 @@ async function sent(page) {
   check('plant profile on the server: two levels, one wheel per punch, cavity required, no unreadable-cavity booking, MR/CRAM casting date at the Machine Shop, no machine list at Start',
     ctx.approvalLevels === 2 && ctx.oneWheelPerPunch === true && ctx.cavityRequired === true && ctx.unreadableCavityAllowed === false && ctx.castingDateAtMachining === true && ctx.machinesAtStart === false,
     JSON.stringify({ a: ctx.approvalLevels, w: ctx.oneWheelPerPunch, c: ctx.cavityRequired, u: ctx.unreadableCavityAllowed, d: ctx.castingDateAtMachining, m: ctx.machinesAtStart }));
+  // R83 follow-up (Astra R83 L2): the documented month-end settings are in force in this run too (lock on the 1st, HOD until the 2nd)
+  check('plant profile on the server: the month closes on the 1st (lock days 0) and the HOD corrects until the 2nd (HOD days 2)',
+    ctx.monthEndLockDays === 0 && ctx.monthEndHodDays === 2, JSON.stringify({ lock: ctx.monthEndLockDays, hod: ctx.monthEndHodDays }));
 
   const browser = await chromium.launch();
   try {
@@ -121,6 +124,13 @@ async function sent(page) {
     await axe(gp, 'plant-profile start');
     await startHere(gp);
     const head = await text(gp);
+    // R83 follow-up (Astra R83 M2): with no machine list at Start, the server recorded the station's machines in service for the shift
+    const stint = (ok(await call(mk, 'GET', '/api/register/context'), 'context after start').context || {}).openShift || {};
+    const stationNow = ((ok(await call(mk, 'GET', '/api/register/context'), 'context').context || {}).stations || []).find(x => x.code === 'MC-LINE') || {};
+    check('start: the server recorded the station\'s machines in service for the shift (the tablet sent none)', Array.isArray(stint.machineIds) && stint.machineIds.length > 0
+      && stint.machineIds.every(id => (stationNow.machines || []).some(m => m.id === id)), JSON.stringify({ stint: stint.machineIds, station: (stationNow.machines || []).map(m => m.id) }));
+    check('shift screen: the board is titled for the station\'s machines, with a plain (not red) "No count from you"',
+      /Machines at this station this shift/i.test(head) && !/My machines this shift/i.test(head) && (await gp.locator('#boardTitle').count()) === 1, head.match(/Machines[^\n]*/)?.[0]);
     check('shift screen: the header names the station and the S1/S2 shift, and offers "Change station" (not machines)',
       /Shift S[12]/.test(head) && (await gp.getByRole('button', { name: 'Change station', exact: true }).count()) === 1, head.split('\n').slice(0, 3).join(' | '));
 
@@ -130,7 +140,8 @@ async function sent(page) {
     await settle(gp);
     check('MR form: no quantity box; one punch is one wheel', (await gp.locator('input[name=quantity]').count()) === 0 && (await gp.locator('#oneWheel').count()) === 1);
     check('MR form: the casting date of the wheel is asked', (await gp.locator('input[name=castingDate]').count()) === 1 && (await gp.locator('input[name=castingShift]').count()) === 0);
-    check('MR form: the detection day and shift are shown, with the time taken at Save', /Detected: .+, shift S[12]\. The time is taken when you press Save\./.test(await text(gp)));
+    // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, and the note says so
+    check('MR form: the detection day and shift are shown, and the time is said to be when the server receives the entry', /Detected: .+, shift S[12]\. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline\./.test(await text(gp)));
     const mcMachine = await gp.locator('input[name=machineId]').first().getAttribute('value');
     await radio(gp, 'machineId', mcMachine);
     await gp.locator('input[name=defect]').first().check();
@@ -143,6 +154,10 @@ async function sent(page) {
     const missing = await gp.locator('#app form p.error').innerText().catch(() => '');
     check('MR form: Save without the casting date is stopped with "Enter the wheel\'s casting date."', missing.trim() === "Enter the wheel's casting date.", missing);
     await gp.locator('input[name=castingDate]').fill(castDay); await settle(gp);
+    // R83 follow-up (Fable M5): the message is gone once the date is filled, and the day is said in words under the date box
+    check('MR form: filling the casting date clears "Enter the wheel\'s casting date."', await gp.locator('#app form p.error').isHidden());
+    const castSaid = (await gp.locator('#castingDateSaid').innerText()).trim();
+    check('MR form: the chosen casting date is written out under the box (never only dd/mm or mm/dd)', /^Casting date: \w{3},? \d{1,2} \w{3} \d{4}$/.test(castSaid), castSaid);
     await shot(gp, 'r83_03_operator_reject_form', 'tablet', 'Plant profile: a Machine Shop MR reject: machine, defect, one wheel, model, cavity (with the HOLD rule for an unreadable cavity), casting date, and the detection day and shift (time taken at Save).');
     await shot(gp, 'r83_03_operator_reject_form', 'phone', 'Plant profile: the Machine Shop MR reject form on a phone.');
     await axe(gp, 'plant-profile MR reject form');
@@ -182,6 +197,18 @@ async function sent(page) {
     await pp.locator('#app form button[type=submit]').click(); await pp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(pp);
     await b.ctx.close();
     check('no page errors on the PT maker\'s screens', !b.errors.length, b.errors.join(' | '));
+
+    // R83 follow-up (Astra R83 L1): a retired shift (A) is not a casting shift on a day after the S1/S2 cutover, and the server's
+    // refusal of a missing PT cavity never offers "tick cavity unreadable"
+    const pt = await login('op83.pt');
+    const ptCtx = ok(await call(pt, 'GET', '/api/register/context'), 'pt context').context || {};
+    const ptShift = (ptCtx.openShift || {}).shiftCode;
+    const ptBase = { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, modelId: model.id, dieId: die['3'], castingDate: castDay, bookingPoint: '4' };
+    const ptPost = payload => call(pt, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'PT-INSP', productionDate: day, shiftCode: ptShift, payload: { ...ptBase, defect: 'POROSITY', ...payload }, app: 14 });
+    r = await ptPost({ castingShift: 'A' });
+    check('server: a PT reject naming retired shift A as the casting shift (cast after the S1/S2 cutover) is refused', r.status === 400 && JSON.stringify(r.body).includes('casting_shift_not_in_force'), r.status + ' ' + JSON.stringify(r.body).slice(0, 240));
+    r = await ptPost({ castingShift: 'S1', dieId: null });
+    check('server: a PT CRAM reject without its cavity is asked for the die only (no "tick cavity unreadable")', r.status === 400 && JSON.stringify(r.body).includes('Choose the die (cavity no.) that cast the wheel.') && !/tick/.test(JSON.stringify(r.body)), r.status + ' ' + JSON.stringify(r.body).slice(0, 240));
 
     // ---- 5. the Section Incharge's handover lists the pending entry as "pending for verification"
     const si = await login('qm83.mc');

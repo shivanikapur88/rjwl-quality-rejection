@@ -70,3 +70,39 @@ Checks on 861a279 (the code; the evidence JSON files and top-level screenshots c
    from R82 only in the chosen shift (A -> S1) and the booking IDs, no count changed; r77_rehearsal 33 of 33; R83 plant
    profile 37 of 37 (6 screenshots in screenshots/r83/, axe on the start, MR form and PT form); exit code 0.
    89 of the 112 top-level screenshots differ from R82 as files (byte comparison; not reviewed one by one).
+
+R83 follow-up (Astra's review of R83 f0d4c44 and the Fable check; DECISIONS_R59.md, section S.1)
+Before = R83 (f0d4c44). After = this follow-up. Each "before" was reproduced: the new integration tests
+(RegisterR83FollowUpTests.cs) were run against f0d4c44 and all four failed there; they pass here.
+   Point                                          before (R83)                                       after (follow-up)
+   Older MR without a die, corrected to           booked (200): the HOLD rule was bypassed           400 with the HOLD sentence; the same for a rebook and
+   "cavity unreadable" (Astra M1)                                                                    an HOD amendment. A record already booked unreadable
+                                                                                                     keeps its flag when other fields change
+   Start with a stale machine list, no            400 machine_not_in_service                         200: the server takes the station's roster for that day
+   machines asked at Start (Astra M2)                                                                and shift; the tablet sends none; the context names the
+                                                                                                     machines (the stint stores no list, so a large station
+                                                                                                     fits)
+   Detection time (Astra M3)                      "The time is taken when you press Save."           "The time recorded is when the server receives this
+                                                                                                     entry: at Save when the tablet is online, later if it is
+                                                                                                     offline." (question to the plant in S.1)
+   Rebook out of / into a final month             403 month_closed                                   403 month_final ("October 2034 is final ..."), checked
+   (Astra M4)                                                                                        again under the lock
+   Reopen / not-worked in a final month           allowed                                            403 month_final (Close stays allowed: no figure changes)
+   MonthEndLockDays = -1 with HodDays = 2         API started (lock silently off)                    API refuses to start
+   PT/FI casting shift retired on the casting     accepted                                           400 casting_shift_not_in_force (unless the historical
+   date (Astra L1)                                                                                   calendar lists it before the cutover, or an older
+                                                                                                     record keeps it)
+   PT CRAM without a die under HOLD (Astra L1)    "... or tick \"cavity unreadable\"."                "Choose the die (cavity no.) that cast the wheel."
+   Plant-profile settings (Astra L2)              lock and HOD days not set in the run               MonthEndLockDays 0, MonthEndHodDays 2, ShiftCutover set
+                                                                                                     and asserted from the context
+   r59_screens group approval (Astra L3)          one read after the dialog                          polls until both entries are approved (15 s limit)
+   Casting date 400 days old (Fable L10)          accepted                                           400 casting_too_old (366 days; CastingDateMaxAgeDays)
+   HOD amendment of a posted MR booked with no    400 "Enter the wheel's casting date."              201 (checked against the booking in force)
+   casting date (Fable L5)
+   Screens (Fable M5, M6, L1, L7)                 a check message stayed after the field was         cleared on change; casting date echoed as a date; board
+                                                  fixed; board "No count yet" as if missing;          "Machines at this station this shift" / "No count from
+                                                  tile "Awaiting approval"; Save offered on a         you"; tile "Pending For Verification"; Save disabled with
+                                                  final month                                         the month_final sentence
+   Open plant decisions (not changed)             Fable M3 (HOD approval on the 3rd), Fable M4 (late offline punch of the last shift),
+                                                  Astra (decisions during the HOD days)
+

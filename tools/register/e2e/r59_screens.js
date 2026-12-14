@@ -376,7 +376,14 @@ async function axeAt(page, name, view) {
     await allApprove.click();
     await axeAt(hp, 'group approval dialog open', 'phone'); await axeAt(hp, 'group approval dialog open', 'tablet');
     await hp.locator('#dlgOk').click(); await settle(hp);
-    const gApproved = grouped(await listOf('pqm', 'GDC', 'Approved'), 'Approve');
+    // R83 follow-up (Astra R83 L3): the list is read again until the row's two bookings are approved with their group decision records
+    // (or 15 s pass), never once straight after the dialog; the count below and the approved IDs both use this one settled read
+    let gApproved = [];
+    for (const end = Date.now() + 15000; ;) {
+      gApproved = grouped(await listOf('pqm', 'GDC', 'Approved'), 'Approve');
+      if (gApproved.length >= 2 || Date.now() > end) break;
+      await hp.waitForTimeout(300);
+    }
     check('HOD (browser): the row\'s 2 bookings are approved, each signed with its own record naming the group', gApproved.length === 2, gApproved.length + ' grouped');
     await hp.getByLabel('Show').selectOption('Rows'); await settle(hp);
     const rimAfter = await hodRim();

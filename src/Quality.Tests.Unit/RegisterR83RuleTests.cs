@@ -67,4 +67,57 @@ public sealed class RegisterR83RuleTests
         Assert.Equal(new DateOnly(2027, 1, 3), o.FinalFrom(new DateOnly(2026, 12, 1)));
         Assert.Null(new RegisterOptions(null, true, MonthEndLockDays: 0).FinalFrom(new DateOnly(2026, 12, 1)));
     }
+
+    [Fact]
+    public void R83f_M1_the_HOLD_rule_stands_on_its_own_for_older_records()
+    {
+        // Astra R83 M1: an older record without a die (same category) let a correction, rebook or amendment newly declare the cavity
+        // unreadable. Now only a record ALREADY booked as unreadable keeps that; any other record is refused with the HOLD rule.
+        var plant = new RegisterOptions(null, true, ApprovalLevels: 2) with { CastingDateAtMachiningSetting = false };
+        var d = new DateOnly(2034, 8, 7);
+        var noDie = R(RejectCategory.MR, Stages.Machining, d, die: null);
+        var unread = noDie with { CavityUnreadable = true };
+        Assert.Equal([PunchRules.CavityUnreadable], PunchRules.Check(plant, RegisterKinds.Rejection, unread, noDie));            // newly declared
+        Assert.Equal([PunchRules.CavityUnreadable], PunchRules.Check(plant, RegisterKinds.Rejection, unread));                   // new punch
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rejection, unread, unread));                                         // kept as booked
+        Assert.Empty(PunchRules.Check(plant, RegisterKinds.Rejection, noDie, noDie));                                           // missing die kept
+        Assert.Equal([PunchRules.CavityUnreadable], PunchRules.Check(plant, RegisterKinds.Rejection, unread with { Category = RejectCategory.CRAM }, unread)); // other category
+        // the plant's exception rule (when set) still books it
+        Assert.Empty(PunchRules.Check(plant with { UnreadableCavityAllowed = true }, RegisterKinds.Rejection, unread, noDie));
+    }
+
+    [Fact]
+    public void R83f_L1_a_missing_CRAM_cavity_is_never_offered_tick_unreadable_under_the_HOLD_rule()
+    {
+        var model = new ModelInfo(1, "SYN-MODEL", true, [new DieInfo(7, 1, "1", true)]);
+        var pt = new Station("PT-INSP", 3, "PT", [RegisterKinds.Rejection], true, Stages.PreTreatment);
+        var p = new RegisterPayload { Category = RejectCategory.CRAM, Quantity = 1, DetectionStage = Stages.PreTreatment, SourceStage = Stages.Gdc, ModelId = 1 };
+        Assert.Equal([RegisterMasterRules.DieNeeded], RegisterMasterRules.Check([model], pt, RegisterKinds.Rejection, p, hold: true));
+        Assert.Equal([RegisterMasterRules.DieOrUnreadable], RegisterMasterRules.Check([model], pt, RegisterKinds.Rejection, p));
+        // a casting reject at the GDC is not under the HOLD rule: its message is unchanged
+        Assert.Equal([RegisterMasterRules.DieOrUnreadable], RegisterMasterRules.Check([model], pt, RegisterKinds.Rejection, p with { Category = RejectCategory.Casting }, hold: true));
+    }
+
+    [Fact]
+    public void R83f_M4_the_month_end_settings_need_lock_days_of_0_or_more()
+    {
+        // Astra R83 M4 / Fable L6: lock -1 (which turned the lock off) beside HOD days 2 passed the start-up check
+        Assert.NotNull(new RegisterOptions(null, true, MonthEndLockDays: -1, MonthEndHodDays: 2).MonthEndProblem());
+        Assert.NotNull(new RegisterOptions(null, true, MonthEndLockDays: -1).MonthEndProblem());
+        Assert.NotNull(new RegisterOptions(null, true, MonthEndHodDays: 2).MonthEndProblem());
+        Assert.NotNull(new RegisterOptions(null, true, MonthEndLockDays: 3, MonthEndHodDays: 2).MonthEndProblem());
+        Assert.NotNull(new RegisterOptions(null, true, MonthEndLockDays: 0, MonthEndHodDays: -1).MonthEndProblem());
+        Assert.Null(new RegisterOptions(null, true, MonthEndLockDays: 0, MonthEndHodDays: 2).MonthEndProblem());
+        Assert.Null(new RegisterOptions(null, true, MonthEndLockDays: 2).MonthEndProblem());
+        Assert.Null(new RegisterOptions(null, true).MonthEndProblem());
+    }
+
+    [Fact]
+    public void R83f_L10_the_oldest_casting_date_follows_the_plant_workflow_unless_set()
+    {
+        Assert.Equal(366, new RegisterOptions(null, true, ApprovalLevels: 2).CastingDateMaxAgeDays);
+        Assert.Null(new RegisterOptions(null, true).CastingDateMaxAgeDays);
+        Assert.Equal(90, new RegisterOptions(null, true, ApprovalLevels: 2, CastingDateMaxAgeSetting: 90).CastingDateMaxAgeDays);
+        Assert.Null(new RegisterOptions(null, true, ApprovalLevels: 2, CastingDateMaxAgeSetting: 0).CastingDateMaxAgeDays);
+    }
 }

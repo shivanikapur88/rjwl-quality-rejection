@@ -271,10 +271,15 @@ public static class PunchRules
         var legacy = before is not null && before.Category == p.Category;
         if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(legacy && before!.Quantity == p.Quantity))
             e.Add(OneWheel);
-        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(legacy && before!.DieId is null))
+        // R83 follow-up (Astra R83 M1): the HOLD rule stands on its own. "Cavity unreadable" on an MR or CRAM punch is refused whatever
+        // else the punch keeps: an older record's missing die (same category) no longer lets a correction, rebook or amendment newly
+        // declare the cavity unreadable. Only an older record that was ALREADY booked as unreadable (before the HOLD rule) keeps that
+        // as it is when corrected in the same category, so its other fields can still be put right.
+        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null)
         {
-            if (p.CavityUnreadable != true) e.Add(CavityNeeded);
-            else if (!o.UnreadableCavityAllowed) e.Add(CavityUnreadable);
+            var keptUnreadable = legacy && before!.DieId is null && before.CavityUnreadable == true;
+            if (p.CavityUnreadable == true) { if (!o.UnreadableCavityAllowed && !keptUnreadable) e.Add(CavityUnreadable); }
+            else if (!(legacy && before!.DieId is null)) e.Add(CavityNeeded);
         }
         // R83: an older record keeps the missing casting date it already had (same category), as it keeps a missing cavity
         if (o.CastingDateAtMachining && p.DetectionStage == Stages.Machining && p.Category is RejectCategory.MR or RejectCategory.CRAM
@@ -322,7 +327,12 @@ public static class WeldRules
 /// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
 public static class RegisterMasterRules
 {
-    public static IReadOnlyList<string> Check(IReadOnlyList<ModelInfo> models, Station station, string kind, RegisterPayload p)
+    public const string DieNeeded = "Choose the die (cavity no.) that cast the wheel.";
+    public const string DieOrUnreadable = "Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".";
+
+    /// <param name="hold">R83 follow-up (Astra R83 L1): the plant's HOLD rule is in force (cavity required, no unreadable exception):
+    /// a CRAM reject without its die is never offered "tick cavity unreadable" as the way out.</param>
+    public static IReadOnlyList<string> Check(IReadOnlyList<ModelInfo> models, Station station, string kind, RegisterPayload p, bool hold = false)
     {
         var e = new List<string>();
         bool needModel, needDie;
@@ -345,7 +355,7 @@ public static class RegisterMasterRules
             if (die is null) e.Add("This die (cavity) is not one of the model's.");
             else if (!die.IsActive) e.Add("This die (cavity) is retired.");
         }
-        else if (needDie && p.CavityUnreadable != true) e.Add("Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".");
+        else if (needDie && p.CavityUnreadable != true) e.Add(hold && p.Category is RejectCategory.MR or RejectCategory.CRAM ? DieNeeded : DieOrUnreadable);
         return e;
     }
 }

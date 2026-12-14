@@ -680,7 +680,10 @@ const I18N = (() => {
     "The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.": "कैविटी पढ़ी नहीं जा सकती: यह व्हील बुक न करें। इसे HOLD पर रखें; बुक करने से पहले सेक्शन इंचार्ज कैविटी की पुष्टि करें। कुछ भी सेव नहीं हुआ।",
     "If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.": "अगर कैविटी नंबर पढ़ा नहीं जा सकता, तो यह व्हील बुक न करें। इसे HOLD पर रखें और पहले सेक्शन इंचार्ज से कैविटी की पुष्टि करवाएँ।",
     "MR and CRAM rejects at the Machine Shop need the wheel's casting date. Enter it.": "मशीन शॉप पर MR और CRAM रिजेक्ट के लिए व्हील की कास्टिंग तारीख ज़रूरी है। उसे दर्ज करें।",
-    "Detected: {0}, shift {1}. The time is taken when you press Save.": "पकड़ा गया: {0}, शिफ्ट {1}। समय सेव दबाने पर दर्ज होता है।",
+    // R83 follow-up (Astra R83 M3): the time kept is when the server receives the entry
+    "Detected: {0}, shift {1}. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline.": "पकड़ा गया: {0}, शिफ्ट {1}। दर्ज समय वह है जब सर्वर को यह एंट्री मिलती है: टैबलेट ऑनलाइन हो तो सेव दबाते ही, ऑफ़लाइन हो तो बाद में।",
+    "This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.": "यह पुरानी एंट्री HOLD नियम से पहले \"कैविटी पढ़ी नहीं जा सकी\" के साथ बुक हुई थी। यह जैसी बुक हुई वैसी रखी गई है; डाई तभी चुनें जब सेक्शन इंचार्ज ने उसकी पुष्टि की हो।",
+    "Choose the die (cavity no.) that cast the wheel.": "जिस डाई (कैविटी नं.) से व्हील कास्ट हुआ, वह चुनें।",
     "You name the machine on each entry ({0} machines at this station).": "हर एंट्री पर आप मशीन चुनते हैं (इस स्टेशन पर {0} मशीनें)।",
     "Choose where you work and the shift. Every entry you punch carries your name, this station and this shift.": "चुनें कि आप कहाँ काम करते हैं और कौन सी शिफ्ट। आपकी हर पंच की गई एंट्री में आपका नाम, यह स्टेशन और यह शिफ्ट दर्ज होती है।",
     "Change station": "स्टेशन बदलें",
@@ -1277,6 +1280,12 @@ const I18N = (() => {
     'My machines this shift': 'इस शिफ्ट की मेरी मशीनें',
     'Machine': 'मशीन', 'Count': 'गिनती', 'Rejects': 'रिजेक्ट', 'State': 'स्थिति',
     'No count yet': 'गिनती अभी नहीं',
+    // R83 follow-up (Fable M6): the board without a machine list at Start
+    'No count from you': 'आपकी गिनती नहीं',
+    'Every machine at the station': 'स्टेशन की सभी मशीनें',
+    'Casting date: {0}': 'कास्टिंग की तारीख़: {0}',
+    'Machines at this station this shift': 'इस शिफ्ट में इस स्टेशन की मशीनें',
+    "The station's machines in service this shift. The counts and rejects are your own entries only.": 'इस शिफ्ट में स्टेशन की चालू मशीनें। गिनती और रिजेक्ट केवल आपकी अपनी एंट्री हैं।',
     'Did not run (0 confirmed)': 'नहीं चली (0 की पुष्टि)',
     'Ran with rejects': 'चली, रिजेक्ट के साथ',
     'Ran, no rejects (confirmed)': 'चली, कोई रिजेक्ट नहीं (पुष्टि की गई)',
@@ -1669,6 +1678,19 @@ const I18N = (() => {
   const CAT_EN = { WarmUp: 'Warm-up', Setting: 'Machine setting usage', Casting: 'Casting defect', MR: 'Machining defect (MR)', CRAM: 'Casting defect found after casting (CRAM)' };
   const stHi = c => Object.prototype.hasOwnProperty.call(STAGE_EN, c) ? hi(STAGE_EN[c]) : c;
   const catHi = c => Object.prototype.hasOwnProperty.call(CAT_EN, c) ? hi(CAT_EN[c]) : c;
+  // R83 follow-up (Fable L3): month names as the server writes them (invariant English)
+  const HI_MONTHS = { January: 'जनवरी', February: 'फ़रवरी', March: 'मार्च', April: 'अप्रैल', May: 'मई', June: 'जून', July: 'जुलाई', August: 'अगस्त', September: 'सितंबर', October: 'अक्टूबर', November: 'नवंबर', December: 'दिसंबर' };
+  const hiMonth = n => Object.prototype.hasOwnProperty.call(HI_MONTHS, n) ? HI_MONTHS[n] : n;
+  /** R83 follow-up (Fable L3): "Nothing was decided: entry k of n (…): <refusal>" — the refusal is translated on its own; the entry's
+   *  description (booking values) is kept as written. A description holding ": " is tried at each split until the rest is known. */
+  function groupRefusal(m) {
+    const rest = (m[3] || '') + ': ' + m[4];
+    for (let i = rest.indexOf(': '); i >= 0; i = rest.indexOf(': ', i + 1)) {
+      const msg = rest.slice(i + 2), t = tr(msg);
+      if (t !== msg) return `कुछ तय नहीं हुआ: एंट्री ${m[1]} / ${m[2]}${rest.slice(0, i)}: ${t}`;
+    }
+    return null;
+  }
   const PATTERNS = [
     // R82 (Sonnet check, second pass): composed entry checks and the period's missing-count line
     [/^(.+) (\S+) (\S+): (\d+) machine counts? missing, left out$/, m => `${m[1]} ${m[2]} ${m[3]}: ${m[4]} मशीन की प्रोडक्शन गिनती नहीं, शामिल नहीं`],
@@ -1708,7 +1730,14 @@ const I18N = (() => {
     // R57 (Astra R56 M4): the handover lists adjustments for the HOD apart from bookings awaiting verification
     [/^(\d+) pending for verification$/, m => `${m[1]} सत्यापन के लिए लंबित`],
     // R83 (plant reply): a closed month is corrected only by the HOD, and only until its correction days have passed
-    [/^(\S+ \d{4}) is final: the HOD's correction days after month-end have passed\. Nothing in it can be changed now\.$/, m => `${m[1]} अंतिम हो चुका है: महीने के अंत के बाद HOD के सुधार के दिन बीत गए। अब इसमें कुछ नहीं बदला जा सकता।`],
+    // R83 follow-up (Fable L3): the month's name in Hindi; the closed and final refusals also inside a group refusal (no ^ needed there:
+    // the group pattern below translates what follows its entry) and when the second sentence is split off
+    [/^(\S+) (\d{4}) is final: the HOD's correction days after month-end have passed\.(?: Nothing in it can be changed now\.)?$/, m => `${hiMonth(m[1])} ${m[2]} अंतिम हो चुका है: महीने के अंत के बाद HOD के सुधार के दिन बीत गए।${m[0].endsWith('now.') ? ' अब इसमें कुछ नहीं बदला जा सकता।' : ''}`],
+    [/^(\S+) (\d{4}) is closed \(month-end\)\.(?: Only the HOD changes its figures now, by an amendment with a reason\.)?$/, m => `${hiMonth(m[1])} ${m[2]} बंद है (महीने का अंत)।${m[0].endsWith('reason.') ? ' अब इसके आँकड़े केवल HOD बदलते हैं, कारण के साथ संशोधन द्वारा।' : ''}`],
+    [/^Nothing was decided: entry (\d+) of (\d+)( \(.+\))?: (.+)$/s, m => groupRefusal(m)],
+    // R83 follow-up (Astra R83 L1, Fable L10): the casting shift in force and the oldest casting date
+    [/^Shift (\S+) was not worked on the casting date\. Choose the casting shift from the shifts in force that day\.$/, m => `कास्टिंग की तारीख़ पर शिफ्ट ${m[1]} नहीं चली थी। उस दिन चल रही शिफ्टों में से कास्टिंग शिफ्ट चुनें।`],
+    [/^The casting date is more than (\d+) days before the day the reject was found\. Check the date\.$/, m => `कास्टिंग की तारीख़ रिजेक्ट मिलने के दिन से ${m[1]} दिन से ज़्यादा पहले की है। तारीख़ जाँचें।`],
     [/^(\d+) verified and awaiting approval$/, m => `${m[1]} सत्यापित, स्वीकृति बाकी`],
     [/^(\d+) adjustments awaiting the HOD's approval$/, m => `${m[1]} समायोजन HOD की स्वीकृति के लिए बाकी`],
     [/^(\d+) returned for correction$/, m => `${m[1]} सुधार के लिए लौटाई गई`],

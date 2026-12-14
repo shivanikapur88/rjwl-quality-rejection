@@ -94,9 +94,12 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     // workflow unless set here) and the last day the HOD corrects a closed month (2 = until the 2nd; no end when not set)
     MachinesAtStartSetting: builder.Configuration.GetValue<bool?>("Register:MachinesAtStart"),
     CastingDateAtMachiningSetting: builder.Configuration.GetValue<bool?>("Register:CastingDateAtMachining"),
-    MonthEndHodDays: builder.Configuration.GetValue<int?>("Register:MonthEndHodDays"));
-if (registerOptions.MonthEndHodDays is int hodDays && (hodDays < 0 || registerOptions.MonthEndLockDays is not int lockDays || hodDays < lockDays))
-    throw new InvalidOperationException("Register:MonthEndHodDays needs Register:MonthEndLockDays, and may not be before it (0 or more, at least the lock days).");
+    MonthEndHodDays: builder.Configuration.GetValue<int?>("Register:MonthEndHodDays"),
+    // R83 follow-up (Fable L10): the oldest casting date accepted, in days before the reject was found (366 with the plant workflow)
+    CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"));
+// R83 follow-up (Astra R83 M4, Fable L6): one rule for both month-end settings (lock days 0 or more; HOD days need lock days and
+// are at least as many), so a negative lock (which turned the lock off) cannot pass beside an HOD limit
+if (registerOptions.MonthEndProblem() is { } monthEnd) throw new InvalidOperationException(monthEnd);
 if (registerOptions.Paging is { ReadPage: < 1 } or { RowPage: < 1 } or { Max: < 1 })
     throw new InvalidOperationException("Register:ReviewRows: ReadPage, RowPage and Max must be at least 1.");
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
