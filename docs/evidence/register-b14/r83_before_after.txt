@@ -1,0 +1,72 @@
+R83 before and after (synthetic data only; isolated test instances; plant profile on its own QRR83_* databases)
+Before = R82 (52f53f5). After = R83 (this branch). The "before" column is read from the R82 code (server rules, tablet
+register.js and the e2e scripts); the "after" column is what the R83 checks observed.
+
+The plant's answers of 14 Dec and the review of the R82 screens (DECISIONS_R59.md, section S)
+   Point                                          before (R82)                                       after (R83)
+   Start screen (two levels)                      station, shift and a machine list to tick;         station and shift only; "You name the machine on each
+                                                  the shift carries only the ticked machines          entry (2 machines at this station)."; the shift offers
+                                                                                                     every machine of the station (Register:MachinesAtStart,
+                                                                                                     off with two levels; on with one level, as before)
+   Shift choice in the screenshots                A, B, C (the generic set-up, no db/21)             S1 and S2 only (db/21 applied; r83_02_operator_start)
+   Machine Shop MR / CRAM reject form             cavity, no casting date (the server refused a      cavity and "Casting date of the wheel" (required; never
+                                                  casting date outside PT and FI: "only PT or FI      after the detection day; no casting shift at the Machine
+                                                  record the casting day")                            Shop); "Detected: <day>, shift S1. The time is taken when
+                                                                                                     you press Save." (Register:CastingDateAtMachining, on
+                                                                                                     with two levels)
+   Save with no casting date (MC MR)              (no field)                                         "Enter the wheel's casting date." on the tablet; the API
+                                                                                                     refuses 400 with the same rule; a casting date after the
+                                                                                                     detection day: 400 casting_after_detection; a casting
+                                                                                                     shift at the Machine Shop: refused
+   Cavity cannot be read (MR/CRAM)                a "cavity cannot be read" box; with                no box; the form says "If the cavity number cannot be
+                                                  UnreadableCavityAllowed=false the server            read, do not book this wheel. Keep it on HOLD and ask the
+                                                  refused it as not allowed                           Section Incharge to confirm the cavity first."; the API's
+                                                                                                     refusal says "do not book this wheel. Keep it on HOLD;
+                                                                                                     the Section Incharge must confirm the cavity before it is
+                                                                                                     booked" (400)
+   Status of a booking awaiting the verifier      "Awaiting verification"                            "Pending For Verification" (server statusText, tablet
+                                                                                                     lists, summary filter); handover "1 pending for
+                                                                                                     verification"; sheets "n bookings pending for
+                                                                                                     verification"
+   Month-end                                      MonthEndLockDays only: after the lock days only    MonthEndHodDays added: with 0 and 2, December is changed
+                                                  the HOD amends a closed month, with no end          only by the HOD on 1 and 2 January, and from 3 January the
+                                                                                                     month is final (403 month_final for every change,
+                                                                                                     decisions included: a booking still pending then stays
+                                                                                                     pending); the
+                                                                                                     API refuses to start if MonthEndHodDays is set without
+                                                                                                     MonthEndLockDays or below it
+   Quantity on the reject form (plant profile)    (one wheel per punch was on with two levels)       unchanged: no quantity box (checked again in r83_plant.js)
+
+Machining rejection formula (plant, 14 Dec): documented in DECISIONS_R59.md section S and the README, with made-up
+figures only. The calculation is unchanged; the question of gross or net Machine Shop production is with the plant.
+
+Tests added or changed
+   Unit: RegisterR83RuleTests (5 new): the plant-profile defaults and their settings; MC MR/CRAM need the casting date
+     (an older record keeps its own); the casting date is valid at the Machine Shop only for MR and CRAM and never with
+     a shift; an unreadable cavity is kept on HOLD; the HOD's month-end days end on the 2nd. RegisterRuleTests (R55 test)
+     and RegisterR59RuleTests updated for the new wording.
+   Integration: RegisterR83Tests (2 new): MC MR and CRAM carry the casting date and no casting shift; the HOD corrects
+     a closed month until the 2nd and nobody after (403 month_final), and no decision (single or group) changes the
+     final month: the booking left pending stays Submitted. With the decision check removed, that test fails: the
+     verifier's Verify on 3 September was accepted (200). RegisterVerificationTests, RegisterR56Tests, RegisterR57Tests updated for "pending for
+     verification". SqlFixture keeps CastingDateAtMachining=false for the older suites (their bookings have no date).
+   e2e: new r83_plant.js (plant profile, real API, own QRR83_* databases, run by run.sh); r59_screens.js now runs on
+     S1/S2 (db/21 on QRREG_Master before it) with casting dates at MC MR/CRAM; r77_rehearsal.js MR bookings carry a
+     casting date; the mocked workflows r55-r58, r65 and r82 expect "Pending For Verification".
+
+Found before delivery: a decision on a final month
+   The first full run was stopped when a check of the decision paths showed that Verify, Approve and Return did not test
+   month_final. With MonthEndHodDays = 2, a Section Incharge's Verify of an August booking on 3 September was accepted
+   (200). CheckDecisionAsync now refuses it (403 month_final); single and group decisions both pass through it. The
+   integration test above fails without that check (Expected Forbidden month_final, Actual OK) and passes with it.
+
+Checks on 861a279 (the code; the evidence JSON files and top-level screenshots come from this run)
+   Unit 648 of 648. Integration 267 of 267 (17 min). Hindi check: 1068 screen sentences and 187 server refusals.
+   Mocked r60-r82: all pass (r82 55 of 55); shop_handover, reviewer_cover, r53-r59: pass (r59_workflow re-run after the
+   helpers moved into its extracted block). These ran on the same tablet and test code; only the server's decision check
+   and r83_plant.js changed after them, and neither is used by the mocked server.
+   Full real-API run, standalone, no file edited during it: b14_recovery.js 227 PASS lines, 0 FAIL; walkthrough 286 of 286
+   (91 screenshots, axe on 15 screens); R59 screens 123 of 123 (19 screenshots), now on S1/S2: the reconciliation differs
+   from R82 only in the chosen shift (A -> S1) and the booking IDs, no count changed; r77_rehearsal 33 of 33; R83 plant
+   profile 37 of 37 (6 screenshots in screenshots/r83/, axe on the start, MR form and PT form); exit code 0.
+   89 of the 112 top-level screenshots differ from R82 as files (byte comparison; not reviewed one by one).

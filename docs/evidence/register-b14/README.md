@@ -1,5 +1,46 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R83 (14 Dec 2026): the plant's answers of 14 Dec and the review of the R82 screens
+
+The code is `861a279` (bundle **40a7968187d2d01b**, service worker included in the same commit), stacked on R82 (`52f53f5`). The confirmed rules and what was built are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S; the summary is in [README.md](../../register/README.md), "Round R83". Before and after: `r83_before_after.txt`.
+
+In short:
+- **Start without a machine list** (`Register:MachinesAtStart`, off with two levels);
+- **Machine Shop MR and CRAM need the casting date** (`Register:CastingDateAtMachining`, on with two levels), with the detection day and shift shown;
+- **an unreadable cavity is kept on HOLD** (no "cannot be read" box on MR/CRAM; the server refuses);
+- **"Pending For Verification"** as the status text, in the handover and the sheets;
+- **month-end:** `Register:MonthEndHodDays` ends the HOD's correction days. After them the month is final (`403 month_final`) for bookings, corrections, amendments and decisions. The decision check was found missing before delivery and added with a test;
+- **the plant profile** in `tools/register/e2e/r83_plant.js`, on its own `QRR83_*` databases with db/21 (S1/S2).
+
+No schema change and no upgrade script.
+
+**Screenshots.**
+- `screenshots/r83/` holds the **plant-profile** versions: start (S1/S2, no machine list), Machine Shop MR form (no quantity box, casting date, detection line, HOLD note), shift after saving ("Pending For Verification") and the PT form. Use these to show the plant how its trial will look.
+- The top-level `02_operator_start` and `03_operator_reject_form` come from the one-level walkthrough. It keeps A/B/C and quantities above 1 as the old-data regression checks, so it is not the plant profile.
+- 89 of the 112 top-level screenshots differ from R82 as files.
+
+**R59 screens.** They now run on S1/S2 (db/21 applied to `QRREG_Master` before them), with casting dates on the Machine Shop MR/CRAM bookings. `r59_reconciliation.json` differs from R82 only in the chosen shift (A → S1) and the booking IDs; no count changed.
+
+**Machining rejection formula.** It was received from the plant and is documented with made-up figures only. The plant's sheet and figures are not in Git. The calculation is unchanged until the plant says whether Machine Shop production is entered gross or net of setting.
+
+| Check | Result |
+|---|---|
+| Unit | **648 of 648** (5 new) |
+| Integration | **267 of 267** (2 new), 17 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82 55 of 55) |
+| `b14_recovery.js` (real API) | **227** `PASS:` lines, 0 FAIL |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens) |
+| `r59_screens.js`, real API, two levels, S1/S2 | **123 of 123** (19 screenshots) |
+| R77 rehearsal (own `QRR77_*` databases) | **33 of 33** |
+| R83 plant profile (own `QRR83_*` databases) | **37 of 37** (6 screenshots; axe on start, MR form and PT form); exit code 0 |
+| Hindi check | **1068** screen sentences and 187 server refusals, all with Hindi |
+| Committed bundle | OK `40a7968187d2d01b` (14 files) on the committed tree |
+| Mutation testing | not run (owner's instruction) |
+
+The full real-API run was standalone, and no file was edited during it. The Docker daemons were restarted before it. A first full run was stopped when the decision gap was found; it is not scored.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
 ## R82 follow-up 10 (14 Dec 2026): Astra's fourteenth review of R82 (`0d13082`)
 
 The code under review is `9fe2711` (bundle **d485bb73502f022c**, service worker included in the same commit). `e6a3ae0` updates one walkthrough check for the new wording. It covers:
