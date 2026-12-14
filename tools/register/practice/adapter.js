@@ -107,3 +107,9 @@ window.fetch=async (url,o={})=>{
 sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
 $('restartDemo').onclick=()=>{if(confirm('Clear the practice entries and restart?'))location.reload()};
 })();
+// Language selection reloads this self-contained simulation.
+document.getElementById('lang').addEventListener('click', e => {
+  if (!confirm(document.documentElement.lang === 'hi'
+    ? 'भाषा बदलने से अभ्यास की एंट्रियाँ और रिपोर्ट मिट जाएँगी। आगे बढ़ें?'
+    : 'Changing language restarts practice and clears entries and reports. Continue?')) e.stopImmediatePropagation();
+}, true);

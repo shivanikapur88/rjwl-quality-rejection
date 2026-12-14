@@ -1617,3 +1617,9 @@ The monthly comparison and practice calculator check production for each model, 
 The worked example uses 200 gross and 196 net for the same shift. The browser keeps the entered number fixed when the basis changes. The simulator assumes S1 and S2 before and after 14 November 2026. Confirm the actual historical schedule before installation.
 
 The operator kit includes twelve numbered screens and a bookmarked PDF. The practice tables can be reached by keyboard and scrolled horizontally. The Quality maker and lost-answer checks verify the defect subtotal separately from the single booking card and the server record.
+
+## Round R86 · operator navigation and problem reports
+
+The [R86 screen guide](R86_REVIEW.md) covers the review kit and the register. Sam can open the HTML after extracting the ZIP. The guide includes a PDF alternative for managed computers. All examples use synthetic data. No schema update is needed.
+
+The report flow demonstrates a handoff on the same tablet. A local report does not contact a manager, change any figure, settle an outbox entry or release a hold. Operators must still show problems to the Quality Manager. No release or plant trial is authorised.

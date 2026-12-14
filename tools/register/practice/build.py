@@ -18,8 +18,13 @@ a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture)).replac
 scripts=[a]+[(r/'b14'/n).read_text() for n in ['i18n.js','outbox.js','register.js']]
 js=''
 for script in scripts:
- script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Hand over / close my shift', disabled: true, title: 'Not available in practice'").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam85-practice-'+practiceId").replace("'qr.","'s85.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
+ script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Preview handover', onclick: () => ask({ title: 'Confirm handover and close', body: [el('p',{text:placeText(station.code,k.date,k.shift)}), el('p',{text:'Check your entries. Closing confirms your handover and ends your shift at this station.'}), el('p',{class:'note warn',text:'Preview only. Your practice shift stays open.'})], okText:'Done', noCancel:true })").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam86-practice-'+practiceId").replace("'qr.","'s86.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
+ script=script.replace("const visitPreview = () => false;", "const visitPreview = () => true;")
+ if 'const issuePrefix =' in script:
+  start,end=script.index('const issuePrefix ='),script.index('function support(')
+  script=script[:start]+script[start:end].replace('localStorage','practiceReports')+script[end:]
+ script=script.replace("'Every entry has reached the server'", "'Practice queue clear. No data sent.'").replace("'This report stays on this tablet. Show it to the Quality Manager here.'", "'Practice only. Show this report here. Reset or reload clears it.'")
  js+='<script>\n'+script+'\n</script>'
-prefix="""<script>const practiceId=crypto.randomUUID();window.addEventListener('error',e=>document.getElementById('activity').textContent='Demo could not run. '+e.message);</script>"""
+prefix="""<script>const practiceId=crypto.randomUUID();const practiceReports=Object.create({getItem(k){return this[k]},setItem(k,v){this[k]=v}});window.addEventListener('error',e=>document.getElementById('activity').textContent='Demo could not run. '+e.message);</script>"""
 h=h.replace('</body>',prefix+js+'</body>')
 (out/'01-TRY-IN-BROWSER.html').write_text(h)

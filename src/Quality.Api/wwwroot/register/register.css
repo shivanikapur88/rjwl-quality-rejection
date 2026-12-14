@@ -227,3 +227,19 @@ ol.members { max-height: 14rem; overflow-y: auto; margin: .3rem 0; padding-left:
 table.summary tbody th[scope=row] { color: var(--ink); font-size: inherit; text-align: left; font-weight: 600; }
 table.summary tbody tr.total th[scope=row] { font-weight: 700; }
 .scroll { position: relative; }   /* R82 (Fable check 2): a screen-reader-only heading stays inside its scrolling table */
+
+/* R86 operator actions remain separate from the booking form and its submit button. */
+.support { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin-bottom:.85rem }
+.support .btn { min-height:48px; min-width:48px; padding:.55rem .85rem; color:#103d57; background:#fff; border:1px solid #537082; font-size:1rem }
+.support .btn:first-child { font-weight:700 }
+.support .btn:hover { background:#e4f3f8 }
+.support .note { flex-basis:100%; margin:0 }
+.issueRow { padding:1rem 0; border-top:1px solid #92a5b1; overflow-wrap:anywhere }
+.issuePlace { overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+#app form .error:not([hidden]) { border-left:5px solid #9e251d; color:#801810; padding:.75rem; background:#fff0ec; font-weight:600 }
+@media(max-width:520px) {
+  .support {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .support .note {grid-column:1/-1}
+  .support .btn {padding:.5rem;white-space:normal}
+  .choices.shifts:has(> :nth-child(2):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}

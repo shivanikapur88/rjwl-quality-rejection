@@ -1,12 +1,14 @@
-<aside id="try"><div class="trybar"><b>R85 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
+<aside id="try"><div class="trybar"><b>R86 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <details id="help"><summary>Instructions and Excel Downloads</summary>
 <ol><li>Select the machining line and S1 or S2. Start without choosing machines. Use Change station to visit GDC and PT.</li>
 <li>Choose Reject, SYN-M1 and Machining defect. Pick a defect, SYN-MODEL-P83, cavity 1 and a casting date on or before the displayed day. Record each wheel separately. Check the HOLD rule. Try CRAM too.</li>
 <li>Save and check My Bookings and My Entries. Try GDC with SYN-G1. Check PT with a casting shift. For rework, choose 3B, Welding and a reason. Each weld needs its own punch.</li>
-<li>To test the formula, record machining production and setting usage. Open the worksheet below. Only MR and SETTING at machining contribute to B.</li></ol>
+<li>To test the formula, record machining production and setting usage. Open the worksheet below. Only MR and SETTING at machining contribute to B.</li>
+<li>Use Help on a form. Change a field, press Back and cancel the discard. Try repeating your last punch within two minutes to see the reminder.</li>
+<li>Use Report entry, then My reports and QM preview. Resolve a practice issue and check its status. Nothing is sent. Preview handover leaves the shift open.</li></ol>
 <p>The yellow date and time field is a proposal for recording when a defect was found. The current release records server receipt time. This demo assumes S1 and S2 were in use both before and after the change on 14 November 2026. Please confirm the earlier schedule. The machine master still needs confirmation.</p>
-<p>Practice only. Do not enter real data. No live login, approval, sync, close or handover. Reset or reload to clear this practice session. Any server confirmation shown here is simulated.</p>
+<p>Practice only. Do not enter real data. No live login, approval, sync, close or handover. Reset, reload or change language to clear this practice session. Any server confirmation shown here is simulated.</p>
 <a id="example">Worked shift (.xlsx)</a> &nbsp; <a id="blank">Blank machine master (.xlsx)</a></details>
 <details id="sheet"><summary>Practice Entries and Machining Calculations</summary><p>Filter the practice entries by shift. Expand the tables to review individual entries and all 20 defect columns.</p><label>Shift <select id="shiftView"><option>S1+S2</option><option>S1</option><option>S2</option></select></label><details id="entryTables" open><summary>Entry Details and Defect Counts</summary><p>Scroll across each table to see all columns. The detection time is for practice only.</p><div id="ledger" role="region" aria-label="Practice entries" tabindex="0"></div>
 <h3>Machine Shop MR · Model and Cavity</h3><p>The total includes setting wheels.</p><div id="cav" role="region" aria-label="Defects by cavity" tabindex="0"></div><div id="breakdown" role="region" aria-label="Defects by model" tabindex="0"></div>

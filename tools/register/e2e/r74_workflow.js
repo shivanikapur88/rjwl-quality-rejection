@@ -425,6 +425,7 @@ async function p2_weld_form(browser, base) {
     await form.getByLabel('Paint', { exact: true }).check();
     assert.equal(await form.locator('input[name="operations"]').count(), 1, 'other rework keeps its number');
     await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     // a returned booking of three welds in one booking: kept at 3 or corrected to 1, said as an earlier booking
     await page.getByRole('button', { name: /Correct/ }).first().click();
     await form.waitFor();

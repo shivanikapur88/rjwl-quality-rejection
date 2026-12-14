@@ -1,0 +1,22 @@
+R86 synthetic review, 14–15 December 2026 (India)
+Bundle 704160e960d6c94c, 14 files. No schema change. Basic suite only.
+Unit 660 passed. SQL Server integration 277 passed in disposable test databases.
+Recovery 227 PASS lines, 0 FAIL, including 55 R82 checks and the R70 lock case.
+Additional checks passed for cancelled handover, both dashboard cases and local
+problem reporting with separate operator and Quality Manager accounts.
+Walkthrough 286/286, 91 screenshots, axe on 15 screens.
+R59 123/123, R77 33/33, synthetic plant profile 64/64.
+Hindi coverage 1,112 screen sentences and 188 server refusals.
+Worked shift 59/59 figures, 63 rollups and seven S1 values matched.
+Browser kit 22 files. Extracted HTML exercised in Chromium with intercepted
+navigation and offline responses. Excel links delivered the correct bytes.
+16 interactive states and one management screen at 360, 390, 800 and 1280
+CSS pixels. No page overflow or axe WCAG 2.1 A/AA violations reported.
+New controls checked for 48 px targets, 16 px text, overlap and contrast.
+Management download tested for S1, S2 and both. PDF 17 pages and 17 bookmarks.
+Earlier attempt stopped after an extra status element conflicted with the
+shift selector. Separated the IDs. Normalised repeated punch comparisons
+to exclude derived server fields. Updated the R74 test to confirm discard
+of a changed form. Complete reruns passed.
+No direct local file launch on Sam's computer or physical tablet acceptance.
+Same-browser problem reports only. No plant connection or release.

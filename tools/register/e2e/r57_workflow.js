@@ -127,7 +127,7 @@ async function rebookDiffers(browser, base) {
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the first rebook request');
     await form.getByText(/No answer from the server/).waitFor();
-    await form.getByRole('button', { name: 'Cancel' }).click();
+    await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByLabel('Production day').fill(other);
     await dlg.getByRole('button', { name: 'Next' }).click();

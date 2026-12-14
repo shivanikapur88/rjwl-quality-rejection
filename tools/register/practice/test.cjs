@@ -5,6 +5,7 @@ const {chromium}=require('playwright');
  const page=await b.newPage({viewport:{width:800,height:1280},timezoneId:'Asia/Kolkata'});
  page.setDefaultTimeout(12000);
  page.on('pageerror',e=>console.log('error',e.message));page.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,130))});
+ if(process.env.PRACTICE_AXE) await page.addInitScript({path:process.env.PRACTICE_AXE});
  const sim='http://127.0.0.1:5198/';
  await page.route('**/*',r=>{if(r.request().url()===sim)return r.fulfill({path:dir+'/01-TRY-IN-BROWSER.html',contentType:'text/html'});console.log('unexpected',r.request().url().slice(0,60));return r.abort()});
  try{
@@ -12,6 +13,21 @@ const {chromium}=require('playwright');
  const shot=async name=>{
    await page.waitForTimeout(320);
    await page.evaluate(()=>{document.getElementById('toast').hidden=true;window.scrollTo(0,0)});
+   if(process.env.PRACTICE_AXE) {
+     for (const width of [360,390,1280,800]) {
+       await page.setViewportSize({width,height:width===800?1280:900});
+       const checks=await page.evaluate(async()=>{
+         const {violations}=await axe.run(document,{runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa']}});
+         const clipped=[...document.querySelectorAll('button,select,label,h1,h2,h3,summary,a[download]')]
+           .filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.innerText.slice(0,40));
+         return {overflow:document.documentElement.scrollWidth>innerWidth,clipped,
+           violations:violations.map(v=>[v.id,v.nodes.slice(0,3).map(n=>n.target)])};
+       });
+       const bad=checks.overflow||checks.clipped.length||checks.violations.length;
+       if(bad) process.exitCode=1;
+       console.log(bad?'CHECK':'OK',name,width,JSON.stringify(checks));
+     }
+   }
    await page.screenshot({path:dir+'/screens/'+name+'.jpg',fullPage:true,quality:89});
  };
  const txt=()=>page.locator('body').innerText();
@@ -26,6 +42,18 @@ const {chromium}=require('playwright');
  const has=async t=>{await page.locator('#app').getByText(t,{exact:false}).first().waitFor({state:'visible',timeout:4500})};
  await has('Pending For Verification');
  console.log('MR saved',await page.locator('#activity').innerText());await shot('03-summary');
+ await has('Last saved on this tablet');
+ await btn('Report entry');await page.selectOption('#issueType','3');await shot('13-report');await page.click('#dlgOk');
+ await btn('My reports');ok.match(await page.innerText('#dlgBody'),/Incorrect booking/);await page.click('#dlgOk');
+ await btn('QM preview');await shot('14-review');await btn('Mark resolved');await page.click('#dlgOk');await page.getByText('Resolved',{exact:true}).waitFor();await page.click('#dlgOk');
+ await btn('My reports');ok.match(await page.innerText('#dlgBody'),/Resolved/);await page.click('#dlgOk');
+ await btn('Preview handover');await shot('15-handover');await page.click('#dlgOk');
+  await btn('Reject'); await pick('category','MR');await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await page.fill('#whenFound','2026-12-14T08:45');
+ await page.waitForSelector('#repeatWarning:visible');await shot('16-repeat');
+ await btn('Help');ok.match(await page.innerText('#dlgBody'),/HOLD/);await page.click('#dlgOk');
+ await btn('Back');await shot('17-discard');await page.click('#dlgCancel');ok.equal(await page.inputValue('[name=castingDate]'),'2026-12-10');
+ await btn('My Shift Summary');await page.click('#dlgOk');await has('Pending For Verification');
+ console.log('PASS reports, QM resolution, handover preview, repeat warning, help and discard');
  await btn('Correct');await page.locator('[name=defect]').nth(1).check();await page.locator('[name=note]').fill('Synthetic review');await shot('04-correction');await submit();await has('CHATTERING');
  console.log('Correction OK');
  await btn('Reject');await pick('category','CRAM');await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await page.fill('#whenFound','2026-12-14T08:45');await shot('05-cram');await submit();await has('Pending For Verification');
@@ -44,6 +72,7 @@ const {chromium}=require('playwright');
  await page.locator('#entryTables > summary').click();
  await page.setViewportSize({width:800,height:1800});
  await page.evaluate(()=>{document.getElementById('toast').hidden=true;window.scrollTo(0,0)});
+ if(process.env.PRACTICE_AXE) await shot('11-calculation');
  await page.locator('#sheet').screenshot({path:dir+'/screens/11-calculation.jpg',quality:90});
  ok.match(await page.locator('#formula').innerText(),/2.17%/);
  await page.selectOption('#basis','net');ok.match(await page.locator('#formula').innerText(),/2.00%/);
@@ -77,5 +106,5 @@ const {chromium}=require('playwright');
    ok.equal(await page.locator('#formula td').last().textContent(),basis==='net'?'2.00%':'2.17%');
  }
  console.log('PASS operator practice, rounding and independent shift coverage');
- }catch(e){console.log(e.message.slice(0,250),await page.locator('#app').innerText().then(t=>t.slice(-320)));process.exitCode=1}finally{await b.close()}
+ }catch(e){console.log(e.stack.slice(0,500),await page.locator('#app').innerText().then(t=>t.slice(-320)));process.exitCode=1}finally{await b.close()}
 })();

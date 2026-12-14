@@ -495,6 +495,7 @@
 
   /** B3 (Astra H2): nothing of the previous person stays in memory: entries, outbox view, lists, counts, context, filters. */
   function resetPersonState() {
+    S.savedInfo = null;
     // B6 (Astra H2, M1): a new visit: late answers of the earlier one are dropped, and a question left open is closed unanswered
     S.visit++;
     if (dlgDone) dlgDone(null);
@@ -567,6 +568,9 @@
         : Tn(mine.length, '{0} entry you saved has not reached the server yet. It stays on this tablet and is sent the next time you sign in here.', '{0} entries you saved have not reached the server yet. They stay on this tablet and are sent the next time you sign in here.') })], okText: 'Sign out anyway' });
       if (!ok || S.visit !== v || S.session !== sess) return;
     }
+    const draft = $('app').querySelector('form');
+    if (draft?.leaveDraft && !await draft.leaveDraft()) return;
+    if (S.visit !== v || S.session !== sess) return;
     const was = owner();
     const told = bumpGen();   // B5 (Astra H2): every other tab of this browser, register or dashboard, is signed out too
     clearSession(); resetPersonState(); Outbox.delContext(was).catch(() => { });
@@ -1217,7 +1221,7 @@
   }
 
   function renderOutboxCount() {
-    const n = $('outboxCount'); if (!n) return;
+    const n = $('outboxCount') || $('supportCount'); if (!n) return;
     // R53 (Fable UI/UX F11): an entry the server refused is not "not yet confirmed": it is said apart, in red, with what to do.
     // F12: offline, an empty queue says only that nothing waits here (whether the server has everything cannot be known offline)
     Outbox.forOwner(owner()).then(items => {
@@ -1504,6 +1508,104 @@
     else renderOutboxCount();
   }
 
+  // R86. Reports are a local handoff on this tablet. No free text or booking payload
+  // is copied to the report. A report never touches the booking outbox or shift totals.
+  const issues = ['Missing or incorrect machine', 'Missing defect', 'Incorrect model or cavity',
+    'Incorrect booking', 'Rework option unavailable', 'Synchronisation problem', 'Application problem', 'Other issue'];
+  const localOnly = 'This report stays on this tablet. Show it to the Quality Manager here.';
+  const reportFailure = 'The tablet could not store the report. Tell the Quality Manager directly.';
+  const visitPreview = () => false;   // Enabled only in the standalone practice build.
+  const issuePrefix = () => 'qr.register.problem.' + (visitPreview() ? practiceId : S.ctx.synthetic ? 'synthetic' : 'register') + '.';
+  const tool = (text, onclick) => el('button', { type: 'button', class: 'btn', text, onclick });
+  function issuePlace(x) { return [x.station, x.date, x.shift, x.machine, x.ref].filter(Boolean).join(' · '); }
+  function reviewAllowed(shop) {
+    return visitPreview() || (isReviewer() && S.ctx.shops?.some(s => s.id === shop));
+  }
+  async function reportProblem(place) {
+    const x = place();
+    if (!x || !x.shop) { toast('Choose a station first.'); return; }
+    const entry = el('select', { id: 'issueType', name: 'issue' },
+      issues.map((text, i) => el('option', { value: String(i), text })));
+    const visit = S.visit;
+    const ok = await ask({ title: 'Report a Problem', okText: 'Keep report on tablet',
+      body: [el('p', { class: 'note warn', text: localOnly }), el('p', { class: 'issuePlace' }, raw(issuePlace(x))),
+        el('label', { for: 'issueType', text: 'Problem type' }), entry],
+      validate: a => {
+        if (visit !== S.visit || !issues[Number(a.issue)]) return reportFailure;
+        try {
+          const id = Outbox.newId();
+          const report = { ...x, id, issue: Number(a.issue), at: new Date().toISOString(), owner: owner() };
+          localStorage.setItem(issuePrefix() + id, JSON.stringify(report));
+        } catch { return reportFailure; }
+      } });
+    if (ok && visit === S.visit) toast('Report saved on this tablet. Show it to the Quality Manager.');
+  }
+  async function problemList(manage) {
+    const visit = S.visit, prefix = issuePrefix(), records = [];
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(prefix)) continue;
+        const r = JSON.parse(localStorage.getItem(key));
+        if (r && key === prefix + r.id && issues[r.issue] && (manage ? reviewAllowed(r.shop) : r.owner === owner())) records.push(r);
+      }
+    } catch { toast('The reports could not be read. Ask the Quality Manager.'); return; }
+    const rows = records.sort((a,b) => b.at.localeCompare(a.at)).map(r => {
+      const box = el('article', { class: 'issueRow' }, el('strong', { text: issues[r.issue] }),
+        el('p', { class: 'issuePlace' }, raw(issuePlace(r))),
+        el('p', {}, raw(fmtShortAt(r.at) + ' · ' + fmtTime(r.at))),
+        el('p', { class: 'chip ' + (r.done ? 'ok' : 'warn'), text: r.done ? 'Resolved' : 'Open problem' }));
+      if (manage && !r.done) box.append(tool('Mark resolved', async () => {
+        if (!await ask({ title: 'Resolve this problem?', body: [el('p', { text: issues[r.issue] }), el('p', { text: 'This changes the report only. The booking remains unchanged.' })], okText: 'Mark resolved' })) return;
+        if (visit !== S.visit || !reviewAllowed(r.shop)) return;
+        try {
+          const key = prefix + r.id;
+          if (localStorage.getItem(key) !== JSON.stringify(r)) { problemList(true); return; }
+          localStorage.setItem(key, JSON.stringify({ ...r, done: new Date().toISOString() }));
+        } catch { toast(reportFailure); return; }
+        problemList(true);
+      }));
+      return box;
+    });
+    await ask({ title: manage ? 'Tablet problems' : 'My reports', noCancel: true, okText: 'Done',
+      body: [el('p', { class: 'note', text: localOnly }), ...(rows.length ? rows : [el('p', { text: 'No reports on this tablet.' })])] });
+  }
+  function support({ back, home, place, kind, count = false } = {}) {
+    const bar = el('div', { class: 'support' });
+    if (back) bar.append(tool('Back', back));
+    if (home) bar.append(tool('My Shift Summary', home));
+    const help = {
+      Rejection: 'Choose the defect and model. If a required cavity cannot be read, keep the wheel on HOLD and ask the Section Incharge.',
+      Production: 'Enter the machine count for this shift. Zero means the machine did not run.',
+      Rework: 'Choose the booking point, operation and work location. Record each weld separately.',
+      LeakTest: 'Check the wheel number, casting date and test result before saving.',
+      Transfer: 'Check the destination and the number of wheels moved.',
+      WipCount: 'Enter the number of wheels counted at this station.'
+    };
+    const advice = help[kind] || 'Check the station, production day and shift. Review entries waiting on this tablet before handover.';
+    bar.append(tool('Help', () => ask({ title: 'Help', okText: 'Done', noCancel: true,
+      body: [el('p', { text: advice }), el('p', { text: 'If an entry is waiting for confirmation, do not enter it again.' })] })));
+    if (place) bar.append(tool('Report a Problem', () => reportProblem(place)), tool('My reports', () => problemList(false)));
+    if (isReviewer() || visitPreview()) bar.append(tool(visitPreview() ? 'QM preview' : 'Tablet problems', () => problemList(true)));
+    if (count) bar.append(el('p', { id: 'supportCount', role: 'status', class: 'note' }));
+    return bar;
+  }
+  function issueContext(k, machineId, ref) {
+    const st = k && stationOf(k.station);
+    return st && { station: st.code, shop: st.shopId, date: k.date, shift: k.shift,
+      machine: st.machines?.find(m => m.id === machineId)?.code, ref };
+  }
+  function rememberEntry(k, kind, station, payload, at) {
+    S.savedInfo = { visit: S.visit, key: JSON.stringify(k), kind, payload, at,
+      machine: station.machines?.find(m => m.id === payload.machineId)?.code };
+  }
+  function lastEntry(k) {
+    const r = S.savedInfo;
+    if (!r || r.visit !== S.visit || r.key !== JSON.stringify(k)) return null;
+    return el('p', { class: 'note ok', role: 'status' }, tr('Last saved on this tablet'), ' · ',
+      raw([kindLabel(r.kind), r.machine, fmtTimeSec(r.at)].filter(Boolean).join(' · ')));
+  }
+  const discardDraft = () => ask({ title: 'Discard unsaved changes?', body: [el('p', { text: 'Only this form will be cleared. Saved entries stay on the tablet or server.' })], okText: 'Discard changes', okClass: 'danger' });
+
   function renderStart(prefill) {
     S.view = 'start';
     const app = $('app');
@@ -1600,7 +1702,15 @@
         await operatorHome();
       } catch (e) { if (!same()) return; err.textContent = tr(e.message); err.hidden = false; startBtn.disabled = false; }
     });
-    app.replaceChildren(...[notSavedCard(), form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
+    const startPlace = () => issueContext({ station: station.code, date: form.elements.date.value, shift: form.elements.shift.value });
+    const initialStart = JSON.stringify([...new FormData(form)]);
+    const leaveStart = async () => {
+      if (initialStart !== JSON.stringify([...new FormData(form)]) && !await discardDraft()) return;
+      if (form.isConnected && S.ctx.openShift && !startBtn.disabled) renderShift();
+    };
+    app.replaceChildren(...[support({ back: S.ctx.openShift ? leaveStart : null, place: startPlace, count: true }),
+      notSavedCard(), form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
+    renderOutboxCount();
     closeBanner();
     // R52: while the saved entries are still opening (a slow or held upgrade: see the note at the top) the tablet CAN store
     // entries; only a queue that failed to open is reported as unable to store
@@ -1834,7 +1944,10 @@
     // R55: the maker's summary (Date | Model | Qty) sits under the actions; it counts only what this screen already lists
     const summary = unknown ? null : makerSummary(counted, unread, waiting);
     if (summary) left.append(summary);
-    $('app').replaceChildren(...[notSavedCard(), head, el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
+    $('app').replaceChildren(...[support({ place: () => issueContext(k), home: () => {
+      const target = $('msTitle') || $('boardTitle') || listCard;
+      target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: 'center' });
+    } }), notSavedCard(), head, lastEntry(k), el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
   }
@@ -1991,6 +2104,12 @@
         row.append(el('button', { type: 'button', class: 'btn', text: 'Wrong station, day or shift?', onclick: async ev => { if (await refuseAmbiguous(s.submissionId, ev.currentTarget)) return; rebook(item); } }));
       if (s.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === s.createdBy && last.duplicateOf)
         li.append(el('p', { class: 'note', text: T('Booked again as entry {0}. {1}', String(last.duplicateOf).slice(0, 8), last.note || '') }));
+    }
+    if (item.src === 'server' && !item.bad && stationOf(item.station)) {
+      const b = item.v.submission;
+      row.append(tool('Report entry', () => reportProblem(() => issueContext({
+        station: item.station, date: b.productionDate, shift: b.shiftCode
+      }, item.payload.machineId, item.id))));
     }
     if (row.childNodes.length) li.append(row);
     return li;
@@ -2767,7 +2886,11 @@
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
         submit, saveNext)].filter(Boolean));   // Save stays the default (Enter) button; native append would print a null as "null"
     // R57 (Astra R56 H3): a correction or rebook can be made with no shift open, so Cancel returns to whichever screen is current
-    function back() { cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
+    async function back() {
+      // An in-flight cancellation must take effect immediately, before any awaited read finishes.
+      if (!busy && draftChanged() && !await discardDraft()) return;
+      if (!live()) return;
+      cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
 
     // R83 follow-up (Fable M5): what the tablet's own check said before Save ("Enter the wheel's casting date.") is cleared as soon as
     // the person changes the form, so a filled field never stands under a stale message; the server's refusals stay until Save
@@ -2876,6 +2999,7 @@
             e.storage = true; e.notSaved = lost('storage'); throw e;
           }
           if (!same()) return;
+          rememberEntry(k, kind, station, payload, pressedAt);
           toast('Saved on this tablet. Sending…');
           flush();
           // B8 (Astra H3): the list is read for this person and kept only while they are still on screen
@@ -2907,7 +3031,29 @@
       }
       busy = false; submit.disabled = false;
     });
-    $('app').replaceChildren(form);
+    const snapshot = () => JSON.stringify([...new FormData(form)]);
+    const initial = snapshot();
+    const draftChanged = () => live() && snapshot() !== initial;
+    form.leaveDraft = async () => !draftChanged() || (!!await discardDraft() && live());
+    const op = S.ctx.registerRole === 'Operator';
+    const place = () => issueContext({ ...k, station: station.code }, Number(form.elements.machineId?.value),
+      opts.correct?.submissionId || opts.rebook?.s.submissionId || rl?.id);
+    const bar = support({ back, home: op && S.ctx.openShift ? back : null, place: op ? place : null, kind, count: op });
+    const duplicate = el('p', { class: 'note warn', hidden: true, role: 'status', id: 'repeatWarning',
+      text: 'This matches your last entry. Check that it is a separate operation or wheel before saving.' });
+    err.before(duplicate);
+    function warnRepeat() {
+      const last = S.savedInfo;
+      if (!op || rl || before0 || !last || last.visit !== S.visit || last.kind !== kind ||
+          last.key !== JSON.stringify(k) || Date.now() - Date.parse(last.at) > 120000) { duplicate.hidden = true; return; }
+      const shown = Object.fromEntries(readForm());
+      duplicate.hidden = canon(clean(kind, { ...v, ...shown })) !== canon(clean(kind, last.payload));
+    }
+    form.addEventListener('input', warnRepeat);
+    form.addEventListener('change', warnRepeat);
+    $('app').replaceChildren(bar, form);
+    if (op) renderOutboxCount();
+    warnRepeat();
     form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
   }
 
@@ -3211,6 +3357,10 @@
     }
     const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0 || unsaved > 0, 'data-close-guard': 'close',
       'data-stint': visit0 ?? '', 'data-shop': station.shopId ?? '', 'data-date': k.date, 'data-shift': k.shift, onclick: async () => {
+      const confirmed = await ask({ title: 'Confirm handover and close', okText: 'Confirm handover',
+        body: [el('p', { text: placeText(station.code, k.date, k.shift) }),
+          el('p', { text: 'Check your entries. Closing confirms your handover and ends your shift at this station.' })] });
+      if (!confirmed || !onCard() || close.disabled || S.ctx.openShift?.id !== visit0) return;
       // B9 (Astra H3): the count is taken again when Close is pressed, in ONE tablet transaction that also marks this shift as being
       // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close is settled.
       if (unsavedNow()) { renderOperatorHandover(); return; }   // Astra R82 (fourteenth review) M1: a warning of this shift came meanwhile
@@ -3270,8 +3420,8 @@
         }
       }
     }
-    card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
-    $('app').replaceChildren(...[notSavedCard(), card].filter(Boolean));
+    card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, close));
+    $('app').replaceChildren(...[support({ back: renderShift, home: renderShift, place: () => issueContext(k) }), notSavedCard(), card].filter(Boolean));
     closeBanner();
   }
 
@@ -3336,7 +3486,8 @@
     if (location.hash !== '#view=' + view) { try { history.replaceState(null, '', '#view=' + view); } catch { } }
     const app = $('app');
     const body = el('div');
-    app.replaceChildren(tabs(view), body);
+    const first = tabItems()[0]?.[0];
+    app.replaceChildren(support({ back: first && first !== view ? () => go(first) : null }), tabs(view), body);
     const nav = app.querySelector('nav');
     try {
       if (view === 'review' && twoLevel()) await renderReviewSummary(body);
@@ -7071,7 +7222,9 @@
     b.setAttribute('lang', hi ? 'en' : 'hi');
     b.setAttribute('aria-label', hi ? 'Switch the screens to English' : 'स्क्रीन हिन्दी में दिखाएँ (Switch to Hindi)');
   }
-  $('lang').addEventListener('click', () => {
+  $('lang').addEventListener('click', async () => {
+    const draft = $('app').querySelector('form');
+    if (draft?.leaveDraft && !await draft.leaveDraft()) return;
     I18N.set(I18N.get() === 'hi' ? 'en' : 'hi');
     location.reload();   // the session and the entries on this tablet are kept; the screen is drawn again in the new language
   });
