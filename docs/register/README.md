@@ -1480,6 +1480,18 @@ Hindi: 16 new sentences; four sentences of the thirteenth review were replaced (
   - actual low-storage behaviour and the paper-slip escalation;
 - held: PR merge, plant-server installation, parallel running, live capture, and retiring the sheets or the DPR.
 
+## Round R83 (the plant's answers of 14 Dec and the review of the R82 screens)
+
+The confirmed rules and what was built are in [DECISIONS_R59.md](DECISIONS_R59.md), section S. In short:
+
+- **Start without a machine list** (`Register:MachinesAtStart`, off with two levels): Quality names the machine on each entry.
+- **Machine Shop MR and CRAM need the casting date** (`Register:CastingDateAtMachining`, on with two levels); never after the detection day, no casting shift there. The form shows the detection day and shift; the time is taken at Save.
+- **Unreadable cavity → HOLD**: nothing is booked as "cavity unreadable"; the Section Incharge confirms the cavity first (`Register:UnreadableCavityAllowed` stays false).
+- **"Pending For Verification"** is the status text of a booking awaiting the verifier, and the handover lists "*n* pending for verification".
+- **Month-end**: `Register:MonthEndHodDays` (with `Register:MonthEndLockDays`) ends the HOD's correction days; after them the month is final (`month_final`). With 0 and 2, December is corrected by the HOD only on 1 and 2 January and is final from 3 January: no booking, correction, amendment or decision (verify, approve, return, single or group) changes it after that, so a booking still pending then stays pending. The API refuses to start if `MonthEndHodDays` is set without `MonthEndLockDays` or below it.
+- **Machining rejection formula** (plant, 14 Dec): final rejection % = (B − C) ÷ (A − C) × 100, with A the total production, B the total rejection (setting included) and C the setting rejection. The register's MR count already leaves setting out (B − C); it divides by machining production net of setting, which equals A − C only if the Machine Shop count excludes the setting wheels. That question is with the plant; the calculation is unchanged until it answers.
+- **Plant profile** for the walkthrough screenshots: `tools/register/e2e/r83_plant.js`, run by `run.sh` on its own databases (QRR83_*) with db/21 (S1/S2) and the settings above. The two-level R59 screens now also run on S1/S2. The one-level walkthrough keeps A/B/C and quantities above 1 as the old-data regression checks.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

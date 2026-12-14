@@ -88,6 +88,8 @@ public sealed class SqlFixture : IAsyncLifetime
                 ["LoginThrottle:RequestsPerMinutePerClient"] = "100000",   // the whole suite runs from one test client address
                 ["Bootstrap:AdminEmployeeCode"] = AdminEmp, ["Bootstrap:AdminUsername"] = AdminUser, ["Bootstrap:AdminPassword"] = AdminPassword,
                 ["Register:ApprovalLevels"] = "1",   // R55: the earlier one-step review; the two-level tests pass 2
+                // R83: the earlier rounds' two-level tests book Machine Shop MR without a casting date; the R83 tests switch it on
+                ["Register:CastingDateAtMachining"] = "false",
             };
             foreach (var (k, v) in overrides) settings[k] = v;
             foreach (var (k, v) in settings) b.UseSetting(k, v);   // UseSetting: visible to Program's top-level configuration reads

@@ -61,11 +61,11 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       if (a && a.status) return route.fulfill({ status: a.status, json: a.json });
       return route.fulfill({ json: { submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
         shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
-        statusText: 'Awaiting verification', changesFromPrevious: [] } });
+        statusText: 'Pending For Verification', changesFromPrevious: [] } });
     }
     if (method === 'POST' && p.endsWith('/versions')) {
       const body = route.request().postDataJSON(); st.posts.push({ path: p, body });
-      const v = returned[0]; return route.fulfill({ json: { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Awaiting verification' } });
+      const v = returned[0]; return route.fulfill({ json: { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Pending For Verification' } });
     }
     if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? returned : shiftList });
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
@@ -219,7 +219,7 @@ async function reviewerPage(browser, base, st, role, userId, routes = {}) {
   return { context, page };
 }
 
-const summaryEntry = (n, payload, extra = {}) => Object.assign({ submissionId: uuid(n), version: 1, status: 'Submitted', statusText: 'Awaiting verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
+const summaryEntry = (n, payload, extra = {}) => Object.assign({ submissionId: uuid(n), version: 1, status: 'Submitted', statusText: 'Pending For Verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
   createdBy: 7, makerName: 'Demo PE-1', stationCode: mc.code, machineId: 1, quantity: payload.quantity || 1, castingDate: null, verifiedBy: null, verifierName: null, returnReason: null, returnNote: null, versions: 1, payload }, extra);
 const group = (key, defect, list) => ({ key, shopId: 2, stationCode: mc.code, productionDate: date, shiftCode: 'S1', kind: 'Rejection', modelId: 1, defect, category: 'MR',
   status: 'Submitted', quantity: list.reduce((a, e) => a + e.quantity, 0), unit: 'wheels', entries: list });

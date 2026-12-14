@@ -42,7 +42,7 @@ const returnedView = (n, station, day, shift, payload, reason) => ({ submission:
   decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${day}T08:05:00Z`, versionNo: 1, reasonCode: reason, note: null }] }, statusText: 'Returned', changesFromPrevious: [] });
 const receipt = body => ({ submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
   shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
-  statusText: 'Awaiting verification', changesFromPrevious: [] });
+  statusText: 'Pending For Verification', changesFromPrevious: [] });
 
 /** The maker's screen (synthetic answers). `returned` (array or function of the URL) answers the "Returned" list; `rebook` and
  *  `versions` answer each request ('abort', { status, json }, or a promise of either); `one` answers GET submissions/{id};
@@ -85,7 +85,7 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       const id = p.split('/').slice(-2)[0];
       const list = typeof returned === 'function' ? returned(url) : returned;
       const v = list.find(x => x.submission.submissionId === id) || list[0];
-      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Awaiting verification' });
+      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Pending For Verification' });
     }
     const g = p.match(/\/submissions\/([0-9a-f-]{36})$/);
     if (g && method === 'GET' && one) { const a = one(g[1]); if (a) return answer(route, a, null); }

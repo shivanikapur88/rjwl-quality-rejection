@@ -27,7 +27,7 @@ const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 /** A summary entry as the server sends it (ReviewEntry). */
 const entry = (n, status, payload, extra = {}) => Object.assign({ submissionId: uuid(n), version: 1, status,
-  statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Awaiting verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
+  statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Pending For Verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
   createdBy: 7, makerName: 'Demo PE-1', stationCode: mc.code, machineId: payload.machineId || null, quantity: payload.quantity || 1, castingDate: null,
   verifiedBy: status === 'Verified' ? 8 : null, verifierName: status === 'Verified' ? 'Demo SI-2' : null, returnReason: null, returnNote: null, versions: 1, payload }, extra);
 const group = (key, kind, modelId, defect, status, list, day = date) => ({ key, shopId: 2, stationCode: mc.code, productionDate: day, shiftCode: 'S1', kind, modelId, defect, category: kind === 'Rejection' ? 'MR' : null,
@@ -112,7 +112,7 @@ async function filterReset(browser, base) {
 async function amendmentQueue(browser, base) {
   const st = { errors: [] };
   const ordinary = Array.from({ length: 1000 }, (_, i) => ({ submission: { submissionId: uuid(1000 + i), createdBy: 7, kind: 'Rejection', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1',
-    status: 'Submitted', currentVersion: 1, createdAt: `${date}T06:00:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, category: 'MR', defect: 'Synthetic Defect A', quantity: 1 }, submittedBy: 7, submittedAt: `${date}T06:00:00Z` }], decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] }));
+    status: 'Submitted', currentVersion: 1, createdAt: `${date}T06:00:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, category: 'MR', defect: 'Synthetic Defect A', quantity: 1 }, submittedBy: 7, submittedAt: `${date}T06:00:00Z` }], decisions: [] }, statusText: 'Pending For Verification', changesFromPrevious: [] }));
   const amendment = { submission: { submissionId: uuid(9001), createdBy: 8, kind: 'Rejection', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${date}T15:00:00Z`, amendsSubmissionId: uuid(77), isReversal: false, reason: 'recount (synthetic)',
     versions: [{ versionNo: 1, payload: { machineId: 1, modelId: 1, category: 'MR', defect: 'Synthetic Defect A', quantity: 3, detectionStage: 'MC', sourceStage: 'MC' }, submittedBy: 8, submittedAt: `${date}T15:00:00Z` }], decisions: [] },
@@ -174,7 +174,7 @@ async function makerPage(browser, base, st, { station, levels, payload, reason }
       // R58 (Astra R57 H2): and it carries what was booked (first version's values and note), which the tablet checks
       const at = p.endsWith('/rebook') ? { submissionId: body.submissionId, stationCode: body.stationCode, productionDate: body.productionDate, shiftCode: body.shiftCode, currentVersion: 1,
         versions: [{ versionNo: 1, payload: body.payload, submittedBy: returned.submission.createdBy, submittedAt: date + 'T09:00:00Z', note: body.note || null }], decisions: [] } : {};
-      return route.fulfill({ json: { submission: Object.assign({}, returned.submission, { status: 'Submitted' }, at), statusText: 'Awaiting verification' } });
+      return route.fulfill({ json: { submission: Object.assign({}, returned.submission, { status: 'Submitted' }, at), statusText: 'Pending For Verification' } });
     }
     if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: [returned] });
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });

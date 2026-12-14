@@ -313,9 +313,9 @@ public sealed class RegisterR59RuleTests
     [Fact]
     public void A11_an_incomplete_range_names_each_unresolved_item()
     {
-        var v = RegisterSheetViews.Build(D, D, [Rej(Stages.Final, RejectCategory.CRAM, "POROSITY", 1)], Catalogue(), Models, P, ["2 bookings awaiting verification"], true);
+        var v = RegisterSheetViews.Build(D, D, [Rej(Stages.Final, RejectCategory.CRAM, "POROSITY", 1)], Catalogue(), Models, P, ["2 bookings pending for verification"], true);
         Assert.Equal(SheetViews.Incomplete, v.Status);
-        Assert.Equal(["2 bookings awaiting verification"], v.Unresolved);
+        Assert.Equal(["2 bookings pending for verification"], v.Unresolved);
         // a booking that finds no sheet (a table without FI CRAM) is named, never dropped
         var noFi = P.Where(p => p.Code != "5").ToList();
         var w = RegisterSheetViews.Build(D, D, [Rej(Stages.Final, RejectCategory.CRAM, "POROSITY", 1)], Catalogue(), Models, noFi, [], true);

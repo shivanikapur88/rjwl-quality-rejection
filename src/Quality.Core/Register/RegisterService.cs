@@ -170,8 +170,23 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null,
     bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false, bool? LeakNoRetestSetting = null,
     int? MonthEndLockDays = null, IReadOnlyList<ReciprocalCover>? ReciprocalCovers = null, ShiftMapOptions? ShiftMapSetting = null,
-    bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null)
+    bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
+    bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null)
 {
+    /// <summary>R83 (plant, Sam's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
+    /// (two levels) the Start screen asks for no machines: the shift starts with every machine of the station in service, and each
+    /// booking names its machine. On with the one-level workflow (shop operators keep the tick list) unless
+    /// <c>Register:MachinesAtStart</c> says otherwise.</summary>
+    public bool MachinesAtStart => MachinesAtStartSetting ?? !TwoLevel;
+    /// <summary>R83 (plant, Sam's review 14 Dec): an MR or CRAM reject booked at the Machine Shop carries the wheel's casting date (as PT
+    /// and FI do), besides its cavity. On with the plant workflow unless <c>Register:CastingDateAtMachining</c> says otherwise. No
+    /// casting shift is asked at the Machine Shop.</summary>
+    public bool CastingDateAtMachining => CastingDateAtMachiningSetting ?? TwoLevel;
+    /// <summary>R83 (plant reply, 14 Dec: "max 2nd Jan"): the HOD may correct a closed month on the first <c>MonthEndHodDays</c>
+    /// production days of the next month (2 = until the 2nd). From the day after, the month is FINAL: nobody, the HOD included,
+    /// amends, reverses or corrects it. Off (no end) when not set (<c>Register:MonthEndHodDays</c>).</summary>
+    public DateOnly? FinalFrom(DateOnly productionDate) => MonthEndHodDays is int n && n >= 0
+        ? new DateOnly(productionDate.Year, productionDate.Month, 1).AddMonths(1).AddDays(n) : null;
     /// <summary>R75 (Astra R74 H2): the selected-review rows' paging (<c>Register:ReviewRows</c>).</summary>
     public ReviewPaging Paging => PagingSetting ?? ReviewPaging.Default;
     /// <summary>R74 (plant rule): each welding operation is its own booking (WeldRules). On with the plant workflow (two levels) unless
@@ -449,7 +464,8 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
     IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null,
     bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false,
-    bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false);
+    bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
+    bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null);
 /// <summary>R59: the booking points, review groups and rework groups the screens use (configuration, not figures).</summary>
 public sealed record RegisterLayout(IReadOnlyList<BookingPoint> BookingPoints, IReadOnlyList<ReviewTeam> ReviewGroups, IReadOnlyList<ReworkGroup> ReworkGroups);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
@@ -510,6 +526,11 @@ public sealed class RegisterService
     /// <summary>R62 (Astra R61 H5): is the month closed at the instant <paramref name="now"/>: the same instant the write is stamped with,
     /// taken after every lock the write needs was granted.</summary>
     private async Task<bool> MonthClosedAtAsync(DateOnly productionDate, DateTime now) => _options.LockedFrom(productionDate) is DateOnly at && await ProductionDayAsync(now) >= at;
+    /// <summary>R83 (plant reply, 14 Dec: the HOD corrects December until 2 January at most): is the month FINAL at <paramref name="now"/>
+    /// (the HOD's correction days passed)? Nobody changes a final month, the HOD included.</summary>
+    private async Task<bool> MonthFinalAtAsync(DateOnly productionDate, DateTime now) => _options.FinalFrom(productionDate) is DateOnly at && await ProductionDayAsync(now) >= at;
+    private static string MonthFinal(DateOnly d) =>
+        $"{d.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} is final: the HOD's correction days after month-end have passed. Nothing in it can be changed now.";
     private static string MonthClosed(DateOnly d) =>
         $"{d.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} is closed (month-end). Only the HOD changes its figures now, by an amendment with a reason.";
 
@@ -604,6 +625,10 @@ public sealed class RegisterService
     /// the plant's shifts and the wheel cannot be cast after the day it was found. Null when the entry is acceptable.</summary>
     private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate)
     {
+        // R83: an MR or CRAM reject at the Machine Shop may carry the casting date (required there by PunchRules under the plant
+        // workflow); it can never be after the day the reject was found. No casting shift is booked at the Machine Shop.
+        if (kind == RegisterKinds.Rejection && station.Stage == Stages.Machining && p.CastingDate is DateOnly mcd && mcd > productionDate)
+            return ("casting_after_detection", "The casting date is after the day the reject was found.", []);
         if (kind != RegisterKinds.Rejection || station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
         if (_options.TwoLevel && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
             return ("casting_required", "Give the casting date and shift of the wheel.", []);
@@ -895,6 +920,7 @@ public sealed class RegisterService
         }
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
         // R59 revised (plant rule, 7 Dec): after month-end only the HOD changes a closed month (an amendment or reversal), by every route
+        if (await MonthFinalAtAsync(r.ProductionDate, Now)) return Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate));
         if (await MonthClosedAsync(r.ProductionDate) && !(amendment && role == RegisterRoles.PlantQualityManager))
             return Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate));
         // R60 (Astra R59 H3): an amendment keeps its original's shift, also an A/B/C shift retired at the S1/S2 cutover
@@ -965,6 +991,7 @@ public sealed class RegisterService
             // after EVERY lock this write needs (shift, id, wheel, replaced ids), at the one instant the entry is stamped with: a punch
             // that waited across the lock point is refused (and the links written above are rolled back)
             var now = Now;
+            if (await MonthFinalAtAsync(r.ProductionDate, now)) throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate)));
             if (await MonthClosedAtAsync(r.ProductionDate, now) && !(amendment && role == RegisterRoles.PlantQualityManager))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate)));
             var s = new Submission
@@ -1110,7 +1137,7 @@ public sealed class RegisterService
         var text = s.Status switch
         {
             SubmissionStatus.Submitted when IsHodResolution(s) => "Corrected by the HOD after month-end, awaiting another HOD",
-            SubmissionStatus.Submitted => twoLevel && s.AmendsSubmissionId is null ? "Awaiting verification" : "Submitted for approval",
+            SubmissionStatus.Submitted => twoLevel && s.AmendsSubmissionId is null ? "Pending For Verification" : "Submitted for approval",
             SubmissionStatus.Verified => "Verified (correct entry), awaiting approval",
             SubmissionStatus.Returned when ReturnedToHods(s) => "Returned to the HODs for correction (month closed)",
             SubmissionStatus.Returned => "Returned for correction",
@@ -1175,6 +1202,7 @@ public sealed class RegisterService
         if (RoleOf(u) == RegisterRoles.Operator && !(await MyStationsAsync(u)).Value!.Any(x => x.Code == s.StationCode))
             return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "This station is no longer assigned to you, so this entry cannot be corrected by you. Book it again at your station if that is where it belongs, or ask the Quality Manager.");
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
+        if (await MonthFinalAtAsync(s.ProductionDate, Now)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
         if (closed && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
         if (!s.IsReversal)
         {
@@ -1204,6 +1232,7 @@ public sealed class RegisterService
             // write needs (the shift and the wheel), at the instant the version is stamped with: a maker's correction that waited across
             // the lock point is refused (the HOD's own month-end route is what remains)
             var at = Now;
+            if (await MonthFinalAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
             if (!hodFix && await MonthClosedAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
             var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, at, r.Note?.Trim(), hodFix ? VersionRoutes.HodResolution : null);
             if (!await _store.TryAddVersionAsync(id, s.Status, s.CurrentVersion, next)) return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", "A decision was recorded on this entry meanwhile. Refresh to see it.");
@@ -1803,6 +1832,9 @@ public sealed class RegisterService
     {
         static (ServiceError?, SubmissionDecision?, string?) E(ServiceResult<SubmissionView> f) => (f.Error, null, null);
         if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift."));
+        // R83 (plant, 14 Dec): once the month is final (after the HOD's correction days) no decision changes it either: a booking
+        // still awaiting verification or approval then stays as it is (single and group decisions both come through here)
+        if (await MonthFinalAtAsync(s.ProductionDate, at)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate)));
         if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager."));
         // R60 (Astra R59 H3): a returned booking the HOD corrected after month-end is decided by ANOTHER HOD, directly (no verification)
         var hodFix = IsHodResolution(s);
@@ -2350,7 +2382,8 @@ public sealed class RegisterService
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
             new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest,
-            _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel));
+            _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
+            MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays));
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
@@ -2394,7 +2427,7 @@ public sealed class RegisterService
         int toVerify = pending - adjustments - (_options.TwoLevel ? anotherHod : 0);
         int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
         var ex = new List<string>();
-        if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} awaiting verification" : $"{toVerify} awaiting approval");
+        if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} pending for verification" : $"{toVerify} awaiting approval");
         if (anotherHod > 0) ex.Add($"{anotherHod} corrected by the HOD after month-end, awaiting another HOD");
         if (verified > 0) ex.Add($"{verified} verified and awaiting approval");
         if (adjustments > 0) ex.Add(adjustments == 1 ? "1 adjustment awaiting the HOD's approval" : $"{adjustments} adjustments awaiting the HOD's approval");

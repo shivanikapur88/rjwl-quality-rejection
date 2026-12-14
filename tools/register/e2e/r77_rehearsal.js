@@ -89,7 +89,7 @@ const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStor
     return r.body.submission.submissionId;
   };
   const mr = [];
-  for (let i = 0; i < 52; i++) mr.push(await book('Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: model.id, dieId: S1, bookingPoint: '3A' }));
+  for (let i = 0; i < 52; i++) mr.push(await book('Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: model.id, dieId: S1, castingDate: addDays(day, -2), bookingPoint: '3A' }));
   const rework = await book('Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'MACHINING', defect: 'Machining fault 1', operations: 1, modelId: model.id });
   check('booked: 52 MR CHATTERING wheels (one punch each) and 1 rework at 3B, on the R77 model', mr.length === 52 && !!rework);
 

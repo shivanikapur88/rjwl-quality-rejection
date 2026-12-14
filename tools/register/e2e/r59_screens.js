@@ -162,25 +162,25 @@ async function axeAt(page, name, view) {
   for (let i = 1; i <= 2; i++) await book('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'Casting', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 1, defect: 'Rim Non Filling', modelId: M, dieId: die.S1, bookingPoint: '1' }, `1 GDC · Rim Non Filling wheel ${i} of 2, cavity S1`);
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 1', modelId: M, dieId: die.S2, bookingPoint: '2' }, '2 Post Operations · Post-op fault 1, cavity S2');
   await book('op59.po', 'PO-INSP', 'Rejection', { category: 'Casting', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, defect: 'Post-op fault 2', modelId: M, cavityUnreadable: true, bookingPoint: '2' }, '2 Post Operations · cavity cannot be read (explicit, no die)');
-  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, dieId: die.S2, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)');
+  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, dieId: die.S2, castingDate: castDay, bookingPoint: '3A' }, '3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)');
   await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'Setting', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, modelId: M, bookingPoint: '3A' }, '3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)');
-  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, bookingPoint: '3B' }, '3B Machining CRAM · AIR LEAKAGE 1');
+  await book('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, castingDate: castDay, bookingPoint: '3B' }, '3B Machining CRAM · AIR LEAKAGE 1');
   // R74 (plant rule): each welding operation is its own booking: a wheel welded twice is two punches, each with its own result
   for (let i = 1; i <= 2; i++) await book('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 1, modelId: M }, `3B rework · Welding · Weld fault 1 · weld ${i} of 2, its own booking`);
-  await book('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'POROSITY', modelId: M, dieId: die.S2, castingDate: castDay, castingShift: 'A', bookingPoint: '4' }, '4 PT CRAM · POROSITY 1 (casting day and shift kept)');
+  await book('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'POROSITY', modelId: M, dieId: die.S2, castingDate: castDay, castingShift: 'S1', bookingPoint: '4' }, '4 PT CRAM · POROSITY 1 (casting day and shift kept)');
   for (let i = 1; i <= 2; i++) await book('op59.pt', 'PT-INSP', 'Rework', { reworkStage: 'G3B4', bookingPoint: '4', reworkOperation: 'WELD', defect: 'Weld fault 2', operations: 1, modelId: M }, `worked example: PT finds a defect · weld ${i} of 2 (4 · Welding · Weld fault 2), its own punch`);
-  await book('op59.fi', 'FI-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'FI', sourceStage: 'GDC', quantity: 1, defect: 'PAINT PEEL OFF', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'B', bookingPoint: '5' }, '5 FI CRAM · PAINT PEEL OFF 1');
+  await book('op59.fi', 'FI-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'FI', sourceStage: 'GDC', quantity: 1, defect: 'PAINT PEEL OFF', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'S2', bookingPoint: '5' }, '5 FI CRAM · PAINT PEEL OFF 1');
   // the rules the screens rely on, at the API
   const refused = async (u, station, kind, payload, what, re) => {
     const r = await call(tok[u], 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind, stationCode: station, productionDate: day, shiftCode: shift, payload, app: 14 });
     check(`refused: ${what}`, r.status === 400 && re.test((r.body && r.body.title) || ''), r.status + ' ' + ((r.body && r.body.title) || ''));
   };
   await refused('op59.po', 'PO-INSP', 'Rejection', { category: 'WarmUp', detectionStage: 'PO', sourceStage: 'GDC', quantity: 1, modelId: M, dieId: die.S1 }, 'Post Operations books no Warm-Up', /Warm-?up/i);
-  await refused('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'A' }, 'Air Leakage is not on the PT CRAM sheet', /retired/);
+  await refused('op59.pt', 'PT-INSP', 'Rejection', { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, dieId: die.S1, castingDate: castDay, castingShift: 'S1' }, 'Air Leakage is not on the PT CRAM sheet', /retired/);
   // R59 revised (plant rules): one punch is one wheel; MR and CRAM need the cavity; an unreadable MR/CRAM cavity waits for the plant's exception rule
   await refused('op59.gdc', 'GDC-CAST', 'Rejection', { machineId: G, category: 'Casting', detectionStage: 'GDC', sourceStage: 'GDC', quantity: 2, defect: 'Rim Non Filling', modelId: M, dieId: die.S1 }, 'a punch of 2 wheels (one punch is one wheel)', /One punch is one wheel/);
-  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M }, 'an MR reject without the cavity', /need the die/);
-  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, cavityUnreadable: true }, 'a CRAM reject whose cavity cannot be read (the exception rule is a plant decision)', /cannot be read/);
+  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: 'CHATTERING', modelId: M, castingDate: castDay }, 'an MR reject without the cavity', /need the die/);
+  await refused('op59.mc', 'MC-LINE', 'Rejection', { machineId: MC, category: 'CRAM', detectionStage: 'MC', sourceStage: 'GDC', quantity: 1, defect: 'AIR LEAKAGE', modelId: M, cavityUnreadable: true, castingDate: castDay }, 'a CRAM reject whose cavity cannot be read (kept on HOLD, never booked)', /Keep it on HOLD/);
   await refused('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Fill fault 1', operations: 1 }, 'a phenomenon of another operation', /not a phenomenon of Welding/);
   await refused('op59.mc', 'MC-LINE', 'Rework', { reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Weld fault 1', operations: 2, modelId: M }, 'two welds in one booking (R74: each weld is its own booking)', /Each welding operation is its own booking/);
 
@@ -387,7 +387,7 @@ async function axeAt(page, name, view) {
     // ---- approval (each shop's reviewer), then the sheets: incomplete before, complete after
     const views = async () => ok(await call(tok.mgmt, 'GET', `/api/register/sheets/views?from=${day}&to=${day}`), 'sheet views');
     const before = await views();
-    check('sheets: incomplete while bookings wait, and the waiting count is named', before.status === 'incomplete' && before.unresolved.some(u => /awaiting/.test(u)), before.unresolved.join('; '));
+    check('sheets: incomplete while bookings wait, and the waiting count is named', before.status === 'incomplete' && before.unresolved.some(u => /pending for verification|awaiting/.test(u)), before.unresolved.join('; '));
     // two levels: the shop's Section Incharge verifies ("Correct Entry"), the HOD (plant QM) approves the exact version
     // R69 (Astra R68 M4): decide only the fixture's own bookings, by ID; any other entry on the day stops the run (never decided)
     const fixtureIds = new Set(booked.map(b => b.id));
@@ -453,9 +453,10 @@ async function axeAt(page, name, view) {
     check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));
     // R70 (Astra R69 L2): a counting error shared by the screen and the API would pass the comparison above, so the fixture's own
-    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 16 bookings (R74: each weld its own booking)
-    const EXPECTED_MAP = [['Unresolved', '11', '4', '16']];
-    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API`,
+    // expected row is asserted on its own, from what R59 books (not from either read): 11 wheels, 4 operations, 16 bookings (R74: each weld its own booking).
+    // R83 (plant profile): the R59 day is booked under S1 or S2 (db/21 on the test master), so the row is that shift, never Unresolved
+    const EXPECTED_MAP = [[shift, '11', '4', '16']];
+    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (${shift}, 11 wheels, 4 operations, 16 bookings), on screen and in the API`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 16,
       JSON.stringify({ shown: shownMap, api: apiMap, booked: booked.length }));
     if (mapRows) {

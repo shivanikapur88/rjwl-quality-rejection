@@ -1538,6 +1538,8 @@
     function drawMachines() {
       const ms = station.machines || [];
       if (!ms.length) { machinesBox.replaceChildren(el('p', { class: 'hint', text: 'No machines are chosen at this station.' })); return; }
+      // R83 (plant decision): Quality cannot tell at Start which machines are running; each entry names its machine instead
+      if (!machinesAtStart()) { machinesBox.replaceChildren(el('p', { class: 'hint', text: T('You name the machine on each entry ({0} machines at this station).', ms.length) })); return; }
       const all = el('button', { type: 'button', class: 'btn', text: 'Select all', onclick: () => machinesBox.querySelectorAll('input[name=machine]').forEach(c => { c.checked = true; }) });
       machinesBox.replaceChildren(el('fieldset', {}, el('legend', { text: T('Machines you run this shift ({0} at this station)', ms.length) }),
         el('div', { class: 'choices' }, ms.map(m => el('label', { class: 'choice' }, el('input', { type: 'checkbox', name: 'machine', value: m.id, checked: !!(prefill && prefill.machines && prefill.machines.includes(m.id)) }), el('span', {}, m.code, el('small', { text: m.name }))))),
@@ -1550,13 +1552,14 @@
     const qmEnded = S.ctx.handedOverShift;
     form.append(el('h2', { text: 'Start your shift' }),
       ...(qmEnded ? [el('p', { class: 'note warn', role: 'status', text: T('The Quality Manager confirmed your handover at {0} ({1}, shift {2}) at {3}. Entries of that shift are no longer accepted. To go on punching, start your shift again.', qmEnded.stationCode, fmtDate(qmEnded.productionDate), qmEnded.shiftCode, fmtTime(qmEnded.handoverAt)) })] : []),
-      el('p', { class: 'muted', text: 'Choose where you work and the machines you run. Every entry you punch carries your name, this station and this shift.' }),
+      el('p', { class: 'muted', text: machinesAtStart() ? 'Choose where you work and the machines you run. Every entry you punch carries your name, this station and this shift.' : 'Choose where you work and the shift. Every entry you punch carries your name, this station and this shift.' }),
       ...(prefill && prefill.turned ? [el('p', { class: 'note warn', role: 'alert', text: T('The production day or shift changed while this screen was open. It is now {0}, shift {1}: check the day and the shift below, then press "Start my shift" again.', fmtDate(prefill.turned.date), prefill.turned.shift) })] : []),
       stationField, shiftField, dateField, machinesBox, err, startBtn);
     form.addEventListener('submit', async ev => {
       ev.preventDefault(); err.hidden = true;
       const fd = new FormData(form);
-      const machines = fd.getAll('machine').map(Number);
+      // R83: without the machine list at Start, every machine of the station is offered on the entries
+      const machines = machinesAtStart() ? fd.getAll('machine').map(Number) : (station.machines || []).map(m => m.id);
       const needs = (station.machines || []).length > 0 && station.kinds.some(k => k === 'Production' || k === 'Rejection' || k === 'LeakTest');
       if (needs && !machines.length) { err.textContent = tr('Choose at least one machine you run this shift.'); err.hidden = false; return; }
       const v0 = S.visit, sess0 = S.session, same = () => S.visit === v0 && S.session === sess0;
@@ -1748,7 +1751,7 @@
     const s = item.v.submission;
     if (s.amendsSubmissionId) return el('span', { class: 'chip ' + s.status.toLowerCase(), text: T(s.isReversal ? 'Reversal · {0}' : 'Amendment · {0}', tr(item.v.statusText)) });
     if (hodCorrectionDue(item.v)) return el('span', { class: 'chip returned', text: 'Returned to the HODs for correction (month closed)' });
-    const map = { Submitted: ['submitted', twoLevel() ? 'Awaiting verification' : 'Submitted for approval'], Verified: ['verified', 'Verified, awaiting approval'], Returned: ['returned', 'Returned for correction'], Approved: ['approved', 'Approved'], Voided: ['voided', 'Voided as duplicate'] };
+    const map = { Submitted: ['submitted', twoLevel() ? 'Pending For Verification' : 'Submitted for approval'], Verified: ['verified', 'Verified, awaiting approval'], Returned: ['returned', 'Returned for correction'], Approved: ['approved', 'Approved'], Voided: ['voided', 'Voided as duplicate'] };
     const [c, t] = map[s.status] || ['submitted', item.v.statusText];
     return el('span', { class: 'chip ' + c, text: t });
   }
@@ -1764,9 +1767,9 @@
     const head = el('section', { class: 'card' },
       el('div', { class: 'row between' },
         el('div', {}, el('h2', { text: T('{0} · Shift {1}', station.name, k.shift) }),
-          el('p', { class: 'muted', text: shiftMachines.length ? T('{0} · started {1} · machines {2}', fmtDate(k.date), fmtTime(os.startedAt), shiftMachines.map(m => m.code).join(', ')) : T('{0} · started {1}', fmtDate(k.date), fmtTime(os.startedAt)) })),
+          el('p', { class: 'muted', text: shiftMachines.length && machinesAtStart() ? T('{0} · started {1} · machines {2}', fmtDate(k.date), fmtTime(os.startedAt), shiftMachines.map(m => m.code).join(', ')) : T('{0} · started {1}', fmtDate(k.date), fmtTime(os.startedAt)) })),
         el('div', { class: 'row' },
-          el('button', { type: 'button', class: 'btn', text: 'Change station or machines', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
+          el('button', { type: 'button', class: 'btn', text: machinesAtStart() ? 'Change station or machines' : 'Change station', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
           el('button', { type: 'button', class: 'btn primary', text: 'Hand over / close my shift', onclick: renderOperatorHandover }))),
       takeCloseNote(),
       shiftNote(),
@@ -2244,7 +2247,7 @@
       else if (p.defect && !cat.some(o => o.category === p.category && o.name === p.defect)) delete p.defect;
       if (!p.category && cats.length === 1) p.category = cats[0];
       if (noMachineStage(station.stage)) delete p.machineId;
-      if (!ptFi) { delete p.castingDate; delete p.castingShift; }
+      if (!ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; }
       if (p.category && !dieCats().includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
     if (kind === 'Rework') {
@@ -2501,7 +2504,10 @@
         const m = modelOf(v.modelId);
         if (!m) { dieBox.replaceChildren(el('p', { class: 'hint', text: 'Choose the model to see its dies.' })); return; }
         // R59: a cavity number that cannot be read is booked as such (never guessed); the cavity is not the shift
-        const unread = kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
+        // R83 (plant rule): where MR and CRAM need the cavity, an unreadable one is never booked: the wheel goes on HOLD instead
+        const hold = kind === 'Rejection' && cavityStrict(v.category);
+        if (hold && v.cavityUnreadable) v.cavityUnreadable = null;
+        const unread = hold ? el('p', { class: 'note warn', id: 'cavityHold', text: CAVITY_HOLD }) : kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
           onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
         dieBox.replaceChildren(v.cavityUnreadable ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
           : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); }), unread || '');
@@ -2546,6 +2552,10 @@
           if (oneWheel() && v.category !== 'Setting') { v.quantity = 1; fields.append(el('p', { class: 'note', id: 'oneWheel', text: 'One punch is one wheel. Punch again for each rejected wheel.' })); }
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
+          // R83 (plant, Sam): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
+          if (mcCastingDate(station.stage, v.category)) fields.append(field('Casting date of the wheel', el('input', { type: 'date', name: 'castingDate', value: v.castingDate || '', max: k.date, oninput: e => { v.castingDate = e.target.value || null; } })));
+          else if (station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
+          fields.append(el('p', { class: 'note', id: 'detectedAt', text: T('Detected: {0}, shift {1}. The time is taken when you press Save.', fmtDate(k.date), k.shift) }));
           break;
         }
         case 'Rework': {
@@ -2716,7 +2726,7 @@
       if (changed.includes('produced') && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); }
       const payload = clean(kind, v);
       // R56 (Astra R55 M1): a correction keeps the machine a PT/FI reject was booked against (one-level review allows it)
-      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId));
+      const msg = opts.amend && opts.amend.reverse ? null : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), opts.correct ? p0 : null);
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; err.scrollIntoView({ block: 'center' }); return; }
       busy = true; submit.disabled = true;
@@ -2841,7 +2851,7 @@
   }
 
   /** The same checks the server makes, in the same words, so the operator sees them before saving. */
-  function check(kind, p, station, machines, keepMachine) {
+  function check(kind, p, station, machines, keepMachine, before) {
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
     const noMach = kind === 'Rejection' && noMachineStage(station.stage);
     const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
@@ -2851,7 +2861,8 @@
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
-    if (kind === 'Rejection' && !ptFi) { delete p.castingDate; delete p.castingShift; }
+    // R83 (plant, Sam): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
+    if (kind === 'Rejection' && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
@@ -2878,8 +2889,8 @@
         if (!p.modelId) return 'Choose the model.';
         if (oneWheel() && p.category !== 'Setting' && p.quantity !== 1) return 'One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).';
         if (dieCats().includes(p.category) && !p.dieId && !p.cavityUnreadable) return 'Choose the die that cast the wheel.';
-        // R59 revised: MR and CRAM need the cavity; an unreadable one stays here as a draft for Quality (exception rule: plant decision)
-        if (cavityStrict(p.category) && p.cavityUnreadable) return 'The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).';
+        // R83 (plant rule): MR and CRAM need the cavity; an unreadable one is never booked (the wheel is kept on HOLD)
+        if (cavityStrict(p.category) && p.cavityUnreadable) return 'The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.';
         break;
       case 'Rework':
         if (isGroup(p.reworkStage) || (S.catalogue[station.code] || []).some(o => isGroup(o.stage))) {
@@ -3390,6 +3401,10 @@
   const WELD_TWINS = 'Another welding punch with the same operation and phenomenon at this station and shift is listed. Each is one weld with its own result: tell them apart by the booking reference and the punch time.';
   const WELD_AGGREGATE = 'Earlier booking of {0} welding operations in one booking (before per-weld booking): kept as booked, with one result for all of them.';
   const dieCats = () => (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
+  // R83 (plant profile): an older server sends neither flag (machines chosen at Start; no casting date at the Machine Shop)
+  const machinesAtStart = () => !(S.ctx && S.ctx.machinesAtStart === false);
+  const mcCastingDate = (stage, cat) => !!(S.ctx && S.ctx.castingDateAtMachining) && stage === 'MC' && (cat === 'MR' || cat === 'CRAM');
+  const CAVITY_HOLD = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
   const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
@@ -3408,7 +3423,7 @@
     const from = el('input', { type: 'date', value: q.rFrom, onchange: e => { if (e.target.value) { q.rFrom = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rFrom'); q.aPages = null; q.rPages = null; go('review'); } else e.target.value = q.rFrom; } });
     const to = el('input', { type: 'date', value: q.rTo, onchange: e => { if (e.target.value) { q.rTo = e.target.value; keepRange(q, 'rFrom', 'rTo', 'rTo'); q.aPages = null; q.rPages = null; go('review'); } else e.target.value = q.rTo; } });
     const status = el('select', { onchange: e => { q.rStatus = e.target.value; q.rOpen = null; q.rPages = null; go('review'); } },
-      [...(rowsOn ? [['Rows', 'Summary by model and defect']] : []), ['Submitted', 'Awaiting verification'], ['Verified', 'Verified, awaiting approval'], ['Returned', 'Returned (wrong entry)']].map(([v, t]) => el('option', { value: v, text: t, selected: v === q.rStatus })));
+      [...(rowsOn ? [['Rows', 'Summary by model and defect']] : []), ['Submitted', 'Pending For Verification'], ['Verified', 'Verified, awaiting approval'], ['Returned', 'Returned (wrong entry)']].map(([v, t]) => el('option', { value: v, text: t, selected: v === q.rStatus })));
     // R57 (Astra R56 M2): the shift is filtered by the server, and a range with more bookings than one page is read page by page,
     // each following on from the last booking of the page before (time and number), so every booking of the range is reachable
     const rShift = el('select', { onchange: e => { q.rShift = e.target.value || null; if (q.rStatus !== 'Rows') q.rOpen = null; q.rPages = null; go('review'); } },   // R74: the rows view keeps its open row
@@ -6207,7 +6222,7 @@
       if (i.kind !== 'Rejection' && i.kind !== 'Rework') continue;
       if (i.src === 'server' && i.v.submission.status === 'Voided') continue;
       const day = i.src === 'server' ? i.v.submission.productionDate : (i.o.productionDate || shiftKey().date);
-      const st = i.src === 'tablet' ? 'Not yet sent' : { Submitted: twoLevel() ? 'Awaiting verification' : 'Awaiting approval', Verified: 'Verified', Returned: 'Returned', Approved: 'Approved' }[i.v.submission.status] || i.v.submission.status;
+      const st = i.src === 'tablet' ? 'Not yet sent' : { Submitted: twoLevel() ? 'Pending For Verification' : 'Awaiting approval', Verified: 'Verified', Returned: 'Returned', Approved: 'Approved' }[i.v.submission.status] || i.v.submission.status;
       // R82 (Sonnet check A): machine setting usage adds 0 to rejection, so it has its own line and is never in "Rejected wheels"
       const kind = i.kind === 'Rejection' && i.payload.category === 'Setting' ? 'Setting' : i.kind;
       const key = `${day}|${kind}|${i.payload.modelId || ''}|${st}`;
@@ -6479,8 +6494,8 @@
     body.append(el('div', { class: 'grid2' },
       el('section', { class: 'card' }, el('h2', { text: '2. Open shifts' }), m.openShifts.length ? el('ul', {}, m.openShifts.map(s => el('li', { text: s }))) : el('p', { text: 'Every expected shift is closed or confirmed as not worked.' })),
       el('section', { class: 'card' }, el('h2', { text: '3. Top 3 defects' }), m.topDefects.length ? el('ol', {}, m.topDefects.map(t => el('li', { text: `${catLabel(t.defect)}: ${fmtN(t.qty)}` }))) : el('p', { text: 'No defects punched.' })),
-      el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: m.figures && m.figures.twoLevel ? (m.figures.awaitingAnotherHod ? T('{0} awaiting verification · {1} awaiting approval · {2} awaiting another HOD · {3} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.figures.awaitingAnotherHod), fmtN(m.returned))
-          : T('{0} awaiting verification · {1} awaiting approval · {2} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.returned))) : T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
+      el('section', { class: 'card' }, el('h2', { text: '4. Waiting for a decision' }), el('p', { text: m.figures && m.figures.twoLevel ? (m.figures.awaitingAnotherHod ? T('{0} pending for verification · {1} awaiting approval · {2} awaiting another HOD · {3} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.figures.awaitingAnotherHod), fmtN(m.returned))
+          : T('{0} pending for verification · {1} awaiting approval · {2} returned for correction', fmtN(m.figures.awaitingVerification), fmtN(m.figures.awaitingApproval), fmtN(m.returned))) : T('{0} awaiting approval · {1} returned for correction', fmtN(m.awaitingApproval), fmtN(m.returned)) })),
       el('section', { class: 'card' }, el('h2', { text: '5. Leakage and rework' }),
         m.leakage.length ? el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Air leakage, by casting date (each wheel once)' }),
           el('thead', {}, el('tr', {}, el('th', { text: 'Cast on' }), el('th', { class: 'num', text: 'Wheels tested' }), el('th', { class: 'num', text: 'Failed' }), el('th', { class: 'num', text: 'Runs' }), el('th', { class: 'num', text: '% of tested' }))),

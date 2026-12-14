@@ -46,7 +46,7 @@ public sealed partial class RegisterTests
         Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
         var ns = r.Body.GetProperty("submission");
         Assert.Equal((newId, "B", SubmissionStatus.Submitted, 1), (ns.GetProperty("submissionId").GetGuid(), ns.GetProperty("shiftCode").GetString(), ns.GetProperty("status").GetString(), ns.GetProperty("currentVersion").GetInt32()));
-        Assert.Equal("Awaiting verification", r.Body.GetProperty("statusText").GetString());
+        Assert.Equal("Pending For Verification", r.Body.GetProperty("statusText").GetString());
         Assert.Contains(id.ToString(), ns.GetProperty("reason").GetString());
 
         // the original keeps its identity, versions and the verifier's Return; it is closed by the maker's Void naming the new entry

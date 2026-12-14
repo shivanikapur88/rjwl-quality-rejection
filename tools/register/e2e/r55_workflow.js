@@ -22,7 +22,7 @@ const until = async (page, test, what, ms = 8000) => {
 /** Ten synthetic bookings of one defect, one model, one shift (the plant's example), plus one of another model. */
 function summary(status, verifiedBy) {
   const entry = (n, model, qty) => ({ submissionId: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, version: 1, status,
-    statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Awaiting verification', createdAt: `${date}T07:${String(n).padStart(2, '0')}:00Z`,
+    statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Pending For Verification', createdAt: `${date}T07:${String(n).padStart(2, '0')}:00Z`,
     createdBy: 7, makerName: 'Demo PE-1', stationCode: station.code, machineId: 1, quantity: qty, castingDate: null,
     verifiedBy: status === 'Verified' ? (n === 15 ? 42 : verifiedBy) : null, verifierName: status === 'Verified' ? (n === 15 ? 'Demo SI' : 'Demo SI-2') : null,
     returnReason: null, returnNote: null, versions: 1, payload: { modelId: model, defect: 'Synthetic Defect A', category: 'MR', quantity: qty, machineId: 1, detectionStage: 'MC', sourceStage: 'MC' } });
@@ -144,7 +144,7 @@ async function management(browser, base) {
     assert.match(await kpis.nth(1).innerText(), /9[\s\S]*Total rework, approved \(operations\)/);
     assert.match(await kpis.nth(2).innerText(), /5[\s\S]*Entries pending \(bookings\)/);   // 3 to verify + 2 to approve + 0 adjustments
     assert.match(await card.innerText(), /Of which Warm-Up: 2 wheels\. Of which RCM: 4 operations\. Machine setting usage: 1 wheels \(adds 0\)\. Pending entries: 3 to verify, 2 to approve, 0 adjustments; 1 returned\./);
-    await page.getByText('3 awaiting verification · 2 awaiting approval · 1 returned for correction').waitFor();
+    await page.getByText('3 pending for verification · 2 awaiting approval · 1 returned for correction').waitFor();
     await shot(page, 'r55_management_three_figures');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }

@@ -238,7 +238,7 @@ public sealed class RegisterSheetsService
         }
         if (_options.TwoLevel)
         {
-            await Waiting(SubmissionStatus.Submitted, false, "booking awaiting verification", "bookings awaiting verification");
+            await Waiting(SubmissionStatus.Submitted, false, "booking pending for verification", "bookings pending for verification");
             await Waiting(SubmissionStatus.Verified, null, "booking awaiting sign-off (verified)", "bookings awaiting sign-off (verified)");
             await Waiting(SubmissionStatus.Submitted, true, "adjustment awaiting approval", "adjustments awaiting approval");
         }

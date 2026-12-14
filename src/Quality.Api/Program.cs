@@ -89,7 +89,14 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     builder.Configuration.GetSection("Register:WeldingOperations").GetChildren().Select(c => c.Value?.Trim() ?? "").Where(c => c.Length > 0).ToList(),
     // R75 (Astra R74 H2): the selected-review rows: SQL page, bookings shown per row and page, most bookings one screen counts
     new Quality.Core.Register.ReviewPaging(builder.Configuration.GetValue<int?>("Register:ReviewRows:ReadPage") ?? 2000,
-        builder.Configuration.GetValue<int?>("Register:ReviewRows:RowPage") ?? 100, builder.Configuration.GetValue<int?>("Register:ReviewRows:Max") ?? 20000));
+        builder.Configuration.GetValue<int?>("Register:ReviewRows:RowPage") ?? 100, builder.Configuration.GetValue<int?>("Register:ReviewRows:Max") ?? 20000),
+    // R83 (plant, 14 Dec): no machine list at Start for Quality makers, the casting date on Machine Shop MR/CRAM (both follow the plant
+    // workflow unless set here) and the last day the HOD corrects a closed month (2 = until the 2nd; no end when not set)
+    MachinesAtStartSetting: builder.Configuration.GetValue<bool?>("Register:MachinesAtStart"),
+    CastingDateAtMachiningSetting: builder.Configuration.GetValue<bool?>("Register:CastingDateAtMachining"),
+    MonthEndHodDays: builder.Configuration.GetValue<int?>("Register:MonthEndHodDays"));
+if (registerOptions.MonthEndHodDays is int hodDays && (hodDays < 0 || registerOptions.MonthEndLockDays is not int lockDays || hodDays < lockDays))
+    throw new InvalidOperationException("Register:MonthEndHodDays needs Register:MonthEndLockDays, and may not be before it (0 or more, at least the lock days).");
 if (registerOptions.Paging is { ReadPage: < 1 } or { RowPage: < 1 } or { Max: < 1 })
     throw new InvalidOperationException("Register:ReviewRows: ReadPage, RowPage and Max must be at least 1.");
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)

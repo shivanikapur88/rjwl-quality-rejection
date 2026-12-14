@@ -195,7 +195,7 @@ public sealed partial class RegisterTests
 
         var h = (await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A")).Body;
         var ex = h.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()!).ToList();
-        Assert.DoesNotContain(ex, e => e.Contains("awaiting verification"));
+        Assert.DoesNotContain(ex, e => e.Contains("pending for verification"));
         Assert.Contains("1 adjustment awaiting the HOD's approval", ex);
         Assert.Equal((0, 1), (h.GetProperty("awaitingVerification").GetInt32(), h.GetProperty("adjustmentsAwaitingApproval").GetInt32()));
         // the morning screen says the same
@@ -204,7 +204,7 @@ public sealed partial class RegisterTests
         // an ordinary booking still waits for the verifier
         await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, p);
         h = (await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A")).Body;
-        Assert.Contains("1 awaiting verification", h.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
+        Assert.Contains("1 pending for verification", h.GetProperty("exceptions").EnumerateArray().Select(e => e.GetString()));
     }
 
     /// <summary>M5: on a scratch database, db/20 stops (50024, naming the entry) when a stored decision already breaks the signer
