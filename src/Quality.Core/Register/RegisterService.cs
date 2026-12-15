@@ -43,13 +43,13 @@ public sealed record ReciprocalCover(string ShopA, string ShopB, DateOnly From, 
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
 public sealed record RegisterHold(Guid Id, string Tag, string Station, DateOnly Day, string Shift, string? Machine,
-    int? ModelId, string? Cavity, DateTime Created, DateTime? Resolved);
+    int? ModelId, string? Cavity, DateTime Created, DateTime? Resolved, Guid? BookingId);
 
 /// <summary>Storage of the register. Every state change is a compare-and-set on (status, current version): the first valid
 /// decision wins; a later one sees a conflict and the state that won.</summary>
 public interface IRegisterStore
 {
-    Task<RegisterHold?> ActiveHoldAsync(int shop, string tag);
+    Task<RegisterHold?> FindHoldAsync(int shop, string tag, Guid? root);
     Task<IReadOnlyList<Station>> GetStationsAsync();
     Task<IReadOnlyList<string>> GetUserStationsAsync(int userId);
     /// <summary>The defect options of every stage (db/19 qa.RegisterDefects), in sheet order.</summary>
@@ -181,7 +181,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
     bool? StageTraceabilitySetting = null)
 {
-    public bool StageTraceability => StageTraceabilitySetting ?? (TwoLevel && !Synthetic);
+    public bool StageTraceability => StageTraceabilitySetting ?? false;
     /// <summary>R83 (plant, Sam's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
     /// (two levels) the Start screen asks for no machines: the shift starts with every machine of the station in service, and each
     /// booking names its machine. On with the one-level workflow (shop operators keep the tick list) unless
@@ -681,7 +681,7 @@ public sealed class RegisterService
         }
         if (_options.StageTraceability && kind == RegisterKinds.Rejection)
         {
-            if (RegisterValidation.TraceError(p) is { } problem) return ("trace_required", problem, []);
+            if (RegisterValidation.TraceError(p, before) is { } problem) return ("trace_required", problem, []);
         }
         if (p.DetectedLocal is { } detected)
         {
@@ -711,7 +711,7 @@ public sealed class RegisterService
             return kept ? null : CastingTooOld(p.CastingDate, productionDate);
         }
         if (!_options.StageTraceability && station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
-        if (_options.TwoLevel && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
+        if (_options.TwoLevel && !(_options.StageTraceability && kept) && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
             return ("casting_required", "Give the casting date and shift of the wheel.", []);
         if (p.CastingShift is { } cs)
         {
@@ -968,7 +968,7 @@ public sealed class RegisterService
     // The HOLD lock serializes new owners with closure, including synthetic release.
     public async Task<bool> UniqueHoldOwnerAsync(int shop, DateOnly day, string shift, string tag, Guid? owner, bool closing)
     {
-        var rows = await _store.ListAsync(new RegisterQuery([shop], day, day, shift, null, null, 0));
+        var rows = await _store.ListAsync(new RegisterQuery([shop], day, null, null, null, null, 0));
         var key = tag.Trim().ToUpperInvariant();
         bool Tagged(Submission booking) => booking.Versions.Any(v => Tag(v.Payload) == key);
         foreach (var row in rows.Where(x => x.Kind == RegisterKinds.Rejection && x.Status != SubmissionStatus.Voided))
@@ -991,22 +991,24 @@ public sealed class RegisterService
         if (reversal) tag = original;
         if (tag != original) return false;
         if (tag.Length == 0) return true;
-        var h = await _store.ActiveHoldAsync(shop, tag);
+        var h = await _store.FindHoldAsync(shop, tag, root?.SubmissionId);
         if (h == null) return false;
         if (reserve)
         {
             await _store.HoldKeyAsync(HoldKey(h.Id));
-            var fresh = await _store.ActiveHoldAsync(shop, tag);
+            var fresh = await _store.FindHoldAsync(shop, tag, root?.SubmissionId);
             if (fresh == null || fresh.Id != h.Id) return false;
             h = fresh;
         }
         if (h.Resolved == null || h.Cavity == null || h.Tag.ToUpperInvariant() != tag ||
-            h.Station != station || h.Day != day || h.Shift != shift || root?.CreatedAt < h.Resolved) return false;
+            h.Station != station || day < h.Day || (day == h.Day && h.Shift != shift) || root?.CreatedAt < h.Resolved) return false;
         if (!reversal && (payload.Quantity != 1 || payload.ModelId != h.ModelId ||
             h.Machine != null && await MachineCodeForHoldAsync(payload.MachineId) != h.Machine ||
             !(await _store.GetModelsAsync()).Any(m => m.Id == h.ModelId &&
                 m.Dies.Any(d => d.Id == payload.DieId && d.CavityNo == h.Cavity)))) return false;
-        return await UniqueHoldOwnerAsync(shop, day, shift, tag, root?.SubmissionId, false);
+        // A closed issue belongs permanently to its root, even after tag reuse.
+        if (h.BookingId.HasValue) return h.BookingId == root?.SubmissionId;
+        return await UniqueHoldOwnerAsync(shop, h.Day, h.Shift, tag, root?.SubmissionId, false);
     }
 
     public static string ChainKey(Guid rootId) => "qr-register-chain:" + rootId.ToString("N");
@@ -1098,7 +1100,7 @@ public sealed class RegisterService
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == r.ShiftCode && (s.IsActive || amendment))) return Fail<SubmitResult>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         if (!r.IsReversal)
         {
-            var errors = RegisterValidation.Validate(r.Kind, r.Payload, _options.StageTraceability);
+            var errors = RegisterValidation.Validate(r.Kind, r.Payload, _options.StageTraceability, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload, Hold);
             // R83 follow-up (Fable L5): an amendment is judged against the booking IN FORCE, as a correction is against its record: an
@@ -1382,12 +1384,12 @@ public sealed class RegisterService
         if (closed && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
         if (!s.IsReversal)
         {
-            var errors = RegisterValidation.Validate(s.Kind, r.Payload, _options.StageTraceability);
+            var basis = s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId);
+            var errors = RegisterValidation.Validate(s.Kind, r.Payload, _options.StageTraceability, basis);
             var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
             if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload, Hold);
             // R84 (Astra R83 follow-up M1): a correction of a pending amendment is judged against the booking in force, as the amendment is
-            var basis = s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId);
             if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, basis);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (WeldRules.Check(_options, s.Kind, r.Payload, s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId)) is { } weld) return Fail<SubmissionView>(ErrorKind.Validation, weld.Code, weld.Message, weld.Arg);   // R74; R75 H1: an amendment's correction against the booking in force

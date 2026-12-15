@@ -2,12 +2,14 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R90-Browser-Kit.zip') as z:
+with ZipFile('Sam-R91-Browser-Kit.zip') as z:
  assert len(z.namelist())==35 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
  for file in ['Machine-master-blank.xlsx','Worked-shift.xlsx','Management-review.xlsx']:
   assert base64.b64encode(z.read(file)).decode() in h
+  book=openpyxl.load_workbook(io.BytesIO(z.read(file)))
+  assert all(str(sh.page_setup.paperSize)=='9' for sh in book),file
   with ZipFile(io.BytesIO(z.read(file))) as x:
    assert not any('externalLinks' in n or 'vbaProject' in n for n in x.namelist())
  w=openpyxl.load_workbook(io.BytesIO(z.read('Machine-master-blank.xlsx')),data_only=True)
@@ -20,6 +22,7 @@ with ZipFile('Sam-R90-Browser-Kit.zip') as z:
   assert bool(row[6])==(row[1]=='GDC') and row[5]=='OK'
  d=fitz.open(stream=z.read('02-Screens.pdf'),filetype='pdf')
  assert len(d)==28
+ assert all(abs(page.rect.width-595)<2 and abs(page.rect.height-842)<2 for page in d)
  toc=d.get_toc();assert len(toc)==28 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
  for i,p in enumerate(d,1):
   assert len(p.get_images())==1 and f'SCREEN {i:02d} / 28' in p.get_text()
@@ -29,7 +32,7 @@ with ZipFile('Sam-R90-Browser-Kit.zip') as z:
  print('PASS 35 files, 28 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R90-Browser-Kit.zip') as z:
+with ZipFile('Sam-R91-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert len(w.sheetnames)==9
  for t in data['tables']:
@@ -38,7 +41,7 @@ with ZipFile('Sam-R90-Browser-Kit.zip') as z:
   for i,row in enumerate([t['columns']]+t['rows'],6):
    assert [c.value for c in sh[i]][:len(row)]==row
 print('PASS management workbook against all browser tables')
-with ZipFile('Sam-R90-Browser-Kit.zip') as z:
+with ZipFile('Sam-R91-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)

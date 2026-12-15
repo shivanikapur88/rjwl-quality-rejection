@@ -49,3 +49,15 @@ with TemporaryDirectory() as t:
     a['C2']='=5+2'
     refused()
     print('PASS totals, unexpected rows, unsupported formats and formula refusal')
+    a['C2']=7
+    a['C2'].number_format='000'
+    from datetime import date
+    for j, (label,value) in enumerate([('Station','SYN-01'),('Models','SYN-M'),('Status','Inactive'),
+                                      ('Commissioning date',date(2030,6,2)),('Discontinuation date',date(2031,7,3))],4):
+        a.cell(1,j,label)
+        a.cell(2,j,value)
+    m.save(p/'shop.xlsx')
+    stage(p/'model.xlsx',p/'shop.xlsx',p/'metadata.xlsx')
+    row=list(load_workbook(p/'metadata.xlsx')['Machines'].values)[-1]
+    assert row[6:11]==('SYN-01','SYN-M','Inactive','2030-06-02','2031-07-03')
+    print('PASS station, models, status and service dates')

@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R91
+
+[Review the R91 corrections, trial settings and private sample instructions](R91_REVIEW.md). This supersedes earlier defaults and manual time entry.
+
 ## Round R90
 
 See [R90 corrections and trial checks](R90_REVIEW.md) for HOLD ownership, casting chronology, count corrections, MR coverage, worked-shift validation, private staging and the separate connected profiles.

@@ -1657,7 +1657,14 @@
           const r = await call(deskPath, { session, method: 'POST', body });
           if (r?.id !== body.id) return deskFailure;
           if (hold) await Outbox.finishDraft(guard.owner,guard.id);
-        } catch { return deskFailure; }
+        } catch (e) {
+          if (hold && held && [400,409].includes(e.status)) {
+            await Outbox.releaseRefusedHold(guard.owner, guard.id, held.id);
+            held = null;
+            return 'HOLD was refused. Check the tag and model, then try again.';
+          }
+          return deskFailure;
+        }
       } });
     if (hold && held && session===S.session) guard.finish(held,ok);
     else if (ok) toast('Report recorded. Check Alerts for updates.');
@@ -1777,8 +1784,17 @@
       return t.year+'-'+t.month+'-'+t.day+'T'+t.hour+':'+t.minute;
     } catch { return ''; }
   }
-  function foundInput(k, value) {
+  // Re-read the clock at Save, including after a draft or a shift change.
+  function punchMinute(k) {
+    if (visitPreview()) return k.date + (k.shift === 'S2' ? 'T20:45' : 'T08:45');
+    return plantMinute();
+  }
+  function foundInput(k, value, original) {
     const field = el('input', {type:'datetime-local', name:'detectedLocal', id:'whenFound', value:value || ''});
+    if (traceRequired()) {
+      field.readOnly = true;
+      field.value = original ? (original.detectedLocal || '') : punchMinute(k);
+    }
     const shifts = [...(S.cal.shifts || [])].sort((a,b)=>a.startTime.localeCompare(b.startTime));
     const i = shifts.findIndex(s=>s.shiftCode===k.shift);
     if (i >= 0 && isoDay(k.date)) {
@@ -1786,7 +1802,7 @@
       const until = Date.parse(k.date + 'T' + shifts[(i+1)%shifts.length].startTime.slice(0,5)+'Z') + (i+1===shifts.length?86400000:0);
       if (Number.isFinite(until)) field.max = new Date(until-60000).toISOString().slice(0,16);
     }
-    return el('div',{},el('label',{for:'whenFound', text:traceRequired() ? 'Detection date and time (plant time, required)' : 'When was the defect found? (Plant time, optional)'}),field);
+    return el('div',{},el('label',{for:'whenFound', text:traceRequired() ? (original ? (original.detectedLocal ? 'Original detection time (plant time)' : 'Detection time was not recorded on this entry.') : 'Detection time (automatic at Save, plant time)') : 'When was the defect found? (Plant time, optional)'}),field);
   }
   const draftKey = k => 'qr.draft.' + owner() + '.' + JSON.stringify(k) + '.' + S.ctx.openShift?.id;
   function drafts(k) {
@@ -3022,7 +3038,7 @@
           else if (!traceRequired() && station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
           // R83 follow-up (Astra R83 M3, Fable L8): the booking time is when the SERVER receives the entry (at Save when the tablet is
           // online; later when it was offline). Said only on a new punch: a correction, amendment or rebook keeps its own times
-          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(traceRequired() ? 'Detection day {0}, shift {1}. Enter the actual time found, even offline.' : DETECTED_NOTE, fmtDate(k.date), k.shift) }));
+          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(traceRequired() ? 'Detection day {0}, shift {1}. Save records the tablet time even offline.' : DETECTED_NOTE, fmtDate(k.date), k.shift) }));
           break;
         }
         case 'Rework': {
@@ -3183,7 +3199,7 @@
     form.append(...[el('h2', { text: title }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }),
       finalSaid ? el('p', { class: 'note bad', role: 'alert', id: 'monthFinal', text: finalSaid }) : null,
       opts.rebook ? el('p', { class: 'note', text: T('Booked at {0}. Check every value for this station: anything this station books its own way is asked again.', placeText(opts.rebook.s.stationCode, opts.rebook.s.productionDate, opts.rebook.s.shiftCode)) }) : null,
-      kind === 'Rejection' && !opts.amend?.reverse ? foundInput(k, v.detectedLocal) : null,
+      kind === 'Rejection' && !opts.amend?.reverse ? foundInput(k, v.detectedLocal, before0) : null,
       opts.saved ? el('p', { class: 'note ok', role: 'status', text: T('Saved: {0}. The form is clear for the next booking.', opts.saved) }) : null, fields, err,
       el('div', { class: 'row end', style: 'margin-top:1rem' },
         el('button', { type: 'button', class: 'btn', text: 'Cancel', onclick: back }),
@@ -3213,7 +3229,15 @@
       // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
       // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
       const detected = form.elements.detectedLocal;
-      if ((detected && traceRequired() && !detected.value) || detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
+      if (detected && traceRequired()) {
+        detected.value = before0 ? (before0.detectedLocal || '') : punchMinute(k);
+        if (!before0 && (!detected.min || !detected.max || !detected.value ||
+            detected.value < detected.min || detected.value > detected.max)) {
+          err.textContent = tr('Check the tablet clock and start the current shift before saving.');
+          err.hidden = false; checkSaid = true; return;
+        }
+      }
+      if (detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
         err.textContent = tr(DETECTION_TIME); err.hidden = false; checkSaid = true; detected.focus(); return;
       }
       const hiddenChoice = form.querySelector('.defects label[hidden] input[name=defect]:checked');
@@ -3478,18 +3502,20 @@
     // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
     if (traceRequired() && kind === 'Rejection') {
-      if (!p.detectedLocal) return DETECTION_TIME;
+      if (!p.detectedLocal && !before) return DETECTION_TIME;
       if (!p.machineId) return 'Choose the machine.';
-      if (!p.castingDate) return "Enter the wheel's casting date.";
-      if (!p.castingShift) return 'Choose the casting shift.';
-      if (p.castingDate === k.date) {
+      const kept = before && before.category === p.category && (before.castingDate || null) === (p.castingDate || null);
+      if (!p.castingDate && !kept) return "Enter the wheel's casting date.";
+      if (!p.castingShift && !(kept && !before.castingShift)) return 'Choose the casting shift.';
+      if (p.castingDate > k.date) return 'The casting date is after the day the reject was found.';
+      if (p.castingDate === k.date && p.castingShift && p.detectedLocal) {
         const start = S.cal.shifts.find(x => x.shiftCode === p.castingShift)?.startTime;
         if (!start || k.date + 'T' + start.slice(0,5) > p.detectedLocal)
           return 'Choose a casting shift that had started by the detection time.';
       }
       if (!p.dieId || p.cavityUnreadable) return CAVITY_HOLD;
     }
-    if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
+    if (ptFi && !traceRequired()) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
     // R83 (plant, Sam): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
     if (kind === 'Rejection' && !traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }

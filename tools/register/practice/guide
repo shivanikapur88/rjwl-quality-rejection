@@ -1,4 +1,4 @@
-R90   |   SAM'S SHOP-FLOOR REVIEW
+R91   |   SAM'S SHOP-FLOOR REVIEW
 Synthetic examples only. No installation or Node.js is needed.
 The example uses shop-specific HOLD tags, a confirmed idle-machine
 exception and the production-day start in India for comparisons. Please
@@ -15,7 +15,7 @@ Please review on a desktop or laptop.
    machine on each applicable entry. Use Change station to try S2 or GDC.
 3. Choose Reject, SYN-M1 and Machining defect. Pick Bearing Bore O/S and
    SYN-MODEL-P83. Select cavity 1. Try saving with no casting date. Then use
-   10 December 2026. Select casting shift S1. Enter 08:45 on 14 December for detection in S1.
+   10 December 2026. Select casting shift S1. The demo fills 08:45 on 14 December in S1.
    Filter for CHATTERING without selecting it. Save should stop and name
    the hidden selection. Clear the filter, confirm Bearing Bore O/S and save.
    On a separate draft, try casting on 14 December in S2 with detection
@@ -85,7 +85,7 @@ TRY THE NEW CONTROLS  |  SCREENS 13–20
   are simulated. For a real entry awaiting confirmation, do not enter it again.
 
 - Open Repeat Last Entry after a rejection or rework. Check the new punch
-  before saving. Detection time and remarks start blank.
+  before saving. The time refreshes at Save. Remarks start blank.
 - Type part of a defect name or choose a recent defect. Press Keep Draft,
   then Resume Draft. Only one tab may resume the same draft. Finish or discard drafts before handover.
 - Use Record HOLD on a rejection. Choose the model and enter a unique
@@ -98,8 +98,8 @@ TRY THE NEW CONTROLS  |  SCREENS 13–20
   first, then enter one matching wheel. A second booking must be refused.
   In the connected register, book
   the confirmed wheel with its tag, then have Quality use screen 24 to select the matching
-  approved booking and check the tag. If it moved to another shift or
-  station, stop and reconcile with Quality. A short reference alone is
+  approved booking and check the tag. A later production day can be used after resolution at the same station.
+  For a different station or shift on the original day, ask Quality. A short reference alone is
   never proof of identity. Check the shift checklist too.
 
 PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED

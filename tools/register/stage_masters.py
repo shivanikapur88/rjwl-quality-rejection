@@ -3,6 +3,7 @@ from pathlib import Path
 from argparse import ArgumentParser
 import os
 import re
+from datetime import date
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -84,20 +85,47 @@ def stage(source, equipment, destination):
     seen = set()
     for code, tab in [('GDC', 'Machine master for GDC'), ('MC', 'Machine master for Machine shop')]:
         ws = shops[tab]
-        cells = {i: displayed(ws.cell(r.min_row, 2)) for r in ws.merged_cells.ranges
-                 if r.min_col == r.max_col == 2 for i in range(r.min_row, r.max_row + 1)}
-        for i in range(2, ws.max_row + 1):
-            if any(c.value is not None for c in ws[i][3:]):
-                raise ValueError(f"Unmapped machine field at row {i}")
-            shop, cell, machine = map(displayed, ws[i][:3])
-            if not any((shop, cell, machine)):
+        # Preserve optional columns by heading, even if the order changes.
+        aliases = {
+            'STATION': 'Station', 'STATION / LINE': 'Station', 'LINE': 'Station', 'BOOKING STATION': 'Station',
+            'MODELS': 'Models', 'APPLICABLE MODELS': 'Models', 'MODEL': 'Models',
+            'ACTIVE': 'Active', 'STATUS': 'Active', 'ACTIVE STATUS': 'Active',
+            'FROM': 'From', 'COMMISSIONING DATE': 'From', 'IN SERVICE FROM': 'From',
+            'UNTIL': 'Until', 'DISCONTINUATION DATE': 'Until', 'IN SERVICE THROUGH (OPTIONAL)': 'Until',
+            'MACHINE NAME': 'Name', 'NOTES': 'Notes', 'SHIFT RESTRICTION IF ANY': 'Restriction'}
+        extra = {}
+        for c in ws[1][3:]:
+            field = aliases.get(key(c.value))
+            if field is None and all(ws.cell(i,c.column).value is None for i in range(2,ws.max_row+1)):
                 continue
+            if field is None or field in extra:
+                raise ValueError(f"Unmapped or repeated heading at {c.coordinate}")
+            extra[field] = c.column
+        if key(ws.cell(1,2).value) in ('STATION','LINE','STATION / LINE','BOOKING STATION'):
+            if 'Station' in extra:
+                raise ValueError('Two station columns')
+            extra['Station'] = 2
+        merged = {(i,r.min_col): ws.cell(r.min_row,r.min_col) for r in ws.merged_cells.ranges
+                  if r.min_col == r.max_col and r.min_col != 3 for i in range(r.min_row,r.max_row+1)}
+        def read(i,j):
+            cell = merged.get((i,j),ws.cell(i,j))
+            if j in (extra.get('From'),extra.get('Until')) and isinstance(cell.value,date):
+                return cell.value.strftime('%Y-%m-%d')
+            if j == extra.get('Active') and isinstance(cell.value,bool):
+                return 'Active' if cell.value else 'Inactive'
+            return displayed(cell)
+        for i in range(2, ws.max_row + 1):
+            if all(c.value is None for c in ws[i]):
+                continue
+            shop, cell, machine = [read(i,j) for j in (1,2,3)]
+            fields = {field: read(i,j) for field,j in extra.items()}
             number = key(machine)
             if number and (code, number) in seen:
                 raise ValueError(f"Duplicate machine at {code} row {i}")
             seen.add((code, number))
-            machines.append((code, shop, cells.get(i, cell), machine, i,
-                             "Mapping pending" if number else "Number missing", None, None, None, None, None))
+            machines.append((code, shop, cell, machine, i,
+                             "Mapping pending" if number else "Number missing", *(fields.get(f) for f in
+                             ('Station','Models','Active','From','Until','Name','Restriction','Notes'))))
     out = Workbook()
     out.remove(out.active)
 
@@ -106,6 +134,7 @@ def stage(source, equipment, destination):
         ws.freeze_panes = 'B3'
         ws.sheet_view.showGridLines = False
         ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
         ws.page_setup.orientation = 'landscape'
         ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
         ws.print_title_rows = "1:2"
@@ -134,8 +163,8 @@ def stage(source, equipment, destination):
         ("PT, FI, PO", "No master supplied", "Provide machines and station assignments for these stages."),
         ("Data handling","No live import", "Do not add this workbook to Git or the practice kit.")], [25,36,82])
     sheet("Model cavities", ["Customer","Model","Cavity","Source row"], cavities.values(), [25,45,25,18])
-    sheet("Machines", ["Stage","Shop","Cell","Machine number","Source row","Review status","Station","Models","Active","From","Until"],
-          machines, [12,22,29,30,14,24,18,24,14,16,16])
+    sheet("Machines", ["Stage","Shop","Cell","Machine number","Source row","Review status","Station","Models","Active","From","Until","Name","Restriction","Notes"],
+          machines, [12,22,29,30,14,24,18,24,14,16,16,25,22,36])
     if out['Model cavities'].max_row - 2 != len(pairs) or out['Machines'].max_row - 2 != len(machines):
         raise ValueError("Source and staged counts differ")
     with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as stream:

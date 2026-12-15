@@ -205,6 +205,12 @@ const Outbox = (() => {
     await req(c.add(state));
     return state;
   });
+  // Only release a definite refusal of this exact request. A lost
+  // receipt must keep its identity for idempotent retry in either tab.
+  const releaseRefusedHold = (owner,id,requestId) => tx(CTX,'readwrite',async c => {
+    const key = draftKey(owner,id), state = await req(c.get(key));
+    if (state?.hold?.id === requestId) await req(c.delete(key));
+  });
   const finishDraft = (owner,id) => tx(CTX,'readwrite', c=>req(c.put({owner:draftKey(owner,id),done:true})));
   const save = (item, pastMark) => tx([STORE, CLOSING, CTX], 'readwrite', async (s, c, k) => {
     await closingCheck(c, item, pastMark, true);
@@ -424,5 +430,5 @@ const Outbox = (() => {
   const isBlocked = () => blockedNow;
   /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
   const isOutdated = () => outdated;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, holdDraft, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, holdDraft, releaseRefusedHold, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
 })();

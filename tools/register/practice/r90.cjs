@@ -14,7 +14,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await select('station','MC-LINE');await select('shift','S1');await send();
  await button('Reject');await select('category','MR');await common();
  await select('defect');await select('dieId');await page.fill('[name=castingDate]','2026-12-14');await select('castingShift','S2');
- await page.fill('#whenFound','2026-12-14T08:45');await send();
+ if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await send();
  await page.getByText(/Choose a casting shift that had started/).first().waitFor();
  assert.equal(await page.locator('#ledger tr').count(),1);
  await select('castingShift','S1');await send();

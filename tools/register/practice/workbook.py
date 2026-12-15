@@ -50,7 +50,7 @@ for r,(label,ref,note) in enumerate([('A','C','Total machined, including setting
  s.merge_cells(start_row=r,end_row=r,start_column=3,end_column=23)
  s[f'C{r}']=note;s.row_dimensions[r].height=20
 s['B25'].number_format='0.00"%"'
-s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A3;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
+s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A4;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
 a['A1']='R88  |  Machine Shop Review  |  Synthetic S1'
@@ -132,7 +132,7 @@ for sheet,widths,freeze,headers in [
   sheet.column_dimensions[L(i)].width=width
  sheet.sheet_properties.pageSetUpPr.fitToPage=True
  sheet.page_setup.orientation='landscape'
- sheet.page_setup.paperSize=sheet.PAPERSIZE_A3 if len(widths)>10 else sheet.PAPERSIZE_A4
+ sheet.page_setup.paperSize=sheet.PAPERSIZE_A4
  sheet.page_setup.fitToWidth=1
  sheet.page_setup.fitToHeight=1
  if sheet==a: sheet.page_setup.orientation='portrait'

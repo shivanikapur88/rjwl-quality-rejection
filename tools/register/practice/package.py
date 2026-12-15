@@ -12,7 +12,7 @@ dest = Path(sys.argv[2])
 guide = Path(__file__).with_name('guide')
 screens = [
     ('Start a shift', 'Choose the station and S1 or S2. Quality does not need to predict which machines will run.'),
-    ('Machining rejection · MR', 'Review the 19 defect choices. Check the machine, model, cavity and casting date. One punch records one rejected wheel. Select the casting shift and enter the detection date and time.'),
+    ('Machining rejection · MR', 'Review the 19 defect choices. Check the machine, model, cavity and casting date. One punch records one rejected wheel. Select the casting shift. Save captures the detection date and time.'),
     ('Operator summary', 'Check the defect and quantity under Rejected wheels. The entry below includes the machine and die. The verification status is simulated.'),
     ('Correct an entry', 'Change the defect to CHATTERING and save. The correction replaces the earlier selection without adding another rejected wheel.'),
     ('Casting defect found at machining · CRAM', 'CRAM is counted separately from MR. Keep a wheel on HOLD if its cavity cannot be read. The Section Incharge must confirm the cavity before booking.'),
@@ -36,15 +36,15 @@ screens = [
     ('Wheel on HOLD', 'Check the tag in View HOLD. Start New Entry opens a blank form for a different wheel. Back to Shift returns to the shift list. No rejection was saved.'),
     ('Quality review of a HOLD', 'Connected workflow with a synthetic example. Search by short reference, choose the approved booking and verify the physical tag. The browser demo only simulates release.'),
     ('Casting production', 'Select machine, model and cavity for production at casting. A zero count records an idle machine.'),
-    ('Final inspection', 'Check the synthetic FI options and the two shifts. The detection time is entered separately from the casting date and shift.'),
+    ('Final inspection', 'Check the synthetic FI options and the two shifts. Save captures the detection time separately from the casting date and shift.'),
     ('Post operations', 'Use the machine and model to record production. On rejections, also record the casting date, shift and cavity.'),
     ('Casting rejection rates', 'One rejection out of 50 wheels gives 2.00%. Each row is another view of the same wheels. Do not add the rows together.')
 ]
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Sam-R90-Screens.pdf'
+pdf = dest/'Sam-R91-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R90 | Shop-floor operator review')
+c.setTitle('R91 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
@@ -53,11 +53,15 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     width, height = pic.getSize()
     size = height * 616 / width
     lines = simpleSplit(note,'regular',13,610)
-    h = size + 130 + len(lines)*20
-    c.setPageSize((680,h))
+    from reportlab.lib.pagesizes import A4
+    c.setPageSize(A4)
+    scale = A4[0] / 680
+    c.scale(scale, scale)
+    h = A4[1] / scale
+    size = min(size, h - 130 - len(lines)*20)
     c.setFillColorRGB(.03,.35,.36)
     c.setFont('bold',11)
-    c.drawString(32,h-32,'R90    /    SYNTHETIC REVIEW')
+    c.drawString(32,h-32,'R91    /    SYNTHETIC REVIEW')
     c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}')
     c.setFillColorRGB(.07,.18,.26)
     c.setFont('bold',20)
@@ -67,10 +71,11 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.setFont('regular',13)
     for n, line in enumerate(lines):
         c.drawString(32,h-91-20*n,line)
-    c.drawImage(pic,32,24,616,size)
+    display = size * width / height
+    c.drawImage(pic,(680-display)/2,h-110-len(lines)*20-size,display,size)
     c.showPage()
 c.save()
-with ZipFile(dest/'Sam-R90-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Sam-R91-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     z.write(guide,'00-READ-ME.txt')
     z.write(kit/'01-TRY-IN-BROWSER.html','01-TRY-IN-BROWSER.html')
     z.write(pdf,'02-Screens.pdf')

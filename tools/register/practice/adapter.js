@@ -21,7 +21,7 @@ const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R90 · ऑपरेटर अभ्यास');
+ put('.trybar b','R91 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -37,7 +37,7 @@ if(hindi){
  'समस्या दर्ज करें और अलर्ट व QM पूर्वावलोकन देखें। समस्या हल करें और स्थिति जाँचें। डेटा कहीं नहीं भेजा जाता। हैंडओवर का पूर्वावलोकन भी देखें।',
  'हाल का डिफ़ेक्ट चुनें या नाम से खोजें। ड्राफ़्ट सहेजकर दोबारा खोलें। कैविटी न पढ़ पाने पर होल्ड दर्ज करें और QM पूर्वावलोकन में टैग देखें।'];
  document.querySelectorAll('#help li').forEach((li,i)=>li.textContent=guide[i]);
- put('#help p','डिफ़ेक्ट मिलने का समय प्लांट के समय के अनुसार दर्ज करें। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
+ put('#help p','सेव करते समय दोष मिलने की तारीख और समय अपने आप दर्ज होते हैं। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
  put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीसेट, रीलोड या भाषा बदलने पर अभ्यास मिट जाता है।');
  put('#overview','प्रबंधन रिपोर्ट (.xlsx)');put('#example','उदाहरण शिफ्ट (.xlsx)');put('#blank','खाली मशीन मास्टर (.xlsx)');
  put('#sheet summary','अभ्यास की एंट्रियाँ और मशीनिंग की गणना');
@@ -81,7 +81,7 @@ function stageRates(){
    if(s.kind==='Production' && !p.produced)continue;
    const m=find(data.models,p.modelId), name=m.modelName, cavity=m.dies.find(x=>x.id===p.dieId)?.cavityNo;
    const machine=find(st.machines,p.machineId).code;
-   const customer='SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
+   const customer=m.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
    for(const [dimension,label] of [['Model',name],['Customer',customer],['Machine',machine],['Cavity',name+' / '+cavity]]){
      if(dimension==='Cavity'&&!cavity)continue;
      const key=JSON.stringify([st.stage,dimension,label]);
@@ -90,7 +90,7 @@ function stageRates(){
      if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0});
      const cell=cells.get(id);
      if(s.kind==='Production')cell.made+=p.produced;
-     else if(p.category==='Setting')cell.setup+=p.quantity;
+     else if(st.stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
      else if(st.stage!=='MC'||p.category==='MR')cell.qty+=p.quantity;
    }
  }
@@ -136,7 +136,7 @@ function calc(){
  }
  const customers=new Map();
  for(const [name,t] of tot){
-   const key='SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
+   const key=data.models.find(x=>x.modelName===name)?.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
    if(!customers.has(key))customers.set(key,[0,0,0,true]);
    const g=customers.get(key);for(let i=0;i<3;i++)g[i]+=t[i];g[3]=g[3]&&t[3];
  }
@@ -193,11 +193,11 @@ window.fetch=async (url,o={})=>{
    if(!t)return true;
    const st=data.stations.find(x=>x.code===s.stationCode);
    const h=issues.find(i=>i.issue===8&&!i.finishedAt&&i.ref.toUpperCase()===t&&i.station===s.stationCode);
-   return !!h?.resolved && h.date===s.productionDate && h.shift===s.shiftCode &&
+   return !!h?.resolved && (h.date<s.productionDate || h.date===s.productionDate && h.shift===s.shiftCode) &&
      h.modelId===value.modelId && value.quantity===1 &&
      (!h.machine||h.machine===find(st.machines,value.machineId)?.code) &&
      find(data.models,value.modelId)?.dies.some(d=>d.id===value.dieId&&d.cavityNo===h.cavity) &&
-     !list.some(({submission:r})=>r.submissionId!==s.submissionId && r.shopId===h.shop && r.productionDate===h.date && r.shiftCode===h.shift &&
+     !list.some(({submission:r})=>r.submissionId!==s.submissionId && r.shopId===h.shop && r.productionDate>=h.date &&
        tag(r.versions.at(-1).payload)===t);
  }
  const conflict=()=>ok({code:'production_already_recorded',title:msg('Count already recorded. Correct the existing count.','गिनती दर्ज है। मौजूदा गिनती सुधारें।')},409);

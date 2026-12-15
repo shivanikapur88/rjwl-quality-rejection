@@ -27,7 +27,7 @@ const path = require('node:path');
       await page.locator('[name=dieId]').first().check();
       await page.fill('[name=castingDate]', '2026-12-10');
       await page.check('[name=castingShift][value=S1]');
-      await page.fill('#whenFound','2026-12-14T08:45');
+      if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');
     }));
     const draft = await pages[0].evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.'))));
     assert.equal(Object.keys(JSON.parse(draft)).length, 1);

@@ -3,14 +3,17 @@ namespace Quality.Core.Register;
 /// <summary>What each operator action must carry. Errors are plain sentences for the floor.</summary>
 public static class RegisterValidation
 {
-    public static string? TraceError(RegisterPayload p) =>
+    public static string? TraceError(RegisterPayload p, RegisterPayload? before = null) =>
+        before != null && before.DetectedLocal != p.DetectedLocal ? "Keep the original detection time when correcting a booking." :
         p.CavityUnreadable == true || p.DieId is not > 0 ? "Keep the wheel on HOLD until the Section Incharge confirms the cavity." :
-        p.CastingDate == null || string.IsNullOrWhiteSpace(p.CastingShift) ? "Give the casting date and shift of the wheel." :
-        string.IsNullOrWhiteSpace(p.DetectedLocal) ? "Choose a detection time in this shift, no later than now." :
+        (p.CastingDate == null && (before == null || before.CastingDate != null || before.Category != p.Category)) ||
+        (string.IsNullOrWhiteSpace(p.CastingShift) && (before == null || before.CastingShift != null ||
+            before.CastingDate != p.CastingDate || before.Category != p.Category)) ? "Give the casting date and shift of the wheel." :
+        before == null && string.IsNullOrWhiteSpace(p.DetectedLocal) ? "Choose a detection time in this shift, no later than now." :
         p.MachineId is not > 0 ? "Choose the machine." :
         p.ModelId is not > 0 ? "Choose the model." : null;
 
-    public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false)
+    public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false, RegisterPayload? before = null)
     {
         var e = new List<string>();
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
@@ -20,7 +23,7 @@ public static class RegisterValidation
             case RegisterKinds.Rejection:
                 // R55 (plant, 7 Dec): PT and FI book no machine; they may record the casting date and shift instead
                 // R59: Post Operations books no machine either
-                if (trace && TraceError(p) is { } error) e.Add(error);
+                if (trace && TraceError(p, before) is { } error) e.Add(error);
                 var ptFi = Stages.NoMachine(p.DetectionStage);
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
@@ -520,17 +523,26 @@ public static class WipRules
 /// </summary>
 public static class StationMachines
 {
-    private static bool ShopMapped(IReadOnlyList<Station> all, int shopId) => all.Any(s => s.ShopId == shopId && s.Machines.Count > 0);
+    // Mapping an inspection station must not switch off the primary shop roster.
+    // Retain the strict mapped mode once a primary station is explicitly mapped.
+    private static bool PrimaryMapped(IReadOnlyList<Station> all, int shopId) =>
+        all.Any(s => s.ShopId == shopId && !Stages.NoMachine(s.Stage) && s.Machines.Count > 0);
 
-    /// <summary>The machines in service that day at this station (shopRoster: the shop's machines in service that day).</summary>
-    public static IReadOnlyList<int> AtStation(Station station, IReadOnlyList<Station> all, IReadOnlyList<int> shopRoster) =>
-        ShopMapped(all, station.ShopId) ? shopRoster.Where(station.Machines.Contains).ToList() : shopRoster;
+    private static IReadOnlyList<int> Unassigned(IReadOnlyList<Station> all, int shopId, IReadOnlyList<int> roster) =>
+        roster.Except(all.Where(s => s.ShopId == shopId && Stages.NoMachine(s.Stage)).SelectMany(s => s.Machines)).ToList();
 
-    /// <summary>The machines in service that day that are expected to have a production count each shift.</summary>
+    public static IReadOnlyList<int> AtStation(Station station, IReadOnlyList<Station> all, IReadOnlyList<int> shopRoster)
+    {
+        if (station.Machines.Count > 0 || PrimaryMapped(all, station.ShopId))
+            return shopRoster.Where(station.Machines.Contains).ToList();
+        return Unassigned(all, station.ShopId, shopRoster);
+    }
+
     public static IReadOnlyList<int> Producing(int shopId, IReadOnlyList<Station> all, IReadOnlyList<int> shopRoster)
     {
-        if (!ShopMapped(all, shopId)) return shopRoster;
-        var producing = all.Where(s => s.ShopId == shopId && s.Kinds.Contains(RegisterKinds.Production)).SelectMany(s => s.Machines).ToHashSet();
+        if (!PrimaryMapped(all, shopId)) return Unassigned(all, shopId, shopRoster);
+        var producing = all.Where(s => s.ShopId == shopId && !Stages.NoMachine(s.Stage) &&
+            s.Kinds.Contains(RegisterKinds.Production)).SelectMany(s => s.Machines).ToHashSet();
         return shopRoster.Where(producing.Contains).ToList();
     }
 

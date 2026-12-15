@@ -4,7 +4,7 @@ This is a review build for an isolated synthetic environment. No schema upgrade 
 
 ## Trial configuration
 
-Set `Register:StageTraceability` to true for the two-level synthetic trial. In environment variables use `Register__StageTraceability=true`. The option defaults to true for non-synthetic two-level registers and false for legacy and synthetic profiles. Check `context.stageTraceability` after a fresh sign-in. Use the existing S1/S2 calendar, confirmed historical schedule, mandatory cavities, one wheel per rejection and no machine selection at Start. Preserve the original app and queue until outstanding entries are reconciled. An older cached tablet can omit required fields and receive a refusal.
+Set `Register:StageTraceability` to true for the two-level synthetic trial. In environment variables use `Register__StageTraceability=true`. As of R91 the option defaults to false for all profiles. Check `context.stageTraceability` after a fresh sign-in. Use the existing S1/S2 calendar, confirmed historical schedule, mandatory cavities, one wheel per rejection and no machine selection at Start. Preserve the original app and queue until outstanding entries are reconciled. An older cached tablet can omit required fields and receive a refusal.
 
 | Stage | Production entry when running | Rejection entry |
 |---|---|---|

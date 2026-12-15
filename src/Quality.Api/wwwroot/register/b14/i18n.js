@@ -10,6 +10,13 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Keep the original detection time when correcting a booking.': 'बुकिंग में सुधार करते समय दोष मिलने का मूल समय रखें।',
+    'Detection time (automatic at Save, plant time)': 'दोष मिलने का समय (सेव करते समय अपने आप, प्लांट का समय)',
+    'Original detection time (plant time)': 'दोष मिलने का मूल समय (प्लांट का समय)',
+    'Detection time was not recorded on this entry.': 'इस एंट्री में दोष मिलने का समय दर्ज नहीं था।',
+    'Detection day {0}, shift {1}. Save records the tablet time even offline.': 'दोष मिलने का दिन {0}, शिफ्ट {1}। ऑफ़लाइन भी सेव करते समय टैबलेट का समय दर्ज होता है।',
+    'Check the tablet clock and start the current shift before saving.': 'टैबलेट की घड़ी जाँचें और सेव करने से पहले मौजूदा शिफ्ट शुरू करें।',
+    'HOLD was refused. Check the tag and model, then try again.': 'HOLD दर्ज नहीं हुआ। टैग और मॉडल जाँचें और फिर कोशिश करें।',
     'Choose a casting shift that had started by the detection time.': 'ऐसी कास्टिंग शिफ्ट चुनें जो दोष मिलने तक शुरू हो चुकी थी।',
     'Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.': 'सेक्शन इंचार्ज से HOLD टैग और पुष्टि की गई कैविटी की जाँच कराएँ। केवल एक मेल खाती बुकिंग हो सकती है।',
     'Count already recorded. Correct the existing count.': 'गिनती दर्ज है। मौजूदा गिनती सुधारें।',

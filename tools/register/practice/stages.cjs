@@ -25,10 +25,11 @@ const assert=require('node:assert/strict');
    if(stage==='GDC'||stage==='MC')await check('category',stage==='MC'?'MR':'Casting');
    await check('machineId');await check('defect');await model();await check('dieId');
    assert.equal(await p.locator('[name=cavityUnreadable]').count(),0);
-   await p.fill('[name=castingDate]','2026-12-10');await check('castingShift','S2');
+   await p.fill('[name=castingDate]','2026-12-10')
    await send();await p.locator('form .error:visible').waitFor();
    assert.equal(await p.locator('#ledger tr').count(),2);
-   await p.fill('#whenFound','2026-12-14T08:45');
+   await check('castingShift','S2');
+   if(!await p.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');
    if(stage==='FI'||stage==='PO')await shot(stage==='FI'?'26-final':'27-post');
    await send();
    await p.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===3);

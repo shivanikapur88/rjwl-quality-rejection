@@ -133,7 +133,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var root = await store.GetAsync(booking);
         if (root == null || root.AmendsSubmissionId != null || root.IsReversal ||
             root.ShopId != item.ShopId || root.StationCode != item.Station ||
-            root.ProductionDate != item.Date || root.ShiftCode != item.Shift ||
+            root.ProductionDate < item.Date || (root.ProductionDate == item.Date && root.ShiftCode != item.Shift) ||
             root.Kind != RegisterKinds.Rejection || root.Status != SubmissionStatus.Approved ||
             root.CreatedAt < item.Created || item.ModelId == null || item.Ref == null) return null;
         var effective = (await store.ChainAsync(booking)).Where(x => x.AmendsSubmissionId != null &&
@@ -147,7 +147,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 m.Dies.Any(d => d.Id == p.DieId && d.CavityNo == item.Cavity))) return null;
         var machine = await register.MachineCodeForHoldAsync(p.MachineId);
         if (item.Machine != null && item.Machine != machine) return null;
-        return new(booking, effective.SubmissionId, version, machine, item.Date, item.Shift, p.Defect, root.CreatedAt);
+        return new(booking, effective.SubmissionId, version, machine, root.ProductionDate, root.ShiftCode, p.Defect, root.CreatedAt);
     }
 
     [HttpGet("{id:guid}/candidates")]
@@ -158,9 +158,9 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var item = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Issue == 8);
         if (item == null) return NotFound();
         if (item.Resolved == null || item.FinishedAt != null) return Conflict();
-        var rows = await store.ListAsync(new RegisterQuery([item.ShopId], item.Date, item.Date, item.Shift, null, null, 0));
+        var rows = await store.ListAsync(new RegisterQuery([item.ShopId], item.Date, null, null, null, null, 0));
         var eligible = new List<Candidate>();
-        var used = (await db.RegisterIssues.Where(x=>x.ShopId==item.ShopId && x.Date==item.Date && x.BookingId != null)
+        var used = (await db.RegisterIssues.Where(x=>x.ShopId==item.ShopId && x.Date>=item.Date && x.BookingId != null)
             .Select(x=>x.BookingId).ToListAsync()).ToHashSet();
         var tagged = rows.Where(x => x.Status == SubmissionStatus.Approved &&
             string.Equals(x.ApprovedPayload?.HoldTag?.Trim(), item.Ref, StringComparison.OrdinalIgnoreCase));

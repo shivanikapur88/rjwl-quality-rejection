@@ -11,7 +11,7 @@ public static class StageRates
         var names = models.ToDictionary(m => m.Id, m => m.ModelName);
         var cavities = models.SelectMany(m => m.Dies).ToDictionary(d => (d.ModelId,d.Id), d => d.CavityNo);
         var source = facts.Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection)
-            .Where(f => f.Kind != RegisterKinds.Production || f.Payload.Produced != 0 || f.Payload.ModelId != null)
+            .Where(f => f.Kind != RegisterKinds.Production || f.Payload.Produced != 0)
             .Where(f => f.Kind != RegisterKinds.Rejection || f.Payload.DetectionStage != Stages.Machining ||
                 f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)
             .GroupBy(f => f.Kind == RegisterKinds.Rejection ? f.Payload.DetectionStage : stages.GetValueOrDefault(f.SubmissionId));
@@ -49,7 +49,7 @@ public static class StageRates
                         var rejects = cell.Where(f => f.Kind == RegisterKinds.Rejection);
                         var losses = rejects.Where(f => mc ? f.Payload.Category == RejectCategory.MR :
                             RejectCategory.CountsAsRejection(f.Payload.Category)).Sum(f => (long)(f.Payload.Quantity ?? 0));
-                        var setup = rejects.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => (long)(f.Payload.Quantity ?? 0));
+                        var setup = !mc ? 0 : rejects.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => (long)(f.Payload.Quantity ?? 0));
                         if (units <= 0 || losses > units || cell.Key.MachineId == null || cell.Key.ModelId == null ||
                             (casting && cell.Key.Die == null)) complete = false;
                         if (losses + setup > units) grossOk = false;

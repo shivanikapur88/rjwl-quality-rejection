@@ -124,8 +124,7 @@ async function sent(page) {
     await shot(gp, 'r83_02_operator_start', 'tablet', 'Plant profile: a Quality maker starts the shift with the station and the shift (S1 or S2) only; there is no machine list, the machine is named on each entry.');
     await shot(gp, 'r83_02_operator_start', 'phone', 'Plant profile: the start screen on a phone (S1 and S2 only, no machine list).');
     await axe(gp, 'plant-profile start');
-    // Exercise the later-shift conflict even if the run starts during S2.
-    if (strict) await radio(gp, 'shift', 'S1');
+    if (strict) await radio(gp, 'shift', cal.currentShift);
     await startHere(gp);
     const head = await text(gp);
     // R83 follow-up (Astra R83 M2): with no machine list at Start, the server recorded the station's machines in service for the shift
@@ -172,10 +171,9 @@ async function sent(page) {
       }
       const invalid=await post({...good,castingDate:addDays(day,1)});
       check('future casting refused',invalid.status===400);
-      await gp.fill('#whenFound',found);
+      check('detection is automatic',await gp.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value));
       await gp.fill('[name=castingDate]',day); await settle(gp);
-      if(shift!=='S1')throw Error('Expected S1 for the casting-window test');
-      {
+      if(shift==='S1'){
         const later=await post({...good,castingShift:'S2'});
         check('later casting shift refused',later.status===400 && later.body.code==='casting_window');
         await radio(gp,'castingShift','S2');
