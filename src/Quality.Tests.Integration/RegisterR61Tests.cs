@@ -142,7 +142,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 5, 12);
         await using var fl = await FloorAsync(D, "R61B", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
         async Task<Guid> Posted(string wheel, string result)
         {
             var id = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak(wheel, result));

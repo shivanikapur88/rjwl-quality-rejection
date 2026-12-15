@@ -541,8 +541,16 @@ public sealed class RegisterService
 
     /// <summary>R59 revised: is the month of this production day closed (month-end lock passed, by the plant's production day)?</summary>
     private async Task<bool> MonthClosedAsync(DateOnly productionDate) => await MonthClosedAtAsync(productionDate, Now);
-    /// <summary>R62 (Astra R61 H5): is the month closed at the instant <paramref name="now"/>: the same instant the write is stamped with,
-    /// taken after every lock the write needs was granted.</summary>
+    /// <summary>Compare with the production-day lock, capped at the latest production-day start.</summary>
+    internal async Task<DateTime> ReportBaselineAsync(DateOnly first, DateTime now)
+    {
+        var calendar = _calendar is null ? null : await _calendar.GetAsync();
+        var today = calendar?.Resolve(now).ProductionDate ?? DateOnly.FromDateTime(now);
+        var boundary = _options.LockedFrom(first) ?? first.AddMonths(1);
+        return WindowIn(calendar, today < boundary ? today : boundary, null).FromUtc;
+    }
+
+    /// <summary>Check the month at the write timestamp, after acquiring all required locks.</summary>
     private async Task<bool> MonthClosedAtAsync(DateOnly productionDate, DateTime now) => _options.LockedFrom(productionDate) is DateOnly at && await ProductionDayAsync(now) >= at;
     /// <summary>R83 (plant reply, 14 Dec: the HOD corrects December until 2 January at most): is the month FINAL at <paramref name="now"/>
     /// (the HOD's correction days passed)? Nobody changes a final month, the HOD included.</summary>
@@ -608,9 +616,9 @@ public sealed class RegisterService
     /// machines mapped needs one on production, rejects and leak tests. Null when the machine is acceptable.</summary>
     private async Task<(string Code, string Message, string[] Args)?> CheckMachineAsync(Station station, DateOnly date, string shift, string kind, int? machineId)
     {
-        // R63 (Astra R62 M6): the station's own rule first: a PT or FI rejection names no machine, so with none named there is nothing
+        // R63 (Astra R62 M6): the station's own rule first: a PO, PT or FI rejection names no machine, so with none named there is nothing
         // to check against the shift's hours (a historical FI rejection on a retired shift is not refused for hours it does not need)
-        var mayGoWithout = kind == RegisterKinds.Rejection && station.Stage is Stages.PreTreatment or Stages.Final;
+        var mayGoWithout = kind == RegisterKinds.Rejection && station.Stage is Stages.PostOps or Stages.PreTreatment or Stages.Final;
         if (machineId is null && (mayGoWithout || !StationMachines.NeedsMachine(kind))) return null;
         // R62 (Astra R61 M6): a retired shift whose hours the shift table cannot establish is flagged, not checked against the whole day.
         // R63 (Astra R62 M5): the hours are those of the schedule in force on the booking's date (see ShiftCalendar.HoursUnknown)
@@ -629,7 +637,7 @@ public sealed class RegisterService
         var all = await StationsDuringAsync(from, to);
         var then = all.FirstOrDefault(x => x.Code == station.Code) ?? station;
         if (machineId is not int mid)
-            return then.Machines.Count > 0 ? ("machine_required", "Choose the machine.", []) : null;
+            return ("machine_required", "Choose the machine.", []);
         var m = await _master.GetMachineAsync(mid);
         if (m is null || m.ShopId != station.ShopId) return ("machine_not_in_shop", "This machine is not in the station's shop.", []);
         var shopRoster = await RosterDuringAsync(station.ShopId, from, to);

@@ -127,6 +127,15 @@
           <div id="entries"></div>
         </section>
 
+        <form id="managementExport" class="card wide" hidden>
+          <h2>Machining management report</h2>
+          <p class="muted small">Requires the shop-floor register. Check the production basis before using the percentages.</p>
+          <label>Month <input name="month" type="month" required></label>
+          <label>Shifts <select name="shift"><option>S1+S2</option><option>S1</option><option>S2</option></select></label>
+          <button class="btn" id="exportManagement" type="submit">Download Excel report</button>
+          <p id="managementStatus" role="status"></p>
+        </form>
+
         <section id="prodCard" class="card wide" hidden>
           <h2>Production counts (for the rejection rate)</h2>
           <p class="muted small">Upload parts <b>produced</b> per machine, production day and shift as a CSV file with the columns

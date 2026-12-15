@@ -90,9 +90,18 @@ for row in range(11,15):
  f.merge_cells(start_row=row,start_column=1,end_row=row,end_column=11)
 w['Rej. Trends (day)']['A4']='The DPR records zero under machine setting and reports the number of setting wheels separately.'
 w['Rej. Trends (day)'].merge_cells('A4:N4')
+# A fixed-size synthetic exercise. Check every punch, including CRAM,
+# independently of the formula that totals Machine Shop rejects.
+punches=w['Punches']
+punches['K1']='Row check'
+for i in range(2,19):
+ pair=f"""COUNTIFS('Machine shop MR'!$A$5:$A$8,E{i},'Machine shop MR'!$B$5:$B$8,F{i})=1"""
+ valid=f"""OR(AND(I{i}="MR",C{i}="Machine Shop",J{i}<>"SETTING",OR(J{i}="DENT",COUNTIF('Machine shop MR'!$C$4:$V$4,J{i})=1)),AND(I{i}="Setting",C{i}="Machine Shop",J{i}="SETTING"),AND(I{i}="CRAM",OR(C{i}="Machine Shop",C{i}="PT",C{i}="FI"),OR(J{i}="BORE SHIFT",J{i}="PIN DEEP",J{i}="HUB BEND")),AND(C{i}="GDC",OR(AND(I{i}="Warm-Up",J{i}="Warm-Up"),AND(I{i}="Casting",OR(J{i}="Pin Deep",J{i}="Cold Shot")))))"""
+ punches[f'K{i}']=f'=IF(AND({pair},{valid}),"OK","CHECK")'
+a['A24']='Fixed example. Edit rows 2–18 only. CRAM examples are BORE SHIFT, PIN DEEP and HUB BEND. Check column K.'
 for sheet,widths,freeze,headers in [
  (a,[110],None,[1,5,12,16]),
- (w['Punches'],[8,12,14,17,21,12,18,15,15,30],'C2',[1]),
+ (w['Punches'],[8,12,14,17,21,12,18,15,15,30,14],'C2',[1]),
  (w['Production'],[12,16,18,22,16],'B2',[1]),
  (s,[25,24]+[8]*20+[11],'C5',[3,4,13,14,19]),
  (f,[21,23,15,15,14,17,17,18,18,21,21],'C2',[1]),
@@ -119,7 +128,7 @@ for sheet,widths,freeze,headers in [
    total=(sheet==s and r in (9,17,25,26)) or (sheet==f and r in (6,7,9))
    c.font=Font(name='Calibri',size=14 if sheet==a and header else 11,bold=header or total,color='FFFFFF' if header else '142F43')
    c.fill=PatternFill('solid',fgColor='134B60' if header else 'D5EFEA' if total else 'F0F6FA' if r%2==0 else 'FFFFFF')
-   c.alignment=Alignment(horizontal='left' if note or sheet==s and c.column==1 else 'center',vertical='center',wrap_text=True,text_rotation=90 if vertical and 3<=c.column<=22 else 0)
+   c.alignment=Alignment(horizontal='left' if note or sheet==s and (c.column==1 or r>=20 and c.column==3) else 'center',vertical='center',wrap_text=True,text_rotation=90 if vertical and 3<=c.column<=22 else 0)
  sheet.sheet_properties.tabColor='106762' if sheet in [f,s] else '173954'
  sheet.oddHeader.left.text='QUALITY    /    SYNTHETIC SHIFT'
  sheet.oddHeader.right.text='S1    /    03 JUN 2031'
@@ -141,14 +150,15 @@ for sheet,widths,freeze,headers in [
   sheet.row_dimensions[9].height=32
 # A typed value outside the example layout must never silently reduce MR.
 from openpyxl.formatting.rule import FormulaRule
-ok = ('AND(W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
+ok = ('AND(COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIF(Punches!K2:K18,"OK")=17,'
+      'COUNTA(Production!A:E)=COUNTA(Production!A1:E7),W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
       'COUNT(Production!E5:E7)=3,MIN(Production!E5:E7)>=0,'
       'SUMPRODUCT(--(MOD(Production!E5:E7,1)<>0))=0,'
       + "'Machining formula'!C9=SUM(Production!E5:E7),"
       + "'Machining formula'!C2>='Machining formula'!D2,'Machining formula'!C3>='Machining formula'!D3)")
 s['A10']='=IF(IFERROR('+ok+',FALSE),"Checks passed","Check inputs")'
 s.merge_cells('B10:W10')
-s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check the model, cavity, category, defect and production counts before using these totals.")'
+s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check Punches column K and production. Remove any extra rows before using totals.")'
 f.merge_cells('A10:K10')
 f['A10']="""='Machine shop MR'!A10&"    /    "&'Machine shop MR'!B10"""
 for sheet,cells,span in [(s,['A10','B10'],'A10:W10'),(f,['A10'],'A10:K10')]:

@@ -19,6 +19,12 @@ for (const mm of src.matchAll(/^\s+\w+: '((?:[^'\\]|\\.)+)',$/gm)) strings.add(m
 // R76: sentences kept in upper-case constants (const OC_UPGRADED = '...'), shown through el(), toast() or tr() by name
 for (const mm of src.matchAll(/^\s*const [A-Z][A-Z0-9_]* = '((?:[^'\\]|\\.)+)';/gm)) { const s = mm[1].replace(/\\'/g, "'"); if (/^[A-Z{"]/.test(s) && / [a-z]/.test(s) && /[.?]$/.test(s)) strings.add(s); }   // R82 (eleventh review): also a sentence that opens with a quoted option
 const skip = /^(GDC|MC|PT|FI|HT|LEAK|REWORK|STORE|CUSTOMER|Production|Rejection|Rework|LeakTest|Transfer|WipCount|WarmUp|Setting|Casting|MR|CRAM|Submitted|Returned|Approved|Voided|Approve|Return|Void|Operator|QualityManager|PlantQualityManager|Management|Pass|Fail|Runout|Welding|Paint|BearingBore|ReworkCause|Others|English|Rows|Bearer |Content-Type|application\/json|Online|Offline.*|2-digit|Switch the screens to English)$/;   // the language button speaks the language it switches to
+// Include the label/value pairs in the operator's progress panel.
+const metrics = src.match(/function progressPanel[\s\S]*?const cells = (.*);/)[1];
+for (const match of metrics.matchAll(/\['([^']+)',/g)) strings.add(match[1]);
+const hold = 'Label and separate the wheel. Do not book it until the Section Incharge confirms its cavity.';
+if (!strings.has(hold) || [...strings].some(s => s !== hold && I18N.tr(s) === I18N.tr(hold)))
+  throw Error('Check the Hindi HOLD instruction. It is missing or duplicates another sentence.');
 const missing = [...strings].filter(s => !skip.test(s) && !I18N.has(s)).sort();
 // the server's register refusals (fixed sentences; those with values are sent with arguments and shown from a template)
 const svc = ['RegisterService.cs', 'RegisterSheets.cs'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'Quality.Core', 'Register', f), 'utf8')).join('\n');

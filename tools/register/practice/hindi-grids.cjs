@@ -29,11 +29,23 @@ const checkGrid = require('./defects.cjs');
       const inputs=page.locator('.defects input');
       await inputs.first().waitFor();
       assert.equal(await inputs.count(),count);
+      if (kind === 'MR') {
+        await inputs.first().focus();
+        await page.keyboard.press('ArrowRight');
+        assert.equal(await inputs.nth(1).evaluate(el=>el.checked && el===document.activeElement),true);
+      }
       await inputs.last().check();
       assert.equal(await inputs.last().isChecked(),true);
       for(const width of [360,390,800,1280]) {
         await page.setViewportSize({width,height:960});
         await checkGrid(page,station+' '+kind+' '+width);
+      }
+      if (kind === 'MR') {
+        await page.getByRole('button',{name:'होल्ड दर्ज करें',exact:true}).click();
+        const instruction = await page.innerText('#dlgBody');
+        assert.match(instruction,/टैग लगाकर उसे अलग रखें/);
+        assert.match(instruction,/सेक्शन इंचार्ज कैविटी की पुष्टि/);
+        assert.match(instruction,/बुकिंग न करें/);
       }
       assert.deepEqual(errors,[]);
       await page.close();

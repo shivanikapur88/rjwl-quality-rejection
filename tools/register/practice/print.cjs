@@ -12,6 +12,10 @@ try{
  await page.locator('.mgPrint').waitFor({state:'attached'});
  await page.emulateMedia({media:'print'});
  assert.equal(await page.locator('.mgPrint details[open]').count(),9);
- await page.pdf({format:'A4',path:process.argv[2]+'/Management-review.pdf',margin:{top:'12mm',bottom:'12mm',left:'12mm',right:'12mm'}});
+ await page.evaluate(()=>{document.title='Machining Management Review · Synthetic Worked Shift'});
+ // Start the close-out review on a fresh page with queues and rework activity.
+ await page.addStyleTag({content:'@media print { .mgPrint details:nth-of-type(7) {break-before:page} }'});
+ await page.pdf({format:'A4',displayHeaderFooter:true,headerTemplate:'<span></span>',
+   footerTemplate:'<div style="display:flex;width:100%;justify-content:space-between;margin:0 12mm;font:9px Arial;color:#123954"><span>QUALITY &nbsp; / &nbsp; MACHINING &nbsp; · &nbsp; SYNTHETIC WORKED SHIFT</span><span>Management review &nbsp; · &nbsp; <span class="pageNumber"></span> of <span class="totalPages"></span></span></div>',path:process.argv[2]+'/Management-review.pdf',margin:{top:'12mm',bottom:'12mm',left:'12mm',right:'12mm'}});
 } finally {await b.close()}
 })()

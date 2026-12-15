@@ -4,6 +4,7 @@
 //   node walkthrough.js <baseUrl> <outDir> [axe.min.js]
 // Writes <outDir>/screenshots/*.jpg, screenshots.md, results.json and summary.txt; exits 1 if any check fails.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
 const { seed, call, login, PW } = require('./seed');
@@ -1216,7 +1217,7 @@ async function main() {
     const staleMsg = await ub.locator('#app form .error').innerText().catch(() => '');
     const saveOff = await ub.locator('#app form button[type=submit]').isDisabled().catch(() => false);
     await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the entry changed (no longer the refused entry) and saves nothing (Save stays off).');
-    await ub.getByRole('button', { name: 'Cancel' }).click(); if (await ub.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await ub.click('#dlgOk'); await settle(ub);
+    await ub.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(ub); await settle(ub);
     for (let i = 0; i < 20; i++) { bl = await gdcB(); if (rem(bl, 'SYN-B8-TWO').length) break; await ub.waitForTimeout(250); }
     const onTablet = await ub.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const t = o.result.transaction('outbox'); const g = t.objectStore('outbox').getAll(); g.onsuccess = () => { res(g.result.filter(x => x.payload && x.payload.remarks === 'SYN-B8-TWO').length); o.result.close(); }; }; }));
     // R82 (Astra fourteenth review M2): the second form says its entry changed or is no longer on the tablet, never "already saved"
@@ -1260,7 +1261,7 @@ async function main() {
     if (hasForm) { await ua.locator('#app .actions button').first().click(); await ua.waitForSelector('#app form h2'); }
     await ua.evaluate(() => { const st = window.__b8read; Outbox.forOwner = st.orig; st.rel(); });
     await ua.waitForTimeout(1000);
-    if (hasForm) { await ua.getByRole('button', { name: 'Cancel' }).click(); if (await ua.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await ua.click('#dlgOk'); await settle(ua); }
+    if (hasForm) { await ua.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(ua); await settle(ua); }
     const bText = await text(ua), bWho = await who(ua);
     check('B8 H3 (T22): a tablet-queue read of the previous operator that comes back after the next operator opened a form is dropped: after Cancel the screen shows only the next operator\'s own entries',
       aSees === 1 && readHeld === 1 && hasForm && /Synthetic Operator Machining/.test(bWho) && !/SYN-B8-A-ONLY|SYN-B8-READ-SEND|GDC-CAST/.test(bText), `A saw ${aSees}, read held ${readHeld}, form ${hasForm}, who "${bWho}"`);
@@ -1429,7 +1430,7 @@ async function main() {
     check('B9 H4 (T25): a Save of operator A that completes after B signed in and opened a form leaves B\'s form and typed value; A\'s entry is saved on the tablet for A and sent when A signs in',
       saveHeld === 1 && bForm && formKept && typed === '17' && /Synthetic Operator Machining/.test(bWho) && aSaved.length === 1 && aSaved[0].owner !== undefined,
       `held ${saveHeld}, B form ${bForm}, kept ${formKept}, typed "${typed}", shown "${bWho}", A's entry ${aSaved.map(x => x.id).join(',')}`);
-    await na.getByRole('button', { name: 'Cancel' }).click(); if (await na.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await na.click('#dlgOk'); await settle(na);
+    await na.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(na); await settle(na);
     await signOut(na); await signIn(na, 'op.gdc'); await ready(na); await sent(na);
     const holdStored = await storedWith('SYN-B9-SAVEHOLD');
 
@@ -2685,9 +2686,12 @@ async function main() {
     const n2 = closes.length; await pressClose();
     const bPending = await toastLike(t1, /earlier Close of your shift has no answer from the server yet/, 15000);
     const bAfter = { posts: closes.length - n2, mark: await markTwo(t1) };
+    const oldClose = await t1.locator('[data-close-guard=close]').elementHandle();
     await t1.getByRole('button', { name: 'Cancel the Close' }).click(); await t1.waitForSelector('#dlg[open]'); await t1.click('#dlgOk');
     const bCancelled = await toastLike(t1, /Close cancelled for/, 15000);
     await t1.waitForSelector('h2:text("Hand over / close my shift")', { timeout: 15000 }).catch(() => { }); await settle(t1);
+    // Cancellation redraws handover asynchronously. Wait for the replacement button.
+    await t1.waitForFunction(old => !old.isConnected, oldClose, { timeout: 15000 });
     const n3 = closes.length; await pressClose();
     const bClosed = await toastLike(t1, /Your shift is closed/, 15000);
     const bNew = closes[n3], bSrv = bMark ? (await call(twoTok, 'POST', `/api/register/shifts/close/${bMark.token}/settle`, { cancel: false })).body.outcome : null;

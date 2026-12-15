@@ -11,6 +11,7 @@
 //   arrivedBehind   M5  a later page reports work that entered behind its cursor and offers "Refresh from the first page"
 //   oneLevelWords   L1  with one level the rebook says it goes for approval, not verification
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2032-03-02', other = '2032-03-03', earlier = '2032-02-27';
@@ -163,7 +164,7 @@ async function receiptCheck(browser, base) {
     assert.equal(Object.keys(await kept(page)).length, 1, 'the request is still kept');
     // R59: back on the list, every kept request is asked about at once (not only on "Check rebook"): the original is closed and
     // linked to this request's number, whose entry matches: settled
-    await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+    await form.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(page);
     const id8 = stored.submission.submissionId.slice(0, 8);
     await page.getByText(new RegExp(`Booked again at MC-SYN · .* · shift S2 \\(entry ${id8}\\)\\.`)).waitFor({ timeout: 4000 });
     assert.ok(st.reads.some(r => r.endsWith('/submissions/' + ret.submission.submissionId)), 'the original was read');
@@ -275,7 +276,7 @@ async function lateAnswer(browser, base) {
         await form.getByRole('button', { name: 'Send correction' }).click();
       }
       await until(page, () => st.posts.length === 1, 'the request');
-      await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+      await form.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(page);
       await page.getByRole('button', { name: 'Correct', exact: true }).nth(1).click();
       await form.getByRole('heading', { name: /^Correct: /i }).waitFor({ timeout: 3000 });
       await form.locator('input[name="quantity"]').fill('6');

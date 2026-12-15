@@ -34,6 +34,7 @@ public static class Xlsx
     {
         public string Name { get; } = name;
         public int FrozenRows { get; init; }
+        public HashSet<int> RightHeaders { get; } = [];
         public HashSet<int> HeaderRows { get; } = [];
         public HashSet<int> TotalRows { get; } = [];
         public HashSet<int> NoteRows { get; } = [];
@@ -57,13 +58,14 @@ public static class Xlsx
         static string Font(string color, int size, bool bold = false) =>
             $"<font>{(bold ? "<b/>" : "")}<sz val='{size}'/><color rgb='FF{color}'/><name val='Calibri'/></font>";
         static string Fill(string color) => $"<fill><patternFill patternType='solid'><fgColor rgb='FF{color}'/><bgColor indexed='64'/></patternFill></fill>";
-        static string Style(int font, int fill, int fmt = 0, int angle = 0) =>
-            $"<xf numFmtId='{fmt}' fontId='{font}' fillId='{fill}' borderId='0' xfId='0' applyAlignment='1' applyFill='1' applyFont='1' applyNumberFormat='1'><alignment vertical='center' wrapText='1' indent='1' textRotation='{angle}'/></xf>";
+        static string Style(int font, int fill, int fmt = 0, int angle = 0, string align = "general") =>
+            $"<xf numFmtId='{fmt}' fontId='{font}' fillId='{fill}' borderId='0' xfId='0' applyAlignment='1' applyFill='1' applyFont='1' applyNumberFormat='1'><alignment horizontal='{align}' vertical='center' wrapText='1' indent='1' textRotation='{angle}'/></xf>";
         var formats = new List<string> { Style(0,0), Style(0,0,14), Style(3,0),
             Style(1,2), Style(2,3), Style(0,4), Style(0,4), Style(0,0), Style(3,5),
             Style(0,0), Style(0,0), Style(2,3,0,90) };
         foreach (var fmt in new[]{164, 3})
             formats.AddRange([Style(0,4,fmt), Style(0,0,fmt), Style(3,5,fmt)]);
+        formats.Add(Style(2,3,align:"right"));
         return $"<styleSheet xmlns='{Main}'><numFmts count='1'><numFmt numFmtId='164' formatCode='0.00&quot;%&quot;'/></numFmts>" +
             $"<fonts count='4'>{Font("173349",11)}{Font("FFFFFF",14,true)}{Font("FFFFFF",11,true)}{Font("07574E",11,true)}</fonts>" +
             $"<fills count='6'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>{Fill("12324A")}{Fill("106762")}{Fill("EDF4F8")}{Fill("D6F1EB")}</fills>" +
@@ -200,7 +202,7 @@ public static class Xlsx
                             w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
                             if (sh.FrozenRows > 0 && v is not DateOnly)
                             {
-                                var style = r == 0 ? 3 : vertical ? 11 : header ? 4 : note ? 5 :
+                                var style = r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains(c) ? 18 : 4) : note ? 5 :
                                     (total ? 8 : r % 2 == 0 ? 6 : 7) + (v is decimal ? 6 : v is string ? 0 : 9);
                                 w.WriteAttributeString("s", style.ToString(CultureInfo.InvariantCulture));
                             }

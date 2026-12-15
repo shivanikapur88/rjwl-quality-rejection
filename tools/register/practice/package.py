@@ -12,7 +12,7 @@ dest = Path(sys.argv[2])
 guide = Path(__file__).with_name('guide')
 screens = [
     ('Start a shift', 'Choose the station and S1 or S2. Quality does not need to predict which machines will run.'),
-    ('Machining rejection · MR', 'Review the 19 defect choices. Check the machine, model, cavity and casting date. One punch records one rejected wheel. The yellow field shows a proposed way to record when the defect was found.'),
+    ('Machining rejection · MR', 'Review the 19 defect choices. Check the machine, model, cavity and casting date. One punch records one rejected wheel. Use the optional time field to record when the defect was found.'),
     ('Operator summary', 'Check the defect and quantity under Rejected wheels. The entry below includes the machine and die. The verification status is simulated.'),
     ('Correct an entry', 'Change the defect to CHATTERING and save. The correction replaces the earlier selection without adding another rejected wheel.'),
     ('Casting defect found at machining · CRAM', 'CRAM is counted separately from MR. Keep a wheel on HOLD if its cavity cannot be read. The Section Incharge must confirm the cavity before booking.'),
@@ -26,13 +26,13 @@ screens = [
     ('Report a problem', 'Use Report entry for a specific booking. Pick the problem type and check the reference. No message is sent. Show the report to the Quality Manager on this device.'),
     ('Quality Manager preview', 'Mark resolved changes only the report. Open Alerts again and check the status. Reset clears the practice reports.'),
     ('Handover preview', 'Check the station, production day and shift. The browser preview keeps the practice shift open. In the register, closing requires confirmation and checks the queue again.'),
-    ('Similar entry warning', 'An exact repeat within two minutes prompts a check. If this is the same wheel, go back. For a different wheel with the same details, you can save it.'),
+    ('Similar entry warning', 'A similar punch within two minutes prompts a check. If this is the same wheel, go back. For a different wheel with the same details, you can save it.'),
     ('Leave a changed form', 'Cancel keeps editing. Discard changes leaves the form. Neither choice deletes a saved booking. An ordinary Save already pressed can still finish.'),
     ('Unsent drafts', 'Keep draft saves the form in this tab. Resume it or discard it before handover. A draft never counts as a punch.'),
     ('Record a HOLD', 'Use a unique physical tag. Separate the wheel and alert the Section Incharge. Leave the rejection form without booking the wheel.'),
-    ('HOLD register', 'The Quality Manager records the cavity confirmed by the Section Incharge. Resolution updates the report only.'),
+    ('HOLD register', 'The Quality Manager records the cavity confirmed by the Section Incharge. Close HOLD separately. Practice release creates no punch.'),
     ('Management report', 'Open the worked shift at the top of the browser page. Compare 6 MR rejects against 196 after setting or the unadjusted count of 200. The Pareto chart ranks defects by count.'),
-    ('Management breakdown', 'Check customers, models, machines and cavities. Review the changes since midnight UTC. The comparison does not replace the signed DPR.'),
+    ('Management breakdown', 'Check customers, models, machines and cavities. Review changes since the production-day baseline in IST. The comparison does not replace the signed DPR.'),
 ]
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)

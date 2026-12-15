@@ -125,6 +125,28 @@
     retry.focus();
   }
 
+  function wireManagementExport() {
+    const form = el('managementExport'), button = el('exportManagement'), note = el('managementStatus');
+    form.hidden = false;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const month = form.elements.month.value, shift = form.elements.shift.value;
+      const params = new URLSearchParams({ month, shift, excel:'true' });
+      button.disabled = true;
+      text(note, 'Preparing the report…');
+      try {
+        const file = await api('/api/register/reports/management?' + params, {}, true);
+        const link = make('a');
+        link.href = URL.createObjectURL(file);
+        link.download = 'Machining-' + month + '-' + shift + '.xlsx';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        text(note, 'Download requested.');
+      } catch (error) { text(note, error.message); }
+      finally { button.disabled = false; }
+    };
+  }
+
   async function start() {
     el('error').hidden = true;
     try {
@@ -145,7 +167,7 @@
 
   wireLogin(async s => {
     el('dash').hidden = false;
-    if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); }
+    if (s.role === 'Administrator') { el('prodCard').hidden = false; wireUpload(); wireManagementExport(); }
     // Astra seventh recheck: every request for a new view (Show, a quick range, a link) is numbered when it is made; a quick
     // range waiting for the calendar changes nothing if a newer request was made meanwhile.
     window.addEventListener('hashchange', () => { if (QR.isAnalysisHash && QR.isAnalysisHash()) return; if (cal && location.hash !== lastHash && location.hash.length > 1) { ++viewSeq; applyHash(); load(); } });

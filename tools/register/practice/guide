@@ -33,7 +33,7 @@ Synthetic examples only. Please review on a desktop or laptop.
 8. Review Worked-shift.xlsx. Cavity and customer/model totals include
    SETTING. The formula subtracts it from both gross production and rejects.
    The worked shift fixes gross production at 200. After 4 setting wheels,
-   net production is 196. The 6 MR rejects leave 190. The target is
+   net production is 196. The 6 MR rejects leave 190. The calculated rate is
    6 / 196 = 3.06%. The workbook shows how dividing by the raw punch
    gives 3.06% for 196 net or 3.00% for 200 gross. The browser keeps
    the same punch when you switch its basis. For the same physical
@@ -54,7 +54,7 @@ PDF. For a ready-to-read copy, open Management-review.pdf.
 Open Instructions and Excel Downloads for Management-review.xlsx.
 This is a fixed June 2031 example, separate from practice entries. Review
 the two percentage bases, Pareto order and the count by cavity. Changes
-compare approved figures with the baseline shown in UTC. The signed DPR
+compare approved figures with the production-day baseline shown in IST. The signed DPR
 remains in use. Empty queues and decision sections have no sample events.
 
 TRY THE NEW CONTROLS  |  SCREENS 13–20
@@ -76,10 +76,12 @@ TRY THE NEW CONTROLS  |  SCREENS 13–20
   before saving. Detection time and remarks start blank.
 - Type part of a defect name or choose a recent defect. Press Keep draft,
   then Resume draft. Finish or discard drafts before handover.
-- Use Record HOLD on a rejection. Type a synthetic wheel tag. Leave the form
-  without saving a reject. In QM preview open HOLD register, choose Mark
-  resolved and enter the cavity confirmed by the Section Incharge.
-  Resolving a HOLD never creates a punch. Check the shift checklist too.
+- Use Record HOLD on a rejection. Choose the model and enter a unique
+  synthetic wheel tag. Separate the wheel. Leave without saving a reject.
+  In QM preview open HOLD register. Choose Mark resolved and enter the
+  cavity confirmed by the Section Incharge. Use Close HOLD to practise
+  release without a rejection. This option is for simulation only.
+  No punch is created. Check the shift checklist too.
 
 PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
 - Should the plant make detection time mandatory on every rejection?
@@ -89,6 +91,19 @@ PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
   the operator enter as production? 200, 196 or another figure?
 - Are the two MR totals and the model/customer breakdown correct?
 - Which machine numbers, names, stations and service dates are needed?
+
+- Must a HOLD tag be unique across the plant or only in its shop? Who
+  confirms the cavity, who records that confirmation and who books the
+  rejection? Must we record the Section Incharge’s name? Can Quality
+  release a wheel without a rejection, and who authorises that release?
+- Should a confirmed idle machine count as complete? When a model has
+  no production count, should its subtotal and the overall rate be blank?
+- For S2 castings after midnight, do you use the calendar date or the
+  production day that started the shift?
+- Should the Plant Head comparison start at local midnight, shift end
+  or the configured month lock? The example uses the production day.
+- Should shop Quality Managers also see the report? Is a report needed
+  for GDC, PT or FI? Which monthly targets should apply, if any?
 
 LIMITS
 The register keeps optional detection time separately from receipt time. The reviewed build

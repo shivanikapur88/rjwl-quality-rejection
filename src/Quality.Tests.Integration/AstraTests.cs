@@ -4,8 +4,12 @@ using Quality.Core.Dtos;
 
 namespace Quality.Tests.Integration;
 
+[CollectionDefinition("Historical machine roster", DisableParallelization = true)]
+public sealed class HistoricalRosterCollection { }
+
 /// <summary>Astra (Codex) review: the submission lookup the app uses to settle a lost answer; clean shifts in the rate and the
 /// day/shift breakdown; completeness of the production counts (expected machine-shifts, explicit zeros).</summary>
+[Collection("Historical machine roster")]
 public sealed class AstraTests(SqlFixture f) : SqlTest(f)
 {
     [Fact]

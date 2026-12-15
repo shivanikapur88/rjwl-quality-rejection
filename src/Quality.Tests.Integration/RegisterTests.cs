@@ -233,7 +233,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D1, "A")).Status);
         foreach (var (wheel, result) in new[] { ("SYN-W-001", "Pass"), ("SYN-W-002", "Fail"), ("syn-w-002 ", "Pass") })
-            await Punch(fl.OpM, "LEAK", D1, "A", RegisterKinds.LeakTest, new RegisterPayload { WheelId = wheel, CastingDate = D1.AddDays(-1), LeakResult = result });
+            await Punch(fl.OpM, "LEAK", D1, "A", RegisterKinds.LeakTest, new RegisterPayload { MachineId = m, WheelId = wheel, CastingDate = D1.AddDays(-1), LeakResult = result });
         // rework: one wheel welded and run out at PT (two operations), one paint rework at FI with its cause
         fl.Clock.Now = fl.Clock.Now.AddSeconds(1);   // B13 (Astra M5): a move starts a new stint after the last one (never the same stored instant)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D1, "A")).Status);

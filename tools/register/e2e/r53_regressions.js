@@ -1,5 +1,6 @@
 // R53: Astra R52 regressions (H1, H2, M1, M2, M3, M4) on the real register UI and IndexedDB, with synthetic loopback API answers.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2031-06-02';
@@ -112,7 +113,7 @@ async function h2(browser, base) {
     await page.waitForTimeout(600);
     assert.equal(await qty.isVisible(), true, 'the form is not replaced by the late answer');
     assert.equal(await qty.inputValue(), '17', 'what the operator typed is kept');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     const note = page.locator('#closeNote');
     await note.waitFor();
     assert.match(await note.innerText(), /No answer from the server: your shift may or may not be closed/);

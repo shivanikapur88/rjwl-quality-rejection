@@ -12,6 +12,9 @@ assert.match(BASE, /^http:\/\/127\.0\.0\.1:\d+$/);
     shift:context.calendar.currentShift, issue:8, ref:'SYN-HOLD-'+id.slice(0,8) };
   const send = data => call(operator,'POST',path,data);
   assert.equal((await send({...record,ref:' '})).status,400);
+  for (const change of [{machine:'SYN-NOT-IN-ROSTER'}, {shift:'invalid'}, {issue:9},
+    {ref:'SYN-\nTAG'}, {date:'1899-01-01'}, {ref:'X'.repeat(81)}])
+    assert.equal((await send({...record,...change})).status,400);
   assert.equal((await send(record)).body.id,id);
   assert.equal((await send(record)).body.id,id);
   assert.equal((await send({...record,ref:'different'})).status,409);
@@ -20,9 +23,10 @@ assert.match(BASE, /^http:\/\/127\.0\.0\.1:\d+$/);
   const resolve = (who,cavity)=>call(who,'POST',path+'/'+id+'/resolve',{cavity});
   assert.equal((await resolve(operator,'1')).status,403);
   assert.equal((await resolve(qm,'')).status,409);
-  assert.equal((await resolve(qm,'1')).status,200);
-  assert.equal((await resolve(qm,'2')).status,409);
+  assert.equal((await resolve(qm,'S2')).status,200);
+  assert.equal((await resolve(qm,'S2')).status,200);
+  assert.equal((await resolve(qm,'S1')).status,409);
   const held = ok(await call(operator,'GET',path),'issues').find(r=>r.id===id);
-  assert.ok(held.resolved && held.cavity==='1');
+  assert.ok(held.resolved && held.cavity==='S2');
   console.log('PASS shared HOLD, retries, conflicts, cavity confirmation and resolution');
 })().catch(e=>{console.error(e);process.exitCode=1;});

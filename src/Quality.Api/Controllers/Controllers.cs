@@ -37,6 +37,14 @@ public sealed class HealthController : ControllerBase
     private const string RegisterGrantsSql = """
         SELECT v.Obj + N' ' + v.Perm + ISNULL(N' (' + v.Col + N')', N'') AS [Value]
         FROM (VALUES
+            (N'qa.RegisterIssue', N'SELECT', NULL), (N'qa.RegisterIssue', N'INSERT', NULL),
+            (N'qa.RegisterIssue', N'UPDATE', N'Resolved'),
+            (N'qa.RegisterIssue', N'UPDATE', N'ResolvedBy'),
+            (N'qa.RegisterIssue', N'UPDATE', N'Cavity'),
+            (N'qa.RegisterIssue', N'UPDATE', N'ModelId'),
+            (N'qa.RegisterIssue', N'UPDATE', N'FinishedAt'),
+            (N'qa.RegisterIssue', N'UPDATE', N'FinishedBy'),
+            (N'qa.RegisterIssue', N'UPDATE', N'BookingId'),
             (N'qa.RegisterStations', N'SELECT', NULL), (N'qa.RegisterDefects', N'SELECT', NULL),
             (N'qa.RegisterModels', N'SELECT', NULL), (N'qa.RegisterModels', N'INSERT', NULL), (N'qa.RegisterModels', N'UPDATE', N'IsActive'),
             (N'qa.RegisterDies', N'SELECT', NULL), (N'qa.RegisterDies', N'INSERT', NULL), (N'qa.RegisterDies', N'UPDATE', N'IsActive'),
@@ -827,7 +835,10 @@ public sealed class RegisterController : ApiControllerBase
         [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false)
     {
         Response.Headers.CacheControl = "no-store";
-        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"]);
+        var configured = config[$"Register:MachiningTargets:{month}"];
+        decimal? target = decimal.TryParse(configured, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var pct) && pct is >= 0 and <= 100 ? pct : null;
+        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target);
         if (!result.IsSuccess || !excel) return Map(result);
         return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{month}_{shift}.xlsx");
     }

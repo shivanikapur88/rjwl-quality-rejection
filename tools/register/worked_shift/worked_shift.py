@@ -171,7 +171,7 @@ def build(fx, path):
     fm = wb.create_sheet("Machining formula")
     header(fm, 1, ["Model", "Customer", "A Total production", "B Total rejection", "C Setting", "D Final production = A - C",
                    "E Final rejection = B - C", "Final rejection % = E / D x 100", "Register MR (setting adds 0)",
-                   "Register MR % if punched production is net (= D)", "Register MR % if punched production is gross (= A)"])
+                   "MR ÷ (gross production − setting) %", "MR ÷ gross production % (unadjusted)"])
     mrA = f"'Machine shop MR'!$A$5:$A${mr_total_row - 1}"
     mrT = f"'Machine shop MR'!${L(total_col)}$5:${L(total_col)}${mr_total_row - 1}"
     mrS = f"'Machine shop MR'!${setting_col}$5:${setting_col}${mr_total_row - 1}"

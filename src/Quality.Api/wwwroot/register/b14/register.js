@@ -291,7 +291,8 @@
     saveSession(s); return s;
   };
   const saveSession = s => { try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch { } };
-  const clearSession = () => { try { sessionStorage.removeItem(SKEY); sessionStorage.removeItem(DKEY); } catch { } };
+  const clearSession = () => { try { sessionStorage.removeItem(SKEY); sessionStorage.removeItem(DKEY);
+    for (const key of Object.keys(sessionStorage)) if (key.startsWith('qr.draft.')) sessionStorage.removeItem(key); } catch { } };
   /** A sign-in here is also the dashboard's for a supervisor or administrator; anyone else's ends a dashboard session in this tab. */
   const shareSignIn = (body, gen, seen) => { try { if (DASH_ROLES.includes(body.role)) sessionStorage.setItem(DKEY, JSON.stringify(Object.assign({}, body, { gen, seen, signedAt: Date.now() }))); else sessionStorage.removeItem(DKEY); } catch { } };
   /** B5 (Astra H2): this tab's session was signed out in another tab: nothing of it stays on screen or in memory. */
@@ -331,6 +332,7 @@
    *  browser then judges the new value afresh. A case without a sentence here keeps the browser's own message. */
   const validitySaid = n => {
     const v = n.validity;
+    if (n.type === 'datetime-local' && (v.badInput || v.rangeOverflow || v.rangeUnderflow || v.stepMismatch)) return T(DETECTION_TIME);
     if (n.type === 'date' && v.badInput) return T(DATE_BAD_SAID);
     if (n.type === 'number' && (v.badInput || v.stepMismatch)) return T(WHOLE_SAID);   // R82 (Astra R81 answer 2): numbers only
     if (v.valueMissing) return T(VALUE_MISSING_SAID);
@@ -352,7 +354,24 @@
     const n = e.target;
     if (!n || !n.setCustomValidity || !n.validity || (!ownsMessage(n) && n.validity.customError)) return;
     const said = validitySaid(n);
-    if (said) { n.setCustomValidity(said); saidBy.set(n, said); }
+    if (said) {
+      n.setCustomValidity(said); saidBy.set(n, said);
+      const form = n.form;
+      if (form?.classList.contains('card') && n === form.querySelector(':invalid')) {
+        const error = form.querySelector('.error[role=alert]');
+        if (error) {
+          error.textContent = said;
+          error.hidden = false;
+          const clear = () => {
+            if (error.textContent === said) error.hidden = true;
+            n.removeEventListener('input', clear);
+            n.removeEventListener('change', clear);
+          };
+          n.addEventListener('input', clear);
+          n.addEventListener('change', clear);
+        }
+      }
+    }
     else if (ownsMessage(n)) { saidBy.delete(n); n.setCustomValidity(''); }   // Fable R82 L6: its value was fixed without an input event
   }, true);
   const clearSaid = ({ target: n }) => {
@@ -1551,7 +1570,7 @@
       }
     } catch { toast('The reports could not be read. Ask the Quality Manager.'); return; }
     const rows = records.sort((a,b) => b.at.localeCompare(a.at)).map(r => {
-      const box = el('article', { class: 'issueRow' }, el('strong', { text: issues[r.issue] }),
+      const box = el('article', { class: 'issueRow', id:'report-' + r.id }, el('strong', { text: issues[r.issue] }),
         el('p', { class: 'issuePlace' }, raw(issuePlace(r))),
         el('p', {}, raw(fmtShortAt(r.at) + ' · ' + fmtTime(r.at))),
         el('p', { class: 'chip ' + (r.done ? 'ok' : 'warn'), text: r.done ? 'Resolved' : 'Open problem' }));
@@ -1573,21 +1592,28 @@
   const deskPath = '/api/register/issues';
   const holdLabel = 'HOLD · unreadable cavity';
   const deskFailure = 'No confirmation. Check Alerts before trying again and inform the Quality Manager.';
+  function holdModels(selected) {
+    return el('select', {id:'holdModel',name:'holdModel'},
+      el('option',{value:'',text:'Choose a model'}),
+      S.models.filter(m=>m.isActive).map(m=>el('option',{value:String(m.id),selected:m.id===selected},raw(m.modelName))));
+  }
   async function fileIssue(place, hold = false) {
     const x = place();
     if (!x?.shop || !x.shift) return toast('Choose a station and shift first.');
     const id = Outbox.newId(), session = S.session;
+    const selectedModel = Number($('app').querySelector('form [name=modelId]')?.value);
     const type = el('select', { id: 'issueType', name: 'issue' },
       issues.map((text, i) => el('option', { value: String(i), text })));
     const ok = await ask({ title: hold ? holdLabel : 'Report a Problem', okText: hold ? 'Record HOLD' : 'Send report',
       body: [el('p', { class: 'issuePlace' }, raw(issuePlace(x))),
         el('p', { class: 'note warn', text: hold ? 'Label and separate the wheel. Do not book it until the Section Incharge confirms its cavity.' : 'This report goes to Quality. It does not change a booking.' }),
-        ...(hold ? [el('label', { for: 'holdTag', text: 'Wheel or HOLD tag number' }), el('input', { id: 'holdTag', name: 'tag', required: true, maxLength: 80 })]
+        ...(hold ? [el('label', { for: 'holdTag', text: 'Wheel or HOLD tag number' }), el('input', { id: 'holdTag', name: 'tag', maxLength: 80 }),
+          el('label',{for:'holdModel',text:'Model'}), holdModels(selectedModel)]
           : [el('label', { for: 'issueType', text: 'Problem type' }), type])],
       validate: async a => {
         if (hold && !a.tag?.trim()) return 'Enter a HOLD tag number.';
         try {
-          const r = await call(deskPath, { session, method: 'POST', body: { ...x, id, issue: hold ? 8 : Number(a.issue), ref: hold ? a.tag.trim() : x.ref } });
+          const r = await call(deskPath, { session, method: 'POST', body: { ...x, id, modelId: hold && a.holdModel ? Number(a.holdModel) : undefined, issue: hold ? 8 : Number(a.issue), ref: hold ? a.tag.trim() : x.ref } });
           if (r?.id !== id) return deskFailure;
         } catch { return deskFailure; }
       } });
@@ -1615,20 +1641,42 @@
     if (visit !== S.visit || $('dlg').open) return;
     const rows = records.filter(r => !holds || r.issue === 8).map(r => {
       const held = r.issue === 8;
-      const box = el('article', { class: 'issueRow' }, el('strong', { text: held ? holdLabel : issues[r.issue] }),
+      const box = el('article', { class: 'issueRow', id:'report-' + r.id }, el('strong', { text: held ? holdLabel : issues[r.issue] }),
         el('p', { class: 'issuePlace' }, raw(issuePlace(r))), el('p', {class:'meta'}, raw(fmtShortAt(r.created) + ' · ' + fmtTime(r.created))),
-        el('span', { class: 'chip ' + (r.resolved ? 'ok' : held ? 'hold' : 'warn'), text: r.resolved ? 'Resolved' : held ? 'HOLD' : 'Open problem' }),
+        el('span', { class: 'chip ' + (r.resolved && (!held || r.finishedAt) ? 'ok' : held ? 'hold' : 'warn'),
+          text: held && r.resolved && !r.finishedAt ? 'Cavity confirmed' : r.resolved ? 'Resolved' : held ? 'HOLD' : 'Open problem' }),
+        r.modelId ? el('p',{},raw(modelLabel(r.modelId))) : null,
+        held && r.resolved ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T('Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
         !r.resolved ? el('p', { class: 'age', text: ageLabel(r.created) }) : null);
+      if (manage && held && r.resolved && !r.finishedAt) box.append(tool('Close HOLD', async () => {
+        await ask({title:'Close HOLD',okText:'Confirm',body:[el('p',{},raw(issuePlace(r))),
+          el('label',{for:'bookingLink',text:'Approved booking number'}),
+          el('input',{name:'booking',id:'bookingLink',maxLength:36}),
+          S.ctx.synthetic ? el('label',{},el('input',{type:'checkbox',name:'release'}),tr('Released without a rejection booking')) : null],
+          validate:async a=>{
+            const bookingId = a.booking?.trim() || null, released = !!a.release;
+            if (!!bookingId === released) return S.ctx.synthetic ? 'Enter the booking number or confirm release.' : 'Enter the approved booking number.';
+            try {
+              const reply = await call(deskPath+'/'+encodeURIComponent(r.id)+'/finish',{session,method:'POST',body:{bookingId,released}});
+              if (reply?.id !== r.id) return deskFailure;
+            } catch { return 'Check the approved booking, station, model and cavity.'; }
+          }});
+        if (session===S.session) desk(manage, holds);
+      }));
       if (manage && !r.resolved) box.append(tool('Mark resolved', async () => {
         await ask({ title: 'Resolve this problem?', okText: 'Mark resolved',
           body: [el('p', {}, raw(issuePlace(r))), el('p', { text: 'This changes the report only. The booking remains unchanged.' }),
+            ...(held && !r.modelId ? [el('label',{for:'holdModel',text:'Model'}), holdModels()] : []),
             ...(held ? [el('label', { for: 'confirmedDie', text: 'Cavity confirmed by the Section Incharge' }),
-              el('input', { id: 'confirmedDie', name: 'cavity', required: true, maxLength: 40 })] : [])],
+              el('input', { id: 'confirmedDie', name: 'cavity', maxLength: 40 })] : [])],
           validate: async a => {
+            const modelId = r.modelId || Number(a.holdModel);
+            if (held && !modelId) return 'Choose a model.';
             if (held && !a.cavity?.trim()) return 'Enter the confirmed cavity.';
+            if (held && !modelOf(modelId)?.dies.some(d=>d.isActive && d.cavityNo===a.cavity.trim())) return 'Choose a cavity listed for this model.';
             try {
-              const reply = await call(deskPath + '/' + encodeURIComponent(r.id) + '/resolve', { session, method: 'POST', body: { cavity: a.cavity?.trim() } });
+              const reply = await call(deskPath + '/' + encodeURIComponent(r.id) + '/resolve', { session, method: 'POST', body: { cavity: a.cavity?.trim(), modelId: held ? modelId : undefined } });
               if (reply?.id !== r.id) return deskFailure;
             } catch { return deskFailure; }
           } });
@@ -1643,14 +1691,15 @@
   }
   function progressPanel(k, items, partial, machines) {
     const posted = items.filter(i => i.src === 'server' && !['Voided','Returned'].includes(i.v.submission.status));
-    const total = (kind, field) => posted.reduce((n,i) => n + (i.kind === kind && i.payload.category !== 'Setting' ? i.payload[field] : 0), 0);
+    const total = (kind, field) => posted.reduce((n,i) => n + (i.kind === kind && i.payload.category !== 'Setting' ? (i.payload[field] ?? 0) : 0), 0);
     const missing = machines.filter(m => !posted.some(i => i.kind === 'Production' && i.payload.machineId === m.id));
-    const pending = posted.filter(i => i.v.submission.status === 'Submitted').length;
+    const pending = posted.filter(i => ['Submitted','Verified'].includes(i.v.submission.status)).length;
     const returned = items.filter(i => i.src === 'server' && i.v.submission.status === 'Returned').length;
-    const cells = [['Produced',total('Production','produced')],['Rejected',total('Rejection','quantity')],['Rework',total('Rework','operations')],['Pending',pending]];
+    const cells = [['Produced',missing.length || !posted.some(i=>i.kind==='Production') ? null : total('Production','produced')],['Rejected',total('Rejection','quantity')],['Rework',total('Rework','operations')],['Awaiting verification or approval',pending]];
     return el('section', { class:'card progress' }, el('h2',{text:'My shift progress'}),
       el('p',{class:'hint',text:'Listed server entries, including pending bookings. Setting is separate.'}),
-      el('div',{class:'metrics'}, cells.map(([label,n])=>el('div',{},el('strong',{text:partial?'–':fmtN(n)}),el('span',{text:label})))),
+      el('div',{class:'metrics'}, cells.map(([label,n])=>el('div',{},el('strong',{text:partial || n == null?'–':fmtN(n)}),el('span',{text:label})))),
+      items.some(i=>i.src==='tablet') ? el('p',{class:'note warn',text:'Entries waiting on this tablet are excluded from these figures.'}) : null,
       partial ? el('p',{class:'note warn',text:'Incomplete list. Refresh before checking totals.'}) : null,
       el('details',{},el('summary',{text:'Shift checklist'}),
         el('p',{},T('Returned for correction · {0}',returned)),
@@ -1658,6 +1707,18 @@
         machines.length ? el('p',{},T('Machines without your production count · {0}',missing.map(m=>m.code).join(', ') || '–')) : null,
         el('p',{text:'Check outstanding reports and HOLD tags. Confirm which machines actually ran.'}),
         tool('Alerts',()=>desk(false))));
+  }
+  const DETECTION_TIME = 'Choose a detection time in this shift, no later than now.';
+  function plantMinute() {
+    // Practice uses a fixed synthetic production day. Real offline saves use the tablet clock in plant time.
+    if (visitPreview()) return '9999-12-31T23:59';
+    const zone = S.cal.timeZone;
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: !zone || zone === 'India Standard Time' ? "Asia/Kolkata" : zone,
+        year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date());
+      const t = Object.fromEntries(parts.map(p => [p.type,p.value]));
+      return t.year+'-'+t.month+'-'+t.day+'T'+t.hour+':'+t.minute;
+    } catch { return ''; }
   }
   function foundInput(k, value) {
     const field = el('input', {type:'datetime-local', name:'detectedLocal', id:'whenFound', value:value || ''});
@@ -1678,7 +1739,7 @@
     const records = drafts(k);
     const rows = Object.entries(records).filter(([,r])=>station.kinds.includes(r.kind)).map(([id,r])=>
       el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),kindLabel(r.kind),fmtTime(r.at),
-        tool('Resume draft',()=>renderForm({kind:r.kind,station,initial:r.payload,formId:id,recovered:true})),
+        tool('Resume draft',()=>renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true})),
         tool('Discard draft',async()=>{if(await discardDraft()){const copy=drafts(k);delete copy[id];try{sessionStorage.setItem(draftKey(k),JSON.stringify(copy));renderShift();}catch{toast('Draft storage unavailable.');}}})));
     return rows.length?el('section',{class:'card'},el('h2',{text:'Unsent drafts'}),rows):null;
   }
@@ -1735,7 +1796,7 @@
     const app = $('app');
     const stations = S.ctx.stations || [];
     if (!stations.length) { app.replaceChildren(el('section', { class: 'card' }, el('h2', { text: 'No station assigned' }), el('p', { text: 'Ask the administrator to assign you to your station.' }))); return; }
-    const form = el('form', { class: 'card', novalidate: true });
+    const form = el('form', { class: 'card' });
     let station = (prefill && stationOf(prefill.station)) || stations[0];
     // R53 (Astra H1): the production day and shift this screen offers by default; checked again against the server's calendar
     // when Start is pressed (the day or shift may have turned while the screen was open)
@@ -2108,7 +2169,7 @@
       if (unknown) {
         const tab = n => n === null || n === undefined ? '–' : T('{0} (tablet only)', fmtN(n));
         const tabRejects = counted.length ? rejects : null;
-        return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: tab(produced) }), el('td', { class: 'num', text: tab(tabRejects) }), el('td', {}, el('span', { class: 'chip submitted', text: 'Server figures unavailable' })));
+        return el('tr', {}, el('th', { scope: 'row', class: 'machineCode', text: m.code }), el('td', { class: 'num', text: tab(produced) }), el('td', { class: 'num', text: tab(tabRejects) }), el('td', {}, el('span', { class: 'chip submitted', text: 'Server figures unavailable' })));
       }
       // R83 follow-up (Fable M6): without a machine list at Start the board lists the station's machines in service, which the person
       // may not run: a missing count is said plainly, not in red
@@ -2125,7 +2186,7 @@
       else if (confirmed && waiting) { state = NOT_CONFIRMED_WAITING; cls = 'missing'; }
       else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
-      return el('tr', {}, el('th', { scope: 'row', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
+      return el('tr', {}, el('th', { scope: 'row', class: 'machineCode', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: soft ? 'Machines at this station this shift' : 'My machines this shift' }),
       unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
@@ -2750,7 +2811,7 @@
     const rl = opts.replaceLocal;
     const formId = opts.formId || (rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain && !rl.unknownSince ? rl.id : Outbox.newId());
     let busy = false, cancelled = false;
-    const form = el('form', { class: 'card', novalidate: true });
+    const form = el('form', { class: 'card' });
     // Astra R82 (twelfth review) M1: a send still waiting (for another tab's lock, or for this tablet's saved entries) is sent only
     // while this form is still shown and Cancel was not pressed; Cancel ends it at once, as the form disappears
     const live = () => !cancelled && form.isConnected;
@@ -2824,6 +2885,8 @@
       const box = field('Casting date of the wheel', input); box.append(said); return box;
     }
     function draw() {
+      const active = document.activeElement;
+      const restore = fields.contains(active) && active.name;
       fields.replaceChildren();
       switch (kind) {
         case 'Production': {
@@ -2929,6 +2992,11 @@
       // R60 (Astra R59 H3): the HOD's correction of a returned booking of a closed month carries its reason (required)
       if (opts.correct) fields.append(field(opts.hodFix ? 'Reason for correcting it after month-end (required)' : 'What did you change? (optional)', el('input', { name: 'note', maxLength: 200, required: !!opts.hodFix, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
       if (opts.amend) fields.append(field(opts.amend.reverse ? 'Reason for the reversal (required)' : 'Reason for the amendment (required)', el('textarea', { name: 'reason', maxLength: 500, value: v._reason || '', oninput: e => { v._reason = e.target.value; } })));
+      if (restore) {
+        const match = [...fields.querySelectorAll('[name]')].find(n => n.name === restore &&
+          (n.type !== 'radio' || n.value === active.value));
+        match?.focus({preventScroll:true});
+      }
     }
     /** R74 (plant rule): the number of operations. Welding is ONE operation per booking: no number is asked, and a wheel welded
      *  twice is two punches. A stored booking of several welds in one booking (a correction, a rebook, an amendment of it) keeps its
@@ -2990,7 +3058,7 @@
         el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: o.name }))));
       return el('fieldset', {}, el('legend', { text: T(legend === 'Cause' ? 'Cause ({0} on the {1} sheet)' : 'Defect ({0} on the {1} sheet)', options.length, options[0] ? options[0].sourceSheet : '') }), recent.length ? el('div',{class:'row quick'},el('strong',{text:'Recently used'}),recent.map(name=>tool(name,()=>{
         const radio = [...list.querySelectorAll('input')].find(n=>n.value===name);
-        if (radio) { filter.value=''; filter.dispatchEvent(new Event('input')); radio.click(); }
+        if (radio) { filter.value=''; filter.dispatchEvent(new Event('input')); radio.focus(); radio.click(); }
       }))) : null, options.length > 1 ? filter : null, mismatch, list);
     }
     /** Astra R82 follow-up M1: every named control of the form as it is on screen, by the key of `v` it edits. A radio group gives
@@ -3012,7 +3080,7 @@
         else if (n.tagName === 'SELECT') {
           if (![...n.options].some(o => o.value === normVal(v[key])) && n.selectedIndex <= 0) continue;
           out.set(key, name === 'modelId' ? (n.value ? Number(n.value) : null) : name === 'workLocation' ? (n.value || null) : n.value);
-        } else if (typeof n.value === 'string') out.set(key, name === 'castingDate' ? (n.value || null) : n.value);
+        } else if (typeof n.value === 'string') out.set(key, ['castingDate','detectedLocal'].includes(name) ? (n.value || null) : n.value);
       }
       return out;
     }
@@ -3059,6 +3127,10 @@
       // read as it is on screen NOW, all of them before anything is redrawn, also one changed without an input or change event (by a
       // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
       // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
+      const detected = form.elements.detectedLocal;
+      if (detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
+        err.textContent = tr(DETECTION_TIME); err.hidden = false; checkSaid = true; detected.focus(); return;
+      }
       const hiddenChoice = form.querySelector('.defects label[hidden] input[name=defect]:checked');
       if (hiddenChoice) {
         err.textContent = T('Your selection ({0}) is hidden. Clear the filter or choose another option before saving.', hiddenChoice.value);
@@ -3195,6 +3267,22 @@
       busy = false; submit.disabled = false;
     });
     const snapshot = () => JSON.stringify([...new FormData(form)]);
+    if (opts.recovered) {
+      const restored = readForm();
+      let stale = false;
+      for (const key of ['machineId','modelId','dieId','defect','reworkOperation','category','castingShift']) {
+        const old = opts.initial[key];
+        if (old != null && old !== '' && !sameVal(restored.get(key), old)) {
+          stale = true;
+          v[key] = null;
+          if (key === 'modelId') v.dieId = null;
+        }
+      }
+      if (stale) {
+        draw();
+        fields.before(el('p',{class:'note warn',role:'alert',text:'Some draft choices are no longer available. Check the entry and choose again.'}));
+      }
+    }
     const initial = snapshot();
     const draftChanged = () => live() && (opts.recovered || opts.repeated || snapshot() !== initial);
     const canDraft = !rl && !before0 && S.ctx.registerRole === 'Operator' && os;
@@ -3203,6 +3291,8 @@
       if (!canDraft) return true;
       try {
         const all = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+        // Duplicated tabs inherit draft keys. They must never share the submission id.
+        if (opts.draftId) delete all[opts.draftId];
         if (remove) delete all[formId];
         else all[formId] = {kind, payload:clean(kind,{...v,...Object.fromEntries(readForm())}), at:new Date().toISOString()};
         if (Object.keys(all).length) sessionStorage.setItem(storageKey,JSON.stringify(all));
@@ -3235,6 +3325,7 @@
       const shown = Object.fromEntries(readForm());
       const current = clean(kind,{...v,...shown}), previous = clean(kind,last.payload);
       delete current.detectedLocal; delete previous.detectedLocal;
+      delete current.remarks; delete previous.remarks;
       duplicate.hidden = canon(current) !== canon(previous);
     }
     form.addEventListener('input', warnRepeat);
@@ -3242,6 +3333,7 @@
     $('app').replaceChildren(bar, form);
     if (op) renderOutboxCount();
     warnRepeat();
+    if (S.savedInfo) setTimeout(() => { if (live()) warnRepeat(); }, Math.max(0, Date.parse(S.savedInfo.at) + 120001 - Date.now()));
     form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
   }
 
@@ -7116,6 +7208,10 @@
   }
   function managementPanel(report) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
+    const ist = utc => {
+      const parsed = timeOf(String(utc).replace(' ', 'T'));
+      return parsed ? new Date(parsed.ms + 330 * 60000).toISOString().slice(0,16).replace('T',' ') + ' IST' : utc;
+    };
     const print = el('button', { type: 'button', class: 'btn', text: 'Print or save PDF', onclick: () => {
       const clone = panel.cloneNode(true);
       clone.querySelectorAll('details').forEach(d => { d.open = true; });
@@ -7124,36 +7220,38 @@
       try { window.print(); } finally { clone.remove(); }
     } });
     panel.append(el('header', { class:'mgBanner' }, el('p',{class:'mgType',text:report.synthetic ? 'Synthetic review' : 'Management report'}), el('h2', { text: 'Machining management report' }),
-      el('p', { class: 'mgMeta' }, raw([report.month, report.shift, report.generatedUtc].join(' · ')))));
+      el('p', { class: 'mgMeta' }, raw([report.month, report.shift, ist(report.generatedUtc)].join(' · ')))));
     const total = report.tables[0].rows[0];
     const formatted = (c, v) => v == null ? '—' : c.endsWith('%') ? Number(v).toFixed(2) + '%' : String(v);
     if (total) panel.append(el('div', { class: 'mgStats' }, report.tables[0].columns.slice(1).map((c,i) =>
       el('div', {}, el('span', { text: c }), el('strong', {}, raw(formatted(c,total[i+1])))))));
     else panel.append(el('p', { class: 'note', text: 'No approved production or MR figures in this selection.' }));
-    panel.append(el('p', { text: 'Approved figures only. Gross % deducts setting from the punched count. Net % uses the count as entered. A dash means the rate or count is unavailable.' }),
-      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + report.baselineUtc)), print);
+    panel.append(el('p', { text: 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
+      el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print);
     const notes = {
       'Machine and cavity': 'Counts only. Production is not recorded by cavity.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
-      'Plant Head review': 'Blank production means no approved count. Changes include late approvals, amendments and reversals. Check the signed DPR.',
+      'Plant Head review': 'Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.',
       'Recorded rework decisions': 'Historical test decisions for these bookings, including earlier versions. This is not a wheel recovery rate.',
       'Open review': 'These bookings are outside the approved totals.',
-      'Daily reconciliation': 'Only days with approved production, setting or MR entries appear.'
+      'Daily reconciliation': 'The calendar shows every day. A dash means no figure is available. Check missing counts by day, shift and model.'
     };
     for (const t of report.tables) {
       const detail = el('details', { open: ['Shift comparison','Top five MR defects'].includes(t.name) },
         el('summary', { text: t.name }));
       if (notes[t.name]) detail.append(el('p', { text: notes[t.name] }));
-      if (!t.rows.length) detail.append(el('p', { text: 'No matching entries.' }));
-      else {
+      function renderTable(t, extra) {
+        if (extra) detail.append(el('h3',{text:t.name}));
+        if (!t.rows.length) { detail.append(el('p', { text: 'No matching entries.' })); return; }
         const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': t.name },
           el('thead', {}, el('tr', {}, t.columns.map(c => el('th', { text: c })))));
         const rows = el('tbody');
         for (const row of t.rows) {
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
-            const cell = el('td', {}, raw(value));
-            if (t.name === 'Top five MR defects' && i === 2)
+            const label = t.columns[i];
+            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State'].includes(label) ? tr(value) : value));
+            if (t.name === 'Top five MR defects' && (i === 2 || i === 3))
               cell.append(el('meter', { min: 0, max: 100, value: v, 'aria-hidden': 'true' }));
             return cell;
           });
@@ -7162,6 +7260,8 @@
         table.append(rows);
         detail.append(el('div', { class: 'mgScroll', role: 'region', tabIndex: 0, 'aria-label': t.name }, table));
       }
+      renderTable(t, false);
+      for (const extra of t.breakdown || []) renderTable(extra, true);
       panel.append(detail);
     }
     return panel;
