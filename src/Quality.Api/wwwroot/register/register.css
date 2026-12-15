@@ -13,6 +13,10 @@
 html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Noto Sans Devanagari", "Mangal", sans-serif; color: var(--ink); background: var(--bg); }
 h1, h2, h3 { line-height: 1.2; margin: 0 0 .5rem; }
+/* R82 (Sonnet check L3): Devanagari headings need room for the vowel signs above and below */
+:lang(hi) h1, :lang(hi) h2, :lang(hi) h3 { line-height: 1.45; }
+/* R82 (Sonnet L4, Fable M5): a focused heading or field is never left under the header */
+html { scroll-padding-top: 5rem; }
 h2 { font-size: 1.3rem; } h3 { font-size: 1.1rem; }
 p { margin: .4rem 0; }
 .skip { position: absolute; left: -999px; top: 0; background: #fff; padding: .6rem 1rem; z-index: 10; }
@@ -77,7 +81,7 @@ legend { font-weight: 600; padding: 0; margin-bottom: .3rem; }
 .tabs button { font: inherit; font-weight: 600; min-height: var(--tap); padding: .4rem .9rem; border: 0; border-bottom: 4px solid transparent;
   background: none; color: var(--muted); cursor: pointer; }
 .tabs button[aria-current=page] { color: var(--ink); border-bottom-color: var(--accent); }
-.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .6rem; align-items: end; }
+.filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .6rem; align-items: end; }   /* R82 (Fable M6): values not clipped */
 .filters label { margin-top: 0; }
 
 /* state chips: always words, colour only supports them */
@@ -170,7 +174,7 @@ input[type=file] { max-width: 100%; }
 .kpis { grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
 .kpi .w.strong { color: var(--ink); font-weight: 700; }
 /* F27: a short number with the whole number one tap away */
-.btn.link, button.link { font: inherit; font-size: .85rem; background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; padding: .2rem; min-height: 0; }
+.btn.link, button.link { font: inherit; font-size: .85rem; background: none; border: 0; color: var(--accent); text-decoration: underline; cursor: pointer; padding: .7rem .3rem; min-height: var(--tap); }   /* R82 (Sonnet check L8): 48px like the other buttons */   /* R82 (L1/L8): a taller tap area, same line */
 code.wrap { overflow-wrap: anywhere; }
 /* F08: "This tablet" carries a warning mark when the offline app needs a repair */
 #about.warn::after { content: ""; display: inline-block; width: .6rem; height: .6rem; border-radius: 50%; background: #ffb000; margin-left: .4rem; box-shadow: 0 0 0 2px #0b3d5c; }
@@ -179,11 +183,13 @@ code.wrap { overflow-wrap: anywhere; }
   .top { padding: .4rem .7rem; gap: .3rem .6rem; }
   .top h1 { font-size: 1rem; }
   .who { gap: .4rem; font-size: .85rem; }
-  .top .btn.ghost { min-height: 40px; padding: .3rem .6rem; font-size: .85rem; }
+  .top .btn.ghost { min-height: var(--tap); padding: .3rem .6rem; font-size: .85rem; }   /* R82 (L1/L8): 48 px */
+  .top { position: static; }   /* R82 (Fable M5): on a phone the wrapped header scrolls away instead of covering the screen */
+  html { scroll-padding-top: 1rem; }
 }
 /* F15: the start-up guard's link looks like the other buttons */
 #booting a { margin-top: .4rem; }
-details > summary { cursor: pointer; font-weight: 600; min-height: 40px; display: flex; align-items: center; }
+details > summary { cursor: pointer; font-weight: 600; min-height: var(--tap); display: flex; align-items: center; }   /* R82 (L1/L8): 48 px */
 
 /* R55: verified chip, the review summary table and its drill-down */
 .chip.verified { background: #e6f0fb; color: #1d4f86; border-color: #a9c6e8; }
@@ -204,3 +210,150 @@ ul.list + h3#retHodTitle { margin-top: 1.25rem; }
 .selpick label { font-weight: 600; overflow-wrap: anywhere; }
 .selcount { font-weight: 700; margin: .4rem 0; }
 ol.members { max-height: 14rem; overflow-y: auto; margin: .3rem 0; padding-left: 1.6rem; overflow-wrap: anywhere; }
+/* R82 (Sonnet check M2): on a phone the bridge reads as one card per measure: the measure, then each figure with its label */
+@media (max-width: 600px) {
+  table.bridge thead { display: none; }
+  table.bridge, table.bridge tbody { display: block; }
+  table.bridge tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .15rem .8rem; padding: .6rem 0; border-bottom: 1px solid var(--line); }
+  table.bridge th[scope=row] { grid-column: 1 / -1; border: 0; padding: 0 0 .2rem; }
+  table.bridge td { border: 0; padding: 0; }
+  table.bridge td.num { align-self: end; }
+  table.bridge td.agree { grid-column: 1 / -1; }
+  table.bridge td[data-label]::before { content: attr(data-label); display: block; font-size: .8rem; color: var(--muted); }
+}
+
+/* R82 (Sonnet check): headings read by screen readers only; a row heading reads like its row */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+table.summary tbody th[scope=row] { color: var(--ink); font-size: inherit; text-align: left; font-weight: 600; }
+table.summary tbody tr.total th[scope=row] { font-weight: 700; }
+.scroll { position: relative; }   /* R82 (Fable check 2): a screen-reader-only heading stays inside its scrolling table */
+
+/* R86 operator actions remain separate from the booking form and its submit button. */
+.support { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; margin-bottom:.85rem }
+.support .btn { min-height:48px; min-width:48px; padding:.55rem .85rem; color:#103d57; background:#fff; border:1px solid #537082; font-size:1rem }
+.support .btn:first-child { font-weight:700 }
+.support .btn:hover { background:#e4f3f8 }
+.support .note { flex-basis:100%; margin:0 }
+.issueRow { padding:1rem 0; border-top:1px solid #92a5b1; overflow-wrap:anywhere }
+.issuePlace { overflow-wrap:anywhere; font-variant-numeric:tabular-nums }
+#app form .error:not([hidden]) { border-left:5px solid #9e251d; color:#801810; padding:.75rem; background:#fff0ec; font-weight:600 }
+@media(max-width:520px) {
+  .support {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .support .note {grid-column:1/-1}
+  .support .btn {padding:.5rem;white-space:normal}
+  .choices.shifts:has(> :nth-child(2):last-child) {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* R87. Status words remain visible independently of the colour. */
+#app :focus-visible, #dlg :focus-visible { outline:3px solid #063c59; outline-offset:2px; box-shadow:0 0 0 2px white }
+.support .btn, .quick .btn { line-height:1.4; overflow-wrap:anywhere }
+.support .btn:active, .quick .btn:active { background:#103d57; color:white }
+.quick { margin:.65rem 0; gap:.6rem; flex-wrap:wrap }
+#issueType, #confirmedDie, #holdTag, #whenFound { margin-bottom:1rem }
+.chip.hold { color:#532782; background:#f2eaff; border-color:#a184be }
+.chip.draft { background:#e9edf2; color:#364857 }
+.chip.submitted { background:#e5f2ff; color:#084d7b; border-color:#77a9cb }
+.chip.awaiting, .chip.warn, .age { color:#6d4200; background:#fff1d2 }
+.age { display:inline-block; font-size:.94rem; padding:.35rem .65rem; border-radius:6px }
+.metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.6rem; margin:.7rem 0 }
+.metrics div { display:flex; flex-direction:column; padding:.7rem; background:#eaf3f8; color:#113f59; border-radius:8px; overflow-wrap:anywhere }
+.metrics strong { font-size:1.45rem; font-variant-numeric:tabular-nums }
+.progress summary { color:#064d73; min-height:48px; cursor:pointer }
+@media(max-width:620px) { .metrics { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+
+/* Monthly review. Keep wide data grids inside their own keyboard-scrollable regions. */
+.mgPanel { background:#fff; color:#172f45; padding:clamp(10px,2vw,22px); border-radius:12px; border:1px solid #97adbd; margin:14px 0; overflow-wrap:anywhere; font: 1rem/1.5 system-ui,sans-serif }
+.mgPanel .mgMeta { color:#39536a; font-variant-numeric:tabular-nums }
+.mgStats { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,112px),1fr)); gap:8px }
+.mgStats>div { background:#e3f1f5; padding:12px; border-radius:8px; font-size:16px }
+.mgStats strong { display:block; font-size:1.36rem; color:#123657 }
+.mgPanel details { margin-top:10px; border:1px solid #97adbd; border-radius:8px; padding:0 10px 4px }
+.mgPanel summary { font-weight:700; color:#123657; line-height:1.5; padding:13px 0; cursor:pointer }
+.mgScroll { overflow:auto; max-height:65vh }
+.mgPanel table { border-collapse:collapse; width:100%; font-size:16px; font-variant-numeric:tabular-nums }
+.mgPanel th,.mgPanel td { padding:10px; text-align:right; white-space:nowrap; border-bottom:1px solid #bacbd6 }
+.mgPanel :is(td,th):first-child { text-align:left }
+.mgPanel th { background:#153954; color:white; position:sticky; top:0; z-index:1 }
+.mgPanel tbody tr:nth-child(even) { background:#eef5f9 }
+.mgPanel meter { display:block; margin-left:auto; width:90px; height:16px }
+.mgPrint { display:none }
+@media print {
+  body:has(>.mgPrint)>:not(.mgPrint), .mgPrint button { display:none!important }
+  .mgPrint { display:block; margin:0; border:0; padding:0; font-size:10pt }
+  .mgPrint .mgScroll { overflow:visible; max-height:none }
+  .mgPrint th,.mgPrint td { position:static; white-space:normal; font-size:9pt; padding:4px; color:black }
+  .mgPrint summary { break-after:avoid }
+  .mgPrint tr { break-inside:avoid }
+}
+
+/* Defects and rework causes use the same target size, baseline and selected state. */
+#app .choices.defects {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12.6rem),1fr));
+  grid-auto-rows:1fr; gap:12px; margin:.75rem 0 .25rem; align-items:stretch
+}
+#app .defects .choice {
+  display:grid; grid-template-columns:24px minmax(0,1fr); align-items:center; gap:12px;
+  margin:0; min-height:66px; border:1.5px solid #8297a7; border-radius:10px;
+  padding:12px 14px; line-height:1.4; font-size:1rem; font-weight:600; color:#18334b;
+  text-align:left; background:white; cursor:pointer
+}
+#app .defects input[type=radio] { margin:0; width:24px; height:24px; padding:0; box-sizing:border-box; accent-color:#065d58 }
+#app .defects .choice:has(:checked) { background:#def4ef; border-color:#07635b; color:#054c45; box-shadow:inset 0 0 0 1.5px #07635b }
+#app .defects .choice:has(:focus-visible) { outline:3px solid #12446c; outline-offset:3px }
+@media (forced-colors:none) {
+  #app .defects input[type=radio] { appearance:none; display:grid; place-content:center; border-radius:50%; border:2px solid #607786; background:white }
+  #app .defects input[type=radio]:checked { background:#07635b; border-color:#07635b }
+  #app .defects input[type=radio]:checked::before { content:""; width:12px; height:6px; border-left:3px solid white; border-bottom:3px solid white; transform:translateY(-1px) rotate(-45deg) }
+}
+@media (hover:hover) { #app .defects .choice:not(:has(:checked)):hover { border-color:#135481; background:#eef6fc } }
+#app fieldset:has(.defects) input[type=search] { margin:.5rem 0 0; min-height:50px }
+#app .defectTag { display:block; font-variant-numeric:tabular-nums; margin:6px 0; padding:8px 10px; background:#e4f1fa; border-left:4px solid #146093; border-radius:5px; font-weight:600; color:#113f61; white-space:normal; min-width:9rem; overflow-wrap:anywhere }
+#app td.defectName { font-weight:650; color:#124365; white-space:normal; min-width:9rem; overflow-wrap:anywhere }
+@media(max-width:520px) {
+  #app .choices.defects { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px }
+  #app .defects .choice { padding:10px 10px; gap:12px; font-size:1rem }
+}
+@media(max-width:460px) { #app .choices.defects { grid-template-columns:minmax(0,1fr) } }
+
+/* Review and print share one set of figures. */
+.mgPanel .mgBanner { background:#102f49; color:white; border-radius:10px; padding:20px; margin-bottom:14px; border-left:6px solid #20b69e }
+.mgPanel .mgBanner h2 { color:white; margin:.4rem 0; font-size:1.55rem; line-height:1.24 }
+.mgPanel .mgBanner p { margin:0; color:#d6e8f5; font-size:.96rem }
+.mgPanel .mgBanner .mgType { text-transform:uppercase; color:#96edda; font-size:.88rem; font-weight:700; letter-spacing:.09em }
+.mgPanel .mgStats>div:nth-child(n+4) { background:#d9f2eb; color:#074e49 }
+.mgPanel .mgStats>div { border-top:3px solid #287298 }
+.mgPanel .mgStats>div:nth-child(n+4) { border-color:#097365 }
+.mgPanel .mgStats strong { font-size:1.48rem }
+.mgPanel .mgStats span { font-weight:600 }
+.mgPanel .mgStats { margin:14px 0 }
+.mgPanel summary { font-size:1.08rem }
+.mgPanel details[open] { border-top:3px solid #11685f }
+.mgPanel .mgTotal td { color:#074f49; background:#d9f2eb; font-weight:700 }
+.mgPanel .mgChart td:first-child { color:#123c58; font-weight:650 }
+.mgPanel .mgChart meter { accent-color:#086860; width:100%; min-width:90px; max-width:155px }
+.mgPanel button { margin:4px 10px 8px 0 }
+#app .mgActions { display:flex;flex-wrap:wrap;gap:12px;margin-top:12px }
+@media print {
+  .mgPrint { print-color-adjust:exact; -webkit-print-color-adjust:exact }
+  .mgPrint .mgBanner { padding:12px 16px; margin-bottom:8px }
+  .mgPrint .mgBanner h2 { font-size:18pt }
+  .mgPrint .mgBanner p, .mgPrint .mgBanner .mgType { font-size:9pt }
+  .mgPrint .mgStats { margin:8px 0 }
+  .mgPrint .mgStats>div { font-size:10pt; padding:8px }
+  .mgPrint .mgStats strong { font-size:15pt }
+  .mgPrint summary { list-style:none; font-size:11pt; padding:7px 0; color:#123954 }
+  .mgPrint details { margin-top:10px; break-inside:avoid }
+  .mgPrint details:nth-of-type(5) { break-before:page }
+  .mgPrint th { color:white; background:#173954 }
+  .mgPrint td, .mgPrint th { padding:5px 6px }
+  .mgPrint p { margin:6px 0; font-size:9.5pt }
+}
+@media print {
+  .mgPrint details { margin-top:7px; padding-bottom:2px }
+  .mgPrint summary { padding:5px 0 }
+  .mgPrint td,.mgPrint th { padding:4px 6px }
+  .mgPrint .mgChart meter { display:none }
+  .mgPrint .mgBanner h2 { margin:3px 0 }
+  .mgPrint .mgStats { margin:6px 0 }
+  .mgPrint .mgStats>div { padding:6px }
+}

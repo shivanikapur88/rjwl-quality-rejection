@@ -58,7 +58,7 @@ module.exports = async function shopHandover(browser, base) {
       const close = await openHandover();
       assert.ok(await close.isEnabled());
       assert.deepEqual(counts.at(-1), [other.shopId, 0]);
-      await Promise.all([page.waitForResponse(r => r.url().endsWith('/shifts/close')), close.click()]);
+      await Promise.all([page.waitForResponse(r => r.url().endsWith('/shifts/close')), close.click().then(() => page.click('#dlgOk'))]);
       assert.equal(closes.length, 1);
       assert.deepEqual([closes[0].shopId, closes[0].unsyncedOnDevice, closes[0].attendanceId],
         [other.shopId, 0, 'stint-' + other.code]);

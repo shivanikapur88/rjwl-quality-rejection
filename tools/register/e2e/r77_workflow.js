@@ -71,12 +71,15 @@ async function h1_capped_migration_keeps_lo(browser, base) {
       await press(A.page, A.row(PLAIN), 'Rework PASS');                             // the reply is lost: one POST
       await A.dlg.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 6000 });
       // the press as R75 keeps it while a check of an earlier tab is carried over: { oc: 4 }, `check` and `upg`, no `lo`
-      const r75 = await A.page.evaluate(k => {
+      const r75 = await A.page.evaluate(([k, room]) => {
         const p = JSON.parse(localStorage.getItem(k)).press; delete p.lo; p.check = 'c'.repeat(32); p.upg = true;
-        const t = JSON.stringify({ oc: 4, press: p }); localStorage.setItem(k, t); return t;
-      }, mine);
+        // Install both in a single task. No migration may run between the fixture write and its cap.
+        const t = JSON.stringify({ oc: 4, press: p });
+        localStorage.setItem(k, t);
+        localStorage.setItem('__r77cap', String(room === 'takeover fits' ? t.length : t.length - 2));
+        return t;
+      }, [mine, room]);
       const cap = room === 'takeover fits' ? r75.length : r75.length - 2;
-      await A.page.evaluate(c => localStorage.setItem('__r77cap', String(c)), cap);
       await A.page.close();
       const B = await siPage(browser, base, () => [plainRow()], () => 'abort', () => empty(), { context, st: A.st });
       await B.page.waitForTimeout(800);

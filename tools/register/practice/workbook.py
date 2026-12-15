@@ -1,0 +1,181 @@
+from pathlib import Path
+import openpyxl as x,sys,os,shutil
+from openpyxl.utils import get_column_letter as L
+from openpyxl.styles import Font,Alignment,PatternFill
+from copy import copy
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worked_shift'))
+os.chdir(sys.argv[1])
+import worked_shift as ws
+fx=ws.load()
+layout=ws.build(fx,'example.xlsx')
+w=x.load_workbook('example.xlsx')
+s=w['Machine shop MR']
+s['I4']='DENT MR'
+for i in range(5,9):
+ for j in range(3,23):
+  k=s.cell(i,j)
+  k.value=k.value.replace('I$4','"DENT"').replace('"<>CRAM"','"Setting"' if j==8 else '"MR"')
+# Accept both the register code and the printed defect label, once each.
+for i in range(5,9):
+ c=s[f'I{i}']
+ c.value += '+' + c.value[1:].replace('"DENT"', 'I$4')
+s['A11']='One wheel per punch. Total includes SETTING. Both DENT and DENT MR count in the DENT MR column.'
+def bar(r,title):
+ s.merge_cells(start_row=r,end_row=r,start_column=1,end_column=23)
+ c=s.cell(r,1,title);c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
+ c.fill=PatternFill('solid',fgColor='155064');c.alignment=Alignment(vertical='center',indent=1);s.row_dimensions[r].height=26
+bar(13,'Customer and model summary   /   Same punches, grouped across cavities')
+s['A14']='Customer';s['B14']='Model'
+for j in range(1,24):
+ c=s.cell(14,j)
+ if j>2:c.value=s.cell(4,j).value
+ c._style=copy(s.cell(4,3)._style) if j>2 else copy(s['A3']._style)
+s.row_dimensions[14].height=125
+for r in (15,16):
+ s[f'A{r}']=f"='Machining formula'!B{r-13}"
+ s[f'B{r}']=f"='Machining formula'!A{r-13}"
+ for j in range(3,24):
+  l=L(j);s.cell(r,j,f'=SUMIF($A$5:$A$8,$B{r},{l}$5:{l}$8)')
+s['A17']='Total'
+for j in range(3,24):
+ l=L(j);s.cell(17,j,f'=SUM({l}15:{l}16)')
+s.column_dimensions['A'].width=23;s.column_dimensions['B'].width=21
+for r in (9,17):
+ for c in s[r]:
+  c.fill=PatternFill('solid',fgColor='DCF2EA');c.font=Font(bold=True,color='0A594A')
+bar(19,'S1 example   /   The percentage uses production after removing setting wheels')
+for r,(label,ref,note) in enumerate([('A','C','Total machined, including setting'),('B','D','Rejection including setting'),('C','E','Setting wheels already counted in B'),('D = A − C','F','Production used for the percentage'),('E = B − C','G','Rejection excluding setting'),('E ÷ D × 100','H','Rejection percentage for the shift'),('D − E',None,'Balance after setting and MR only. Other loss types have not been deducted.')],20):
+ s[f'A{r}']=label;s[f'B{r}']=f"='Machining formula'!{ref}9" if ref else '=B23-B24'
+ s.merge_cells(start_row=r,end_row=r,start_column=3,end_column=23)
+ s[f'C{r}']=note;s.row_dimensions[r].height=20
+s['B25'].number_format='0.00"%"'
+s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A3;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
+s.freeze_panes='C5'
+a=w['Read me']
+a['A1']='R87  |  Machine Shop Review  |  Synthetic S1'
+a['A2']='All names, dates and figures in this example are fictional.'
+a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
+a['A7']='Production shows the end-of-shift count for each machine.'
+a['A8']='Machine shop MR shows totals by cavity and model. The total includes setting.'
+a['A9']='Machining formula shows the rejection rate by model, customer and shift.'
+a['A10']='Rej. Trends (day) shows the daily line exported to the DPR.'
+a['A12']='Machining Formula'
+a['A13']='A = gross production. B = all MR sheet rejects including setting. C = setting wheels.'
+a['A14']='D = A − C. E = B − C. Final rejection % = E ÷ D × 100. Balance = D − E.'
+a['A19']='Of 200 machined, 4 are setting wheels and 6 are other rejects. What count do you enter?'
+a['A20']='Is it 200 gross, 196 excluding setting, or another figure? Deduct setting only once.'
+a['A22']='S1 in the cavity column is a cavity code. The example covers a single shift.'
+a['A23']='Edit existing rows only. Keep the category and defect consistent.'
+f=w['Machining formula']
+f['D1']='B · Rejections\nincluding setting'
+f['E1']='C · Setting'
+f['C1']='A · Gross\nproduction'
+f['F1']='D · Net\nproduction\nA − C'
+f['G1']='E · MR rejects\nB − C'
+f['H1']='Rejection %\nE ÷ D × 100'
+f['A11']='H is the target rate. J and K divide by different raw punches for this same shift.'
+f['A12']='J uses 196 net. K uses 200 gross without adjustment. Only J matches H in this example.'
+f['A13']='In the browser, switching basis keeps the input fixed. To match this shift enter 200 gross OR 196 net.'
+f['A14']='Either basis gives 6 ÷ 196 = 3.06% after accounting for setting exactly once. The remaining balance is 190.'
+# Give the exported workbook the same reading order and contrast as the kit.
+a['A16']='How the register calculates MR'
+a['A17']='Setting wheels count towards the MR sheet total. They add zero to the MR count in the DPR.'
+a['A18']='The DPR divides MR by the production count entered by the operator.'
+s['C1']='Rejections by model and cavity'
+s['A3']='Model'
+s.merge_cells('C1:W1')
+s.merge_cells('C3:W3')
+s.merge_cells('A11:W11')
+for row in range(11,15):
+ f.merge_cells(start_row=row,start_column=1,end_row=row,end_column=11)
+w['Rej. Trends (day)']['A4']='The DPR records zero under machine setting and reports the number of setting wheels separately.'
+w['Rej. Trends (day)'].merge_cells('A4:N4')
+for sheet,widths,freeze,headers in [
+ (a,[110],None,[1,5,12,16]),
+ (w['Punches'],[8,12,14,17,21,12,18,15,15,30],'C2',[1]),
+ (w['Production'],[12,16,18,22,16],'B2',[1]),
+ (s,[25,24]+[8]*20+[11],'C5',[3,4,13,14,19]),
+ (f,[21,23,15,15,14,17,17,18,18,21,21],'C2',[1]),
+ (w['Rej. Trends (day)'],[18]*14,'B2',[1])]:
+ sheet.sheet_view.showGridLines=False
+ sheet.freeze_panes=freeze
+ sheet.column_dimensions.clear()
+ for i,width in enumerate(widths,1):
+  sheet.column_dimensions[L(i)].width=width
+ sheet.sheet_properties.pageSetUpPr.fitToPage=True
+ sheet.page_setup.orientation='landscape'
+ sheet.page_setup.paperSize=sheet.PAPERSIZE_A3 if len(widths)>10 else sheet.PAPERSIZE_A4
+ sheet.page_setup.fitToWidth=1
+ sheet.page_setup.fitToHeight=1
+ if sheet==a: sheet.page_setup.orientation='portrait'
+ for row in sheet.rows:
+  r=row[0].row
+  header=r in headers
+  vertical=sheet==s and r in (4,14)
+  note=sheet==a or sheet==f and r>=11 or sheet==s and r in (1,11,13,19) or sheet.title.startswith('Rej.') and r==4
+  sheet.row_dimensions[r].height=(148 if vertical else 78 if header and sheet in (f,w['Rej. Trends (day)']) else 34 if header or note else 23)
+  for c in row:
+   if c.value is None: continue
+   total=(sheet==s and r in (9,17,25,26)) or (sheet==f and r in (6,7,9))
+   c.font=Font(name='Calibri',size=14 if sheet==a and header else 11,bold=header or total,color='FFFFFF' if header else '142F43')
+   c.fill=PatternFill('solid',fgColor='134B60' if header else 'D5EFEA' if total else 'F0F6FA' if r%2==0 else 'FFFFFF')
+   c.alignment=Alignment(horizontal='left' if note or sheet==s and c.column==1 else 'center',vertical='center',wrap_text=True,text_rotation=90 if vertical and 3<=c.column<=22 else 0)
+ sheet.sheet_properties.tabColor='106762' if sheet in [f,s] else '173954'
+ sheet.oddHeader.left.text='QUALITY    /    SYNTHETIC SHIFT'
+ sheet.oddHeader.right.text='S1    /    03 JUN 2031'
+ sheet.oddFooter.left.text='REVIEW COPY     /     &A'
+ sheet.oddFooter.right.text='&P / &N'
+ sheet.page_margins.left=sheet.page_margins.right=.35
+ if sheet.title in ('Punches','Production'):
+  sheet.auto_filter.ref=sheet.dimensions
+  for cell in sheet[1]:cell.fill=PatternFill('solid',fgColor='12324A')
+ if sheet==a:
+  sheet.row_dimensions[1].height=46
+  sheet['A1'].fill=PatternFill('solid',fgColor='12324A')
+ if sheet==f:
+  for r in (2,3,6,7,9):
+   for col in 'HJK':sheet[f'{col}{r}'].number_format='0.00"%"'
+  for c in sheet[9]:
+   c.fill=PatternFill('solid',fgColor='106762')
+   c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
+  sheet.row_dimensions[9].height=32
+# A typed value outside the example layout must never silently reduce MR.
+from openpyxl.formatting.rule import FormulaRule
+ok = ('AND(W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
+      'COUNT(Production!E5:E7)=3,MIN(Production!E5:E7)>=0,'
+      'SUMPRODUCT(--(MOD(Production!E5:E7,1)<>0))=0,'
+      + "'Machining formula'!C9=SUM(Production!E5:E7),"
+      + "'Machining formula'!C2>='Machining formula'!D2,'Machining formula'!C3>='Machining formula'!D3)")
+s['A10']='=IF(IFERROR('+ok+',FALSE),"Checks passed","Check inputs")'
+s.merge_cells('B10:W10')
+s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check the model, cavity, category, defect and production counts before using these totals.")'
+f.merge_cells('A10:K10')
+f['A10']="""='Machine shop MR'!A10&"    /    "&'Machine shop MR'!B10"""
+for sheet,cells,span in [(s,['A10','B10'],'A10:W10'),(f,['A10'],'A10:K10')]:
+ sheet.row_dimensions[10].height=35
+ for address in cells:
+  c=sheet[address]; c.font=Font(name='Calibri',size=11,bold=True,color='12473C')
+  c.fill=PatternFill('solid',fgColor='E0F2EC')
+  c.alignment=Alignment(wrap_text=True,vertical='center',indent=1)
+ sheet.conditional_formatting.add(span, FormulaRule(formula=['LEFT($A$10,12)="Check inputs"'],
+    fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
+for r in (2,3,6,7,9):
+ for col in 'HJK':
+  c=f[f'{col}{r}']
+  c.value=f"""=IF('Machine shop MR'!$A$10="Checks passed",{c.value[1:]},"CHECK")"""
+s['B26']='=IF(A10="Checks passed",B23-B24,"CHECK")'
+a['A23']='Edit existing rows only. Use the listed model and cavity pairs. Check row 10 of the MR sheet before relying on totals.'
+f['A14']='Original example only. Both bases give 6 ÷ 196 = 3.06% after setting. The original balance is 190.'
+w.save('unrecalculated.xlsx')
+path=ws.recalc('unrecalculated.xlsx')
+assert ws.check(fx,layout,path,'worked_shift_register.json', recalculated=True)
+b=x.load_workbook(path,data_only=True);s=b['Machine shop MR']
+assert s['A10'].value=='Checks passed'
+assert not any(c.data_type=='e' for sheet in b for row in sheet for c in row)
+for j in range(3,24):
+ assert s.cell(9,j).value==s.cell(17,j).value
+ for i in [15,16]:
+  assert s.cell(i,j).value==sum(s.cell(z,j).value for z in range(5,9) if s.cell(z,1).value==s.cell(i,2).value)
+assert [s[f'B{i}'].value for i in range(20,27)]==[200,10,4,196,6,3.06,190]
+print('63 rollups and 7 S1 values matched')
+shutil.copy(path,'Worked-shift.xlsx')

@@ -16,14 +16,19 @@ public static class RegisterValidation
                 var ptFi = Stages.NoMachine(p.DetectionStage);
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
-                Need(ptFi || (p.CastingDate is null && p.CastingShift is null), "The casting date and shift are recorded on rejects found at Post Operations, PT or FI.");
+                // R82 (Sonnet check B): only PT and FI record the casting day and shift; Post Operations books no machine and no casting day
+                // R83 (plant, Sam's review 14 Dec): an MR or CRAM reject at the Machine Shop also records the casting date (no shift)
+                Need(p.DetectionStage is Stages.PreTreatment or Stages.Final || (p.CastingShift is null && (p.CastingDate is null
+                    || (p.DetectionStage == Stages.Machining && p.Category is RejectCategory.MR or RejectCategory.CRAM))),
+                    "The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.");
                 Need(p.CavityUnreadable != true || p.DieId is null, "A cavity that could not be read has no die: clear the cavity or untick \"cavity unreadable\".");
                 Need(p.CastingShift is null || (p.CastingShift.Length is > 0 and <= 4 && p.CastingShift.All(char.IsLetterOrDigit)), "Choose the casting shift.");
                 Need(p.Category is not null && RejectCategory.All.Contains(p.Category), "Choose the reject category: warm-up, setting, casting defect, MR or CRAM.");
                 Need(p.DetectionStage is not null && Stages.Detection.Contains(p.DetectionStage), "Choose where the defect was found.");
                 Need(p.SourceStage is not null && Stages.Source.Contains(p.SourceStage), "Choose where the defect was made (casting or machining).");
                 // As the DPR sheets keep them: warm-up and casting defects are found and made at casting (GDC Stage); machine
-                // setting is punched in machining (the SETTING column of Machine shop MR) and booked once, under CR; MR is made and
+                // setting is punched in machining (the SETTING column of Machine shop MR); from 7 Dec it is usage that adds 0 (R59 revised,
+                // before that it was booked once, under CR); MR is made and
                 // found in machining; CRAM is a casting defect found after casting (Machine shop CRAM, PT or FI).
                 // R59: casting defects are also found at Post Operations (its own list); warm-up only at GDC
                 if (p.Category == RejectCategory.WarmUp) Need(p.SourceStage == Stages.Gdc && p.DetectionStage == Stages.Gdc, "Warm-up is booked at GDC only.");
@@ -111,7 +116,8 @@ public sealed record PeriodRate(string Name, int Rejects, int? Production, decim
 }
 
 /// <summary>
-/// Plant measurement rules. Overall target 5 %. CR = warm-up + setting + casting defects; MR and CRAM separately.
+/// Plant measurement rules. Overall target 5 %. CR = warm-up + casting defects (machine setting is usage that adds 0, plant rule of
+/// 7 Dec; before that it counted in CR); MR and CRAM separately.
 /// Period rate = Σ rejects / Σ production (never an average of daily rates). Overall and CR are on GDC (casting) production;
 /// MR and CRAM on machining production. No-casting convention: rejects found on a day without casting still count in the
 /// period's numerator; that day adds 0 to the denominator. A machine-shift whose production count is missing is named and
@@ -196,7 +202,9 @@ public static class MachineShiftRules
         {
             // a machine that changed die (or model) during the shift has one count per die: the machine's output is their sum
             var prod = shiftFacts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId == m).ToList();
-            var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m).Sum(f => f.Payload.Quantity ?? 0);
+            // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), so a machine with only setting usage has no
+            // rejects: it still needs its zero confirmed
+            var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m && RejectCategory.CountsAsRejection(f.Payload.Category)).Sum(f => f.Payload.Quantity ?? 0);
             int? produced = prod.Count == 0 ? null : prod.Sum(f => f.Payload.Produced ?? 0);
             var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
             var state = produced is null ? MachineShiftState.CountMissing
@@ -248,7 +256,10 @@ public static class PunchRules
 {
     public const string OneWheel = "One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).";
     public const string CavityNeeded = "MR and CRAM rejects need the die (cavity no.). Choose it.";
-    public const string CavityUnreadable = "The cavity cannot be read: keep the wheel aside. MR and CRAM need the cavity, so this stays as a draft on this screen for Quality (the exception rule is a plant decision).";
+    // R83 (plant reply, 14 Dec): a wheel whose cavity neither the maker nor the verifier can read is kept on HOLD, never booked as
+    // "cavity unreadable"; the Section Incharge confirms the cavity before it is booked (Machine Shop MR and CRAM, PT CRAM, FI CRAM)
+    public const string CavityUnreadable = "The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.";
+    public const string CastingDateNeeded = "MR and CRAM rejects at the Machine Shop need the wheel's casting date. Enter it.";
 
     public static IReadOnlyList<string> Check(RegisterOptions o, string kind, RegisterPayload p, RegisterPayload? before = null)
     {
@@ -260,11 +271,20 @@ public static class PunchRules
         var legacy = before is not null && before.Category == p.Category;
         if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(legacy && before!.Quantity == p.Quantity))
             e.Add(OneWheel);
-        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null && !(legacy && before!.DieId is null))
+        // R83 follow-up (Astra R83 M1): the HOLD rule stands on its own. "Cavity unreadable" on an MR or CRAM punch is refused whatever
+        // else the punch keeps: an older record's missing die (same category) no longer lets a correction, rebook or amendment newly
+        // declare the cavity unreadable. Only an older record that was ALREADY booked as unreadable (before the HOLD rule) keeps that
+        // as it is when corrected in the same category, so its other fields can still be put right.
+        if (o.CavityRequired && p.Category is RejectCategory.MR or RejectCategory.CRAM && p.DieId is null)
         {
-            if (p.CavityUnreadable != true) e.Add(CavityNeeded);
-            else if (!o.UnreadableCavityAllowed) e.Add(CavityUnreadable);
+            var keptUnreadable = legacy && before!.DieId is null && before.CavityUnreadable == true;
+            if (p.CavityUnreadable == true) { if (!o.UnreadableCavityAllowed && !keptUnreadable) e.Add(CavityUnreadable); }
+            else if (!(legacy && before!.DieId is null)) e.Add(CavityNeeded);
         }
+        // R83: an older record keeps the missing casting date it already had (same category), as it keeps a missing cavity
+        if (o.CastingDateAtMachining && p.DetectionStage == Stages.Machining && p.Category is RejectCategory.MR or RejectCategory.CRAM
+            && p.CastingDate is null && !(legacy && before!.CastingDate is null))
+            e.Add(CastingDateNeeded);
         return e;
     }
 }
@@ -307,7 +327,12 @@ public static class WeldRules
 /// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
 public static class RegisterMasterRules
 {
-    public static IReadOnlyList<string> Check(IReadOnlyList<ModelInfo> models, Station station, string kind, RegisterPayload p)
+    public const string DieNeeded = "Choose the die (cavity no.) that cast the wheel.";
+    public const string DieOrUnreadable = "Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".";
+
+    /// <param name="hold">R83 follow-up (Astra R83 L1): the plant's HOLD rule is in force (cavity required, no unreadable exception):
+    /// a CRAM reject without its die is never offered "tick cavity unreadable" as the way out.</param>
+    public static IReadOnlyList<string> Check(IReadOnlyList<ModelInfo> models, Station station, string kind, RegisterPayload p, bool hold = false)
     {
         var e = new List<string>();
         bool needModel, needDie;
@@ -330,7 +355,7 @@ public static class RegisterMasterRules
             if (die is null) e.Add("This die (cavity) is not one of the model's.");
             else if (!die.IsActive) e.Add("This die (cavity) is retired.");
         }
-        else if (needDie && p.CavityUnreadable != true) e.Add("Choose the die (cavity no.) that cast the wheel, or tick \"cavity unreadable\".");
+        else if (needDie && p.CavityUnreadable != true) e.Add(hold && p.Category is RejectCategory.MR or RejectCategory.CRAM ? DieNeeded : DieOrUnreadable);
         return e;
     }
 }

@@ -333,5 +333,10 @@ public sealed class RegisterR60SqlTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(2, mine.Total.Quantity);                               // the total agrees with the register: setting adds 0
         var cast = (await admin.GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}&machineId={g}"))!;
         Assert.Equal(5, cast.Total.Quantity);                               // CR: the casting defects only
+        // R82 (Fable check M4): a viewer who cannot see the machining shops gets no 30 Nov transfer note for a period on or after
+        // the rule date (there is nothing to transfer); before R82 the hidden sources alone made a transfer with the old wording
+        var (_, su, sp) = await F.CreateUserAsync("Supervisor", "GDC");
+        var gdcView = (await F.Client(await F.LoginAsync(su, sp)).GetFromJsonAsync<ReportDto>($"/api/reports/totals?fromDate={day:yyyy-MM-dd}&toDate={day:yyyy-MM-dd}"))!;
+        Assert.Null(gdcView.SettingTransfer);
     }
 }

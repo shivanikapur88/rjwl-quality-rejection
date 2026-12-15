@@ -1,0 +1,776 @@
+R82 before and after (synthetic data only; isolated test instances; mocked server for the tablet checks)
+Before = R81 (5a157b9), the first R82 commit (f53994e) and each later change (f38d44d, d69bfa3, 791c297, 65991b8, 7cb0375, bba52a9, a120a72, 656800a). After = R82 at
+364a249 (bundle 64c349b91d4e31cb); the sections from "Astra's fourth R82 review" to its screenshots were written for a120a72.
+The sections up to "Full real-API run on f38d44d" were written for f38d44d; the sections after it cover d69bfa3, the Fable check and Astra's four R82 reviews.
+
+r82_workflow.js on the R81 tablet code (R6X_WWW = R81 wwwroot): 0 of 5
+   R81FAIL: r82_workflow individual_decisions
+   R81AssertionError [ERR_ASSERTION]: Correct Entry blocked
+   R81  r82 M1 rejection payload 2031-02-29: Confirm on
+   R81  r82 M1 rejection payload 2032-04-31: Confirm on
+   R81  r82 M1 rejection payload 0000-01-01: Confirm on
+   R81  r82 M1 rejection payload 2032-01-01junk: Confirm on
+   R81  r82 M1 rejection payload "": Confirm on
+   R81  r82 M1 rejection booking 2031-02-29: Confirm on
+   R81  r82 M1 rejection two different real days: Confirm on
+   R81  r82 M1 rejection payload 2032-02-29: Confirm on
+   R81  r82 M1 rejection payload null: Confirm on
+   R81  r82 M1 rejection payload absent: Confirm on
+   R81  r82 invalid row day: Confirm on
+   R81FAIL: r82_workflow m1_rejection_casting_date
+   R81AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   R81  r82 2032-03-01T00:15:00+05:30: Confirm on
+   R81FAIL: r82_workflow m2_booking_time
+   R81AssertionError [ERR_ASSERTION]: offset converted on card
+   R81FAIL: r82_workflow l1_validity_ownership
+   R81AssertionError [ERR_ASSERTION]: another check's error is not cleared by typing
+   R81FAIL: r82_workflow l1_range_order_wording
+   R81AssertionError [ERR_ASSERTION]: timed out waiting for en: the To note
+r82_workflow.js on the first R82 commit f53994e (R6X_WWW = its wwwroot): 1 of 5
+   f539FAIL: r82_workflow individual_decisions
+   f539AssertionError [ERR_ASSERTION]: Correct Entry blocked
+   f539  r82 M1 rejection payload 2031-02-29: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 2032-04-31: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 0000-01-01: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload 2032-01-01junk: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection payload "": Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection booking 2031-02-29: Confirm off, said: could not be shown in full
+   f539  r82 M1 rejection two different real days: Confirm on
+   f539  r82 M1 rejection payload 2032-02-29: Confirm on
+   f539  r82 M1 rejection payload null: Confirm on
+   f539  r82 M1 rejection payload absent: Confirm on
+   f539  r82 invalid row day: Confirm on
+   f539FAIL: r82_workflow m1_rejection_casting_date
+   f539AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   f539  r82 2032-03-01T00:15:00+05:30: Confirm on
+   f539FAIL: r82_workflow m2_booking_time
+   f539AssertionError [ERR_ASSERTION]: offset converted on card
+   f539  r82 L1 another check's error kept through typing and Save: "Synthetic other check"
+   f539FAIL: r82_workflow l1_validity_ownership
+   f539AssertionError [ERR_ASSERTION]: invalid
+   f539  r82 range en From 2032-03-01 after To: "To date changed to March 1, 2032 to match the From date."
+   f539  r82 range en To 2032-02-20 before From: "From date changed to February 20, 2032 to match the To date."
+   f539  r82 range hi From 2032-03-01 after To: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख 1 मार्च 2032 है।"
+   f539  r82 range hi To 2032-02-20 before From: "“से” की तारीख “तक” के बराबर कर दी गई। नई तारीख 20 फ़रवरी 2032 है।"
+   f539PASS: r82_workflow l1_range_order_wording
+r82_workflow.js on f38d44d: 5 of 5
+   R82PASS: r82_workflow individual_decisions
+   R82  r82 M1 rejection payload 2031-02-29: Confirm off, said: could not be shown in full
+   R82  r82 M1 the card reads: "Cast on 2031-02-29 · Shift S1"
+   R82  r82 M1 rejection payload 2032-04-31: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 0000-01-01: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 2032-01-01junk: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload "": Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection booking 2031-02-29: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection two different real days: Confirm off, said: could not be shown in full
+   R82  r82 M1 rejection payload 2032-02-29: Confirm on
+   R82  r82 M1 rejection payload null: Confirm on
+   R82  r82 M1 rejection payload absent: Confirm on
+   R82  r82 invalid row day: Confirm off, said: could not be shown in full
+   R82PASS: r82_workflow m1_rejection_casting_date
+   R82  r82 2032-03-01T00:15:00+05:30: Confirm on
+   R82  r82 2032-03-01T23:45:00-03:00: Confirm on
+   R82  r82 M2 booking time 2031-02-29T07:02:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-02-30T07:02:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-03-02T25:00:00Z: Confirm off, said: could not be shown in full
+   R82  r82 M2 booking time 2032-03-02T07:02:00: Confirm on
+   R82  r82 M2 booking time 2032-03-02T07:02:00.1234567Z: Confirm on
+   R82PASS: r82_workflow m2_booking_time
+   R82  r82 L1 another check's error kept through typing and Save: "Synthetic other check"
+   R82  r82 L1 the tablet's own sentence cleared on change; 2 sent
+   R82PASS: r82_workflow l1_validity_ownership
+   R82  r82 range en From 2032-03-01 after To: "To date changed to March 1, 2032 to match the From date."
+   R82  r82 range en To 2032-02-20 before From: "From date changed to February 20, 2032 to match the To date."
+   R82  r82 range hi From 2032-03-01 after To: "“तक” की तारीख “से” के बराबर कर दी गई। नई तारीख 1 मार्च 2032 है।"
+   R82  r82 range hi To 2032-02-20 before From: "“से” की तारीख “तक” के बराबर कर दी गई। नई तारीख 20 फ़रवरी 2032 है।"
+   R82PASS: r82_workflow l1_range_order_wording
+
+Older checks run again on R82
+   r81_workflow.js: 3 of 3 (l1_range_notes accepts R81's or R82's wording for a range turned round)
+   r80_workflow.js: 3 of 3
+   r79_workflow.js: 9 of 9
+
+Astra's independent R81 run (kept as reported): walkthrough 285 of 286; the failed check was
+   "B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over";
+   the capture after it showed GDC Shop, Shift B, "Shift ended — exceptions open" and the pending handover, which points to the page being
+   read before the card after the close was drawn (Astra: cause not proven). R82 waits (bounded) for that shift's answer after the close and the card drawn from it.
+
+Full real-API run on f53994e (first R82 commit)
+   bundle 06c4f36f7dbe1cf6 (14 files)
+   b14_recovery.js: 176 PASS, 0 FAIL (r55-r67, r69-r82)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens (check 09 and B3 H4 bound to their shift)
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: booking 65675b63…8ba8 version 1, card and server)
+   r77_rehearsal: 33 of 33
+   integration on SQL Server: 265 of 265
+
+Full real-API run on f38d44d (branch head; the evidence JSON files come from this run)
+   bundle 850fe8d090fa52e7 (14 files)
+   b14_recovery.js: 177 PASS, 0 FAIL (r55-r67, r69-r82; r82 has 5 checks)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: selected 40a28cb4…fc35 v1, sent booking 40a28cb4…fc35 version 1, card and server)
+   r77_rehearsal: 33 of 33
+   reconciliation totals, walkthrough days and expected export: unchanged (ids, timestamps and the run-clock shift differ)
+   unit: 641 of 641. Integration not run again: f38d44d changes no C#, server, test project or db file
+
+Owner's corrections d69bfa3, Fable check 791c297 and Astra's R82 review: the R82 checks (10) on each tablet code
+(R6X_WWW = that commit's wwwroot; mocked server; the check list is that of 65991b8)
+r82_workflow.js on R81 5a157b9: 0 of 10 checks pass
+   R81  FAIL: r82_workflow current_versions
+   R81  locator.waitFor: Timeout 5000ms exceeded.
+   R81  FAIL: r82_workflow duplicate_decisions
+   R81  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+   R81  FAIL: r82_workflow repeated_ids
+   R81  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   R81  FAIL: r82_workflow repeated_across_rows
+   R81  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   R81  FAIL: r82_workflow l1_programmatic_value
+   R81  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+   R81  FAIL: r82_workflow individual_decisions
+   R81  AssertionError [ERR_ASSERTION]: Correct Entry blocked
+   R81  FAIL: r82_workflow m1_rejection_casting_date
+   R81  AssertionError [ERR_ASSERTION]: invalid row day: individual decision
+   R81  FAIL: r82_workflow m2_booking_time
+   R81  AssertionError [ERR_ASSERTION]: offset converted on card
+   R81  FAIL: r82_workflow l1_validity_ownership
+   R81  AssertionError [ERR_ASSERTION]: another check's error is not cleared by typing
+   R81  FAIL: r82_workflow l1_range_order_wording
+   R81  AssertionError [ERR_ASSERTION]: timed out waiting for en: the To note
+r82_workflow.js on a2ead37: 5 of 10 checks pass
+   a2ead37  FAIL: r82_workflow current_versions
+   a2ead37  locator.waitFor: Timeout 5000ms exceeded.
+   a2ead37  FAIL: r82_workflow duplicate_decisions
+   a2ead37  AssertionError [ERR_ASSERTION]: The expression evaluated to a falsy value:
+   a2ead37  FAIL: r82_workflow repeated_ids
+   a2ead37  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   a2ead37  FAIL: r82_workflow repeated_across_rows
+   a2ead37  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   a2ead37  FAIL: r82_workflow l1_programmatic_value
+   a2ead37  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on d69bfa3: 5 of 10 checks pass
+   d69bfa3  FAIL: r82_workflow current_versions
+   d69bfa3  AssertionError [ERR_ASSERTION]: no decision without one matching version and ID
+   d69bfa3  FAIL: r82_workflow duplicate_decisions
+   d69bfa3  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:
+   d69bfa3  FAIL: r82_workflow repeated_ids
+   d69bfa3  AssertionError [ERR_ASSERTION]: The input did not match the regular expression /could not be shown in full/. Input:
+   d69bfa3  FAIL: r82_workflow repeated_across_rows
+   d69bfa3  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   d69bfa3  FAIL: r82_workflow l1_programmatic_value
+   d69bfa3  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on 791c297: 8 of 10 checks pass
+   791c297  FAIL: r82_workflow repeated_across_rows
+   791c297  AssertionError [ERR_ASSERTION]: Synthetic Defect A: the repeated booking says so
+   791c297  FAIL: r82_workflow l1_programmatic_value
+   791c297  AssertionError [ERR_ASSERTION]: timed out waiting for Save and book the next: 3 is sent after a value set without an input event
+r82_workflow.js on 65991b8 (then the branch head): 10 of 10 checks pass
+   65991b8  PASS: r82_workflow current_versions
+   65991b8  PASS: r82_workflow duplicate_decisions
+   65991b8  PASS: r82_workflow repeated_ids
+   65991b8    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   65991b8    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   65991b8  PASS: r82_workflow repeated_across_rows
+   65991b8    r82 L1 Save and book the next: 1.5 refused, then 3 set without an input event is sent
+   65991b8    r82 L1 Save: 1.5 refused, then 3 set without an input event is sent
+   65991b8  PASS: r82_workflow l1_programmatic_value
+   65991b8  PASS: r82_workflow individual_decisions
+   65991b8  PASS: r82_workflow m1_rejection_casting_date
+   65991b8  PASS: r82_workflow m2_booking_time
+   65991b8  PASS: r82_workflow l1_validity_ownership
+   65991b8  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on 65991b8
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+
+Full real-API run on d69bfa3 (the evidence files committed in 58432e3)
+   bundle 8c03fa171ccf25f7 (14 files)
+   b14_recovery.js: 179 PASS, 0 FAIL (r55-r67, r69-r82; r82 had 7 checks)
+   walkthrough: 286 of 286, 91 screenshots, axe on 15 screens
+   r59_screens.js: 123 of 123, 19 screenshots (weld row: selected 15c15ee6…1436 v1, sent booking 15c15ee6…1436 version 1)
+   r77_rehearsal: 33 of 33
+   reconciliation totals, walkthrough days and expected export: unchanged (ids, timestamps and timings differ)
+
+A full real-API run started on 791c297 was stopped part-way, unscored, when Astra's R82 review arrived: the tablet files changed under
+it. Its partial output is not used.
+
+Astra's second R82 review: repeated IDs across pages
+(mocked server; R6X_WWW = that commit's wwwroot; the check list is the head's eleven checks)
+r82_workflow.js on R81: 0 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value individual_decisions m1_rejection_casting_date m2_booking_time l1_validity_ownership l1_range_order_wording 
+r82_workflow.js on a2ead37: 5 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on d69bfa3: 5 of 11 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on 791c297: 8 of 11 checks pass
+   failing: repeated_across_rows repeated_across_pages l1_programmatic_value 
+r82_workflow.js on 65991b8: 10 of 11 checks pass
+   65991b8  FAIL: r82_workflow repeated_across_pages
+   65991b8  locator.waitFor: Timeout 5000ms exceeded.
+r82_workflow.js on 7cb0375 (then the branch head): 11 of 11 checks pass
+   7cb0375  PASS: r82_workflow current_versions
+   7cb0375  PASS: r82_workflow duplicate_decisions
+   7cb0375  PASS: r82_workflow repeated_ids
+   7cb0375    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   7cb0375    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   7cb0375  PASS: r82_workflow repeated_across_rows
+   7cb0375    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
+   7cb0375  PASS: r82_workflow repeated_across_pages
+   7cb0375  PASS: r82_workflow l1_programmatic_value
+   7cb0375  PASS: r82_workflow individual_decisions
+   7cb0375  PASS: r82_workflow m1_rejection_casting_date
+   7cb0375  PASS: r82_workflow m2_booking_time
+   7cb0375  PASS: r82_workflow l1_validity_ownership
+   7cb0375  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on 7cb0375
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+
+Screenshots: the six R82 shots taken on 7cb0375 match the committed ones (r82_range_order_hi differs only in
+a few anti-aliased pixels and is kept as committed). The paging check takes no screenshot.
+A full real-API run started on 65991b8 was stopped part-way, unscored, when the paging fix began. Its partial output is not used.
+A full real-API run started on 7cb0375 was stopped part-way (in b14_recovery.js), unscored, when Astra's third R82 review arrived.
+
+Astra's third R82 review: a repeated ID after Refresh
+(mocked server; R6X_WWW = that commit's wwwroot; the check list is the head's twelve checks; repeated_after_refresh runs on a
+ server with through, which answers up to the FIRST booking with the ID asked, and on one without it)
+r82_workflow.js on R81: 0 of 12 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages repeated_after_refresh l1_programmatic_value individual_decisions m1_rejection_casting_date m2_booking_time l1_validity_ownership l1_range_order_wording 
+r82_workflow.js on a2ead37: 5 of 12 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages repeated_after_refresh l1_programmatic_value 
+r82_workflow.js on d69bfa3: 5 of 12 checks pass
+   failing: current_versions duplicate_decisions repeated_ids repeated_across_rows repeated_across_pages repeated_after_refresh l1_programmatic_value 
+r82_workflow.js on 791c297: 8 of 12 checks pass
+   failing: repeated_across_rows repeated_across_pages repeated_after_refresh l1_programmatic_value 
+r82_workflow.js on 65991b8: 10 of 12 checks pass
+   failing: repeated_across_pages repeated_after_refresh 
+r82_workflow.js on 7cb0375: 11 of 12 checks pass
+   7cb0375  FAIL: r82_workflow repeated_after_refresh
+   7cb0375  AssertionError [ERR_ASSERTION]: timed out waiting for server with through: both pages read again
+   7cb0375  (within the wait, the refreshed row did not show both copies marked "could not be shown in full"; Astra's report: only page 1
+   7cb0375   is read again, and Correct Entry sends Verify for the first copy)
+r82_workflow.js on bba52a9 (then the branch head): 12 of 12 checks pass
+   bba52a9  PASS: r82_workflow current_versions
+   bba52a9  PASS: r82_workflow duplicate_decisions
+   bba52a9  PASS: r82_workflow repeated_ids
+   bba52a9    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   bba52a9    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   bba52a9  PASS: r82_workflow repeated_across_rows
+   bba52a9    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
+   bba52a9  PASS: r82_workflow repeated_across_pages
+   bba52a9    r82 M1 refresh (server with through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (server without through): booking …0001 v1 shown last on page 2, Refresh read both pages again (3 row reads in all); both copies held, nothing sent
+   bba52a9  PASS: r82_workflow repeated_after_refresh
+   bba52a9  PASS: r82_workflow l1_programmatic_value
+   bba52a9  PASS: r82_workflow individual_decisions
+   bba52a9  PASS: r82_workflow m1_rejection_casting_date
+   bba52a9  PASS: r82_workflow m2_booking_time
+   bba52a9  PASS: r82_workflow l1_validity_ownership
+   bba52a9  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on bba52a9
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+     r79 M2 refresh to page 4 (server with through): 2 reads (1 through, 0 page by page)
+     r79 M2 refresh to page 4 (server without through): 5 reads (1 through, 3 page by page)
+
+Screenshots: the six R82 shots taken on bba52a9 match the committed ones (r82_range_order_hi differs only in a few
+anti-aliased pixels and is kept as committed). The paging and refresh checks take no screenshot.
+A full real-API run started on bba52a9 was stopped part-way, unscored, when Astra's fourth R82 review arrived.
+
+Astra's fourth R82 review: Refresh on a server that ignores through
+(mocked server; repeated_after_refresh now runs two layouts, pages [A] [A] [B] and pages [A, B] [A], each on a server that knows
+ through (it answers up to the FIRST booking with the ID asked) and on one that ignores it (it answers page 1))
+repeated_after_refresh on 7cb0375: fails at its first case
+   7cb0375  AssertionError [ERR_ASSERTION]: timed out waiting for one per page, pages [A] [A] [B], server with through: read again as far as it was shown
+repeated_after_refresh on bba52a9: three cases pass, Astra's case fails
+   bba52a9    r82 M1 refresh (one per page, pages [A] [A] [B], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (one per page, pages [A] [A] [B], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9    r82 M1 refresh (two per page, pages [A, B] [A], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   bba52a9  AssertionError [ERR_ASSERTION]: timed out waiting for two per page, pages [A, B] [A], server without through: read again as far as it was shown
+r82_workflow.js on bba52a9: 11 of 12 checks pass
+r82_workflow.js on 7cb0375: 11 of 12 checks pass
+   (65991b8, 791c297, d69bfa3, a2ead37 and R81 already failed the first case, so their counts above are unchanged)
+r82_workflow.js on the branch head: 12 of 12 checks pass
+   head  PASS: r82_workflow current_versions
+   head  PASS: r82_workflow duplicate_decisions
+   head  PASS: r82_workflow repeated_ids
+   head    r82 M1 Synthetic Defect A: booking …8230 repeated across rows: no decision, group holds only …8231
+   head    r82 M1 Synthetic Defect B: booking …8230 repeated across rows: no decision, group holds only …8232
+   head  PASS: r82_workflow repeated_across_rows
+   head    r82 M1 paging: booking …0001 v1 on pages 1 (quantity 1) and 2 (quantity 9): both held, nothing sent; …0002 selectable
+   head  PASS: r82_workflow repeated_across_pages
+   head    r82 M1 refresh (one per page, pages [A] [A] [B], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (one per page, pages [A] [A] [B], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (two per page, pages [A, B] [A], server with through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head    r82 M1 refresh (two per page, pages [A, B] [A], server without through): Refresh read the row again as far as shown (1 through, 1 page by page); both copies held, nothing sent
+   head  PASS: r82_workflow repeated_after_refresh
+   head  PASS: r82_workflow l1_programmatic_value
+   head  PASS: r82_workflow individual_decisions
+   head  PASS: r82_workflow m1_rejection_casting_date
+   head  PASS: r82_workflow m2_booking_time
+   head  PASS: r82_workflow l1_validity_ownership
+   head  PASS: r82_workflow l1_range_order_wording
+
+Earlier rounds' mocked checks on the branch head
+   r60_workflow.js: 4 of 4 checks pass
+   r61_workflow.js: 12 of 12 checks pass
+   r62_workflow.js: 10 of 10 checks pass
+   r63_workflow.js: 11 of 11 checks pass
+   r64_workflow.js: 7 of 7 checks pass
+   r65_workflow.js: 11 of 11 checks pass
+   r66_workflow.js: 10 of 10 checks pass
+   r67_workflow.js: 15 of 15 checks pass
+   r69_workflow.js: 16 of 16 checks pass
+   r70_workflow.js: 10 of 10 checks pass
+   r71_workflow.js: 6 of 6 checks pass
+   r72_workflow.js: 7 of 7 checks pass
+   r73_workflow.js: 6 of 6 checks pass
+   r74_workflow.js: 8 of 8 checks pass
+   r75_workflow.js: 9 of 9 checks pass
+   r76_workflow.js: 7 of 7 checks pass
+   r77_workflow.js: 6 of 6 checks pass
+   r78_workflow.js: 3 of 3 checks pass
+   r79_workflow.js: 9 of 9 checks pass
+   r80_workflow.js: 3 of 3 checks pass
+   r81_workflow.js: 3 of 3 checks pass
+     r79 M2 refresh to page 4 (server with through): 2 reads (1 through, 0 page by page)
+     r79 M2 refresh to page 4 (server without through): 5 reads (1 through, 3 page by page)
+
+Screenshots: the six R82 shots taken on the branch head match the committed ones (r82_range_order_hi differs only in a few
+anti-aliased pixels and is kept as committed). The paging and refresh checks take no screenshot.
+
+Full real-API run on a120a72 (Astra's fourth R82 review)
+   b14_recovery.js: 184 PASS lines, 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); r77_rehearsal 33 of 33; EXIT=0. Intermediate evidence.
+
+Complete check 1 (656800a): a Fable check and a Sonnet check of every page. Before = a120a72, after = 656800a
+   Period die table, a die whose machine-shift has no count     before: its rejects kept with no wheels (ranked worst)   after: left out, as on the tiles
+   Morning Top 3 with machine setting usage the largest          before: "Setting" first                                  after: setting left out; labels, not codes
+   Machine with only setting usage                               before: "Ran with rejects", zero never asked              after: zero must be confirmed
+   Old dashboard, GDC-only viewer, period from 7 Dec             before: 30 Nov note "Machine setting counts in CR"       after: no transfer note
+   Booking points screen in Hindi                                before: sheet rules, bridge and notes in English         after: Hindi
+   Full real-API run on 656800a: 184 PASS lines, 0 FAIL; walkthrough 286 of 286; R59 screens 123 of 123; r77_rehearsal 33 of 33; EXIT=0.
+   Intermediate evidence.
+
+Complete check 2 (364a249): a Sonnet check, then a Fable check. Before = 656800a, after = 364a249
+   Operator summary, CRAM 2 + MR 1 + setting 1                   before: "Rejected wheels 4"                              after: "Rejected wheels 3", "Setting usage (adds 0) 1"
+   Post Operations rejection with a casting date                 before: accepted                                         after: refused "The casting date and shift are recorded on rejects found at PT or FI."
+   Sheet CastingDayShift for points 1, 2, 3A, 4, 5               before: [false, true, false, true, true]                 after: [false, false, false, true, true]
+   Dashboard rate 29 / 20,000                                    before: 0.14% (toFixed on the binary value)              after: 0.15% (half away from zero, as the register)
+   Machine board, two counts that ran, one confirmed             before: "Ran, no rejects (confirmed)"                    after: not confirmed until both are (as the handover)
+   Hindi check (i18n_check.js)                                   before (a120a72): 1020 screen + 142 server sentences     after: 1030 screen + 187 server sentences (RegisterRules.cs read too)
+   "Reject · Warm-up × 2" in Hindi mode                          before: English labels inside the Hindi line            after: Hindi labels
+   Review table defect for setting usage                         before: "Setting" (category code)                        after: "Machine setting usage"
+   Unit 643 of 643; integration 265 of 265 on 364a249.
+
+Earlier rounds' mocked checks on 364a249: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10,
+   r71 6, r72 7, r73 6, r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); r82_workflow.js 12 of 12.
+
+Full real-API run on 364a249 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 184 PASS lines, 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation totals unchanged (only booking IDs differ); r77_rehearsal 33 of 33; EXIT=0.
+
+Screenshots on 364a249: r82_range_order_hi (wider filters), r82_m1_rejection_2031_02_29 and r82_m2_booking_time_2031_02_29 (the held
+card in view below the header) show the complete checks' layout and were replaced; the other three R82 shots are identical.
+
+Astra's fifth R82 review (e2817d4): M1-M4, three Low items, Hindi. Before = e2817d4 tablet, after = 3407708 and 40da311 (code under review)
+   r82_workflow.js new checks on the e2817d4 tablet (R6X_WWW): 0 of 4 pass
+     queue_boundary      FAIL  HOD queue: booking 1, repeated as booking 101, says it could not be shown in full
+     capped_refresh      FAIL  server with through: after the capped Refresh, booking 1 is still held
+     operator_summaries  FAIL  timed out waiting for the board says both copies are left out
+     m4_text_at_save     FAIL  the wheel number on screen is the one sent
+   The same checks on 3407708 and on 40da311: 4 of 4 pass; hindi_composed_labels passes (r82_workflow.js 17 of 17).
+   HOD queue, booking 101 repeats booking 1          before: booking 1 decidable (Approve sent)          after: Refresh only, nothing sent; booking 2 keeps Approve
+   Rework queue, booking 101 repeats booking 1       before: Rework PASS on booking 1                     after: no PASS/FAIL on booking 1; booking 2 keeps them
+   53-page row, page 52 repeats page 1, Refresh      before: 51 pages read, booking 1 decidable (Verify)  after: booking 1 still held, 51 pages and the note kept
+   Operator: copies of one booking (1 and 9) + 2     before: machine rejects 12                           after: 2, "2 bookings could not be shown in full and are not counted"
+   Operator: booking with no current version         before: page error on machineId, blank screen        after: drawn, said not shown in full, not counted
+   Show more returned bookings repeating an ID       before: later copy dropped, first kept Correct      after: both kept (201), neither can be corrected
+   Wheel number set without an input event           before: shown SYN-W-0002, sent SYN-W-0001            after: sent SYN-W-0002 (casting date and remarks too)
+   "A Casting reject found at PO on 8 Dec ..." (hi)  before: "PO पर 8 Dec को मिला Casting रिजेक्ट"       after: "पोस्ट ऑपरेशंस पर 8 Dec को मिला कास्टिंग डिफ़ेक्ट रिजेक्ट"
+   Hindi check: 1032 screen sentences and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed).
+
+Earlier rounds' mocked checks on 40da311: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10,
+   r71 6, r72 7, r73 6, r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); r82_workflow.js 17 of 17.
+
+Screenshots on 3407708: three new R82 shots (r82_queue_boundary_rework, r82_capped_refresh_held, r82_operator_repeated); the six
+earlier R82 shots are kept as committed (r82_range_order_hi differs only in anti-aliased pixels).
+
+First full real-API run on 3407708 (stopped, not scored)
+   b14_recovery.js stopped in r54_regressions m2: "timed out waiting for the first list on the board". The operator's list then
+   used the reviewers' full field check (submissionKnown); r54's production fixture carries no version stamps (submittedAt), so
+   the board held it back. 40da311 holds back only a repeated ID or a missing/ambiguous current version. shop_handover,
+   reviewer_cover, r53 and r54 (all nine checks) and r55-r59 then pass on 40da311 (mocked, run alone).
+   (An earlier start had failed at once: the Docker daemon was down after a container restart.)
+
+Full real-API run on 40da311 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 189 PASS lines (184 + five new r82 checks), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation totals unchanged (only booking IDs, run dates and the shift letter
+   of the reconciliation day differ); r77_rehearsal 33 of 33; EXIT=0.
+
+Astra's sixth R82 review (00bc7af): M1-M4 and the left-out wording. Before = 00bc7af tablet, after = 51dc7b2 + 3797496 (code under review)
+   r82_workflow.js new checks on the 00bc7af tablet (R6X_WWW): 0 of 5 pass
+     form_at_save          FAIL  shown Pass (chosen Fail with its event): Pass is sent
+     hidden_repeat_member  FAIL  server with through: after the capped Refresh (both copies beyond the cards shown), Confirm stays off
+     one_level_status      FAIL  the Submitted copy of the repeated ID is held
+     outbox_ambiguous      FAIL  matching copy first: 1 tablet record(s) left
+     operator_numbers      FAIL  the machine board counts 2, never 92 (shown: 29)
+   The same checks on 51dc7b2: 5 of 5 pass (r82_workflow.js 22 of 22; repeated_across_pages now expects the reason in the changed list).
+   Leak-test result chosen Fail, shown Pass (no event)    before: Fail sent (the last event's value)                after: Pass sent; the reverse case sends Fail
+   Transfer to PT chosen, FI shown (no event)             before: PT sent                                            after: FI sent
+   Count 50 put to 0 and remarks changed (no events)      before: form redrawn first, remarks of the last event sent after: 0 and the remarks shown are sent
+   "No rejects" ticked without an event                   before: not sent                                           after: noRejectsConfirmed true sent
+   Model changed without an event (others depend on it)   before: sent with the old model's choices                 after: held, redrawn, "check the form and press Save again"; second Save sends model 2
+   Chosen on page 52, copy on page 53, capped Refresh     before: Confirm on, the group sent with the repeated ID    after: held ("listed more than once"), Confirm off, a forced Confirm sends nothing
+   One level: one ID as Submitted and Returned            before: Submitted copy kept Ratify & approve              after: held; the other booking approved as before
+   Tablet entry, two server copies (matching first)       before: tablet copy removed                               after: kept (either order); one matching copy still removes it
+   Operator: quantity "9" (text) beside 2                 before: machine rejects 29 (text joined)                  after: 2, "1 entry could not be shown in full and is not counted."
+   Left-out wording                                       before: "2 bookings could not be shown in full and are not counted in these figures."
+                                                          after:  "2 entries could not be shown in full and are not counted."
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265).
+   Mocked r60-r81 on 51dc7b2: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10, r71 6, r72 7, r73 6,
+   r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS, 0 FAIL.
+   Screenshots (mocked, synthetic): r82_form_choice_moved, r82_hidden_repeat_member, r82_one_level_status.
+   Full real-API run on the working tree of 3797496 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 194 PASS lines (189 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (only IDs, times and the shift letter differ);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's seventh R82 review (1259cd9): M1-M4. Before = 1259cd9 tablet, after = 8ab407b (bundle fd04121bfa8fd2f4)
+   r82_workflow.js new checks on the 1259cd9 tablet (R6X_WWW): 0 of 4 pass
+     shifted_repeat         FAIL  server with through: after Refresh read [A, B, C, D] (copy of A on the next page), A has no Correct Entry
+     outbox_history         FAIL  version-1 records 3, 8: 1 tablet record(s) left
+     returned_case          FAIL  no Correct on any copy of the repeated returned ID
+     machine_board_confirm  FAIL  count 50 confirmed + machining reject of 3 without a machine: the board never confirms no rejects
+                                  (row: SYN-M1 50 0 Ran, no rejects (confirmed))
+   The same checks on 8ab407b: 4 of 4 pass (r82_workflow.js 26 of 26).
+   Row [A,B,C,A,E] shown to 4, becomes [A,B,C,D,A,E]     before: Refresh read 4, A released (Verify sent)      after: A held, nothing sent (with and without through);
+     (digest unchanged), Refresh                                                                                  the whole row read without the copy releases it
+   Tablet entry 3; one submission, version-1 records 3, 8  before: tablet entry removed (8, 3: kept)              after: kept in either order; one version-1 record of 3 removes it
+   Returned ID in lower and upper case (1 and 9),          before: Correct on both copies                        after: every copy held (3 cards), no Correct
+     lower copy also in the shift list
+   Count 50 confirmed + MC reject of 3 without a machine   before: "Ran, no rejects (confirmed)", reject counted   after: reject left out ("1 entry could not be shown in full and is not counted.");
+                                                           in the summary only                                    board "Ran; cannot be confirmed while an entry is not shown in full"
+   Count 50 with noRejectsConfirmed "false" (text)         before: "Ran, no rejects (confirmed)"                  after: count left out, "No count yet", 1 entry said left out
+   Hindi check: 1034 screen sentences and 187 server refusals (the new board state is a chip label, translated: "चली; जब तक कोई एंट्री
+   पूरी नहीं दिखती, पुष्टि नहीं हो सकती"). Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265).
+   Mocked r60-r81 on 8ab407b: all pass (r60 4, r61 12, r62 10, r63 11, r64 7, r65 11, r66 10, r67 15, r69 16, r70 10, r71 6, r72 7, r73 6,
+   r74 8, r75 9, r76 7, r77 6, r78 3, r79 9, r80 3, r81 3); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS, 0 FAIL.
+   Screenshots (mocked, synthetic): r82_shifted_repeat, r82_returned_case, r82_machine_board_confirm.
+   Full real-API run on 8ab407b (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 198 PASS lines (194 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's eighth R82 review (d9d117d): M1-M4, the returned hint and two walkthrough waits. Before = d9d117d tablet, after = 9335c28
+(bundle 11a2ed92802a7bdd)
+   r82_workflow.js new checks on the d9d117d tablet (R6X_WWW): 0 of 5 pass
+     receipt_ambiguous  FAIL  new count, ambiguous receipt and look-up: not refused as "a different entry" (state refused, code receipt_mismatch)
+     amended_history    FAIL  version 1 (3) and two version-2 records (5, 7): 1 tablet record(s) left
+     row_total          FAIL  server with through: the row counts 6 but 4 were read: A has no Correct Entry
+     board_capped       FAIL  1,000 of 1,001 listed, count 50 with no rejects ticked: no confirmation (row: SYN-M1 50 0 Ran, no rejects (confirmed))
+     zero_unreadable    FAIL  no confirmed zero production beside an unreadable count (row: SYN-M1 0 0 Confirmed zero production)
+   The same checks on the new code: 5 of 5 pass (r82_workflow.js 31 of 31).
+   Production 3; receipt and look-up list version-1     before: refused as "a different entry", Correct and     after: awaiting under its own number, "The server lists more than one original
+     records 3 and 8                                    Discard offered (Correct books it again under a new    or current version of this entry...", no Correct, no Discard; every send under
+                                                        number: 2 POSTs, 2 IDs)                                the original number
+   The same copy left refused by an earlier build       before: stays refused, Correct offered                  after: looked up again, back to awaiting under its own number
+   Tablet copy 3; server v1 3 and one v2 5 (amended)    before: copy removed                                    after: copy removed (a real amendment)
+   Tablet copy 3; server v1 3 and two v2 records 5, 7   before: copy removed                                    after: copy kept for reconciliation
+   [A,B,C,A,E] shown to 4; Refresh sends [A,B,C,D],     before: A released                                      after: A held, "This row counts 6 bookings, but 4 were read. ... press
+     no further page, row counts 6                                                                              Refresh." (with and without through); 4 of 4 releases it
+   1,000 of 1,001 listed; count 50, no rejects ticked   before: "Ran, no rejects (confirmed)"                   after: "Ran; cannot be confirmed while not every entry of the shift is listed"
+   1,000 of 1,001 listed; count 0                       before: "Confirmed zero production"                     after: "Count 0; cannot be confirmed while not every entry of the shift is listed"
+   Count 0 beside an unreadable count ("5", text)       before: "Confirmed zero production"                     after: "Count 0; cannot be confirmed while an entry is not shown in full"
+   Returned copy that cannot be shown in full           before: "Correct them here; ..."                        after: "Correct the entries that have a Correct button. If an entry cannot be
+                                                                                                               shown in full, refresh or ask the Quality Manager." (Astra's Hindi)
+   Walkthrough "the Quality Manager records being on the shift" and "day 1 shift A in the machining shop is Closed": before, one
+   reading of the screen (failed on Astra's first run, passed on its rerun); after, a bounded wait for that state (the second bound to
+   the machining shop, day 1, shift A and the server's answer for it, as check 09). Both PASS in this run.
+   Hindi check: 1039 screen sentences (1034 + 5) and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed
+   since 364a249: 265 of 265). Mocked r60-r81: all pass with the same counts; shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): r82_receipt_ambiguous, r82_row_total, r82_board_capped.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 203 PASS lines (198 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's ninth R82 review (2a88bb0): M1, M2, the QM wording, the returned hint and two intermittent checks. Before = 2a88bb0 tablet,
+after = bf746cb (bundle 662795f2ad6353a6)
+   r82_workflow.js new checks on the 2a88bb0 tablet (R6X_WWW): 0 of 2 pass
+     later_booking  FAIL  timed out waiting for B is sent although A is unresolved
+     visible_hold   FAIL  timed out waiting for one card for A, with its entry number
+   The same checks on the new code: 2 of 2 pass (r82_workflow.js 33 of 33).
+   A (production 3) with a receipt listing version-1    before: sends [A, A]; B (5) never leaves the tablet      after: A, then B; B is cleared, A kept awaiting
+     records 3 and 8; B (5) saved one second later                                                             under its own number, checked again with backoff
+   A ambiguous and listed by the server (receipt,       before: the tablet card hidden; a generic "could not    after: one card under A's number with the explanation and
+     look-up and shift list)                            be shown in full" server card instead                    "Show this entry number to the Quality Manager.", only
+                                                                                                               "Check now"; no Correct, no Discard
+   Board and summary while A waits                      before: A's server copy counted as "not shown in full"  after: "1 entry awaits a check of its version history and is not
+                                                                                                               counted."; no machine confirmed ("Ran; cannot be confirmed
+                                                                                                               while an entry awaits a check of its version history")
+   Ambiguous-history explanation                        before: "The server lists more than one original ..."  after: Astra's wording and Hindi ("This entry cannot be confirmed
+                                                                                                               because its version history is unclear. ...")
+   Returned-bookings hint when a copy is held           before: "... that are not in the list above. ..."        after: "Bookings that a reviewer sent back to you. ..."
+   Walkthrough, final Close of GDC day 2 shift B: before, approveAll stopped when no button was drawn (failed once on Astra's run with
+   15 awaiting); after, approve until the server lists nothing of the shift awaiting a decision (bounded at 30 s), then the same strict
+   Close assertion. PASS in this run.
+   R70 m3_group_first_under_one_lock: not reproduced (25 of 25 isolated runs under CPU load; 700 cross-tab storage/lock trials, 0 stale
+   reads). Its failure now reports presses, groups and whether this tab saw the group record. Cause not established.
+   Hindi check: 1040 screen sentences (1039 - 1 removed hint + 2 waiting notes) and 187 server refusals. Unit 643 of 643. Integration
+   not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r81: all pass with the same counts; shop_handover,
+   reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): r82_receipt_ambiguous (new wording), r82_visible_hold.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 205 PASS lines (203 + 2 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; EXIT=0. The SQL Server container was started again first (its daemon was down after a container restart).
+
+Astra's tenth R82 review (443a062): M1-M3, the waiting chips, L1 and the R70 diagnostic; and the owner's Title Case headings.
+Before = 443a062 tablet, after = 013b25a (bundle c9bca1c3cb8ca99e)
+   r82_workflow.js new checks on the 443a062 tablet (R6X_WWW): 0 of 5 pass
+     change_station     FAIL  start screen: no Correct for A
+     correct_recheck    FAIL  no correction sent for the ambiguous entry
+     returned_twice     FAIL  shift screen: A is not listed as returned (Returned to me (2) ...)
+     held_confirmation  FAIL  no "(confirmed)" on the waiting card
+     waiting_chips      FAIL  timed out waiting for en 50: the chip "Ran — confirmation pending"
+   The same checks on the new code: 5 of 5 pass (r82_workflow.js 38 of 38).
+   A ambiguous, returned, start screen ("Change      before: A listed with Correct                       after: A left out of the returned card; no Correct,
+     station")                                                                                          no rebook, nothing sent
+   A becomes ambiguous while its correction form     before: the correction is sent (POST /versions)    after: nothing sent; "... its version history is unclear ..."
+     is open; Save                                                                                       in the form
+   A returned twice (a / A) and ambiguous            before: "Returned to me (2)" with both copies         after: one tablet card for A; no returned copies, no
+                                                                                                         missing-entry note, on the shift and start screens
+   Held production entry with "No rejects"           before: "No rejects on this machine this shift       after: "No rejects was selected when this entry was saved.
+                                                     (confirmed)"                                        Confirmation is pending."
+   Waiting chips                                     before: "Ran; cannot be confirmed while an entry      after: "Ran — confirmation pending" / "Count 0 — confirmation
+                                                     awaits a check of its version history"             pending" (Astra's Hindi)
+   Headings (English)                                before: sentence case ("Returned to me (2)")         after: Title Case ("Returned to Me (2)", "Hand Over / Close
+                                                                                                         My Shift"); file names and codes kept as written; Hindi
+                                                                                                         unchanged
+   Walkthrough, final Close of GDC day 2 shift B: before, approveQueue could return ok: false (or an unbounded inner read) and the
+   Close was still attempted; after, every inner step is bounded by the 30 s deadline, a failed or timed-out read counts as not done,
+   and Close runs only when the queue is ok. The GDC correction sequence's remaining immediate approval-list reads are bounded
+   state checks. PASS in this run.
+   R70 m3_group_first_under_one_lock: the check now records the group slot as read at the locked decision point (relative to the
+   other tab's write and release) and the order of group and individual requests. Not reproduced here; the assertion is strict.
+   Hindi check: 1041 screen sentences (1040 + the M3 sentence) and 187 server refusals. Unit 643 of 643. Integration not rerun
+   (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass with the same counts (r82 38); shop_handover,
+   reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): every r82 shot retaken (Title Case); new: r82_held_confirmation, r82_waiting_chip.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 210 PASS lines (205 + 5 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 differences, all booking IDs);
+   r77_rehearsal 33 of 33; exit code 0. Two earlier runs on drafts stopped on sentence-case test expectations; one was a real defect
+   (the reconciliation heading changed the workbook file name), fixed before this run.
+
+Astra's eleventh R82 review (e525311): M1-M3, L1, L2, the quoted option and the R70 diagnostic.
+Before = e525311 tablet and walkthrough helpers, after = 9efa806 (bundle e5e7a542cfd30933)
+   r82_workflow.js new tablet checks on the e525311 tablet (R6X_WWW): 0 of 5 pass
+     during_lock         FAIL  nothing sent to /rebook after the booking became ambiguous
+     read_error_correct  FAIL  no correction sent while the tablet could not check
+     read_error_rebook   FAIL  nothing sent to /rebook while the tablet could not check
+     fresh_start         FAIL  Correct for B only
+     heading             FAIL  the wheel number exactly as stored: ["Leak Test · Wheel Syn-Abc-007 · Fail", "Leak Test · Wheel Syn-Wheel · Fail"]
+   approval_deadline on the e525311 walkthrough helpers (loaded with the same export added, nothing else changed):
+     the helper returned { ok: false, left: 1 } and the slow dialog's OK was clicked afterwards (1 click)
+   The same six checks on the new code: 6 of 6 pass.
+   Rebook waits for another tab's lock; the booking     before: POST /rebook sent                          after: nothing sent; "... its version history is unclear ...";
+     becomes ambiguous meanwhile                                                                          the request keeps its number under "Pending rebooks" and is
+                                                                                                          sent unchanged once the booking is clear
+   Correction / rebook open; booking becomes ambiguous  before: sent (the outbox in memory was taken as      after: nothing sent; "This tablet could not check the saved
+     and every fresh read fails                         still clear)                                       entry. Nothing was sent. Try again or ask the Quality
+                                                                                                          Manager." (Astra's Hindi); the form keeps its values
+   Correct pressed while reads fail                     before: the form opened (read from the code: the   after: nothing opens; the same sentence
+                                                        check stops at its first assertion on e525311)
+   Fresh load, no open shift, ambiguous A and clear B   before: Correct and rebook for A and B             after: for B only
+     returned
+   Leak test, wheel syn-abc-007                         before: "Leak Test · Wheel Syn-Abc-007 · Fail"     after: "Leak Test · Wheel syn-abc-007 · Fail"
+   Held production card                                 before: No rejects was selected ...                after: "No rejects" was selected ... (Hindi unchanged)
+   Walkthrough approval helpers: before, the deadline bounded only how long approveQueue waited, and an approval dialog opened
+   after it could still be confirmed; after, approveAll and dialogOk check the deadline immediately before each approval click,
+   a dialog reached late is cancelled, and approveQueue waits for its own steps to stop before it returns.
+   R70 m3_group_first_under_one_lock: the diagnostic (sent counts, the group record seen now, the slot reads at the locked
+   decision point, the requests in order) is now added to every failure of the sequence, timeouts included.
+   Hindi check: 1042 screen sentences (1041 + "This tablet could not check the saved entry. ..."; the M3 sentence, which now opens
+   with a quote mark, is collected again) and 187 server refusals. Unit 643 of 643. Integration not rerun (no server file changed
+   since 364a249: 265 of 265). Mocked r60-r82: all pass with the same counts (r82 44); shop_handover, reviewer_cover, r53-r59
+   standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_rebook_during_lock, r82_read_error_correct, r82_read_error_rebook, r82_fresh_start,
+   r82_heading_wheel_number; r82_held_confirmation shows the quoted option.
+   Full real-API run on this code (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 216 PASS lines (210 + 6 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ, and the shift chosen,
+   C instead of B); r77_rehearsal 33 of 33; exit code 0.
+
+Astra's twelfth R82 review (17d87b4): M1 Cancel during a wait, L1 bounded approval clicks, L2 the inserted identifier only, L3 the R70 diagnostic.
+Then a complete Fable check of the first correction (0ac7c5d); its findings are fixed in 7ba0c34.
+Before = 17d87b4 tablet and walkthrough helpers, after = 7ba0c34 (bundle e94ec4ff448b5614)
+   r82_workflow.js new tablet checks on the 17d87b4 tablet (R6X_WWW): 0 of 3 pass
+     cancel_during_lock   FAIL  A: nothing sent to /rebook after Cancel
+     cancel_during_read   FAIL  no correction sent after Cancel
+     heading_label        FAIL  ["Leak Test · wheel wheel · Fail", "Leak Test · Wheel fail · Fail"]
+   approval_actionable on the 17d87b4 walkthrough helpers: FAIL, the helper returned 14220 ms after the deadline
+   cancel_during_lock on the 0ac7c5d tablet (before the Fable fixes): FAIL, A: nothing new kept for a send cancelled while it
+     waited for the lock (the Fable Medium)
+   The same four checks on 7ba0c34: 4 of 4 pass ("helper back 18 ms after it, dialog cancelled, no OK clicked; read stopped at
+     803 ms (deadline 800), filter at 702 ms (deadline 700)").
+   Book again waits for another tab's rebook lock;     before: POST /rebook sent when the lock was free      after: nothing kept, nothing sent
+     Cancel pressed
+   Book again: request kept, second check held;         before: (not reached: the 17d87b4 tablet sends     after: nothing sent; the request keeps its number under
+     Cancel pressed                                     in part A already)                                 "Pending rebooks"; 'Cancelled. Nothing was sent. The request
+                                                                                                          is kept on this tablet under "Pending rebooks".' (Hindi too);
+                                                                                                          only the "Pending rebooks" card is drawn again
+   Correction waits for its read of the saved entries;  before: POST /versions sent after the read          after: nothing sent
+     Cancel pressed
+   Ordinary Save; Cancel pressed while it is saved      before (read from the code, no check): the next    after: saved (as before); the screen the person moved to stays;
+                                                        form was drawn over the screen moved to            a failure is shown there as a message
+   Leak test, wheel number "wheel"                      before: "Leak Test · wheel wheel · Fail"           after: "Leak Test · Wheel wheel · Fail"
+   Walkthrough approval: OK enabled only after the      before: OK clicked 1,059 ms after the deadline     after: no click; the dialog is cancelled; the helper returns
+     deadline (Astra: disabled 1.8 s, deadline 1 s)     (Astra)                                            soon after the deadline
+   R70 m3_group_first_under_one_lock: the approval-confirmation wait and the group-slot wait are now inside the diagnostic,
+   which also reports the message shown and the group slots left. The assertion stays strict.
+   Fable check of 0ac7c5d: 1 Medium (written after Cancel), 6 Low, 3 nits; 9 fixed, 1 intended (callers that are not form sends
+   pass no form check).
+   Hindi check: 1043 screen sentences (1042 + the "Cancelled. Nothing was sent. ..." sentence) and 187 server refusals.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass
+   (r82 48); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_cancel_during_lock, r82_cancel_during_read, r82_heading_label.
+   Full real-API run on 7ba0c34 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 220 PASS lines (216 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs differ); r77_rehearsal 33 of 33;
+   exit code 0. A first run on 0ac7c5d was discarded (register.js was edited during it, so the B14 H2 repair check failed).
+
+Astra's thirteenth R82 review (dd113c8): M1 a failed ordinary Save after Cancel, L1 an operation code the catalogue no longer
+lists, L2 stored marker characters.
+Before = dd113c8 tablet (bundle e94ec4ff448b5614), after = 7e4597d (bundle 00bf6b621d7d9383)
+   r82_workflow.js new checks on the dd113c8 tablet (R6X_WWW): 0 of 3 pass
+     save_failed_after_cancel  FAIL  (a) store succeeded: passes; (b) store failed: no "not saved" note (timed out)
+     operation_fallback        FAIL  ["Rework · Bore × 1 Operation", "Rework · Grind and Polish × 2 Operations"]
+     marker_data               FAIL  wheel number "SYNW-7" shown as "SYNW-7" (the character removed)
+   The same three checks on 7e4597d: 3 of 3 pass.
+   Production entry of 47; Save; Cancel while the     before: form gone; message "Not saved: this tablet   after: "This entry was not saved or sent. Please enter it
+     tablet stores it; the store fails                could not store the entry, so it is NOT recorded.  again. If the problem continues, write it on the paper slip
+                                                      Your values are still here. Try Save again; if it  and inform the Quality Manager." (Astra's Hindi too); a note
+                                                      fails again, write it on the paper slip and tell   "An entry was not saved" naming "Production · SYN-M1: 47"
+                                                      the Quality Manager." (a 5 s message only)         stays on the shift and Start screens until "I have entered
+                                                                                                         it again"; nothing sent or kept
+   The same, the store succeeds                       before: kept, sent once, screen stays              after: the same
+   The same, the form still open                      before: "Not saved: ... Your values are still     after: the same (unchanged while the form is open)
+                                                      here. Try Save again ..."
+   Grouped rework, operation "bore" not in the        before: "Rework · Bore × 1 Operation"              after: "Rework · bore × 1 Operation"
+     catalogue
+   Grouped rework, catalogue name "grind and polish"  before: "Rework · Grind and Polish × 2 Operations" after: the same
+   Wheel number / remarks with U+E000, U+E001 or both before: the characters removed                     after: shown exactly as stored
+   Hindi check: 1051 screen sentences (1043 + 8 new) and 187 server refusals.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of
+   265). Mocked r60-r82: all pass (r82 51); shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_save_failed_after_cancel, r82_operation_fallback.
+   Full real-API run on 7e4597d (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 223 PASS lines (220 + 3 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (16 booking IDs, the dates and the shift chosen,
+   A instead of C, differ); r77_rehearsal 33 of 33; exit code 0.
+
+Astra's fourteenth R82 review (0d13082): M1 the failed-entry warning loses its shift and disappears, M2 the instructions after a
+failed local correction, L1 the time shown is the failure's, L2 the warnings stay in memory after sign-out.
+Before = 0d13082 tablet (bundle 00bf6b621d7d9383), after = 9fe2711 (bundle d485bb73502f022c)
+   r82_workflow.js new and changed checks on the 0d13082 tablet (R6X_WWW): 0 of 5 pass
+     save_failed_after_cancel     FAIL  (b) the instruction "Please enter it again" names no shift
+     failed_entry_context         FAIL  card "Production · SYN-M1: 47 · Save pressed at 06:19 AM": no station, day or shift, and the
+                                        failure's time (Save was pressed at 06:09; the clock moved on 10 minutes while the store waited)
+     failed_entry_handover        FAIL  the handover screen shows no warning (Close my shift on)
+     failed_entry_not_kept        FAIL  no word that the note is not kept
+     failed_correction_variants   FAIL  store failure: the instruction right, no "correction" label; original removed meanwhile:
+                                        "This correction was already saved (in another tab or earlier) ..." and no warning; newer version:
+                                        "... Reload this page, then enter it again."
+   The same five checks after: 5 of 5 pass.
+   Failed new entry (47, shift S1), then          before: "Please enter it again", entry and failure     after: card names "Machining · Tue, Mar 2 2032 · shift
+     shift S2, EN→HI→EN switch                    time only; gone after the language switch          S1", "New entry", "Save pressed at" the press time;
+                                                                                                     "Enter it again only in the shift shown here ..."; kept
+                                                                                                     after both reloads (in Hindi too), still naming S1
+   Another person signed in on the tablet          before: (no warning after any reload)             after: no warning; the same person again: the warning
+   Failed new entry, then Handover                 before: no warning, Close my shift on              after: the warning above the Close card, "1 entry of this
+                                                                                                     shift was not saved on this tablet ...", Close off;
+                                                                                                     "Recorded on paper and informed the Quality Manager"
+                                                                                                     removes it (from the tablet too) and Close is on
+   The tablet cannot keep the warning              before: (memory only, no word)                     after: "This tablet could not keep this note: it goes when
+                                                                                                     the page is reloaded. Write the entry on the paper slip now."
+   Correction 40 → 47, store fails after Cancel    before: correction instruction; 40 kept            after: the same, with "Correction of an entry on this
+                                                                                                     tablet" and "I have corrected it again"
+   Correction, original removed meanwhile          before: "This correction was already saved (in     after: "This entry has changed or is no longer on this
+                                                    another tab or earlier) ..."                      tablet. Your correction was not saved. Check your entries
+                                                                                                     before trying again. If you are unsure, ask the Quality
+                                                                                                     Manager."; the list read again (the 40 no longer listed)
+   Correction, newer register version              before: "... Reload this page, then enter it       after: "This correction was not saved. Reload the register,
+                                                    again."                                           find the original entry and correct it again. If you
+                                                                                                     cannot find it, ask the Quality Manager."; 40 kept
+   Sign-out                                        before: notSaved left in memory                    after: resetPersonState clears notSaved and the resolved set
+   Hindi check: 1063 screen sentences (1051 - 4 + 16) and 187 server refusals.
+   Walkthrough T21 (two tabs correcting one retired entry) now expects "This entry has changed or is no longer on this tablet, so
+   your correction was NOT saved ..." and no "already saved" (e6a3ae0); the behaviour (one stored, Save off) is unchanged.
+   Unit 643 of 643. Integration not rerun (no server file changed since 364a249: 265 of 265). Mocked r60-r82: all pass (r82 55);
+   shop_handover, reviewer_cover, r53-r59 standalone: 47 PASS.
+   Screenshots (mocked, synthetic): new r82_failed_entry_context, r82_failed_entry_handover, r82_failed_correction_changed;
+   r82_save_failed_after_cancel shows the new card.
+   Full real-API run on e6a3ae0 (the evidence JSON files and top-level screenshots come from this run)
+   b14_recovery.js: 227 PASS lines (223 + 4 new), 0 FAIL; walkthrough 286 of 286 (91 screenshots, axe on 15 screens);
+   R59 screens 123 of 123 (19 screenshots); R59 reconciliation numbers unchanged (only the 16 booking IDs differ; shift A as
+   before); r77_rehearsal 33 of 33; exit code 0. A first run on 9fe2711 failed only T21 on the old wording (285 of 286).

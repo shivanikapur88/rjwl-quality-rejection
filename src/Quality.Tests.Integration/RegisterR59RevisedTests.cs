@@ -96,6 +96,11 @@ public sealed partial class RegisterTests
         Assert.Equal((5, 3, 4), (f.GetProperty("rejectedApproved").GetInt32(), f.GetProperty("warmUpApproved").GetInt32(), f.GetProperty("settingApproved").GetInt32()));
         Assert.Equal((3, 2), (f.GetProperty("reworkOperationsApproved").GetInt32(), f.GetProperty("rcmOperationsApproved").GetInt32()));
         Assert.Equal((0, 0, 0), (f.GetProperty("awaitingVerification").GetInt32(), f.GetProperty("awaitingApproval").GetInt32(), f.GetProperty("adjustmentsAwaitingApproval").GetInt32()));
+        // R82 (Fable/Sonnet check): the morning Top 3 lists defects only; setting usage (4, the largest quantity) adds 0 and is not one
+        var top = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("topDefects").EnumerateArray()
+            .Select(t => (Defect: t.GetProperty("defect").GetString(), Qty: t.GetProperty("qty").GetInt32())).ToList();
+        Assert.DoesNotContain(top, t => t.Defect == RejectCategory.Setting);
+        Assert.Equal(5, top.Sum(t => t.Qty));                                                    // 3 Warm-Up + 2 Cold Shot
 
         // the sheet bridge: GDC printed subtotal 2 beside the headline 5; setting usage 4 adds 0; RCM once inside total rework
         var views = (await Get(fl.Pqm, $"/api/register/sheets/views?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;

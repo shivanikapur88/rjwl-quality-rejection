@@ -1,0 +1,99 @@
+R87   |   SAM'S SHOP-FLOOR REVIEW
+Synthetic examples only. Please review on a desktop or laptop.
+
+1. Extract the ZIP. Open 01-TRY-IN-BROWSER.html with Chrome or Edge.
+   No installation, Node.js or internet connection is needed for the demo.
+   Email previews may hide interactive content. If your browser blocks local
+   HTML, keep its settings in place and open 02-Screens.pdf instead.
+   Choose your language first. Changing it restarts practice. The register
+   controls are bilingual. The practice guide and calculator are in English.
+2. Choose Machining line and S1. Start without ticking machines. Choose the
+   machine on each applicable entry. Use Change station to try S2 or GDC.
+3. Choose Reject, SYN-M1 and Machining defect. Pick Bearing Bore O/S and
+   SYN-MODEL-P83. Select cavity 1. Try saving with no casting date. Then use
+   10 December 2026. Check the optional detection date and time.
+   Filter for CHATTERING without selecting it. Save should stop and name
+   the hidden selection. Clear the filter, confirm Bearing Bore O/S and save.
+   MR and CRAM require a readable cavity. If unreadable, keep the wheel on
+   HOLD for the Section Incharge. Each rejected wheel needs its own punch.
+4. Check the defect breakdown in My Bookings and the detail in My Entries.
+   Correct the defect to CHATTERING. Check that the quantity stays at 1.
+   Try CRAM separately. It does not increase the machining MR count.
+5. Choose Machine setting usage and record 4 on the same model. Enter a
+   production count of 50 for this model. Open Practice entries & machining
+   calculations. Gross gives 1 / 46 = 2.17%. Net gives 1 / 50 = 2.00%.
+   Try the shift filter. The separate worked example uses different numbers.
+6. Open Rework, pick point 3B, Welding and a reason. Check work location.
+   Save once per weld. Check the operations at point 3A as well.
+7. Change to GDC casting cell, S2. Check SYN-G1, a casting defect, model
+   and cavity. Check the 25 choices and the one-wheel rule. At PT, also
+   check the casting shift options. This demo assumes S1/S2 both before
+   and from 14 November 2026. Confirm the earlier schedule separately.
+   Use Reset to clear practice entries.
+8. Review Worked-shift.xlsx. Cavity and customer/model totals include
+   SETTING. The formula subtracts it from both gross production and rejects.
+   The worked shift fixes gross production at 200. After 4 setting wheels,
+   net production is 196. The 6 MR rejects leave 190. The target is
+   6 / 196 = 3.06%. The workbook shows how dividing by the raw punch
+   gives 3.06% for 196 net or 3.00% for 200 gross. The browser keeps
+   the same punch when you switch its basis. For the same physical
+   shift enter either 200 gross or 196 net, never both.
+   In Plant Head review, blank production means no approved count. A zero
+   means an approved zero. Change requires counts at both points.
+   A dash means the rate cannot be confirmed. Check production for
+   each date, shift and model with MR or setting before combining.
+   If editing Worked-shift.xlsx, use existing rows and the four listed
+   model and cavity pairs. DENT and DENT MR both count. Check row 10 of
+   Machine shop MR before using any totals. CHECK means rates are withheld.
+   The separate machine-master file is blank. Please return machine details
+   only via an approved private channel. Keep real data out of the demo.
+
+MANAGEMENT REPORT  |  SCREENS 21–22
+Open Management Report at the top. Expand the sections and try Print or save
+PDF. For a ready-to-read copy, open Management-review.pdf.
+Open Instructions and Excel Downloads for Management-review.xlsx.
+This is a fixed June 2031 example, separate from practice entries. Review
+the two percentage bases, Pareto order and the count by cavity. Changes
+compare approved figures with the baseline shown in UTC. The signed DPR
+remains in use. Empty queues and decision sections have no sample events.
+
+TRY THE NEW CONTROLS  |  SCREENS 13–20
+- Report entry links a problem to the selected booking. Report a Problem
+  works without a booking. Pick one of the eight reasons. Check Alerts,
+  then open QM preview and mark the problem resolved. Check Alerts again.
+  Only the connected register shares reports with Quality. The browser demo simulates this.
+  Reports and entries in this demo disappear on reset or reload.
+- Preview handover shows what to check before closing. It closes no shift.
+- Within two minutes, repeat the last MR entry exactly. Check for the warning.
+  Save again only for a different wheel. Help gives instructions for the task.
+- Change a field and use Back or My Shift Summary. Cancel in the dialog
+  keeps your changes. Discard changes leaves the form. An ordinary Save
+  already pressed may finish even if you leave. Check My Entries first.
+- Check the last save time, machine and queue message. Practice replies
+  are simulated. For a real entry awaiting confirmation, do not enter it again.
+
+- Open Repeat last entry after a rejection or rework. Check the new punch
+  before saving. Detection time and remarks start blank.
+- Type part of a defect name or choose a recent defect. Press Keep draft,
+  then Resume draft. Finish or discard drafts before handover.
+- Use Record HOLD on a rejection. Type a synthetic wheel tag. Leave the form
+  without saving a reject. In QM preview open HOLD register, choose Mark
+  resolved and enter the cavity confirmed by the Section Incharge.
+  Resolving a HOLD never creates a punch. Check the shift checklist too.
+
+PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
+- Should the plant make detection time mandatory on every rejection?
+- Are the rework operations and causes correct? Is a count above one ever
+  allowed for non-welding operations and machine setting usage?
+- For 200 machined including 4 setting and 6 other MR rejects, what does
+  the operator enter as production? 200, 196 or another figure?
+- Are the two MR totals and the model/customer breakdown correct?
+- Which machine numbers, names, stations and service dates are needed?
+
+LIMITS
+The register keeps optional detection time separately from receipt time. The reviewed build
+adds the defect summary and a monthly Excel comparison under Sheets for
+authorised users. No official DPR formula has changed. Practice includes
+synthetic entries before approval. Its workbook is a separate example.
+The demo has no live authentication, handover, approval or synchronisation.
+No trial or installation is authorised by this review.

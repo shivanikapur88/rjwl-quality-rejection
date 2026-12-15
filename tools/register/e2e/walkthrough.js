@@ -14,7 +14,7 @@ const BASE = process.argv[2] || 'http://127.0.0.1:5091';
 const OUT = process.argv[3] || 'register-e2e';
 const AXE = process.argv[4] || '';
 const SHOTS = path.join(OUT, 'screenshots');
-fs.mkdirSync(SHOTS, { recursive: true });
+if (require.main === module) fs.mkdirSync(SHOTS, { recursive: true });   // Astra R82 (eleventh review) L2: the helpers can be loaded by a check
 const VIEW = { phone: { width: 390, height: 844 }, tablet: { width: 800, height: 1280 }, landscape: { width: 1280, height: 800 }, desktop: { width: 1440, height: 900 } };
 const VIEW_NAME = { phone: 'phone 390×844', tablet: 'Android tablet portrait 800×1280', landscape: 'Android tablet landscape 1280×800', desktop: 'desktop 1440×900' };
 const axeSrc = AXE && fs.existsSync(AXE) ? fs.readFileSync(AXE, 'utf8') : null;
@@ -109,7 +109,7 @@ async function axe(page, label) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ operator steps
-const onStart = page => page.locator('h2', { hasText: /^(Start your shift|अपनी शिफ्ट शुरू करें)$/ }).isVisible();
+const onStart = page => page.locator('h2', { hasText: /^(Start your shift|अपनी शिफ्ट शुरू करें)$/i }).isVisible();
 async function startShift(page, { station, shift = 'A', date, machines = [] }) {
   if (!(await onStart(page))) { await page.getByRole('button', { name: 'Change station or machines' }).click(); await page.waitForSelector('select[name=date]'); }
   await page.locator('label.choice', { has: page.locator('input[name=station]'), hasText: station }).locator('input').check();
@@ -192,35 +192,177 @@ async function closeMyShift(page) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ reviewer steps
-async function qmFilter(page, view, { shop, date, shift }) {
-  await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click();
-  await settle(page);
+/** R82 (Astra R81 L1, L2): every handover the page reads, by exactly the shop, day and shift asked (the last answer of each), so a
+ *  check binds what the card shows to the answer for the shift it means. */
+const HO = new WeakMap();
+function watchHandover(page) {
+  if (HO.has(page)) return;
+  const seen = new Map(); HO.set(page, seen);
+  page.on('request', async request => {
+    const u = new URL(request.url());
+    if (!u.pathname.endsWith('/api/register/shifts/handover') || request.method() !== 'GET') return;
+    const k = [u.searchParams.get('shopId'), u.searchParams.get('productionDate'), u.searchParams.get('shiftCode')].join('|');
+    // A refresh invalidates the last result immediately. A late older answer cannot replace it.
+    const slot = { answer: null };
+    seen.set(k, slot);
+    try {
+      const r = await request.response();
+      if (r?.status() === 200) slot.answer = await r.json();
+    } catch { /* a cancelled request leaves this slot empty */ }
+  });
+}
+async function closeHandover(page) {
+  HO.get(page).clear();
+  await page.getByRole('button', { name: 'Close shift', exact: true }).click();
+}
+/** The QM's handover screen as drawn: the filters (shop, day, shift), the card's chip, its rows of who worked, the operators whose
+ *  handover is not confirmed, the exceptions listed and whether a Close shift button is there. */
+const handoverState = page => page.evaluate(() => {
+  const f = document.querySelectorAll('.filters select'), d = document.querySelector('.filters input[type=date]');
+  const card = [...document.querySelectorAll('section.card')].find(c => (c.querySelector('h2')?.textContent || '').toLowerCase() === 'handover and shift close');
+  return { shop: f[0]?.value ?? null, date: d?.value ?? null, shift: f[1]?.value ?? null, card: !!card,
+    closedChip: !!card?.querySelector('.chip.ok'), chip: card?.querySelector('.chip')?.textContent.trim() ?? null,
+    closeBtn: !!card && [...card.querySelectorAll('button')].some(b => b.textContent.trim() === 'Close shift'),
+    rows: card ? [...card.querySelectorAll('table tbody tr')].map(tr => [...tr.children].map(c => c.textContent.trim())) : [],
+    pending: card ? [...card.querySelectorAll('.note.warn li > span')].map(x => x.textContent.trim()) : [],
+    exceptions: card ? [...card.querySelectorAll('ul:not(.list) > li')].map(x => x.textContent.trim()) : [] };
+});
+/** R82 (Astra R81 L1, L2): waits (bounded) until the handover screen shows exactly the shop, day and shift `want`, the server's last
+ *  answer for that very shift is in, and `pred(state, answer)` holds; on timeout it says so (ok false, with the last state seen and a
+ *  capture of the card), never passing on another shift's screen or on a screen drawn before the answer it needs. */
+async function waitHandover(page, want, pred, name, ms = 30000) {
+  watchHandover(page);
+  const key = [want.shop, want.date, want.shift].join('|'), end = Date.now() + ms;
+  let s = null, api = null;
+  while (Date.now() < end) {
+    s = await handoverState(page).catch(() => null); api = HO.get(page).get(key)?.answer || null;
+    if (s && s.card && s.shop === want.shop && s.date === want.date && s.shift === want.shift && api
+      && String(api.shopId) === want.shop && api.productionDate === want.date && api.shiftCode === want.shift
+      && s.chip === 'Shop-shift: ' + api.status && pred(s, api)) return { ok: true, s, api, detail: '' };
+    await page.waitForTimeout(250);
+  }
+  if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
+  return { ok: false, s, api, detail: `timed out after ${ms / 1000} s; screen ${s ? [s.shop, s.date, s.shift, s.chip].join(' / ') : 'unread'}; server ${api ? api.status : 'no answer for ' + key}` };
+}
+/** R82 (Astra's eighth review, low): waits (bounded) until the screen's text matches `re` (and, given, `pred(text)` holds); on
+ *  timeout it says so (ok false, with the start of the last text seen and a capture), never passing on an earlier screen. */
+async function waitScreen(page, re, name, ms = 30000, pred = null) {
+  const end = Date.now() + ms;
+  let t = '';
+  while (Date.now() < end) {
+    t = await text(page).catch(() => '');
+    if (re.test(t) && (!pred || pred(t))) return { ok: true, t, detail: '' };
+    await page.waitForTimeout(250);
+  }
+  if (name) await page.screenshot({ path: path.join(SHOTS, `FAILED_${name}.jpg`), type: 'jpeg', quality: 80 }).catch(() => { });
+  return { ok: false, t, detail: `timed out after ${ms / 1000} s; screen: ${t.slice(0, 400).replace(/\s+/g, ' ')}` };
+}
+// Astra R82 (twelfth review) L1: `end` (optional) bounds every step of the filter (each action and each wait); past it, a step
+// throws at once instead of waiting, so a caller that waits for this to stop is never held beyond its own deadline
+async function qmFilter(page, view, { shop, date, shift }, end = Infinity) {
+  const t = () => { const ms = end - Date.now(); if (ms <= 0) throw new Error('qmFilter: deadline passed'); return { timeout: Math.min(30000, ms) }; };
+  const wait = async () => { if (end === Infinity) return settle(page); const o = t(); await page.waitForLoadState('networkidle', o).catch(() => { }); await page.waitForTimeout(Math.max(1, Math.min(150, end - Date.now()))); };
+  watchHandover(page);
+  if (view === 'handover') HO.get(page).clear();
+  await page.locator('nav.tabs button', { hasText: { review: 'To review', returned: 'Returned', posted: 'Posted', handover: 'Handover' }[view] }).click(t());
+  await wait();
   const sel = page.locator('.filters select').first();
-  if (shop && (await sel.inputValue()) !== String(shop)) { await sel.selectOption(String(shop)); await settle(page); }
+  if (shop && (await sel.inputValue(t())) !== String(shop)) { await sel.selectOption(String(shop), t()); await wait(); }
   const d = page.locator('.filters input[type=date]').first();
-  if (date && (await d.inputValue()) !== date) { await d.fill(date); await settle(page); }
+  if (date && (await d.inputValue(t())) !== date) { await d.fill(date, t()); await wait(); }
   const s = page.locator('.filters select').nth(1);
-  if (shift && (await s.inputValue()) !== shift) { await s.selectOption(shift); await settle(page); }
+  if (shift && (await s.inputValue(t())) !== shift) { await s.selectOption(shift, t()); await wait(); }
 }
-async function dialogOk(page, fill) {
-  await page.waitForSelector('#dlg[open]');
-  if (fill) for (const [sel, v] of Object.entries(fill)) await page.locator('#dlg ' + sel).fill(v);
-  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: 15000 }).catch(() => null);
-  await page.click('#dlgOk');
-  await done; await settle(page);
+// Astra R82 (eleventh review) L2: `end` (optional) is a deadline checked immediately before each click that decides something. Past it,
+// the dialog is cancelled and nothing is approved (returns false); the wait for the dialog is bounded by it too.
+// Astra R82 (twelfth review) L1: the click itself is bounded by what is left of the deadline. Playwright waits for a button to become
+// usable (enabled, visible, still) before it clicks; R82 (eleventh) checked the time before that wait, so an OK enabled only after the
+// deadline was still clicked. Now a click that cannot be made in time is not made: the dialog is cancelled and false is returned
+// R82 Fable check (twelfth review, finding 4): without a deadline (the walkthrough's own calls) a dialog that never opens or an OK
+// that can never be pressed still fails the step (it throws, as before); with one, it is cancelled and false is returned. The fill is
+// bounded and cancelled the same way, and a dialog that opens just after the deadline is waited for briefly so that it is cancelled
+// too, never left open for the caller's next step. After an OK pressed in time, the wait for the server's answer and for the page
+// to settle is bounded by the deadline as well (finding 5)
+const timeLeft = end => Math.max(1, Math.min(30000, end - Date.now()));
+async function dialogOk(page, fill, end = Infinity) {
+  const bounded = end !== Infinity, left = () => timeLeft(end);
+  const cancel = async () => {
+    await page.waitForSelector('#dlg[open]', { timeout: 500 }).catch(() => null);
+    if (await page.locator('#dlg[open]').count()) await page.click('#dlgCancel', { timeout: 2000 }).catch(() => { });
+    return false;
+  };
+  const step = async f => { try { await f(); return true; } catch (e) { if (!bounded) throw e; return false; } };
+  if (Date.now() >= end) return cancel();
+  if (!(await step(() => page.waitForSelector('#dlg[open]', { timeout: left() })))) return cancel();
+  if (fill) for (const [sel, v] of Object.entries(fill)) if (!(await step(() => page.locator('#dlg ' + sel).fill(v, { timeout: left() })))) return cancel();
+  if (Date.now() >= end) return cancel();
+  const done = page.waitForResponse(r => r.request().method() === 'POST' && r.url().includes('/api/register/'), { timeout: bounded ? left() : 15000 }).catch(() => null);
+  if (!(await step(() => page.click('#dlgOk', { timeout: left() })))) return cancel();
+  await done;
+  if (bounded) { await page.waitForLoadState('networkidle', { timeout: left() }).catch(() => { }); await page.waitForTimeout(Math.max(1, Math.min(150, end - Date.now()))); }
+  else await settle(page);
+  return true;
 }
-async function approveAll(page) {
+async function approveAll(page, end = Infinity) {
   let n = 0;
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 60 && Date.now() < end; i++) {
     const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
     if (!(await b.count())) break;
-    await b.click(); await dialogOk(page); n++;
+    if (Date.now() >= end) break;   // L2: checked again immediately before the click that opens the approval
+    try { await b.click({ timeout: timeLeft(end) }); } catch { break; }   // twelfth review L1: the click is bounded too
+    if (!(await dialogOk(page, null, end))) break;
+    n++;
   }
   return n;
 }
+/** Astra R82 tenth review (L1): `p`, or 'timeout' once `end` has passed; the deadline bounds every step of a loop, not only its rounds. */
+const byDeadline = (p, end) => Promise.race([p, new Promise(r => setTimeout(() => r('timeout'), Math.max(0, end - Date.now())))]);
+
+/** Astra R82 ninth review (intermittent B3 H4): approveAll stops at the first moment no "Ratify & approve" button is drawn, which a
+ *  redraw can also produce. This approves until the SERVER lists no booking of the shift awaiting a decision (Submitted or Verified),
+ *  drawing the review list again between rounds, within a time limit. It never closes anything; the caller's Close assertion is
+ *  unchanged. Returns { ok, n, left } (left: bookings still awaiting when the time ran out). */
+// Astra R82 tenth review (L1): the time limit applies to every step (each approval, the server read and the redraw), and a read that
+// does not answer in time leaves the queue unproven (`left` null), never empty.
+// Astra R82 (eleventh review) L2: the deadline is passed into the steps themselves (approveAll and dialogOk check it immediately before
+// each approval click), and every step still running when the time is up is waited for (it stops at its next check) before this
+// returns, so no approval started here carries on into the caller's next step. `read` (optional) replaces the server read in a check.
+// Astra R82 (twelfth review) L1: the server read is cut off at the deadline (its request is aborted), the filter's every action is
+// bounded by it, and so are the approval clicks and the waits after them. The wait for running steps at the end can outlast the
+// deadline only by a step's clean-up: cancelling a dialog (at most about 2.5 s) or a click that Playwright was already making.
+// `read(end)` (optional) replaces the server read in a check.
+async function approveQueue(page, token, filter, ms = 30000, read = null) {
+  const end = Date.now() + ms, q = { shopId: filter.shop, from: filter.date, to: filter.date, shift: filter.shift };
+  const readQueue = read ? () => read(end) : () => listBy(token, q, end);
+  const running = new Set(), track = p => { const t = Promise.resolve(p).catch(() => null).finally(() => running.delete(t)); running.add(t); return t; };
+  let n = 0, left = null;
+  while (Date.now() < end) {
+    const a = await byDeadline(track(approveAll(page, end).catch(() => 0)), end);
+    if (typeof a === 'number') n += a;
+    if (Date.now() >= end) { left = null; break; }
+    const l = await byDeadline(track(readQueue()), end);
+    left = Array.isArray(l) ? l.filter(v => ['Submitted', 'Verified'].includes(v.submission.status)) : null;
+    if (left && !left.length) break;
+    if (Date.now() >= end) break;
+    await page.waitForTimeout(Math.max(1, Math.min(500, end - Date.now())));
+    await byDeadline(track(qmFilter(page, 'review', filter, end).catch(() => { })), end);
+  }
+  // L2: nothing started here outlives the helper (each step stops at its next deadline check; a read is only awaited)
+  while (running.size) await Promise.all([...running]);
+  return { ok: !!left && !left.length, n, left: left ? left.length : null };
+}
+const queueText = (qb, ms = 30) => qb.left === null ? `the approval queue could not be read within ${ms} s; ` : `${qb.left} booking(s) of the shift still awaiting approval after ${ms} s; `;
 
 // ------------------------------------------------------------------------------------------------------------ server facts (read through the API)
 async function list(token, q) { return (await call(token, 'GET', '/api/register/submissions?limit=1000&' + new URLSearchParams(q))).body; }
+/** Astra R82 (twelfth review) L1: the same read, aborted when `end` passes (null then: the queue is not proven). */
+async function listBy(token, q, end, base = BASE) {
+  const ms = end - Date.now(); if (ms <= 0) return null;
+  try {
+    const r = await fetch(base + '/api/register/submissions?limit=1000&' + new URLSearchParams(q), { headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(ms) });
+    return r.status === 200 ? await r.json() : null;
+  } catch { return null; }
+}
 const cur = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
 
 // ------------------------------------------------------------------------------------------------------------ the walkthrough
@@ -252,7 +394,7 @@ async function main() {
     await shot(gp, '02_operator_start', 'phone', 'Operator: start screen on a phone.');
     await axe(gp, 'operator start');
     await startShift(gp, { station: 'GDC-CAST', date: D1, machines: [M['SYN-G1'], M['SYN-G2']] });
-    check('operator: the shift screen shows the station, shift and machines', /GDC casting cell · Shift A/.test(await text(gp)) && /SYN-G1, SYN-G2/.test(await text(gp)));
+    check('operator: the shift screen shows the station, shift and machines', /GDC Casting Cell · Shift A/.test(await text(gp)) && /SYN-G1, SYN-G2/.test(await text(gp)));
 
     await production(gp, { machine: M['SYN-G1'], produced: 100, model: 'SYN-MODEL-A', die: 'S1' }); await sent(gp);
     await production(gp, { machine: M['SYN-G2'], produced: 0 }); await sent(gp);
@@ -297,21 +439,26 @@ async function main() {
     if (await startQm.count()) { await startQm.click(); await settle(qp); }
     // B8: the list is drawn after the shift start and the reload of the context; wait for it rather than for the network to go quiet
     await qp.waitForSelector('#app h2:has-text("Entries to review")', { timeout: 15000 }).catch(() => { });
-    check('reviewer: the Quality Manager records being on the shift', /You are on shift here since/.test(await text(qp)));
-    check('reviewer: seven entries wait for review', /Entries to review \(7\)/.test(await text(qp)));
+    // R82 (Astra's eighth review, low): a bounded wait for the state this check is about (the QM's shift recorded and drawn), as for
+    // check 09; the first R82 run read the screen once, before the shift start was drawn
+    const onShiftQm = await waitScreen(qp, /You are on shift here since/, 'qm_on_shift');
+    check('reviewer: the Quality Manager records being on the shift', onShiftQm.ok, onShiftQm.detail);
+    // Astra R82 tenth review: bounded state checks in place of one reading of the screen
+    const seven = await waitScreen(qp, /Entries to review \(7\)/i, 'seven_to_review');
+    check('reviewer: seven entries wait for review', seven.ok, seven.detail);
     await shot(qp, '06_qm_review', 'desktop', 'Quality Manager: entries to review for a shop, day and shift; Ratify & approve, Return (with a note) or Void as duplicate (with a link).');
     await shot(qp, '06_qm_review', 'landscape', 'Quality Manager: review on a tablet in landscape.');
     await shot(qp, '06_qm_review', 'phone', 'Quality Manager: review on a phone.');
     await axe(qp, 'reviewer: to review');
     await card(qp, /Cold Shot/).getByRole('button', { name: 'Return' }).click();
     await dialogOk(qp, { 'textarea[name=note]': 'Recount at the cell: 1 cold shot, not 2' });
-    const approved1 = await approveAll(qp);
-    check('reviewer: the other six entries are ratified and approved through the screen', approved1 === 6, `${approved1} approved`);
+    const queue1 = await approveQueue(qp, tok.qm, { shop: GDC, date: D1, shift: 'A' });
+    check('reviewer: the other six entries are ratified and approved through the screen', queue1.ok && queue1.n === 6, (queue1.ok ? '' : queueText(queue1)) + `${queue1.n} approved`);
 
     // the operator corrects the returned entry
     await gp.reload(); await gp.waitForSelector('#outboxCount'); await settle(gp);
-    t = await text(gp);
-    check('operator: the returned entry shows "Returned for correction" and the reviewer\'s note', /Returned for correction/.test(t) && /Recount at the cell: 1 cold shot, not 2/.test(t));
+    const back = await waitScreen(gp, /Returned for correction/, 'returned_note', 30000, x => /Recount at the cell: 1 cold shot, not 2/.test(x));
+    check('operator: the returned entry shows "Returned for correction" and the reviewer\'s note', back.ok, back.detail);
     await shot(gp, '07_operator_returned', 'tablet', 'Operator: an entry returned with the Quality Manager\'s note, ready to correct.');
     await card(gp, /Returned for correction/).getByRole('button', { name: 'Correct' }).click();
     await gp.waitForSelector('form h2');
@@ -319,11 +466,14 @@ async function main() {
     await gp.locator('input[name=note]').fill('Recounted: 1');
     await gp.locator('#app form button[type=submit]').click();
     await gp.waitForSelector('#outboxCount'); await settle(gp);
-    check('operator: the correction shows the change "quantity 2 → 1"', /Changed: [^\n]*2 → 1/.test(await text(gp)));
+    const changed = await waitScreen(gp, /Changed: [^\n]*2 → 1/, 'operator_changed');
+    check('operator: the correction shows the change "quantity 2 → 1"', changed.ok, changed.detail);
     await qp.reload(); await qp.waitForSelector('nav.tabs'); await settle(qp);
     await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
-    check('reviewer: the correction (version 2) shows what changed', /version 2/.test(await text(qp)) && /2 → 1/.test(await text(qp)));
-    check('reviewer: the corrected entry is approved', (await approveAll(qp)) === 1);
+    const v2 = await waitScreen(qp, /version 2/, 'reviewer_version2', 30000, x => /2 → 1/.test(x));
+    check('reviewer: the correction (version 2) shows what changed', v2.ok, v2.detail);
+    const queue2 = await approveQueue(qp, tok.qm, { shop: GDC, date: D1, shift: 'A' });
+    check('reviewer: the corrected entry is approved', queue2.ok && queue2.n === 1, (queue2.ok ? '' : queueText(queue2)) + `${queue2.n} approved`);
     gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
     const cold = gl.find(v => cur(v.submission).defect === 'Cold Shot');
     check('server: the cold-shot reject is approved at version 2 with quantity 1', cold && cold.submission.status === 'Approved' && cold.submission.currentVersion === 2 && cur(cold.submission).quantity === 1);
@@ -332,19 +482,21 @@ async function main() {
     await closeMyShift(gp);
     await shot(gp, '08_operator_handover', 'tablet', 'Operator: hand over — what is pending, returned, missing, unconfirmed or still on tablets, and each machine\'s state.');
     await axe(gp, 'operator handover');
-    await gp.getByRole('button', { name: 'Close my shift' }).click(); await gp.waitForSelector('select[name=date]'); await settle(gp);
+    await gp.getByRole('button', { name: 'Close my shift' }).click(); await gp.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await gp.waitForSelector('select[name=date]'); await settle(gp);
     check('operator: after closing, the tablet is back at the start screen', await onStart(gp));
     await qmFilter(qp, 'handover', { shop: GDC, date: D1, shift: 'A' });
-    const closeBtn = qp.getByRole('button', { name: 'Close shift' });
-    // R81 (Astra R80 L2): the handover view is drawn after its request answers; wait (bounded) for either of its two valid states,
-    // the Close button or the shift already Closed, instead of a fixed pause, then for the closed state the check reads
-    const closedShown = () => { const t = document.getElementById('app').innerText; return /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t); };
-    await qp.waitForFunction(() => { const t = document.getElementById('app').innerText;
-      return [...document.querySelectorAll('#app button')].some(b => b.textContent.trim() === 'Close shift') || (/\bClosed\b/.test(t) && /Who worked this shift/.test(t)); }, null, { timeout: 30000 }).catch(() => { });
-    if (await closeBtn.count()) { await closeBtn.click(); await settle(qp); }
-    await qp.waitForFunction(closedShown, null, { timeout: 30000 }).catch(() => { });
-    t = await text(qp);
-    check('reviewer: day 1 shift A in GDC is Closed, with who worked it', /\bClosed\b/.test(t) && /Who worked this shift/.test(t) && /Synthetic Operator GDC/.test(t));
+    const isGdcOperator = a => a.userId === fx.ids['op.gdc'] && a.stationCode === 'GDC-CAST';
+    // R81 (Astra R80 L2): wait (bounded) for either valid state, the Close button or the shift already Closed.
+    // R82 (Astra R81 L1): bound to the shift meant: the filters show GDC, day 1, shift A; the server's answer for exactly that shift
+    // is in; the card's own chip reads "Shop-shift: Closed"; its row of who worked has the operator at GDC-CAST, handed over; and the
+    // server's answer for that shift says Closed with that operator's handover. A timeout is a FAIL with what was on screen.
+    const want09 = { shop: String(GDC), date: D1, shift: 'A' };
+    const opRow09 = s => s.rows.find(r => r[0] === 'Synthetic Operator GDC' && r[1] === 'GDC-CAST');
+    const ready09 = await waitHandover(qp, want09, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'check09_handover');
+    if (ready09.ok && ready09.s.closeBtn) await closeHandover(qp);
+    const closed09 = ready09.ok ? await waitHandover(qp, want09, (s, api) => s.chip === 'Shop-shift: Closed' && !s.closeBtn && !!opRow09(s) && /^Handed over /.test(opRow09(s)[5] || '')
+      && api.status === 'Closed' && (api.attendance || []).some(a => isGdcOperator(a) && a.handoverAt), 'check09_closed') : ready09;
+    check('reviewer: day 1 shift A in GDC is Closed, with who worked it', closed09.ok, closed09.detail);
     await shot(qp, '09_qm_handover', 'desktop', 'Quality Manager: handover and shift close, with the machine states and who worked which station and machines.');
     await shot(qp, '09_qm_handover', 'phone', 'Quality Manager: handover on a phone.');
     await axe(qp, 'reviewer: handover');
@@ -379,7 +531,8 @@ async function main() {
     check('amendment: another Quality Manager is told the plant QM approves amendments', (await amendB.getByRole('button', { name: 'Ratify & approve' }).count()) === 0 && /approved by the plant QM/.test(await amendB.innerText()));
     const pq = await actor(browser, 'pqm', 'desktop'); actors.push(pq);
     await signIn(pq.page, 'pqm'); await qmFilter(pq.page, 'review', { shop: GDC, date: D1, shift: 'A' });
-    check('amendment: the plant QM approves it', (await approveAll(pq.page)) === 1);
+    const queueA = await approveQueue(pq.page, tok.pqm, { shop: GDC, date: D1, shift: 'A' });
+    check('amendment: the plant QM approves it', queueA.ok && queueA.n === 1, (queueA.ok ? '' : queueText(queueA)) + `${queueA.n} approved`);
     gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
     const am = gl.find(v => v.submission.amendsSubmissionId);
     check('server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author', am && am.submission.status === 'Approved' && cur(am.submission).quantity === 48 && am.submission.decisions.at(-1).decidedBy === fx.ids.pqm);
@@ -396,9 +549,9 @@ async function main() {
     await reject(mp, { machine: M['SYN-M1'], category: 'Setting', qty: 1, model: 'SYN-MODEL-A' }); await sent(mp);
 
     // lost acknowledgement: the server stores the entry, the answer never reaches the tablet; the same id is sent again
-    let dropped = 0;
+    let dropped = 0, lostId;
     await mp.route('**/api/register/submissions', async route => {
-      if (route.request().method() === 'POST' && dropped === 0) { dropped++; await route.fetch(); return route.abort('failed'); }
+      if (route.request().method() === 'POST' && dropped === 0) { dropped++; lostId = route.request().postDataJSON().submissionId; await route.fetch(); return route.abort('failed'); }
       return route.continue();
     });
     await reject(mp, { machine: M['SYN-M1'], category: 'MR', defect: 'CHATTERING', qty: 1, model: 'SYN-MODEL-A' });
@@ -408,12 +561,20 @@ async function main() {
     // and the server's copy is shown once. The operator is never left with a "not yet confirmed" copy of a stored entry.
     await mp.waitForFunction(() => /Every entry has reached the server/.test(document.getElementById('outboxCount')?.textContent || ''), null, { timeout: 15000 });
     t = await text(mp);
-    check('failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy', dropped === 1 && (t.match(/CHATTERING/g) || []).length === 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
+    // The operator sees both a subtotal and the actual booking. Verify each independently.
+    const lostCards = mp.locator('li.entry').filter({ hasText: 'CHATTERING' });
+    const lostSummary = mp.locator('section[aria-labelledby="msTitle"] tbody tr').filter({ hasText: 'CHATTERING' });
+    await lostCards.first().waitFor();
+    await lostSummary.first().waitFor();
+    t = await text(mp);
+    check('failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy', dropped === 1 && await lostCards.count() === 1
+      && await lostSummary.count() === 1 && /CHATTERING × 1/.test(await lostSummary.first().innerText()) && !/Saved on this tablet|Awaiting server confirmation/.test(t));
     await shot(mp, '12_operator_lost_answer', 'tablet', 'Failure case: the server stored the entry but its answer was lost. The tablet looks the entry up by its id, finds it stored, removes its own copy and shows the server copy once.');
     await mp.unroute('**/api/register/submissions');
     await sent(mp);
     let ml = await list(tok.qm, { shopId: CNC, from: D1, to: D1, shift: 'A' });
-    check('server: the resent entry is stored once (same id, no second copy)', dropped === 1 && ml.filter(v => cur(v.submission).defect === 'CHATTERING').length === 1);
+    check('server: the resent entry is stored once (same id, no second copy)', dropped === 1 && ml.filter(v => cur(v.submission).defect === 'CHATTERING').length === 1
+      && ml.some(v => v.submission.submissionId === lostId && cur(v.submission).defect === 'CHATTERING'));
     await reject(mp, { machine: M['SYN-M1'], category: 'CRAM', defect: 'CASTING CRACK', qty: 2, model: 'SYN-MODEL-A', die: 'S1' }); await sent(mp);
 
     // leak test at the LEAK station with two leak-testing machines
@@ -451,17 +612,22 @@ async function main() {
     await wip(mp, { area: 'MC', qty: 25 }); await sent(mp);
     await shot(mp, '16_operator_shift_machining', 'tablet', 'Operator (machining): entries across the machining line, leak test, rework bay and WIP store in one shift.');
     await closeMyShift(mp);
-    await mp.getByRole('button', { name: 'Close my shift' }).click(); await mp.waitForSelector('select[name=date]'); await settle(mp);
+    await mp.getByRole('button', { name: 'Close my shift' }).click(); await mp.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await mp.waitForSelector('select[name=date]'); await settle(mp);
     check('operator: the machining shift is handed over once every entry reached the server', await onStart(mp));
 
     await qmFilter(qp, 'review', { shop: CNC, date: D1, shift: 'A' });
     const startQm2 = qp.getByRole('button', { name: 'Start my shift' }); if (await startQm2.count()) { await startQm2.click(); await settle(qp); }
-    const approvedM = await approveAll(qp);
-    check('reviewer: the twelve machining-shop entries of day 1 are approved', approvedM === 12, `${approvedM} approved`);
+    const queueM = await approveQueue(qp, tok.qm, { shop: CNC, date: D1, shift: 'A' });
+    check('reviewer: the twelve machining-shop entries of day 1 are approved', queueM.ok && queueM.n === 12, (queueM.ok ? '' : queueText(queueM)) + `${queueM.n} approved`);
     await qmFilter(qp, 'handover', { shop: CNC, date: D1, shift: 'A' });
-    const closeM = qp.getByRole('button', { name: 'Close shift' }); if (await closeM.count()) { await closeM.click(); await settle(qp); }
-    t = await text(qp);
-    check('reviewer: day 1 shift A in the machining shop is Closed', /\bClosed\b/.test(t), t.slice(0, 900).replace(/\s+/g, ' '));
+    // R82 (Astra's eighth review, low): as check 09, bound to the shift meant (machining, day 1, shift A) and to the server's answer for
+    // it: wait (bounded) for the Close button or the shift already Closed, close it, then wait for the card's own chip and the server
+    // to say Closed. The first R82 run looked once, right after the click, and found the screen not yet redrawn
+    const wantM = { shop: String(CNC), date: D1, shift: 'A' };
+    const readyM = await waitHandover(qp, wantM, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'machining_handover');
+    if (readyM.ok && readyM.s.closeBtn) await closeHandover(qp);
+    const closedM = readyM.ok ? await waitHandover(qp, wantM, (s, api) => s.chip === 'Shop-shift: Closed' && !s.closeBtn && api.status === 'Closed', 'machining_closed') : readyM;
+    check('reviewer: day 1 shift A in the machining shop is Closed', closedM.ok, closedM.detail);
     await shot(qp, '16b_qm_handover_machining', 'desktop', 'Quality Manager: day 1 in the machining shop, closed: two machining machines with counts; the leak testers need none.');
 
     // ======================================================== Day 2: no casting; 20 machined with one CRAM reject
@@ -473,10 +639,11 @@ async function main() {
     await production(mp, { machine: M['SYN-M2'], produced: 0 }); await sent(mp);
     await reject(mp, { machine: M['SYN-M1'], category: 'CRAM', defect: 'CASTING CRACK', qty: 1, model: 'SYN-MODEL-A', die: 'S1' }); await sent(mp);
     await qmFilter(qp, 'review', { shop: GDC, date: D2, shift: 'A' });
-    const a2 = await approveAll(qp);
+    const qd2G = await approveQueue(qp, tok.qm, { shop: GDC, date: D2, shift: 'A' });
     await qmFilter(qp, 'review', { shop: CNC, date: D2, shift: 'A' });
-    const a3 = await approveAll(qp);
-    check('reviewer: the five day-2 entries are approved (the day-2 shifts stay open)', a2 + a3 === 5, `${a2} + ${a3}`);
+    const qd2C = await approveQueue(qp, tok.qm, { shop: CNC, date: D2, shift: 'A' });
+    check('reviewer: the five day-2 entries are approved (the day-2 shifts stay open)', qd2G.ok && qd2C.ok && qd2G.n + qd2C.n === 5,
+      (qd2G.ok ? '' : queueText(qd2G)) + (qd2C.ok ? '' : queueText(qd2C)) + `${qd2G.n} + ${qd2C.n}`);
 
     // ======================================================== Management: morning screen and period (read only)
     const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
@@ -494,6 +661,12 @@ async function main() {
     await axe(xp, 'morning screen');
     await xp.locator('nav.tabs button', { hasText: 'Period' }).click(); await settle(xp);
     const from = xp.getByLabel('From'); if ((await from.inputValue()) !== D1) { await from.fill(D1); await settle(xp); }
+    // The date change redraws the report asynchronously. Wait for this range and the actual die row.
+    await xp.waitForFunction(([fromDay, toDay]) => {
+      const dates = document.querySelectorAll('#app .filters input[type=date]');
+      return dates[0]?.value === fromDay && dates[1]?.value === toDay &&
+        [...document.querySelectorAll('#app tbody tr')].some(row => row.cells[0]?.innerText.trim() === 'SYN-MODEL-A S1');
+    }, [D1, D2], { timeout: 30000 });
     t = await text(xp);
     check('period (day 1–2): overall 7 ÷ 100 = 7.00%', /7 ÷ 100 = 7\.00%/.test(t));
     check('period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional', /SYN-MODEL-A S1\s+100\s+6\s+6\.00%\s+Provisional/.test(t));
@@ -754,7 +927,7 @@ async function main() {
     await breakQueue(ha);
     await ha.locator('#signout').click(); await ha.waitForSelector('#dlg[open]', { timeout: 15000 }).catch(() => { });
     const qt = await ha.locator('#dlg').innerText().catch(() => '');
-    check('B6 H3: Sign out with an unreadable queue asks, saying the number of waiting entries is not known', /could not check its saved entries/.test(qt) && /Sign out anyway/.test(qt), qt.replace(/\s+/g, ' ').slice(0, 200));
+    check('B6 H3: Sign out with an unreadable queue asks, saying the number of waiting entries is not known', /The Tablet Could Not Check Its Saved Entries/.test(qt) && /Sign out anyway/.test(qt), qt.replace(/\s+/g, ' ').slice(0, 200));
     await shot(ha, '41_b6_h3_queue_unreadable', 'tablet', 'B6 (Astra H3): the tablet could not read its saved entries at sign-out. It says the number is not known and that anything saved stays on the tablet; "Sign out anyway" still signs out.');
     await ha.click('#dlgOk'); await ha.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { }); await settle(ha);
     const wt = await ha.locator('#waiting').innerText().catch(() => '');
@@ -1042,12 +1215,13 @@ async function main() {
     await ub.locator('#app form button[type=submit]').click(); await ub.waitForTimeout(1000);
     const staleMsg = await ub.locator('#app form .error').innerText().catch(() => '');
     const saveOff = await ub.locator('#app form button[type=submit]').isDisabled().catch(() => false);
-    await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the correction already saved and saves nothing (Save stays off).');
-    await ub.getByRole('button', { name: 'Cancel' }).click(); await settle(ub);
+    await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the entry changed (no longer the refused entry) and saves nothing (Save stays off).');
+    await ub.getByRole('button', { name: 'Cancel' }).click(); if (await ub.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await ub.click('#dlgOk'); await settle(ub);
     for (let i = 0; i < 20; i++) { bl = await gdcB(); if (rem(bl, 'SYN-B8-TWO').length) break; await ub.waitForTimeout(250); }
     const onTablet = await ub.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const t = o.result.transaction('outbox'); const g = t.objectStore('outbox').getAll(); g.onsuccess = () => { res(g.result.filter(x => x.payload && x.payload.remarks === 'SYN-B8-TWO').length); o.result.close(); }; }; }));
-    check('B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the correction already saved and saves nothing; one entry in the register, none left on the tablet',
-      /already saved/.test(staleMsg) && saveOff && rem(bl, 'SYN-B8-TWO').length === 1 && onTablet === 0, `message "${staleMsg}", save off ${saveOff}, stored ${rem(bl, 'SYN-B8-TWO').length}, on tablet ${onTablet}`);
+    // R82 (Astra fourteenth review M2): the second form says its entry changed or is no longer on the tablet, never "already saved"
+    check('B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the entry changed (the correction already saved) and saves nothing; one entry in the register, none left on the tablet',
+      /has changed or is no longer on this tablet, so your correction was NOT saved/.test(staleMsg) && !/already saved/.test(staleMsg) && saveOff && rem(bl, 'SYN-B8-TWO').length === 1 && onTablet === 0, `message "${staleMsg}", save off ${saveOff}, stored ${rem(bl, 'SYN-B8-TWO').length}, on tablet ${onTablet}`);
 
     // ======================================================== B8 M1: a late answer never changes an entry another send has settled
     const m1 = await ua.evaluate(async () => {
@@ -1086,7 +1260,7 @@ async function main() {
     if (hasForm) { await ua.locator('#app .actions button').first().click(); await ua.waitForSelector('#app form h2'); }
     await ua.evaluate(() => { const st = window.__b8read; Outbox.forOwner = st.orig; st.rel(); });
     await ua.waitForTimeout(1000);
-    if (hasForm) { await ua.getByRole('button', { name: 'Cancel' }).click(); await settle(ua); }
+    if (hasForm) { await ua.getByRole('button', { name: 'Cancel' }).click(); if (await ua.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await ua.click('#dlgOk'); await settle(ua); }
     const bText = await text(ua), bWho = await who(ua);
     check('B8 H3 (T22): a tablet-queue read of the previous operator that comes back after the next operator opened a form is dropped: after Cancel the screen shows only the next operator\'s own entries',
       aSees === 1 && readHeld === 1 && hasForm && /Synthetic Operator Machining/.test(bWho) && !/SYN-B8-A-ONLY|SYN-B8-READ-SEND|GDC-CAST/.test(bText), `A saw ${aSees}, read held ${readHeld}, form ${hasForm}, who "${bWho}"`);
@@ -1255,7 +1429,7 @@ async function main() {
     check('B9 H4 (T25): a Save of operator A that completes after B signed in and opened a form leaves B\'s form and typed value; A\'s entry is saved on the tablet for A and sent when A signs in',
       saveHeld === 1 && bForm && formKept && typed === '17' && /Synthetic Operator Machining/.test(bWho) && aSaved.length === 1 && aSaved[0].owner !== undefined,
       `held ${saveHeld}, B form ${bForm}, kept ${formKept}, typed "${typed}", shown "${bWho}", A's entry ${aSaved.map(x => x.id).join(',')}`);
-    await na.getByRole('button', { name: 'Cancel' }).click(); await settle(na);
+    await na.getByRole('button', { name: 'Cancel' }).click(); if (await na.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await na.click('#dlgOk'); await settle(na);
     await signOut(na); await signIn(na, 'op.gdc'); await ready(na); await sent(na);
     const holdStored = await storedWith('SYN-B9-SAVEHOLD');
 
@@ -1268,7 +1442,7 @@ async function main() {
     let closePosts = 0; await na.route('**/api/register/shifts/close', r => { closePosts++; return r.continue(); });
     // the entry's sends are held on the whole tablet (this tab also tries to send it when the screen is drawn again)
     await na.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());
-    await na.getByRole('button', { name: 'Close my shift' }).click();
+    await na.getByRole('button', { name: 'Close my shift' }).click(); await na.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const hoToast = await na.waitForFunction(() => /still on this tablet/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
     await na.waitForTimeout(1500); await settle(na);
     const hv = await text(na), closeOff = await na.getByRole('button', { name: 'Close my shift' }).isDisabled();
@@ -1383,31 +1557,38 @@ async function main() {
     const startQ3 = q3p.getByRole('button', { name: 'Start my shift' }); if (await startQ3.count()) { await startQ3.click(); await settle(q3p); }
     await approveAll(q3p).catch(() => 0);
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
-    const closeB = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB.count()) { await closeB.click(); await settle(q3p); }
-    t = await text(q3p);
-    check('B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over', /Handover not confirmed: Synthetic Operator GDC at GDC-CAST/.test(t) && !/^\s*Closed\s*$/m.test(t) && /exceptions open/i.test(t));
+    // R82 (Astra R81 L2): the close is pressed once the card for GDC, day 2, shift B is drawn with its Close button; the check then
+    // waits (bounded) for that shift's answer AFTER the close (exceptions open) and the card drawn from it, instead of reading the
+    // page once: the chip, the listed exception, the operator still waiting for handover and their row "Not handed over"
+    const wantB = { shop: String(GDC), date: D2, shift: 'B' };
+    const readyB = await waitHandover(q3p, wantB, s => s.closeBtn, 'b3_h4_before_close');
+    if (readyB.ok) await closeHandover(q3p);
+    const EX_OPEN = 'Shift ended — exceptions open', NOT_HANDED = 'Handover not confirmed: Synthetic Operator GDC at GDC-CAST';
+    const openB = readyB.ok ? await waitHandover(q3p, wantB, (s, api) => api.status === EX_OPEN && s.chip === 'Shop-shift: ' + EX_OPEN
+      && s.exceptions.some(x => x.startsWith(NOT_HANDED)) && s.pending.some(x => x.startsWith('Synthetic Operator GDC at GDC-CAST'))
+      && s.rows.some(r => r[0] === 'Synthetic Operator GDC' && r[1] === 'GDC-CAST' && r[5] === 'Not handed over')
+      && (api.handovers || []).some(isGdcOperator), 'b3_h4_exceptions_open') : readyB;
+    check('B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over', openB.ok, openB.detail);
     await shot(q3p, '24_b3_qm_close_pending_handover', 'desktop', 'B3 trial: the Quality Manager closes while an operator still has an entry on the tablet: the shift stays "exceptions open" with "Handover not confirmed".');
     await tp.unroute('**/api/register/submissions');
     await tp.getByRole('button', { name: /^(Send now|Check now)$/ }).click(); await settle(tp);
     await tp.waitForFunction(() => !document.body.innerText.includes('still on this tablet'), null, { timeout: 30000 });
-    await tp.getByRole('button', { name: 'Close my shift' }).click(); await tp.waitForSelector('select[name=date]'); await settle(tp);
+    await tp.getByRole('button', { name: 'Close my shift' }).click(); await tp.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await tp.waitForSelector('select[name=date]'); await settle(tp);
     check('B3 H4: once the entry is sent, the operator hands over', await onStart(tp));
-    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' }); await approveAll(q3p);
-    await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
-    const closeB2 = q3p.getByRole('button', { name: 'Close shift' }); if (await closeB2.count()) { await closeB2.click(); await settle(q3p); }
-    // R65 (Astra R64 L1): wait, with a bound, for the selected shop-shift card's exact terminal state (its chip reads exactly
-    // "Shop-shift: Closed", no Close button, no pending handover) instead of reading the page once; on failure the card is captured
-    const closeCard = q3p.locator('section.card', { has: q3p.getByRole('heading', { name: 'Handover and shift close' }) });
-    const closedNow = await q3p.waitForFunction(() => {
-      const card = [...document.querySelectorAll('section.card')].find(c => c.querySelector('h2')?.textContent === 'Handover and shift close');
-      if (!card) return false;
-      const chip = card.querySelector('.chip');
-      return chip?.textContent.trim() === 'Shop-shift: Closed' && chip.classList.contains('ok')
-        && ![...card.querySelectorAll('button')].some(b => b.textContent.trim() === 'Close shift') && !/Handover not confirmed/.test(card.innerText);
-    }, null, { timeout: 15000 }).then(() => true, () => false);
-    if (!closedNow && await closeCard.count()) await closeCard.first().screenshot({ path: path.join(SHOTS, 'FAILED_b3_h4_close_card.jpg'), type: 'jpeg', quality: 80 }).catch(() => { });
-    const cardText = await closeCard.first().innerText().catch(() => '');
-    check('B3 H4: after the handover the QM closes the shift', closedNow, cardText.slice(0, 400).replace(/\s+/g, ' '));
+    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' });
+    // Astra R82 ninth review: the final Close is pressed only once the server lists nothing of this shift awaiting approval (a redraw
+    // could end approveAll early, leaving 15 bookings awaiting and the shift with exceptions open)
+    const queueB = await approveQueue(q3p, tok.qm, { shop: GDC, date: D2, shift: 'B' });
+    // Astra R82 tenth review (L1): Close is attempted only once the queue is proven empty; otherwise the check fails without closing
+    if (queueB.ok) await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
+    const readyFinal = queueB.ok ? await waitHandover(q3p, wantB, s => s.closeBtn || s.chip === 'Shop-shift: Closed', 'b3_h4_before_final')
+      : { ok: false, detail: 'Close not attempted' };
+    if (readyFinal.ok && readyFinal.s.closeBtn) await closeHandover(q3p);
+    const finalB = readyFinal.ok ? await waitHandover(q3p, wantB, (s, api) =>
+      api.status === 'Closed' && s.closedChip && !s.closeBtn && !s.pending.length && !(api.handovers || []).length
+      && !s.exceptions.some(x => x.includes('Handover not confirmed'))
+      && (api.attendance || []).some(a => isGdcOperator(a) && a.handoverAt), 'b3_h4_close_card') : readyFinal;
+    check('B3 H4: after the handover the QM closes the shift', finalB.ok, (queueB.ok ? '' : queueText(queueB)) + (finalB.detail || ''));
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B3 H4: the resent entry is stored once', rem(bl, 'SYN-B3-RESEND').length === 1);
 
@@ -1434,7 +1615,7 @@ async function main() {
     let cl = await list(tok.qm, { shopId: CNC, from: D2, to: D2, shift: 'B' });
     check('B3 M5: back online, the entry reaches the server once', cl.filter(v => v.submission.kind === 'Production' && cur(v.submission).produced === 12).length === 1);
     await closeMyShift(sp);
-    await sp.getByRole('button', { name: 'Close my shift' }).click(); await sp.waitForSelector('select[name=date]'); await settle(sp);
+    await sp.getByRole('button', { name: 'Close my shift' }).click(); await sp.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await sp.waitForSelector('select[name=date]'); await settle(sp);
     const hv = (await call(tok.qm, 'GET', `/api/register/shifts/handover?shopId=${CNC}&productionDate=${D2}&shiftCode=B`)).body;
     check('B3 service worker: the operator\'s handover is recorded with the service worker controlling the page', await onStart(sp) && !(hv.exceptions || []).some(x => /Handover not confirmed: Synthetic Operator Machining/.test(x)), (hv.exceptions || []).join(' | '));
 
@@ -1529,7 +1710,8 @@ async function main() {
     await dp.goto(BASE + '/dashboard/'); await dashSignIn();
     await dp.waitForSelector('#regGroup:not([hidden])', { timeout: 15000 }).catch(() => { });
     const regTabs = await dp.locator('#tabs a[data-reg]:not([hidden])').evaluateAll(xs => xs.map(x => x.dataset.reg));
-    check('B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning and Period, and not Sheets', regTabs.join(',') === 'review,handover,morning,period', regTabs.join(','));
+    // R82 (Sonnet check M3): Booking points too, as the register offers it to a Quality Manager
+    check('B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning, Period and Booking points, and not Sheets', regTabs.join(',') === 'review,handover,morning,period,rejsheets', regTabs.join(','));
     await shot(dp, '31_b4_dashboard_register_tabs', 'desktop', 'B4: the Quality web dashboard with the "Shop-floor register" tab group; only the screens of the person\'s register role are offered.');
     await axe(dp, 'dashboard with the register tabs');
     await dp.locator('#tabs a[data-reg=morning]').click();
@@ -1772,9 +1954,9 @@ async function main() {
     let postsA = 0, postsB = 0, relA; const holdA = new Promise(r => { relA = r; });
     await na.route('**/api/register/shifts/close', async r => { postsA++; await holdA; return r.continue(); });
     await nb.route('**/api/register/shifts/close', r => { postsB++; return r.continue(); });
-    await na.getByRole('button', { name: 'Close my shift' }).click();
+    await na.getByRole('button', { name: 'Close my shift' }).click(); await na.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     for (let i = 0; i < 60 && !postsA; i++) await na.waitForTimeout(100);
-    await nb.getByRole('button', { name: 'Close my shift' }).click();
+    await nb.getByRole('button', { name: 'Close my shift' }).click(); await nb.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const busyToast = await nb.waitForFunction(() => /already being closed in another tab/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
     await shot(nb, '56_b10_h2_second_close_refused', 'tablet', 'B10 (Astra H2, trial T28): Close my shift was pressed in two tabs at once. The first Close is running (it holds the tablet\'s close lock); the second does nothing and says the shift is already being closed in another tab.');
     // the open form saves while the first Close runs: refused; again with its clock 121 s behind: still refused (the mark has no time limit)
@@ -1897,7 +2079,7 @@ async function main() {
     await reloadTo(n11); await closeMyShift(n11);
     const visit11 = await n11.evaluate(() => null);
     const lost = []; await n11.route('**/api/register/shifts/close', r => { try { lost.push(JSON.parse(r.request().postData())); } catch { } return r.abort(); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const lostToast = await toastLike(n11, /may or may not be closed/);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     const mk = await markOf(n11);
@@ -1928,11 +2110,11 @@ async function main() {
     // tell whether the shift closed (with the network up, the handover screen reads the context and shows the Close to check)
     await n11.route('**/api/register/context', r => blockCtx ? r.abort() : r.continue());
     await n11.route('**/api/register/shifts/close', async r => { try { reached.push(JSON.parse(r.request().postData())); } catch { } if (dropFirst) { dropFirst = false; await r.fetch(); return r.abort(); } return r.continue(); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const reachedToast = await toastLike(n11, /may or may not be closed/);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     blockCtx = false;
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await n11.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(n11);
     const backToStart = await onStart(n11);
     await n11.unroute('**/api/register/context');
@@ -1949,18 +2131,24 @@ async function main() {
     // ended, so the start screen shows the Close with its number; "Check the Close" finds it done, and the mark goes
     await ready(n11); await closeMyShift(n11);
     let upPosts = 0; await n11.route('**/api/register/shifts/close', async r => { upPosts++; await r.fetch(); return r.abort(); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await n11.waitForSelector('#closePending', { timeout: 20000 }).catch(() => { }); await settle(n11);
     const upStart = await onStart(n11), upBanner = await n11.locator('#closePending').count(), upMark = await markOf(n11);
     await shot(n11, '62_b11_h3_close_done_answer_lost_check', 'tablet', 'B11 (Astra H3, trial T28): a Close reached the server but its answer was lost. With the network up, the register reads the shift again: it has ended, so the start screen shows that Close with its number until it is checked.');
     await n11.getByRole('button', { name: 'Check the Close' }).click();
     const upToast = await toastLike(n11, /Close completed for/);
-    await settle(n11);
+    // The success toast precedes the async shift refresh. Wait for the
+    // pending banner to go and the Start screen to return before checking both.
+    const upSettled = await n11.waitForFunction(() =>
+      !document.querySelector('#closePending') &&
+      [...document.querySelectorAll('#app h2')].some(n => n.getClientRects().length &&
+        /^(Start your shift|अपनी शिफ्ट शुरू करें)$/i.test(n.textContent.trim())),
+      null, { timeout: 15000 }).then(() => true, () => false);
     const upAfter = await markOf(n11), upBannerAfter = await n11.locator('#closePending').count();
     await n11.unroute('**/api/register/shifts/close');
     check('B11 H3 (T28), network up: a Close done on the server whose answer was lost leaves the tablet on the start screen with that Close shown; "Check the Close" finds it done and settles its mark',
-      upPosts === 1 && upStart && upBanner === 1 && !!upMark && upToast && !upAfter && upBannerAfter === 0,
-      `close requests ${upPosts}; start screen ${upStart}, Close shown ${upBanner} (number ${upMark && upMark.token}); check toast ${upToast}; mark after ${!!upAfter}, shown after ${upBannerAfter}`);
+      upPosts === 1 && upStart && upBanner === 1 && !!upMark && upToast && upSettled && !upAfter && upBannerAfter === 0,
+      `close requests ${upPosts}; start screen ${upStart}, Close shown ${upBanner} (number ${upMark && upMark.token}); check toast ${upToast}; Start settled ${upSettled}; mark after ${!!upAfter}, shown after ${upBannerAfter}`);
 
     // B11 M1 (T28): sign-out in another tab while a Close is on its way. The Close's request finishes (it is not dropped), its lock is
     // released, and after signing in again the operator can start and close a shift (no "already being closed")
@@ -1968,7 +2156,7 @@ async function main() {
     await closeMyShift(n11);
     let relS; const holdS = new Promise(r => { relS = r; }); let sPosts = 0;
     await n11.route('**/api/register/shifts/close', async r => { sPosts++; await holdS; return r.continue(); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     for (let i = 0; i < 60 && !sPosts; i++) await n11.waitForTimeout(100);
     await signOut(n11b);
     await n11.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
@@ -1981,7 +2169,7 @@ async function main() {
     const startAfter = await onStart(n11);
     await ready(n11); await closeMyShift(n11);
     let m1Posts = 0; await n11.route('**/api/register/shifts/close', r => { m1Posts++; return r.continue(); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     await n11.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(n11);
     const closedAgain = await onStart(n11), busyAfter = /already being closed/.test(await n11.locator('#toast').innerText().catch(() => ''));
     await n11.unroute('**/api/register/shifts/close');
@@ -2003,9 +2191,9 @@ async function main() {
     let relW; const holdW = new Promise(r => { relW = r; }); let wp1 = 0, wp2 = 0;
     await w1.route('**/api/register/shifts/close', async r => { wp1++; await holdW; return r.continue(); });
     await w2.route('**/api/register/shifts/close', r => { wp2++; return r.continue(); });
-    await w1.getByRole('button', { name: 'Close my shift' }).click();
+    await w1.getByRole('button', { name: 'Close my shift' }).click(); await w1.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     for (let i = 0; i < 60 && !wp1; i++) await w1.waitForTimeout(100);
-    await w2.getByRole('button', { name: 'Close my shift' }).click();
+    await w2.getByRole('button', { name: 'Close my shift' }).click(); await w2.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const w2Toast = await toastLike(w2, /earlier Close of your shift has no answer/);
     await w2.waitForSelector('#closePending', { timeout: 10000 }).catch(() => { });
     await shot(w2, '61_b11_h3_no_web_locks_second_close_waits', 'tablet', 'B11 (Astra H3, trial T28): a browser without Web Locks. The first tab\'s Close is on its way; a Close pressed in a second tab sends nothing: the server has not seen the first Close yet, so it is shown with its number until it is answered, checked or cancelled.');
@@ -2166,7 +2354,7 @@ async function main() {
         if (committed) await route.fetch();
         await route.fulfill({ status: 204 });
       });
-      await n11.getByRole('button', { name: 'Close my shift' }).click();
+      await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
       const unconfirmed = await toastLike(n11, /without confirming/);
       const saved = await markOf(n11);
       const server = saved && await call(opTok, 'POST', `/api/register/shifts/close/${saved.token}/settle`, { cancel: false });
@@ -2185,7 +2373,7 @@ async function main() {
     await fillReject(n12b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 3, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-EMPTYCLOSE' });
     await reloadTo(n11); await closeMyShift(n11);
     let emptyCloses = 0; await n11.route('**/api/register/shifts/close', r => { emptyCloses++; return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const unconfToast = await toastLike(n11, /without confirming this Close/);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     const mk12 = await markOf(n11);
@@ -2248,7 +2436,7 @@ async function main() {
       await signIn(o13, 'op.gdc'); await o13.waitForTimeout(3000);
       const q13b = (await queue(o13)).filter(x => Object.values(ids).includes(x.id));
       const rowsH = (await gdcC()).filter(v => /SYN-B13-(WIP|RW|PROD|TR|LEAK|B12SAVED)/.test(cur(v.submission).remarks || '')).length;
-      const has = s => inv.includes(s);
+      const has = s => inv.toLowerCase().includes(s.toLowerCase());   // the inventory's headings are in Title Case
       t27d = { ok: vB11 === 5 && vB12 === 5 && unheldB12 === 7 && v13h === CUR_DB && q13.length === 7 && q13.every(x => x.held === 'inherited' && x.inheritedFrom === 5) && Object.values(ids).every(has)
           && has('9 pieces') && has('7 operations') && has('12 operations') && has('PT · Welding') && has('40 pieces') && has('SYN-A · SYN-B') && has('SYN-WIP-1') && has('SYN-W-777') && has('4 pieces') && !/SYN-B13-/.test(inv)
           && postsH === 0 && rowsH === 0 && q13b.length === 7 && q13b.every(x => x.held),
@@ -2284,7 +2472,7 @@ async function main() {
     await closeMyShift(n11);
     let rc1Posts = 0, rc1Body = null;
     await n11.route('**/api/register/shifts/close', r => { rc1Posts++; rc1Body = r.request().postDataJSON(); return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ status: 'ExceptionsOpen', close: { closeId: rc1Body.closeId, attendanceId: rc1Body.attendanceId, outcome: 'Closed', shopId: GDC, productionDate: addDays(D2, -1), shiftCode: 'A' } }) }); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const rc1Toast = await toastLike(n11, /without confirming this Close/);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     const rc1Mark = await markOf(n11), rc1Open = (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift;
@@ -2309,7 +2497,7 @@ async function main() {
     await reloadOn(n11);
     await closeMyShift(n11);
     await n11.route('**/api/register/shifts/close', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /without confirming this Close/);
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await toastLike(n11, /without confirming this Close/);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     await n11.unroute('**/api/register/shifts/close');
     await breakWrites(n11);
@@ -2325,7 +2513,7 @@ async function main() {
     await reloadOn(n11);
     await closeMyShift(n11);
     await breakWrites(n11);
-    await n11.getByRole('button', { name: 'Close my shift' }).click();
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const m2cToast = await toastLike(n11, /closed your shift, but this tablet could not record it/, 15000);
     await n11.waitForSelector('#closePending', { timeout: 15000 }).catch(() => { });
     const m2cMark = await markOf(n11), m2cOpen = (await call(opTok, 'GET', `/api/register/context?date=${D2}`)).body.context.openShift, m2cBanner = await n11.locator('#closePending').count();
@@ -2344,7 +2532,7 @@ async function main() {
     await reloadOn(n11);
     await closeMyShift(n11);
     await n11.route('**/api/register/shifts/close', r => r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
-    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /without confirming this Close/);
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await toastLike(n11, /without confirming this Close/);
     await n11.unroute('**/api/register/shifts/close');
     const m4Mark = await markOf(n11);
     const m4Srv = m4Mark ? (await call(opTok, 'POST', `/api/register/shifts/close/${m4Mark.token}/settle`, { cancel: true })).body.outcome : null;
@@ -2363,7 +2551,7 @@ async function main() {
     await reloadOn(n11);
     await closeMyShift(n11);
     await n11.route('**/api/register/shifts/close', async r => { await r.fetch().catch(() => null); return r.abort('connectionreset'); });
-    await n11.getByRole('button', { name: 'Close my shift' }).click(); await toastLike(n11, /No answer from the server/, 15000);
+    await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click(); await toastLike(n11, /No answer from the server/, 15000);
     await n11.unroute('**/api/register/shifts/close');
     await breakWrites(f4);
     await f4.locator('#app form button[type=submit]').click(); await f4.waitForTimeout(2000);
@@ -2436,7 +2624,7 @@ async function main() {
       if (lose.mode === 'request') return r.abort('connectionreset');
       return r.continue();
     });
-    const pressClose = async () => { await t1.getByRole('button', { name: 'Close my shift' }).click(); };
+    const pressClose = async () => { await t1.getByRole('button', { name: 'Close my shift' }).click(); await t1.getByRole('button', { name: 'Confirm handover', exact: true }).click(); };
     // (a) answer lost
     await startShift(t1, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1']] });
     const gdcStint = (await openTwo() || {}).id;
@@ -2465,7 +2653,7 @@ async function main() {
     await pressClose();
     const aEarlier = await toastLike(t1, /earlier Close on this tablet .* it was done/, 15000);
     // the handover screen is drawn again once the earlier Close is settled: its "no answer yet" card must be gone
-    const aCardGone = await t1.waitForFunction(() => !document.getElementById('closePending') && /Hand over \/ close my shift/.test((document.querySelector('#app h2') || {}).textContent || ''), null, { timeout: 15000 }).then(() => true, () => false);
+    const aCardGone = await t1.waitForFunction(() => !document.getElementById('closePending') && /Hand over \/ close my shift/i.test((document.querySelector('#app h2') || {}).textContent || ''), null, { timeout: 15000 }).then(() => true, () => false);
     await settle(t1);
     // R52 (Fable UI/UX F01, F02): the outcome stays on the handover card beside the button (not only a 5-second toast), and names the
     // earlier Close's shop and the station of the shift that is still open
@@ -2637,7 +2825,7 @@ async function main() {
   }
 }
 
-main().then(() => {
+if (require.main === module) main().then(() => {
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(OUT, 'results.json'), JSON.stringify({ base: BASE, synthetic: true, checks: results, axe: axeRuns, screenshots: shots }, null, 2));
   const lines = results.map(r => `${r.ok ? 'PASS' : 'FAIL'}  ${r.name}${r.detail && !r.ok ? ' — ' + r.detail : ''}`);
@@ -2649,3 +2837,5 @@ main().then(() => {
   console.log(lines.at(-1));
   process.exit(failed.length ? 1 : 0);
 });
+// Astra R82 (eleventh review) L2: the approval helpers, for the deadline check in r82_workflow.js
+module.exports = { dialogOk, approveAll, approveQueue, byDeadline, listBy, qmFilter };

@@ -16,7 +16,8 @@
   QR.analysisShown = () => shownView !== null;
 
   // ---------- formatting ----------
-  const pct = (x, d = 1) => x === null || x === undefined ? '–' : (x * 100).toFixed(d) + '%';
+  // R82 (Sonnet check): half away from zero, as the register rounds
+  const pct = (x, d = 1) => x === null || x === undefined ? '–' : (Math.sign(x) * Math.round(Math.abs(x) * 10 ** (d + 2) + 1e-7) / 10 ** d).toFixed(d) + '%';
   const num = x => x === null || x === undefined ? '–' : fmt(x);
   const p100 = x => x === null || x === undefined ? '–' : x.toFixed(2);
   const dd = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -875,7 +876,8 @@
   }
 
   // ---------- B4: the shop-floor register's screens, by register role (the API decides; this only hides what the role cannot open)
-  const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'sheets'], Management: ['morning', 'period', 'sheets'] };
+  // R82 (Sonnet check M3): Booking points, as the register offers it to these roles
+  const REG_TABS = { QualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets'], PlantQualityManager: ['review', 'handover', 'morning', 'period', 'rejsheets', 'sheets'], Management: ['morning', 'period', 'rejsheets', 'sheets'] };
   async function registerTabs() {
     const me = await api('/api/register/me');
     const show = REG_TABS[me && me.registerRole] || [];

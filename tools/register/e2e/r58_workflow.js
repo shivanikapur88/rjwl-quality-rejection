@@ -42,7 +42,7 @@ const returnedView = (n, station, day, shift, payload, reason) => ({ submission:
   decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${day}T08:05:00Z`, versionNo: 1, reasonCode: reason, note: null }] }, statusText: 'Returned', changesFromPrevious: [] });
 const receipt = body => ({ submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
   shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
-  statusText: 'Awaiting verification', changesFromPrevious: [] });
+  statusText: 'Pending For Verification', changesFromPrevious: [] });
 
 /** The maker's screen (synthetic answers). `returned` (array or function of the URL) answers the "Returned" list; `rebook` and
  *  `versions` answer each request ('abort', { status, json }, or a promise of either); `one` answers GET submissions/{id};
@@ -85,11 +85,11 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       const id = p.split('/').slice(-2)[0];
       const list = typeof returned === 'function' ? returned(url) : returned;
       const v = list.find(x => x.submission.submissionId === id) || list[0];
-      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Awaiting verification' });
+      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Pending For Verification' });
     }
     const g = p.match(/\/submissions\/([0-9a-f-]{36})$/);
     if (g && method === 'GET' && one) { const a = one(g[1]); if (a) return answer(route, a, null); }
-    if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? (typeof returned === 'function' ? returned(url) : returned) : shiftList });
+    if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? (typeof returned === 'function' ? returned(url) : returned) : typeof shiftList === 'function' ? shiftList(url) : shiftList });   // R82 follow-up: a list that changes
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
     return route.fulfill({ json: [] });
   });
@@ -163,7 +163,7 @@ async function receiptCheck(browser, base) {
     assert.equal(Object.keys(await kept(page)).length, 1, 'the request is still kept');
     // R59: back on the list, every kept request is asked about at once (not only on "Check rebook"): the original is closed and
     // linked to this request's number, whose entry matches: settled
-    await form.getByRole('button', { name: 'Cancel' }).click();
+    await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
     const id8 = stored.submission.submissionId.slice(0, 8);
     await page.getByText(new RegExp(`Booked again at MC-SYN · .* · shift S2 \\(entry ${id8}\\)\\.`)).waitFor({ timeout: 4000 });
     assert.ok(st.reads.some(r => r.endsWith('/submissions/' + ret.submission.submissionId)), 'the original was read');
@@ -182,7 +182,7 @@ async function categoryAsked(browser, base) {
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByLabel('Station').selectOption(gdc.code);
     await dlg.getByRole('button', { name: 'Next' }).click();
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     assert.equal(await form.locator('input[name="category"]:checked').count(), 0, 'no category is chosen for the maker');
     await form.getByText('Choose what was rejected: this station books it differently from where it was booked.').waitFor();
     await form.locator('input[name="machineId"][value="3"]').check({ force: true });
@@ -275,14 +275,14 @@ async function lateAnswer(browser, base) {
         await form.getByRole('button', { name: 'Send correction' }).click();
       }
       await until(page, () => st.posts.length === 1, 'the request');
-      await form.getByRole('button', { name: 'Cancel' }).click();
+      await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
       await page.getByRole('button', { name: 'Correct', exact: true }).nth(1).click();
-      await form.getByRole('heading', { name: /^Correct: / }).waitFor({ timeout: 3000 });
+      await form.getByRole('heading', { name: /^Correct: /i }).waitFor({ timeout: 3000 });
       await form.locator('input[name="quantity"]').fill('6');
       release();
       await page.getByText(which === 'rebook' ? /Booked again at MC-SYN · .* · shift S2\./ : 'Correction sent for verification.').waitFor({ timeout: 4000 });
       await page.waitForTimeout(400);
-      assert.equal(await form.getByRole('heading', { name: /^Correct: / }).count(), 1, 'the form the person moved to is still there (' + which + ')');
+      assert.equal(await form.getByRole('heading', { name: /^Correct: /i }).count(), 1, 'the form the person moved to is still there (' + which + ')');
       assert.equal(await form.locator('input[name="quantity"]').inputValue(), '6', 'with what they typed');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
@@ -301,7 +301,7 @@ async function backdatedRoster(browser, base) {
     await dlg.getByLabel('Production day').fill(earlier);
     await dlg.getByLabel('Shift').selectOption('S2');
     await dlg.getByRole('button', { name: 'Next' }).click();
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     const read = st.reads.filter(r => r.includes('/stations/')).pop() || '';
     assert.match(read, new RegExp(`/stations/${mc.code}/machines\\?date=${earlier}&shift=S2$`));
     assert.equal(await form.locator('input[name="machineId"][value="9"]').count(), 1, 'the machine of that day is offered');
@@ -409,4 +409,4 @@ module.exports = async function r58(browser, base) {
 };
 module.exports.checks = checks;
 // R59: the synthetic screens and answers, shared with r59_workflow.js
-module.exports.helpers = { makerPage, reviewerPage, returnedView, receipt, uuid, mcReject, ptReject, mc, pt, gdc, date, other, earlier, until, kept, summaryEntry, group, rej, ctxOpts };
+module.exports.helpers = { catalogue, makerPage, reviewerPage, returnedView, receipt, uuid, mcReject, ptReject, mc, pt, gdc, date, other, earlier, until, kept, summaryEntry, group, rej, ctxOpts };

@@ -35,7 +35,15 @@ public sealed class RegisterRuleTests
         Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S1")));
         Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final)));   // the server accepts it; the two-level screen asks for both
         Assert.Contains("Choose the machine.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining)));
-        Assert.Contains("The casting date and shift are recorded on rejects found at Post Operations, PT or FI.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast)));
+        // R83 (plant, 14 Dec): a Machine Shop CRAM records the casting date, but never a casting shift
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast)));
+        Assert.Contains("The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.",
+            RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast, shift: "S1")));
+        // R82 (Sonnet check B): Post Operations books no machine and no casting day (booking point 2), as the tablet shows it
+        var po = new RegisterPayload { Quantity = 1, Category = RejectCategory.Casting, DetectionStage = Stages.PostOps, SourceStage = Stages.Gdc, Defect = "D" };
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, po));
+        Assert.Contains("The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.",
+            RegisterValidation.Validate(RegisterKinds.Rejection, po with { CastingDate = cast, CastingShift = "S1" }));
         Assert.Contains("Choose the casting shift.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S 1")));
         // a null field is not written, so an entry saved before R55 keeps the same payload hash (and approval signature)
         Assert.DoesNotContain("castingShift", Cram(Stages.Machining, machine: 1).ToJson());
@@ -318,6 +326,37 @@ public sealed class RegisterRuleTests
         ];
         var row = Assert.Single(DieRules.FromFacts(facts, new HashSet<int> { Gdc }, id => $"M S{id - 69}"));
         Assert.Equal(("M S1", 100, 5, 5.00m, true), (row.Die, row.WheelsCast, row.CastingOriginRejects, row.Rate!.Value, row.Provisional));
+    }
+
+    /// <summary>R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), so a machine with only setting usage has
+    /// no rejects: it is not "ran with rejects" and its zero still has to be confirmed.</summary>
+    [Fact]
+    public void Setting_usage_alone_is_not_rejects_in_the_machine_state()
+    {
+        List<PostedFact> facts = [Prod(Cnc, D1, 60, 21), Rej(D1, RejectCategory.Setting, 4, 21), Prod(Cnc, D1, 50, 22, noRejects: true), Rej(D1, RejectCategory.Setting, 2, 22),
+            Prod(Cnc, D1, 40, 23), Rej(D1, RejectCategory.Setting, 1, 23), Rej(D1, RejectCategory.MR, 3, 23)];
+        var rows = MachineShiftRules.Classify([21, 22, 23], facts).ToDictionary(r => r.MachineId);
+        Assert.Equal((MachineShiftState.ZeroRejectsUnconfirmed, 0), (rows[21].State, rows[21].Rejects));
+        Assert.Equal((MachineShiftState.RanConfirmedZero, 0), (rows[22].State, rows[22].Rejects));
+        Assert.Equal((MachineShiftState.RanWithRejects, 3), (rows[23].State, rows[23].Rejects));
+    }
+
+    /// <summary>R82 (Fable check H1): die rates are read on the rate basis, as PeriodReportAsync now does: a reject of a machine-shift
+    /// with no production count leaves the die's numerator (it is listed as left out), so the die is not ranked on wheels it never cast.</summary>
+    [Fact]
+    public void Die_rates_leave_out_rejects_of_a_machine_shift_with_no_count()
+    {
+        RegisterPayload R(int machine, string cat, int q) => new() { MachineId = machine, Category = cat, Quantity = q, DieId = 70 };
+        List<PostedFact> facts = [
+            F(RegisterKinds.Production, Gdc, D1, new RegisterPayload { MachineId = 1, Produced = 100, ModelId = 7, DieId = 70 }),
+            F(RegisterKinds.Rejection, Gdc, D1, R(1, RejectCategory.Casting, 2)),
+            F(RegisterKinds.Rejection, Gdc, D1, R(2, RejectCategory.Casting, 6)),   // machine 2 has no count this shift
+        ];
+        var (kept, excluded) = UncountedRejects.Exclude(facts, new HashSet<(int, int, DateOnly, string)> { (Gdc, 2, D1, "A") });
+        Assert.Single(excluded);
+        Assert.Equal((8, 8.00m), (DieRules.FromFacts(facts, Casting, _ => "D").Single().CastingOriginRejects, DieRules.FromFacts(facts, Casting, _ => "D").Single().Rate!.Value));
+        var row = DieRules.FromFacts(kept, Casting, _ => "D").Single();
+        Assert.Equal((100, 2, 2.00m), (row.WheelsCast, row.CastingOriginRejects, row.Rate!.Value));
     }
 
     private static readonly IReadOnlyList<ModelInfo> Models = [new(7, "SYN-A", true, [new(70, 7, "S1", true), new(71, 7, "S2", false)]), new(8, "SYN-B", true, [new(80, 8, "S1", true)]), new(9, "SYN-OLD", false, [])];

@@ -170,8 +170,34 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     IReadOnlyList<BookingPoint>? BookingPointTable = null, IReadOnlyList<ReviewTeam>? ReviewTeamTable = null,
     bool? OneWheelPerPunchSetting = null, bool? CavityRequiredSetting = null, bool UnreadableCavityAllowed = false, bool? LeakNoRetestSetting = null,
     int? MonthEndLockDays = null, IReadOnlyList<ReciprocalCover>? ReciprocalCovers = null, ShiftMapOptions? ShiftMapSetting = null,
-    bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null)
+    bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
+    bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
+    IReadOnlyList<string>? CastingShiftsBeforeCutover = null)
 {
+    /// <summary>R83 (plant, Sam's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
+    /// (two levels) the Start screen asks for no machines: the shift starts with every machine of the station in service, and each
+    /// booking names its machine. On with the one-level workflow (shop operators keep the tick list) unless
+    /// <c>Register:MachinesAtStart</c> says otherwise.</summary>
+    public bool MachinesAtStart => MachinesAtStartSetting ?? !TwoLevel;
+    /// <summary>R83 (plant, Sam's review 14 Dec): an MR or CRAM reject booked at the Machine Shop carries the wheel's casting date (as PT
+    /// and FI do), besides its cavity. On with the plant workflow unless <c>Register:CastingDateAtMachining</c> says otherwise. No
+    /// casting shift is asked at the Machine Shop.</summary>
+    public bool CastingDateAtMachining => CastingDateAtMachiningSetting ?? TwoLevel;
+    /// <summary>R83 follow-up (Fable L10): how many days before the day a reject was found its casting date may be (a typing slip of a
+    /// year is refused). 366 with the plant workflow unless <c>Register:CastingDateMaxAgeDays</c> says otherwise (0 or less: no limit);
+    /// no limit with one level. A record keeps the casting date it already had.</summary>
+    public int? CastingDateMaxAgeDays => CastingDateMaxAgeSetting is int d ? (d > 0 ? d : null) : TwoLevel ? 366 : null;
+    /// <summary>R83 (plant reply, 14 Dec: "max 2nd Jan"): the HOD may correct a closed month on the first <c>MonthEndHodDays</c>
+    /// production days of the next month (2 = until the 2nd). From the day after, the month is FINAL: nobody, the HOD included,
+    /// amends, reverses or corrects it. Off (no end) when not set (<c>Register:MonthEndHodDays</c>).</summary>
+    /// <summary>R83 follow-up (Astra R83 M4, Fable L6): why the month-end settings may not start the server, or null. Lock days are 0 or
+    /// more (a negative value no longer means "off": leave it unset); HOD days need lock days and are at least as many.</summary>
+    public string? MonthEndProblem() =>
+        MonthEndLockDays is < 0 ? "Register:MonthEndLockDays is 0 or more (leave it unset for no month-end lock)."
+        : MonthEndHodDays is int h && (h < 0 || MonthEndLockDays is not int l || h < l)
+            ? "Register:MonthEndHodDays needs Register:MonthEndLockDays, and may not be before it (0 or more, at least the lock days)." : null;
+    public DateOnly? FinalFrom(DateOnly productionDate) => MonthEndHodDays is int n && n >= 0
+        ? new DateOnly(productionDate.Year, productionDate.Month, 1).AddMonths(1).AddDays(n) : null;
     /// <summary>R75 (Astra R74 H2): the selected-review rows' paging (<c>Register:ReviewRows</c>).</summary>
     public ReviewPaging Paging => PagingSetting ?? ReviewPaging.Default;
     /// <summary>R74 (plant rule): each welding operation is its own booking (WeldRules). On with the plant workflow (two levels) unless
@@ -449,7 +475,13 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     IReadOnlyList<StationContext> Stations, ShiftAttendance? OpenShift, IReadOnlyList<ShopRef> Shops, IReadOnlyList<PersonRef> Alternates,
     IReadOnlyList<ShopMachineRef> ShopMachines, IReadOnlyList<PersonRef> People, ShiftAttendance? HandedOverShift = null, int ApprovalLevels = 1, RegisterLayout? Layout = null,
     bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false,
-    bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false);
+    bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
+    bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
+    CastingSchedule? CastingShifts = null);
+/// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
+/// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
+/// shifts in force on every date.</summary>
+public sealed record CastingSchedule(DateOnly? Cutover, IReadOnlyList<string> Before);
 /// <summary>R59: the booking points, review groups and rework groups the screens use (configuration, not figures).</summary>
 public sealed record RegisterLayout(IReadOnlyList<BookingPoint> BookingPoints, IReadOnlyList<ReviewTeam> ReviewGroups, IReadOnlyList<ReworkGroup> ReworkGroups);
 /// <summary>A machine of a shop the reader reviews or reads, with the station it works at (null: not mapped).</summary>
@@ -490,6 +522,8 @@ public sealed class RegisterService
         StationMachines.During(await _store.GetStationsAsync(), await _store.GetStationMapChangesAsync(), fromUtc, toUtc);
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
+    /// <summary>R83 follow-up: the plant's HOLD rule for an unreadable cavity is in force (see PunchRules.CavityUnreadable).</summary>
+    private bool Hold => _options.CavityRequired && !_options.UnreadableCavityAllowed;
     /// <summary>R52: the plant's production day now (its shift calendar: the day starts at the first shift); the UTC date without one.</summary>
     private async Task<DateOnly> ProductionDayAsync() => await ProductionDayAsync(Now);
     private async Task<DateOnly> ProductionDayAsync(DateTime at) => _calendar is null ? DateOnly.FromDateTime(at) : (await _calendar.GetAsync()).Resolve(at).ProductionDate;
@@ -510,6 +544,11 @@ public sealed class RegisterService
     /// <summary>R62 (Astra R61 H5): is the month closed at the instant <paramref name="now"/>: the same instant the write is stamped with,
     /// taken after every lock the write needs was granted.</summary>
     private async Task<bool> MonthClosedAtAsync(DateOnly productionDate, DateTime now) => _options.LockedFrom(productionDate) is DateOnly at && await ProductionDayAsync(now) >= at;
+    /// <summary>R83 (plant reply, 14 Dec: the HOD corrects December until 2 January at most): is the month FINAL at <paramref name="now"/>
+    /// (the HOD's correction days passed)? Nobody changes a final month, the HOD included.</summary>
+    private async Task<bool> MonthFinalAtAsync(DateOnly productionDate, DateTime now) => _options.FinalFrom(productionDate) is DateOnly at && await ProductionDayAsync(now) >= at;
+    private static string MonthFinal(DateOnly d) =>
+        $"{d.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} is final: the HOD's correction days after month-end have passed. Nothing in it can be changed now.";
     private static string MonthClosed(DateOnly d) =>
         $"{d.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture)} is closed (month-end). Only the HOD changes its figures now, by an amendment with a reason.";
 
@@ -601,17 +640,63 @@ public sealed class RegisterService
 
     /// <summary>R56 (Astra R55 M1): a reject found at PT or FI names when the wheel was CAST. With two levels (the plant's request)
     /// the casting date and shift are required, on a new entry and on a correction; at any level the casting shift must be one of
-    /// the plant's shifts and the wheel cannot be cast after the day it was found. Null when the entry is acceptable.</summary>
-    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate)
+    /// the plant's shifts and the wheel cannot be cast after the day it was found. Null when the entry is acceptable.
+    /// R83 follow-up (Astra R83 L1): the casting shift is one IN FORCE on the casting date: an active shift, or a retired one (A/B/C)
+    /// only for a casting date before the S1/S2 cutover. (Fable L10): the casting date is at most
+    /// <see cref="RegisterOptions.CastingDateMaxAgeDays"/> days before the day the reject was found. A record keeps the casting date
+    /// and shift it already had (<paramref name="before"/>, unchanged), so older bookings can still be corrected.</summary>
+    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, string shiftCode, RegisterPayload? before = null)
     {
-        if (kind != RegisterKinds.Rejection || station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
+        if (p.DetectedLocal is { } detected)
+        {
+            var schedule = _calendar is null ? null : await _calendar.GetAsync();
+            var valid = false;
+            if (kind == RegisterKinds.Rejection && schedule != null && schedule.HasWindow(shiftCode, productionDate)
+                && DateTime.TryParseExact(detected, "yyyy-MM-dd'T'HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var local) && local.Year is >= 1900 and <= 9998)
+            {
+                var window = schedule.ShiftWindow(productionDate, shiftCode);
+                var instant = schedule.ToUtc(local);
+                valid = instant >= window.FromUtc && instant < window.ToUtc && instant <= Now;
+            }
+            if (!valid) return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
+        }
+
+        if (kind != RegisterKinds.Rejection) return null;
+        var kept = before is not null && before.CastingDate == p.CastingDate && before.CastingShift == p.CastingShift;
+        // R83: an MR or CRAM reject at the Machine Shop may carry the casting date (required there by PunchRules under the plant
+        // workflow); it can never be after the day the reject was found. No casting shift is booked at the Machine Shop.
+        if (station.Stage == Stages.Machining)
+        {
+            if (p.CastingDate is DateOnly mcd && mcd > productionDate) return ("casting_after_detection", "The casting date is after the day the reject was found.", []);
+            return kept ? null : CastingTooOld(p.CastingDate, productionDate);
+        }
+        if (station.Stage is not (Stages.PreTreatment or Stages.Final)) return null;
         if (_options.TwoLevel && (p.CastingDate is null || string.IsNullOrWhiteSpace(p.CastingShift)))
             return ("casting_required", "Give the casting date and shift of the wheel.", []);
-        if (p.CastingShift is { } cs && !(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == cs))
-            return ("casting_shift_unknown", "Choose the casting shift from the plant's shifts.", []);
+        if (p.CastingShift is { } cs)
+        {
+            var def = (await _master.GetShiftDefinitionsAsync()).FirstOrDefault(x => x.ShiftCode == cs);
+            if (def is null) return ("casting_shift_unknown", "Choose the casting shift from the plant's shifts.", []);
+            // R84 (Astra R83 follow-up M3): the casting date decides the schedule, in both directions. Before the cutover only the shifts
+            // of the schedule in force then (A/B/C, or Register:CastingShiftsBeforeCutover); on or after it only the shifts in force
+            // now. R83 refused a retired shift after the cutover but accepted S1 on a casting date before it. An older record keeps its
+            // recorded date and shift when they are unchanged.
+            if (!kept)
+            {
+                var sched = await CastingScheduleAsync();
+                var inForce = sched.Cutover is DateOnly until && p.CastingDate is DateOnly castOn && castOn < until ? sched.Before.Contains(cs) : def.IsActive;
+                if (!inForce) return ("casting_shift_not_in_force", $"Shift {cs} was not worked on the casting date. Choose the casting shift from the shifts in force that day.", [cs]);
+            }
+        }
         if (p.CastingDate is DateOnly cd && cd > productionDate) return ("casting_after_detection", "The casting date is after the day the reject was found.", []);
-        return null;
+        return kept ? null : CastingTooOld(p.CastingDate, productionDate);
     }
+
+    private (string Code, string Message, string[] Args)? CastingTooOld(DateOnly? castingDate, DateOnly productionDate) =>
+        _options.CastingDateMaxAgeDays is int days && castingDate is DateOnly cd && cd < productionDate.AddDays(-days)
+            ? ("casting_too_old", $"The casting date is more than {days} days before the day the reject was found. Check the date.", [days.ToString(System.Globalization.CultureInfo.InvariantCulture)])
+            : null;
 
     /// <summary>The machines in service at this station during the day, or the one shift (see <see cref="StationMachines"/>).</summary>
     public async Task<IReadOnlyList<int>> StationRosterAsync(Station station, DateOnly date, string? shift = null)
@@ -895,6 +980,7 @@ public sealed class RegisterService
         }
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmitResult>(ErrorKind.Validation, "future_date", "The production day is in the future.");
         // R59 revised (plant rule, 7 Dec): after month-end only the HOD changes a closed month (an amendment or reversal), by every route
+        if (await MonthFinalAtAsync(r.ProductionDate, Now)) return Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate));
         if (await MonthClosedAsync(r.ProductionDate) && !(amendment && role == RegisterRoles.PlantQualityManager))
             return Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate));
         // R60 (Astra R59 H3): an amendment keeps its original's shift, also an A/B/C shift retired at the S1/S2 cutover
@@ -903,8 +989,10 @@ public sealed class RegisterService
         {
             var errors = RegisterValidation.Validate(r.Kind, r.Payload);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, r.Kind, r.Payload, _options.Points);
-            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload);
-            if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload);
+            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, r.Kind, r.Payload, Hold);
+            // R83 follow-up (Fable L5): an amendment is judged against the booking IN FORCE, as a correction is against its record: an
+            // older MC MR/CRAM booking without a casting date (or die) keeps that when the HOD amends another field
+            if (errors.Count == 0) errors = PunchRules.Check(_options, r.Kind, r.Payload, amendment ? (await InForceAsync(amendTarget!, null)).Item1 : null);
             if (errors.Count > 0) return Fail<SubmitResult>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             // R74: one welding operation per booking (an amendment of an earlier several-weld booking may keep its count)
             // R75 (Astra R74 H1): an amendment is judged against the booking IN FORCE (its latest approved amendment), not the row it names:
@@ -916,7 +1004,7 @@ public sealed class RegisterService
             // R63 (Astra R62 H4): "keeps the wheel" is judged against the booking IN FORCE (its latest approved amendment), not the row named
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
-            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate);
+            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -965,6 +1053,7 @@ public sealed class RegisterService
             // after EVERY lock this write needs (shift, id, wheel, replaced ids), at the one instant the entry is stamped with: a punch
             // that waited across the lock point is refused (and the links written above are rolled back)
             var now = Now;
+            if (await MonthFinalAtAsync(r.ProductionDate, now)) throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_final", MonthFinal(r.ProductionDate)));
             if (await MonthClosedAtAsync(r.ProductionDate, now) && !(amendment && role == RegisterRoles.PlantQualityManager))
                 throw new Abort(Fail<SubmitResult>(ErrorKind.Forbidden, "month_closed", MonthClosed(r.ProductionDate)));
             var s = new Submission
@@ -1110,7 +1199,7 @@ public sealed class RegisterService
         var text = s.Status switch
         {
             SubmissionStatus.Submitted when IsHodResolution(s) => "Corrected by the HOD after month-end, awaiting another HOD",
-            SubmissionStatus.Submitted => twoLevel && s.AmendsSubmissionId is null ? "Awaiting verification" : "Submitted for approval",
+            SubmissionStatus.Submitted => twoLevel && s.AmendsSubmissionId is null ? "Pending For Verification" : "Submitted for approval",
             SubmissionStatus.Verified => "Verified (correct entry), awaiting approval",
             SubmissionStatus.Returned when ReturnedToHods(s) => "Returned to the HODs for correction (month closed)",
             SubmissionStatus.Returned => "Returned for correction",
@@ -1175,20 +1264,23 @@ public sealed class RegisterService
         if (RoleOf(u) == RegisterRoles.Operator && !(await MyStationsAsync(u)).Value!.Any(x => x.Code == s.StationCode))
             return Fail<SubmissionView>(ErrorKind.Forbidden, "station_not_assigned", "This station is no longer assigned to you, so this entry cannot be corrected by you. Book it again at your station if that is where it belongs, or ask the Quality Manager.");
         if (s.CurrentVersion != r.ExpectedVersion) return Fail<SubmissionView>(ErrorKind.Conflict, "stale_version", "This entry changed since you opened it. Refresh and try again.");
+        if (await MonthFinalAtAsync(s.ProductionDate, Now)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
         if (closed && !hodFix) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
         if (!s.IsReversal)
         {
             var errors = RegisterValidation.Validate(s.Kind, r.Payload);
             var station = (await _store.GetStationsAsync()).First(x => x.Code == s.StationCode);
             if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
-            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
-            if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
+            if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload, Hold);
+            // R84 (Astra R83 follow-up M1): a correction of a pending amendment is judged against the booking in force, as the amendment is
+            var basis = s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId);
+            if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, basis);
             if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
             if (WeldRules.Check(_options, s.Kind, r.Payload, s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId)) is { } weld) return Fail<SubmissionView>(ErrorKind.Validation, weld.Code, weld.Message, weld.Arg);   // R74; R75 H1: an amendment's correction against the booking in force
             if (await CorrectionLeakAsync(s, r.Payload, false) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
             if (r.Payload.MachineId != s.Current.MachineId && await CheckMachineAsync(station, s.ProductionDate, s.ShiftCode, s.Kind, r.Payload.MachineId) is { } bad)
                 return Fail<SubmissionView>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
-            if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate) is { } badCast)
+            if (await CheckCastingAsync(station, s.Kind, r.Payload, s.ProductionDate, s.ShiftCode, basis) is { } badCast)
                 return Fail<SubmissionView>(ErrorKind.Validation, badCast.Code, badCast.Message, badCast.Args);
         }
         if (ApprovalSignature.PayloadHash(r.Payload) == ApprovalSignature.PayloadHash(s.Current)) return Fail<SubmissionView>(ErrorKind.Validation, "no_change", "Nothing was changed.");
@@ -1204,6 +1296,7 @@ public sealed class RegisterService
             // write needs (the shift and the wheel), at the instant the version is stamped with: a maker's correction that waited across
             // the lock point is refused (the HOD's own month-end route is what remains)
             var at = Now;
+            if (await MonthFinalAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate));
             if (!hodFix && await MonthClosedAtAsync(s.ProductionDate, at)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(s.ProductionDate));
             var next = new SubmissionVersion(s.CurrentVersion + 1, r.Payload, u.Id, at, r.Note?.Trim(), hodFix ? VersionRoutes.HodResolution : null);
             if (!await _store.TryAddVersionAsync(id, s.Status, s.CurrentVersion, next)) return Fail<SubmissionView>(ErrorKind.Conflict, "decided_meanwhile", "A decision was recorded on this entry meanwhile. Refresh to see it.");
@@ -1253,17 +1346,25 @@ public sealed class RegisterService
         if (station.Code == s.StationCode && r.ProductionDate == s.ProductionDate && r.ShiftCode == s.ShiftCode)
             return Fail<SubmissionView>(ErrorKind.Validation, "rebook_same_place", "The station, day and shift are unchanged. Use Correct to change the values.");
         if (r.ProductionDate > DateOnly.FromDateTime(Now).AddDays(1)) return Fail<SubmissionView>(ErrorKind.Validation, "future_date", "The production day is in the future.");
-        foreach (var day in new[] { s.ProductionDate, r.ProductionDate })
-            if (await MonthClosedAsync(day)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(day));
+        // R83 follow-up (Astra R83 M4, Fable L2): a final month (after the HOD's correction days) is checked first, for the day the
+        // entry leaves and the day it goes to: its answer is month_final, never month_closed (whose text offers an HOD amendment)
+        // R84 (Astra R83 follow-up L1): BOTH days are checked for a final month before EITHER is checked for a closed one, so a final
+        // destination month is never hidden behind the source month's closure
+        var rebookDays = new[] { s.ProductionDate, r.ProductionDate };
+        var checkAt = Now;
+        foreach (var day in rebookDays)
+            if (await MonthFinalAtAsync(day, checkAt)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(day));
+        foreach (var day in rebookDays)
+            if (await MonthClosedAtAsync(day, checkAt)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(day));
         if (!(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == r.ShiftCode && x.IsActive)) return Fail<SubmissionView>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         var errors = RegisterValidation.Validate(s.Kind, r.Payload);
         if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
-        if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload);
+        if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload, Hold);
         if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
         if (errors.Count > 0) return Fail<SubmissionView>(ErrorKind.Validation, "invalid_entry", string.Join(" ", errors));
         if (WeldRules.Check(_options, s.Kind, r.Payload, s.AmendsSubmissionId is null ? s.Current : await WeldBaseAsync(s, s.SubmissionId)) is { } weld) return Fail<SubmissionView>(ErrorKind.Validation, weld.Code, weld.Message, weld.Arg);   // R74; R75 H1: an amendment's correction against the booking in force
         if (await LeakRetestAsync(s.Kind, r.Payload, s.SubmissionId, s.Current) is { } leak) return Fail<SubmissionView>(ErrorKind.Validation, "leak_retest", leak);
-        if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate)) is { } bad)
+        if ((await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, s.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, s.Kind, r.Payload, r.ProductionDate, r.ShiftCode, s.Current)) is { } bad)
             return Fail<SubmissionView>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         var where = $"{station.Code} · {r.ProductionDate:yyyy-MM-dd} · shift {r.ShiftCode}";
         if (_hook?.RebookBeforeLock is { } overtake) await overtake();
@@ -1285,7 +1386,9 @@ public sealed class RegisterService
                 // of this request already committed is still answered as a replay) and after every lock the write needs (shift, id,
                 // wheel), at the instant both records are stamped with: a rebook that waited across the lock point is refused
                 var now = Now;
-                foreach (var day in new[] { s.ProductionDate, r.ProductionDate })
+                foreach (var day in rebookDays)
+                    if (await MonthFinalAtAsync(day, now)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(day));
+                foreach (var day in rebookDays)
                     if (await MonthClosedAtAsync(day, now)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(day));
                 var fresh = new Submission
                 {
@@ -1383,6 +1486,17 @@ public sealed class RegisterService
                 return new ServiceError(ErrorKind.Conflict, "approval_weld_count", WeldRules.AtApproval(n, m), [n, m]);
             }); });
         }
+        // R84 (Astra R83 follow-up M1): approving a rejection amendment makes its booking the one in force. Its booking rules (one
+        // wheel per punch, the cavity HOLD rule, the Machine Shop casting date, the casting checks) are checked again under the chain's
+        // lock against the booking in force NOW, as at submission: an older pending amendment that kept an unreadable cavity cannot be
+        // approved after another amendment established the die, so the corrected die and the approved figures stay in force.
+        // A reversal also changes what is in force. Serialize it on the same chain before sampling the decision time.
+        if (s.Kind == RegisterKinds.Rejection && s.AmendsSubmissionId is not null && r.Decision == Decisions.Approve)
+        {
+            var root = await RootOfAsync(s);
+            return await _store.InTransactionAsync(async () => { await _store.HoldKeyAsync(ChainKey(root.SubmissionId)); return await DecideNowAsync(async () =>
+                await AmendmentRulesNowAsync(await _store.GetAsync(id) ?? s)); });
+        }
         // R65 (Astra R64 H1): approving a production amendment makes its count the one in force. It is checked again, under the same
         // shop-shift lock new counts are booked under, against the production recorded for that machine and shift since the amendment
         // was made: 42 reversed, a reinstatement of 42 pending, and a new 42 booked and approved meanwhile, then the reinstatement
@@ -1409,6 +1523,22 @@ public sealed class RegisterService
             return ServiceResult<SubmissionView>.Ok(V((await _store.GetAsync(id))!));
         }
     }
+
+    /// <summary>R84 (Astra R83 follow-up M1): the booking rules of a rejection amendment, checked again when it is approved, against
+    /// the booking in force at that moment (the chain's lock is held by the caller). Null when the amendment still keeps them.</summary>
+    private async Task<ServiceError?> AmendmentRulesNowAsync(Submission cur)
+    {
+        if (cur.IsReversal || cur.AmendsSubmissionId is not Guid up || await _store.GetAsync(up) is not { } target) return null;
+        var inForceNow = (await InForceAsync(target, cur.SubmissionId)).InForce;
+        var errors = PunchRules.Check(_options, cur.Kind, cur.Current, inForceNow);
+        if (errors.Count > 0) return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost + " " + string.Join(" ", errors));
+        if ((await _store.GetStationsAsync()).FirstOrDefault(x => x.Code == cur.StationCode) is { } station
+            && await CheckCastingAsync(station, cur.Kind, cur.Current, cur.ProductionDate, cur.ShiftCode, inForceNow) is { } bad)
+            return bad.Code == "shift_calendar_unavailable" ? new ServiceError(ErrorKind.Unavailable, bad.Code, bad.Message, bad.Args)
+                : new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost + " " + bad.Message, [bad.Code]);
+        return null;
+    }
+    public const string AmendmentLost = "This amendment can no longer be approved: the booking in force changed after it was made, and against that booking it breaks a booking rule. Nothing was approved; the figures in force are unchanged.";
 
     /// <summary>R64 (Astra R63 M3): the no-retest rule for a correction. A correction of an ordinary entry is judged against the entry
     /// as it stands (a correction that keeps its wheel is allowed). A correction of a pending leak-test AMENDMENT is judged as the
@@ -1803,6 +1933,9 @@ public sealed class RegisterService
     {
         static (ServiceError?, SubmissionDecision?, string?) E(ServiceResult<SubmissionView> f) => (f.Error, null, null);
         if (!await MayReviewAsync(u, s.ShopId, s.ProductionDate, s.ShiftCode)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift."));
+        // R83 (plant, 14 Dec): once the month is final (after the HOD's correction days) no decision changes it either: a booking
+        // still awaiting verification or approval then stays as it is (single and group decisions both come through here)
+        if (await MonthFinalAtAsync(s.ProductionDate, at)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate)));
         if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager."));
         // R60 (Astra R59 H3): a returned booking the HOD corrected after month-end is decided by ANOTHER HOD, directly (no verification)
         var hodFix = IsHodResolution(s);
@@ -2265,7 +2398,13 @@ public sealed class RegisterService
             if (station is null) return Fail<ShiftAttendance>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
             shop = station.ShopId; code = station.Code;
             var roster = await StationRosterAsync(station, date, shift);
-            if (machines.Any(m => !roster.Contains(m))) return Fail<ShiftAttendance>(ErrorKind.Validation, "machine_not_in_service", "A chosen machine does not work at this station or is not in service that day.");
+            // R83 follow-up (Astra R83 M2, Fable M1): with no machine list at Start (plant profile) the server takes the station's
+            // machines in service for that day AND shift itself; what the tablet sent is not used, so a machine retired between
+            // shifts (or a day list wider than the shift's) cannot stop a Start the operator has no way to change. The tablet shows
+            // the set the context returns. The stint stores no list (the roster is worked out when read, see ContextAsync): a
+            // station's whole roster does not fit the stint's list column, and the server checks each booking against the roster.
+            if (!_options.MachinesAtStart) machines = [];
+            else if (machines.Any(m => !roster.Contains(m))) return Fail<ShiftAttendance>(ErrorKind.Validation, "machine_not_in_service", "A chosen machine does not work at this station or is not in service that day.");
         }
         else if (role is RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)
         {
@@ -2317,6 +2456,11 @@ public sealed class RegisterService
                 }
         // B11 (Astra M3): with no stint open, the operator's latest stint when a Quality Manager confirmed its handover: the start
         // screen says so and offers to start the shift again
+        // R83 follow-up: a stint started with no machine list (Register:MachinesAtStart off) runs every machine of its station in
+        // service that day and shift; the context names them, so the tablet's form and board show the shift's machines
+        if (open is { StationCode: { } openCode, MachineIds.Count: 0 } && !_options.MachinesAtStart
+            && (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == openCode) is { } openStation)
+            open = open with { MachineIds = (await StationRosterAsync(openStation, open.ProductionDate, open.ShiftCode)).OrderBy(m => m).ToList() };
         var handedOver = open is null && latest is { HandedOver: true } && latest.HandoverBy != u.Id ? latest : null;
         // A Close can be settled after an operator moves station. Supply labels only for their assigned stations' shops.
         var contextShopIds = role == RegisterRoles.Operator ? stations.Select(s => s.ShopId).ToHashSet() : readable;
@@ -2350,7 +2494,21 @@ public sealed class RegisterService
         var displayName = (await _master.GetUserAsync(u.Id))?.DisplayName ?? "";
         return ServiceResult<RegisterContext>.Ok(new RegisterContext(role, u.Id, displayName, SourceFor(date), _options.Synthetic, date, stations, open, shops, alternates, shopMachines, people, handedOver, _options.TwoLevel ? 2 : 1,
             new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest,
-            _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel));
+            _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
+            MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
+            CastingShifts: await CastingScheduleAsync()));
+    }
+
+    /// <summary>R84 (Astra R83 follow-up M3): the schedule a casting shift is chosen from, by casting date (see <see cref="CastingSchedule"/>).
+    /// Before the cutover: Register:CastingShiftsBeforeCutover when set (the plant states that its old stock was cast on S1/S2: to be
+    /// confirmed before installation), else the historical schedule (Register:HistoricalShifts, A/B/C); only codes in the shift table.</summary>
+    private async Task<CastingSchedule> CastingScheduleAsync()
+    {
+        var cal = _calendar is null ? null : await _calendar.GetAsync();
+        if (cal?.HistoricalUntil is not DateOnly until) return new CastingSchedule(null, []);
+        var defined = (await _master.GetShiftDefinitionsAsync()).OrderBy(x => x.SortOrder).ThenBy(x => x.StartTime).Select(x => x.ShiftCode).Distinct(StringComparer.Ordinal).ToList();
+        var before = (IEnumerable<string>?)_options.CastingShiftsBeforeCutover ?? cal.HistoricalCodes;
+        return new CastingSchedule(until, defined.Where(before.Contains).ToList());
     }
 
     public async Task<ServiceResult<int>> EndShiftAsync(CurrentUser u) => ServiceResult<int>.Ok(await _store.EndAttendanceAsync(u.Id, Now));
@@ -2394,7 +2552,7 @@ public sealed class RegisterService
         int toVerify = pending - adjustments - (_options.TwoLevel ? anotherHod : 0);
         int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
         var ex = new List<string>();
-        if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} awaiting verification" : $"{toVerify} awaiting approval");
+        if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} pending for verification" : $"{toVerify} awaiting approval");
         if (anotherHod > 0) ex.Add($"{anotherHod} corrected by the HOD after month-end, awaiting another HOD");
         if (verified > 0) ex.Add($"{verified} verified and awaiting approval");
         if (adjustments > 0) ex.Add(adjustments == 1 ? "1 adjustment awaiting the HOD's approval" : $"{adjustments} adjustments awaiting the HOD's approval");
@@ -2543,6 +2701,9 @@ public sealed class RegisterService
         // B7 (Astra H6): a shift deactivated after it was reopened can still be settled: its own record names it
         if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive) && await _store.GetShiftCloseAsync(shopId, date, shift) is null)
             return Fail<ShiftClose>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        // R83 follow-up (Fable M2): a shift of a FINAL month is not newly recorded as not worked (that states the month's production
+        // after its figures are final); checked again under the shift lock, at the instant the record would be stamped
+        if (await MonthFinalAtAsync(date, Now)) return Fail<ShiftClose>(ErrorKind.Forbidden, "month_final", MonthFinal(date));
         return await _store.InShiftLockAsync(shopId, date, shift, async () =>
         {
             if (await _store.CountAsync(new RegisterQuery([shopId], date, date, shift, null, null, 0)) > 0)
@@ -2551,7 +2712,12 @@ public sealed class RegisterService
                 return Fail<ShiftClose>(ErrorKind.Conflict, "shift_has_attendance", "An operator started this shift, so it was worked. Close it from the handover screen.");
             var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
             if (ShiftCloseStatus.IsFinal(cur?.Status)) return Fail<ShiftClose>(ErrorKind.Conflict, "already_final", "This shift is already closed.");
-            var next = new ShiftClose(shopId, date, shift, ShiftCloseStatus.NotWorked, u.Id, Now, cur?.ReopenedBy, cur?.ReopenedAt, cur?.ReopenReason, (cur?.Version ?? 0) + 1, note.Trim());
+            // R84 (Astra R83 follow-up M4): the final-month check is made AFTER every read, at the one instant the record is stamped with,
+            // so a request begun before the boundary and written after it is refused
+            if (_hook?.BeforeShiftStamp is { } stamp) await stamp();
+            var at = Now;
+            if (await MonthFinalAtAsync(date, at)) return Fail<ShiftClose>(ErrorKind.Forbidden, "month_final", MonthFinal(date));
+            var next = new ShiftClose(shopId, date, shift, ShiftCloseStatus.NotWorked, u.Id, at, cur?.ReopenedBy, cur?.ReopenedAt, cur?.ReopenReason, (cur?.Version ?? 0) + 1, note.Trim());
             if (!await _store.TrySaveShiftCloseAsync(next, cur?.Version ?? 0)) return Fail<ShiftClose>(ErrorKind.Conflict, "concurrent_close", "Someone else changed this shift's state meanwhile. Refresh.");
             return ServiceResult<ShiftClose>.Ok(next);
         });
@@ -2561,11 +2727,21 @@ public sealed class RegisterService
     {
         if (RoleOf(u) != RegisterRoles.PlantQualityManager) return Fail<ShiftClose>(ErrorKind.Forbidden, "reopen_needs_plant_qm", "Only the plant Quality Manager reopens a closed shift.");
         if (string.IsNullOrWhiteSpace(reason)) return Fail<ShiftClose>(ErrorKind.Validation, "reason_required", "Give the reason for reopening.");
-        var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
-        if (!ShiftCloseStatus.IsFinal(cur?.Status)) return Fail<ShiftClose>(ErrorKind.Conflict, "not_closed", "This shift is not closed.");
-        var next = cur! with { Status = ShiftCloseStatus.ExceptionsOpen, ReopenedBy = u.Id, ReopenedAt = Now, ReopenReason = reason.Trim(), Version = cur.Version + 1 };
-        if (!await _store.TrySaveShiftCloseAsync(next, cur.Version)) return Fail<ShiftClose>(ErrorKind.Conflict, "concurrent_close", "Someone else changed this shift's state meanwhile. Refresh.");
-        return ServiceResult<ShiftClose>.Ok(next);
+        // R83 follow-up (Fable M2): a shift of a FINAL month stays closed: nothing could be booked into it after a reopen anyway
+        if (await MonthFinalAtAsync(date, Now)) return Fail<ShiftClose>(ErrorKind.Forbidden, "month_final", MonthFinal(date));
+        // R84 (Astra R83 follow-up M4): under the shift's lock (as Close and Mark Not Worked), and checked again after the read at the
+        // instant the reopen is stamped with
+        return await _store.InShiftLockAsync(shopId, date, shift, async () =>
+        {
+            var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
+            if (!ShiftCloseStatus.IsFinal(cur?.Status)) return Fail<ShiftClose>(ErrorKind.Conflict, "not_closed", "This shift is not closed.");
+            if (_hook?.BeforeShiftStamp is { } stamp) await stamp();
+            var at = Now;
+            if (await MonthFinalAtAsync(date, at)) return Fail<ShiftClose>(ErrorKind.Forbidden, "month_final", MonthFinal(date));
+            var next = cur! with { Status = ShiftCloseStatus.ExceptionsOpen, ReopenedBy = u.Id, ReopenedAt = at, ReopenReason = reason.Trim(), Version = cur.Version + 1 };
+            if (!await _store.TrySaveShiftCloseAsync(next, cur.Version)) return Fail<ShiftClose>(ErrorKind.Conflict, "concurrent_close", "Someone else changed this shift's state meanwhile. Refresh.");
+            return ServiceResult<ShiftClose>.Ok(next);
+        });
     }
 
     /// <summary>The figures of a period from the register (amended view, or the shift-close view when asOf is given).</summary>
@@ -2623,10 +2799,13 @@ public sealed class RegisterService
         if (to < from || to.DayNumber - from.DayNumber > 92) return Fail<PeriodReport>(ErrorKind.Validation, "period_invalid", "Choose a period of at most 93 days.");
         var view = asOf is DateTime a ? $"As it stood at {a:d MMM yyyy HH:mm} UTC (later amendments not applied)" : "Amended view (approved amendments and reversals applied)";
         if (!_options.Synthetic && !(_options.Cutover is DateOnly cut && from >= cut)) return ServiceResult<PeriodReport>.Ok(new PeriodReport(from, to, SourceFor(from), view, [], [], [], []));
-        var (rates, facts, missing) = await PeriodAsync(await ReadableShopsAsync(u), from, to, asOf);
+        var pf = await PeriodFactsAsync(await ReadableShopsAsync(u), from, to, asOf);
+        var (rates, facts, missing) = (pf.Rates, pf.Booked, pf.Missing);
         var names = (await _store.GetModelsAsync()).SelectMany(m => m.Dies.Select(d => (d.Id, Name: $"{m.ModelName} {d.CavityNo}"))).ToDictionary(x => x.Id, x => x.Name);
         var casting = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Gdc).Select(s => s.Id).ToHashSet();
-        var dies = DieRules.FromFacts(facts, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
+        // R82 (Fable check H1): die rates on the rate basis (Kept), as the rate tiles beside them: a reject of a machine-shift with
+        // no production count is left out of both (it is listed under "left out"), never kept in a die's numerator with no wheels
+        var dies = DieRules.FromFacts(pf.Kept, casting, id => names.TryGetValue(id, out var n) ? n : $"die {id}");
         // A transfer into an area can be booked in a different shop. Only plant-wide readers can reconcile the whole balance.
         var wip = role is RegisterRoles.PlantQualityManager or RegisterRoles.Management
             ? WipRules.ForPeriod(facts, from, to) : [];
@@ -2707,7 +2886,8 @@ public sealed class RegisterService
             if (_hook?.MorningBetweenReads is { } between) await between(attempt);
             var counts = await _store.CountByShiftAsync(new RegisterQuery(shops, date, date, null, null, null, 0));
             var open = await OpenShiftsAsync(shops, date, counts);
-            var top = facts.Where(f => f.Kind == RegisterKinds.Rejection).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
+            // R82 (Fable/Sonnet check): setting usage adds 0 to rejection (plant rule, 7 Dec): it is never one of the top defects
+            var top = facts.Where(f => f.Kind == RegisterKinds.Rejection && RejectCategory.CountsAsRejection(f.Payload.Category)).GroupBy(f => f.Payload.Defect ?? f.Payload.Category!).Select(g => new DefectCount(g.Key, g.Sum(f => f.Payload.Quantity ?? 0)))
                 .OrderByDescending(x => x.Qty).ThenBy(x => x.Defect).Take(3).ToList();
             var waiting = (await _store.ListAsync(new RegisterQuery(shops, date, date, null, null, null, 0))).Where(x => SubmissionStatus.IsAwaitingReview(x.Status)).ToList();
             var steady = await _store.RegisterStampAsync(date, date) == before;

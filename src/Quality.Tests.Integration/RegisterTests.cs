@@ -45,6 +45,9 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         public required int G1, M1;
         public required int Model, Die1, Die2;   // a synthetic model with dies (cavities) S1 and S2
         public DateOnly Today => DateOnly.FromDateTime(Clock.Now.UtcDateTime);
+        /// <summary>R83 follow-up: the configuration and the people of this floor, so the same floor can be served again under other
+        /// settings (records booked under an earlier rule are then "older records" for the new one).</summary>
+        public required IDictionary<string, string?> Cfg; public required Dictionary<string, (int Id, string Username, string Password)> People;
         public int Gdc => Shops["GDC"].Id; public int Cnc => Shops["CNC"].Id;
         public ValueTask DisposeAsync() => App.DisposeAsync();
     }
@@ -102,7 +105,19 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
             App = app, Clock = clock, Shops = shops, Admin = admin, OpG = await C(opG), OpM = await C(opM), SupA = await C(supA), SupB = await C(supB), Pqm = await C(pqm), Mgmt = await C(mgmt),
             OpGId = opG.Id, OpMId = opM.Id, SupAId = supA.Id, SupBId = supB.Id, PqmId = pqm.Id, G1 = g1, M1 = m1,
             Model = model.GetProperty("id").GetInt32(), Die1 = dies[0], Die2 = dies[1],
+            Cfg = cfg, People = new() { ["OpM"] = opM, ["SupA"] = supA, ["SupB"] = supB, ["Pqm"] = pqm, ["OpG"] = opG },
         };
+    }
+
+    /// <summary>R83 follow-up: the same synthetic floor (database, people, clock) served by a second API under changed settings; the
+    /// clients are signed in to that API. The caller disposes the returned factory.</summary>
+    private async Task<(WebApplicationFactory<Program> App, Func<string, Task<HttpClient>> As)> SameFloorAsync(Floor fl, IDictionary<string, string?> changes)
+    {
+        var cfg = new Dictionary<string, string?>(fl.Cfg);
+        foreach (var (k, v) in changes) cfg[k] = v;
+        var app = F.CreateFactory(cfg).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); }));
+        async Task<HttpClient> As(string who) { var u = fl.People[who]; return ClientFor(app, await F.LoginAsync(u.Username, u.Password)); }
+        return (app, As);
     }
 
     // ---------- API helpers ----------

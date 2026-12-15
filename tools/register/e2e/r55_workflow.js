@@ -22,7 +22,7 @@ const until = async (page, test, what, ms = 8000) => {
 /** Ten synthetic bookings of one defect, one model, one shift (the plant's example), plus one of another model. */
 function summary(status, verifiedBy) {
   const entry = (n, model, qty) => ({ submissionId: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, version: 1, status,
-    statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Awaiting verification', createdAt: `${date}T07:${String(n).padStart(2, '0')}:00Z`,
+    statusText: status === 'Verified' ? 'Verified (correct entry), awaiting approval' : 'Pending For Verification', createdAt: `${date}T07:${String(n).padStart(2, '0')}:00Z`,
     createdBy: 7, makerName: 'Demo PE-1', stationCode: station.code, machineId: 1, quantity: qty, castingDate: null,
     verifiedBy: status === 'Verified' ? (n === 15 ? 42 : verifiedBy) : null, verifierName: status === 'Verified' ? (n === 15 ? 'Demo SI' : 'Demo SI-2') : null,
     returnReason: null, returnNote: null, versions: 1, payload: { modelId: model, defect: 'Synthetic Defect A', category: 'MR', quantity: qty, machineId: 1, detectionStage: 'MC', sourceStage: 'MC' } });
@@ -58,7 +58,7 @@ async function verifier(browser, base) {
   const st = { errors: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42);
   try {
-    await page.getByRole('heading', { name: /Bookings to verify \(11\)/ }).waitFor();
+    await page.getByRole('heading', { name: /Bookings to verify \(11\)/i }).waitFor();
     assert.equal(st.summaryReads[0], 'Submitted', 'the verifier starts on bookings awaiting verification');
     assert.match(await page.locator('#who').innerText(), /Section Incharge \(verifier\)/);
     const rows = page.locator('table.summary > tbody > tr');
@@ -83,7 +83,7 @@ async function verifier(browser, base) {
     assert.deepEqual([st.decisions[0].decision, st.decisions[0].version, st.decisions[0].reasonCode], ['Verify', 1, null]);
     assert.match(st.decisions[0].id, /15$/);
     // Wrong Entry on booking #19: a reason is required, Other needs a note
-    await page.getByRole('heading', { name: /Bookings to verify/ }).waitFor();
+    await page.getByRole('heading', { name: /Bookings to verify/i }).waitFor();
     // after a decision the list is read again with the filters and the open row kept: the reviewer carries on with the next booking
     assert.equal(await page.getByLabel('Defect').inputValue(), 'Synthetic Defect A');
     await page.locator('table.summary > tbody > tr').nth(0).getByRole('button', { name: 'Close' }).waitFor();
@@ -110,7 +110,7 @@ async function approver(browser, base) {
   const st = { errors: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 42);
   try {
-    await page.getByRole('heading', { name: /Verified bookings to approve \(11\)/ }).waitFor();
+    await page.getByRole('heading', { name: /Verified bookings to approve \(11\)/i }).waitFor();
     assert.equal(st.summaryReads[0], 'Verified', 'the approver starts on verified bookings');
     assert.match(await page.locator('#who').innerText(), /HOD \(approver\)/);
     await page.locator('table.summary > tbody > tr').nth(0).getByRole('button', { name: 'Open' }).click();
@@ -144,7 +144,7 @@ async function management(browser, base) {
     assert.match(await kpis.nth(1).innerText(), /9[\s\S]*Total rework, approved \(operations\)/);
     assert.match(await kpis.nth(2).innerText(), /5[\s\S]*Entries pending \(bookings\)/);   // 3 to verify + 2 to approve + 0 adjustments
     assert.match(await card.innerText(), /Of which Warm-Up: 2 wheels\. Of which RCM: 4 operations\. Machine setting usage: 1 wheels \(adds 0\)\. Pending entries: 3 to verify, 2 to approve, 0 adjustments; 1 returned\./);
-    await page.getByText('3 awaiting verification · 2 awaiting approval · 1 returned for correction').waitFor();
+    await page.getByText('3 pending for verification · 2 awaiting approval · 1 returned for correction').waitFor();
     await shot(page, 'r55_management_three_figures');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
@@ -181,14 +181,14 @@ async function maker(browser, base) {
   await page.goto(base + '/register/');
   try {
     await page.getByRole('heading', { name: 'My bookings: summary' }).waitFor();
-    assert.match(await page.locator('#who').innerText(), /Process Engineer \(maker\)/);
+    assert.match(await page.locator('#who').innerText(), /· Quality maker$/);
     await page.getByText('Returned by Demo SI: Wrong quantity').waitFor();
     await shot(page, 'r55_maker_summary_and_returned');
     const sum = await page.locator('section', { has: page.getByRole('heading', { name: 'My bookings: summary' }) }).locator('tbody tr').allInnerTexts();
     assert.equal(sum.length, 3, 'one row per model and state');
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+2\s+Approved/.test(r)), sum.join(' | '));
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+1\s+Verified/.test(r)), sum.join(' | '));
-    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+4\s+Returned/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 2\s+2\s+Approved/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 1\s+1\s+Verified/.test(r)), sum.join(' | '));
+    assert.ok(sum.some(r => /SYN-MODEL-A\s+Rejected wheels\s+Machining defect \(MR\) · Synthetic Defect A × 4\s+4\s+Returned/.test(r)), sum.join(' | '));
     // Save and book the next: the form opens again, empty (the plant's "clear after save")
     await page.getByRole('button', { name: 'Reject', exact: true }).click().catch(async () => page.locator('.actions button').nth(1).click());
     const form = page.locator('#app form');

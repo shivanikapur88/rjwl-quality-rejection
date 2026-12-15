@@ -146,13 +146,13 @@ async function l1_range_notes(browser, base) {
     assert.deepEqual(asked().pop(), ['2032-01-22', '2032-02-21']);
     // From after To: To moves to From, said
     await set(0, '2032-03-01');
-    await until(page, async () => (await note()).some(t => /^To date changed to .*, so it is not before the From date\.$/.test(t) && D2.test(t)), 'the order note (To)');
-    console.log(`  r81 range From 2032-03-01 after To: "${(await note()).find(t => /not before/.test(t))}"`);
+    await until(page, async () => (await note()).some(t => /^To date changed to .*(, so it is not before the From date| to match the From date)\.$/.test(t) && D2.test(t)), 'the order note (To)');
+    console.log(`  r81 range From 2032-03-01 after To: "${(await note()).find(t => /not before|match the From/.test(t))}"`);
     assert.deepEqual(asked().pop(), ['2032-03-01', '2032-03-01']);
     // To before From: From moves to To, said
     await set(1, '2032-02-20');
-    await until(page, async () => (await note()).some(t => /^From date changed to .*, so it is not after the To date\.$/.test(t) && D3.test(t)), 'the order note (From)');
-    console.log(`  r81 range To 2032-02-20 before From: "${(await note()).find(t => /not after/.test(t))}"`);
+    await until(page, async () => (await note()).some(t => /^From date changed to .*(, so it is not after the To date| to match the To date)\.$/.test(t) && D3.test(t)), 'the order note (From)');
+    console.log(`  r81 range To 2032-02-20 before From: "${(await note()).find(t => /not after|match the To/.test(t))}"`);
     assert.deepEqual(asked().pop(), ['2032-02-20', '2032-02-20']);
     // To 40 days after From: From moves to To − 30
     await set(1, '2032-03-31');

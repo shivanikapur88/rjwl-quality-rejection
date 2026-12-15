@@ -313,9 +313,9 @@ async function outcomePaged(browser, base) {
     summary: () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 }),
     list: u => u.searchParams.get('awaitingOutcome') !== 'true' ? [] : u.searchParams.get('afterAt') ? second : first });
   try {
-    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
     await sec.waitFor({ timeout: 4000 });
-    assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Rework awaiting PASS/FAIL (100+)');
+    assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Rework Awaiting PASS/FAIL (100+)');
     await sec.getByText('Showing 1–100, oldest first. More are waiting: press Next.').waitFor({ timeout: 2000 });
     assert.equal(await sec.locator('li.entry').count(), 100);
     const reads = () => st.reads.filter(r => r.includes('awaitingOutcome=true'));
@@ -368,14 +368,14 @@ async function hodQueue(browser, base) {
     decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${date}T08:00:00Z`, versionNo: 1, reasonCode: 'WrongDefect' }] },
     statusText: 'Corrected by the HOD after month-end, awaiting another HOD', awaiting: 'another_hod', changesFromPrevious: [{ field: 'Defect', before: 'Synthetic Defect A', after: 'Synthetic Defect B' }] };
   const routes = { summary: () => twoRows([], []), list: u => u.searchParams.get('hodRoute') === 'true' && u.searchParams.get('status') === 'Submitted' ? [fixed] : [] };
-  const heading = /^Corrected after month-end, awaiting another HOD/;
+  const heading = /^Corrected after month-end, awaiting another HOD/i;
   // HOD A, who corrected it: listed, told another HOD signs it, no decision buttons
   const stA = { errors: [] };
   const A = await reviewerPage(browser, base, stA, 'PlantQualityManager', 43, routes);
   try {
     const sec = A.page.locator('section', { has: A.page.getByRole('heading', { name: heading }) });
     await sec.waitFor({ timeout: 4000 });
-    assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Corrected after month-end, awaiting another HOD (1)');
+    assert.equal(await sec.getByRole('heading', { level: 2 }).innerText(), 'Corrected After Month-End, Awaiting Another HOD (1)');
     await sec.getByText('You corrected this booking: another HOD approves or returns it.').waitFor({ timeout: 2000 });
     assert.equal(await sec.getByRole('button', { name: /Approve|Return/ }).count(), 0, 'the HOD who corrected it cannot sign it');
     assert.ok(stA.reads.some(r => r.includes('status=Submitted') && r.includes('hodRoute=true') && r.includes('order=oldest')), 'the HOD queue is read by its route');
