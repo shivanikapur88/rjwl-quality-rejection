@@ -2,11 +2,47 @@
 const data=DATA_OBJECT, columns=MR_COLUMNS, $=id=>document.getElementById(id), list=[], c=data.context;
 Object.assign(c,{displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
 for (const st of data.stations)st.kinds=st.kinds.filter(k=>k!=='Transfer');
+const hindi=localStorage.getItem('qr.register.lang')==='hi';
+const msg=(en,hi)=>hindi?hi:en;
+if(hindi){
+ const put=(sel,text)=>document.querySelector(sel).textContent=text;
+ put('.trybar b','R87 · ऑपरेटर अभ्यास');
+ put('.trybar span','केवल अभ्यास के आँकड़े');
+ put('#restartDemo','रीसेट करें');
+ put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
+ put('#reportDemo summary','प्रबंधन रिपोर्ट · उदाहरण शिफ्ट');
+ put('#reportDemo p','जून 2031 का काल्पनिक उदाहरण। अभ्यास की एंट्रियों से यह रिपोर्ट नहीं बदलती। विवरण के लिए अनुभाग खोलें। प्रिंट में सभी अनुभाग आते हैं।');
+ put('#help summary','निर्देश और एक्सेल डाउनलोड');
+ const guide=[
+ 'मशीनिंग लाइन और S1 या S2 चुनें। मशीन चुने बिना शुरू करें। GDC और PT देखने के लिए स्टेशन बदलें।',
+ 'रिजेक्ट, SYN-M1 और मशीनिंग डिफ़ेक्ट चुनें। डिफ़ेक्ट, SYN-MODEL-P83, कैविटी 1 और दिखाई गई तारीख या उससे पहले की कास्टिंग तारीख चुनें। हर पहिया अलग दर्ज करें।',
+ 'सेव करके अपनी एंट्रियाँ देखें। GDC में SYN-G1 और PT में कास्टिंग शिफ्ट आज़माएँ। रीवर्क के लिए 3B, वेल्डिंग और कारण चुनें। हर वेल्ड अलग दर्ज करें।',
+ 'फ़ॉर्मूले के लिए उत्पादन और सेटिंग दर्ज करें। नीचे शीट खोलें। B में केवल मशीनिंग के MR और सेटिंग शामिल हैं।',
+ 'फ़ॉर्म में मदद देखें। कोई मान बदलकर वापस जाएँ और बदलाव हटाना रद्द करें। दो मिनट में पिछली एंट्री दोहराकर चेतावनी देखें।',
+ 'समस्या दर्ज करें और अलर्ट व QM पूर्वावलोकन देखें। समस्या हल करें और स्थिति जाँचें। डेटा कहीं नहीं भेजा जाता। हैंडओवर का पूर्वावलोकन भी देखें।',
+ 'हाल का डिफ़ेक्ट चुनें या नाम से खोजें। ड्राफ़्ट सहेजकर दोबारा खोलें। कैविटी न पढ़ पाने पर होल्ड दर्ज करें और QM पूर्वावलोकन में टैग देखें।'];
+ document.querySelectorAll('#help li').forEach((li,i)=>li.textContent=guide[i]);
+ put('#help p','डिफ़ेक्ट मिलने का समय प्लांट के समय के अनुसार दर्ज करें। यह वैकल्पिक है और सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
+ put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीसेट, रीलोड या भाषा बदलने पर अभ्यास मिट जाता है।');
+ put('#overview','प्रबंधन रिपोर्ट (.xlsx)');put('#example','उदाहरण शिफ्ट (.xlsx)');put('#blank','खाली मशीन मास्टर (.xlsx)');
+ put('#sheet summary','अभ्यास की एंट्रियाँ और मशीनिंग की गणना');
+ put('#sheet p','शिफ्ट चुनें। हर एंट्री और डिफ़ेक्ट के सभी 20 कॉलम देखने के लिए तालिका खोलें।');
+ document.querySelector('#sheet label').firstChild.nodeValue='शिफ्ट ';
+ put('#entryTables summary','एंट्री का विवरण और डिफ़ेक्ट की संख्या');
+ put('#entryTables p','सभी कॉलम देखने के लिए दाएँ स्क्रॉल करें। समय केवल अभ्यास के लिए है।');
+ put('#entryTables h3','मशीन शॉप MR · मॉडल और कैविटी');put('#entryTables h3+p','कुल में सेटिंग के पहिए शामिल हैं।');
+ put('#sheet > h3','उत्पादन का आधार');put('label[for=basis]','क्या गिनती में सेटिंग के पहिए शामिल हैं?');
+ put('#basis option','सेटिंग सहित गिनती (A)');put('#basis option+option','सेटिंग रहित गिनती (D)');
+ put('#basis+p','A कुल उत्पादन है। B में सेटिंग C शामिल है। D = A − C और E = B − C। प्रतिशत = E ÷ D × 100। डैश दिखे तो दिन, शिफ्ट और मॉडल के हिसाब से उत्पादन जाँचें। आधार बदलने से दर्ज गिनती नहीं बदलती।');
+ put('#formula+h3','उदाहरण');put('#formula+h3+p','उदाहरण में 200 में से 4 सेटिंग के पहिए घटाने पर 196 बचते हैं। दर 6 ÷ 196 = 3.06% है। 6 ÷ 200 = 3.00% है। नीचे सेटिंग सहित उत्पादन भरें।');
+ document.querySelectorAll('.numbers label').forEach((n,i)=>n.firstChild.nodeValue=['कुल उत्पादन A ','कुल रिजेक्ट B ','सेटिंग C '][i]);
+}
+const labels={Day:'दिन',Shift:'शिफ्ट',Stage:'चरण',Machine:'मशीन',Model:'मॉडल',Cavity:'कैविटी','Cast on':'कास्टिंग तारीख','Found at':'मिलने का समय',Entry:'एंट्री',Type:'प्रकार',Defect:'डिफ़ेक्ट',Qty:'मात्रा',Total:'कुल',Overall:'कुल','Model / cavity':'मॉडल / कैविटी','Model / customer':'मॉडल / ग्राहक','Final %':'अंतिम %',Rejection:'रिजेक्शन',Production:'उत्पादन',Rework:'रीवर्क',Setting:'सेटिंग'};
 data.calendar.currentShift='S1';
 const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
- for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=v??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';tr.append(cell);}}
+ for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=(hindi && Object.hasOwn(labels,v)?labels[v]:v)??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';tr.append(cell);}}
  $(id).replaceChildren(table);
 };
 // Integer hundredths of a percent, half up as in the register export.
@@ -16,7 +52,7 @@ function percentage(e,d){
 }
 function recalc(){
  const a=$('gross').valueAsNumber, b=$('rejects').valueAsNumber, k=$('setting').valueAsNumber;
- $('result').textContent=[a,b,k].every(Number.isSafeInteger)&&a>=b&&b>=k&&k>=0&&a>k?'D = '+(a-k)+'  ·  E = '+(b-k)+'  ·  Final rejection '+percentage(b-k,a-k)+'%  ·  Balance after these deductions '+(a-b):'Check A ≥ B ≥ C ≥ 0 and A > C. Use whole wheels.';
+ $('result').textContent=[a,b,k].every(Number.isSafeInteger)&&a>=b&&b>=k&&k>=0&&a>k?'D = '+(a-k)+'  ·  E = '+(b-k)+msg('  ·  Final rejection ','  ·  अंतिम रिजेक्शन ')+percentage(b-k,a-k)+msg('%  ·  Balance after these deductions ','%  ·  कटौती के बाद शेष ')+(a-b):msg('Check A ≥ B ≥ C ≥ 0 and A > C. Use whole wheels.','A ≥ B ≥ C ≥ 0 और A > C जाँचें। पूरे पहिए गिनें।');
 }
 ['gross','rejects','setting'].forEach(id=>$(id).oninput=recalc);recalc();
 function calc(){
@@ -48,7 +84,7 @@ function calc(){
  }
  const customers=new Map();
  for(const [name,t] of tot){
-   const key='Customer '+({'SYN-MODEL-A':'SYN-1','SYN-MODEL-B':'SYN-2'}[name]||'SYN-3');
+   const key='SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
    if(!customers.has(key))customers.set(key,[0,0,0,true]);
    const g=customers.get(key);for(let i=0;i<3;i++)g[i]+=t[i];g[3]=g[3]&&t[3];
  }
@@ -65,31 +101,40 @@ window.fetch=async (url,o={})=>{
  if(o.method==='POST'){
  const b=JSON.parse(o.body||'{}');
  if(p.endsWith('/issues')) {
+   if (b.issue===8 && issues.some(i=>i.issue===8 && !i.finishedAt && i.shop===b.shop && i.ref.toLowerCase()===b.ref.toLowerCase())) return ok({},409);
    const r={...b,created:new Date().toISOString()};
    issues.unshift(r);return ok(r);
  }
  if(p.endsWith('/resolve')){
    const r=issues.find(i=>i.id===p.split('/').at(-2));
    if(!r || r.resolved || (r.issue===8&&!b.cavity))return ok({},409);
+   if (r.issue===8 && !find(data.models,b.modelId)?.dies.some(d=>d.isActive&&d.cavityNo===b.cavity))return ok({},400);
+   r.modelId=b.modelId;
    r.resolved=new Date().toISOString();r.cavity=b.cavity;return ok(r);
+ }
+ if(p.endsWith('/finish')){
+   const r=issues.find(i=>i.id===p.split('/').at(-2));
+   // Practice has no approved bookings, so only release can be simulated.
+   if(!r?.resolved || !b.released || b.bookingId)return ok({},409);
+   r.finishedAt=new Date().toISOString();return ok(r);
  }
  if(p.endsWith('/shift/start')){
  const st=data.stations.find(x=>x.code===b.stationCode);
  c.openShift={id:crypto.randomUUID(),userId:7,shopId:st.shopId,stationCode:st.code,productionDate:b.productionDate,shiftCode:b.shiftCode,startedAt:new Date().toISOString(),machineIds:st.machines.map(m=>m.id)};
- $('activity').textContent=st.name+' · '+b.shiftCode+' · Practice mode';return ok(c.openShift);
+ $('activity').textContent=st.name+' · '+b.shiftCode+msg(' · Practice mode',' · अभ्यास');return ok(c.openShift);
  }
  if(p.endsWith('/versions')){
  const r=list.find(x=>x.submission.submissionId===p.split('/').at(-2));
  if(!r||r.submission.currentVersion!==b.expectedVersion)return ok({title:'Practice entry changed.'},409);
  const s=r.submission;s.currentVersion++;
  s.versions.push({versionNo:s.currentVersion,payload:b.payload,submittedBy:7,submittedAt:new Date().toISOString(),note:b.note});
- calc();$('activity').textContent='Practice correction saved · No data sent';return ok(r);
+ calc();$('activity').textContent=msg('Practice correction saved · No data sent','अभ्यास में सुधार सेव हुआ · डेटा नहीं भेजा गया');return ok(r);
  }
  if(p.endsWith('/submissions')){
  const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
  const now=new Date().toISOString();
  const found=b.payload.detectedLocal;const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
- list.unshift(r);calc();$('activity').textContent='Saved in practice only · '+list.length+(list.length===1?' entry · ':' entries · ')+(found?'Found '+found.replace('T',' at ')+' · ':'')+'No data sent';return ok(r,201);
+ list.unshift(r);calc();$('activity').textContent=hindi?'अभ्यास में सेव हुआ · कुल एंट्रियाँ '+list.length+' · डेटा नहीं भेजा गया':'Saved in practice only · '+list.length+(list.length===1?' entry · ':' entries · ')+(found?'Found '+found.replace('T',' at ')+' · ':'')+'No data sent';return ok(r,201);
  }
  return ok({title:'Outside this local demo. Use Reset to start again.'},400);
  }
@@ -102,8 +147,15 @@ window.fetch=async (url,o={})=>{
  return ok([]);
 };
 sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
-$('restartDemo').onclick=()=>{if(confirm('Clear the practice entries and restart?'))location.reload()};
+$('restartDemo').onclick=()=>{if(confirm(msg('Clear the practice entries and restart?','अभ्यास की एंट्रियाँ हटाकर फिर शुरू करें?'))){
+ for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recent.'))localStorage.removeItem(k);
+ for(const k of Object.keys(sessionStorage)) if(k.startsWith('qr.draft.'))sessionStorage.removeItem(k);
+ location.reload();
+}};
 })();
+window.addEventListener('pagehide', e=>{
+ if(!e.persisted) indexedDB.deleteDatabase('sam87-practice-'+practiceId);
+});
 // Language selection reloads this self-contained simulation.
 document.getElementById('lang').addEventListener('click', e => {
   if (!confirm(document.documentElement.lang === 'hi'

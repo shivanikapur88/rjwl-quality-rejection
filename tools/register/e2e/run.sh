@@ -9,6 +9,10 @@
 # same way) with one booking per review-row page for r77_rehearsal.js (R77: the page-52 confirmation and the failed migration),
 # then (R83) the plant-profile screens on QRR83_* (r83_plant.js), and stops the API. R78 (Astra R77 L2): the rehearsal no longer adds bookings to the R59 evidence day of QRREG_*.
 set -euo pipefail
+if [[ $(git -C "$(dirname "$0")" rev-parse --is-shallow-repository) == true ]]; then
+  echo "B9–B14 need historical builds. Run git fetch --unshallow before starting this suite." >&2
+  exit 1
+fi
 OUT="${1:?output directory}"; AXE="${2:-}"; ROOT="${QR_REPO:-$(cd "$(dirname "$0")/../../.." && pwd)}"; : "${QR_SQL:?}"
 mkdir -p "$OUT"
 SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRREG ON > "$OUT/databases.log"

@@ -357,3 +357,9 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   .mgPrint .mgStats { margin:6px 0 }
   .mgPrint .mgStats>div { padding:6px }
 }
+
+#app .machineCode { white-space:nowrap }
+#app .choice:has(input[type=radio]:focus-visible) { outline:3px solid #12446c; outline-offset:3px }
+.mgPanel h3 { margin:1.25rem 0 .5rem; font-size:1.06rem; color:#123c58 }
+.mgPanel .mgStats>div { overflow-wrap:anywhere }
+.mgPanel .mgChart td:nth-child(4) meter { accent-color:#24577b }

@@ -15,5 +15,9 @@ public sealed class RegisterIssue
     public DateTime Created { get; set; }
     public DateTime? Resolved { get; set; }
     public int? ResolvedBy { get; set; }
+    public int? ModelId { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public int? FinishedBy { get; set; }
+    public Guid? BookingId { get; set; }
     public string? Cavity { get; set; }
 }

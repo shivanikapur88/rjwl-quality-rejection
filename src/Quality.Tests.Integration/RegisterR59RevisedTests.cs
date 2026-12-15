@@ -137,7 +137,7 @@ public sealed partial class RegisterTests
         await using var fl = await FloorAsync(D, "R59R5", levels: 2, plantPunch: true);
         Assert.True((await Get(fl.OpM, $"/api/register/context?date={D:yyyy-MM-dd}")).Body.GetProperty("context").GetProperty("leakNoRetest").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
         var fail = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-W-501", "Fail"));
         var pass = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-W-502", "Pass"));
         // the failed wheel is never tested again, whatever the result or the way the number is typed

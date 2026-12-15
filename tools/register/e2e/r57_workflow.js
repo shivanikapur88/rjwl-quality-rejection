@@ -9,6 +9,7 @@
 //   summaryPages    M2  the review summary pages past its cap and filters the shift on the server
 //   remarkOnce      L1  a reviewer card shows the remarks once
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2032-03-02', other = '2032-03-03', earlier = '2032-02-27';
@@ -127,7 +128,7 @@ async function rebookDiffers(browser, base) {
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the first rebook request');
     await form.getByText(/No answer from the server/).waitFor();
-    await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+    await form.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(page);
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByLabel('Production day').fill(other);
     await dlg.getByRole('button', { name: 'Next' }).click();

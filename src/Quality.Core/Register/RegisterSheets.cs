@@ -215,7 +215,7 @@ public sealed class RegisterSheetsService
     }
 
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
-        Func<int, string?> customer)
+        Func<int, string?> customer, decimal? target = null)
     {
         if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
         if (!TryMonth(month, out var first) || first.Year == 9999)
@@ -229,10 +229,19 @@ public sealed class RegisterSheetsService
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
         var now = _time.GetUtcNow().UtcDateTime;
-        var boundary = end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
-        var baseline = now < boundary ? now.Date : boundary;
-        return ServiceResult<ManagementReport>.Ok(ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected));
+        var baseline = await _register.ReportBaselineAsync(first, now);
+        IReadOnlyList<Submission> prior = first.Year > 1
+            ? await _store.ListAsync(new RegisterQuery(shops, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0)) : [];
+        var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target);
+        var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
+        foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
+        {
+            var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
+            if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
+        }
+        return ServiceResult<ManagementReport>.Ok(report);
     }
 
     public async Task<ServiceResult<byte[]>> MachiningReviewAsync(CurrentUser u, string? month, string? shift, Func<int, string?> customer)

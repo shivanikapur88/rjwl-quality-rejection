@@ -211,7 +211,10 @@ public sealed partial class RegisterTests
         var op2c = ClientFor(fl.App, await F.LoginAsync(op2.Username, op2.Password));
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(op2c, "LEAK", D, "B")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        var noMachine = await Submit(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest,
+            Leak("SYN-R60-NO-MACHINE", "Pass") with { MachineId = null });
+        Assert.Equal("machine_required", noMachine.Code);
         for (var k = 0; k < 6; k++)
         {
             var wheel = $"SYN-R60-{k:D3}";

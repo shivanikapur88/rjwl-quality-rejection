@@ -79,6 +79,8 @@ IF OBJECT_ID(N'qa.Users', N'U') IS NOT NULL   -- the master database
         (N'qa.LoginKnownClients',   N'SELECT, INSERT, UPDATE, DELETE'),   -- db/16: login throttle memory (expired rows removed)
         (N'qa.AnalysisDatasets',    N'SELECT, INSERT'),                   -- db/18: analysis datasets (a new version is a new row)
         (N'qa.AnalysisDatasets',    N'UPDATE (IsCurrent)'),               -- db/18: only the current-version flag ever changes
+        (N'qa.RegisterIssue',       N'SELECT, INSERT'), -- db/28, shared problem reports and HOLD
+        (N'qa.RegisterIssue',       N'UPDATE (Resolved, ResolvedBy, Cavity, ModelId, FinishedAt, FinishedBy, BookingId)'),
         (N'qa.RegisterStations',    N'SELECT'),
         (N'qa.RegisterDefects',     N'SELECT'),                           -- db/19: shop-floor register (defect options per stage)
         (N'qa.RegisterModels',      N'SELECT, INSERT'),                   -- db/19: model master (administrator loads it)

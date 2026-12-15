@@ -117,7 +117,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 5, 29);
         await using var fl = await FloorAsync(D, "R62C", levels: 2, plantPunch: true, extra: new Dictionary<string, string?> { ["Register:MonthEndLockDays"] = "2" });
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
         var open = new DateTimeOffset(2034, 6, 2, 12, 0, 0, TimeSpan.Zero);
         var closed = new DateTimeOffset(2034, 6, 3, 12, 0, 0, TimeSpan.Zero);
         fl.Clock.Now = open;
@@ -235,7 +235,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 7, 9);
         await using var fl = await FloorAsync(D, "R62E", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "LEAK", D, "A")).Status);
-        RegisterPayload Leak(string wheel, string result) => new() { WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
+        RegisterPayload Leak(string wheel, string result) => new() { MachineId = fl.M1, WheelId = wheel, CastingDate = D.AddDays(-1), LeakResult = result };
         var wrong = await Punch(fl.OpM, "LEAK", D, "A", RegisterKinds.LeakTest, Leak("SYN-R62-WA", "Fail"));
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, wrong, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, wrong, 1, Decisions.Approve)).Status);

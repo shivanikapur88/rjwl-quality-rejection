@@ -8,6 +8,7 @@
 //   the verifier's summary by review group, with operations beside bookings; the six sheets, the rework report and the bridge.
 // Writes <outDir>/screenshots/r59_*.jpg and <outDir>/r59_screens.json (checks, the synthetic reconciliation); exits 1 on a failure.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const R59M = 'SYN-MODEL-R59';
 const fs = require('fs'), path = require('path');
 const { chromium } = require('playwright');
@@ -207,7 +208,7 @@ async function axeAt(page, name, view) {
     await mp.getByLabel(/Booking point 3A/).check(); await settle(mp);
     t = await appText(mp);
     check('maker: 3A offers only the 3A operations (Chattering, ID, OD, Grooving)', /1\. Chattering/.test(t) && /4\. Grooving/.test(t) && !/Welding/.test(t.split('Rework operation')[1] || ''));
-    await mp.getByRole('button', { name: 'Cancel' }).click(); if (await mp.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await mp.click('#dlgOk'); await settle(mp);
+    await mp.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(mp); await settle(mp);
     await mp.getByRole('button', { name: 'Reject', exact: true }).click(); await settle(mp);
     t = await appText(mp);
     check('maker: the reject form names the booking point of each category (3A for MR and SETTING, 3B for CRAM)', /3A/.test(t) && /3B/.test(t));

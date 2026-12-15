@@ -12,6 +12,9 @@ assert.match(BASE, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal((await call(reader,'GET',path+'A')).status,400);
   for (const shift of ['S1','S2','S1+S2']) {
     const data = ok(await call(reader,'GET',path+encodeURIComponent(shift)),shift);
+    const excel = await fetch(BASE+path+encodeURIComponent(shift)+'&excel=true',{headers:{Authorization:'Bearer '+reader}});
+    assert.equal(excel.status,200);
+    assert.equal(Buffer.from(await excel.arrayBuffer()).subarray(0,2).toString(),'PK');
     assert.equal(data.synthetic,true);
     assert.equal(data.month,month);
     assert.equal(data.shift,shift);

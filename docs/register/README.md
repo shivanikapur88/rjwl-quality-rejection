@@ -1628,3 +1628,9 @@ The report flow demonstrates a handoff on the same tablet. A local report does n
 
 See the [operator, Quality and management guide](R87_REVIEW.md) for scope, calculations and remaining trial checks.
 This round adds a new master database script, `db/28_upgrade_master_register_r87.sql`, for shared problem reports and HOLD tracking. It is required before running the updated API. Detection time is optional. Existing approvals, closure rules and DPR calculations remain in force. Only the synthetic rehearsal is authorised.
+
+### R87 independent review corrections
+
+For a disposable installation, run the updated master migration 28 before the final grants in 15. Use the restricted API identity for readiness and issue checks. A HOLD stays open after cavity confirmation until Quality records its disposition. An open tag is unique within its shop. The API does not allow release without a linked approved rejection outside synthetic practice.
+
+The [review guide](R87_REVIEW.md) describes the two production bases, production-day comparison, draft recovery and trial limits. The [browser kit instructions](../../tools/register/practice/README.md) include offline and connected checks. The management export now includes prior-month comparisons, production gaps, the daily calendar, machine rates, casting feedback, a defect matrix and open shifts with bookings. No target or change to the signed DPR is implied.

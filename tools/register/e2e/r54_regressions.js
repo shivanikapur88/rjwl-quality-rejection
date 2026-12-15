@@ -1,5 +1,6 @@
 // R54: Astra R53 regressions (H1, H2, H3, M1, M2, M3, L1) on the real register UI and IndexedDB, with synthetic loopback API answers.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2031-06-02', yesterday = '2031-06-01';
@@ -363,7 +364,7 @@ async function l1(browser, base) {
     assert.match(await note.innerText(), /No answer from the server/);
     // the shift screen is drawn again (a form opened and cancelled): the note is still there, without announcing it again
     await page.getByRole('button', { name: 'WIP count', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     await note.waitFor();
     assert.equal(await note.getAttribute('role'), null, 'not announced again');
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
@@ -372,7 +373,7 @@ async function l1(browser, base) {
     await page.locator('#closeNoteOk').click();
     assert.equal(await note.count(), 0);
     await page.getByRole('button', { name: 'WIP count', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     await page.getByRole('button', { name: 'WIP count', exact: true }).waitFor();
     assert.equal(await note.count(), 0, 'acknowledged: not shown again');
   } finally { await context.close(); }

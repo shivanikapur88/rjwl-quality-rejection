@@ -198,10 +198,25 @@ public sealed class RegisterWorkedShiftTests
             return f with { Payload = f.Payload with { MachineId = machines.FirstOrDefault(t=>t.Value==name).Key } };
         }).Where(f=>f.ShopId == fx.Shop("MC")).ToArray();
         var noon = fx.Date.ToDateTime(new TimeOnly(18,0),DateTimeKind.Utc);
-        ManagementReport Build(PostedFact[] facts) => ManagementReport.Build("2031-06","S1",true,noon.Date,noon,
+        ManagementReport Build(PostedFact[] facts) => ManagementReport.Build("2031-06","S1",true,noon.Date.AddMinutes(30),noon,
             facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),[]);
         var report = Build(rows);
         var totals = report.Tables[0].Rows[0];
+        var trend = report.Tables[1].Breakdown.Single(t => t.Name == "Calendar trend");
+        Assert.Equal(30, trend.Rows.Count);
+        Assert.Single(trend.Rows, r => r[1] != null);
+        var perMachine = report.Tables[4].Breakdown.Single(t => t.Name == "Rates by machine");
+        Assert.Equal(6L, perMachine.Rows.Sum(r => (long)r[3]!));
+        var example = rows.First(f => f.Kind == RegisterKinds.Production);
+        var idle = example with { Payload = new RegisterPayload { Produced = 0, MachineId = 999 } };
+        var idleReport = Build([..rows, idle]);
+        Assert.Equal(totals, idleReport.Tables[0].Rows[0]);
+        Assert.Equal(report.Tables[2].Rows.Count, idleReport.Tables[2].Rows.Count);
+        var extra = rows.First(f => f.Payload.Category == RejectCategory.MR) with { ShiftCode = "S2" };
+        var partial = Build([..rows, extra]);
+        Assert.Null(partial.Tables[0].Rows[0][1]);
+        Assert.Null(partial.Tables[0].Rows[0][4]);
+        Assert.Null(partial.Tables[6].Rows[0][3]);
         Assert.Equal(new object?[]{"Total",200L,4L,6L,3.06m,3m}, totals);
         Assert.Equal(100m,report.Tables[3].Rows.Last()[3]);
         Assert.Equal(6L,report.Tables[4].Rows.Sum(r=>(long)r[3]!));
