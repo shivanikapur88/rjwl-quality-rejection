@@ -42,9 +42,9 @@ screens = [
 ]
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Sam-R89-Screens.pdf'
+pdf = dest/'Sam-R90-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R89 | Shop-floor operator review')
+c.setTitle('R90 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
@@ -57,7 +57,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.setPageSize((680,h))
     c.setFillColorRGB(.03,.35,.36)
     c.setFont('bold',11)
-    c.drawString(32,h-32,'R89    /    SYNTHETIC REVIEW')
+    c.drawString(32,h-32,'R90    /    SYNTHETIC REVIEW')
     c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}')
     c.setFillColorRGB(.07,.18,.26)
     c.setFont('bold',20)
@@ -70,7 +70,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.drawImage(pic,32,24,616,size)
     c.showPage()
 c.save()
-with ZipFile(dest/'Sam-R89-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Sam-R90-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     z.write(guide,'00-READ-ME.txt')
     z.write(kit/'01-TRY-IN-BROWSER.html','01-TRY-IN-BROWSER.html')
     z.write(pdf,'02-Screens.pdf')

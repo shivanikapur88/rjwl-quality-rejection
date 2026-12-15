@@ -21,7 +21,7 @@ const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R89 · ऑपरेटर अभ्यास');
+ put('.trybar b','R90 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -77,6 +77,7 @@ function stageRates(){
  for(const {submission:s} of list){
    if(!['Production','Rejection'].includes(s.kind) || !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
    const st=data.stations.find(x=>x.code===s.stationCode), p=s.versions.at(-1).payload;
+   if(st.stage==='MC' && s.kind==='Rejection' && !['MR','Setting'].includes(p.category))continue;
    if(s.kind==='Production' && !p.produced)continue;
    const m=find(data.models,p.modelId), name=m.modelName, cavity=m.dies.find(x=>x.id===p.dieId)?.cavityNo;
    const machine=find(st.machines,p.machineId).code;
@@ -167,6 +168,9 @@ window.fetch=async (url,o={})=>{
    const r=issues.find(i=>i.id===p.split('/').at(-2));
    // Practice has no approved bookings, so only release can be simulated.
    if(!r?.resolved || !b.released || b.bookingId)return ok({},409);
+   if(list.some(({submission:s})=>s.shopId===r.shop && s.productionDate===r.date &&
+      s.shiftCode===r.shift && s.versions.at(-1).payload.holdTag?.trim().toUpperCase()===r.ref.toUpperCase()))
+     return ok({code:'hold_mismatch'},409);
    r.finishedAt=new Date().toISOString();return ok(r);
  }
  if(p.endsWith('/shift/start')){
@@ -174,15 +178,43 @@ window.fetch=async (url,o={})=>{
  c.openShift={id:crypto.randomUUID(),userId:7,shopId:st.shopId,stationCode:st.code,productionDate:b.productionDate,shiftCode:b.shiftCode,startedAt:new Date().toISOString(),machineIds:st.machines.map(m=>m.id)};
  $('activity').textContent=st.name+' · '+b.shiftCode+msg(' · Practice mode',' · अभ्यास');return ok(c.openShift);
  }
+ function duplicate(s,value){
+   return s.kind==='Production' && list.some(({submission:t})=>{
+     if(t.kind!=='Production'||t.submissionId===s.submissionId||t.productionDate!==s.productionDate||t.shiftCode!==s.shiftCode)return false;
+     const prev=t.versions.at(-1).payload;
+     return prev.machineId===value.machineId && (!prev.produced || !value.produced ||
+       (prev.modelId===value.modelId && (prev.dieId??null)===(value.dieId??null)));
+   });
+ }
+ function holdOk(s,value,old){
+   const tag=v=>v?.holdTag?.trim().toUpperCase()||'';
+   const t=tag(value);
+   if(old && tag(old)!==t)return false;
+   if(!t)return true;
+   const st=data.stations.find(x=>x.code===s.stationCode);
+   const h=issues.find(i=>i.issue===8&&!i.finishedAt&&i.ref.toUpperCase()===t&&i.station===s.stationCode);
+   return !!h?.resolved && h.date===s.productionDate && h.shift===s.shiftCode &&
+     h.modelId===value.modelId && value.quantity===1 &&
+     (!h.machine||h.machine===find(st.machines,value.machineId)?.code) &&
+     find(data.models,value.modelId)?.dies.some(d=>d.id===value.dieId&&d.cavityNo===h.cavity) &&
+     !list.some(({submission:r})=>r.submissionId!==s.submissionId && r.shopId===h.shop && r.productionDate===h.date && r.shiftCode===h.shift &&
+       tag(r.versions.at(-1).payload)===t);
+ }
+ const conflict=()=>ok({code:'production_already_recorded',title:msg('Count already recorded. Correct the existing count.','गिनती दर्ज है। मौजूदा गिनती सुधारें।')},409);
  if(p.endsWith('/versions')){
  const r=list.find(x=>x.submission.submissionId===p.split('/').at(-2));
  if(!r||r.submission.currentVersion!==b.expectedVersion)return ok({title:'Practice entry changed.'},409);
- const s=r.submission;s.currentVersion++;
+ const s=r.submission;
+ if(!holdOk(s,b.payload,s.versions.at(-1).payload))return ok({code:'hold_mismatch'},409);
+ if(duplicate(s,b.payload))return conflict();
+ s.currentVersion++;
  s.versions.push({versionNo:s.currentVersion,payload:b.payload,submittedBy:7,submittedAt:new Date().toISOString(),note:b.note});
  calc();$('activity').textContent=msg('Practice correction saved · No data sent','अभ्यास में सुधार सेव हुआ · डेटा नहीं भेजा गया');return ok(r);
  }
  if(p.endsWith('/submissions')){
  const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
+ if(!holdOk(b,b.payload))return ok({code:"hold_mismatch"},409);
+ if(duplicate(b,b.payload))return conflict();
  const now=new Date().toISOString();
  const found=b.payload.detectedLocal;const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
  list.unshift(r);calc();$('activity').textContent=hindi?'अभ्यास में सेव हुआ · कुल एंट्रियाँ '+list.length+' · डेटा नहीं भेजा गया':'Saved in practice only · '+list.length+(list.length===1?' entry · ':' entries · ')+(found?'Found '+found.replace('T',' at ')+' · ':'')+'No data sent';return ok(r,201);

@@ -1,4 +1,4 @@
-R89   |   SAM'S SHOP-FLOOR REVIEW
+R90   |   SAM'S SHOP-FLOOR REVIEW
 Synthetic examples only. No installation or Node.js is needed.
 The example uses shop-specific HOLD tags, a confirmed idle-machine
 exception and the production-day start in India for comparisons. Please
@@ -18,6 +18,8 @@ Please review on a desktop or laptop.
    10 December 2026. Select casting shift S1. Enter 08:45 on 14 December for detection in S1.
    Filter for CHATTERING without selecting it. Save should stop and name
    the hidden selection. Clear the filter, confirm Bearing Bore O/S and save.
+   On a separate draft, try casting on 14 December in S2 with detection
+   at 08:45 in S1. Save must stop. Discard that draft.
    All rejections require a readable cavity. If unreadable, keep the wheel on
    HOLD for the Section Incharge. Each rejected wheel needs its own punch.
 4. Check the defect breakdown in My Bookings and the detail in My Entries.
@@ -26,6 +28,9 @@ Please review on a desktop or laptop.
 5. Choose Machine setting usage and record 4 on the same model. Enter a
    production count of 50 for this model. Open Practice entries & machining
    calculations. Gross gives 1 / 46 = 2.17%. Net gives 1 / 50 = 2.00%.
+   Try entering 55 again for that same machine and model. Save should
+   stop. Cancel and discard the duplicate draft. Use Correct on the count
+   of 50 to replace it with 55. Check that only one count remains.
    Try the shift filter. The separate worked example uses different numbers.
 6. Open Rework, pick point 3B, Welding and a reason. Check work location.
    Save once per weld. Check the operations at point 3A as well.
@@ -47,7 +52,7 @@ Please review on a desktop or laptop.
    A dash means the rate cannot be confirmed. Check production for
    each date, shift and model with MR or setting before combining.
    If editing Worked-shift.xlsx, use existing rows and the four listed
-   model and cavity pairs. DENT and DENT MR both count. Check row 10 of
+   model and cavity pairs. Check Production column G for casting cavities. DENT and DENT MR both count. Check row 10 of
    Machine shop MR before using any totals. CHECK means rates are withheld.
    The machine template is blank. Please send any outstanding details
    only via an approved private channel. Keep real data out of the demo.
@@ -89,7 +94,9 @@ TRY THE NEW CONTROLS  |  SCREENS 13–20
   In QM Preview act as Section Incharge and open HOLD Register. Choose Mark Resolved and enter the
   cavity confirmed by the Section Incharge. Use Close HOLD to practise
   release without a rejection. This option is for simulation only.
-  No punch is created. The connected register works differently. Book
+  No punch is created. Use a different tag to practise booking. Resolve it
+  first, then enter one matching wheel. A second booking must be refused.
+  In the connected register, book
   the confirmed wheel with its tag, then have Quality use screen 24 to select the matching
   approved booking and check the tag. If it moved to another shift or
   station, stop and reconcile with Quality. A short reference alone is

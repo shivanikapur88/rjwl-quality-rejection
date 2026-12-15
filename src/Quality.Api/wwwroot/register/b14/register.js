@@ -476,6 +476,9 @@
     // R75 (Astra R74 H1): an amendment that would put back a several-weld count no longer in force (proposed, in force now)
     approval_weld_count: 'Nothing was approved: this amendment books {0} welding operations, but the booking in force now records {1}. An earlier several-weld booking keeps the count in force or is corrected to 1. Return this amendment, or record a new one from the booking in force.',
     // R84 (Astra R83 follow-up M1): a rejection amendment that no longer keeps its booking rules against the booking in force now
+    casting_window: 'Choose a casting shift that had started by the detection time.',
+    hold_mismatch: 'Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.',
+    production_already_recorded: 'Count already recorded. Correct the existing count.',
     approval_rules: 'Nothing was approved: the booking in force changed after this amendment was made, and against it the amendment breaks a booking rule (for example an unreadable cavity or a missing casting date). The figures in force are unchanged. Return this amendment, or record a new one from the booking in force.',
     // R75 (Astra R74 H2): the range holds more bookings than one screen counts (bookings, limit)
     range_too_large: 'This range holds {0} bookings, more than the {1} one screen counts. Choose fewer days, one shift or one review group.',
@@ -3246,7 +3249,14 @@
       // R83 follow-up (Fable L5/L9): a correction, rebook or amendment is checked against the record it changes, as the server does
       // R84 (Astra R83 follow-up M2): a new entry that needs a machine cannot be saved when no machine is in service this shift
       const needsMachineNow = kind === 'Production' || kind === 'LeakTest' || (kind === 'Rejection' && !noMachineStage(station.stage));
-      const msg = opts.amend && opts.amend.reverse ? null : noneInService && needsMachineNow && !opts.correct && !opts.amend ? NO_MACHINES_IN_SERVICE : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0);
+      const msg = opts.amend && opts.amend.reverse ? null : noneInService && needsMachineNow && !opts.correct && !opts.amend ? NO_MACHINES_IN_SERVICE : check(kind, payload, station, machines, !!(opts.correct && p0.machineId), before0, k);
+      if (!msg && visitPreview() && kind === 'Production' && !opts.correct && !opts.amend &&
+          myItems().some(x => !x.other && !x.bad && x.kind === kind && x.payload.machineId === payload.machineId &&
+            (!payload.produced || !x.payload.produced || (x.payload.modelId === payload.modelId &&
+              (x.payload.dieId ?? null) === (payload.dieId ?? null))))) {
+        err.textContent = tr('Count already recorded. Correct the existing count.');
+        err.hidden = false; checkSaid = true; err.scrollIntoView({block:'center'}); return;
+      }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { err.textContent = tr(msg || 'Give the reason.'); err.hidden = false; checkSaid = true; err.scrollIntoView({ block: 'center' }); return; }
       if (canDraft && !updateDraft(true) && opts.recovered) { toast('Draft storage unavailable.'); return; }
@@ -3459,7 +3469,7 @@
   }
 
   /** The same checks the server makes, in the same words, so the operator sees them before saving. */
-  function check(kind, p, station, machines, keepMachine, before) {
+  function check(kind, p, station, machines, keepMachine, before, k) {
     const ptFi = kind === 'Rejection' && (station.stage === 'PT' || station.stage === 'FI');
     const noMach = kind === 'Rejection' && noMachineStage(station.stage);
     const needMachine = (kind === 'Production' || kind === 'Rejection' || kind === 'LeakTest') && machines.length > 0 && !noMach;
@@ -3472,6 +3482,11 @@
       if (!p.machineId) return 'Choose the machine.';
       if (!p.castingDate) return "Enter the wheel's casting date.";
       if (!p.castingShift) return 'Choose the casting shift.';
+      if (p.castingDate === k.date) {
+        const start = S.cal.shifts.find(x => x.shiftCode === p.castingShift)?.startTime;
+        if (!start || k.date + 'T' + start.slice(0,5) > p.detectedLocal)
+          return 'Choose a casting shift that had started by the detection time.';
+      }
       if (!p.dieId || p.cavityUnreadable) return CAVITY_HOLD;
     }
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }

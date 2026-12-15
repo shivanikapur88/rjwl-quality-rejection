@@ -42,10 +42,14 @@ public sealed record ReciprocalCover(string ShopA, string ShopB, DateOnly From, 
 /// <summary>How many entries a shop-shift holds in one status (complete: counted in SQL, never from a page of rows).</summary>
 public sealed record RegisterCount(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Count);
 
+public sealed record RegisterHold(Guid Id, string Tag, string Station, DateOnly Day, string Shift, string? Machine,
+    int? ModelId, string? Cavity, DateTime Created, DateTime? Resolved);
+
 /// <summary>Storage of the register. Every state change is a compare-and-set on (status, current version): the first valid
 /// decision wins; a later one sees a conflict and the state that won.</summary>
 public interface IRegisterStore
 {
+    Task<RegisterHold?> ActiveHoldAsync(int shop, string tag);
     Task<IReadOnlyList<Station>> GetStationsAsync();
     Task<IReadOnlyList<string>> GetUserStationsAsync(int userId);
     /// <summary>The defect options of every stage (db/19 qa.RegisterDefects), in sheet order.</summary>
@@ -689,6 +693,9 @@ public sealed class RegisterService
             {
                 var window = schedule.ShiftWindow(productionDate, shiftCode);
                 var instant = schedule.ToUtc(local);
+                if (_options.StageTraceability && p.CastingDate == productionDate && p.CastingShift is { } casting &&
+                    (!schedule.HasWindow(casting, productionDate) || schedule.ShiftWindow(productionDate, casting).FromUtc > instant))
+                    return ("casting_window", "Choose a casting shift that had started by the detection time.", []);
                 valid = instant >= window.FromUtc && instant < window.ToUtc && instant <= Now;
             }
             if (!valid) return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
@@ -953,6 +960,55 @@ public sealed class RegisterService
         while (root.AmendsSubmissionId is Guid up && seen.Add(up) && await _store.GetAsync(up) is { } parent) root = parent;
         return root;
     }
+    public static string HoldKey(Guid id) => "qr-register-hold:" + id.ToString("N");
+    private const string HoldMismatch = "Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.";
+    private static string Tag(RegisterPayload payload) => payload.HoldTag?.Trim().ToUpperInvariant() ?? "";
+
+    // Keep the root as the reservation, including when a correction is outstanding.
+    // The HOLD lock serializes new owners with closure, including synthetic release.
+    public async Task<bool> UniqueHoldOwnerAsync(int shop, DateOnly day, string shift, string tag, Guid? owner, bool closing)
+    {
+        var rows = await _store.ListAsync(new RegisterQuery([shop], day, day, shift, null, null, 0));
+        var key = tag.Trim().ToUpperInvariant();
+        bool Tagged(Submission booking) => booking.Versions.Any(v => Tag(v.Payload) == key);
+        foreach (var row in rows.Where(x => x.Kind == RegisterKinds.Rejection && x.Status != SubmissionStatus.Voided))
+        {
+            if (!Tagged(row) && row.AmendsSubmissionId == null) continue;
+            var root = await RootOfAsync(row);
+            if (!Tagged(root) && !Tagged(row)) continue;
+            if (root.SubmissionId != owner || closing && row.Status != SubmissionStatus.Approved) return false;
+        }
+        return true;
+    }
+
+    private async Task<bool> HoldAllowedAsync(int shop, string station, DateOnly day, string shift,
+        RegisterPayload payload, Submission? existing, bool reserve, bool reversal)
+    {
+        if (!_options.StageTraceability) return true;
+        var tag = Tag(payload);
+        var root = existing == null ? null : await RootOfAsync(existing);
+        var original = root == null ? tag : Tag(root.Versions.Single(v => v.VersionNo == 1).Payload);
+        if (reversal) tag = original;
+        if (tag != original) return false;
+        if (tag.Length == 0) return true;
+        var h = await _store.ActiveHoldAsync(shop, tag);
+        if (h == null) return false;
+        if (reserve)
+        {
+            await _store.HoldKeyAsync(HoldKey(h.Id));
+            var fresh = await _store.ActiveHoldAsync(shop, tag);
+            if (fresh == null || fresh.Id != h.Id) return false;
+            h = fresh;
+        }
+        if (h.Resolved == null || h.Cavity == null || h.Tag.ToUpperInvariant() != tag ||
+            h.Station != station || h.Day != day || h.Shift != shift || root?.CreatedAt < h.Resolved) return false;
+        if (!reversal && (payload.Quantity != 1 || payload.ModelId != h.ModelId ||
+            h.Machine != null && await MachineCodeForHoldAsync(payload.MachineId) != h.Machine ||
+            !(await _store.GetModelsAsync()).Any(m => m.Id == h.ModelId &&
+                m.Dies.Any(d => d.Id == payload.DieId && d.CavityNo == h.Cavity)))) return false;
+        return await UniqueHoldOwnerAsync(shop, day, shift, tag, root?.SubmissionId, false);
+    }
+
     public static string ChainKey(Guid rootId) => "qr-register-chain:" + rootId.ToString("N");
 
     private async Task<(RegisterPayload? InForce, IReadOnlySet<Guid> Own)> InForceAsync(Submission target, Guid? exclude)
@@ -1083,6 +1139,9 @@ public sealed class RegisterService
             // B10 (Astra M3): the proposed id is read again under its lock, before anything is linked: an entry stored meanwhile under
             // it (another request) is answered as a retry, never linked to this correction's predecessor
             if (await _store.GetAsync(r.SubmissionId) is not null) return null;
+            if (r.Kind == RegisterKinds.Rejection && !await HoldAllowedAsync(station.ShopId, station.Code, r.ProductionDate,
+                r.ShiftCode, r.Payload, amendTarget, true, r.IsReversal))
+                return Fail<SubmitResult>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch);
             if (!amendment && !r.IsReversal && await LeakRetestLockedAsync(r.Kind, r.Payload, r.ReplacesSubmissionId, null, r.ReplacesAttemptId) is { } leakNow)
                 return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakNow);
             // R61 (Astra R60 H5): the same for an amendment, under the new wheel's lock
@@ -1343,6 +1402,9 @@ public sealed class RegisterService
         // B3 (Astra H8): a correction meets the same one-count-per-machine-shift rule as a new entry, under the shift lock.
         return await _store.InShiftLockAsync(s.ShopId, s.ProductionDate, s.ShiftCode, async () =>
         {
+            if (s.Kind == RegisterKinds.Rejection && !await HoldAllowedAsync(s.ShopId, s.StationCode, s.ProductionDate,
+                s.ShiftCode, r.Payload, s, true, s.IsReversal))
+                return Fail<SubmissionView>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch);
             if (!s.IsReversal && s.Kind == RegisterKinds.Production && await ProductionClashAsync(s.ShopId, s.ProductionDate, s.ShiftCode, r.Payload, s.SubmissionId, s.AmendsSubmissionId))
                 return Fail<SubmissionView>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
             if (!s.IsReversal && await CorrectionLeakAsync(s, r.Payload, true) is { } leakNow)
@@ -1430,6 +1492,8 @@ public sealed class RegisterService
                 // R59: one replay rule BEFORE any conflict: a copy of this request stored while this one waited for the lock is answered
                 // by the replay rule (below, after the rollback), never by "shift closed", "changed meanwhile" or "number used"
                 if (await _store.GetAsync(r.SubmissionId) is not null) throw new RebookAbort(Fail<SubmissionView>(ErrorKind.Conflict, "submission_id_reused", "This entry number is already used by another entry."));
+                if (_options.StageTraceability && s.Kind == RegisterKinds.Rejection && (Tag(s.Current) != "" || Tag(r.Payload) != ""))
+                    return Fail<SubmissionView>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch);
                 if (ShiftCloseStatus.IsFinal((await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode))?.Status))
                     return Fail<SubmissionView>(ErrorKind.Conflict, "shift_closed", "That shift is closed. Ask the Quality Manager to reopen it, then book the entry again.");
                 if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmissionView>(ErrorKind.Conflict, "id_retired", IdRetired);
@@ -1991,6 +2055,9 @@ public sealed class RegisterService
         // R83 (plant, 14 Dec): once the month is final (after the HOD's correction days) no decision changes it either: a booking
         // still awaiting verification or approval then stays as it is (single and group decisions both come through here)
         if (await MonthFinalAtAsync(s.ProductionDate, at)) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "month_final", MonthFinal(s.ProductionDate)));
+        if (s.Kind == RegisterKinds.Rejection && r.Decision is Decisions.Verify or Decisions.Approve &&
+            !await HoldAllowedAsync(s.ShopId, s.StationCode, s.ProductionDate, s.ShiftCode, s.Current, s, false, s.IsReversal))
+            return E(Fail<SubmissionView>(ErrorKind.Conflict, "hold_mismatch", HoldMismatch));
         if (s.AmendsSubmissionId is not null && RoleOf(u) != RegisterRoles.PlantQualityManager) return E(Fail<SubmissionView>(ErrorKind.Forbidden, "amendment_needs_plant_qm", "An amendment or reversal is approved by the plant Quality Manager."));
         // R60 (Astra R59 H3): a returned booking the HOD corrected after month-end is decided by ANOTHER HOD, directly (no verification)
         var hodFix = IsHodResolution(s);

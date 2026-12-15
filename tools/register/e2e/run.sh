@@ -74,10 +74,21 @@ node "$ROOT/tools/register/e2e/r77_rehearsal.js" http://127.0.0.1:5091 "$OUT"
 # MR and CRAM rejects, and no machine list at Start (r83_plant.js).
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
 unset Register__ReviewRows__RowPage Register__ReviewRows__ReadPage R77_DATABASE
-SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRR83 ON > "$OUT/databases_r83.log"
-eval "$SQLCMD" -b -d QRR83_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "$OUT/db21_qrr83.log"
-export ConnectionStrings__Master="$QR_SQL;Database=QRR83_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRR83_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRR83_Cnc"
-export ConnectionStrings__PreEntries="$QR_SQL;Database=QRR83_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRR83_Master"
+for profile in legacy trace; do
+if [ "$profile" = trace ]; then
+  kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
+  prefix=QRR90
+  export Register__StageTraceability=true
+  OUT="$OUT/trace"
+  mkdir -p "$OUT"
+else
+  prefix=QRR83
+  export Register__StageTraceability=false
+fi
+SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" ${prefix} ON > "$OUT/databases_r83.log"
+eval "$SQLCMD" -b -d ${prefix}_Master -i "$ROOT/db/21_shifts_s1_s2_TEMPLATE.sql" > "$OUT/db21_qrr83.log"
+export ConnectionStrings__Master="$QR_SQL;Database=${prefix}_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=${prefix}_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=${prefix}_Cnc"
+export ConnectionStrings__PreEntries="$QR_SQL;Database=${prefix}_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=${prefix}_Master"
 export Register__OneWheelPerPunch=true Register__CavityRequired=true Register__UnreadableCavityAllowed=false Register__CastingDateAtMachining=true Register__MachinesAtStart=false
 # R83 follow-up (Astra R83 L2): the documented section S settings too: the month closes on the 1st, the HOD corrects until the 2nd,
 # and the S1/S2 cutover (30 days back, so the run's own days are S1/S2 days and A/B/C are history); r83_plant.js asserts them
@@ -87,5 +98,7 @@ for _ in $(seq 1 90); do
   [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"username":"admin","password":"Synthetic-Admin-2026!"}' http://127.0.0.1:5091/api/auth/login)" = 200 ] && break; sleep 1
 done
 node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r83.json"
-eval "$SQLCMD" -b -d QRR83_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
-node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE"
+eval "$SQLCMD" -b -d ${prefix}_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
+node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE" "--$profile"
+
+done

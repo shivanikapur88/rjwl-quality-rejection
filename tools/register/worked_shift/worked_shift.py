@@ -115,12 +115,12 @@ def build(fx, path):
 
     # ---- Production ----
     pr = wb.create_sheet("Production")
-    header(pr, 1, ["Time", "Station", "Machine", "Model", "Produced"])
+    header(pr, 1, ["Time", "Station", "Machine", "Model", "Produced", "", "Cavity"])
     for i, p in enumerate(fx["production"], 2):
-        for j, v in enumerate([p["time"], STATION[p["station"]], p["machine"], models[p["model"]]["name"], p["produced"]], 1):
+        for j, v in enumerate([p["time"], STATION[p["station"]], p["machine"], models[p["model"]]["name"], p["produced"], None, cavity.get(p.get("die"))], 1):
             pr.cell(row=i, column=j, value=v).border = BOX
     npr = len(fx["production"]) + 1
-    widths(pr, [7, 13, 13, 15, 10])
+    widths(pr, [7, 13, 13, 15, 10, 12, 12])
 
     rng = lambda col: f"Punches!${col}$2:${col}${npu}"
     prg = lambda col: f"Production!${col}$2:${col}${npr}"

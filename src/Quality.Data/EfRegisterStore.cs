@@ -65,6 +65,12 @@ public static class RegisterModelConfig
 public sealed class EfRegisterStore : IRegisterStore
 {
     private readonly MasterDbContext _db;
+    public Task<RegisterHold?> ActiveHoldAsync(int shop, string tag) =>
+        _db.RegisterIssues.AsNoTracking().Where(i => i.ShopId == shop && i.Issue == 8 && i.Ref != null &&
+            i.Ref.ToUpper() == tag && i.FinishedAt == null)
+            .Select(i => new RegisterHold(i.Id, i.Ref!, i.Station, i.Date, i.Shift, i.Machine, i.ModelId,
+                i.Cavity, i.Created, i.Resolved)).SingleOrDefaultAsync();
+
     public EfRegisterStore(MasterDbContext db) => _db = db;
     private static DateTime Utc(DateTime d) => DateTime.SpecifyKind(d, DateTimeKind.Utc);
 

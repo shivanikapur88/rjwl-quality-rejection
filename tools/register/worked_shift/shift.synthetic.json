@@ -49,21 +49,24 @@
    "station": "GDC",
    "machine": "SYN-GDC-01",
    "model": 1,
-   "produced": 66
+   "produced": 66,
+   "die": 11
   },
   {
    "time": "17:46",
    "station": "GDC",
    "machine": "SYN-GDC-02",
    "model": 1,
-   "produced": 64
+   "produced": 64,
+   "die": 12
   },
   {
    "time": "17:47",
    "station": "GDC",
    "machine": "SYN-GDC-03",
    "model": 2,
-   "produced": 90
+   "produced": 90,
+   "die": 21
   },
   {
    "time": "17:50",
@@ -96,8 +99,8 @@
    "die": 11,
    "category": "WarmUp",
    "defect": null,
-   "castingDate": null,
-   "castingShift": null
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
   },
   {
    "time": "06:25",
@@ -107,8 +110,8 @@
    "die": 21,
    "category": "WarmUp",
    "defect": null,
-   "castingDate": null,
-   "castingShift": null
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
   },
   {
    "time": "09:10",
@@ -118,19 +121,19 @@
    "die": 12,
    "category": "Casting",
    "defect": "Pin Deep",
-   "castingDate": null,
-   "castingShift": null
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
   },
   {
    "time": "13:40",
    "station": "GDC",
    "machine": "SYN-GDC-03",
    "model": 2,
-   "die": 22,
+   "die": 21,
    "category": "Casting",
    "defect": "Cold Shot",
-   "castingDate": null,
-   "castingShift": null
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
   },
   {
    "time": "06:35",
@@ -141,7 +144,7 @@
    "category": "Setting",
    "defect": "SETTING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "06:40",
@@ -152,7 +155,7 @@
    "category": "Setting",
    "defect": "SETTING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "06:45",
@@ -163,7 +166,7 @@
    "category": "Setting",
    "defect": "SETTING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "06:50",
@@ -174,7 +177,7 @@
    "category": "Setting",
    "defect": "SETTING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "08:15",
@@ -185,7 +188,7 @@
    "category": "MR",
    "defect": "CHATTERING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "10:05",
@@ -196,7 +199,7 @@
    "category": "MR",
    "defect": "CHATTERING",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "11:30",
@@ -207,7 +210,7 @@
    "category": "MR",
    "defect": "DIMENSION NG",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "12:20",
@@ -218,7 +221,7 @@
    "category": "MR",
    "defect": "OVALITY",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "14:55",
@@ -229,7 +232,7 @@
    "category": "MR",
    "defect": "RUN OUT NG",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "16:10",
@@ -240,7 +243,7 @@
    "category": "MR",
    "defect": "VALVE HOLE OUT",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "15:20",
@@ -251,7 +254,7 @@
    "category": "CRAM",
    "defect": "BORE SHIFT",
    "castingDate": "2031-06-02",
-   "castingShift": null
+   "castingShift": "S2"
   },
   {
    "time": "11:05",

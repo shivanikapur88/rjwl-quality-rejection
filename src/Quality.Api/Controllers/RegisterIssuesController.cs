@@ -172,6 +172,10 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 rows.FirstOrDefault(x=>x.SubmissionId == parent) is Submission up) root = up;
             if (used.Add(root.SubmissionId) && await Match(item, root.SubmissionId) is Candidate c) eligible.Add(c);
         }
+        if (ctx.StageTraceability && (eligible.Count > 1 || eligible.Count == 1 &&
+            (item.Ref == null || !await register.UniqueHoldOwnerAsync(item.ShopId, item.Date, item.Shift,
+                item.Ref, eligible[0].BookingId, true))))
+            return Conflict(new { code = "hold_mismatch" });
         return Ok(eligible);
     }
 
@@ -196,6 +200,12 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
                 match.EffectiveVersion != request.EffectiveVersion) return Conflict();
         }
         else if (request.EffectiveId.HasValue || request.EffectiveVersion.HasValue) return BadRequest();
+        if (ctx.StageTraceability)
+        {
+            await store.HoldKeyAsync(RegisterService.HoldKey(id));
+            if (item.Ref == null || !await register.UniqueHoldOwnerAsync(item.ShopId, item.Date, item.Shift, item.Ref, request.BookingId, true))
+                return Conflict(new { code = "hold_mismatch" });
+        }
         var now = clock.GetUtcNow().UtcDateTime;
         try
         {

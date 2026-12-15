@@ -2,7 +2,7 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R89-Browser-Kit.zip') as z:
+with ZipFile('Sam-R90-Browser-Kit.zip') as z:
  assert len(z.namelist())==35 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
@@ -14,6 +14,10 @@ with ZipFile('Sam-R89-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
+ for row in list(w['Punches'].values)[1:]:
+  assert all(row[5:8]) and row[10]=='OK'
+ for row in list(w['Production'].values)[1:]:
+  assert bool(row[6])==(row[1]=='GDC') and row[5]=='OK'
  d=fitz.open(stream=z.read('02-Screens.pdf'),filetype='pdf')
  assert len(d)==28
  toc=d.get_toc();assert len(toc)==28 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
@@ -25,7 +29,7 @@ with ZipFile('Sam-R89-Browser-Kit.zip') as z:
  print('PASS 35 files, 28 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R89-Browser-Kit.zip') as z:
+with ZipFile('Sam-R90-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert len(w.sheetnames)==9
  for t in data['tables']:
@@ -34,7 +38,7 @@ with ZipFile('Sam-R89-Browser-Kit.zip') as z:
   for i,row in enumerate([t['columns']]+t['rows'],6):
    assert [c.value for c in sh[i]][:len(row)]==row
 print('PASS management workbook against all browser tables')
-with ZipFile('Sam-R89-Browser-Kit.zip') as z:
+with ZipFile('Sam-R90-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)

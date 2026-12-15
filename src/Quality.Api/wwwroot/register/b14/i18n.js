@@ -10,6 +10,9 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Choose a casting shift that had started by the detection time.': 'ऐसी कास्टिंग शिफ्ट चुनें जो दोष मिलने तक शुरू हो चुकी थी।',
+    'Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.': 'सेक्शन इंचार्ज से HOLD टैग और पुष्टि की गई कैविटी की जाँच कराएँ। केवल एक मेल खाती बुकिंग हो सकती है।',
+    'Count already recorded. Correct the existing count.': 'गिनती दर्ज है। मौजूदा गिनती सुधारें।',
     'Detection date and time (plant time, required)': 'डिफ़ेक्ट मिलने की तारीख और समय (प्लांट का समय, ज़रूरी)',
     'Detection day {0}, shift {1}. Enter the actual time found, even offline.': 'डिफ़ेक्ट मिलने का दिन {0}, शिफ्ट {1}। ऑफ़लाइन होने पर भी डिफ़ेक्ट मिलने का सही समय दर्ज करें।',
     'Keep the wheel on HOLD until the Section Incharge confirms the cavity.': 'सेक्शन इंचार्ज के कैविटी की पुष्टि करने तक व्हील को HOLD पर रखें।',

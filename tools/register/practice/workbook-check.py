@@ -6,6 +6,12 @@ import sys
 import openpyxl
 
 cases = {
+    'missing-shift': [('Punches','H8',None)],
+    'casting-date': [('Punches','G2',None)],
+    'later-shift': [('Punches','H2','S2')],
+    'wrong-cavity': [('Production','G2','S2')],
+    'missing-cavity': [('Production','G2',None)],
+    'downstream-cavity': [('Production','G5','S1')],
     'valid': [],
     'dent': [('Punches','J8','DENT')],
     'label': [('Punches','J8','DENT MR')],

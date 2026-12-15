@@ -103,8 +103,9 @@ for i in range(2,19):
  literal=f'AND(ISERROR(FIND("*",E{i}&F{i}&J{i})),ISERROR(FIND("?",E{i}&F{i}&J{i})),ISERROR(FIND("~",E{i}&F{i}&J{i})))'
  machine=f'OR(AND(C{i}="Machine Shop",OR(D{i}="SYN-CNC-01",D{i}="SYN-CNC-02",D{i}="SYN-CNC-03")),AND(C{i}="GDC",OR(D{i}="SYN-GDC-01",D{i}="SYN-GDC-02",D{i}="SYN-GDC-03")),AND(C{i}="PT",D{i}="SYN-PT-LINE"),AND(C{i}="FI",D{i}="SYN-FI-LINE"))'
  day=f'IF(ISNUMBER(G{i}),G{i},DATE(VALUE(LEFT(G{i},4)),VALUE(MID(G{i},6,2)),VALUE(RIGHT(G{i},2))))'
- cast=f'IF(AND(C{i}="Machine Shop",OR(I{i}="MR",I{i}="CRAM")),AND(IF(ISNUMBER(G{i}),INT(G{i})=G{i},TEXT({day},"yyyy-mm-dd")=G{i}),{day}<=DATE(2031,6,3),{day}>=DATE(2031,6,3)-366),TRUE())'
- cast=f'AND({cast},IF(OR(C{i}="PT",C{i}="FI"),AND(OR(H{i}="S1",H{i}="S2"),IF(ISNUMBER(G{i}),INT(G{i})=G{i},TEXT({day},"yyyy-mm-dd")=G{i}),{day}<=DATE(2031,6,3),{day}>=DATE(2031,6,3)-366),H{i}=""))'
+ cast=f'AND(OR(H{i}="S1",H{i}="S2"),IF(ISNUMBER(G{i}),INT(G{i})=G{i},TEXT({day},"yyyy-mm-dd")=G{i}),{day}<=DATE(2031,6,3),{day}>=DATE(2031,6,3)-366,OR({day}<DATE(2031,6,3),H{i}="S1"))'
+ clock=f'IF(ISNUMBER(B{i}),B{i},TIMEVALUE(B{i}))'
+ machine=f'AND({machine},{clock}>=TIME(6,0,0),{clock}<TIME(18,0,0),OR(C{i}<>"GDC",COUNTIFS(Production!$C$2:$C$4,D{i},Production!$G$2:$G$4,F{i})=1))'
  machine=f'AND({machine},IF(OR(C{i}="GDC",C{i}="Machine Shop"),COUNTIFS(Production!$C$2:$C$7,D{i},Production!$D$2:$D$7,E{i})=1,TRUE()))'
  punches[f'K{i}']=f'=IFERROR(IF(OR(NOT(ISNUMBER(A{i})),A{i}<1,A{i}<>INT(A{i}),COUNTIF($A$2:$A$18,A{i})<>1),"Punch no.",IF(NOT({machine}),"Machine",IF(NOT({cast}),"Cast date",IF(AND({literal},{pair},{valid}),"OK","CHECK")))),"CHECK")'
 punches.conditional_formatting.add("A2:K18",FormulaRule(formula=['$K2<>"OK"'],fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
@@ -114,13 +115,13 @@ for i in range(2,8):
  station=production[f'B{i}'].value
  number=production[f'C{i}'].value
  minimum=f'COUNTIFS(Punches!$D$2:$D$18,C{i},Punches!$I$2:$I$18,"MR")+COUNTIFS(Punches!$D$2:$D$18,C{i},Punches!$I$2:$I$18,"Setting")'
- production[f'F{i}']=f'=IFERROR(IF(AND(B{i}="{station}",C{i}="{number}",OR(D{i}="SYN-MODEL-A",D{i}="SYN-MODEL-B"),ISNUMBER(E{i}),E{i}>={minimum},E{i}<=99999,INT(E{i})=E{i}),"OK","CHECK"),"CHECK")'
-production.conditional_formatting.add("A2:F7",FormulaRule(formula=['$F2<>"OK"'],fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
+ production[f'F{i}']=f'=IFERROR(IF(AND(B{i}="{station}",IF(B{i}="GDC",COUNTIFS(\'Machine shop MR\'!$A$5:$A$8,D{i},\'Machine shop MR\'!$B$5:$B$8,G{i})=1,G{i}=""),C{i}="{number}",OR(D{i}="SYN-MODEL-A",D{i}="SYN-MODEL-B"),ISNUMBER(E{i}),E{i}>={minimum},E{i}<=99999,INT(E{i})=E{i}),"OK","CHECK"),"CHECK")'
+production.conditional_formatting.add("A2:G7",FormulaRule(formula=['$F2<>"OK"'],fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
 a['A24']='Fixed example. Edit rows 2–18 only. CRAM examples are BORE SHIFT, PIN DEEP and HUB BEND. Check column K.'
 for sheet,widths,freeze,headers in [
  (a,[110],None,[1,5,12,16]),
  (w['Punches'],[8,12,14,17,21,12,18,15,15,30,14],'C2',[1]),
- (w['Production'],[12,16,18,22,16,16],'B2',[1]),
+ (w['Production'],[12,16,18,22,16,16,14],'B2',[1]),
  (s,[25,24]+[8]*20+[11],'C5',[3,4,13,14,19]),
  (f,[21,23,15,15,14,17,17,18,18,21,21],'C2',[1]),
  (w['Rej. Trends (day)'],[18]*14,'B2',[1])]:
@@ -168,7 +169,7 @@ for sheet,widths,freeze,headers in [
   sheet.row_dimensions[9].height=32
 # A typed value outside the example layout must never silently reduce MR.
 ok = ('AND(COUNTIF(Production!F2:F7,"OK")=6,COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIF(Punches!K2:K18,"OK")=17,'
-      'COUNTA(Production!A:E)=COUNTA(Production!A1:E7),W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
+      'COUNTA(Production!A:G)=COUNTA(Production!A1:G7),W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
       'COUNT(Production!E5:E7)=3,MIN(Production!E5:E7)>=0,'
       'SUMPRODUCT(--(MOD(Production!E5:E7,1)<>0))=0,'
       + "'Machining formula'!C9=SUM(Production!E5:E7),"

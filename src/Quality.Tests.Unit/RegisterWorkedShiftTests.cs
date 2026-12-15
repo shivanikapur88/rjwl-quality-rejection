@@ -42,14 +42,14 @@ public sealed class RegisterWorkedShiftTests
         var machine = 0;
         foreach (var p in fx.Root.GetProperty("production").EnumerateArray())
             facts.Add(new PostedFact(Guid.NewGuid(), RegisterKinds.Production, fx.Shop(p.GetProperty("station").GetString()!), fx.Date, fx.Shift,
-                new RegisterPayload { MachineId = ++machine, ModelId = p.GetProperty("model").GetInt32(), Produced = p.GetProperty("produced").GetInt32() }, at));
+                new RegisterPayload { MachineId = ++machine, DieId = p.TryGetProperty("die", out var cavity) ? cavity.GetInt32() : null, ModelId = p.GetProperty("model").GetInt32(), Produced = p.GetProperty("produced").GetInt32() }, at));
         foreach (var p in fx.Root.GetProperty("punches").EnumerateArray())
         {
             var station = p.GetProperty("station").GetString()!;
             var cat = p.GetProperty("category").GetString()!;
             facts.Add(new PostedFact(Guid.NewGuid(), RegisterKinds.Rejection, fx.Shop(station), fx.Date, fx.Shift, new RegisterPayload
             {
-                Quantity = 1,   // one wheel per punch (plant profile)
+                DetectedLocal = $"{fx.Date:yyyy-MM-dd}T{p.GetProperty("time").GetString()}", Quantity = 1,   // one wheel per punch (plant profile)
                 Category = cat,
                 DetectionStage = Stage(station),
                 SourceStage = cat is RejectCategory.MR or RejectCategory.Setting ? Stages.Machining : Stages.Gdc,

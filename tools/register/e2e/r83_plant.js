@@ -13,6 +13,7 @@ const { call, login, ok, PW } = require('./seed');
 
 const BASE = process.argv[2] || 'http://127.0.0.1:5091';
 const OUT = process.argv[3] || 'register-e2e';
+const strict = process.argv.includes('--trace');
 const AXE = process.argv[4] || '';
 const SHOTS = path.join(OUT, 'screenshots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -111,7 +112,7 @@ async function sent(page) {
   check('plant profile on the server: the month closes on the 1st (lock days 0) and the HOD corrects until the 2nd (HOD days 2)',
     ctx.monthEndLockDays === 0 && ctx.monthEndHodDays === 2, JSON.stringify({ lock: ctx.monthEndLockDays, hod: ctx.monthEndHodDays }));
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({executablePath:process.env.CHROMIUM_PATH || undefined});
   try {
     // ---- 1. Quality maker at the Machine Shop: Start without a machine list, S1/S2 only
     const a = await actor(browser, 'tablet'); const gp = a.page;
@@ -123,6 +124,8 @@ async function sent(page) {
     await shot(gp, 'r83_02_operator_start', 'tablet', 'Plant profile: a Quality maker starts the shift with the station and the shift (S1 or S2) only; there is no machine list, the machine is named on each entry.');
     await shot(gp, 'r83_02_operator_start', 'phone', 'Plant profile: the start screen on a phone (S1 and S2 only, no machine list).');
     await axe(gp, 'plant-profile start');
+    // Exercise the later-shift conflict even if the run starts during S2.
+    if (strict) await radio(gp, 'shift', 'S1');
     await startHere(gp);
     const head = await text(gp);
     // R83 follow-up (Astra R83 M2): with no machine list at Start, the server recorded the station's machines in service for the shift
@@ -140,9 +143,12 @@ async function sent(page) {
     await radio(gp, 'category', 'MR');
     await settle(gp);
     check('MR form: no quantity box; one punch is one wheel', (await gp.locator('input[name=quantity]').count()) === 0 && (await gp.locator('#oneWheel').count()) === 1);
+    check('traceability profile matches this phase', ctx.stageTraceability === strict);
+    if (!strict) {
     check('MR form: the casting date of the wheel is asked', (await gp.locator('input[name=castingDate]').count()) === 1 && (await gp.locator('input[name=castingShift]').count()) === 0);
     // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, and the note says so
     check('MR form: the detection day and shift are shown, and the time is said to be when the server receives the entry', /Detected: .+, shift S[12]\. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline\./.test(await text(gp)));
+    }
     const mcMachine = await gp.locator('input[name=machineId]').first().getAttribute('value');
     await radio(gp, 'machineId', mcMachine);
     await gp.locator('input[name=defect]').first().check();
@@ -151,6 +157,49 @@ async function sent(page) {
     check('MR form: the cavity (die) is chosen from the model\'s cavities 1, 2, 3', (await gp.locator('input[name=dieId]').count()) === 3);
     check('MR form: no "cavity cannot be read" box; the HOLD rule is said instead', (await gp.locator('input[name=cavityUnreadable]').count()) === 0 && (await gp.locator('#cavityHold').innerText()).trim() === HOLD_NOTE);
     await pickDie(gp, '2');
+    if (strict) {
+      const shift = stint.shiftCode;
+      const found = day + (shift === 'S1' ? 'T06:00' : 'T18:00');
+      const post = payload => call(mk,'POST','/api/register/submissions',{
+        submissionId:require('crypto').randomUUID(),kind:'Rejection',stationCode:'MC-LINE',
+        productionDate:day,shiftCode:shift,payload,app:14});
+      const good = {machineId:Number(mcMachine),category:'MR',detectionStage:'MC',sourceStage:'MC',
+        quantity:1,defect:mrDefect,modelId:model.id,bookingPoint:'3A',dieId:die['2'],
+        detectedLocal:found,castingDate:day,castingShift:'S1'};
+      for(const field of ['castingShift','castingDate','dieId','detectedLocal']){
+        const result=await post({...good,[field]:null});
+        check('strict profile refuses missing '+field,result.status===400,result.body?.code);
+      }
+      const invalid=await post({...good,castingDate:addDays(day,1)});
+      check('future casting refused',invalid.status===400);
+      await gp.fill('#whenFound',found);
+      await gp.fill('[name=castingDate]',day); await settle(gp);
+      if(shift!=='S1')throw Error('Expected S1 for the casting-window test');
+      {
+        const later=await post({...good,castingShift:'S2'});
+        check('later casting shift refused',later.status===400 && later.body.code==='casting_window');
+        await radio(gp,'castingShift','S2');
+        await gp.locator('#app form button[type=submit]').click();
+        await gp.getByText(/Choose a casting shift that had started/).first().waitFor();
+      }
+      await radio(gp,'castingShift','S1');
+      const receipt=gp.waitForResponse(r=>r.url().endsWith('/submissions')&&r.request().method()==='POST');
+      await gp.locator('#app form button[type=submit]').click();
+      const response=await receipt;
+      check('strict browser punch saved',response.status()===201);
+      const id=response.request().postDataJSON().submissionId;
+      for(const [reviewer,decision] of [[await login('qm83.mc'),'Verify'],[pqm,'Approve']]){
+        const r=await call(reviewer,'POST','/api/register/submissions/'+id+'/decision',{version:1,decision});
+        check(decision+' strict punch',r.status===200,r.body?.code);
+      }
+      const report=ok(await call(await login('mgmt'),'GET','/api/register/reports/management?month='+day.slice(0,7)+'&shift='+shift),'management');
+      check('management includes approved model',JSON.stringify(report).includes(P83M));
+      fs.writeFileSync(path.join(OUT,'r90_trace.json'),JSON.stringify(results,null,2));
+      if(results.some(r=>!r.ok))throw Error('Strict profile failed');
+      console.log('Strict profile passed',results.length);
+      return;
+    }
+
     await gp.locator('#app form button[type=submit]').click(); await settle(gp);
     const missing = await gp.locator('#app form p.error').innerText().catch(() => '');
     check('MR form: Save without the casting date is stopped with "Enter the wheel\'s casting date."', missing.trim() === "Enter the wheel's casting date.", missing);

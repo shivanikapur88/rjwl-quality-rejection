@@ -12,6 +12,8 @@ public static class StageRates
         var cavities = models.SelectMany(m => m.Dies).ToDictionary(d => (d.ModelId,d.Id), d => d.CavityNo);
         var source = facts.Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection)
             .Where(f => f.Kind != RegisterKinds.Production || f.Payload.Produced != 0 || f.Payload.ModelId != null)
+            .Where(f => f.Kind != RegisterKinds.Rejection || f.Payload.DetectionStage != Stages.Machining ||
+                f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)
             .GroupBy(f => f.Kind == RegisterKinds.Rejection ? f.Payload.DetectionStage : stages.GetValueOrDefault(f.SubmissionId));
         foreach (var stage in source.OrderBy(g => g.Key))
         {
