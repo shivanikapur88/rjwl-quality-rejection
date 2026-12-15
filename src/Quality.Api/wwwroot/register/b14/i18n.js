@@ -10,6 +10,19 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Booking changed after closure. Ask Quality to reconcile this HOLD.": "बंद करने के बाद बुकिंग बदली है। क्वालिटी टीम से इस होल्ड का मिलान कराएँ।",
+    "Choose an approved booking": "स्वीकृत बुकिंग चुनें",
+    "Find a booking": "बुकिंग खोजें",
+    "HOLD tag · {0}": "होल्ड टैग · {0}",
+    "I checked the wheel and its HOLD tag.": "मैंने व्हील और उसका होल्ड टैग जाँच लिया है।",
+    "No matching approved booking. Check the tag, shift and cavity with Quality.": "कोई मेल खाती स्वीकृत बुकिंग नहीं मिली। क्वालिटी टीम के साथ टैग, शिफ्ट और कैविटी जाँचें।",
+    "This draft is already open in another tab. Check that tab before continuing.": "यह ड्राफ़्ट दूसरे टैब में खुला है। आगे बढ़ने से पहले वह टैब देखें।",
+    "This draft was already saved or placed on HOLD. Check the shift and Alerts.": "यह ड्राफ़्ट पहले ही सेव हो गया है या होल्ड पर रखा गया है। शिफ्ट और अलर्ट देखें।",
+    "Wheel placed on HOLD": "व्हील होल्ड पर रखा गया है",
+    "HOLD tag (only after cavity confirmation)": "होल्ड टैग (कैविटी की पुष्टि के बाद ही)",
+    "View HOLD": "होल्ड देखें",
+    "Start New Entry": "नई एंट्री शुरू करें",
+    "Back to Shift": "शिफ्ट पर वापस जाएँ",
     "Enter the approved booking number.": "स्वीकृत बुकिंग का नंबर दर्ज करें।",
     "Awaiting verification or approval": "सत्यापन या स्वीकृति बाकी है",
     "Monthly comparison": "मासिक तुलना",
@@ -857,12 +870,12 @@ const I18N = (() => {
     "One punch is one wheel: punch again for each rejected wheel (10 wheels = 10 punches).": "एक पंच एक व्हील है: हर रिजेक्ट व्हील के लिए फिर से पंच करें (10 व्हील = 10 पंच)।",
     "MR and CRAM rejects need the die (cavity no.). Choose it.": "MR और CRAM रिजेक्ट के लिए डाई (कैविटी नं.) ज़रूरी है। उसे चुनें।",
     // R83 (plant rules, 14 Dec): an unreadable cavity is kept on HOLD (never booked); MR and CRAM at the Machine Shop carry the casting date
-    "The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.": "कैविटी पढ़ी नहीं जा सकती: यह व्हील बुक न करें। इसे HOLD पर रखें; बुक करने से पहले सेक्शन इंचार्ज कैविटी की पुष्टि करें। कुछ भी सेव नहीं हुआ।",
-    "If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.": "अगर कैविटी नंबर पढ़ा नहीं जा सकता, तो यह व्हील बुक न करें। इसे HOLD पर रखें और पहले सेक्शन इंचार्ज से कैविटी की पुष्टि करवाएँ।",
+    "The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.": "कैविटी पढ़ी नहीं जा सकती: यह व्हील बुक न करें। इसे होल्ड पर रखें; बुक करने से पहले सेक्शन इंचार्ज कैविटी की पुष्टि करें। कुछ भी सेव नहीं हुआ।",
+    "If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.": "अगर कैविटी नंबर पढ़ा नहीं जा सकता, तो यह व्हील बुक न करें। इसे होल्ड पर रखें और पहले सेक्शन इंचार्ज से कैविटी की पुष्टि करवाएँ।",
     "MR and CRAM rejects at the Machine Shop need the wheel's casting date. Enter it.": "मशीन शॉप पर MR और CRAM रिजेक्ट के लिए व्हील की कास्टिंग तारीख ज़रूरी है। उसे दर्ज करें।",
     // R83 follow-up (Astra R83 M3): the time kept is when the server receives the entry
     "Detected: {0}, shift {1}. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline.": "पकड़ा गया: {0}, शिफ्ट {1}। दर्ज समय वह है जब सर्वर को यह एंट्री मिलती है: टैबलेट ऑनलाइन हो तो सेव दबाते ही, ऑफ़लाइन हो तो बाद में।",
-    "This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.": "यह पुरानी एंट्री HOLD नियम से पहले \"कैविटी पढ़ी नहीं जा सकी\" के साथ बुक हुई थी। यह जैसी बुक हुई वैसी रखी गई है; डाई तभी चुनें जब सेक्शन इंचार्ज ने उसकी पुष्टि की हो।",
+    "This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.": "यह पुरानी एंट्री होल्ड नियम से पहले \"कैविटी पढ़ी नहीं जा सकी\" के साथ बुक हुई थी। यह जैसी बुक हुई वैसी रखी गई है; डाई तभी चुनें जब सेक्शन इंचार्ज ने उसकी पुष्टि की हो।",
     "Choose the die (cavity no.) that cast the wheel.": "जिस डाई (कैविटी नं.) से व्हील कास्ट हुआ, वह चुनें।",
     "You name the machine on each entry ({0} machines at this station).": "हर एंट्री पर आप मशीन चुनते हैं (इस स्टेशन पर {0} मशीनें)।",
     "Choose where you work and the shift. Every entry you punch carries your name, this station and this shift.": "चुनें कि आप कहाँ काम करते हैं और कौन सी शिफ्ट। आपकी हर पंच की गई एंट्री में आपका नाम, यह स्टेशन और यह शिफ्ट दर्ज होती है।",

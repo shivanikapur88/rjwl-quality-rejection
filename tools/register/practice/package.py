@@ -23,22 +23,24 @@ screens = [
     ('Pre-treatment · PT', 'Check the original casting date and shift. This demo assumes S1 and S2 before and after the change on 14 November 2026. Please confirm the earlier schedule.'),
     ('Practice calculations', 'This local illustration counts one MR and four setting wheels. With 50 gross, the rate is 1 ÷ 46. With 50 net, it is 1 ÷ 50. The separate workbook shows 200 gross or 196 net. Both give 3.06% after setting is deducted once.'),
     ('Monthly Excel export · management', 'This management screen is shown for reference. Managers can choose S1, S2 or both. The export compares both production bases and excludes pending entries.'),
-    ('Report a problem', 'Use Report entry for a specific booking. Pick the problem type and check the reference. No message is sent. Show the report to the Quality Manager on this device.'),
-    ('Quality Manager preview', 'Mark resolved changes only the report. Open Alerts again and check the status. Reset clears the practice reports.'),
+    ('Report a problem', 'Use Report Entry for a specific booking. Pick the problem type and check the reference. No message is sent. Show the report to the Quality Manager on this device.'),
+    ('Quality Manager preview', 'Mark Resolved changes only the report. Open Alerts again and check the status. Reset clears the practice reports.'),
     ('Handover preview', 'Check the station, production day and shift. The browser preview keeps the practice shift open. In the register, closing requires confirmation and checks the queue again.'),
     ('Similar entry warning', 'A similar punch within two minutes prompts a check. If this is the same wheel, go back. For a different wheel with the same details, you can save it.'),
     ('Leave a changed form', 'Cancel keeps editing. Discard changes leaves the form. Neither choice deletes a saved booking. An ordinary Save already pressed can still finish.'),
-    ('Unsent drafts', 'Keep draft saves the form in this tab. Resume it or discard it before handover. A draft never counts as a punch.'),
+    ('Unsent drafts', 'Keep Draft saves the form in this tab. Resume it or discard it before handover. A draft never counts as a punch.'),
     ('Record a HOLD', 'Use a unique physical tag. Separate the wheel and alert the Section Incharge. Leave the rejection form without booking the wheel.'),
-    ('HOLD register', 'The Quality Manager records the cavity confirmed by the Section Incharge. Close HOLD separately. Practice release creates no punch.'),
+    ('HOLD Register', 'The Quality Manager records the cavity confirmed by the Section Incharge. Close HOLD separately. Practice release creates no punch.'),
     ('Management report', 'Open the worked shift at the top of the browser page. Compare 6 MR rejects against 196 after setting or the unadjusted count of 200. The Pareto chart ranks defects by count.'),
     ('Management breakdown', 'Check customers, models, machines and cavities. Review changes since the production-day baseline in IST. The comparison does not replace the signed DPR.'),
+    ('Wheel on HOLD', 'Check the tag in View HOLD. Start New Entry opens a blank form for a different wheel. Back to Shift returns to the shift list. No rejection was saved.'),
+    ('Quality review of a HOLD', 'Connected workflow with a synthetic example. Search by short reference, choose the approved booking and verify the physical tag. The browser demo only simulates release.')
 ]
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Sam-R87-Screens.pdf'
+pdf = dest/'Sam-R88-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R87 | Shop-floor operator review')
+c.setTitle('R88 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
@@ -51,7 +53,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.setPageSize((680,h))
     c.setFillColorRGB(.03,.35,.36)
     c.setFont('bold',11)
-    c.drawString(32,h-32,'R87    /    SYNTHETIC REVIEW')
+    c.drawString(32,h-32,'R88    /    SYNTHETIC REVIEW')
     c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}')
     c.setFillColorRGB(.07,.18,.26)
     c.setFont('bold',20)
@@ -64,7 +66,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.drawImage(pic,32,24,616,size)
     c.showPage()
 c.save()
-with ZipFile(dest/'Sam-R87-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Sam-R88-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     z.write(guide,'00-READ-ME.txt')
     z.write(kit/'01-TRY-IN-BROWSER.html','01-TRY-IN-BROWSER.html')
     z.write(pdf,'02-Screens.pdf')

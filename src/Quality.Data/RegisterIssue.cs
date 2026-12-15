@@ -18,6 +18,10 @@ public sealed class RegisterIssue
     public int? ModelId { get; set; }
     public DateTime? FinishedAt { get; set; }
     public int? FinishedBy { get; set; }
+    public Guid? EffectiveId { get; set; }
+    public int? EffectiveVersion { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool RequiresReconciliation { get; set; }
     public Guid? BookingId { get; set; }
     public string? Cavity { get; set; }
 }

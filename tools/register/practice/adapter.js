@@ -6,7 +6,7 @@ const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R87 · ऑपरेटर अभ्यास');
+ put('.trybar b','R88 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -63,7 +63,7 @@ function calc(){
   const p=s.versions.at(-1).payload,m=find(data.models,p.modelId),model=m?.modelName||'—',die=m?.dies?.find(x=>x.id===p.dieId)?.cavityNo||'—',st=data.stations.find(x=>x.code===s.stationCode),machine=find(st.machines,p.machineId)?.code||'—';
   rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
-  const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId]);
+  const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId,p.machineId]);
   if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,false]});
   const t=buckets.get(key).values;
   if(s.kind==='Production'){t[0]+=p.produced;t[3]=true;continue;}

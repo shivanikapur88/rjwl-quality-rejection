@@ -111,6 +111,8 @@ public interface IRegisterStore
         foreach (var r in roots.Distinct()) all[r] = await ChainAsync(r);
         return all;
     }
+    Task<(int Open, int Confirmed)> HoldCountsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
+        => Task.FromResult((0,0));
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
     Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift);
     /// <summary>B8: the shift codes with a shift record (close, not worked, reopen) for the shop and day.</summary>
@@ -844,7 +846,7 @@ public sealed class RegisterService
     /// result for any booking. <c>Amendment</c>: the approved amendment it was recorded against (null: the rework booking itself).
     /// R67 (Astra R66 L1): <c>Reason</c>: why it cannot be established (<see cref="BindingReasons"/>), so the HOD is told only what the
     /// server knows.</summary>
-    private sealed record ResultBinding(bool Known, Guid? Id, int? Version, EffectiveBooking? Amendment, bool Stored, string? Reason = null)
+    internal sealed record ResultBinding(bool Known, Guid? Id, int? Version, EffectiveBooking? Amendment, bool Stored, string? Reason = null)
     {
         public static ResultBinding Unknown(string reason) => new(false, null, null, null, false, reason);
         public string Kind => !Known ? "unknown" : Amendment is null ? "booking" : "amendment";
@@ -864,6 +866,11 @@ public sealed class RegisterService
     private async Task<ResultBinding> BindingOfAsync(Submission root, SubmissionDecision done, IReadOnlyList<Submission>? known = null)
     {
         var chain = known ?? await _store.ChainAsync(root.SubmissionId);   // R78: a review read passes the chain it read in one batch
+        return BindResult(root, done, chain);
+    }
+
+    internal static ResultBinding BindResult(Submission root, SubmissionDecision done, IReadOnlyList<Submission> chain)
+    {
         Submission? stored = null;
         if (done.EffectiveId is Guid eid)
         {
@@ -899,6 +906,22 @@ public sealed class RegisterService
     }
 
     /// <summary>R64 (Astra R63 M4): the original booking at the top of an amendment chain.</summary>
+    public async Task<string?> MachineCodeForHoldAsync(int? id) =>
+        id is int n ? (await _master.GetMachineAsync(n))?.MachineCode : null;
+
+    public async Task<bool> IssuePlaceValidAsync(StationContext st, DateOnly date, string shift, string? machine)
+    {
+        var cal = _calendar is null ? null : await _calendar.GetAsync();
+        if (cal is null || !cal.IsCurrentFor(date) || !cal.HasWindow(shift, date)) return false;
+        if (machine is null) return true;
+        var (from, to) = WindowIn(cal, date, shift);
+        var stations = await StationsDuringAsync(from, to);
+        var station = stations.FirstOrDefault(x => x.Code == st.Code && x.ShopId == st.ShopId);
+        if (station is null) return false;
+        var roster = StationMachines.AtStation(station, stations, await RosterDuringAsync(st.ShopId, from, to));
+        return (await _master.GetMachinesAsync(st.ShopId, null, null)).Any(m => m.MachineCode == machine && roster.Contains(m.Id));
+    }
+
     private async Task<Submission> RootOfAsync(Submission s)
     {
         var root = s;
@@ -906,7 +929,7 @@ public sealed class RegisterService
         while (root.AmendsSubmissionId is Guid up && seen.Add(up) && await _store.GetAsync(up) is { } parent) root = parent;
         return root;
     }
-    private static string ChainKey(Guid rootId) => "qr-register-chain:" + rootId.ToString("N");
+    public static string ChainKey(Guid rootId) => "qr-register-chain:" + rootId.ToString("N");
 
     private async Task<(RegisterPayload? InForce, IReadOnlySet<Guid> Own)> InForceAsync(Submission target, Guid? exclude)
     {

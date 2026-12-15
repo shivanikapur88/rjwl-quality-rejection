@@ -2,6 +2,7 @@ from pathlib import Path
 import openpyxl as x,sys,os,shutil
 from openpyxl.utils import get_column_letter as L
 from openpyxl.styles import Font,Alignment,PatternFill
+from openpyxl.formatting.rule import FormulaRule
 from copy import copy
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'worked_shift'))
 os.chdir(sys.argv[1])
@@ -52,7 +53,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A3;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R87  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R88  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -97,12 +98,29 @@ punches['K1']='Row check'
 for i in range(2,19):
  pair=f"""COUNTIFS('Machine shop MR'!$A$5:$A$8,E{i},'Machine shop MR'!$B$5:$B$8,F{i})=1"""
  valid=f"""OR(AND(I{i}="MR",C{i}="Machine Shop",J{i}<>"SETTING",OR(J{i}="DENT",COUNTIF('Machine shop MR'!$C$4:$V$4,J{i})=1)),AND(I{i}="Setting",C{i}="Machine Shop",J{i}="SETTING"),AND(I{i}="CRAM",OR(C{i}="Machine Shop",C{i}="PT",C{i}="FI"),OR(J{i}="BORE SHIFT",J{i}="PIN DEEP",J{i}="HUB BEND")),AND(C{i}="GDC",OR(AND(I{i}="Warm-Up",J{i}="Warm-Up"),AND(I{i}="Casting",OR(J{i}="Pin Deep",J{i}="Cold Shot")))))"""
- punches[f'K{i}']=f'=IF(AND({pair},{valid}),"OK","CHECK")'
+ # Keep physical stations and machines tied to this synthetic fixture, even
+ # if someone inadvertently edits both the punches and the production list.
+ literal=f'AND(ISERROR(FIND("*",E{i}&F{i}&J{i})),ISERROR(FIND("?",E{i}&F{i}&J{i})),ISERROR(FIND("~",E{i}&F{i}&J{i})))'
+ machine=f'OR(AND(C{i}="Machine Shop",OR(D{i}="SYN-CNC-01",D{i}="SYN-CNC-02",D{i}="SYN-CNC-03")),AND(C{i}="GDC",OR(D{i}="SYN-GDC-01",D{i}="SYN-GDC-02",D{i}="SYN-GDC-03")),AND(C{i}="PT",D{i}="SYN-PT-LINE"),AND(C{i}="FI",D{i}="SYN-FI-LINE"))'
+ day=f'IF(ISNUMBER(G{i}),G{i},DATE(VALUE(LEFT(G{i},4)),VALUE(MID(G{i},6,2)),VALUE(RIGHT(G{i},2))))'
+ cast=f'IF(AND(C{i}="Machine Shop",OR(I{i}="MR",I{i}="CRAM")),AND(IF(ISNUMBER(G{i}),INT(G{i})=G{i},TEXT({day},"yyyy-mm-dd")=G{i}),{day}<=DATE(2031,6,3),{day}>=DATE(2031,6,3)-366),TRUE())'
+ cast=f'AND({cast},IF(OR(C{i}="PT",C{i}="FI"),AND(OR(H{i}="S1",H{i}="S2"),IF(ISNUMBER(G{i}),INT(G{i})=G{i},TEXT({day},"yyyy-mm-dd")=G{i}),{day}<=DATE(2031,6,3),{day}>=DATE(2031,6,3)-366),H{i}=""))'
+ machine=f'AND({machine},IF(OR(C{i}="GDC",C{i}="Machine Shop"),COUNTIFS(Production!$C$2:$C$7,D{i},Production!$D$2:$D$7,E{i})=1,TRUE()))'
+ punches[f'K{i}']=f'=IFERROR(IF(OR(NOT(ISNUMBER(A{i})),A{i}<1,A{i}<>INT(A{i}),COUNTIF($A$2:$A$18,A{i})<>1),"Punch no.",IF(NOT({machine}),"Machine",IF(NOT({cast}),"Cast date",IF(AND({literal},{pair},{valid}),"OK","CHECK")))),"CHECK")'
+punches.conditional_formatting.add("A2:K18",FormulaRule(formula=['$K2<>"OK"'],fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
+production=w['Production']
+production['F1']='Row check'
+for i in range(2,8):
+ station=production[f'B{i}'].value
+ number=production[f'C{i}'].value
+ minimum=f'COUNTIFS(Punches!$D$2:$D$18,C{i},Punches!$I$2:$I$18,"MR")+COUNTIFS(Punches!$D$2:$D$18,C{i},Punches!$I$2:$I$18,"Setting")'
+ production[f'F{i}']=f'=IFERROR(IF(AND(B{i}="{station}",C{i}="{number}",OR(D{i}="SYN-MODEL-A",D{i}="SYN-MODEL-B"),ISNUMBER(E{i}),E{i}>={minimum},E{i}<=99999,INT(E{i})=E{i}),"OK","CHECK"),"CHECK")'
+production.conditional_formatting.add("A2:F7",FormulaRule(formula=['$F2<>"OK"'],fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
 a['A24']='Fixed example. Edit rows 2–18 only. CRAM examples are BORE SHIFT, PIN DEEP and HUB BEND. Check column K.'
 for sheet,widths,freeze,headers in [
  (a,[110],None,[1,5,12,16]),
  (w['Punches'],[8,12,14,17,21,12,18,15,15,30,14],'C2',[1]),
- (w['Production'],[12,16,18,22,16],'B2',[1]),
+ (w['Production'],[12,16,18,22,16,16],'B2',[1]),
  (s,[25,24]+[8]*20+[11],'C5',[3,4,13,14,19]),
  (f,[21,23,15,15,14,17,17,18,18,21,21],'C2',[1]),
  (w['Rej. Trends (day)'],[18]*14,'B2',[1])]:
@@ -149,8 +167,7 @@ for sheet,widths,freeze,headers in [
    c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
   sheet.row_dimensions[9].height=32
 # A typed value outside the example layout must never silently reduce MR.
-from openpyxl.formatting.rule import FormulaRule
-ok = ('AND(COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIF(Punches!K2:K18,"OK")=17,'
+ok = ('AND(COUNTIF(Production!F2:F7,"OK")=6,COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIF(Punches!K2:K18,"OK")=17,'
       'COUNTA(Production!A:E)=COUNTA(Production!A1:E7),W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
       'COUNT(Production!E5:E7)=3,MIN(Production!E5:E7)>=0,'
       'SUMPRODUCT(--(MOD(Production!E5:E7,1)<>0))=0,'
@@ -158,7 +175,7 @@ ok = ('AND(COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIF(Punches!K2:K18,"OK
       + "'Machining formula'!C2>='Machining formula'!D2,'Machining formula'!C3>='Machining formula'!D3)")
 s['A10']='=IF(IFERROR('+ok+',FALSE),"Checks passed","Check inputs")'
 s.merge_cells('B10:W10')
-s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check Punches column K and production. Remove any extra rows before using totals.")'
+s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check Punches K and Production F. Remove any extra rows before using totals.")'
 f.merge_cells('A10:K10')
 f['A10']="""='Machine shop MR'!A10&"    /    "&'Machine shop MR'!B10"""
 for sheet,cells,span in [(s,['A10','B10'],'A10:W10'),(f,['A10'],'A10:K10')]:

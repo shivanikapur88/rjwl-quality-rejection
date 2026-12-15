@@ -241,6 +241,8 @@ public sealed class RegisterSheetsService
             var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
+        var issues = await _store.HoldCountsAsync(shops, first, end, shift);
+        report.AddExceptions(selected, issues, open.Rows.Count);
         return ServiceResult<ManagementReport>.Ok(report);
     }
 

@@ -14,7 +14,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
 {
     public record NewIssue(Guid Id, string Station, DateOnly Date, string Shift, int Issue, string? Machine, string? Ref, int? ModelId = null);
     public record Resolution(string? Cavity, int? ModelId = null);
-    public record Finish(Guid? BookingId, bool Released);
+    public record Finish(Guid? BookingId, bool Released, Guid? EffectiveId = null, int? EffectiveVersion = null);
     private void Audit(string action, Guid id, DateTime at, object data) =>
         db.AuditLog.Add(new Quality.Core.Entities.AuditLogEntry { Action = action, UserId = Me.Id, Timestamp = at,
             EntityType = "RegisterIssue", EntityId = id.ToString(), NewValue = System.Text.Json.JsonSerializer.Serialize(data) });
@@ -39,8 +39,15 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var ctx = await Context();
         if (ctx?.RegisterRole is not (RegisterRoles.Operator or RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Forbid();
         var since = clock.GetUtcNow().UtcDateTime.AddDays(-30);
-        return Ok(await Visible(ctx).AsNoTracking().Where(x => x.Resolved == null || x.Resolved >= since || (x.Issue == 8 && (x.FinishedAt == null || x.FinishedAt >= since)))
-            .OrderBy(x => x.Resolved != null).ThenByDescending(x => x.Created).ToListAsync());
+        var list = await Visible(ctx).AsNoTracking().Where(x => x.Resolved == null || x.Resolved >= since || (x.Issue == 8 && (x.FinishedAt == null || x.FinishedAt >= since)))
+            .OrderBy(x => x.Resolved != null).ThenByDescending(x => x.Created).ToListAsync();
+        foreach (var record in list.Where(x => x.BookingId.HasValue))
+        {
+            var revision = await Match(record, record.BookingId!.Value);
+            record.RequiresReconciliation = revision == null || revision.EffectiveId != record.EffectiveId ||
+                revision.EffectiveVersion != record.EffectiveVersion;
+        }
+        return Ok(list);
     }
 
     [HttpPost]
@@ -51,12 +58,12 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         if (ctx?.RegisterRole != RegisterRoles.Operator || st == null) return Forbid();
         var reference = request.Ref?.Trim();
         var machine = request.Machine?.Trim();
-        if (machine != null && (machine.Length == 0 || !st.Machines.Any(m => m.Code == machine))) return BadRequest();
+        if (machine != null && (machine.Length == 0 || machine.Any(char.IsControl))) return BadRequest();
         if (reference != null && (reference.Length == 0 || reference.Any(char.IsControl))) return BadRequest();
         if (request.Issue == 8 && !st.Kinds.Contains(RegisterKinds.Rejection)) return BadRequest();
         if (request.Id == Guid.Empty || request.Issue is < 0 or > 8 || request.Date < ctx.Date.AddDays(-30) ||
             request.Date > ctx.Date || string.IsNullOrWhiteSpace(request.Shift) || request.Shift.Length > 20 ||
-            !(await reports.CalendarAsync()).Shifts.Any(x => x.ShiftCode == request.Shift) ||
+            !await register.IssuePlaceValidAsync(st, request.Date, request.Shift, machine) ||
             request.Machine?.Length > 80 || reference?.Length > 80 ||
             (request.Issue == 8 && string.IsNullOrWhiteSpace(reference))) return BadRequest();
         if (request.ModelId is int model && (request.Issue != 8 || !(await store.GetModelsAsync()).Any(m => m.Id == model && m.IsActive)))
@@ -117,6 +124,56 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         return Ok(new { id });
     }
 
+    private sealed record Candidate(Guid BookingId, Guid EffectiveId, int EffectiveVersion, string? Machine,
+        DateOnly Date, string Shift, string? Defect, DateTime Created);
+
+    private async Task<Candidate?> Match(RegisterIssue item, Guid booking)
+    {
+        var root = await store.GetAsync(booking);
+        if (root == null || root.AmendsSubmissionId != null || root.IsReversal ||
+            root.ShopId != item.ShopId || root.StationCode != item.Station ||
+            root.ProductionDate != item.Date || root.ShiftCode != item.Shift ||
+            root.Kind != RegisterKinds.Rejection || root.Status != SubmissionStatus.Approved ||
+            root.CreatedAt < item.Created || item.ModelId == null || item.Ref == null) return null;
+        var effective = (await store.ChainAsync(booking)).Where(x => x.AmendsSubmissionId != null &&
+            x.Status == SubmissionStatus.Approved && x.ApprovedAt != null)
+            .OrderBy(x => x.ApprovedAt).ThenBy(x => x.ApprovalSeq).LastOrDefault() ?? root;
+        var p = effective.ApprovedPayload;
+        if (p == null || effective.IsReversal || effective.ApprovedVersion is not int version ||
+            p.ModelId != item.ModelId || p.Quantity != 1 ||
+            !string.Equals(p.HoldTag?.Trim(), item.Ref, StringComparison.OrdinalIgnoreCase) ||
+            !(await store.GetModelsAsync()).Any(m => m.Id == item.ModelId &&
+                m.Dies.Any(d => d.Id == p.DieId && d.CavityNo == item.Cavity))) return null;
+        var machine = await register.MachineCodeForHoldAsync(p.MachineId);
+        if (item.Machine != null && item.Machine != machine) return null;
+        return new(booking, effective.SubmissionId, version, machine, item.Date, item.Shift, p.Defect, root.CreatedAt);
+    }
+
+    [HttpGet("{id:guid}/candidates")]
+    public async Task<IActionResult> Candidates(Guid id)
+    {
+        var ctx = await Context();
+        if (ctx?.RegisterRole is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Forbid();
+        var item = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Issue == 8);
+        if (item == null) return NotFound();
+        if (item.Resolved == null || item.FinishedAt != null) return Conflict();
+        var rows = await store.ListAsync(new RegisterQuery([item.ShopId], item.Date, item.Date, item.Shift, null, null, 0));
+        var eligible = new List<Candidate>();
+        var used = (await db.RegisterIssues.Where(x=>x.ShopId==item.ShopId && x.Date==item.Date && x.BookingId != null)
+            .Select(x=>x.BookingId).ToListAsync()).ToHashSet();
+        var tagged = rows.Where(x => x.Status == SubmissionStatus.Approved &&
+            string.Equals(x.ApprovedPayload?.HoldTag?.Trim(), item.Ref, StringComparison.OrdinalIgnoreCase));
+        foreach (var row in tagged)
+        {
+            var root = row;
+            var seen = new HashSet<Guid>();
+            while (root.AmendsSubmissionId is Guid parent && seen.Add(parent) &&
+                rows.FirstOrDefault(x=>x.SubmissionId == parent) is Submission up) root = up;
+            if (used.Add(root.SubmissionId) && await Match(item, root.SubmissionId) is Candidate c) eligible.Add(c);
+        }
+        return Ok(eligible);
+    }
+
     [HttpPost("{id:guid}/finish")]
     public async Task<IActionResult> FinishHold(Guid id, Finish request)
     {
@@ -128,22 +185,22 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         if (item == null) return NotFound();
         if (item.Resolved == null || request.Released == request.BookingId.HasValue) return Conflict();
         if (item.FinishedAt != null)
-            return item.FinishedBy == Me.Id && item.BookingId == request.BookingId ? Ok(new { id }) : Conflict();
+            return item.FinishedBy == Me.Id && item.BookingId == request.BookingId && item.EffectiveId == request.EffectiveId && item.EffectiveVersion == request.EffectiveVersion ? Ok(new { id }) : Conflict();
+        await using var tx = await db.Database.BeginTransactionAsync();
         if (request.BookingId is Guid booking)
         {
-            var sub = await store.GetAsync(booking);
-            if (sub == null || sub.ShopId != item.ShopId || sub.StationCode != item.Station ||
-                sub.Kind != RegisterKinds.Rejection || sub.Status != SubmissionStatus.Approved ||
-                sub.ApprovedPayload?.ModelId != item.ModelId || !item.ModelId.HasValue ||
-                !(await store.GetModelsAsync()).Any(m => m.Id == item.ModelId &&
-                    m.Dies.Any(d => d.Id == sub.ApprovedPayload?.DieId && d.CavityNo == item.Cavity))) return Conflict();
+            await store.HoldKeyAsync(RegisterService.ChainKey(booking));
+            var match = await Match(item, booking);
+            if (match == null || match.EffectiveId != request.EffectiveId ||
+                match.EffectiveVersion != request.EffectiveVersion) return Conflict();
         }
+        else if (request.EffectiveId.HasValue || request.EffectiveVersion.HasValue) return BadRequest();
         var now = clock.GetUtcNow().UtcDateTime;
-        await using var tx = await db.Database.BeginTransactionAsync();
         try
         {
             var count = await Visible(ctx).Where(x => x.Id == id && x.FinishedAt == null)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.FinishedAt, now).SetProperty(x => x.FinishedBy, Me.Id)
+                    .SetProperty(x => x.EffectiveId, request.EffectiveId).SetProperty(x => x.EffectiveVersion, request.EffectiveVersion)
                     .SetProperty(x => x.BookingId, request.BookingId));
             if (count != 1) return Conflict();
             Audit("REGISTER_HOLD_FINISHED", id, now, request);

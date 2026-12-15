@@ -33,6 +33,10 @@ const checkGrid = require('./defects.cjs');
         await inputs.first().focus();
         await page.keyboard.press('ArrowRight');
         assert.equal(await inputs.nth(1).evaluate(el=>el.checked && el===document.activeElement),true);
+        assert.equal(await inputs.nth(1).evaluate(el=>{
+          const style=getComputedStyle(el.closest("label"));
+          return el.matches(":focus-visible") && style.outlineStyle==="solid" && parseFloat(style.outlineWidth)>=3;
+        }),true);
       }
       await inputs.last().check();
       assert.equal(await inputs.last().isChecked(),true);

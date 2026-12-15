@@ -1,5 +1,9 @@
-R87   |   SAM'S SHOP-FLOOR REVIEW
-Synthetic examples only. Please review on a desktop or laptop.
+R88   |   SAM'S SHOP-FLOOR REVIEW
+Synthetic examples only. No installation or Node.js is needed.
+The example uses shop-specific HOLD tags, a confirmed idle-machine
+exception and the production-day start in India for comparisons. Please
+confirm those choices, the closure roles and the production basis.
+Please review on a desktop or laptop.
 
 1. Extract the ZIP. Open 01-TRY-IN-BROWSER.html with Chrome or Edge.
    No installation, Node.js or internet connection is needed for the demo.
@@ -54,13 +58,16 @@ PDF. For a ready-to-read copy, open Management-review.pdf.
 Open Instructions and Excel Downloads for Management-review.xlsx.
 This is a fixed June 2031 example, separate from practice entries. Review
 the two percentage bases, Pareto order and the count by cavity. Changes
-compare approved figures with the production-day baseline shown in IST. The signed DPR
+compare approved figures with the production-day baseline shown in IST. A missing count for one
+machine and model can suppress the rate for the entire shift. Current
+rework results refer to the effective revision. Reconciliation flags
+identify results that need a review. The signed DPR
 remains in use. Empty queues and decision sections have no sample events.
 
 TRY THE NEW CONTROLS  |  SCREENS 13–20
-- Report entry links a problem to the selected booking. Report a Problem
+- Report Entry links a problem to the selected booking. Report a Problem
   works without a booking. Pick one of the eight reasons. Check Alerts,
-  then open QM preview and mark the problem resolved. Check Alerts again.
+  then open QM Preview and mark the problem resolved. Check Alerts again.
   Only the connected register shares reports with Quality. The browser demo simulates this.
   Reports and entries in this demo disappear on reset or reload.
 - Preview handover shows what to check before closing. It closes no shift.
@@ -72,16 +79,21 @@ TRY THE NEW CONTROLS  |  SCREENS 13–20
 - Check the last save time, machine and queue message. Practice replies
   are simulated. For a real entry awaiting confirmation, do not enter it again.
 
-- Open Repeat last entry after a rejection or rework. Check the new punch
+- Open Repeat Last Entry after a rejection or rework. Check the new punch
   before saving. Detection time and remarks start blank.
-- Type part of a defect name or choose a recent defect. Press Keep draft,
-  then Resume draft. Finish or discard drafts before handover.
+- Type part of a defect name or choose a recent defect. Press Keep Draft,
+  then Resume Draft. Only one tab may resume the same draft. Finish or discard drafts before handover.
 - Use Record HOLD on a rejection. Choose the model and enter a unique
-  synthetic wheel tag. Separate the wheel. Leave without saving a reject.
-  In QM preview open HOLD register. Choose Mark resolved and enter the
+  synthetic wheel tag. Separate the wheel. Check screen 23, then
+  choose Back to Shift. The draft has closed without saving a rejection.
+  In QM Preview open HOLD Register. Choose Mark Resolved and enter the
   cavity confirmed by the Section Incharge. Use Close HOLD to practise
   release without a rejection. This option is for simulation only.
-  No punch is created. Check the shift checklist too.
+  No punch is created. The connected register works differently. Book
+  the confirmed wheel with its tag, then have Quality use screen 24 to select the matching
+  approved booking and check the tag. If it moved to another shift or
+  station, stop and reconcile with Quality. A short reference alone is
+  never proof of identity. Check the shift checklist too.
 
 PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
 - Should the plant make detection time mandatory on every rejection?

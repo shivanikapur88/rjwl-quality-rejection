@@ -22,6 +22,7 @@ BEGIN
 END
 IF COL_LENGTH('qa.RegisterIssue','ModelId') IS NULL ALTER TABLE qa.RegisterIssue ADD ModelId int NULL;
 IF COL_LENGTH('qa.RegisterIssue','FinishedAt') IS NULL ALTER TABLE qa.RegisterIssue ADD FinishedAt datetime2 NULL, FinishedBy int NULL, BookingId uniqueidentifier NULL;
+IF COL_LENGTH('qa.RegisterIssue','EffectiveId') IS NULL ALTER TABLE qa.RegisterIssue ADD EffectiveId uniqueidentifier NULL, EffectiveVersion int NULL;
 IF OBJECT_ID(N'qa.FK_RegisterIssue_ShopId', N'F') IS NULL
  EXEC(N'ALTER TABLE qa.RegisterIssue WITH CHECK ADD CONSTRAINT FK_RegisterIssue_ShopId FOREIGN KEY (ShopId) REFERENCES qa.Shops(Id)');
 IF OBJECT_ID(N'qa.FK_RegisterIssue_OwnerId', N'F') IS NULL
@@ -38,6 +39,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('qa.RegisterI
  EXEC(N'CREATE INDEX IX_RegisterIssue_Shop ON qa.RegisterIssue (ShopId,Resolved,Created)');
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('qa.RegisterIssue') AND name='IX_RegisterIssue_Owner')
  EXEC(N'CREATE INDEX IX_RegisterIssue_Owner ON qa.RegisterIssue (OwnerId,Created)');
+-- Identify conflicts before touching the existing index. Do not delete or merge physical tags.
+EXEC(N'IF EXISTS (SELECT 1 FROM qa.RegisterIssue WHERE Issue=8 AND FinishedAt IS NULL GROUP BY ShopId,Ref HAVING COUNT(*)>1)
+BEGIN
+ SELECT ShopId, Ref, COUNT(*) AS Unfinished FROM qa.RegisterIssue WHERE Issue=8 AND FinishedAt IS NULL GROUP BY ShopId,Ref HAVING COUNT(*)>1;
+ THROW 50280, ''db/28 stopped. Quality must reconcile duplicate unfinished HOLD tags by shop before retrying.'', 1;
+END');
 -- Keep the physical tag reserved after confirmation until the wheel has a disposition.
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID('qa.RegisterIssue')
  AND name='IX_RegisterIssue_OpenTag' AND filter_definition LIKE '%Resolved%')

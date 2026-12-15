@@ -212,6 +212,10 @@ public sealed class RegisterWorkedShiftTests
         var idleReport = Build([..rows, idle]);
         Assert.Equal(totals, idleReport.Tables[0].Rows[0]);
         Assert.Equal(report.Tables[2].Rows.Count, idleReport.Tables[2].Rows.Count);
+        var gap = rows.First(f => f.Payload.Category == RejectCategory.MR);
+        var differentMachine = Build([..rows, gap with { Payload = gap.Payload with { MachineId = 998 } }]);
+        Assert.Null(differentMachine.Tables[0].Rows[0][4]);
+        Assert.Null(differentMachine.Tables[6].Rows[0][3]);
         var extra = rows.First(f => f.Payload.Category == RejectCategory.MR) with { ShiftCode = "S2" };
         var partial = Build([..rows, extra]);
         Assert.Null(partial.Tables[0].Rows[0][1]);
@@ -231,6 +235,12 @@ public sealed class RegisterWorkedShiftTests
         var missing = Build([..rows, rows.First(f=>f.Payload.Category==RejectCategory.MR) with { ProductionDate=fx.Date.AddDays(1) }]);
         Assert.Null(missing.Tables[0].Rows[0][4]);
         Assert.Null(missing.Tables[0].Rows[0][5]);
+        report.AddExceptions([], (0, 0), 0);
+        differentMachine.AddExceptions([], (1, 2), 0);
+        var exceptions = differentMachine.Tables[7].Breakdown.Single(b => b.Name == "Exception summary");
+        Assert.Equal(1, exceptions.Rows[0][1]);
+        Assert.Equal(1, exceptions.Rows[4][1]);
+        Assert.Equal(2, exceptions.Rows[5][1]);
         var bytes = report.Workbook();
         Assert.True(bytes.Length>1000);
         if (Environment.GetEnvironmentVariable("R87_REPORT_DIR") is string path)

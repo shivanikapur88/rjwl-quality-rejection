@@ -83,7 +83,7 @@ const {chromium}=require('playwright');
  await btn('Keep draft');await shot('18-draft');await btn('Resume draft');
  ok.equal(await page.inputValue('[name=remarks]'),'Synthetic draft');
  await btn('Record HOLD');await page.fill('#holdTag','SYN-TAG-01');await page.selectOption('#holdModel',{label:'SYN-MODEL-P83'});await shot('19-hold');await page.click('#dlgOk');
- await btn('Back');await page.click('#dlgOk');await btn('QM preview');await btn('HOLD register');
+ await page.getByRole('button',{name:'View HOLD'}).waitFor();ok.equal(await page.locator('#app form').count(),0);await shot('23-held');await btn('Back to Shift');await btn('QM preview');await btn('HOLD register');
  await page.waitForSelector('.chip.hold');await shot('20-register');await btn('Mark resolved');
  await page.fill('#confirmedDie','unknown');await page.click('#dlgOk');
  await page.getByText('Choose a cavity listed for this model.',{exact:true}).waitFor();
