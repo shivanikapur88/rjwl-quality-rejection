@@ -127,7 +127,7 @@ PASS  B7 M2 (no Web Locks): two tabs told to send at the same moment: one claims
 PASS  B8 H1 (T20): a refused entry left by the B6 app is corrected only after the server settles its old number (nothing opens while it cannot answer); the original request then arrives and is refused: one entry
 PASS  layout: 46_b8_h1_upgrade_entry_settled_then_corrected fits the Android tablet portrait 800×1280 without sideways scrolling
 PASS  layout: 47_b8_h2_second_tab_correction_already_saved fits the Android tablet portrait 800×1280 without sideways scrolling
-PASS  B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the correction already saved and saves nothing; one entry in the register, none left on the tablet
+PASS  B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the entry changed (the correction already saved) and saves nothing; one entry in the register, none left on the tablet
 PASS  B8 M1: every claim has its own attempt token; a late answer of an earlier claim (and a second completion) leaves the retired entry and its instructions as they are
 PASS  B8 H3 (T22): a tablet-queue read of the previous operator that comes back after the next operator opened a form is dropped: after Cancel the screen shows only the next operator's own entries
 PASS  layout: 48_b8_h3_late_queue_read_dropped fits the Android tablet portrait 800×1280 without sideways scrolling
@@ -171,7 +171,7 @@ PASS  B5: the "nullnull" text under the download note is gone (absent notes are 
 PASS  layout: 30_b4_sheets_long_name fits the phone 390×844 without sideways scrolling
 PASS  B4 H7: a download started before sign-out is cancelled: no file is saved and the next person sees no message of it
 PASS  B4 M6: when the waiting entries cannot be read, "This tablet" says so and does not show 0 waiting
-PASS  B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning and Period, and not Sheets
+PASS  B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning, Period and Booking points, and not Sheets
 PASS  axe: dashboard with the register tabs has no serious or critical WCAG 2.1 AA violation
 PASS  B4 dashboard: the register opens signed in on the chosen screen (Morning), with "Back to dashboard"
 PASS  B4 H5: the shop Quality Manager has no Sheets tab in the register

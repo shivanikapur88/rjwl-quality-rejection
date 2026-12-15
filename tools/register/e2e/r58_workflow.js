@@ -42,7 +42,7 @@ const returnedView = (n, station, day, shift, payload, reason) => ({ submission:
   decisions: [{ decision: 'Return', decidedBy: 42, decidedAt: `${day}T08:05:00Z`, versionNo: 1, reasonCode: reason, note: null }] }, statusText: 'Returned', changesFromPrevious: [] });
 const receipt = body => ({ submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
   shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
-  statusText: 'Awaiting verification', changesFromPrevious: [] });
+  statusText: 'Pending For Verification', changesFromPrevious: [] });
 
 /** The maker's screen (synthetic answers). `returned` (array or function of the URL) answers the "Returned" list; `rebook` and
  *  `versions` answer each request ('abort', { status, json }, or a promise of either); `one` answers GET submissions/{id};
@@ -85,7 +85,7 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       const id = p.split('/').slice(-2)[0];
       const list = typeof returned === 'function' ? returned(url) : returned;
       const v = list.find(x => x.submission.submissionId === id) || list[0];
-      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Awaiting verification' });
+      return answer(route, versions ? versions(body) : null, { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Pending For Verification' });
     }
     const g = p.match(/\/submissions\/([0-9a-f-]{36})$/);
     if (g && method === 'GET' && one) { const a = one(g[1]); if (a) return answer(route, a, null); }
@@ -163,7 +163,7 @@ async function receiptCheck(browser, base) {
     assert.equal(Object.keys(await kept(page)).length, 1, 'the request is still kept');
     // R59: back on the list, every kept request is asked about at once (not only on "Check rebook"): the original is closed and
     // linked to this request's number, whose entry matches: settled
-    await form.getByRole('button', { name: 'Cancel' }).click();
+    await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
     const id8 = stored.submission.submissionId.slice(0, 8);
     await page.getByText(new RegExp(`Booked again at MC-SYN · .* · shift S2 \\(entry ${id8}\\)\\.`)).waitFor({ timeout: 4000 });
     assert.ok(st.reads.some(r => r.endsWith('/submissions/' + ret.submission.submissionId)), 'the original was read');
@@ -275,7 +275,7 @@ async function lateAnswer(browser, base) {
         await form.getByRole('button', { name: 'Send correction' }).click();
       }
       await until(page, () => st.posts.length === 1, 'the request');
-      await form.getByRole('button', { name: 'Cancel' }).click();
+      await form.getByRole('button', { name: 'Cancel' }).click(); if (await page.getByRole('button', { name: 'Discard changes', exact: true }).isVisible()) await page.click('#dlgOk');
       await page.getByRole('button', { name: 'Correct', exact: true }).nth(1).click();
       await form.getByRole('heading', { name: /^Correct: /i }).waitFor({ timeout: 3000 });
       await form.locator('input[name="quantity"]').fill('6');

@@ -66,6 +66,9 @@ public sealed class RegisterReadHook
     /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
     /// here, between two pages of one read.</summary>
     public Func<int, int, Task>? RowsBetweenPages { get; set; }
+    /// <summary>R84 (Astra R83 follow-up M4): runs in Reopen and Mark Not Worked after their reads, just before the instant the record
+    /// is stamped with is taken (a test moves the clock across the final-month boundary here).</summary>
+    public Func<Task>? BeforeShiftStamp { get; set; }
 }
 
 /// <summary>
@@ -211,6 +214,39 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
+        Func<int, string?> customer)
+    {
+        if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<ManagementReport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<ManagementReport>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
+        if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
+        var end = first.AddMonths(1);
+        var all = await _store.ListAsync(new RegisterQuery(shops, first, end.AddDays(-1), null, null, null, 0));
+        var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var now = _time.GetUtcNow().UtcDateTime;
+        var boundary = end.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+        var baseline = now < boundary ? now.Date : boundary;
+        return ServiceResult<ManagementReport>.Ok(ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected));
+    }
+
+    public async Task<ServiceResult<byte[]>> MachiningReviewAsync(CurrentUser u, string? month, string? shift, Func<int, string?> customer)
+    {
+        if (!MayReadAll(u)) return Fail<byte[]>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<byte[]>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<byte[]>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
+        var facts = (await _register.PeriodFactsAsync(null, first, first.AddMonths(1).AddDays(-1))).Booked;
+        return ServiceResult<byte[]>.Ok(MachiningReview.Write(month!, shift, facts, await _store.GetModelsAsync(), shops, customer, _options.Synthetic));
+    }
+
     /// <summary>
     /// R59: the six revised rejection sheets and the rework report for a range (up to 31 days), built from APPROVED bookings, with the
     /// bridge to the register's headlines and the DPR measures. For the plant Quality Manager, Quality Managers, Management and the
@@ -238,7 +274,7 @@ public sealed class RegisterSheetsService
         }
         if (_options.TwoLevel)
         {
-            await Waiting(SubmissionStatus.Submitted, false, "booking awaiting verification", "bookings awaiting verification");
+            await Waiting(SubmissionStatus.Submitted, false, "booking pending for verification", "bookings pending for verification");
             await Waiting(SubmissionStatus.Verified, null, "booking awaiting sign-off (verified)", "bookings awaiting sign-off (verified)");
             await Waiting(SubmissionStatus.Submitted, true, "adjustment awaiting approval", "adjustments awaiting approval");
         }

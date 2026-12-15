@@ -1,0 +1,36 @@
+R87 synthetic operator and management review, 15 December 2026 (India)
+Basic suite only. No mutation testing, plant connection or deployment.
+Bundle d41a4ad42a0791ef checked against 14 files and read from the local API.
+New script db/28_upgrade_master_register_r87.sql tested on disposable Master.
+
+Unit 664/664. SQL Server integration 277/277 on both runs, no skips.
+Final recovery 227 PASS lines and 0 FAIL. Three extra cases passed, including
+both dashboard checks. English/Hindi coverage 1,165 screen sentences and 190 refusals.
+Walkthrough 286/286, 91 screenshots, axe on 15 screens.
+R59 two-level review 123/123. R77 rehearsal 33/33. Plant profile 66/66.
+Management API and Excel operator exclusion, shift options and bad filter passed.
+Separate browser contexts verified scoped alerts, QM resolution and operator
+status. HOLD retry, conflict, cavity requirement and resolution checks passed.
+
+Worked shift recalculation 59/59 figures. The 63 rollups and seven S1 values
+used the same LibreOffice output after a redundant second conversion timed out.
+All nine management tables agree between browser and Excel. Print includes all
+nine sections on two A4 pages. The nine-sheet Excel review also opened and
+rendered in LibreOffice. Gross and net bases remain provisional.
+
+Extracted browser ZIP tested offline via intercepted Chromium navigation.
+29 files, 22 numbered synthetic images and 22 corresponding PDF pages.
+Three embedded Excel downloads match the files byte for byte. No workbook
+external links or macros. The master has headers and no equipment records.
+84 layout and axe checks at widths 360, 390, 800 and 1280 plus 16 guide and
+form checks. Connected management checked at all four widths, including the
+S1, S2 and combined downloads. English and Hindi grids checked for spacing,
+contrast, selected state and alignment. The Hindi group checks covered 19 MR,
+30 MC CRAM, 25 GDC, 30 PT and 7 welding options at all four widths.
+
+During review, older browser assets and a missing historical Git fixture
+invalidated preliminary runs. A transient pending-group button count was
+replaced with a bounded visibility wait followed by the original strict count.
+The revised defect grid initially spaced phone labels too tightly and split
+the quantity from its defect in the summary. The final build keeps them together.
+Only the final bundle is scored above. Device and plant acceptance remain open.

@@ -1,0 +1,45 @@
+R84 before and after (synthetic data only; isolated test instances)
+Before = the R83 follow-up (3264c81). After = R84 (this branch). The "before" column is what 3264c81 does (read from its code
+and, for M1, M3 and L1, observed by running RegisterR84Tests against it); the "after" column is what the R84 checks observed.
+
+Astra's review of the R83 follow-up (DECISIONS_R59.md, section S.2)
+   Point                                          before (3264c81)                                   after (R84)
+   M1 stale amendment                             a pending amendment made against an older          approval re-reads the booking in force under the chain
+                                                  version was approved as it stood: it could         lock and re-applies the punch and casting rules to it:
+                                                  restore an unreadable cavity (or a missing         409 approval_rules ("This amendment can no longer be
+                                                  casting date) after a later amendment had          approved: the booking in force changed after it was
+                                                  fixed it (approval 200)                            made ..."); the amendment stays Submitted, the figures in
+                                                                                                     force are unchanged; a correction of a pending amendment
+                                                                                                     is judged against the booking in force too
+   M2 empty roster (MachinesAtStart off)          the shift board and the reject form fell back      the roster is authoritative even when empty: no machine
+                                                  to every machine of the station                    offered; "No machines are in service at this station for
+                                                                                                     this shift. Check the station and shift or ask the Quality
+                                                                                                     Manager." on the board and the form (Hindi added); Save of
+                                                                                                     a new entry needing a machine is stopped with the same
+                                                                                                     sentence; handover "All machines in service at this
+                                                                                                     station for the shift"
+   M3 casting shift (30-day synthetic cutover)    server: a retired shift only through the           one schedule on server and tablet: a casting date before
+                                                  historical calendar, and an active shift (S1)      the cutover offers the shifts worked then
+                                                  on any casting date; tablet: today's shifts,       (Register:CastingShiftsBeforeCutover, else
+                                                  whatever the casting date                          Register:HistoricalShifts), from the cutover S1/S2; an
+                                                                                                     older record keeps its combination
+     Astra's cases: casting age in days, shift -> status (the "before" column is read from the 3264c81 code)
+     (31, A)   cast before the cutover            201                                                201
+     (31, S1)  cast before the cutover            201 (S1 accepted before it was worked)             400 casting_shift_not_in_force
+     (30, A)   cast on the cutover day            400 casting_shift_not_in_force                     400 casting_shift_not_in_force
+     (30, S1)  cast on the cutover day            201                                                201
+     (366, A)  cast before the cutover            201                                                201
+     (367, A)  over the 366-day limit             400 casting_too_old                                400 casting_too_old
+                                                                                                     the tablet rebuilds the choices when the casting date
+                                                                                                     changes and clears a choice no longer offered
+   M4 final month at the instant written          reopen and not-worked checked month_final          checked after every awaited read, at the same instant that
+                                                  before their awaited reads, at an earlier          is written (ReopenedAt / ClosedAt): a request crossing
+                                                  instant than the one written; reopen held no       midnight into the 3rd is refused 403 month_final; reopen
+                                                  shift lock                                         holds the shift lock
+   L1 rebook order                                source month_closed was reported before a          both days checked for month_final first, then both for
+                                                  final destination month                            month_closed, outside and inside the transaction
+
+Worked shift for the plant (owed since R83)
+   before: described only ("made-up figures in the plant's sheet format, still owed")
+   after:  docs/register/WORKED_SHIFT.md, tools/register/worked_shift/ (fixture, workbook generator, LibreOffice check) and
+           the unit test RegisterWorkedShiftTests; workbook check 59 of 59 figures agree with the register's own figures

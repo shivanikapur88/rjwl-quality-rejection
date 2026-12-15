@@ -1,5 +1,5 @@
-  total: 265
+  total: 271
   failed: 0
-  succeeded: 265
-  duration: 20m 19s
-(full run on R82: no server or test change in R82; all 265 pass)
+  succeeded: 271
+  duration: 19m 21s
+(R83 follow-up: 267 + 4 new in RegisterR83FollowUpTests; each of the 4 fails on f0d4c44)

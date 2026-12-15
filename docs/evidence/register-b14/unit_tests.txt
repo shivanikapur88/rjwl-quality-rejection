@@ -1,3 +1,4 @@
-  total: 641
+  total: 652
   failed: 0
-  succeeded: 641
+  succeeded: 652
+(R83 follow-up: 648 + 4 new in RegisterR83RuleTests)

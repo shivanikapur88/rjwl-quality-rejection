@@ -1,5 +1,130 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R84 (14 Dec 2026): Astra's review of the R83 follow-up (`3264c81`) and the worked shift
+
+This is one consolidated correction on the R83 follow-up. The rules are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S.2, and the summary is in [README.md](../../register/README.md), "Round R84". `r84_before_after.txt` compares the behaviour before and after, including Astra's six casting-shift cases.
+
+**Fixed**
+- **M1, stale amendment:** approval re-checks the amendment against the booking in force, under the chain lock, and refuses with `409 approval_rules` when a rule fails. The amendment stays pending and the figures are unchanged.
+- **M2, empty roster:** no machine is offered, the board and form say why, and Save is stopped. The handover wording is updated.
+- **M3, casting shift:** the shift follows the casting date on both the server and the tablet. The new `Register:CastingShiftsBeforeCutover` setting is a plant decision; confirm it before installation.
+- **M4, final month:** Reopen and Mark Not Worked check `month_final` at the instant they write. Reopen holds the shift lock.
+- **L1, rebook:** both days are checked for `month_final` before `month_closed`.
+
+**Reproductions** are in `RegisterR84Tests.cs` (4 integration tests) and `r83_plant.js` (section 6 and the M3 cases).
+- M1, M3 and L1 were run against `3264c81` and failed there. They pass here.
+- M4 needs the new clock seam, so it could not run against `3264c81`.
+
+**Worked shift:** see [WORKED_SHIFT.md](../../register/WORKED_SHIFT.md).
+- The synthetic workbook comes from `tools/register/worked_shift/worked_shift.py`.
+- `RegisterWorkedShiftTests` puts the same fixture through the register's own code.
+- The LibreOffice check found 59 of 59 figures agree.
+
+**Screenshots**, in `screenshots/r84/`:
+- `r84_01_empty_roster_form_tablet` (real API, plant profile);
+- `r84_02` to `r84_04`: the worked shift's MR sheet, formula and day line.
+
+The walkthrough and plant-profile screenshots were refreshed from this run.
+
+No schema change and no upgrade script.
+
+| Check | Result |
+|---|---|
+| Unit | **653 of 653** (1 new: the worked shift) |
+| Integration | **275 of 275** (4 new), 21 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82: 55 of 55) |
+| `b14_recovery.js` (real API) | **227** `PASS:` lines, 0 failures |
+| Full real-API walkthrough | **286 of 286**. R59 screens **123 of 123**; r77 rehearsal **33 of 33** |
+| Plant profile (`r83_plant.js`) | **60 of 60** (16 new: M2 empty roster, M3 form and the six API cases) |
+| Worked shift workbook check | **59 of 59** figures agree with the register |
+| i18n | 1,078 screen sentences and 186 server refusals, all with Hindi |
+| Bundle | `c95ba31fc4582eeb`, checked in the committed tree |
+| Password, plant, name, brand and figure scans since `52f53f5` | 0 hits |
+| Mutation testing | not run (owner's instruction) |
+
+## R83 follow-up (15 Dec 2026): Astra's review of R83 (`f0d4c44`) and the Fable check
+
+One consolidated follow-up on R83 (`f0d4c44`). The rules are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S.1; the summary is in [README.md](../../register/README.md), "Round R83 follow-up". Before and after: the second table of `r83_before_after.txt`.
+
+Fixed:
+- **M1, HOLD:** an older MR/CRAM without a die can no longer newly declare its cavity unreadable through a correction, rebook or HOD amendment. Only a record already booked as unreadable keeps the flag.
+- **M2, Start:** with no machine list at Start, the server takes the station's roster for that day and shift and ignores what the tablet sent. The stint stores no list; the context names the machines, so a station of any size fits the stint record.
+- **M3, detection time:** the wording now says the time is the server's receipt time. Whether the plant needs the time found is a question for the plant.
+- **M4, final month:** a rebook checks both days for `403 month_final`, again under the lock. Reopen and not-worked are refused too; Close stays allowed. A negative `MonthEndLockDays` stops the API at start-up.
+- **L1:** a PT/FI casting shift must be in force on the casting date. Under HOLD there is no "tick cavity unreadable" alternative.
+- **L2:** the plant-profile run sets and asserts lock days 0, HOD days 2 and the cutover.
+- **L3:** `r59_screens` waits for the group approval to land.
+- **Fable:** M1, M2, M5, M6, L1, L2, L5, L6, L7, L8 and L10 are fixed as listed in section S.1.
+
+**Open plant decisions** (documented, not changed):
+- Fable M3: an HOD's approval on the 3rd;
+- Fable M4: a late offline punch from the month's last shift;
+- Astra's question: may pending bookings be verified or approved during the HOD's days?
+
+**Independent reproductions** are in `RegisterR83FollowUpTests.cs`, now part of the permanent suite.
+- All four were run against `f0d4c44` first and all four failed there:
+  - `month_closed` instead of `month_final`;
+  - the HOLD bypass accepted (200);
+  - no stop at start-up;
+  - the stale Start refused.
+- They pass here.
+- Astra's three integration timeouts in `qa.RegisterUnresolvedBindings` were not seen: the suite passed in full twice, the second time after the change below.
+
+**Found during verification.** The first full integration run had 18 failures, all one cause. The server stored the whole station roster in the stint's `MachineIds` column (`nvarchar(400)`). The test database holds hundreds of synthetic machines, so the value was truncated and Start answered 400. A plant station with many machines could have hit the same limit. Fix: the stint stores no list under the plant profile, and the roster is worked out when the context is read. `R58_M3` now sets `MachinesAtStart` on, since it tests the machine list at Start.
+
+No schema change and no upgrade script.
+
+| Check | Result |
+|---|---|
+| Unit | **652 of 652** (4 new) |
+| Integration | **271 of 271** (4 new), 19 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82 55 of 55) |
+| Full real-API walkthrough | **286 of 286**; R59 screens **123 of 123**; r77 rehearsal **33 of 33** |
+| Plant profile (`r83_plant.js`) | **44 of 44** (R83 had 37; 7 new). In the full run 42 of 44: the two new checks were stricter than the screen. The heading is title-cased and the date has a comma. Both checks were corrected and the phase run again |
+| i18n | 1,075 screen sentences and 186 server refusals, all with Hindi |
+| Bundle | service worker regenerated and checked in the committed tree |
+
+## R83 (14 Dec 2026): the plant's answers of 14 Dec and the review of the R82 screens
+
+The code is `861a279` (bundle **40a7968187d2d01b**, service worker included in the same commit), stacked on R82 (`52f53f5`). The confirmed rules and what was built are in [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section S; the summary is in [README.md](../../register/README.md), "Round R83". Before and after: `r83_before_after.txt`.
+
+In short:
+- **Start without a machine list** (`Register:MachinesAtStart`, off with two levels);
+- **Machine Shop MR and CRAM need the casting date** (`Register:CastingDateAtMachining`, on with two levels), with the detection day and shift shown;
+- **an unreadable cavity is kept on HOLD** (no "cannot be read" box on MR/CRAM; the server refuses);
+- **"Pending For Verification"** as the status text, in the handover and the sheets;
+- **month-end:** `Register:MonthEndHodDays` ends the HOD's correction days. After them the month is final (`403 month_final`) for bookings, corrections, amendments and decisions. The decision check was found missing before delivery and added with a test;
+- **the plant profile** in `tools/register/e2e/r83_plant.js`, on its own `QRR83_*` databases with db/21 (S1/S2).
+
+No schema change and no upgrade script.
+
+**Screenshots.**
+- `screenshots/r83/` holds the **plant-profile** versions: start (S1/S2, no machine list), Machine Shop MR form (no quantity box, casting date, detection line, HOLD note), shift after saving ("Pending For Verification") and the PT form. Use these to show the plant how its trial will look.
+- The top-level `02_operator_start` and `03_operator_reject_form` come from the one-level walkthrough. It keeps A/B/C and quantities above 1 as the old-data regression checks, so it is not the plant profile.
+- 89 of the 112 top-level screenshots differ from R82 as files.
+
+**R59 screens.** They now run on S1/S2 (db/21 applied to `QRREG_Master` before them), with casting dates on the Machine Shop MR/CRAM bookings. `r59_reconciliation.json` differs from R82 only in the chosen shift (A → S1) and the booking IDs; no count changed.
+
+**Machining rejection formula.** It was received from the plant and is documented with made-up figures only. The plant's sheet and figures are not in Git. The calculation is unchanged until the plant says whether Machine Shop production is entered gross or net of setting.
+
+| Check | Result |
+|---|---|
+| Unit | **648 of 648** (5 new) |
+| Integration | **267 of 267** (2 new), 17 min |
+| Mocked r60–r82, `shop_handover`, `reviewer_cover`, r53–r59 | all pass (r82 55 of 55) |
+| `b14_recovery.js` (real API) | **227** `PASS:` lines, 0 FAIL |
+| Synthetic walkthrough (real API) | **286 of 286** (91 screenshots; axe on 15 screens) |
+| `r59_screens.js`, real API, two levels, S1/S2 | **123 of 123** (19 screenshots) |
+| R77 rehearsal (own `QRR77_*` databases) | **33 of 33** |
+| R83 plant profile (own `QRR83_*` databases) | **37 of 37** (6 screenshots; axe on start, MR form and PT form); exit code 0 |
+| Hindi check | **1068** screen sentences and 187 server refusals, all with Hindi |
+| Committed bundle | OK `40a7968187d2d01b` (14 files) on the committed tree |
+| Mutation testing | not run (owner's instruction) |
+
+The full real-API run was standalone, and no file was edited during it. The Docker daemons were restarted before it. A first full run was stopped when the decision gap was found; it is not scored.
+
+Nothing was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
 ## R82 follow-up 10 (14 Dec 2026): Astra's fourteenth review of R82 (`0d13082`)
 
 The code under review is `9fe2711` (bundle **d485bb73502f022c**, service worker included in the same commit). `e6a3ae0` updates one walkthrough check for the new wording. It covers:

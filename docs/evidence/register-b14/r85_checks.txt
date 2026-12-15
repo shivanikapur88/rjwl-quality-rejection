@@ -1,0 +1,39 @@
+R85 local review, 14 December 2026, based on 635c0b9.
+Bundle d3e69a3feb129ca8, 14 files. API build succeeded.
+Unit 656/656. Focused SQL Server R83 follow-up, R84 and R85 10/10.
+R82 mocked 55/55. R59 fresh test databases 123/123 with 19 screenshots.
+R83 plant profile including new R85 checks 64/64.
+Hindi 1082 screen sentences and 188 server refusals.
+Management download verified S1, S2 and combined. Combined matched the sum.
+Worked shift 59/59, 63 summary cells and seven calculation values.
+Operator practice ran again from the extracted ZIP with simulated network replies.
+Seven practice entries including a corrected MR, 2.17% gross and 2.00% net.
+12 screen images and 12 PDF pages checked. Synthetic data only.
+The full SQL suite, recovery, one-level walkthrough and R77 were not rerun for R85.
+No mutation run, no device acceptance and no plant connection.
+
+R85 follow-up to the independent review, 14 December 2026
+The figures below supersede the initial local run. Synthetic inputs only.
+API build passed. Unit 660/660 including four new coverage and rounding cases.
+The register service worker still matches d3e69a3feb129ca8, all 14 files.
+Hindi coverage passed for 1082 screen sentences and 188 server refusals.
+Recovery 227 PASS lines including R70 and 55 R82 checks. Walkthrough 286/286,
+91 screenshots and axe on 15 screens. Two-level R59 123/123. R77 33/33.
+Plant profile 64/64. Recovery and real-API phases were run separately,
+with overlapping test jobs and isolated databases. The initial R55 check
+expected the previous role label. The initial lost-answer assertion counted
+the new subtotal as a duplicate. Updated assertions check the exact label,
+summary quantity, single card and original server ID. Both reruns passed.
+Downloaded management exports for S1, S2 and combined. Combined rejects
+equal the two shift totals. Missing production left the rates blank.
+The worked shift passed 59 comparisons, 63 rollups and seven S1 checks.
+The six-sheet print preview showed one page per sheet with no overflow marks.
+Chromium tested the extracted HTML using intercepted loopback navigation
+and no network after load. Direct file launch remains unverified.
+Start, expanded instructions/calculations and MR at 360/390/800/1280 CSS px
+passed axe WCAG 2.1 A/AA checks and viewport checks. Tables accept keyboard
+focus and scroll within their regions. All 12 PDF bookmarks and images matched.
+The 17-file ZIP contains both workbooks, identical to their embedded copies.
+SHA-256 46bb506ece12da10efe0532ef8c9eed76ad3772bc5da52a3e988014717749358
+No mutation run, production data, deployment, plant connection or device acceptance.
+Full SQL Server integration suite 277/277, zero skipped, 36m 57s. Disposable loopback instance only.

@@ -742,8 +742,8 @@ async function operator_summaries(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const booked = (n, payload, x = {}) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
     status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [], ...x },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
-  const count = { submission: { ...booked(8340, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: false }).submission, kind: 'Production' }, statusText: 'Awaiting verification', changesFromPrevious: [] };
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
+  const count = { submission: { ...booked(8340, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: false }).submission, kind: 'Production' }, statusText: 'Pending For Verification', changesFromPrevious: [] };
   const a1 = booked(8341, { ...H0.mcReject, quantity: 1 }), a9 = booked(8341, { ...H0.mcReject, quantity: 9 }), b2 = booked(8342, { ...H0.mcReject, quantity: 2 });
   const machineRejects = async page => (await page.locator('section[aria-labelledby=boardTitle] tbody tr').first().locator('td').nth(1).innerText()).trim();
   {
@@ -1030,7 +1030,7 @@ async function outbox_ambiguous(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const id = H0.uuid(8601), payload = { ...H0.mcReject, quantity: 3 };
   const copy = (q, at) => ({ submission: { submissionId: id, createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
-    createdAt: `${H0.date}T07:${at}:00Z`, versions: [{ versionNo: 1, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:${at}:00Z` }], decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] });
+    createdAt: `${H0.date}T07:${at}:00Z`, versions: [{ versionNo: 1, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:${at}:00Z` }], decisions: [] }, statusText: 'Pending For Verification', changesFromPrevious: [] });
   const match = copy(3, '20'), other = copy(8, '21');
   for (const [name, shiftList, keep] of [['matching copy first', [match, other], 1], ['conflicting copy first', [other, match], 1], ['one matching copy', [match], 0]]) {
     const st = { errors: [] };
@@ -1058,7 +1058,7 @@ async function operator_numbers(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const booked = (n, payload, kind = 'Rejection') => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind, stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
     status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const count = booked(8700, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: false }, 'Production');
   const text9 = booked(8701, { ...H0.mcReject, quantity: '9' }), b2 = booked(8702, { ...H0.mcReject, quantity: 2 });
   const st = { errors: [] };
@@ -1134,7 +1134,7 @@ async function outbox_history(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const id = H0.uuid(8611), payload = { ...H0.mcReject, quantity: 3 };
   const sub = versions => ({ submission: { submissionId: id, createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
-    createdAt: `${H0.date}T07:20:00Z`, versions: versions.map(q => ({ versionNo: 1, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:20:00Z` })), decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] });
+    createdAt: `${H0.date}T07:20:00Z`, versions: versions.map(q => ({ versionNo: 1, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:20:00Z` })), decisions: [] }, statusText: 'Pending For Verification', changesFromPrevious: [] });
   for (const [name, qs, keep] of [['version-1 records 3, 8', [3, 8], 1], ['version-1 records 8, 3', [8, 3], 1], ['one version-1 record 3', [3], 0]]) {
     const st = { errors: [] };
     let list = [];
@@ -1190,7 +1190,7 @@ async function machine_board_confirm(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const booked = (n, payload, kind = 'Rejection') => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind, stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
     status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const { machineId, ...noMachine } = H0.mcReject;
   const cases = [
     ['count 50 confirmed + machining reject of 3 without a machine', [booked(8631, { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: true }, 'Production'), booked(8632, { ...noMachine, quantity: 3 })]],
@@ -1226,7 +1226,7 @@ async function receipt_ambiguous(browser, base) {
     createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...payload, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
   for (const [name, state] of [['new count, ambiguous receipt and look-up', 'saved'], ['copy left refused as "a different entry" by an earlier build', 'refused']]) {
     const st = { errors: [] };
-    const { context, page } = await H0.makerPage(browser, base, st, { submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }), one: () => ({ json: { submission: stored } }) });
+    const { context, page } = await H0.makerPage(browser, base, st, { submit: () => ({ status: 201, json: { submission: stored, statusText: 'Pending For Verification' } }), one: () => ({ json: { submission: stored } }) });
     try {
       await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
       await page.evaluate(([id, payload, mc, date, state]) => Outbox.put({ id, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
@@ -1261,7 +1261,7 @@ async function amended_history(browser, base) {
   const id = H0.uuid(8811), payload = { ...H0.mcReject, quantity: 3 };
   const sub = v2 => ({ submission: { submissionId: id, createdBy: 7, kind: 'Rejection', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 2,
     createdAt: `${H0.date}T07:20:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:20:00Z` }, ...v2.map(q => ({ versionNo: 2, payload: { ...payload, quantity: q }, submittedBy: 7, submittedAt: `${H0.date}T07:40:00Z` }))],
-    decisions: [] }, statusText: 'Awaiting verification', changesFromPrevious: [] });
+    decisions: [] }, statusText: 'Pending For Verification', changesFromPrevious: [] });
   for (const [name, v2, keep] of [['version 1 (3) and one version 2 (5)', [5], 0], ['version 1 (3) and two version-2 records (5, 7)', [5, 7], 1]]) {
     const st = { errors: [] };
     let list = [];
@@ -1335,7 +1335,7 @@ async function board_capped(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const booked = (n, payload, kind) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind, stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
     status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:10:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const weld = { modelId: 1, operations: 1, reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Synthetic weld fault' };
   const fill = Array.from({ length: 999 }, (_, i) => booked(9000 + i, weld, 'Rework'));
   for (const [name, count, wrong, want] of [['1,000 of 1,001 listed, count 50 with no rejects ticked', { machineId: 1, modelId: 1, produced: 50, noRejectsConfirmed: true }, /Ran, no rejects \(confirmed\)/, /Ran; cannot be confirmed while not every entry of the shift is listed/],
@@ -1365,7 +1365,7 @@ async function zero_unreadable(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const booked = (n, payload) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1',
     status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:${String(10 + (n % 40)).padStart(2, '0')}:00Z`, versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${H0.date}T07:10:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [booked(8831, { machineId: 1, modelId: 1, produced: 0 }), booked(8832, { machineId: 1, modelId: 1, produced: '5' })] });
   try {
@@ -1391,9 +1391,9 @@ async function later_booking(browser, base) {
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, {
     // B: an ordinary, complete receipt of what was sent (a production count)
-    submit: body => body.submissionId === a ? { status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }
+    submit: body => body.submissionId === a ? { status: 201, json: { submission: stored, statusText: 'Pending For Verification' } }
       : { status: 201, json: { submission: { submissionId: body.submissionId, createdBy: 7, kind: body.kind, stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate, shiftCode: body.shiftCode,
-        status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:31:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${H0.date}T07:31:00Z` }], decisions: [] }, statusText: 'Awaiting verification' } },
+        status: 'Submitted', currentVersion: 1, createdAt: `${H0.date}T07:31:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${H0.date}T07:31:00Z` }], decisions: [] }, statusText: 'Pending For Verification' } },
     one: id => id === a ? { json: { submission: stored } } : null });
   try {
     await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
@@ -1428,8 +1428,8 @@ async function visible_hold(browser, base) {
     createdAt: `${H0.date}T07:30:00Z`, versions: [3, 8].map(q => ({ versionNo: 1, payload: { ...pa, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, {
-    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }), one: () => ({ json: { submission: stored } }),
-    shiftList: [{ submission: stored, statusText: 'Awaiting verification', changesFromPrevious: [] }] });
+    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Pending For Verification' } }), one: () => ({ json: { submission: stored } }),
+    shiftList: [{ submission: stored, statusText: 'Pending For Verification', changesFromPrevious: [] }] });
   try {
     await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
     await page.evaluate(([a, pa, mc, date]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
@@ -1474,7 +1474,7 @@ async function ambiguousTablet(browser, base, st, { id, payload, returned = [], 
   const stored = { submissionId: id, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${H0.date}T07:30:00Z`, versions: counts.map(q => ({ versionNo: 1, payload: { ...payload, produced: q }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` })), decisions: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { ctx, init, returned, shiftList,
-    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Awaiting verification' } }),
+    submit: () => ({ status: 201, json: { submission: stored, statusText: 'Pending For Verification' } }),
     one: x => x.toLowerCase() === id.toLowerCase() ? { json: { submission: stored } } : null });
   await page.locator('section[aria-labelledby=boardTitle]').waitFor({ timeout: 8000 });
   await page.evaluate(([a, pa, mc, date]) => Outbox.put({ id: a, owner: Outbox.ownerKey(7), server: location.origin, userId: 7, kind: 'Production', stationCode: mc, productionDate: date, shiftCode: 'S1',
@@ -1600,7 +1600,7 @@ async function waiting_chips(browser, base) {
     const a = lettered(8880 + results.length), b = H0.uuid(8890 + results.length), pa = { machineId: 1, modelId: 1, produced: 3 };
     const other = { submission: { submissionId: b, createdBy: 7, kind: 'Production', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
       createdAt: `${H0.date}T07:00:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, modelId: 1, produced, noRejectsConfirmed: produced > 0 }, submittedBy: 7, submittedAt: `${H0.date}T07:00:00Z` }], decisions: [] },
-      statusText: 'Awaiting verification', changesFromPrevious: [] };
+      statusText: 'Pending For Verification', changesFromPrevious: [] };
     const st = { errors: [] };
     const ctx = await browser.newContext({ ...H.ctxOpts(), viewport: { width: 800, height: 1280 } });
     const init = lang === 'hi' ? () => localStorage.setItem('qr.register.lang', 'hi') : undefined;
@@ -1786,7 +1786,7 @@ async function heading(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const leak = (n, wheelId) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [leak(8951, 'syn-abc-007'), leak(8952, 'syn-wheel')] });
   try {
@@ -1929,7 +1929,7 @@ async function heading_label(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const leak = (n, wheelId) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { shiftList: [leak(8981, 'wheel'), leak(8982, 'fail')] });
   try {
@@ -2056,7 +2056,7 @@ async function operation_fallback(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const rework = (n, reworkOperation, operations) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'Rework', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { reworkStage: 'G12', reworkOperation, operations, bookingPoint: 'G12' }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const cat = { ...H0.catalogue, [H0.mc.code]: [...H0.catalogue[H0.mc.code], { category: 'ReworkOperation', stage: 'G12', operation: 'GRP', name: 'grind and polish' }] };
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { cat, shiftList: [rework(8991, 'bore', 1), rework(8992, 'GRP', 2)] });
@@ -2077,7 +2077,7 @@ async function marker_data(browser, base) {
   const H0 = require('./r58_workflow.js').helpers;
   const leak = (n, wheelId, remarks) => ({ submission: { submissionId: H0.uuid(n), createdBy: 7, kind: 'LeakTest', stationCode: H0.mc.code, shopId: 2, productionDate: H0.date, shiftCode: 'S1', status: 'Submitted', currentVersion: 1,
     createdAt: `${H0.date}T07:30:00Z`, versions: [{ versionNo: 1, payload: { machineId: 1, wheelId, leakResult: 'Fail', castingDate: H0.date, remarks }, submittedBy: 7, submittedAt: `${H0.date}T07:30:00Z` }], decisions: [] },
-    statusText: 'Awaiting verification', changesFromPrevious: [] });
+    statusText: 'Pending For Verification', changesFromPrevious: [] });
   const cases = [['SYNW-7', 'note a'], ['SYNW-8', 'note b'], ['syn', 'x y z']];
   const st = { errors: [] };
   const { context, page } = await H0.makerPage(browser, base, st, { shiftList: cases.map(([w, r], i) => leak(8995 + i, w, r)) });

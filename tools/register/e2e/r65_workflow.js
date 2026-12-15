@@ -304,7 +304,7 @@ async function m3_shift_calendar_outbox_retry(browser, base) {
         list.push(201);
         return route.fulfill({ status: 201, json: { submission: { submissionId: body.submissionId, createdBy: 42, kind: body.kind, stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
           shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${day}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 42, submittedAt: `${day}T09:00:00Z` }], decisions: [] },
-          statusText: 'Awaiting verification', changesFromPrevious: [] } });
+          statusText: 'Pending For Verification', changesFromPrevious: [] } });
       }
       if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
       if (p.endsWith('/catalogue')) return route.fulfill({ json: {} });
