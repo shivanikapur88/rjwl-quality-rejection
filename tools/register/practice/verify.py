@@ -2,8 +2,8 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R88-Browser-Kit.zip') as z:
- assert len(z.namelist())==31 and z.testzip() is None
+with ZipFile('Sam-R89-Browser-Kit.zip') as z:
+ assert len(z.namelist())==35 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
  for file in ['Machine-master-blank.xlsx','Worked-shift.xlsx','Management-review.xlsx']:
@@ -15,17 +15,17 @@ with ZipFile('Sam-R88-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
  d=fitz.open(stream=z.read('02-Screens.pdf'),filetype='pdf')
- assert len(d)==24
- toc=d.get_toc();assert len(toc)==24 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
+ assert len(d)==28
+ toc=d.get_toc();assert len(toc)==28 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
  for i,p in enumerate(d,1):
-  assert len(p.get_images())==1 and f'SCREEN {i:02d} / 24' in p.get_text()
+  assert len(p.get_images())==1 and f'SCREEN {i:02d} / 28' in p.get_text()
   assert len([n for n in z.namelist() if n.startswith(f'Screens/{i:02d}-')])==1
   for line in p.get_text('blocks'):
    assert line[0]>=0 and line[2]<=p.rect.width+0.1
- print('PASS 31 files, 24 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
+ print('PASS 35 files, 28 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R88-Browser-Kit.zip') as z:
+with ZipFile('Sam-R89-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert len(w.sheetnames)==9
  for t in data['tables']:
@@ -34,12 +34,15 @@ with ZipFile('Sam-R88-Browser-Kit.zip') as z:
   for i,row in enumerate([t['columns']]+t['rows'],6):
    assert [c.value for c in sh[i]][:len(row)]==row
 print('PASS management workbook against all browser tables')
-with ZipFile('Sam-R88-Browser-Kit.zip') as z:
+with ZipFile('Sam-R89-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
- assert len(pdf)==5
+ assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)
  assert '3.06%' in s and '3.00%' in s and 'Operator Practice' not in s
  for t in data['tables']:assert t['name'] in s,t['name']
+ for stage in ['PT','FI','PO','GDC','MC']:
+  assert stage+' |' in s,stage
+  assert any(str(r[0].value).startswith(stage+' |') for r in w['Machine and cavity'])
  assert all(sh.freeze_panes=='A7' and sh['A1'].font.bold and not sh.sheet_view.showGridLines for sh in w)
  assert w.active['E7'].number_format=='0.00"%"'
  assert len(z.namelist())==len(set(z.namelist()))

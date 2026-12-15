@@ -113,6 +113,7 @@ public sealed record RegisterPayload
     public string? Defect { get; init; }
     /// <summary>Production: parts made this machine-shift. 0 is a CONFIRMED zero; a missing count is never a zero.</summary>
     public int? Produced { get; init; }
+    public string? ProductionStage { get; init; }
     /// <summary>Production: the operator confirms this machine-shift had no rejects (needed when it ran and nothing was punched).</summary>
     public bool? NoRejectsConfirmed { get; init; }
     public string? WheelId { get; init; }

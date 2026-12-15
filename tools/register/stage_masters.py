@@ -1,0 +1,103 @@
+"""Prepare a private review workbook. No database or catalogue writes."""
+from pathlib import Path
+from argparse import ArgumentParser
+import os
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+
+def key(text):
+    return " ".join(str(text or "").upper().split())
+
+
+def stage(source, equipment, destination):
+    path = Path(destination).resolve()
+    if any((parent / ".git" / "HEAD").exists() or (parent / ".git").is_file() for parent in path.parents):
+        raise ValueError("Choose a private destination outside version control")
+    if path.suffix.lower() != ".xlsx":
+        raise ValueError("Use an .xlsx destination")
+    # Only parse the mapped cells. Never evaluate links, macros or formulas.
+    models = load_workbook(source, data_only=True, keep_links=False)["Consolidate"]
+    shops = load_workbook(equipment, data_only=True, keep_links=False)
+    customers, cavities, machines = {}, {}, []
+    for row in range(264, 303):
+        customer, name = [x.value for x in models[row][:2]]
+        if key(name) in ("", "---"):
+            continue
+        if not key(customer) or key(customers.setdefault(key(name), customer)) != key(customer):
+            raise ValueError(f"Check customer at row {row}")
+    for row in range(3, 260):
+        name, die = [x.value for x in models[row][:2]]
+        if name is None and die is None:
+            continue
+        pair = key(name), key(die)
+        if pair in cavities or not pair[1] or pair[0] not in customers:
+            raise ValueError(f"Check model and cavity at row {row}")
+        cavities[pair] = (customers[pair[0]], name, str(die), row)
+    if set(customers) != {p[0] for p in cavities}:
+        raise ValueError("Check customer coverage")
+    seen = set()
+    for code, tab in [('GDC', 'Machine master for GDC'), ('MC', 'Machine master for Machine shop')]:
+        ws = shops[tab]
+        cells = {i: ws.cell(r.min_row, 2).value for r in ws.merged_cells.ranges
+                 if r.min_col == r.max_col == 2 for i in range(r.min_row, r.max_row + 1)}
+        for i in range(2, ws.max_row + 1):
+            shop, cell, machine = [c.value for c in ws[i][:3]]
+            if not any((shop, cell, machine)):
+                continue
+            number = key(machine)
+            if number and (code, number) in seen:
+                raise ValueError(f"Duplicate machine at {code} row {i}")
+            seen.add((code, number))
+            machines.append((code, shop, cells.get(i, cell), machine, i,
+                             "Mapping pending" if number else "Number missing", None, None, None, None, None))
+    out = Workbook()
+    out.remove(out.active)
+
+    def sheet(title, headings, rows, widths):
+        ws = out.create_sheet(title)
+        ws.freeze_panes = 'B3'
+        ws.sheet_view.showGridLines = False
+        ws.sheet_properties.pageSetUpPr.fitToPage = True
+        ws.page_setup.orientation = 'landscape'
+        ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+        ws.print_title_rows = "1:2"
+        ws.sheet_properties.tabColor = "13796B"
+        ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headings))
+        ws['A1'] = "PRIVATE    /    " + title.upper() + "     •     REVIEW ONLY"
+        ws.append(headings)
+        for row in rows:
+            ws.append(row)
+        for i, width in enumerate(widths, 1):
+            ws.column_dimensions[get_column_letter(i)].width = width
+        ws.auto_filter.ref = f"A2:{get_column_letter(len(widths))}{ws.max_row}"
+        for i, row in enumerate(ws.rows, 1):
+            ws.row_dimensions[i].height = 32 if i < 3 else 27
+            for c in row:
+                if isinstance(c.value, str):
+                    c.data_type = 's'
+                bg = "14344D" if i == 1 else "146B67" if i == 2 else "FFF0CE" if c.value == "Number missing" else "EFF5FA" if i % 2 else "FFFFFF"
+                c.fill = PatternFill("solid", fgColor=bg)
+                c.font = Font(name='Calibri', size=13 if i == 1 else 11, bold=i < 3, color="FFFFFF" if i < 3 else "14344D")
+                c.alignment = Alignment(vertical='center', wrap_text=True, indent=1)
+    sheet("Review", ["Area", "Coverage", "Before import"], [
+        ("Casting", f"{len(cavities)} pairs, {len(customers)} models", "Verify the model and cavity codes against the source."),
+        ("Machine list", f"{len(machines)} rows", "Confirm stations, applicable models, status and service dates."),
+        ("Missing numbers", str(sum(not key(m[3]) for m in machines)), "Filter Machines by Number missing. Leave unassigned until confirmed."),
+        ("PT, FI, PO", "No master supplied", "Provide machines and station assignments for these stages."),
+        ("Data handling","No live import", "Do not add this workbook to Git or the practice kit.")], [25,36,82])
+    sheet("Model cavities", ["Customer","Model","Cavity","Source row"], cavities.values(), [25,45,25,18])
+    sheet("Machines", ["Stage","Shop","Cell","Machine number","Source row","Review status","Station","Models","Active","From","Until"],
+          machines, [12,22,29,30,14,24,18,24,14,16,16])
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as stream:
+        out.save(stream)
+    print(len(customers), "models,", len(cavities), "pairs,", len(machines), "machine rows")
+
+
+if __name__ == '__main__':
+    parser = ArgumentParser(description=__doc__)
+    for arg in ('models', 'machines', 'output'):
+        parser.add_argument(arg)
+    args = parser.parse_args()
+    stage(args.models, args.machines, args.output)

@@ -754,7 +754,8 @@
   /** an earlier booking of several welds in one booking (before per-weld booking): kept as booked, never split */
   const weldAggregate = p => isWelding(p) && Number.isInteger(p.operations) && p.operations > 1;
   /** R59: PO, PT and FI book no machine on a reject (PT and FI record when the wheel was cast instead). */
-  const noMachineStage = s => s === 'PO' || s === 'PT' || s === 'FI';
+  const traceRequired = () => S.ctx?.stageTraceability === true;
+  const noMachineStage = s => !traceRequired() && ['PO','PT','FI'].includes(s);
   /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
   const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
   // Astra R82 (thirteenth review) L1: an operation the catalogue no longer lists is shown by its code, an identifier kept as stored
@@ -1717,7 +1718,7 @@
           }});
         if (session===S.session) desk(manage, holds);
       }));
-      if (manage && !r.resolved) box.append(tool('Mark resolved', async () => {
+      if (manage && !r.resolved && (!held || !traceRequired() || visitPreview() || S.ctx.registerRole === 'QualityManager')) box.append(tool('Mark resolved', async () => {
         await ask({ title: 'Resolve this problem?', okText: 'Mark resolved',
           body: [el('p', {}, raw(issuePlace(r))), el('p', { text: 'This changes the report only. The booking remains unchanged.' }),
             ...(held && !r.modelId ? [el('label',{for:'holdModel',text:'Model'}), holdModels()] : []),
@@ -1782,7 +1783,7 @@
       const until = Date.parse(k.date + 'T' + shifts[(i+1)%shifts.length].startTime.slice(0,5)+'Z') + (i+1===shifts.length?86400000:0);
       if (Number.isFinite(until)) field.max = new Date(until-60000).toISOString().slice(0,16);
     }
-    return el('div',{},el('label',{for:'whenFound', text:'When was the defect found? (Plant time, optional)'}),field);
+    return el('div',{},el('label',{for:'whenFound', text:traceRequired() ? 'Detection date and time (plant time, required)' : 'When was the defect found? (Plant time, optional)'}),field);
   }
   const draftKey = k => 'qr.draft.' + owner() + '.' + JSON.stringify(k) + '.' + S.ctx.openShift?.id;
   function drafts(k) {
@@ -2674,7 +2675,7 @@
       else if (p.defect && !cat.some(o => o.category === p.category && o.name === p.defect)) delete p.defect;
       if (!p.category && cats.length === 1) p.category = cats[0];
       if (noMachineStage(station.stage)) delete p.machineId;
-      if (!ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; }
+      if (!traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; }
       if (p.category && !dieCats().includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
     if (kind === 'Rework') {
@@ -2985,7 +2986,8 @@
           // R59 revised (plant rule, 7 Dec): after a durable save every choice is made again; nothing is pre-chosen where there is a choice
           if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
-          if (station.stage === 'PT' || station.stage === 'FI') {
+          if (traceRequired()) fields.append(machinePick());
+          if (traceRequired() || station.stage === 'PT' || station.stage === 'FI') {
             // R84 (Astra R83 follow-up M3): the casting shifts are those of the schedule in force on the casting date (A/B/C before
             // the S1/S2 cutover, S1/S2 from it), as the server checks; a changed date offers its own shifts and clears a choice that
             // is not among them. A record being corrected keeps its recorded date and shift while the date is unchanged.
@@ -3013,11 +3015,11 @@
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
           // R83 (plant, Sam): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
-          if (mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
-          else if (station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
+          if (!traceRequired() && mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
+          else if (!traceRequired() && station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
           // R83 follow-up (Astra R83 M3, Fable L8): the booking time is when the SERVER receives the entry (at Save when the tablet is
           // online; later when it was offline). Said only on a new punch: a correction, amendment or rebook keeps its own times
-          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(DETECTED_NOTE, fmtDate(k.date), k.shift) }));
+          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(traceRequired() ? 'Detection day {0}, shift {1}. Enter the actual time found, even offline.' : DETECTED_NOTE, fmtDate(k.date), k.shift) }));
           break;
         }
         case 'Rework': {
@@ -3208,7 +3210,7 @@
       // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
       // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
       const detected = form.elements.detectedLocal;
-      if (detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
+      if ((detected && traceRequired() && !detected.value) || detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
         err.textContent = tr(DETECTION_TIME); err.hidden = false; checkSaid = true; detected.focus(); return;
       }
       const hiddenChoice = form.querySelector('.defects label[hidden] input[name=defect]:checked');
@@ -3224,7 +3226,7 @@
       // without its event: its dependent choices are cleared as its own event clears them, the form is drawn again from what was on
       // screen, and nothing is sent. The person checks the form and presses Save again
       // PT and FI choices depend on the casting date, including edits made without an input event.
-      if (kind === 'Rejection' && ['PT', 'FI'].includes(station.stage) && changed.includes('castingDate')) {
+      if (kind === 'Rejection' && (traceRequired() || ['PT', 'FI'].includes(station.stage)) && changed.includes('castingDate')) {
         v.castingShift = null;
         draw();
         err.textContent = tr(FORM_MOVED); err.hidden = false; err.scrollIntoView({ block: 'center' });
@@ -3465,10 +3467,17 @@
     if (noMach && !keepMachine) delete p.machineId;
     // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
+    if (traceRequired() && kind === 'Rejection') {
+      if (!p.detectedLocal) return DETECTION_TIME;
+      if (!p.machineId) return 'Choose the machine.';
+      if (!p.castingDate) return "Enter the wheel's casting date.";
+      if (!p.castingShift) return 'Choose the casting shift.';
+      if (!p.dieId || p.cavityUnreadable) return CAVITY_HOLD;
+    }
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
     // R83 (plant, Sam): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
-    if (kind === 'Rejection' && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
+    if (kind === 'Rejection' && !traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
@@ -3480,6 +3489,7 @@
     if ((kind === 'Rejection' || kind === 'Rework') && catVersion(station.code)) p.catalogueVersion = catVersion(station.code);
     switch (kind) {
       case 'Production':
+        if (traceRequired() && ['PO','PT','FI'].includes(station.stage)) p.productionStage = station.stage;
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
         if (!Number.isInteger(p.produced)) return WHOLE_SAID;   // R81: 1.5 is not a count
         if (p.produced > QTY_MAX) return QTY_MAX_SAID;   // R80: the server's bound, said before Save
@@ -4019,17 +4029,17 @@
   // R75 (Astra R74 M3): no position on the page ("punch 1 of 2" changed with the page); the booking reference and the time to the second
   const WELD_TWINS = 'Another welding punch with the same operation and phenomenon at this station and shift is listed. Each is one weld with its own result: tell them apart by the booking reference and the punch time.';
   const WELD_AGGREGATE = 'Earlier booking of {0} welding operations in one booking (before per-weld booking): kept as booked, with one result for all of them.';
-  const dieCats = () => (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
+  const dieCats = () => traceRequired() ? ['WarmUp','Casting','CRAM','MR','Setting'] : (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
   // R83 (plant profile): an older server sends neither flag (machines chosen at Start; no casting date at the Machine Shop)
   const machinesAtStart = () => !(S.ctx && S.ctx.machinesAtStart === false);
   const mcCastingDate = (stage, cat) => !!(S.ctx && S.ctx.castingDateAtMachining) && stage === 'MC' && (cat === 'MR' || cat === 'CRAM');
   const CAVITY_HOLD = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
   const CAVITY_KEPT = 'This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.';
   /** R83 follow-up (Astra R83 M1): an older record booked as "cavity unreadable" (no die) in this category keeps that when changed */
-  const keptUnreadableOf = (before, cat) => !!(before && before.category === cat && !before.dieId && before.cavityUnreadable);
+  const keptUnreadableOf = (before, cat) => !traceRequired() && !!(before && before.category === cat && !before.dieId && before.cavityUnreadable);
   // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, so the note says exactly that
   const DETECTED_NOTE = 'Detected: {0}, shift {1}. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline.';
-  const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
+  const cavityStrict = c => traceRequired() || !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
   const modelLabel = id => id ? ((modelOf(id) || {}).modelName || String(id)) : '–';
@@ -7324,7 +7334,7 @@
     panel.append(el('p', { text: 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
       el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print);
     const notes = {
-      'Machine and cavity': 'Counts only. Production is not recorded by cavity.',
+      'Machine and cavity': 'Cavity rates require casting production. Other stages show cavity quantities only.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
       'Plant Head review': 'Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.',
       'Recorded rework decisions': 'Historical test decisions for these bookings, including earlier versions. This is not a wheel recovery rate.',

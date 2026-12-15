@@ -10,6 +10,10 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Detection date and time (plant time, required)': 'डिफ़ेक्ट मिलने की तारीख और समय (प्लांट का समय, ज़रूरी)',
+    'Detection day {0}, shift {1}. Enter the actual time found, even offline.': 'डिफ़ेक्ट मिलने का दिन {0}, शिफ्ट {1}। ऑफ़लाइन होने पर भी डिफ़ेक्ट मिलने का सही समय दर्ज करें।',
+    'Keep the wheel on HOLD until the Section Incharge confirms the cavity.': 'सेक्शन इंचार्ज के कैविटी की पुष्टि करने तक व्हील को HOLD पर रखें।',
+    'Check the production station and cavity.': 'उत्पादन का स्टेशन और कैविटी जाँचें।',
     "Booking changed after closure. Ask Quality to reconcile this HOLD.": "बंद करने के बाद बुकिंग बदली है। क्वालिटी टीम से इस होल्ड का मिलान कराएँ।",
     "Choose an approved booking": "स्वीकृत बुकिंग चुनें",
     "Find a booking": "बुकिंग खोजें",
@@ -73,7 +77,7 @@ const I18N = (() => {
     "No approved production or MR figures in this selection.": "इस चयन में उत्पादन या MR के स्वीकृत आँकड़े नहीं हैं।",
     "Approved figures only. Gross % deducts setting from the punched count. Net % uses the count as entered. A dash means the rate or count is unavailable.": "केवल स्वीकृत आँकड़े। ग्रॉस % में दर्ज संख्या से सेटिंग घटाई जाती है। नेट % में दर्ज संख्या ही ली जाती है। डैश का अर्थ है कि दर या संख्या उपलब्ध नहीं है।",
     "Comparison baseline": "तुलना का आधार",
-    "Counts only. Production is not recorded by cavity.": "केवल संख्या। कैविटी के अनुसार उत्पादन दर्ज नहीं होता।",
+    "Cavity rates require casting production. Other stages show cavity quantities only.": "कैविटी दर के लिए कास्टिंग का उत्पादन ज़रूरी है। दूसरे चरणों में केवल कैविटी की संख्या दिखती है।",
     "Repeated bookings on one machine do not prove the same wheel failed twice.": "एक मशीन पर बार-बार बुकिंग का अर्थ यह नहीं है कि वही व्हील दो बार फ़ेल हुआ।",
     "Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.": "उत्पादन खाली है तो कोई स्वीकृत गिनती नहीं है। बदलाव में देर से मिली मंज़ूरी, संशोधन और रद्द की गई एंट्रियाँ शामिल हैं। हस्ताक्षरित डीपीआर से मिलाएँ।",
     "Your selection ({0}) is hidden. Clear the filter or choose another option before saving.": "आपका चयन ({0}) छिपा है। सेव करने से पहले फ़िल्टर हटाएँ या दूसरा विकल्प चुनें।",

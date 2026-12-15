@@ -94,6 +94,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var now = clock.GetUtcNow().UtcDateTime;
         var item = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id);
         if (item == null) return NotFound();
+        if (item.Issue == 8 && ctx.StageTraceability && ctx.RegisterRole != RegisterRoles.QualityManager) return Forbid();
         var hold = item.Issue == 8;
         if (!hold) cavity = null;
         var modelId = item.ModelId ?? request.ModelId;

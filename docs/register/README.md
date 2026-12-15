@@ -1,5 +1,7 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+See [R89 production, traceability and reporting](R89_REVIEW.md) for the current review profile and private master handling.
+
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
 - the register month as a DPR workbook for the morning dashboard, and as the app's analysis dataset;

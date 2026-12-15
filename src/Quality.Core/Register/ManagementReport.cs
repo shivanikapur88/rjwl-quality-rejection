@@ -39,7 +39,7 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
             .Set(3, 0, "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
-                "Machine and cavity" => "Counts only. Production is not recorded by cavity.",
+                "Machine and cavity" => "Cavity rates require casting production. Other stages show cavity quantities only.",
                 "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.",

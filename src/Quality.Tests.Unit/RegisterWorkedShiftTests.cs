@@ -236,6 +236,29 @@ public sealed class RegisterWorkedShiftTests
         Assert.Null(missing.Tables[0].Rows[0][4]);
         Assert.Null(missing.Tables[0].Rows[0][5]);
         report.AddExceptions([], (0, 0), 0);
+        // Show a separate synthetic casting example without assigning machining production to a cavity.
+        var model = Models(fx).First(m => m.Dies.Count > 0);
+        var combined = rows.ToList();
+        var stageById = rows.ToDictionary(f => f.SubmissionId, _ => Stages.Machining);
+        var roster = new Dictionary<int,string>(machines);
+        foreach (var (stage, machine, count) in new[] { ("GDC",900,50), ("PO",901,40), ("PT",902,25), ("FI",903,20) })
+        {
+            roster[machine] = stage == "GDC" ? "SYN-G1" : $"SYN-{stage}1";
+            var sample = new RegisterPayload { MachineId = machine, ModelId = model.Id };
+            foreach (var kind in new[] { RegisterKinds.Production, RegisterKinds.Rejection })
+            {
+                var id = Guid.NewGuid();
+                stageById.Add(id, stage);
+                var payload = kind == RegisterKinds.Production
+                    ? sample with { Produced = count, DieId = stage == "GDC" ? model.Dies.First().Id : null,
+                        ProductionStage = stage == "GDC" ? null : stage }
+                    : sample with { Quantity = 1, DetectionStage = stage, SourceStage = "GDC", DieId = model.Dies.First().Id,
+                        Category = stage is "PT" or "FI" ? RejectCategory.CRAM : RejectCategory.Casting,
+                        Defect = "SYN", DetectedLocal = $"{fx.Date:yyyy-MM-dd}T09:30", CastingDate = fx.Date, CastingShift = fx.Shift };
+                combined.Add(new PostedFact(id, kind, machine, fx.Date, fx.Shift, payload, noon));
+            }
+        }
+        report.AddStageRates(combined, stageById, Models(fx), roster, id => customers.GetValueOrDefault(id));
         differentMachine.AddExceptions([], (1, 2), 0);
         var exceptions = differentMachine.Tables[7].Breakdown.Single(b => b.Name == "Exception summary");
         Assert.Equal(1, exceptions.Rows[0][1]);
