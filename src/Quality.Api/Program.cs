@@ -99,6 +99,7 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"),
     // R84 (Astra R83 follow-up M3): the casting shifts of a casting date before Register:ShiftCutover (comma-separated; the historical
     // schedule, Register:HistoricalShifts, when not set). The plant states its old stock was cast on S1/S2: confirm before installation.
+    StageTraceabilitySetting: builder.Configuration.GetValue<bool?>("Register:StageTraceability"),
     CastingShiftsBeforeCutover: builder.Configuration["Register:CastingShiftsBeforeCutover"] is { Length: > 0 } csb
         ? csb.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null);
 // R83 follow-up (Astra R83 M4, Fable L6): one rule for both month-end settings (lock days 0 or more; HOD days need lock days and

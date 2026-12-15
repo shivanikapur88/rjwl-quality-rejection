@@ -1,12 +1,27 @@
 (()=>{
 const data=DATA_OBJECT, columns=MR_COLUMNS, $=id=>document.getElementById(id), list=[], c=data.context;
-Object.assign(c,{displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
+// Practice-only rosters. Never depend on the private masters.
+const pt = data.stations.find(s => s.stage === 'PT');
+for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspection',401],['PO','Post operations',501]]) {
+ const code = stage + '-INSP';
+ const station = stage==='PT' ? pt : {code,stage,name,shopId:id,kinds:['Rejection']};
+ if(stage!=='PT'){
+  data.stations.push(station);
+  const choices = data.catalogue[pt.code].filter(d=>d.category==='CRAM');
+  const names = stage==='PO' ? ['Post-op fault 1','Post-op fault 2','Post-op fault 3','Post-op fault 4','Post-op other'] : choices.map(d=>d.name);
+  data.catalogue[code]=names.map((name,i)=>({...choices[i],stage,id:10000+id+i,stableKey:'SYN-'+stage+'-'+(i+1),
+   category:stage==='PO'?'Casting':'CRAM',name,heading:name,sourceSheet:stage,requiresRemark:stage==='PO'?i===4:choices[i].requiresRemark}));
+ }
+ station.machines=[{id,code:'SYN-'+stage+'1',name:'Synthetic '+stage}];
+ station.kinds.push('Production');
+}
+Object.assign(c,{stageTraceability:true,displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
 for (const st of data.stations)st.kinds=st.kinds.filter(k=>k!=='Transfer');
 const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R87 · ऑपरेटर अभ्यास');
+ put('.trybar b','R89 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -22,7 +37,7 @@ if(hindi){
  'समस्या दर्ज करें और अलर्ट व QM पूर्वावलोकन देखें। समस्या हल करें और स्थिति जाँचें। डेटा कहीं नहीं भेजा जाता। हैंडओवर का पूर्वावलोकन भी देखें।',
  'हाल का डिफ़ेक्ट चुनें या नाम से खोजें। ड्राफ़्ट सहेजकर दोबारा खोलें। कैविटी न पढ़ पाने पर होल्ड दर्ज करें और QM पूर्वावलोकन में टैग देखें।'];
  document.querySelectorAll('#help li').forEach((li,i)=>li.textContent=guide[i]);
- put('#help p','डिफ़ेक्ट मिलने का समय प्लांट के समय के अनुसार दर्ज करें। यह वैकल्पिक है और सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
+ put('#help p','डिफ़ेक्ट मिलने का समय प्लांट के समय के अनुसार दर्ज करें। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
  put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीसेट, रीलोड या भाषा बदलने पर अभ्यास मिट जाता है।');
  put('#overview','प्रबंधन रिपोर्ट (.xlsx)');put('#example','उदाहरण शिफ्ट (.xlsx)');put('#blank','खाली मशीन मास्टर (.xlsx)');
  put('#sheet summary','अभ्यास की एंट्रियाँ और मशीनिंग की गणना');
@@ -34,10 +49,12 @@ if(hindi){
  put('#sheet > h3','उत्पादन का आधार');put('label[for=basis]','क्या गिनती में सेटिंग के पहिए शामिल हैं?');
  put('#basis option','सेटिंग सहित गिनती (A)');put('#basis option+option','सेटिंग रहित गिनती (D)');
  put('#basis+p','A कुल उत्पादन है। B में सेटिंग C शामिल है। D = A − C और E = B − C। प्रतिशत = E ÷ D × 100। डैश दिखे तो दिन, शिफ्ट और मॉडल के हिसाब से उत्पादन जाँचें। आधार बदलने से दर्ज गिनती नहीं बदलती।');
- put('#formula+h3','उदाहरण');put('#formula+h3+p','उदाहरण में 200 में से 4 सेटिंग के पहिए घटाने पर 196 बचते हैं। दर 6 ÷ 196 = 3.06% है। 6 ÷ 200 = 3.00% है। नीचे सेटिंग सहित उत्पादन भरें।');
+ put('#stageView h3','चरण के अनुसार रिजेक्शन');
+ put('#stageView p','ऊपर शिफ्ट और उत्पादन का आधार चुनें। मशीनिंग में केवल MR गिना जाता है। कैविटी का प्रतिशत केवल कास्टिंग में दिखता है। उत्पादन अधूरा या गलत होने पर डैश दिखता है।');
+ put('#stageView+h3','उदाहरण');put('#stageView+h3+p','उदाहरण में 200 में से 4 सेटिंग के पहिए घटाने पर 196 बचते हैं। दर 6 ÷ 196 = 3.06% है। 6 ÷ 200 = 3.00% है। नीचे सेटिंग सहित उत्पादन भरें।');
  document.querySelectorAll('.numbers label').forEach((n,i)=>n.firstChild.nodeValue=['कुल उत्पादन A ','कुल रिजेक्ट B ','सेटिंग C '][i]);
 }
-const labels={Day:'दिन',Shift:'शिफ्ट',Stage:'चरण',Machine:'मशीन',Model:'मॉडल',Cavity:'कैविटी','Cast on':'कास्टिंग तारीख','Found at':'मिलने का समय',Entry:'एंट्री',Type:'प्रकार',Defect:'डिफ़ेक्ट',Qty:'मात्रा',Total:'कुल',Overall:'कुल','Model / cavity':'मॉडल / कैविटी','Model / customer':'मॉडल / ग्राहक','Final %':'अंतिम %',Rejection:'रिजेक्शन',Production:'उत्पादन',Rework:'रीवर्क',Setting:'सेटिंग'};
+const labels={'Group':'समूह','Name':'नाम','Rejects':'रिजेक्ट','Rate %':'दर %','Production':'उत्पादन','Customer':'ग्राहक','Casting shift':'कास्टिंग शिफ्ट',Day:'दिन',Shift:'शिफ्ट',Stage:'चरण',Machine:'मशीन',Model:'मॉडल',Cavity:'कैविटी','Cast on':'कास्टिंग तारीख','Found at':'मिलने का समय',Entry:'एंट्री',Type:'प्रकार',Defect:'डिफ़ेक्ट',Qty:'मात्रा',Total:'कुल',Overall:'कुल','Model / cavity':'मॉडल / कैविटी','Model / customer':'मॉडल / ग्राहक','Final %':'अंतिम %',Rejection:'रिजेक्शन',Production:'उत्पादन',Rework:'रीवर्क',Setting:'सेटिंग'};
 data.calendar.currentShift='S1';
 const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
@@ -55,15 +72,49 @@ function recalc(){
  $('result').textContent=[a,b,k].every(Number.isSafeInteger)&&a>=b&&b>=k&&k>=0&&a>k?'D = '+(a-k)+'  ·  E = '+(b-k)+msg('  ·  Final rejection ','  ·  अंतिम रिजेक्शन ')+percentage(b-k,a-k)+msg('%  ·  Balance after these deductions ','%  ·  कटौती के बाद शेष ')+(a-b):msg('Check A ≥ B ≥ C ≥ 0 and A > C. Use whole wheels.','A ≥ B ≥ C ≥ 0 और A > C जाँचें। पूरे पहिए गिनें।');
 }
 ['gross','rejects','setting'].forEach(id=>$(id).oninput=recalc);recalc();
+function stageRates(){
+ const groups=new Map(), gross=$('basis').value==='gross';
+ for(const {submission:s} of list){
+   if(!['Production','Rejection'].includes(s.kind) || !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
+   const st=data.stations.find(x=>x.code===s.stationCode), p=s.versions.at(-1).payload;
+   if(s.kind==='Production' && !p.produced)continue;
+   const m=find(data.models,p.modelId), name=m.modelName, cavity=m.dies.find(x=>x.id===p.dieId)?.cavityNo;
+   const machine=find(st.machines,p.machineId).code;
+   const customer='SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
+   for(const [dimension,label] of [['Model',name],['Customer',customer],['Machine',machine],['Cavity',name+' / '+cavity]]){
+     if(dimension==='Cavity'&&!cavity)continue;
+     const key=JSON.stringify([st.stage,dimension,label]);
+     if(!groups.has(key))groups.set(key,new Map());
+     const cells=groups.get(key), id=JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.modelId,st.stage==='GDC'?p.dieId:null]);
+     if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0});
+     const cell=cells.get(id);
+     if(s.kind==='Production')cell.made+=p.produced;
+     else if(p.category==='Setting')cell.setup+=p.quantity;
+     else if(st.stage!=='MC'||p.category==='MR')cell.qty+=p.quantity;
+   }
+ }
+ const output=[];
+ for(const [key,cells] of [...groups].sort(([a],[b])=>a.localeCompare(b))){
+   let count=0,units=0,ok=true;
+   for(const {made,qty,setup} of cells.values()){
+     const base=made-(gross?setup:0);
+     if(made<=0 || base<qty)ok=false;
+     count+=qty;units+=base;
+   }
+   output.push([...JSON.parse(key),count,ok?units:null,ok&&units>0?percentage(count,units)+'%':null]);
+ }
+ render('rates',['Stage','Group','Name','Rejects','Production','Rate %'],output);
+}
 function calc(){
+ stageRates();
  const rows=[],cav=new Map(),byModel=new Map(),tot=new Map(), buckets=new Map();
  function counts(map,key){if(!map.has(key))map.set(key,columns.map(()=>0));return map.get(key)}
  for(const {submission:s,found} of list){
   if ($('shiftView').value!=='S1+S2' && $('shiftView').value!==s.shiftCode) continue;
   const p=s.versions.at(-1).payload,m=find(data.models,p.modelId),model=m?.modelName||'—',die=m?.dies?.find(x=>x.id===p.dieId)?.cavityNo||'—',st=data.stations.find(x=>x.code===s.stationCode),machine=find(st.machines,p.machineId)?.code||'—';
-  rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations]);
+  rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.castingShift,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
-  const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId]);
+  const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId,p.machineId]);
   if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,false]});
   const t=buckets.get(key).values;
   if(s.kind==='Production'){t[0]+=p.produced;t[3]=true;continue;}
@@ -72,7 +123,7 @@ function calc(){
   t[1]+=p.quantity;if(set)t[2]+=p.quantity;
   counts(cav,model+' / '+die)[i]+=p.quantity;counts(byModel,model)[i]+=p.quantity;
  }
- render('ledger',['Day','Shift','Stage','Machine','Model','Cavity','Cast on','Found at','Entry','Type','Defect','Qty'],rows);
+ render('ledger',['Day','Shift','Stage','Machine','Model','Cavity','Cast on','Casting shift','Found at','Entry','Type','Defect','Qty'],rows);
  for(const [id,map,label] of [['cav',cav,'Model / cavity'],['breakdown',byModel,'Model']])render(id,[label,...columns.map(v=>v==='DENT'?'DENT MR':v),'Total'],[...map].map(([k,v])=>[k,...v,v.reduce((x,y)=>x+y,0)]));
  // A missing or inconsistent count invalidates the selected basis up the hierarchy.
  const net=$('basis').value==='net';

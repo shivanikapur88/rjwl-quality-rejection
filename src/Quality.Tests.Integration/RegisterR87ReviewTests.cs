@@ -24,6 +24,14 @@ public sealed partial class RegisterTests
             Assert.Equal(HttpStatusCode.OK, (await fl.Pqm.GetAsync(q)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await fl.Admin.GetAsync(q)).StatusCode);
         }
+        var boundary = new DateTimeOffset(2036,8,3,0,30,0,TimeSpan.Zero);
+        foreach (var delta in new[]{-1,0,1})
+        {
+            fl.Clock.Now = boundary.AddSeconds(delta);
+            var snapshot = await fl.Mgmt.GetFromJsonAsync<JsonElement>(path);
+            Assert.Equal(delta < 0 ? "2036-08-02 00:30:00Z" : "2036-08-03 00:30:00Z",
+                snapshot.GetProperty("baselineUtc").GetString());
+        }
         var excel = await fl.Mgmt.GetByteArrayAsync(path + "&excel=true");
         Assert.True(excel.AsSpan().StartsWith("PK"u8));
     }
@@ -56,12 +64,20 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await fl.SupA.PostAsJsonAsync(second+"/resolve", new { cavity = "S1" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", day, "A", fl.M1)).Status);
         var reject = Rej(fl.M1, RejectCategory.CRAM, "MC", "GDC", 1, "AIR LEAKAGE", model: fl.Model, die: fl.Die1)
-            with { CastingDate = day };
+            with { CastingDate = day, HoldTag = next.@ref };
+        var unrelated = await Punch(fl.OpM, "MC-LINE", day, "A", RegisterKinds.Rejection, reject with { HoldTag = "SYN-OTHER" });
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, unrelated, 1, Decisions.Verify)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, unrelated, 1, Decisions.Approve)).Status);
+        var wrong = new { bookingId = unrelated, effectiveId = unrelated, effectiveVersion = 1 };
+        Assert.Equal(HttpStatusCode.Conflict, (await fl.SupA.PostAsJsonAsync(second+"/finish", wrong)).StatusCode);
         var booking = await Punch(fl.OpM, "MC-LINE", day, "A", RegisterKinds.Rejection, reject);
-        var link = new { bookingId = booking };
+        var link = new { bookingId = booking, effectiveId = booking, effectiveVersion = 1 };
         Assert.Equal(HttpStatusCode.Conflict, (await fl.SupA.PostAsJsonAsync(second+"/finish", link)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, booking, 1, Decisions.Verify)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, booking, 1, Decisions.Approve)).Status);
+        var choices = await fl.SupA.GetFromJsonAsync<JsonElement[]>(second+"/candidates");
+        Assert.Equal(booking, Assert.Single(choices!).GetProperty("bookingId").GetGuid());
+        Assert.Equal(HttpStatusCode.Conflict, (await fl.SupA.PostAsJsonAsync(second+"/finish", link with { effectiveVersion=2 })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fl.SupA.PostAsJsonAsync(second+"/finish", link)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await fl.SupA.PostAsJsonAsync(second+"/finish", link)).StatusCode);
     }

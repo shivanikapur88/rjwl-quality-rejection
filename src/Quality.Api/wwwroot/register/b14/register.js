@@ -103,6 +103,12 @@
       else n[k] = v;
     }
     for (const c of kids.flat(Infinity)) if (c !== null && c !== undefined && c !== false) n.append(c instanceof Node ? c : document.createTextNode(tr(String(c))));
+    // Format static toolbar actions only. Preserve accessible names used by voice controls.
+    if (tag==='button' && I18N.get()==='en' && !n.children.length &&
+        /^(Keep draft|Resume draft|Discard draft|Repeat last entry|Report entry|HOLD register|Mark resolved|QM preview|All reports|My reports|Quality alerts|Hand over|Check now)$/.test(n.textContent)) {
+      if (!n.hasAttribute('aria-label')) n.setAttribute('aria-label',n.textContent);
+      n.textContent=titleCase(n.textContent);
+    }
     // R60 (Astra L2, axe scrollable-region-focusable): a table that scrolls sideways on a phone can be reached and scrolled from
     // the keyboard, and is announced by its card's heading
     if (n.classList.contains('scroll')) n.tabIndex = 0;
@@ -748,7 +754,8 @@
   /** an earlier booking of several welds in one booking (before per-weld booking): kept as booked, never split */
   const weldAggregate = p => isWelding(p) && Number.isInteger(p.operations) && p.operations > 1;
   /** R59: PO, PT and FI book no machine on a reject (PT and FI record when the wheel was cast instead). */
-  const noMachineStage = s => s === 'PO' || s === 'PT' || s === 'FI';
+  const traceRequired = () => S.ctx?.stageTraceability === true;
+  const noMachineStage = s => !traceRequired() && ['PO','PT','FI'].includes(s);
   /** R59: the catalogue version a station's lists come from (kept with each booking; a later catalogue never rewrites it). */
   const catVersion = code => (S.catalogue[code] || []).reduce((a, o) => Math.max(a, o.catalogueVersion || 0), 0) || null;
   // Astra R82 (thirteenth review) L1: an operation the catalogue no longer lists is shown by its code, an identifier kept as stored
@@ -811,6 +818,7 @@
         lines.push(stockTiming(p.wipBoundary));
         break;
     }
+    if (p.holdTag) lines.push(T('HOLD tag · {0}',p.holdTag));
     if (p.detectedLocal) lines.push(T('Found at {0} · plant time', String(p.detectedLocal).replace('T',' ')));
     if (p.remarks) lines.push(T('Remarks: {0}', p.remarks));
     // `heading`: the title with its identifying values marked (for an h1–h3); `title`: the same words as plain text
@@ -830,7 +838,7 @@
    *  store it (Astra H6): the caller keeps the values on screen and nothing is recorded. */
   async function saveEntry(entry, replaces) {
     // B10 (Astra M2): rev is this record's own revision token (a new one on every save); savedAt is only shown
-    const item = { id: entry.id, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
+    const item = { id: entry.id, draftId: entry.draftId, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, shopId: replaces?.shopId ?? stationOf(entry.stationCode)?.shopId ?? null,
       productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
@@ -1597,10 +1605,30 @@
       el('option',{value:'',text:'Choose a model'}),
       S.models.filter(m=>m.isActive).map(m=>el('option',{value:String(m.id),selected:m.id===selected},raw(m.modelName))));
   }
-  async function fileIssue(place, hold = false) {
+  function heldScreen(body,station) {
+    S.view = 'held';
+    $('app').replaceChildren(el('section',{class:'card',role:'status'},
+      el('h2',{text:'Wheel placed on HOLD'}),el('p',{},raw(issuePlace(body))),
+      el('p',{class:'note warn',text:'Label and separate the wheel. Do not book it until the Section Incharge confirms its cavity.'}),
+      el('div',{class:'row'},tool('View HOLD',()=>desk(false,true)),
+        tool('Start New Entry',()=>renderForm({kind:'Rejection',station})),tool('Back to Shift',renderShift))));
+  }
+  async function retryHold(own,id,body,k,station) {
+    const session=S.session;
+    try {
+      const reply=await call(deskPath,{session,method:'POST',body});
+      if(reply?.id!==body.id) throw Error();
+      await Outbox.finishDraft(own,id);
+      if (session!==S.session) return;
+      const copy=drafts(k);delete copy[id];sessionStorage.setItem(draftKey(k),JSON.stringify(copy));
+      heldScreen(body,station);
+    } catch { if(session===S.session) toast(deskFailure); }
+  }
+  async function fileIssue(place, hold = false, guard) {
     const x = place();
     if (!x?.shop || !x.shift) return toast('Choose a station and shift first.');
     const id = Outbox.newId(), session = S.session;
+    let held;
     const selectedModel = Number($('app').querySelector('form [name=modelId]')?.value);
     const type = el('select', { id: 'issueType', name: 'issue' },
       issues.map((text, i) => el('option', { value: String(i), text })));
@@ -1612,12 +1640,24 @@
           : [el('label', { for: 'issueType', text: 'Problem type' }), type])],
       validate: async a => {
         if (hold && !a.tag?.trim()) return 'Enter a HOLD tag number.';
+        if (hold && !a.holdModel) return 'Choose a model.';
         try {
-          const r = await call(deskPath, { session, method: 'POST', body: { ...x, id, modelId: hold && a.holdModel ? Number(a.holdModel) : undefined, issue: hold ? 8 : Number(a.issue), ref: hold ? a.tag.trim() : x.ref } });
-          if (r?.id !== id) return deskFailure;
+          let body = { ...x, id, modelId: hold ? Number(a.holdModel) : undefined, issue: hold ? 8 : Number(a.issue), ref: hold ? a.tag.trim() : x.ref };
+          if(hold){
+            if(!guard?.ready()) return DRAFT_BUSY;
+            const reserved=await Outbox.holdDraft(guard.owner,guard.id,body);
+            if (!reserved.hold) return DRAFT_USED;
+            body=reserved.hold;
+            if(body.ref!==a.tag.trim() || body.modelId!==Number(a.holdModel)) return deskFailure;
+            held=body;
+          }
+          const r = await call(deskPath, { session, method: 'POST', body });
+          if (r?.id !== body.id) return deskFailure;
+          if (hold) await Outbox.finishDraft(guard.owner,guard.id);
         } catch { return deskFailure; }
       } });
-    if (ok) toast('Report recorded. Check Alerts for updates.');
+    if (hold && held && session===S.session) guard.finish(held,ok);
+    else if (ok) toast('Report recorded. Check Alerts for updates.');
   }
   function ageLabel(at) {
     const t = timeOf(at);
@@ -1649,22 +1689,36 @@
         held && r.resolved ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T('Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
         !r.resolved ? el('p', { class: 'age', text: ageLabel(r.created) }) : null);
+      if(r.requiresReconciliation) box.append(el('p',{class:'note warn',text:'Booking changed after closure. Ask Quality to reconcile this HOLD.'}));
       if (manage && held && r.resolved && !r.finishedAt) box.append(tool('Close HOLD', async () => {
+        const choices = visitPreview() ? [] : await call(deskPath+'/'+encodeURIComponent(r.id)+'/candidates',{session}).catch(()=>null);
+        if(session!==S.session) return;
+        if(!Array.isArray(choices)) return toast(deskFailure);
+        const select=el('select',{name:'booking',id:'bookingLink'},el('option',{value:'',text:'Choose an approved booking'}),
+          choices.map(c=>el('option',{value:c.bookingId},raw([c.bookingId.slice(0,8),c.machine,c.date,c.shift,c.defect,fmtTime(c.created)].filter(Boolean).join(' · ')))));
+        const search=el('input',{type:'search',id:'bookingSearch',oninput:e=>{
+          for(const option of select.options) option.hidden=!!option.value && !option.textContent.toLowerCase().includes(e.target.value.trim().toLowerCase());
+          select.value='';
+        }});
         await ask({title:'Close HOLD',okText:'Confirm',body:[el('p',{},raw(issuePlace(r))),
-          el('label',{for:'bookingLink',text:'Approved booking number'}),
-          el('input',{name:'booking',id:'bookingLink',maxLength:36}),
+          el('p',{},raw([modelLabel(r.modelId),r.cavity].join(' · '))),
+          ...(choices.length ? [el('label',{for:'bookingSearch',text:'Find a booking'}),search,
+            el('label',{for:'bookingLink',text:'Approved booking number'}),select,
+            el('label',{},el('input',{type:'checkbox',name:'verifiedWheel'}),tr('I checked the wheel and its HOLD tag.'))] :
+            [el('p',{class:'note',text:'No matching approved booking. Check the tag, shift and cavity with Quality.'})]),
           S.ctx.synthetic ? el('label',{},el('input',{type:'checkbox',name:'release'}),tr('Released without a rejection booking')) : null],
           validate:async a=>{
-            const bookingId = a.booking?.trim() || null, released = !!a.release;
-            if (!!bookingId === released) return S.ctx.synthetic ? 'Enter the booking number or confirm release.' : 'Enter the approved booking number.';
+            const match=choices.find(x=>x.bookingId===a.booking);
+            const bookingId = match?.bookingId || null, released = !!a.release;
+            if (!!bookingId === released || (bookingId && !a.verifiedWheel)) return 'Check the approved booking, station, model and cavity.';
             try {
-              const reply = await call(deskPath+'/'+encodeURIComponent(r.id)+'/finish',{session,method:'POST',body:{bookingId,released}});
+              const reply = await call(deskPath+'/'+encodeURIComponent(r.id)+'/finish',{session,method:'POST',body:{bookingId,released,effectiveId:match?.effectiveId,effectiveVersion:match?.effectiveVersion}});
               if (reply?.id !== r.id) return deskFailure;
             } catch { return 'Check the approved booking, station, model and cavity.'; }
           }});
         if (session===S.session) desk(manage, holds);
       }));
-      if (manage && !r.resolved) box.append(tool('Mark resolved', async () => {
+      if (manage && !r.resolved && (!held || !traceRequired() || visitPreview() || S.ctx.registerRole === 'QualityManager')) box.append(tool('Mark resolved', async () => {
         await ask({ title: 'Resolve this problem?', okText: 'Mark resolved',
           body: [el('p', {}, raw(issuePlace(r))), el('p', { text: 'This changes the report only. The booking remains unchanged.' }),
             ...(held && !r.modelId ? [el('label',{for:'holdModel',text:'Model'}), holdModels()] : []),
@@ -1729,21 +1783,45 @@
       const until = Date.parse(k.date + 'T' + shifts[(i+1)%shifts.length].startTime.slice(0,5)+'Z') + (i+1===shifts.length?86400000:0);
       if (Number.isFinite(until)) field.max = new Date(until-60000).toISOString().slice(0,16);
     }
-    return el('div',{},el('label',{for:'whenFound', text:'When was the defect found? (Plant time, optional)'}),field);
+    return el('div',{},el('label',{for:'whenFound', text:traceRequired() ? 'Detection date and time (plant time, required)' : 'When was the defect found? (Plant time, optional)'}),field);
   }
   const draftKey = k => 'qr.draft.' + owner() + '.' + JSON.stringify(k) + '.' + S.ctx.openShift?.id;
   function drafts(k) {
     try { return JSON.parse(sessionStorage.getItem(draftKey(k)) || '{}'); } catch { return {}; }
   }
+  const DRAFT_USED = 'This draft was already saved or placed on HOLD. Check the shift and Alerts.';
+  const DRAFT_BUSY = 'This draft is already open in another tab. Check that tab before continuing.';
+  async function resumeDraft(k, station, id, r) {
+    const session=S.session, own=owner(), visit=S.visit;
+    const open = async () => {
+      const state = await Outbox.draftState(own,id);
+      if (session!==S.session || visit!==S.visit || S.view!=='shift' || !drafts(k)[id]) return;
+      if (state?.hold) return retryHold(own,id,state.hold,k,station);
+      if (state?.done || (visitPreview() && localStorage.getItem('practice.used.'+id))) {
+        const copy=drafts(k); delete copy[id]; sessionStorage.setItem(draftKey(k),JSON.stringify(copy));
+        renderShift(); toast(DRAFT_USED); return;
+      }
+      renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true});
+      const form=$('app').querySelector('form');
+      if (form) await new Promise(resolve=>{
+        const observer=new MutationObserver(()=>{ if(!form.isConnected){observer.disconnect(); resolve();} });
+        observer.observe($('app'),{childList:true,subtree:true});
+      });
+    };
+    try {
+      if (navigator.locks) await navigator.locks.request('register-draft:'+own+':'+id,{ifAvailable:true},lock=>lock?open():toast(DRAFT_BUSY));
+      else await open(); // IndexedDB still arbitrates the final save.
+    } catch { toast('Draft storage unavailable.'); }
+  }
   function draftControls(k, station) {
     const records = drafts(k);
     const rows = Object.entries(records).filter(([,r])=>station.kinds.includes(r.kind)).map(([id,r])=>
       el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),kindLabel(r.kind),fmtTime(r.at),
-        tool('Resume draft',()=>renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true})),
+        tool('Resume draft',()=>resumeDraft(k,station,id,r)),
         tool('Discard draft',async()=>{if(await discardDraft()){const copy=drafts(k);delete copy[id];try{sessionStorage.setItem(draftKey(k),JSON.stringify(copy));renderShift();}catch{toast('Draft storage unavailable.');}}})));
     return rows.length?el('section',{class:'card'},el('h2',{text:'Unsent drafts'}),rows):null;
   }
-  function support({ back, home, place, kind, count = false } = {}) {
+  function support({ back, home, place, kind, guard, count = false } = {}) {
     const bar = el('div', { class: 'support' });
     if (back) bar.append(tool('Back', back));
     if (home) bar.append(tool('My Shift Summary', home));
@@ -1760,7 +1838,7 @@
       body: [el('p', { text: advice }), el('p', { text: 'If an entry is waiting for confirmation, do not enter it again.' })] })));
     if (place) bar.append(tool('Report a Problem', () => fileIssue(place)), tool('Alerts', () => desk(false)));
     if (isReviewer() || visitPreview()) bar.append(tool(visitPreview() ? 'QM preview' : 'Quality alerts', () => desk(true)));
-    if (place && kind === 'Rejection') bar.append(tool('Record HOLD', () => fileIssue(place, true)));
+    if (place && kind === 'Rejection' && guard) bar.append(tool('Record HOLD', () => fileIssue(place, true, guard)));
     if (place || isReviewer()) {
       try {
         if (Object.keys(localStorage).some(key=>key.startsWith(issuePrefix())))
@@ -2110,7 +2188,7 @@
         if (!await ask({title:'Prepare another entry?',body:[el('p',{},raw(describe(recent.kind,recent.payload).title)),
           el('p',{text:'Check the new wheel or operation. Save separately only if this is a different punch.'})],okText:'Prepare entry'}) || !quick.isConnected) return;
         const payload = clean(recent.kind, recent.payload);
-        delete payload.remarks; delete payload.detectedLocal;
+        delete payload.remarks; delete payload.detectedLocal; delete payload.holdTag;
         renderForm({ kind:recent.kind, station, initial:payload, repeated:true });
       }));
     }
@@ -2597,7 +2675,7 @@
       else if (p.defect && !cat.some(o => o.category === p.category && o.name === p.defect)) delete p.defect;
       if (!p.category && cats.length === 1) p.category = cats[0];
       if (noMachineStage(station.stage)) delete p.machineId;
-      if (!ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; }
+      if (!traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; }
       if (p.category && !dieCats().includes(p.category)) { delete p.dieId; delete p.cavityUnreadable; }
     }
     if (kind === 'Rework') {
@@ -2810,6 +2888,7 @@
     // replacement number after the server settled the old one); a form without one never reuses a refused entry's number
     const rl = opts.replaceLocal;
     const formId = opts.formId || (rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain && !rl.unknownSince ? rl.id : Outbox.newId());
+    const draftId = opts.draftId || formId;
     let busy = false, cancelled = false;
     const form = el('form', { class: 'card' });
     // Astra R82 (twelfth review) M1: a send still waiting (for another tab's lock, or for this tablet's saved entries) is sent only
@@ -2907,7 +2986,8 @@
           // R59 revised (plant rule, 7 Dec): after a durable save every choice is made again; nothing is pre-chosen where there is a choice
           if (!v.category && (cats.length === 1 || (!opts.rebook && !opts.saved))) v.category = cats[0];
           // R55 (plant, 7 Dec): PT and FI book no machine; they record when the wheel was cast (date and shift)
-          if (station.stage === 'PT' || station.stage === 'FI') {
+          if (traceRequired()) fields.append(machinePick());
+          if (traceRequired() || station.stage === 'PT' || station.stage === 'FI') {
             // R84 (Astra R83 follow-up M3): the casting shifts are those of the schedule in force on the casting date (A/B/C before
             // the S1/S2 cutover, S1/S2 from it), as the server checks; a changed date offers its own shifts and clears a choice that
             // is not among them. A record being corrected keeps its recorded date and shift while the date is unchanged.
@@ -2935,11 +3015,11 @@
           else fields.append(field(v.category === 'Setting' ? 'Wheels used for setting' : 'Quantity rejected', num('quantity', v.quantity, 1)));
           fields.append(modelPick(dieCats().includes(v.category)));
           // R83 (plant, Sam): MR and CRAM at the Machine Shop record when the wheel was cast; the detection day and time are the punch's own
-          if (mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
-          else if (station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
+          if (!traceRequired() && mcCastingDate(station.stage, v.category)) fields.append(castingDateField());
+          else if (!traceRequired() && station.stage !== 'PT' && station.stage !== 'FI') v.castingDate = null;
           // R83 follow-up (Astra R83 M3, Fable L8): the booking time is when the SERVER receives the entry (at Save when the tablet is
           // online; later when it was offline). Said only on a new punch: a correction, amendment or rebook keeps its own times
-          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(DETECTED_NOTE, fmtDate(k.date), k.shift) }));
+          if (!opts.correct && !opts.rebook && !opts.amend) fields.append(el('p', { class: 'note', id: 'detectedAt', text: T(traceRequired() ? 'Detection day {0}, shift {1}. Enter the actual time found, even offline.' : DETECTED_NOTE, fmtDate(k.date), k.shift) }));
           break;
         }
         case 'Rework': {
@@ -2986,6 +3066,8 @@
           break;
         }
       }
+      if (kind === 'Rejection') fields.append(field('HOLD tag (only after cavity confirmation)',
+        el('input',{name:'holdTag',maxLength:80,value:v.holdTag || '',oninput:e=>{v.holdTag=e.target.value;}})));
       const remarksRequired = currentOption() && currentOption().requiresRemark;
       fields.append(field(remarksRequired ? 'Remarks (required: say what it was)' : 'Remarks (optional)', el('textarea', { name: 'remarks', maxLength: 500, value: v.remarks || '', oninput: e => { v.remarks = e.target.value; } })));
       if (opts.rebook) fields.append(field('Note (optional)', el('textarea', { name: 'note', maxLength: 500, value: v._note || '', oninput: e => { v._note = e.target.value; } })));
@@ -3128,7 +3210,7 @@
       // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
       // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
       const detected = form.elements.detectedLocal;
-      if (detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
+      if ((detected && traceRequired() && !detected.value) || detected?.value && (!detected.validity.valid || detected.value > plantMinute())) {
         err.textContent = tr(DETECTION_TIME); err.hidden = false; checkSaid = true; detected.focus(); return;
       }
       const hiddenChoice = form.querySelector('.defects label[hidden] input[name=defect]:checked');
@@ -3144,7 +3226,7 @@
       // without its event: its dependent choices are cleared as its own event clears them, the form is drawn again from what was on
       // screen, and nothing is sent. The person checks the form and presses Save again
       // PT and FI choices depend on the casting date, including edits made without an input event.
-      if (kind === 'Rejection' && ['PT', 'FI'].includes(station.stage) && changed.includes('castingDate')) {
+      if (kind === 'Rejection' && (traceRequired() || ['PT', 'FI'].includes(station.stage)) && changed.includes('castingDate')) {
         v.castingShift = null;
         draw();
         err.textContent = tr(FORM_MOVED); err.hidden = false; err.scrollIntoView({ block: 'center' });
@@ -3208,7 +3290,7 @@
           const sess = S.session, v = S.visit, own = owner(), same = () => S.session === sess && S.visit === v;
           const r0 = opts.replaceLocal;
           try {
-            await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : visit0, stintCheck: !r0 }, r0);
+            await saveEntry({ id: formId, draftId: canDraft ? draftId : null, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : visit0, stintCheck: !r0 }, r0);
           } catch (x) {
             if (!same()) return;
             // Astra R82 (thirteenth review) M1: a failure that shows nothing was recorded carries what was not saved (`notSaved`), so a
@@ -3218,6 +3300,10 @@
             // found no refused entry of that revision, so nothing was written) says so: the person checks their entries first
             const lost = why => ({ why, fix: !!r0, kind, payload, stationCode: r0 ? r0.stationCode : station.code, shopId: r0?.shopId ?? station.shopId ?? null,
               productionDate: k.date, shiftCode: k.shift, stint: r0 ? r0.visit ?? null : visit0 ?? null, at: pressedAt });
+            if (x?.consumed) {
+              if (live()) { cancelled = true; renderShift(); toast(DRAFT_USED); }
+              return;
+            }
             if (x && x.stale) { x.notSaved = lost('changed'); throw x; }
             if (x && x.closing) { x.notSaved = lost('shift'); throw x; }
             // R53 (Fable UI/UX F14): a page a newer version has taken over can never save: one instruction, note the values and reload
@@ -3230,6 +3316,7 @@
             e.storage = true; e.notSaved = lost('storage'); throw e;
           }
           if (!same()) return;
+          if (canDraft && visitPreview()) try { localStorage.setItem('practice.used.'+draftId,'1'); } catch {}
           rememberEntry(k, kind, station, payload, pressedAt);
           if (payload.defect) {
             const key=recentKey(station.code,kind,payload.category || payload.reworkOperation);
@@ -3291,10 +3378,9 @@
       if (!canDraft) return true;
       try {
         const all = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
-        // Duplicated tabs inherit draft keys. They must never share the submission id.
-        if (opts.draftId) delete all[opts.draftId];
-        if (remove) delete all[formId];
-        else all[formId] = {kind, payload:clean(kind,{...v,...Object.fromEntries(readForm())}), at:new Date().toISOString()};
+        // Copies inherit one draft identity. Only the first committed save can consume it.
+        if (remove) delete all[draftId];
+        else all[draftId] = {kind, payload:clean(kind,{...v,...Object.fromEntries(readForm())}), at:new Date().toISOString()};
         if (Object.keys(all).length) sessionStorage.setItem(storageKey,JSON.stringify(all));
         else sessionStorage.removeItem(storageKey);
         return true;
@@ -3309,7 +3395,18 @@
     const op = S.ctx.registerRole === 'Operator';
     const place = () => issueContext({ ...k, station: station.code }, Number(form.elements.machineId?.value),
       opts.correct?.submissionId || opts.rebook?.s.submissionId || rl?.id);
-    const bar = support({ back, home: op && S.ctx.openShift ? back : null, place: op ? place : null, kind, count: op });
+    const bar = support({ back, home: op && S.ctx.openShift ? back : null, place: op ? place : null, kind, count: op, guard: canDraft ? {
+      id:draftId, owner:owner(), ready:()=>live() && !busy && updateDraft(false),
+      finish:(body,ok)=>{
+        if (!live()) return;
+        cancelled=true;
+        if (ok) {
+          updateDraft(true);
+          if (visitPreview()) try { localStorage.setItem('practice.used.'+draftId,'1'); } catch {}
+          heldScreen(body,station);
+        } else { renderShift(); toast(deskFailure); }
+      }
+    } : null });
     if (canDraft) bar.append(tool('Keep draft',()=>{
       if (busy || !live()) return;
       if (!updateDraft(false)) return toast('Draft storage unavailable.');
@@ -3345,7 +3442,7 @@
     switch (kind) {
       case 'Production': put('produced', v.produced); if (v.produced !== 0) { put('modelId', v.modelId); put('dieId', v.dieId); if (v.noRejectsConfirmed) p.noRejectsConfirmed = true; } break;
       case 'Rejection':
-        put('detectedLocal', v.detectedLocal); put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
+        put('holdTag',v.holdTag?.trim() || null); put('detectedLocal', v.detectedLocal); put('category', v.category); put('quantity', v.quantity); put('defect', ['Casting', 'MR', 'CRAM'].includes(v.category) ? v.defect : null);
         put('modelId', v.modelId);
         if (dieCats().includes(v.category)) { if (v.cavityUnreadable) p.cavityUnreadable = true; else put('dieId', v.dieId); }
         put('castingDate', v.castingDate); put('castingShift', v.castingShift);
@@ -3370,10 +3467,17 @@
     if (noMach && !keepMachine) delete p.machineId;
     // R81 (Astra R80 L1): a casting date given must be a real day, exactly as the date input writes it
     if (p.castingDate && !isoDay(p.castingDate)) return "Enter the wheel's casting date.";
+    if (traceRequired() && kind === 'Rejection') {
+      if (!p.detectedLocal) return DETECTION_TIME;
+      if (!p.machineId) return 'Choose the machine.';
+      if (!p.castingDate) return "Enter the wheel's casting date.";
+      if (!p.castingShift) return 'Choose the casting shift.';
+      if (!p.dieId || p.cavityUnreadable) return CAVITY_HOLD;
+    }
     if (ptFi) { if (twoLevel() && !p.castingDate) return "Enter the wheel's casting date."; if (twoLevel() && !p.castingShift) return 'Choose the casting shift.'; }
     // R82 (Fable check): only PT and FI record the casting day; a correction elsewhere never re-sends one the form cannot show
     // R83 (plant, Sam): at the Machine Shop, MR and CRAM rejects carry the wheel's casting date (never a casting shift)
-    if (kind === 'Rejection' && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
+    if (kind === 'Rejection' && !traceRequired() && !ptFi) { delete p.castingShift; if (!mcCastingDate(station.stage, p.category)) delete p.castingDate; else if (!p.castingDate && !(before && before.category === p.category && !before.castingDate)) return "Enter the wheel's casting date."; }
     if (kind === 'Rejection') {
       p.detectionStage = station.stage;
       p.sourceStage = ['WarmUp', 'Casting', 'CRAM'].includes(p.category) ? 'GDC' : 'MC';
@@ -3385,6 +3489,7 @@
     if ((kind === 'Rejection' || kind === 'Rework') && catVersion(station.code)) p.catalogueVersion = catVersion(station.code);
     switch (kind) {
       case 'Production':
+        if (traceRequired() && ['PO','PT','FI'].includes(station.stage)) p.productionStage = station.stage;
         if (p.produced === undefined || p.produced === null || !(p.produced >= 0)) return 'Enter the parts made this shift; enter 0 if the machine made none.';
         if (!Number.isInteger(p.produced)) return WHOLE_SAID;   // R81: 1.5 is not a count
         if (p.produced > QTY_MAX) return QTY_MAX_SAID;   // R80: the server's bound, said before Save
@@ -3924,17 +4029,17 @@
   // R75 (Astra R74 M3): no position on the page ("punch 1 of 2" changed with the page); the booking reference and the time to the second
   const WELD_TWINS = 'Another welding punch with the same operation and phenomenon at this station and shift is listed. Each is one weld with its own result: tell them apart by the booking reference and the punch time.';
   const WELD_AGGREGATE = 'Earlier booking of {0} welding operations in one booking (before per-weld booking): kept as booked, with one result for all of them.';
-  const dieCats = () => (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
+  const dieCats = () => traceRequired() ? ['WarmUp','Casting','CRAM','MR','Setting'] : (S.ctx && S.ctx.cavityRequired) ? ['WarmUp', 'Casting', 'CRAM', 'MR'] : ['WarmUp', 'Casting', 'CRAM'];
   // R83 (plant profile): an older server sends neither flag (machines chosen at Start; no casting date at the Machine Shop)
   const machinesAtStart = () => !(S.ctx && S.ctx.machinesAtStart === false);
   const mcCastingDate = (stage, cat) => !!(S.ctx && S.ctx.castingDateAtMachining) && stage === 'MC' && (cat === 'MR' || cat === 'CRAM');
   const CAVITY_HOLD = 'If the cavity number cannot be read, do not book this wheel. Keep it on HOLD and ask the Section Incharge to confirm the cavity first.';
   const CAVITY_KEPT = 'This older entry was booked with the cavity unreadable before the HOLD rule. It is kept as booked; choose the die only if the Section Incharge has confirmed it.';
   /** R83 follow-up (Astra R83 M1): an older record booked as "cavity unreadable" (no die) in this category keeps that when changed */
-  const keptUnreadableOf = (before, cat) => !!(before && before.category === cat && !before.dieId && before.cavityUnreadable);
+  const keptUnreadableOf = (before, cat) => !traceRequired() && !!(before && before.category === cat && !before.dieId && before.cavityUnreadable);
   // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, so the note says exactly that
   const DETECTED_NOTE = 'Detected: {0}, shift {1}. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline.';
-  const cavityStrict = c => !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
+  const cavityStrict = c => traceRequired() || !!(S.ctx && S.ctx.cavityRequired && !S.ctx.unreadableCavityAllowed) && ['MR', 'CRAM'].includes(c);
   const RETURN_REASONS = [['WrongDefect', 'Wrong defect'], ['WrongQuantity', 'Wrong quantity'], ['WrongModel', 'Wrong model'], ['WrongStage', 'Wrong stage or location'], ['WrongDateShift', 'Wrong date or shift'], ['Other', 'Other']];
   const reasonLabel = c => { const r = RETURN_REASONS.find(x => x[0] === c); return r ? tr(r[1]) : (c || ''); };
   const modelLabel = id => id ? ((modelOf(id) || {}).modelName || String(id)) : '–';
@@ -7229,7 +7334,7 @@
     panel.append(el('p', { text: 'Approved figures only. Use the first rate for gross production and the second for net production. A dash means a count or rate is unavailable.' }),
       el('p', { class: 'mgMeta' }, raw(tr('Comparison baseline') + ' · ' + ist(report.baselineUtc))), print);
     const notes = {
-      'Machine and cavity': 'Counts only. Production is not recorded by cavity.',
+      'Machine and cavity': 'Cavity rates require casting production. Other stages show cavity quantities only.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
       'Plant Head review': 'Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.',
       'Recorded rework decisions': 'Historical test decisions for these bookings, including earlier versions. This is not a wheel recovery rate.',

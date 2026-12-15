@@ -3,7 +3,14 @@ namespace Quality.Core.Register;
 /// <summary>What each operator action must carry. Errors are plain sentences for the floor.</summary>
 public static class RegisterValidation
 {
-    public static IReadOnlyList<string> Validate(string kind, RegisterPayload p)
+    public static string? TraceError(RegisterPayload p) =>
+        p.CavityUnreadable == true || p.DieId is not > 0 ? "Keep the wheel on HOLD until the Section Incharge confirms the cavity." :
+        p.CastingDate == null || string.IsNullOrWhiteSpace(p.CastingShift) ? "Give the casting date and shift of the wheel." :
+        string.IsNullOrWhiteSpace(p.DetectedLocal) ? "Choose a detection time in this shift, no later than now." :
+        p.MachineId is not > 0 ? "Choose the machine." :
+        p.ModelId is not > 0 ? "Choose the model." : null;
+
+    public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false)
     {
         var e = new List<string>();
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
@@ -13,12 +20,13 @@ public static class RegisterValidation
             case RegisterKinds.Rejection:
                 // R55 (plant, 7 Dec): PT and FI book no machine; they may record the casting date and shift instead
                 // R59: Post Operations books no machine either
+                if (trace && TraceError(p) is { } error) e.Add(error);
                 var ptFi = Stages.NoMachine(p.DetectionStage);
                 Need(p.MachineId is > 0 || ptFi, "Choose the machine.");
                 Need(Pos(p.Quantity), "Enter how many parts were rejected (1 or more).");
                 // R82 (Sonnet check B): only PT and FI record the casting day and shift; Post Operations books no machine and no casting day
                 // R83 (plant, Sam's review 14 Dec): an MR or CRAM reject at the Machine Shop also records the casting date (no shift)
-                Need(p.DetectionStage is Stages.PreTreatment or Stages.Final || (p.CastingShift is null && (p.CastingDate is null
+                Need(trace || p.DetectionStage is Stages.PreTreatment or Stages.Final || (p.CastingShift is null && (p.CastingDate is null
                     || (p.DetectionStage == Stages.Machining && p.Category is RejectCategory.MR or RejectCategory.CRAM))),
                     "The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.");
                 Need(p.CavityUnreadable != true || p.DieId is null, "A cavity that could not be read has no die: clear the cavity or untick \"cavity unreadable\".");
@@ -90,7 +98,11 @@ public static class PostedView
     /// The facts in force. An approved amendment replaces its target's payload; an approved reversal removes the target.
     /// "asOf" gives the shift-close view (only what was posted by the close); null gives the amended view (everything posted).
     /// </summary>
-    public static IReadOnlyList<PostedFact> Resolve(IEnumerable<Submission> all, DateTime? asOf = null)
+    public static IReadOnlyList<PostedFact> Resolve(IEnumerable<Submission> all, DateTime? asOf = null) =>
+        ResolveStages(all, asOf).Where(f => f.Kind != RegisterKinds.Production || f.Payload.ProductionStage == null).ToList();
+
+    // Keep downstream throughput out of historical casting and machining denominators.
+    public static IReadOnlyList<PostedFact> ResolveStages(IEnumerable<Submission> all, DateTime? asOf = null)
     {
         var approved = all.Where(s => s.Status == SubmissionStatus.Approved && s.ApprovedAt is DateTime at && (asOf is null || at <= asOf)).ToList();
         var byId = approved.ToDictionary(s => s.SubmissionId);

@@ -1,5 +1,7 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+See [R89 production, traceability and reporting](R89_REVIEW.md) for the current review profile and private master handling.
+
 Stage B1 added the server side: schema `db/19`, Core rules, the API and tests. Stage B2 adds the screens for operators, Quality Managers and management, the tablet outbox, Hindi, several machines per station, and a synthetic two-day walkthrough through the real screens. Stage B3 fixes Astra's B2 findings (H1–H9, M1–M6) and adds:
 - reconciliation with the plant's DPR sheets, which stay in use (no sheet is retired);
 - the register month as a DPR workbook for the morning dashboard, and as the app's analysis dataset;
@@ -1634,3 +1636,7 @@ This round adds a new master database script, `db/28_upgrade_master_register_r87
 For a disposable installation, run the updated master migration 28 before the final grants in 15. Use the restricted API identity for readiness and issue checks. A HOLD stays open after cavity confirmation until Quality records its disposition. An open tag is unique within its shop. The API does not allow release without a linked approved rejection outside synthetic practice.
 
 The [review guide](R87_REVIEW.md) describes the two production bases, production-day comparison, draft recovery and trial limits. The [browser kit instructions](../../tools/register/practice/README.md) include offline and connected checks. The management export now includes prior-month comparisons, production gaps, the daily calendar, machine rates, casting feedback, a defect matrix and open shifts with bookings. No target or change to the signed DPR is implied.
+
+## R88 review corrections
+
+See [R88 register corrections](R88_REVIEW.md) for draft ownership, tagged HOLD closure, exception reporting, rework history, workbook validation and provisional plant decisions. Repeat db/28 and db/15 on the disposable test environment before testing the new build.

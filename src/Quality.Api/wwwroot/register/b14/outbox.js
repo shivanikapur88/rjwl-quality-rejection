@@ -194,7 +194,27 @@ const Outbox = (() => {
   }
   /** B9 (Astra H3): saves a NEW entry, in one transaction with the check that its shift is not being handed over in another tab. */
   //  B11 (Astra H1): the entry carries the version that saved it (origin), so a later upgrade can tell it from an inherited one.
-  const save = (item, pastMark) => tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item, pastMark, true).then(() => req(s.put(Object.assign(item, { origin: ORIGIN })))));
+  // The draft receipt and outbox entry commit together. Keep the receipt after
+  // sync so that another tab with a copy of sessionStorage cannot replay it.
+  const draftKey = (owner, id) => owner + '|draft|' + id;
+  const draftState = (owner,id) => tx(CTX,'readonly', c => req(c.get(draftKey(owner,id))));
+  const holdDraft = (owner,id,body) => tx(CTX,'readwrite',async c => {
+    const key = draftKey(owner,id), prior = await req(c.get(key));
+    if (prior) return prior;
+    const state = {owner:key,hold:body};
+    await req(c.add(state));
+    return state;
+  });
+  const finishDraft = (owner,id) => tx(CTX,'readwrite', c=>req(c.put({owner:draftKey(owner,id),done:true})));
+  const save = (item, pastMark) => tx([STORE, CLOSING, CTX], 'readwrite', async (s, c, k) => {
+    await closingCheck(c, item, pastMark, true);
+    if (item.draftId) {
+      const key = draftKey(item.owner, item.draftId);
+      if (await req(k.get(key))) throw Object.assign(new Error('Draft consumed'), { consumed:true });
+      await req(k.add({owner:key,done:true}));
+    }
+    return req(s.add(Object.assign(item, {origin:ORIGIN})));
+  });
   /** B9 (Astra H3): the start of "Close my shift", in ONE transaction: count this person's entries of the shift on the tablet; when
    *  there are none, mark the shift as being closed (saves of it in any tab are then refused until endClose). Resolves {left} (the
    *  count; no mark when it is not zero) and the mark's token. Rejects when the tablet cannot read its queue.
@@ -404,5 +424,5 @@ const Outbox = (() => {
   const isBlocked = () => blockedNow;
   /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
   const isOutdated = () => outdated;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, holdDraft, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
 })();

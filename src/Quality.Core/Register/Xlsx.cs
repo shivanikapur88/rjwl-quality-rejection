@@ -34,7 +34,7 @@ public static class Xlsx
     {
         public string Name { get; } = name;
         public int FrozenRows { get; init; }
-        public HashSet<int> RightHeaders { get; } = [];
+        public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
         public HashSet<int> HeaderRows { get; } = [];
         public HashSet<int> TotalRows { get; } = [];
         public HashSet<int> NoteRows { get; } = [];
@@ -202,7 +202,7 @@ public static class Xlsx
                             w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
                             if (sh.FrozenRows > 0 && v is not DateOnly)
                             {
-                                var style = r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains(c) ? 18 : 4) : note ? 5 :
+                                var style = r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains((r, c)) ? 18 : 4) : note ? 5 :
                                     (total ? 8 : r % 2 == 0 ? 6 : 7) + (v is decimal ? 6 : v is string ? 0 : 9);
                                 w.WriteAttributeString("s", style.ToString(CultureInfo.InvariantCulture));
                             }

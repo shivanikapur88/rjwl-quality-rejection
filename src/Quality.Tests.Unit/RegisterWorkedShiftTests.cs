@@ -212,6 +212,10 @@ public sealed class RegisterWorkedShiftTests
         var idleReport = Build([..rows, idle]);
         Assert.Equal(totals, idleReport.Tables[0].Rows[0]);
         Assert.Equal(report.Tables[2].Rows.Count, idleReport.Tables[2].Rows.Count);
+        var gap = rows.First(f => f.Payload.Category == RejectCategory.MR);
+        var differentMachine = Build([..rows, gap with { Payload = gap.Payload with { MachineId = 998 } }]);
+        Assert.Null(differentMachine.Tables[0].Rows[0][4]);
+        Assert.Null(differentMachine.Tables[6].Rows[0][3]);
         var extra = rows.First(f => f.Payload.Category == RejectCategory.MR) with { ShiftCode = "S2" };
         var partial = Build([..rows, extra]);
         Assert.Null(partial.Tables[0].Rows[0][1]);
@@ -231,6 +235,35 @@ public sealed class RegisterWorkedShiftTests
         var missing = Build([..rows, rows.First(f=>f.Payload.Category==RejectCategory.MR) with { ProductionDate=fx.Date.AddDays(1) }]);
         Assert.Null(missing.Tables[0].Rows[0][4]);
         Assert.Null(missing.Tables[0].Rows[0][5]);
+        report.AddExceptions([], (0, 0), 0);
+        // Show a separate synthetic casting example without assigning machining production to a cavity.
+        var model = Models(fx).First(m => m.Dies.Count > 0);
+        var combined = rows.ToList();
+        var stageById = rows.ToDictionary(f => f.SubmissionId, _ => Stages.Machining);
+        var roster = new Dictionary<int,string>(machines);
+        foreach (var (stage, machine, count) in new[] { ("GDC",900,50), ("PO",901,40), ("PT",902,25), ("FI",903,20) })
+        {
+            roster[machine] = stage == "GDC" ? "SYN-G1" : $"SYN-{stage}1";
+            var sample = new RegisterPayload { MachineId = machine, ModelId = model.Id };
+            foreach (var kind in new[] { RegisterKinds.Production, RegisterKinds.Rejection })
+            {
+                var id = Guid.NewGuid();
+                stageById.Add(id, stage);
+                var payload = kind == RegisterKinds.Production
+                    ? sample with { Produced = count, DieId = stage == "GDC" ? model.Dies.First().Id : null,
+                        ProductionStage = stage == "GDC" ? null : stage }
+                    : sample with { Quantity = 1, DetectionStage = stage, SourceStage = "GDC", DieId = model.Dies.First().Id,
+                        Category = stage is "PT" or "FI" ? RejectCategory.CRAM : RejectCategory.Casting,
+                        Defect = "SYN", DetectedLocal = $"{fx.Date:yyyy-MM-dd}T09:30", CastingDate = fx.Date, CastingShift = fx.Shift };
+                combined.Add(new PostedFact(id, kind, machine, fx.Date, fx.Shift, payload, noon));
+            }
+        }
+        report.AddStageRates(combined, stageById, Models(fx), roster, id => customers.GetValueOrDefault(id));
+        differentMachine.AddExceptions([], (1, 2), 0);
+        var exceptions = differentMachine.Tables[7].Breakdown.Single(b => b.Name == "Exception summary");
+        Assert.Equal(1, exceptions.Rows[0][1]);
+        Assert.Equal(1, exceptions.Rows[4][1]);
+        Assert.Equal(2, exceptions.Rows[5][1]);
         var bytes = report.Workbook();
         Assert.True(bytes.Length>1000);
         if (Environment.GetEnvironmentVariable("R87_REPORT_DIR") is string path)

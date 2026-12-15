@@ -1,5 +1,4 @@
-// Two synthetic tabs inherit the same saved draft. Their resumed punches must
-// have different submission numbers, even if the operator changes no fields.
+// A copied draft represents one physical entry, including after a tab closes.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -27,12 +26,14 @@ const path = require('node:path');
       await page.selectOption('[name=modelId]', { label: 'SYN-MODEL-P83' });
       await page.locator('[name=dieId]').first().check();
       await page.fill('[name=castingDate]', '2026-12-10');
+      await page.check('[name=castingShift][value=S1]');
+      await page.fill('#whenFound','2026-12-14T08:45');
     }));
     const draft = await pages[0].evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.'))));
     assert.equal(Object.keys(JSON.parse(draft)).length, 1);
     // Practice uses a separate simulated shift per tab. Copy only the draft map
     // into the destination stint and redraw the shift before pressing Resume.
-    const numbers = await Promise.all(pages.map(async page => {
+    await Promise.all(pages.map(async page => {
       await button(page, 'Keep draft');
       await page.getByRole('button',{name:'Resume draft'}).waitFor();
       await page.evaluate(data => {
@@ -48,13 +49,24 @@ const path = require('node:path');
       await button(page, 'Reject');
       await button(page, 'Back');
       await button(page, 'Resume draft');
-      await page.click('#app form button[type=submit]');
-      await page.waitForFunction(() => window.sentNumbers.length > 0);
-      return page.evaluate(() => window.sentNumbers[0]);
     }));
-    assert.ok(numbers.every(id => id && !(id in JSON.parse(draft))));
-    assert.notEqual(numbers[0], numbers[1]);
-    console.log('PASS independent submission numbers for two tabs resuming the same draft');
+    const opened = page => page.locator('#app form').count();
+    await Promise.all(pages.map(p=>p.waitForFunction(()=>document.querySelector('#app form') || document.body.innerText.includes('already open in another tab'))));
+    const flags=await Promise.all(pages.map(opened));
+    assert.equal(flags[0]+flags[1],1);
+    const owner=pages[flags.indexOf(1)], other=pages[flags.indexOf(0)];
+    const otherKey=await other.evaluate(()=>Object.keys(sessionStorage).find(k=>k.includes("qr.draft.")));
+    assert.deepEqual(await other.evaluate(()=>window.sentNumbers),[]);
+    await owner.close();
+    await button(other,'Resume draft');
+    await other.click('#app form button[type=submit]');
+    await other.waitForFunction(()=>window.sentNumbers.length===1);
+    await other.evaluate(([key,data])=>sessionStorage.setItem(key,data),[otherKey,draft]);
+    await button(other,'Reject'); await button(other,'Back'); await button(other,'Resume draft');
+    await other.waitForFunction(()=>document.body.innerText.includes('already saved or placed'));
+    assert.equal(await opened(other),0);
+    assert.equal(await other.evaluate(()=>window.sentNumbers.length),1);
+    console.log('PASS duplicate draft blocked, owner exit recovered, stale replay blocked');
   } finally {
     await browser.close();
   }

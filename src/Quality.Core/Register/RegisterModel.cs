@@ -113,6 +113,7 @@ public sealed record RegisterPayload
     public string? Defect { get; init; }
     /// <summary>Production: parts made this machine-shift. 0 is a CONFIRMED zero; a missing count is never a zero.</summary>
     public int? Produced { get; init; }
+    public string? ProductionStage { get; init; }
     /// <summary>Production: the operator confirms this machine-shift had no rejects (needed when it ran and nothing was punched).</summary>
     public bool? NoRejectsConfirmed { get; init; }
     public string? WheelId { get; init; }
@@ -131,6 +132,7 @@ public sealed record RegisterPayload
     /// <summary>Opening or Closing at the production-day boundary. Older and intermediate counts are snapshots.</summary>
     public string? WipBoundary { get; init; }
     public int? CountedQuantity { get; init; }
+    public string? HoldTag { get; init; }
     public string? Remarks { get; init; }
     public string? DetectedLocal { get; init; }
     /// <summary>R59: the booking point (1, 2, 3A, 3B, 4, 5) a matrix rework was booked at; on a reject, if sent, it must be the one its

@@ -697,6 +697,15 @@ public sealed class EfRegisterStore : IRegisterStore
         return s;
     }
 
+    public async Task<(int Open, int Confirmed)> HoldCountsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
+    {
+        var flags = await _db.RegisterIssues.AsNoTracking().Where(x => x.Issue == 8 && x.FinishedAt == null &&
+            x.Date >= first && x.Date < end && shops.Contains(x.ShopId) &&
+            (shift == "S1+S2" ? x.Shift == "S1" || x.Shift == "S2" : x.Shift == shift))
+            .Select(x => x.Resolved.HasValue).ToListAsync();
+        return (flags.Count(x => !x), flags.Count(x => x));
+    }
+
     public async Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q)
     {
         var s = await FilterAsync(q);

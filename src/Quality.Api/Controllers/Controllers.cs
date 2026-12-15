@@ -44,6 +44,8 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterIssue', N'UPDATE', N'ModelId'),
             (N'qa.RegisterIssue', N'UPDATE', N'FinishedAt'),
             (N'qa.RegisterIssue', N'UPDATE', N'FinishedBy'),
+            (N'qa.RegisterIssue', N'UPDATE', N'EffectiveId'),
+            (N'qa.RegisterIssue', N'UPDATE', N'EffectiveVersion'),
             (N'qa.RegisterIssue', N'UPDATE', N'BookingId'),
             (N'qa.RegisterStations', N'SELECT', NULL), (N'qa.RegisterDefects', N'SELECT', NULL),
             (N'qa.RegisterModels', N'SELECT', NULL), (N'qa.RegisterModels', N'INSERT', NULL), (N'qa.RegisterModels', N'UPDATE', N'IsActive'),
@@ -222,7 +224,7 @@ public sealed class HealthController : ControllerBase
                 components["register"] = missing.Count == 0 ? "ok" : "unavailable";
                 if (missing.Count > 0)
                 {
-                    warnings.Add("register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
+                    warnings.Add(missing.Any(m => m.Contains("RegisterIssue")) ? "RegisterIssue is unavailable. Apply db/28 to Master and repeat db/15 with the API login." : "register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
                     HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError("Readiness: register schema or grants missing: {Missing}", string.Join(", ", missing));
                 }
             }

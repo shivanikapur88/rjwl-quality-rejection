@@ -13,20 +13,33 @@ public sealed record ManagementTable(string Name, string[] Columns, List<object?
 public sealed record ManagementReport(string Month, string Shift, bool Synthetic, string BaselineUtc,
     string GeneratedUtc, List<ManagementTable> Tables)
 {
+    public void AddExceptions(IReadOnlyList<Submission> selected, (int Open, int Confirmed) issues, int unclosed)
+    {
+        var exceptions = Tables.Single(t => t.Name == "Open review").Detail("Exception summary", "Check", "Count");
+        exceptions.Rows.Add(["Missing machine counts", Tables.Single(t => t.Name == "Daily reconciliation").Breakdown.Single(x => x.Name == "Production checks")
+            .Rows.Count(x => Equals(x[^1], "Missing production"))]);
+        foreach (var status in new[] { SubmissionStatus.Submitted, SubmissionStatus.Verified, SubmissionStatus.Returned })
+            exceptions.Rows.Add([status, selected.Count(x => x.Status == status)]);
+        exceptions.Rows.Add(["HOLD awaiting cavity confirmation", issues.Open]);
+        exceptions.Rows.Add(["HOLD awaiting booking or closure", issues.Confirmed]);
+        exceptions.Rows.Add(["Rework reconciliation", Tables.Single(t => t.Name == "Recorded rework decisions").Breakdown.Single(x => x.Name == "Rework checks").Rows.Sum(x => (int)x[2]!)]);
+        exceptions.Rows.Add(["Unclosed shifts with entries", unclosed]);
+    }
+
     public byte[] Workbook() => Xlsx.Write(Tables.Select(table =>
     {
-        var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6, ColumnWidths = [32, 30, 20, 20, 32, 32, 32] };
+        var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6, ColumnWidths = [32, 30, 30, 24, 32, 32, 32] };
         sheet.Merges.AddRange(["A1:G1", "A2:G2", "A3:G3", "A4:G4", "A5:G5"]);
         sheet.HeaderRows.Add(5);
         for (var i = 0; i < table.Columns.Length; i++)
-            if (table.Rows.Any(row => row[i] is int or long or decimal)) sheet.RightHeaders.Add(i);
+            if (table.Rows.Any(row => row[i] is int or long or decimal)) sheet.RightHeaders.Add((5, i));
         sheet.NoteRows.UnionWith([1, 2, 3, 4]);
         sheet.Set(0, 0, $"MACHINING    /    {table.Name}     •     {Month}    /    {Shift}")
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "REVIEW COPY     /     Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
             .Set(3, 0, "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
-                "Machine and cavity" => "Counts only. Production is not recorded by cavity.",
+                "Machine and cavity" => "Cavity rates require casting production. Other stages show cavity quantities only.",
                 "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.",
@@ -46,7 +59,12 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             sheet.NoteRows.Add(line);
             sheet.Set(line++, 0, detail.Name);
             sheet.HeaderRows.Add(line);
-            for (var i = 0; i < detail.Columns.Length; i++) sheet.Set(line, i, detail.Columns[i]);
+            for (var i = 0; i < detail.Columns.Length; i++)
+            {
+                sheet.Set(line, i, detail.Columns[i]);
+                if (detail.Rows.Any(row => row[i] is int or long or decimal))
+                    sheet.RightHeaders.Add((line, i));
+            }
             line++;
             if (detail.Rows.Count == 0) sheet.Set(line++, 0, "No matching entries");
             foreach (var row in detail.Rows)
@@ -91,7 +109,7 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             var complete = true;
             var gross = true;
             var net = true;
-            foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId)))
+            foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)))
             {
                 var made = Made(cell);
                 var rejects = Qty(cell, RejectCategory.MR);
@@ -123,14 +141,14 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             var date = first.AddDays(i);
             trend.Rows.Add([date.ToString("yyyy-MM-dd"), ..(byDate.Contains(date) ? Figures(byDate[date]) : new object?[5])]);
         }
-        var gaps = day.Detail("Production checks", "Day", "Shift", "Model", "Check");
-        foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId)).OrderBy(g => g.Key))
+        var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
+        foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
             var numbers = Figures(g);
             var reason = numbers[0] is null ? "Missing production" :
                 numbers[0] is 0L ? "Zero production" : numbers[4] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
-            if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode,
+            if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : "Unassigned", reason]);
         }
         var compare = totals.Detail("Monthly comparison", "Period", measures[3], measures[4], "Target %");
@@ -142,6 +160,10 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
         }
         MonthRow(month, basis, target);
         if (first.Year > 1) MonthRow(first.AddMonths(-1).ToString("yyyy-MM"), priorMonth ?? [], null);
+        var known = totals.Detail("Recorded production", "Shift", "Known count", "Coverage");
+        foreach (var g in basis.GroupBy(x => x.ShiftCode).OrderBy(g => g.Key))
+            known.Rows.Add([g.Key, g.Any(x=>x.Payload.Produced.HasValue) ? Made(g) : null,
+                Figures(g)[0] is null ? "Incomplete" : "Recorded"]);
         var clients = Add("Customer and model", ["Customer", "Model", ..measures]);
         foreach (var g in basis.Where(f => !(f.Kind == RegisterKinds.Production && f.Payload.ModelId == null && f.Payload.Produced == 0)).GroupBy(f => Customer(f.Payload.ModelId ?? 0)).OrderBy(g => g.Key))
         {
@@ -203,13 +225,37 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             queue.Rows.Add([g.Key, g.Count(s => s.Status == SubmissionStatus.Submitted), g.Count(s => s.Status == SubmissionStatus.Verified),
                 g.Count(s => s.Status == SubmissionStatus.Returned), Math.Max(0, (int)(now - g.Min(s => s.CreatedAt)).TotalHours)]);
         var outcomes = Add("Recorded rework decisions", "Shift", "Pass", "Fail", "Pass %", "Current pass", "Current fail");
-        var active = current.Select(f => f.SubmissionId).ToHashSet();
-        foreach (var g in records.SelectMany(s => s.Decisions.Where(d => Decisions.IsOutcome(d.Decision))
-            .Select(d => (s.ShiftCode, d.Decision, Current: d.VersionNo == s.CurrentVersion &&
-                (active.Contains(s.SubmissionId) || s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified)))).GroupBy(d => d.ShiftCode).OrderBy(g => g.Key))
+        var checks = outcomes.Detail("Rework checks", "Shift", "Awaiting result", "Reconciliation required");
+        var children = records.Where(x => x.AmendsSubmissionId.HasValue).ToLookup(x => x.AmendsSubmissionId!.Value);
+        foreach (var shiftRows in records.Where(s => s.Kind == RegisterKinds.Rework && s.AmendsSubmissionId == null).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
         {
-            var pass = g.Count(d => d.Decision == Decisions.ReworkPass);
-            outcomes.Rows.Add([g.Key, pass, g.Count() - pass, Rate(pass, g.Count()), g.Count(d => d.Current && d.Decision == Decisions.ReworkPass), g.Count(d => d.Current && d.Decision != Decisions.ReworkPass)]);
+            int pass = 0, fail = 0, currentPass = 0, currentFail = 0, unknown = 0, awaiting = 0;
+            foreach (var root in shiftRows)
+            {
+                var chain = new List<Submission> { root };
+                var seen = new HashSet<Guid> { root.SubmissionId };
+                for (int i=0; i<chain.Count; ++i)
+                    foreach (var child in children[chain[i].SubmissionId])
+                        if (seen.Add(child.SubmissionId)) chain.Add(child);
+                var effective = chain.Skip(1).Where(x=>x.Status==SubmissionStatus.Approved && x.ApprovedAt.HasValue)
+                    .OrderBy(x=>x.ApprovedAt).ThenBy(x=>x.ApprovalSeq).LastOrDefault() ?? root;
+                var active = !effective.IsReversal && root.Status is SubmissionStatus.Approved or SubmissionStatus.Verified or SubmissionStatus.Submitted;
+                var results = root.Decisions.Where(d=>Decisions.IsOutcome(d.Decision)).ToList();
+                pass += results.Count(d=>d.Decision == Decisions.ReworkPass);
+                fail += results.Count(d=>d.Decision == Decisions.ReworkFail);
+                if (!active) continue;
+                var candidates = results.Where(d=>d.VersionNo == root.CurrentVersion).ToList();
+                if (candidates.Count == 0) { awaiting++; continue; }
+                if (candidates.Count != 1) { unknown++; continue; }
+                var result = candidates.Single();
+                var binding = RegisterService.BindResult(root, result, chain);
+                if (!binding.Known) { unknown++; continue; }
+                if (binding.Id != effective.SubmissionId || binding.Version != (effective.ApprovedVersion ?? effective.CurrentVersion))
+                { unknown++; continue; }
+                if (result.Decision == Decisions.ReworkPass) currentPass++; else currentFail++;
+            }
+            outcomes.Rows.Add([shiftRows.Key, pass, fail, Rate(pass, pass+fail), currentPass, currentFail]);
+            checks.Rows.Add([shiftRows.Key, awaiting, unknown]);
         }
         return new(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables);
     }

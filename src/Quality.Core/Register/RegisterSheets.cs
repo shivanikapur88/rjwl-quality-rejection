@@ -225,7 +225,9 @@ public sealed class RegisterSheetsService
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
         if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
         var end = first.AddMonths(1);
-        var all = await _store.ListAsync(new RegisterQuery(shops, first, end.AddDays(-1), null, null, null, 0));
+        var scope = _options.StageTraceability ? null : shops;
+        var period = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
+        var all = period.Where(s => shops.Contains(s.ShopId));
         var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
         var now = _time.GetUtcNow().UtcDateTime;
@@ -235,12 +237,22 @@ public sealed class RegisterSheetsService
         var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
             PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target);
+        if (_options.StageTraceability)
+        {
+            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
+            var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
+            report.AddStageRates(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
+                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
+                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+        }
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
         foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
             var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
+        var issues = await _store.HoldCountsAsync(shops, first, end, shift);
+        report.AddExceptions(selected, issues, open.Rows.Count);
         return ServiceResult<ManagementReport>.Ok(report);
     }
 
