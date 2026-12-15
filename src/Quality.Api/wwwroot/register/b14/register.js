@@ -2978,13 +2978,20 @@
     function defectPick(options, legend) {
       const listId = nid('defects');
       const recent = recentDefects(recentKey(station.code,kind,v.category || v.reworkOperation)).filter(name=>options.some(o=>o.name===name));
-      const filter = el('input', { type: 'search', placeholder: 'Type to filter', 'aria-label':'Type to filter', 'aria-controls': listId, oninput: e => { const q = e.target.value.trim().toUpperCase(); list.querySelectorAll('label').forEach(l => { l.hidden = q && !l.textContent.toUpperCase().includes(q); }); } });
+      const mismatch = el('p', { class: 'note warn', hidden: true, role: 'status' });
+      const filter = el('input', { type: 'search', placeholder: 'Type to filter', 'aria-label':'Type to filter', 'aria-controls': listId, oninput: e => {
+        const q = e.target.value.trim().toUpperCase();
+        list.querySelectorAll('label').forEach(l => { l.hidden = !!q && !l.textContent.toUpperCase().includes(q); });
+        const held = list.querySelector('label[hidden] input:checked');
+        mismatch.hidden = !held;
+        mismatch.textContent = held ? T('Your selection ({0}) is hidden. Clear the filter or choose another option before saving.', held.value) : '';
+      } });
       const list = el('div', { id: listId, class: 'choices defects' }, options.map(o => el('label', { class: 'choice' },
         el('input', { type: 'radio', name: 'defect', value: o.name, checked: o.name === v.defect, onchange: () => { v.defect = o.name; draw(); } }), el('span', { text: o.name }))));
       return el('fieldset', {}, el('legend', { text: T(legend === 'Cause' ? 'Cause ({0} on the {1} sheet)' : 'Defect ({0} on the {1} sheet)', options.length, options[0] ? options[0].sourceSheet : '') }), recent.length ? el('div',{class:'row quick'},el('strong',{text:'Recently used'}),recent.map(name=>tool(name,()=>{
         const radio = [...list.querySelectorAll('input')].find(n=>n.value===name);
         if (radio) { filter.value=''; filter.dispatchEvent(new Event('input')); radio.click(); }
-      }))) : null, options.length > 1 ? filter : null, list);
+      }))) : null, options.length > 1 ? filter : null, mismatch, list);
     }
     /** Astra R82 follow-up M1: every named control of the form as it is on screen, by the key of `v` it edits. A radio group gives
      *  its chosen option's own value (a number stays a number); none chosen gives null, but only when the value in `v` is one of its
@@ -3052,6 +3059,13 @@
       // read as it is on screen NOW, all of them before anything is redrawn, also one changed without an input or change event (by a
       // script or an assistive tool). R82 read the numbers first and redrew on a count changed to 0, which put back the remarks of the
       // last input event; a leak-test result or a transfer destination changed without an event was sent as it was before.
+      const hiddenChoice = form.querySelector('.defects label[hidden] input[name=defect]:checked');
+      if (hiddenChoice) {
+        err.textContent = T('Your selection ({0}) is hidden. Clear the filter or choose another option before saving.', hiddenChoice.value);
+        err.hidden = false; checkSaid = true;
+        hiddenChoice.closest('fieldset').querySelector('input[type=search]')?.focus();
+        return;
+      }
       const shown = readForm(), changed = [...shown.keys()].filter(key => !sameVal(shown.get(key), v[key]));
       for (const key of changed) v[key] = shown.get(key);
       // A choice that other choices depend on (what was rejected, stage, operation, booking point, model, unreadable cavity) changed
@@ -7121,7 +7135,7 @@
     const notes = {
       'Machine and cavity': 'Counts only. Production is not recorded by cavity.',
       'Recurring MR defects': 'Repeated bookings on one machine do not prove the same wheel failed twice.',
-      'Plant Head review': 'Change includes late approvals, amendments and reversals since the baseline. Compare with the signed DPR separately.',
+      'Plant Head review': 'Blank production means no approved count. Changes include late approvals, amendments and reversals. Check the signed DPR.',
       'Recorded rework decisions': 'Historical test decisions for these bookings, including earlier versions. This is not a wheel recovery rate.',
       'Open review': 'These bookings are outside the approved totals.',
       'Daily reconciliation': 'Only days with approved production, setting or MR entries appear.'

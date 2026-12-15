@@ -256,8 +256,8 @@ def recalc(path):
     return os.path.join(out, os.path.basename(path))
 
 
-def check(fx, layout, path, register=None):
-    wb = openpyxl.load_workbook(recalc(path), data_only=True)
+def check(fx, layout, path, register=None, *, recalculated=False):
+    wb = openpyxl.load_workbook(path if recalculated else recalc(path), data_only=True)
     problems, n = [], 0
 
     def eq(where, got, want):

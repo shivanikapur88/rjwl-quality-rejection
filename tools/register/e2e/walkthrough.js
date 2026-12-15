@@ -2137,12 +2137,18 @@ async function main() {
     await shot(n11, '62_b11_h3_close_done_answer_lost_check', 'tablet', 'B11 (Astra H3, trial T28): a Close reached the server but its answer was lost. With the network up, the register reads the shift again: it has ended, so the start screen shows that Close with its number until it is checked.');
     await n11.getByRole('button', { name: 'Check the Close' }).click();
     const upToast = await toastLike(n11, /Close completed for/);
-    await settle(n11);
+    // The success toast precedes the async shift refresh. Wait for the
+    // pending banner to go and the Start screen to return before checking both.
+    const upSettled = await n11.waitForFunction(() =>
+      !document.querySelector('#closePending') &&
+      [...document.querySelectorAll('#app h2')].some(n => n.getClientRects().length &&
+        /^(Start your shift|अपनी शिफ्ट शुरू करें)$/i.test(n.textContent.trim())),
+      null, { timeout: 15000 }).then(() => true, () => false);
     const upAfter = await markOf(n11), upBannerAfter = await n11.locator('#closePending').count();
     await n11.unroute('**/api/register/shifts/close');
     check('B11 H3 (T28), network up: a Close done on the server whose answer was lost leaves the tablet on the start screen with that Close shown; "Check the Close" finds it done and settles its mark',
-      upPosts === 1 && upStart && upBanner === 1 && !!upMark && upToast && !upAfter && upBannerAfter === 0,
-      `close requests ${upPosts}; start screen ${upStart}, Close shown ${upBanner} (number ${upMark && upMark.token}); check toast ${upToast}; mark after ${!!upAfter}, shown after ${upBannerAfter}`);
+      upPosts === 1 && upStart && upBanner === 1 && !!upMark && upToast && upSettled && !upAfter && upBannerAfter === 0,
+      `close requests ${upPosts}; start screen ${upStart}, Close shown ${upBanner} (number ${upMark && upMark.token}); check toast ${upToast}; Start settled ${upSettled}; mark after ${!!upAfter}, shown after ${upBannerAfter}`);
 
     // B11 M1 (T28): sign-out in another tab while a Close is on its way. The Close's request finishes (it is not dropped), its lock is
     // released, and after signing in again the operator can start and close a shift (no "already being closed")

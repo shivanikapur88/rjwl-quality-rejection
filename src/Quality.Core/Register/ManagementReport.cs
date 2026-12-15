@@ -18,7 +18,7 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
                 "Machine and cavity" => "Counts only. Production is not recorded by cavity.",
                 "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
-                "Plant Head review" => "Change includes late approvals, amendments and reversals. Compare separately with the signed DPR.",
+                "Plant Head review" => "Blank production means no approved count. Changes include late approvals, amendments and reversals. Check the signed DPR.",
                 "Top five MR defects" => "Ranked by MR count. Cumulative share includes every defect through that row.",
                 _ => "Review the production basis with the shift owner. This report does not replace the signed DPR."
             });
@@ -111,7 +111,12 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             var revised = sum(current);
             bridge.Rows.Add([label, prior, revised - prior, revised]);
         }
-        Compare("Punched", Made);
+        // Absence of a production booking is different from a confirmed zero.
+        static long? Punched(IReadOnlyList<PostedFact> facts) =>
+            facts.Any(f => f.Kind == RegisterKinds.Production) ? Made(facts) : null;
+        var baselineCount = Punched(previous);
+        var currentCount = Punched(current);
+        bridge.Rows.Add(["Punched", baselineCount, currentCount - baselineCount, currentCount]);
         foreach (var category in new[]{RejectCategory.MR, RejectCategory.Setting, RejectCategory.CRAM}) Compare(category, rows => Qty(rows, category));
         Compare("Rework operations", rows => rows.Where(f => f.Kind == RegisterKinds.Rework).Sum(f => (long)(f.Payload.Operations ?? 0)));
         var queue = Add("Open review", "Shift", "Submitted", "Verified");

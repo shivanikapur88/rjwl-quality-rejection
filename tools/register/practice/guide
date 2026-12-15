@@ -11,7 +11,9 @@ Synthetic examples only. Please review on a desktop or laptop.
    machine on each applicable entry. Use Change station to try S2 or GDC.
 3. Choose Reject, SYN-M1 and Machining defect. Pick Bearing Bore O/S and
    SYN-MODEL-P83. Select cavity 1. Try saving with no casting date. Then use
-   10 December 2026. Check the optional detection date and time, then Save.
+   10 December 2026. Check the optional detection date and time.
+   Filter for CHATTERING without selecting it. Save should stop and name
+   the hidden selection. Clear the filter, confirm Bearing Bore O/S and save.
    MR and CRAM require a readable cavity. If unreadable, keep the wheel on
    HOLD for the Section Incharge. Each rejected wheel needs its own punch.
 4. Check the defect breakdown in My Bookings and the detail in My Entries.
@@ -36,8 +38,13 @@ Synthetic examples only. Please review on a desktop or laptop.
    gives 3.06% for 196 net or 3.00% for 200 gross. The browser keeps
    the same punch when you switch its basis. For the same physical
    shift enter either 200 gross or 196 net, never both.
+   In Plant Head review, blank production means no approved count. A zero
+   means an approved zero. Change requires counts at both points.
    A dash means the rate cannot be confirmed. Check production for
    each date, shift and model with MR or setting before combining.
+   If editing Worked-shift.xlsx, use existing rows and the four listed
+   model and cavity pairs. DENT and DENT MR both count. Check row 10 of
+   Machine shop MR before using any totals. CHECK means rates are withheld.
    The separate machine-master file is blank. Please return machine details
    only via an approved private channel. Keep real data out of the demo.
 

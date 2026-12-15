@@ -206,6 +206,13 @@ public sealed class RegisterWorkedShiftTests
         Assert.Equal(100m,report.Tables[3].Rows.Last()[3]);
         Assert.Equal(6L,report.Tables[4].Rows.Sum(r=>(long)r[3]!));
         Assert.Equal(6L,report.Tables[6].Rows[1][2]);
+        Assert.Equal(new object?[]{"Punched", null, null, 200L}, report.Tables[6].Rows[0]);
+        var noCount = Build(rows.Where(f => f.Kind != RegisterKinds.Production).ToArray());
+        Assert.Null(noCount.Tables[0].Rows[0][1]);
+        Assert.Equal(new object?[]{"Punched", null, null, null}, noCount.Tables[6].Rows[0]);
+        var prod = rows.First(f => f.Kind == RegisterKinds.Production);
+        var zero = Build([prod with { Payload = prod.Payload with { Produced = 0 } }]);
+        Assert.Equal(0L, zero.Tables[6].Rows[0][3]);
         var missing = Build([..rows, rows.First(f=>f.Payload.Category==RejectCategory.MR) with { ProductionDate=fx.Date.AddDays(1) }]);
         Assert.Null(missing.Tables[0].Rows[0][4]);
         Assert.Null(missing.Tables[0].Rows[0][5]);

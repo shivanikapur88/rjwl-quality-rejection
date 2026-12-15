@@ -15,7 +15,11 @@ for i in range(5,9):
  for j in range(3,23):
   k=s.cell(i,j)
   k.value=k.value.replace('I$4','"DENT"').replace('"<>CRAM"','"Setting"' if j==8 else '"MR"')
-s['A11']='Each punch counts one wheel. SETTING is included in Total. DENT MR is the display name for DENT at machining.'
+# Accept both the register code and the printed defect label, once each.
+for i in range(5,9):
+ c=s[f'I{i}']
+ c.value += '+' + c.value[1:].replace('"DENT"', 'I$4')
+s['A11']='One wheel per punch. Total includes SETTING. Both DENT and DENT MR count in the DENT MR column.'
 def bar(r,title):
  s.merge_cells(start_row=r,end_row=r,start_column=1,end_column=23)
  c=s.cell(r,1,title);c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
@@ -63,6 +67,12 @@ a['A20']='Is it 200 gross, 196 excluding setting, or another figure? Deduct sett
 a['A22']='S1 in the cavity column is a cavity code. The example covers a single shift.'
 a['A23']='Edit existing rows only. Keep the category and defect consistent.'
 f=w['Machining formula']
+f['D1']='B · Rejections\nincluding setting'
+f['E1']='C · Setting'
+f['C1']='A · Gross\nproduction'
+f['F1']='D · Net\nproduction\nA − C'
+f['G1']='E · MR rejects\nB − C'
+f['H1']='Rejection %\nE ÷ D × 100'
 f['A11']='H is the target rate. J and K divide by different raw punches for this same shift.'
 f['A12']='J uses 196 net. K uses 200 gross without adjustment. Only J matches H in this example.'
 f['A13']='In the browser, switching basis keeps the input fixed. To match this shift enter 200 gross OR 196 net.'
@@ -129,10 +139,38 @@ for sheet,widths,freeze,headers in [
    c.fill=PatternFill('solid',fgColor='106762')
    c.font=Font(name='Calibri',size=12,bold=True,color='FFFFFF')
   sheet.row_dimensions[9].height=32
+# A typed value outside the example layout must never silently reduce MR.
+from openpyxl.formatting.rule import FormulaRule
+ok = ('AND(W9-H9=COUNTIF(Punches!I2:I18,"MR"),H9=COUNTIF(Punches!I2:I18,"Setting"),'
+      'COUNT(Production!E5:E7)=3,MIN(Production!E5:E7)>=0,'
+      'SUMPRODUCT(--(MOD(Production!E5:E7,1)<>0))=0,'
+      + "'Machining formula'!C9=SUM(Production!E5:E7),"
+      + "'Machining formula'!C2>='Machining formula'!D2,'Machining formula'!C3>='Machining formula'!D3)")
+s['A10']='=IF(IFERROR('+ok+',FALSE),"Checks passed","Check inputs")'
+s.merge_cells('B10:W10')
+s['B10']='=IF(A10="Checks passed","MR and setting totals match the punches. Use the four model and cavity pairs on Machine shop MR.","Rates withheld. Check the model, cavity, category, defect and production counts before using these totals.")'
+f.merge_cells('A10:K10')
+f['A10']="""='Machine shop MR'!A10&"    /    "&'Machine shop MR'!B10"""
+for sheet,cells,span in [(s,['A10','B10'],'A10:W10'),(f,['A10'],'A10:K10')]:
+ sheet.row_dimensions[10].height=35
+ for address in cells:
+  c=sheet[address]; c.font=Font(name='Calibri',size=11,bold=True,color='12473C')
+  c.fill=PatternFill('solid',fgColor='E0F2EC')
+  c.alignment=Alignment(wrap_text=True,vertical='center',indent=1)
+ sheet.conditional_formatting.add(span, FormulaRule(formula=['LEFT($A$10,12)="Check inputs"'],
+    fill=PatternFill('solid',fgColor='FFE6C8'),font=Font(color='792B0F',bold=True)))
+for r in (2,3,6,7,9):
+ for col in 'HJK':
+  c=f[f'{col}{r}']
+  c.value=f"""=IF('Machine shop MR'!$A$10="Checks passed",{c.value[1:]},"CHECK")"""
+s['B26']='=IF(A10="Checks passed",B23-B24,"CHECK")'
+a['A23']='Edit existing rows only. Use the listed model and cavity pairs. Check row 10 of the MR sheet before relying on totals.'
+f['A14']='Original example only. Both bases give 6 ÷ 196 = 3.06% after setting. The original balance is 190.'
 w.save('unrecalculated.xlsx')
-assert ws.check(fx,layout,'unrecalculated.xlsx','worked_shift_register.json')
 path=ws.recalc('unrecalculated.xlsx')
+assert ws.check(fx,layout,path,'worked_shift_register.json', recalculated=True)
 b=x.load_workbook(path,data_only=True);s=b['Machine shop MR']
+assert s['A10'].value=='Checks passed'
 assert not any(c.data_type=='e' for sheet in b for row in sheet for c in row)
 for j in range(3,24):
  assert s.cell(9,j).value==s.cell(17,j).value
