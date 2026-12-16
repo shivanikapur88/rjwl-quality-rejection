@@ -262,6 +262,10 @@ const Outbox = (() => {
   /** R54 (Astra H1, H3): the stints this tablet handed over for this person (the newest last). */
   const closedVisits = owner => tx(CLOSING, 'readonly', c => req(c.get(CLOSED_KEY(owner)))).then(x => (x && x.visits) || []);
   /** B10 (Astra H2): this person's Close mark, if any (for the handover screen and a save that found it). */
+  // Serialize local draft edits with beginClose and endClose. The callback
+  // runs synchronously while this owner’s durable Close record is locked.
+  const guardDraft = (owner, change) => tx(CLOSING, 'readwrite', c =>
+    req(c.get(owner)).then(m => change(m ? markOf(m) : null)));
   const closeMark = owner => tx(CLOSING, 'readonly', c => req(c.get(owner))).then(m => m ? markOf(m) : null);
   /** B9 (Astra H2): discards a refused entry only if it is still the refused revision the person was shown (same owner, same
    *  revision, still refused), in one transaction. Resolves true when it was removed, false when it changed (corrected, sent again).
@@ -430,5 +434,5 @@ const Outbox = (() => {
   const isBlocked = () => blockedNow;
   /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
   const isOutdated = () => outdated;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, holdDraft, releaseRefusedHold, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, draftState, holdDraft, releaseRefusedHold, finishDraft, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, guardDraft, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
 })();

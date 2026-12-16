@@ -128,7 +128,7 @@ public interface IRegisterStore
     Task AddCoverAsync(ShiftCover c);
     Task<DateTime?> LastReceiptAsync(int shopId, DateOnly date, string shift);
     /// <summary>Ends the user's open attendance records (at <paramref name="at"/>) and adds the new one, in one transaction.</summary>
-    Task StartAttendanceAsync(ShiftAttendance a);
+    Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today);
     Task<int> EndAttendanceAsync(int userId, DateTime at);
     Task<IReadOnlyList<ShiftAttendance>> ListAttendanceAsync(int? userId, int? shopId, DateOnly date, string? shift);
     /// <summary>B3 (Astra H4/H8): runs <paramref name="work"/> in one transaction holding the shop-shift's exclusive lock, so a
@@ -2542,7 +2542,7 @@ public sealed class RegisterService
     }
 
     /// <summary>Start shift: the signed-in person (never a name picked from a list) records the station and machines they run.</summary>
-    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null)
+    public async Task<ServiceResult<ShiftAttendance>> StartShiftAsync(CurrentUser u, string? stationCode, int? shopId, DateOnly date, string shift, IReadOnlyList<int>? machineIds, int? app = null, Guid? expectedAttendanceId = null)
     {
         var role = RoleOf(u);
         // B14 (Astra M1): an operator's shift start comes from the current register app only (an older app kept whole by its worker
@@ -2583,8 +2583,10 @@ public sealed class RegisterService
             if (ShiftCloseStatus.IsFinal(close?.Status))
                 return Fail<ShiftAttendance>(ErrorKind.Conflict, "shift_final", close!.Status == ShiftCloseStatus.NotWorked ? "This shift was recorded as not worked. A late entry needs the plant Quality Manager to reopen it." : "This shift is already closed. A late entry needs the plant Quality Manager to reopen it.", close.Status);
             var a = new ShiftAttendance(Guid.NewGuid(), u.Id, shop, code, date, shift, machines, Now, null);
-            await _store.StartAttendanceAsync(a);
-            return ServiceResult<ShiftAttendance>.Ok(a);
+            var active = await _store.StartAttendanceAsync(a, expectedAttendanceId, today);
+            return active is null
+                ? Fail<ShiftAttendance>(ErrorKind.Conflict, "stint_changed", "The active shift changed. Refresh and check your shift before starting again.")
+                : ServiceResult<ShiftAttendance>.Ok(active);
         });
     }
 

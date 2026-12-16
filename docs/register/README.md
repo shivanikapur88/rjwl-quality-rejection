@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R98
+
+[Draft conflict handling and shift attendance checks](R98_REVIEW.md). Local review only.
+
 ## Round R97
 
 [Handover, station changes, earlier drafts and retired options](R97_REVIEW.md). All plant restrictions remain in place.

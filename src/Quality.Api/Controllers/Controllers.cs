@@ -599,7 +599,7 @@ public sealed class RegisterController : ApiControllerBase
     private readonly Quality.Data.EfRegisterStore _store;
     public RegisterController(Quality.Core.Register.RegisterService svc, Quality.Data.EfRegisterStore store) { _svc = svc; _store = store; }
 
-    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null);
+    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null, Guid? ExpectedAttendanceId = null);
     /// <param name="AttendanceId">B11 (Astra H4): the stint the operator's Close is for (taken when Close was pressed).</param>
     /// <param name="CloseId">B11 (Astra H3): this Close's own number, chosen on the tablet; a repeat is answered, never done twice.</param>
     public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0, Guid? AttendanceId = null, Guid? CloseId = null, int? App = null);
@@ -653,7 +653,7 @@ public sealed class RegisterController : ApiControllerBase
         await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
 
     [HttpPost("shift/start")]
-    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App));
+    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App, b.ExpectedAttendanceId));
 
     [HttpPost("shift/end")]
     public async Task<IActionResult> EndShift() => Map(await _svc.EndShiftAsync(Me));

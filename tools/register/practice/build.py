@@ -5,6 +5,8 @@ import sys
 d=Path(__file__).resolve().parent
 r=Path('src/Quality.Api/wwwroot/register')
 out=Path(sys.argv[1])
+# The catalogue regression uses the actual entry UI, without report downloads.
+catalogue_only=sys.argv[2:]==['--catalogue-test']
 fixture=json.loads((out/'demo.json').read_text())
 if fixture['context']['synthetic'] is not True: raise ValueError('Synthetic fixture required')
 h=(r/'index.html').read_text()
@@ -14,6 +16,7 @@ h=h.replace('</head>', '<style>'+(r/'register.css').read_text()+(d/'practice.css
 # Review attributions belong in source comments only, never in a shipped example.
 h = h.replace('Astra ', 'Review ')
 for i,f in [('blank',out/'Machine-master-blank.xlsx'),('example',out/'Worked-shift.xlsx'),('overview',out/'Management-review.xlsx')]:
+ if catalogue_only: continue
  mime='application/pdf' if i=='shots' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
  h=h.replace(f'<a id="{i}">',f'<a id="{i}" download="{f.name}" href="data:{mime};base64,{b64encode(f.read_bytes()).decode()}">')
 a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture)).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
@@ -25,7 +28,7 @@ for script in scripts:
  script=script.replace("Astra's", "Previous").replace("Astra", "Review")
  script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Preview handover', onclick: () => ask({ title: 'Confirm handover and close', body: [el('p',{text:placeText(station.code,k.date,k.shift)}), el('p',{text:'Check your entries. Closing confirms your handover and ends your shift at this station.'}), el('p',{class:'note warn',text:'Preview only. Your practice shift stays open.'})], okText:'Done', noCancel:true })").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam87-practice-'+practiceId").replace("'qr.","'s87.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
  script=script.replace("const visitPreview = () => false;", "const visitPreview = () => true;")
- if 'function managementPanel(' in script:
+ if not catalogue_only and 'function managementPanel(' in script:
   report=json.loads((out/'report.json').read_text())
   if report['synthetic'] is not True: raise ValueError('Synthetic report required')
   script=script.replace('  S.session = loadSession();', "  document.querySelector('#reportDemo').append(managementPanel("+json.dumps(report).replace('<',r'\u003c')+"));\n  S.session = loadSession();",1)
@@ -38,4 +41,4 @@ for script in scripts:
  js+='<script>\n'+script+'\n</script>'
 prefix="""<script>const practiceId=crypto.randomUUID();const practiceReports=Object.create({getItem(k){return this[k]},setItem(k,v){this[k]=v}});window.addEventListener('error',e=>document.getElementById('activity').textContent='Demo could not run. '+e.message);</script>"""
 h=h.replace('</body>',prefix+js+'</body>')
-(out/'01-TRY-IN-BROWSER.html').write_text(h)
+(out/('catalogue-test.html' if catalogue_only else '01-TRY-IN-BROWSER.html')).write_text(h)

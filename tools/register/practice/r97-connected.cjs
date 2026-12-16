@@ -84,9 +84,22 @@ async function exercise(browser, mode) {
     await b.check('[name=category][value=MR]');
     await b.fill('[name=remarks]','SYN-late');
     await btn(b,'Keep draft').click();
-    await btn(b,'Resume draft').waitFor();
-    if(mode==='dialog') await confirm.click();
-    else await a.evaluate(()=>window.releaseClose());
+    if(mode==='dialog'){
+      await btn(b,'Resume draft').waitFor();
+      await confirm.click();
+    } else {
+      // R98 blocks cooperating writers at beginClose. Also exercise the
+      // final scan against a legacy writer which has no such check.
+      await notice(b,/Shift change in progress/);
+      assert.equal(await b.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('qr.recovery.'))),false);
+      await a.evaluate(async()=>{
+        const m=await Outbox.closeMark(window.testOwner);
+        const k={date:m.productionDate,shift:m.shiftCode,station:'MC-LINE'};
+        localStorage.setItem('qr.recovery.'+window.testOwner+'.'+JSON.stringify(k)+'.'+m.visit+'.'+crypto.randomUUID(),
+          JSON.stringify({kind:'Rejection',payload:{remarks:'SYN-late'},at:new Date().toISOString()}));
+        window.releaseClose();
+      });
+    }
     await notice(a,/Resume or discard/);
     assert.deepEqual(writes,[]);
     if(mode!=='dialog') assert.equal(await a.evaluate(()=>Outbox.closeMark(window.testOwner)),null);

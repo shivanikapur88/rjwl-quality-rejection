@@ -510,6 +510,7 @@
       return T(REFUSALS[b.code], T('{0} · {1} · shift {2}', args[0], fmtDate(args[1]), args[2]), String(args[3]).slice(0, 8));
     if (b && REFUSALS[b.code] && b.code !== 'outcome_booking_changed' && b.code !== 'outcome_recorded' && b.code !== 'outcome_binding_unknown' && args && args.length >= (REFUSALS[b.code].match(/\{\d+\}/g) || []).length)
       return T(REFUSALS[b.code], ...args.map((a, i) => STATUS_ARGS.has(b.code) && i === 0 ? tr(a) : /^\d+$/.test(a) ? fmtN(Number(a)) : a));
+    if (b?.code==='stint_changed' && b.title==='The active shift changed. Refresh and check your shift before starting again.') return tr(b.title);
     return (b && (b.title || b.detail)) || T('The server had a problem ({0}). Please try again.', r.status);
   }
   /** As api(), but a refusal becomes an Error with the server's own sentence, and 401 ends the session. */
@@ -649,7 +650,11 @@
         const closed = await Outbox.closedVisits(owner()).catch(() => []);
         if (!here()) return;
         let ctx = kept.value.ctx;
-        if (ctx.openShift && closed.includes(ctx.openShift.id)) ctx = Object.assign({}, ctx, { openShift: null });
+        if (ctx.openShift) {
+          try {
+            if (closed.includes(ctx.openShift.id) || endedHere(ctx.openShift.id)) ctx = {...ctx,openShift:null};
+          } catch { ctx = {...ctx,openShift:null}; }
+        }
         Object.assign(S, { ctx, cal: kept.value.cal, catalogue: kept.value.catalogue || {}, models: kept.value.models || [], offline: kept.savedAt });
         $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
         $('signout').hidden = false; $('app').hidden = false;
@@ -948,7 +953,7 @@
     if (o === 'Cancelled' && !sameScope(r.body, mark, false)) return 'invalid';
     // B13 (Astra M2): the server's outcome is known, but the tablet must record it (remove the mark) before it is settled here; if it
     // cannot write, the Close stays on the screen with its number and "Check the Close", and the person is told both facts
-    if (o === 'Closed') { try { await Outbox.endClose(own, mark.token, mark.visit !== null && mark.visit !== undefined ? mark.visit : r.body.attendanceId || null); } catch { return 'closed-unrecorded'; } return 'closed'; }
+    if (o === 'Closed') { rememberEnd(mark.visit || r.body.attendanceId,'closed'); try { await Outbox.endClose(own, mark.token, mark.visit !== null && mark.visit !== undefined ? mark.visit : r.body.attendanceId || null); } catch { return 'closed-unrecorded'; } return 'closed'; }
     if (o === 'Cancelled') { try { await Outbox.endClose(own, mark.token); } catch { return 'cancelled-unrecorded'; } return 'cancelled'; }
     return o === 'Unknown' ? 'unknown' : 'unavailable';
   }
@@ -1665,7 +1670,7 @@
         try {
           let body = { ...x, id, modelId: hold ? Number(a.holdModel) : undefined, issue: hold ? 8 : Number(a.issue), ref: hold ? a.tag.trim() : x.ref };
           if(hold){
-            if(!guard?.ready()) return DRAFT_BUSY;
+            if(!await guard?.ready()) return DRAFT_BUSY;
             const reserved=await Outbox.holdDraft(guard.owner,guard.id,body);
             if (!reserved.hold) return DRAFT_USED;
             body=reserved.hold;
@@ -1942,11 +1947,12 @@
   // Readable drafts remain visible even when a neighbouring row cannot be read.
   // A partial scan is never evidence that it is safe to leave the stint.
   function inspectDrafts(k) {
-    const records = Object.create(null), prefix = draftPrefix(k);
-    let incomplete = false;
+    const records = Object.create(null), damaged = [], prefix = draftPrefix(k);
+    const legacy = 'qr.draft.'+owner()+'.'+JSON.stringify(k)+'.'+S.ctx.openShift?.id;
+    let incomplete = false, legacyText = null;
     try {
-      const legacy = 'qr.draft.'+owner()+'.'+JSON.stringify(k)+'.'+S.ctx.openShift?.id;
       const text = sessionStorage.getItem(legacy);
+      legacyText=text;
       if (text !== null) {
         const old = JSON.parse(text);
         if (!old || Array.isArray(old) || typeof old !== 'object') throw Error(DRAFT_CHECK);
@@ -1958,18 +1964,26 @@
         }
         sessionStorage.removeItem(legacy);
       }
-    } catch { incomplete = true; }
+    } catch {
+      incomplete=true;
+      if (legacyText!==null) damaged.push({key:legacy,text:legacyText,legacy:true});
+    }
     try {
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(prefix)) continue;
+        let text=null;
         try {
           const id = key.slice(prefix.length);
+          text=localStorage.getItem(key);
           if (!id) throw Error(DRAFT_CHECK);
-          records[id] = readDraft(localStorage.getItem(key));
-        } catch { incomplete = true; }
+          records[id] = readDraft(text);
+        } catch {
+          incomplete=true;
+          if (text!==null) damaged.push({key,text});
+        }
       }
     } catch { incomplete = true; }
-    return {records,incomplete};
+    return {records,incomplete,damaged};
   }
   const drafts = k => inspectDrafts(k).records;
   function draftBlock(k, reason) {
@@ -1982,8 +1996,9 @@
   function moving(prefix) {
     const base = movePrefix(prefix);
     for (const key of Object.keys(localStorage)) if (key.startsWith(base)) {
-      const until = Number(localStorage.getItem(key));
-      if (until > Date.now()) return true;
+      const value = localStorage.getItem(key);
+      const until = Number(value?.split('/')[0]);
+      if (until > Date.now()) return value.endsWith('/start') ? 'start' : 'close';
       localStorage.removeItem(key);
     }
     return false;
@@ -1992,7 +2007,7 @@
     const prefix = draftPrefix(k), key = movePrefix(prefix)+Outbox.newId();
     let blocked;
     try {
-      localStorage.setItem(key,String(Date.now()+120000));
+      localStorage.setItem(key,String(Date.now()+120000)+(reason===DRAFT_MOVE?'/start':''));
       blocked = draftBlock(k,reason);
     } catch { blocked = DRAFT_CHECK; }
     try { return blocked ? {draftError:blocked} : await send(); }
@@ -2000,6 +2015,51 @@
   }
   // An interrupted or remotely ended stint may still have local work. Keep
   // this view read-only. Never retarget a punch or inherit its old timestamp.
+  const UNREADABLE = 'This draft cannot be read.';
+  const NOT_OFFERED = 'This type of entry is unavailable at this station.';
+  const ASIDE = 'Set aside';
+  const REMOVE_OLD = 'Remove earlier draft';
+  const asidePrefix = () => 'qr.quarantine.'+owner()+'.';
+  function recoverButton({key,text,legacy=false}, archive=true) {
+    const own=owner(), session=S.session, visit=S.visit, view=S.view;
+    const same=()=>S.session===session && S.visit===visit && S.view===view && owner()===own;
+    const label=archive?ASIDE:REMOVE_OLD;
+    return tool(label,async()=>{
+      if (!same() || !await ask({title:label,body:[el('p',{text:archive
+        ? 'Keep a separate copy on this tablet for the Quality Manager? Nothing will be sent.'
+        : 'Remove this local copy only after checking it with the Quality Manager. This cannot be undone.'})],
+        okText:label,okClass:'danger'}) || !same()) return;
+      try {
+        const id=key.slice(key.lastIndexOf('.')+1);
+        const move=async()=>{
+          if (!same()) return;
+          if (!legacy && id && (await Outbox.draftState(own,id))?.hold) return toast(DRAFT_BUSY);
+          const changed=await serialDraft(()=>{
+            if (!same()) return false;
+            const source=legacy?sessionStorage:localStorage;
+            if (source.getItem(key)!==text) return false;
+            if (archive) {
+              const copy=asidePrefix()+Outbox.newId();
+              const value=JSON.stringify({key,text,legacy,at:new Date().toISOString()});
+              localStorage.setItem(copy,value);
+              if (localStorage.getItem(copy)!==value) throw Error(DRAFT_CHECK);
+            }
+            if (source.getItem(key)!==text) return false;
+            source.removeItem(key);
+            return true;
+          });
+          if (!same()) return;
+          if (!changed) toast(DRAFT_CONFLICT);
+          else if (archive) toast('Draft set aside on this tablet. Inform the Quality Manager.');
+          if (view==='shift') renderShift();
+          else if (view==='start') renderStart();
+        };
+        if (hasLocks && !legacy) await navigator.locks.request('register-draft:'+own+':'+id,
+          {ifAvailable:true},lock=>lock?move():toast(DRAFT_BUSY));
+        else await move();
+      } catch { if(same()) toast(DRAFT_CHECK); }
+    });
+  }
   function earlierDrafts() {
     if (visitPreview() || S.ctx.registerRole !== 'Operator') return null;
     const base = 'qr.recovery.'+owner()+'.', current = shiftKey();
@@ -2007,27 +2067,88 @@
     try {
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(base) || (current && key.startsWith(draftPrefix(current)))) continue;
-        const tail = key.slice(base.length), split = tail.lastIndexOf('}.');
-        const k = JSON.parse(tail.slice(0,split+1));
-        const row = readDraft(localStorage.getItem(key));
-        rows.push(el('details',{},el('summary',{},raw([k.station,k.date,k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
-          el('p',{},raw(savedDetails(row.kind,row.payload))),
-          el('p',{},raw([row.payload.castingDate,row.payload.castingShift,row.payload.remarks].filter(Boolean).join(' · ')))));
+        let text=null;
+        try {
+          text=localStorage.getItem(key);
+          const tail=key.slice(base.length), split=tail.lastIndexOf('}.');
+          const k=JSON.parse(tail.slice(0,split+1));
+          const row=readDraft(text);
+          rows.push(el('details',{},el('summary',{},raw([k.station,k.date,k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
+            el('p',{},raw(savedDetails(row.kind,row.payload))),
+            el('p',{},raw([row.payload.castingDate,row.payload.castingShift,row.payload.remarks].filter(Boolean).join(' · '))),
+            recoverButton({key,text},false)));
+        } catch {
+          rows.push(el('div',{class:'row'},el('span',{text:UNREADABLE}),text===null?null:recoverButton({key,text})));
+        }
       }
     } catch { rows.push(el('p',{class:'note warn',text:DRAFT_CHECK})); }
     return rows.length ? el('section',{class:'card earlierDrafts'},
       el('h2',{text:'Earlier drafts'}),
       el('p',{class:'note warn',text:'Read only. Check these entries with the Quality Manager before entering anything again.'}),rows) : null;
   }
+  const DRAFT_CONFLICT = 'This draft changed in another tab. The newer draft was not replaced. Note your changes and reopen the draft.';
+  const SHIFT_ENDED = 'This shift changed or ended. Note your entries and refresh before continuing.';
+  const endedKey = id => 'qr.ended.' + id;
+  function rememberEnd(id, reason = "changed") {
+    if (!id || visitPreview()) return;
+    try { localStorage.setItem(endedKey(id),reason); } catch { toast(DRAFT_CHECK); }
+  }
+  function endedHere(id) {
+    return !visitPreview() && id && localStorage.getItem(endedKey(id)) !== null;
+  }
+  window.addEventListener('storage',e=>{
+    const id=S.ctx?.openShift?.id;
+    if (!id || e.key!==endedKey(id) || !e.newValue || visitPreview()) return;
+    toast(SHIFT_ENDED);
+    // Only replace a passive shift board. Keep typed values and dialogs intact.
+    if (S.view==='shift' && !document.querySelector('dialog[open], #app form')) {
+      S.view='refreshing';
+      $('app').replaceChildren(el('p',{class:'note warn',text:SHIFT_ENDED}));
+      start({keepForm:true});
+    }
+  });
+  // Browsers without Web Locks serialise the revision comparison and the
+  // localStorage change inside a readwrite transaction's request callback.
+  // This database contains no draft payloads. Practice tabs share it too.
+  let gateDb;
+  async function serialDraft(change) {
+    if (!visitPreview()) return Outbox.guardDraft(owner(),change);
+    if (hasLocks) return change();
+    if (!gateDb) gateDb = new Promise((resolve,reject)=>{
+      const request=indexedDB.open('qr.draft-guard',1);
+      request.onupgradeneeded=()=>request.result.createObjectStore('gate');
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>resolve(request.result);
+    });
+    const db=await gateDb.catch(e=>{gateDb=null;throw e;});
+    return new Promise((resolve,reject)=>{
+      const tx=db.transaction('gate','readwrite');
+      let result;
+      tx.objectStore('gate').get(0).onsuccess=()=>{
+        try { result=change(); } catch(e) { reject(e); }
+      };
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(tx.error);
+    });
+  }
   const dropDraft = (k,id) => localStorage.removeItem(draftPrefix(k)+id);
-  async function discardStored(k,id) {
+  async function discardStored(k,id,shown) {
     if (!await discardDraft() || S.view!=='shift' || !S.ctx?.openShift ||
         JSON.stringify(k)!==JSON.stringify(shiftKey())) return;
-    const remove=()=>{dropDraft(k,id);renderShift();};
+    const key=draftPrefix(k)+id;
+    const remove=async()=>{
+      const removed=await serialDraft(()=>{
+        if (localStorage.getItem(key)!==shown) return false;
+        localStorage.removeItem(key);
+        return true;
+      });
+      if (S.view==='shift') renderShift();
+      if (!removed) toast(DRAFT_CONFLICT);
+    };
     try {
       if(navigator.locks) await navigator.locks.request('register-draft:'+owner()+':'+id,
         {ifAvailable:true}, lock=>lock ? remove() : toast(DRAFT_BUSY));
-      else remove();
+      else await remove();
     } catch { toast('Draft storage unavailable.'); }
   }
   const DRAFT_USED = 'This draft was already saved or placed on HOLD. Check the shift and Alerts.';
@@ -2046,6 +2167,7 @@
     const open = async () => {
       const state = await Outbox.draftState(own,id);
       if (session!==S.session || visit!==S.visit || S.view!=='shift') return;
+      if (endedHere(S.ctx.openShift?.id)) { toast(SHIFT_ENDED); return; }
       r = drafts(k)[id];
       if (!r || !station.kinds.includes(r.kind)) { renderShift(); return; }
       if (state?.hold) return retryHold(own,id,state.hold,k,station);
@@ -2053,7 +2175,7 @@
         dropDraft(k,id);
         renderShift(); toast(DRAFT_USED); return;
       }
-      renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true});
+      renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true,draftRevision:JSON.stringify(r)});
       const form=$('app').querySelector('form');
       await waitForDraftExit(form);
     };
@@ -2063,11 +2185,16 @@
     } catch { toast('Draft storage unavailable.'); }
   }
   function draftControls(k, station) {
-    const {records,incomplete} = inspectDrafts(k);
-    const rows = Object.entries(records).filter(([,r])=>station.kinds.includes(r.kind)).map(([id,r])=>
-      el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),kindLabel(r.kind),fmtTime(r.at),
+    const {records,incomplete,damaged} = inspectDrafts(k);
+    const rows = Object.entries(records).map(([id,r])=>{
+      const label=el('span',{},raw([kindLabel(r.kind),fmtTime(r.at)].join(' · ')));
+      if (!station.kinds.includes(r.kind)) return el('div',{class:'row'},label,el('span',{text:NOT_OFFERED}),
+        recoverButton({key:draftPrefix(k)+id,text:JSON.stringify(r)}));
+      return el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),label,
         tool('Resume draft',()=>resumeDraft(k,station,id,r)),
-        tool('Discard draft',()=>discardStored(k,id))));
+        tool('Discard draft',()=>discardStored(k,id,JSON.stringify(r))));
+    });
+    for (const row of damaged) rows.push(el('div',{class:'row'},el('span',{text:UNREADABLE}),recoverButton(row)));
     if (incomplete) rows.unshift(el('p',{class:'note warn',role:'alert',text:DRAFT_CHECK}));
     return rows.length?el('section',{class:'card'},el('h2',{text:'Unsent drafts'}),rows):null;
   }
@@ -2207,6 +2334,7 @@
         // R53 (Astra H1): the calendar is read again first. If the production day or the current shift changed while this screen was
         // open, the screen is drawn again with the new day and shift chosen, and the person presses Start again to confirm (the
         // previous day stays offered for a deliberate late start)
+        const previousId=S.ctx.openShift?.id;
         const now = await call('/api/register/context').catch(e => { if (e && e.network) return null; throw e; });
         if (!same()) return;
         // R54 (Astra M1): no answer: the choices stay, and Start is pressed again (for this same day and shift) to start without the check
@@ -2233,16 +2361,24 @@
           }
         }
         const os = S.ctx.openShift;
+        if (now && previousId!==os?.id) {
+          rememberEnd(previousId);
+          await keepContext();
+          if (same()) { await operatorHome(); toast(SHIFT_ENDED); }
+          return;
+        }
         if (os && os.stationCode === station.code && os.productionDate === fd.get('date') &&
             os.shiftCode === fd.get('shift') && (!machinesAtStart() ||
               (os.machineIds?.length === machines.length && machines.every(id=>os.machineIds.includes(id))))) {
           await operatorHome();
           return;
         }
-        const start = () => call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines, app: APP_N } });
+        const start = () => call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines,
+          expectedAttendanceId: os?.id || '00000000-0000-0000-0000-000000000000', app: APP_N } });
         if (os) {
           const result = await withDraftGate(shiftKey(),DRAFT_MOVE,start);
           if (result?.draftError) throw Error(tr(result.draftError));
+          rememberEnd(os.id);
         } else await start();
         const res = await call('/api/register/context?date=' + fd.get('date'));
         if (!same()) return;
@@ -3526,7 +3662,8 @@
       // An in-flight cancellation must take effect immediately, before any awaited read finishes.
       if (!busy && draftChanged() && !await discardDraft()) return;
       if (!live()) return;
-      if (!busy && !updateDraft(true)) { toast('Draft storage unavailable.'); return; }
+      if (!busy && !await updateDraft(true)) { toast(draftFailure); return; }
+      if (!live()) return;
       cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
 
     // R83 follow-up (Fable M5): what the tablet's own check said before Save ("Enter the wheel's casting date.") is cleared as soon as
@@ -3649,7 +3786,14 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
-      if (canDraft && !updateDraft(false) && opts.recovered) { toast(draftFailure); return; }
+      if (canDraft) {
+        busy=true; submit.disabled=true;
+        const written=await updateDraft(false,true);
+        if (!live()) return;
+        if (!written && (draftFailure===HANDED_OVER || opts.recovered || draftFailure===DRAFT_CONFLICT || draftFailure===SHIFT_ENDED)) {
+          busy=false; submit.disabled=false; showEntryError(draftFailure); return;
+        }
+      }
       busy = true; submit.disabled = true;
       try {
         if (opts.amend) {
@@ -3719,7 +3863,7 @@
           }
           // The write committed for the original owner. Only touch the key
           // captured when that form opened, even if another user signed in.
-          const draftRemoved = updateDraft(true);
+          const draftRemoved = await updateDraft(true);
           if (!same()) return;
           if (!draftRemoved) toast('Draft storage unavailable.');
           if (canDraft && visitPreview()) try { localStorage.setItem('practice.used.'+draftId,'1'); } catch {}
@@ -3789,20 +3933,54 @@
     }
     const recoveryPrefix = canDraft ? draftPrefix(k) : '';
     const storageKey = recoveryPrefix+draftId;
-    let draftFailure;
-    function updateDraft(remove) {
-      draftFailure = 'Draft storage unavailable.';
+    let draftFailure, revision=opts.draftRevision ?? null;
+    const draftOwner=owner();
+    let queued=Promise.resolve();
+    function updateDraft(remove, saving=false) {
       if (!canDraft) return true;
-      try {
+      const next=remove ? null : JSON.stringify({kind,rev:Outbox.newId(),
+        payload:clean(kind,{...v,...Object.fromEntries(readForm())}),at:new Date().toISOString()});
+      const change=mark=>{
+        draftFailure='Draft storage unavailable.';
+        const stored=localStorage.getItem(storageKey);
+        // A new form can still save through the outbox if browser storage was
+        // cleared. A recovered revision never has permission to recreate it.
+        if (stored!==revision && !(saving && !opts.recovered && stored===null)) {
+          draftFailure=DRAFT_CONFLICT;
+          return remove; // Leave this form without deleting anyone else's update.
+        }
         if (remove) localStorage.removeItem(storageKey);
-        else if (moving(recoveryPrefix)) { draftFailure = DRAFT_WAIT; return false; }
-        else localStorage.setItem(storageKey,JSON.stringify({kind,
-          payload:clean(kind,{...v,...Object.fromEntries(readForm())}),at:new Date().toISOString()}));
+        else {
+          if (endedHere(visit0)) {
+            draftFailure=saving && localStorage.getItem(endedKey(visit0))==='closed' ? HANDED_OVER : SHIFT_ENDED;
+            return false;
+          }
+          if (mark && (!mark.visit || mark.visit===visit0)) {draftFailure=DRAFT_WAIT;return false;}
+          const transition=moving(recoveryPrefix);
+          if (transition) {draftFailure=transition==='start' ? SHIFT_ENDED : DRAFT_WAIT;return false;}
+          localStorage.setItem(storageKey,next);
+        }
+        revision=next;
         return true;
-      } catch { return false; }
+      };
+      if (!visitPreview()) {
+        queued=queued.then(()=>Outbox.guardDraft(draftOwner,change))
+          .catch(()=>{draftFailure='Draft storage unavailable.';return false;});
+        return queued;
+      }
+      if (hasLocks) {
+        try {return change();} catch {return false;}
+      }
+      queued=queued.then(()=>serialDraft(change)).catch(()=>{draftFailure='Draft storage unavailable.';return false;});
+      return queued;
     }
     if (canDraft) {
-      const autosave = () => { if (!busy && live() && !updateDraft(!draftChanged())) toast(draftFailure); };
+      let lastWarning;
+      const autosave = async () => {
+        if (busy || !live()) return;
+        if (await updateDraft(!draftChanged())) lastWarning=null;
+        else if (live() && lastWarning!==draftFailure) { lastWarning=draftFailure; toast(draftFailure); }
+      };
       form.addEventListener('input',autosave);
       // Text edits are already captured on input. A second write on blur can
       // raise a warning under the pointer between Save's down and up events.
@@ -3826,9 +4004,13 @@
         } else { renderShift(); toast(deskFailure); }
       }
     } : null });
-    if (canDraft) bar.append(tool('Keep draft',()=>{
+    if (canDraft) bar.append(tool('Keep draft',async ()=>{
       if (busy || !live()) return;
-      if (!updateDraft(false)) return toast(draftFailure);
+      if (!await updateDraft(false)) {
+        if (live()) { showEntryError(draftFailure); toast(draftFailure); }
+        return;
+      }
+      if (!live()) return;
       renderShift(); toast('Draft kept on this device. Resume it in the same shift.');
     }));
     const duplicate = el('p', { class: 'note warn', hidden: true, role: 'status', id: 'repeatWarning',
@@ -4164,6 +4346,7 @@
         // B13 (Astra M1): all six fields: this number, this stint, Closed, and the shop, day and shift this Close asked for
         if (!(c && c.closeId === token && c.attendanceId === visit && c.outcome === 'Closed' && c.shopId === station.shopId && c.productionDate === k.date && c.shiftCode === k.shift)) return { outcome: 'unconfirmed', token };
         // B13 (Astra M2): closed on the server; if the tablet cannot record it, the mark stays and the person is told
+        rememberEnd(visit,'closed');
         try { await Outbox.endClose(owner0, token, visit); } catch { return { outcome: 'closedUnrecorded', body: r.body }; }
         return { outcome: 'closed', body: r.body };
       }

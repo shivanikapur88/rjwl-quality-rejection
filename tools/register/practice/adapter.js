@@ -234,7 +234,7 @@ window.fetch=async (url,o={})=>{
 };
 sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
 $('restartDemo').onclick=()=>{if(confirm(msg('Clear the practice entries and restart?','अभ्यास की एंट्रियाँ हटाकर फिर शुरू करें?'))){
- for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recovery.') || k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
+ for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recovery.') || k.startsWith('qr.quarantine.') || k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
  for(const k of Object.keys(sessionStorage)) if(k.startsWith('qr.draft.'))sessionStorage.removeItem(k);
  location.reload();
 }};

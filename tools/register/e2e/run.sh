@@ -103,4 +103,19 @@ node "$ROOT/tools/register/e2e/seed.js" http://127.0.0.1:5091 > "$OUT/seed_r83.j
 eval "$SQLCMD" -b -d ${prefix}_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEADD(day, -30, Timestamp) WHERE Action = 'MACHINE_CREATED'\"" > /dev/null
 node "$ROOT/tools/register/e2e/r83_plant.js" http://127.0.0.1:5091 "$OUT" "$AXE" "--$profile"
 
+# Use the existing disposable legacy profile after the scored screens. These
+# checks change the synthetic operator's attendance. Leave trace mode isolated.
+if [ "$profile" = legacy ]; then
+  (
+    kit=$(mktemp -d "$(realpath "$OUT")/catalogue.XXXXXXXX")
+    cd "$ROOT"
+    node tools/register/practice/fixture.cjs http://127.0.0.1:5091 "$kit"
+    python3 tools/register/practice/build.py "$kit" --catalogue-test
+    node tools/register/practice/r97-catalogue.cjs "$kit/catalogue-test.html"
+    for check in r97-connected r98-connected r98-recovery; do
+      node "tools/register/practice/$check.cjs" http://127.0.0.1:5091
+    done
+  )
+fi
+
 done
