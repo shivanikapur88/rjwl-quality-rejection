@@ -228,7 +228,7 @@ public sealed partial class RegisterTests
     /// verified in one group, 15 approved in one group. While the day is not final (1 pending, 3 awaiting approval, 1 returned, the shift
     /// open) the DPR export leaves the day's row blank and names it as not final: no partial count of 15 reaches the workbook. Once every
     /// booking is decided (the 3 approved, the pending one verified and approved, the returned one corrected by its maker and approved),
-    /// the machines' zero counts confirmed and the shift closed, the export counts all 20 rejections in the day's MR cell (one wheel each),
+    /// the machines' counts confirmed and the shift closed, the export counts all 20 rejections in the day's MR cell (one wheel each),
     /// and the day is listed in X-Register-Days. With <c>R75_EVIDENCE_WB</c> set, both readings are written there as JSON.
     /// </summary>
     [Fact]
@@ -268,10 +268,14 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await Group(fl.SupA, Guid.NewGuid(), Decisions.Verify, (b[18], 2), (b[19], 1))).Status);
         Assert.Equal(HttpStatusCode.OK, (await Group(fl.Pqm, Guid.NewGuid(), Decisions.Approve, (b[18], 2), (b[19], 1))).Status);
         Assert.Equal((20, 0, 20, 20, 0, 0), Counts(await RowOf(fl.Pqm, fl.Cnc, D)));
-        // the machines' counts confirmed (0 produced on this synthetic day) and decided, the shift closed, the other shop-shifts not worked
+        // the machines' counts confirmed (200 on the machine with 20 rejects, zero only on idle machines) and decided, the shift closed, the other shop-shifts not worked
         var h = await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Cnc}&productionDate={D:yyyy-MM-dd}&shiftCode=A");
         foreach (var m in h.Body.GetProperty("machines").EnumerateArray().Where(m => m.GetProperty("state").GetString() == MachineShiftState.CountMissing))
-            await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(m.GetProperty("machineId").GetInt32(), 0));
+        {
+            var machine = m.GetProperty("machineId").GetInt32();
+            var count = machine == fl.M1 ? Prod(machine, 200, fl.Model) : Prod(machine, 0);
+            await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, count);
+        }
         foreach (var (status, who, decision) in new[] { ("Submitted", fl.SupA, Decisions.Verify), ("Verified", fl.Pqm, Decisions.Approve) })
             foreach (var v in (await Get(who, $"/api/register/submissions?shopId={fl.Cnc}&from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}&shift=A&status={status}")).Body.EnumerateArray())
             {

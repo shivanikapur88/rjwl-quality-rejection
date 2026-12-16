@@ -31,6 +31,10 @@ const path = require('node:path');
     }));
     const draft = await pages[0].evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.'))));
     assert.equal(Object.keys(JSON.parse(draft)).length, 1);
+    const id = Object.keys(JSON.parse(draft))[0];
+    await pages[1].waitForFunction(async id => (await navigator.locks.query()).held.some(
+      l=>l.name.startsWith('register-draft:') && l.name.endsWith(':'+id)), id);
+    console.log('PASS original form owns the draft lock');
     // Practice uses a separate simulated shift per tab. Copy only the draft map
     // into the destination stint and redraw the shift before pressing Resume.
     await Promise.all(pages.map(async page => {
@@ -40,6 +44,10 @@ const path = require('node:path');
         sessionStorage.setItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.')), data);
         const fetch = window.fetch;
         window.sentNumbers = [];
+        const toast = document.querySelector('#toast');
+        new MutationObserver(()=>{
+          if (!toast.hidden && toast.innerText.includes('already open in another tab')) window.sawBusy = true;
+        }).observe(toast,{childList:true,subtree:true,attributes:true});
         window.fetch = (address, options) => {
           if (options?.method === 'POST' && String(address).endsWith('/submissions'))
             window.sentNumbers.push(JSON.parse(options.body).submissionId);
@@ -51,7 +59,7 @@ const path = require('node:path');
       await button(page, 'Resume draft');
     }));
     const opened = page => page.locator('#app form').count();
-    await Promise.all(pages.map(p=>p.waitForFunction(()=>document.querySelector('#app form') || document.body.innerText.includes('already open in another tab'))));
+    await Promise.all(pages.map(p=>p.waitForFunction(()=>document.querySelector('#app form') || window.sawBusy)));
     const flags=await Promise.all(pages.map(opened));
     assert.equal(flags[0]+flags[1],1);
     const owner=pages[flags.indexOf(1)], other=pages[flags.indexOf(0)];

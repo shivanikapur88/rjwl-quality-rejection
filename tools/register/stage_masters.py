@@ -29,8 +29,10 @@ def displayed(cell):
 
 
 def sections(ws):
+    # Accept a header in row 1 followed immediately by data, or the standard row 2 header.
+    first = 2 if 'MODEL' in key(ws['A1'].value) and 'CAVITY' in key(ws['B1'].value) and 'MODEL' not in key(ws['A2'].value) else 3
     rows = []
-    for row in ws.iter_rows(min_row=3):
+    for row in ws.iter_rows(min_row=first):
         if any(c.value is not None for c in row[2:]):
             raise ValueError(f"Unmapped field at row {row[0].row}")
         left, right = map(displayed, row[:2])
@@ -120,9 +122,12 @@ def stage(source, equipment, destination):
             shop, cell, machine = [read(i,j) for j in (1,2,3)]
             fields = {field: read(i,j) for field,j in extra.items()}
             number = key(machine)
-            if number and (code, number) in seen:
+            if number and (number == key(ws.cell(1,3).value) or number in ('MACHINE','MACHINE NO','MACHINE NUMBER')):
+                raise ValueError(f"Repeated machine header at {code} row {i}")
+            identity = number.lstrip('0') or '0' if number.isdecimal() else number
+            if number and identity in seen:
                 raise ValueError(f"Duplicate machine at {code} row {i}")
-            seen.add((code, number))
+            seen.add(identity)
             machines.append((code, shop, cell, machine, i,
                              "Mapping pending" if number else "Number missing", *(fields.get(f) for f in
                              ('Station','Models','Active','From','Until','Name','Restriction','Notes'))))

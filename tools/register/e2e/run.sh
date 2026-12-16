@@ -21,6 +21,7 @@ export ConnectionStrings__PreEntries="$QR_SQL;Database=QRREG_Master" ConnectionS
 export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
 # R55: the walkthrough exercises the earlier one-step review; the two-level workflow has its own checks (r55_workflow.js)
 export Register__ApprovalLevels=1
+export Register__HistoricalFixture=true
 export Register__SyntheticData=true Register__Enabled=true ASPNETCORE_URLS=http://127.0.0.1:5091 ASPNETCORE_ENVIRONMENT=Development
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api.log" 2>&1) & API=$!
 trap 'kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true' EXIT
@@ -71,6 +72,7 @@ eval "$SQLCMD" -b -d QRR77_Master -Q "\"UPDATE qa.AuditLog SET Timestamp = DATEA
 node "$ROOT/tools/register/e2e/r77_rehearsal.js" http://127.0.0.1:5091 "$OUT"
 # R83 (plant profile): the screens the plant reviews, on FRESH databases of its own (QRR83_*): S1/S2 only (db/21 before the API
 # starts), two levels, one wheel per punch, cavity required with an unreadable cavity kept on HOLD, the casting date on Machine Shop
+unset Register__HistoricalFixture
 # MR and CRAM rejects, and no machine list at Start (r83_plant.js).
 kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true
 unset Register__ReviewRows__RowPage Register__ReviewRows__ReadPage R77_DATABASE

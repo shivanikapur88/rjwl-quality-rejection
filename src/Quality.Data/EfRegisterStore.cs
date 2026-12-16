@@ -704,6 +704,13 @@ public sealed class EfRegisterStore : IRegisterStore
         return s;
     }
 
+    public Task<List<ReportHold>> ReportHoldsAsync(List<int> shops, DateOnly first, DateOnly end, string shift) =>
+        _db.RegisterIssues.AsNoTracking().Where(x => x.Issue == 8 && x.Date >= first && x.Date < end &&
+            shops.Contains(x.ShopId) && (shift == "S1+S2" ? x.Shift == "S1" || x.Shift == "S2" : x.Shift == shift))
+            .OrderBy(x => x.Created).ThenBy(x => x.Id)
+            .Select(x => new ReportHold(x.Date, x.Shift, x.Station, x.Created, x.Resolved, x.FinishedAt,
+                x.BookingId, x.EffectiveId, x.EffectiveVersion)).ToListAsync();
+
     public async Task<(int Open, int Confirmed)> HoldCountsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
     {
         var flags = await _db.RegisterIssues.AsNoTracking().Where(x => x.Issue == 8 && x.FinishedAt == null &&

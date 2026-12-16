@@ -17,6 +17,14 @@ with TemporaryDirectory() as t:
         a.append(['Shop','Cell','Machine'])
         a.append(['SYN','A',7]);a['C2'].number_format='000'
     m.save(p/'shop.xlsx')
+    try:
+        stage(p/'model.xlsx',p/'shop.xlsx',p/'duplicate.xlsx')
+    except ValueError as error:
+        assert 'Duplicate machine' in str(error)
+    else:
+        raise AssertionError('A machine listed on both tabs must be reconciled')
+    a['C2']=8
+    m.save(p/'shop.xlsx')
     stage(p/'model.xlsx',p/'shop.xlsx',p/'review.xlsx')
     out=load_workbook(p/'review.xlsx')
     c=out['Machines']['D3']
@@ -49,7 +57,7 @@ with TemporaryDirectory() as t:
     a['C2']='=5+2'
     refused()
     print('PASS totals, unexpected rows, unsupported formats and formula refusal')
-    a['C2']=7
+    a['C2']=8
     a['C2'].number_format='000'
     from datetime import date
     for j, (label,value) in enumerate([('Station','SYN-01'),('Models','SYN-M'),('Status','Inactive'),

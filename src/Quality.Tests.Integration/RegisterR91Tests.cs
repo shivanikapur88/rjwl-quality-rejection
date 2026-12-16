@@ -34,6 +34,16 @@ public sealed partial class RegisterTests
             new {bookingId=first,effectiveId=first,effectiveVersion=1})).StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await Submit(f.OpM,"MC-LINE",day,"A","Rejection",tagged)).Status);
 
+        // A fresh issue with the same physical tag must have an independent owner and closure.
+        var secondHold = hold with { id=Guid.NewGuid(), date=day, shift="A" };
+        var secondUrl=path+"/"+secondHold.id;
+        Assert.Equal(HttpStatusCode.OK,(await f.OpM.PostAsJsonAsync(path,secondHold)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,(await f.SupA.PostAsJsonAsync(secondUrl+"/resolve",new {cavity="S1"})).StatusCode);
+        var second=await Book();
+        Assert.Single((await f.SupA.GetFromJsonAsync<System.Text.Json.JsonElement[]>(secondUrl+"/candidates"))!);
+        Assert.Equal(HttpStatusCode.OK,(await f.SupA.PostAsJsonAsync(secondUrl+"/finish",
+            new {bookingId=second,effectiveId=second,effectiveVersion=1})).StatusCode);
+
         var u = await F.CreateUserAsync("PlantQualityManager", "GDC", "CNC");
         using var signer = ClientFor(f.App, await F.LoginAsync(u.Username, u.Password));
         var amendment = await Submit(f.Pqm,"MC-LINE",day,"A","Rejection",tagged with { Remarks = "checked" },amends:first,reason:"review");

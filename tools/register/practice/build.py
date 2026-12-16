@@ -11,6 +11,8 @@ h=(r/'index.html').read_text()
 h=re.sub(r'<link .*?>|<script src=.*?</script>','',h)
 h=h.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">""")
 h=h.replace('</head>', '<style>'+(r/'register.css').read_text()+(d/'practice.css').read_text()+'''</style></head>''').replace('<body>','<body>'+(d/'top').read_text())
+# Review attributions belong in source comments only, never in a shipped example.
+h = h.replace('Astra ', 'Review ')
 for i,f in [('blank',out/'Machine-master-blank.xlsx'),('example',out/'Worked-shift.xlsx'),('overview',out/'Management-review.xlsx')]:
  mime='application/pdf' if i=='shots' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
  h=h.replace(f'<a id="{i}">',f'<a id="{i}" download="{f.name}" href="data:{mime};base64,{b64encode(f.read_bytes()).decode()}">')
@@ -18,6 +20,8 @@ a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture)).replac
 scripts=[a]+[(r/'b14'/n).read_text() for n in ['i18n.js','outbox.js','register.js']]
 js=''
 for script in scripts:
+ script=script.replace("सभी एंट्री सर्वर तक पहुँच गई हैं", "अभ्यास की कतार खाली है। कोई डेटा नहीं भेजा गया।")
+ script=script.replace("Astra's", "Previous").replace("Astra", "Review")
  script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Preview handover', onclick: () => ask({ title: 'Confirm handover and close', body: [el('p',{text:placeText(station.code,k.date,k.shift)}), el('p',{text:'Check your entries. Closing confirms your handover and ends your shift at this station.'}), el('p',{class:'note warn',text:'Preview only. Your practice shift stays open.'})], okText:'Done', noCancel:true })").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam87-practice-'+practiceId").replace("'qr.","'s87.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
  script=script.replace("const visitPreview = () => false;", "const visitPreview = () => true;")
  if 'function managementPanel(' in script:

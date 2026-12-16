@@ -2,7 +2,7 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R91-Browser-Kit.zip') as z:
+with ZipFile('Sam-R94-Browser-Kit.zip') as z:
  assert len(z.namelist())==35 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
@@ -32,20 +32,34 @@ with ZipFile('Sam-R91-Browser-Kit.zip') as z:
  print('PASS 35 files, 28 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R91-Browser-Kit.zip') as z:
+with ZipFile('Sam-R94-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
- assert len(w.sheetnames)==9
+ assert len(w.sheetnames)==18
  for t in data['tables']:
   sh=w[t['name']]
   assert sh.column_dimensions['A'].width==32
   for i,row in enumerate([t['columns']]+t['rows'],6):
    assert [c.value for c in sh[i]][:len(row)]==row
-print('PASS management workbook against all browser tables')
-with ZipFile('Sam-R91-Browser-Kit.zip') as z:
+  if t['rows']:
+   assert sh.auto_filter.ref and sh.auto_filter.ref.endswith(str(6+len(t['rows'])))
+  line=9+len(t['rows'])
+  for part in t['breakdown']:
+   assert sh.cell(line,1).value==part['name'],(sh.title,line,part['name'])
+   for i,row in enumerate([part['columns']]+part['rows'],line+1):
+    assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i,row)
+   line+=3+max(1,len(part['rows']))
+ assert len(w['Machine defect heatmap'].conditional_formatting)>=3
+ assert [c.value for c in w['DPR reconciliation'][7]][1:7]==[6,6,200,200,4,'Matched']
+ assert [c.value for c in w['Executive summary'][7]][1:6]==[200,4,6,3.06,3]
+ assert w['Stage performance']['E7'].value==2
+print('PASS management workbook against all browser tables and breakdowns')
+with ZipFile('Sam-R94-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)
  assert '3.06%' in s and '3.00%' in s and 'Operator Practice' not in s
+ assert not re.search(r"NaN|Infinity|undefined",s)
+ assert len(re.findall(r"\bYes\b",s))==4 and re.search(r"\bNo\b",s)
  for t in data['tables']:assert t['name'] in s,t['name']
  for stage in ['PT','FI','PO','GDC','MC']:
   assert stage+' |' in s,stage
@@ -56,4 +70,4 @@ with ZipFile('Sam-R91-Browser-Kit.zip') as z:
  for p in pdf:
   for line in p.get_text('blocks'):
    assert line[0]>=0 and line[2]<=p.rect.width+0.1 and line[3]<=p.rect.height+0.1
- print('PASS management PDF, all nine sections, page bounds, frozen headings and percentage point display')
+ print('PASS management PDF, all eighteen sections, page bounds, frozen headings and percentage point display')

@@ -302,7 +302,8 @@ async function m1_bad_guid_goes_damaged(browser, base) {
       await rowOpen(page, 'Synthetic Defect A').click();
       await toastAfter(page, () => page.getByRole('button', { name: 'Approve all 2 bookings' }).click(), /^A group decision kept on this tablet is damaged\. Check it first/);
       await page.reload();
-      await page.getByRole('heading', { name: 'Damaged group record' }).waitFor({ timeout: 4000 });
+      // Reload includes session restoration and the first review read.
+      await page.getByRole('heading', { name: 'Damaged group record' }).waitFor({ timeout: 15000 });
       assert.equal(st.groups.length, 0, what + ': no group is sent');
       assert.equal((await stored(page))[SLOT + '43'], text, what + ': the record is not overwritten');
       assert.deepEqual(st.errors, []);

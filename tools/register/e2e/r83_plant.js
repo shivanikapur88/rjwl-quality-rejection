@@ -124,7 +124,7 @@ async function sent(page) {
     await shot(gp, 'r83_02_operator_start', 'tablet', 'Plant profile: a Quality maker starts the shift with the station and the shift (S1 or S2) only; there is no machine list, the machine is named on each entry.');
     await shot(gp, 'r83_02_operator_start', 'phone', 'Plant profile: the start screen on a phone (S1 and S2 only, no machine list).');
     await axe(gp, 'plant-profile start');
-    if (strict) await radio(gp, 'shift', cal.currentShift);
+    await radio(gp, 'shift', cal.currentShift);
     await startHere(gp);
     const head = await text(gp);
     // R83 follow-up (Astra R83 M2): with no machine list at Start, the server recorded the station's machines in service for the shift
@@ -145,9 +145,13 @@ async function sent(page) {
     check('traceability profile matches this phase', ctx.stageTraceability === strict);
     if (!strict) {
     check('MR form: the casting date of the wheel is asked', (await gp.locator('input[name=castingDate]').count()) === 1 && (await gp.locator('input[name=castingShift]').count()) === 0);
-    // R83 follow-up (Astra R83 M3): the time kept is the server's receipt time, and the note says so
-    check('MR form: the detection day and shift are shown, and the time is said to be when the server receives the entry', /Detected: .+, shift S[12]\. The time recorded is when the server receives this entry: at Save when the tablet is online, later if it is offline\./.test(await text(gp)));
+    check('Detection is automatic with legacy casting rules too', ctx.automaticDetection &&
+      await gp.locator('#whenFound').evaluate(n=>n.readOnly && !!n.value) && /Save records the tablet time even offline/.test(await text(gp)));
     }
+    const capture = shift => {
+      const detectedLocal = day + (shift==='S1'?'T06:00':'T18:00');
+      return {detectedLocal,detectionShift:shift,deviceCapturedAt:new Date(detectedLocal+':00+05:30').toISOString(), detectionSource:'tablet'};
+    };
     const mcMachine = await gp.locator('input[name=machineId]').first().getAttribute('value');
     await radio(gp, 'machineId', mcMachine);
     await gp.locator('input[name=defect]').first().check();
@@ -158,13 +162,13 @@ async function sent(page) {
     await pickDie(gp, '2');
     if (strict) {
       const shift = stint.shiftCode;
-      const found = day + (shift === 'S1' ? 'T06:00' : 'T18:00');
+
       const post = payload => call(mk,'POST','/api/register/submissions',{
         submissionId:require('crypto').randomUUID(),kind:'Rejection',stationCode:'MC-LINE',
-        productionDate:day,shiftCode:shift,payload,app:14});
+        productionDate:day,shiftCode:shift,payload,queued:true,app:14});
       const good = {machineId:Number(mcMachine),category:'MR',detectionStage:'MC',sourceStage:'MC',
         quantity:1,defect:mrDefect,modelId:model.id,bookingPoint:'3A',dieId:die['2'],
-        detectedLocal:found,castingDate:day,castingShift:'S1'};
+        ...capture(shift),castingDate:day,castingShift:'S1'};
       for(const field of ['castingShift','castingDate','dieId','detectedLocal']){
         const result=await post({...good,[field]:null});
         check('strict profile refuses missing '+field,result.status===400,result.body?.code);
@@ -173,13 +177,14 @@ async function sent(page) {
       check('future casting refused',invalid.status===400);
       check('detection is automatic',await gp.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value));
       await gp.fill('[name=castingDate]',day); await settle(gp);
-      if(shift==='S1'){
-        const later=await post({...good,castingShift:'S2'});
+      // Even in S2, a detection before S2 cannot claim a wheel cast in S2.
+      const later=await post({...good,...capture('S1'),castingShift:'S2'});
         check('later casting shift refused',later.status===400 && later.body.code==='casting_window');
+      if(shift==='S1'){
         await radio(gp,'castingShift','S2');
         await gp.locator('#app form button[type=submit]').click();
         await gp.getByText(/Choose a casting shift that had started/).first().waitFor();
-      }
+      } else console.log('SKIP: S1-only tablet warning during S2. API chronology was checked.');
       await radio(gp,'castingShift','S1');
       const receipt=gp.waitForResponse(r=>r.url().endsWith('/submissions')&&r.request().method()==='POST');
       await gp.locator('#app form button[type=submit]').click();
@@ -204,14 +209,16 @@ async function sent(page) {
     await gp.locator('input[name=castingDate]').fill(castDay); await settle(gp);
     // R83 follow-up (Fable M5): the message is gone once the date is filled, and the day is said in words under the date box
     check('MR form: filling the casting date clears "Enter the wheel\'s casting date."', await gp.locator('#app form p.error').isHidden());
-    const found = day + (stint.shiftCode === 'S1' ? 'T06:00' : 'T18:00');
-    await gp.fill('#whenFound',found);
+    const punch = gp.waitForRequest(r=>r.url().endsWith('/submissions') && r.method()==='POST');
     const castSaid = (await gp.locator('#castingDateSaid').innerText()).trim();
     check('MR form: the chosen casting date is written out under the box (never only dd/mm or mm/dd)', /^Casting date: \w{3},? \d{1,2} \w{3} \d{4}$/.test(castSaid), castSaid);
     await shot(gp, 'r83_03_operator_reject_form', 'tablet', 'Plant profile: a Machine Shop MR reject: machine, defect, one wheel, model, cavity (with the HOLD rule for an unreadable cavity), casting date, and the detection day and shift (time taken at Save).');
     await shot(gp, 'r83_03_operator_reject_form', 'phone', 'Plant profile: the Machine Shop MR reject form on a phone.');
     await axe(gp, 'plant-profile MR reject form');
     await gp.locator('#app form button[type=submit]').click(); await gp.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(gp);
+    const saved = (await punch).postDataJSON().payload;
+    const found = saved.detectedLocal;
+    check('Legacy casting saves tablet provenance', saved.detectionSource==='tablet' && Number.isFinite(Date.parse(saved.deviceCapturedAt)));
     const after = await text(gp);
     check('R87: detection time is present after server receipt', after.includes(found.replace('T',' ')));
     check('R85: the maker subtotal names the chosen MR defect and its quantity',
@@ -221,8 +228,8 @@ async function sent(page) {
 
     // ---- 3. the server's rules, through the API (synthetic): HOLD refusal, casting date after the find, no casting shift at MC
     const shiftCode = (/Shift (S[12])/.exec(head) || [])[1];
-    const post = payload => call(mk, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'MC-LINE', productionDate: day, shiftCode, payload, app: 14 });
-    const base = { machineId: Number(mcMachine), category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: mrDefect, modelId: model.id, bookingPoint: '3A' };
+    const post = payload => call(mk, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'MC-LINE', productionDate: day, shiftCode, payload, queued:true, app: 14 });
+    const base = { ...capture(shiftCode), machineId: Number(mcMachine), category: 'MR', detectionStage: 'MC', sourceStage: 'MC', quantity: 1, defect: mrDefect, modelId: model.id, bookingPoint: '3A' };
     const invalidTime = await post({...base, dieId:die['1'], castingDate:castDay, detectedLocal:castDay+'T06:00'});
     check('R87: detection outside the shift is refused',invalidTime.status===400 && invalidTime.body.code==='detection_time');
     let r = await post({ ...base, cavityUnreadable: true, castingDate: castDay });
@@ -238,7 +245,7 @@ async function sent(page) {
 
     // ---- 4. PT CRAM: no machine, the casting date and the casting shift (S1/S2), cavity with the HOLD rule
     const b = await actor(browser, 'tablet'); const pp = b.page;
-    await signIn(pp, 'op83.pt'); await startHere(pp);
+    await signIn(pp, 'op83.pt'); await radio(pp,'shift',cal.currentShift); await startHere(pp);
     await openAction(pp, 'Reject');
     const castShifts = await pp.locator('input[name=castingShift]').evaluateAll(es => es.map(e => e.value));
     check('PT form: the casting shift choices are S1 and S2 only', JSON.stringify(castShifts) === '["S1","S2"]', JSON.stringify(castShifts));
@@ -277,8 +284,8 @@ async function sent(page) {
     const pt = await login('op83.pt');
     const ptCtx = ok(await call(pt, 'GET', '/api/register/context'), 'pt context').context || {};
     const ptShift = (ptCtx.openShift || {}).shiftCode;
-    const ptBase = { category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, modelId: model.id, dieId: die['3'], castingDate: castDay, bookingPoint: '4' };
-    const ptPost = payload => call(pt, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'PT-INSP', productionDate: day, shiftCode: ptShift, payload: { ...ptBase, defect: 'POROSITY', ...payload }, app: 14 });
+    const ptBase = { ...capture(ptShift), category: 'CRAM', detectionStage: 'PT', sourceStage: 'GDC', quantity: 1, modelId: model.id, dieId: die['3'], castingDate: castDay, bookingPoint: '4' };
+    const ptPost = payload => call(pt, 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind: 'Rejection', stationCode: 'PT-INSP', productionDate: day, shiftCode: ptShift, queued:true, payload: { ...ptBase, defect: 'POROSITY', ...payload }, app: 14 });
     r = await ptPost({ castingShift: 'A' });
     check('server: a PT reject naming retired shift A as the casting shift (cast after the S1/S2 cutover) is refused', r.status === 400 && JSON.stringify(r.body).includes('casting_shift_not_in_force'), r.status + ' ' + JSON.stringify(r.body).slice(0, 240));
     r = await ptPost({ castingShift: 'S1', dieId: null });

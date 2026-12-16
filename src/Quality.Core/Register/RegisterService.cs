@@ -115,6 +115,8 @@ public interface IRegisterStore
         foreach (var r in roots.Distinct()) all[r] = await ChainAsync(r);
         return all;
     }
+    Task<List<ReportHold>> ReportHoldsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
+        => Task.FromResult(new List<ReportHold>());
     Task<(int Open, int Confirmed)> HoldCountsAsync(List<int> shops, DateOnly first, DateOnly end, string shift)
         => Task.FromResult((0,0));
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
@@ -179,8 +181,9 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
     bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
-    bool? StageTraceabilitySetting = null)
+    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null)
 {
+    public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => StageTraceabilitySetting ?? false;
     /// <summary>R83 (plant, Sam's review 14 Dec): Quality makers cannot tell which machines are running, so under the plant workflow
     /// (two levels) the Start screen asks for no machines: the shift starts with every machine of the station in service, and each
@@ -201,6 +204,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// <summary>R83 follow-up (Astra R83 M4, Fable L6): why the month-end settings may not start the server, or null. Lock days are 0 or
     /// more (a negative value no longer means "off": leave it unset); HOD days need lock days and are at least as many.</summary>
     public string? MonthEndProblem() =>
+        HoldBookingDays < 0 ? "HoldBookingDays cannot be negative." :
         MonthEndLockDays is < 0 ? "Register:MonthEndLockDays is 0 or more (leave it unset for no month-end lock)."
         : MonthEndHodDays is int h && (h < 0 || MonthEndLockDays is not int l || h < l)
             ? "Register:MonthEndHodDays needs Register:MonthEndLockDays, and may not be before it (0 or more, at least the lock days)." : null;
@@ -262,7 +266,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
 /// <param name="App">B9 (Astra H1): the register app's version (<see cref="RegisterApp.Current"/>); an operator's entry from an
 /// older version is refused (<c>app_out_of_date</c>) so that a tab left open on an old version cannot add a correction.</param>
 public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null,
-    Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
+    Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null, bool Queued = false);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
 public static class RegisterApp
@@ -485,7 +489,7 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false,
     bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
     bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
-    CastingSchedule? CastingShifts = null, bool StageTraceability = false);
+    CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null);
 /// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
 /// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
 /// shifts in force on every date.</summary>
@@ -534,7 +538,7 @@ public sealed class RegisterService
     private bool Hold => _options.CavityRequired && !_options.UnreadableCavityAllowed;
     /// <summary>R52: the plant's production day now (its shift calendar: the day starts at the first shift); the UTC date without one.</summary>
     private async Task<DateOnly> ProductionDayAsync() => await ProductionDayAsync(Now);
-    private async Task<DateOnly> ProductionDayAsync(DateTime at) => _calendar is null ? DateOnly.FromDateTime(at) : (await _calendar.GetAsync()).Resolve(at).ProductionDate;
+    internal async Task<DateOnly> ProductionDayAsync(DateTime at) => _calendar is null ? DateOnly.FromDateTime(at) : (await _calendar.GetAsync()).Resolve(at).ProductionDate;
     private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg) => ServiceResult<T>.Fail(k, code, msg);
     private static ServiceResult<T> Fail<T>(ErrorKind k, string code, string msg, params string[] args) => ServiceResult<T>.Fail(k, code, msg, args);
     public static string RoleOf(CurrentUser u) => RegisterRoleMap.For(u.Role);
@@ -670,14 +674,25 @@ public sealed class RegisterService
     private static bool IsDownstream(Station station) =>
         station.Stage is Stages.PostOps or Stages.PreTreatment or Stages.Final;
 
-    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, string shiftCode, RegisterPayload? before = null)
+    private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, string shiftCode, RegisterPayload? before = null, bool queued = false)
     {
         if (kind == RegisterKinds.Production)
         {
-            var downstream = _options.StageTraceability && IsDownstream(station);
+            // A profile change must never turn PO/PT/FI output into casting production.
+            var downstream = IsDownstream(station) && (_options.StageTraceability || before?.ProductionStage != null);
             if (p.ProductionStage != (downstream ? station.Stage : null) ||
                 (_options.StageTraceability && station.Stage != Stages.Gdc && (p.DieId != null || p.CavityUnreadable == true)))
                 return ("production_stage", "Check the production station and cavity.", []);
+        }
+        if (kind != RegisterKinds.Rejection && (p.DetectionShift != null || p.DeviceCapturedAt != null || p.DetectionSource != null))
+            return ("detection_time", "Only a rejection carries a detection time.", []);
+        if (kind == RegisterKinds.Rejection)
+        {
+            if (before != null && (p.DetectedLocal != before.DetectedLocal || p.DeviceCapturedAt != before.DeviceCapturedAt ||
+                p.DetectionSource != before.DetectionSource || p.DetectionShift != before.DetectionShift))
+                return ("detection_locked", "Keep the original detection time when correcting a booking.", []);
+            if (before == null && _options.AutomaticDetection && string.IsNullOrWhiteSpace(p.DetectedLocal))
+                return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
         }
         if (_options.StageTraceability && kind == RegisterKinds.Rejection)
         {
@@ -693,10 +708,26 @@ public sealed class RegisterService
             {
                 var window = schedule.ShiftWindow(productionDate, shiftCode);
                 var instant = schedule.ToUtc(local);
-                if (_options.StageTraceability && p.CastingDate == productionDate && p.CastingShift is { } casting &&
-                    (!schedule.HasWindow(casting, productionDate) || schedule.ShiftWindow(productionDate, casting).FromUtc > instant))
+                // Booking attribution can change on rebook. Detection stays on the original
+                // wheel and cannot move with that attribution, even on subsequent corrections.
+                var found = schedule.Resolve(instant);
+                if (p.CastingDate > found.ProductionDate)
+                    return ("casting_after_detection", "The casting date is after the day the reject was found.", []);
+                if (p.CastingDate == found.ProductionDate && p.CastingShift is { } casting &&
+                    (!schedule.HasWindow(casting, found.ProductionDate) || schedule.ShiftWindow(found.ProductionDate, casting).FromUtc > instant))
                     return ("casting_window", "Choose a casting shift that had started by the detection time.", []);
-                valid = instant >= window.FromUtc && instant < window.ToUtc && instant <= Now;
+                valid = before != null || instant >= window.FromUtc && instant < window.ToUtc && instant <= Now;
+                if (before == null && _options.AutomaticDetection && valid &&
+                    (p.DetectionShift != found.ShiftCode || productionDate != found.ProductionDate || shiftCode != found.ShiftCode))
+                    return ("detection_capture", "Check the tablet clock and start the current shift before saving.", []);
+                // Absolute capture and the plant-local minute must agree, including overnight.
+                // An offline receipt can arrive much later. It cannot attest to device authenticity.
+                if (valid && before == null && (_options.AutomaticDetection || p.DeviceCapturedAt != null || p.DetectionSource != null) &&
+                    (p.DetectionSource != "tablet" || !DateTimeOffset.TryParseExact(p.DeviceCapturedAt, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'",
+                         System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var stamp) ||
+                     stamp.UtcDateTime < instant || stamp.UtcDateTime >= instant.AddMinutes(1) || stamp.UtcDateTime > Now.AddMinutes(2) ||
+                     stamp.UtcDateTime < (queued ? Now.AddDays(-30) : Now.AddMinutes(-5))))
+                    return ("detection_capture", "Check the tablet clock and start the current shift before saving.", []);
             }
             if (!valid) return ("detection_time", "Choose a detection time in this shift, no later than now.", []);
         }
@@ -976,6 +1007,9 @@ public sealed class RegisterService
             if (!Tagged(row) && row.AmendsSubmissionId == null) continue;
             var root = await RootOfAsync(row);
             if (!Tagged(root) && !Tagged(row)) continue;
+            // An earlier closed use of this tag is permanently bound to its own root.
+            if (root.SubmissionId != owner && (await _store.FindHoldAsync(shop, key, root.SubmissionId))?.BookingId == root.SubmissionId)
+                continue;
             if (root.SubmissionId != owner || closing && row.Status != SubmissionStatus.Approved) return false;
         }
         return true;
@@ -1000,6 +1034,7 @@ public sealed class RegisterService
             if (fresh == null || fresh.Id != h.Id) return false;
             h = fresh;
         }
+        if (root == null && _options.HoldBookingDays is int limit && day.DayNumber - h.Day.DayNumber > limit) return false;
         if (h.Resolved == null || h.Cavity == null || h.Tag.ToUpperInvariant() != tag ||
             h.Station != station || day < h.Day || (day == h.Day && h.Shift != shift) || root?.CreatedAt < h.Resolved) return false;
         if (!reversal && (payload.Quantity != 1 || payload.ModelId != h.ModelId ||
@@ -1117,7 +1152,7 @@ public sealed class RegisterService
             // R63 (Astra R62 H4): "keeps the wheel" is judged against the booking IN FORCE (its latest approved amendment), not the row named
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
-            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null);
+            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -1476,7 +1511,11 @@ public sealed class RegisterService
         foreach (var day in rebookDays)
             if (await MonthClosedAtAsync(day, checkAt)) return Fail<SubmissionView>(ErrorKind.Forbidden, "month_closed", MonthClosed(day));
         if (!(await _master.GetShiftDefinitionsAsync()).Any(x => x.ShiftCode == r.ShiftCode && x.IsActive)) return Fail<SubmissionView>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
-        var errors = RegisterValidation.Validate(s.Kind, r.Payload, _options.StageTraceability);
+        if (s.Kind == RegisterKinds.Rejection && (s.Current.DetectedLocal != r.Payload.DetectedLocal ||
+            s.Current.DeviceCapturedAt != r.Payload.DeviceCapturedAt || s.Current.DetectionSource != r.Payload.DetectionSource ||
+            s.Current.DetectionShift != r.Payload.DetectionShift))
+            return Fail<SubmissionView>(ErrorKind.Validation, "detection_locked", "A rebooked entry keeps the time the reject was found.");
+        var errors = RegisterValidation.Validate(s.Kind, r.Payload, _options.StageTraceability, s.Current);
         if (errors.Count == 0) errors = RegisterCatalogue.Check(await _store.GetDefectsAsync(), station, s.Kind, r.Payload, _options.Points);
         if (errors.Count == 0) errors = RegisterMasterRules.Check(await _store.GetModelsAsync(), station, s.Kind, r.Payload, Hold);
         if (errors.Count == 0) errors = PunchRules.Check(_options, s.Kind, r.Payload, s.Current);
@@ -2620,7 +2659,7 @@ public sealed class RegisterService
             new RegisterLayout(_options.Points, _options.ReviewTeams, BookingPoints.ReworkGroups), _options.OneWheelPerPunch, _options.CavityRequired, _options.UnreadableCavityAllowed, _options.LeakNoRetest,
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
-            CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability));
+            CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow()));
     }
 
     /// <summary>R84 (Astra R83 follow-up M3): the schedule a casting shift is chosen from, by casting date (see <see cref="CastingSchedule"/>).
@@ -2679,6 +2718,7 @@ public sealed class RegisterService
         int toVerify = pending - adjustments - (_options.TwoLevel ? anotherHod : 0);
         int missing = machines.Count(m => m.State == MachineShiftState.CountMissing), unconfirmed = machines.Count(m => m.State == MachineShiftState.ZeroRejectsUnconfirmed);
         var ex = new List<string>();
+        if (machines.Any(m => m.State == MachineShiftState.Conflict)) ex.Add(MachineShiftState.Conflict);
         if (toVerify > 0) ex.Add(_options.TwoLevel ? $"{toVerify} pending for verification" : $"{toVerify} awaiting approval");
         if (anotherHod > 0) ex.Add($"{anotherHod} corrected by the HOD after month-end, awaiting another HOD");
         if (verified > 0) ex.Add($"{verified} verified and awaiting approval");

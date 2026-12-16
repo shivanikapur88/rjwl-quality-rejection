@@ -15,13 +15,13 @@ for (const [stage, name, id] of [['PT','Pre-treatment',301],['FI','Final inspect
  station.machines=[{id,code:'SYN-'+stage+'1',name:'Synthetic '+stage}];
  station.kinds.push('Production');
 }
-Object.assign(c,{stageTraceability:true,displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
+Object.assign(c,{stageTraceability:true,automaticDetection:true,displayName:'Practice',userId:7,people:[],stations:data.stations,openShift:null,shops:data.stations.map(s=>({id:s.shopId,name:s.name,code:s.stage})),castingShifts:{cutover:c.castingShifts.cutover,before:['S1','S2']}});
 for (const st of data.stations)st.kinds=st.kinds.filter(k=>k!=='Transfer');
 const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R91 · ऑपरेटर अभ्यास');
+ put('.trybar b','R94 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -170,7 +170,7 @@ window.fetch=async (url,o={})=>{
    if(!r?.resolved || !b.released || b.bookingId)return ok({},409);
    if(list.some(({submission:s})=>s.shopId===r.shop && s.productionDate===r.date &&
       s.shiftCode===r.shift && s.versions.at(-1).payload.holdTag?.trim().toUpperCase()===r.ref.toUpperCase()))
-     return ok({code:'hold_mismatch'},409);
+     return ok({code:'hold_mismatch',args:[]},409);
    r.finishedAt=new Date().toISOString();return ok(r);
  }
  if(p.endsWith('/shift/start')){
@@ -205,7 +205,7 @@ window.fetch=async (url,o={})=>{
  const r=list.find(x=>x.submission.submissionId===p.split('/').at(-2));
  if(!r||r.submission.currentVersion!==b.expectedVersion)return ok({title:'Practice entry changed.'},409);
  const s=r.submission;
- if(!holdOk(s,b.payload,s.versions.at(-1).payload))return ok({code:'hold_mismatch'},409);
+ if(!holdOk(s,b.payload,s.versions.at(-1).payload))return ok({code:'hold_mismatch',args:[]},409);
  if(duplicate(s,b.payload))return conflict();
  s.currentVersion++;
  s.versions.push({versionNo:s.currentVersion,payload:b.payload,submittedBy:7,submittedAt:new Date().toISOString(),note:b.note});
@@ -213,7 +213,7 @@ window.fetch=async (url,o={})=>{
  }
  if(p.endsWith('/submissions')){
  const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
- if(!holdOk(b,b.payload))return ok({code:"hold_mismatch"},409);
+ if(!holdOk(b,b.payload))return ok({code:'hold_mismatch',args:[]},409);
  if(duplicate(b,b.payload))return conflict();
  const now=new Date().toISOString();
  const found=b.payload.detectedLocal;const r={found,submission:{submissionId:b.submissionId,createdBy:7,kind:b.kind,stationCode:b.stationCode,shopId:c.openShift.shopId,productionDate:b.productionDate,shiftCode:b.shiftCode,status:'Submitted',currentVersion:1,createdAt:now,versions:[{versionNo:1,payload:b.payload,submittedBy:7,submittedAt:now}],decisions:[]},statusText:'Pending For Verification',changesFromPrevious:[]};
@@ -231,7 +231,7 @@ window.fetch=async (url,o={})=>{
 };
 sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
 $('restartDemo').onclick=()=>{if(confirm(msg('Clear the practice entries and restart?','अभ्यास की एंट्रियाँ हटाकर फिर शुरू करें?'))){
- for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recent.'))localStorage.removeItem(k);
+ for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
  for(const k of Object.keys(sessionStorage)) if(k.startsWith('qr.draft.'))sessionStorage.removeItem(k);
  location.reload();
 }};

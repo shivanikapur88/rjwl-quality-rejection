@@ -136,6 +136,9 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
             root.ProductionDate < item.Date || (root.ProductionDate == item.Date && root.ShiftCode != item.Shift) ||
             root.Kind != RegisterKinds.Rejection || root.Status != SubmissionStatus.Approved ||
             root.CreatedAt < item.Created || item.ModelId == null || item.Ref == null) return null;
+        // Never offer a previous use of a recycled tag, even on the same shift.
+        if (item.Ref != null && (await store.FindHoldAsync(item.ShopId, item.Ref.ToUpperInvariant(), booking)) is { } bound && bound.Id != item.Id)
+            return null;
         var effective = (await store.ChainAsync(booking)).Where(x => x.AmendsSubmissionId != null &&
             x.Status == SubmissionStatus.Approved && x.ApprovedAt != null)
             .OrderBy(x => x.ApprovedAt).ThenBy(x => x.ApprovalSeq).LastOrDefault() ?? root;

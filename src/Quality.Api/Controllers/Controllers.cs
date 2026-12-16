@@ -238,7 +238,9 @@ public sealed class HealthController : ControllerBase
         // Sixth Sonnet review: after a database restart the pools hold dead connections that would otherwise be discarded one
         // per failed use. Clearing them here (at most once per readiness period, 10 s) lets the API recover by itself quickly.
         if (connectFailed) Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
-        return (ok ? 200 : 503, new ReadinessDto(ok ? "ok" : "unavailable", components, warnings.Distinct().ToList()));
+        var reg = HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>();
+        var profile = reg.Enabled ? $"Automatic detection={reg.AutomaticDetection}, stage traceability={reg.StageTraceability}, HOLD booking days={reg.HoldBookingDays?.ToString() ?? "unset"}, calendar={calendar.Zone.Id}" : null;
+        return (ok ? 200 : 503, new ReadinessDto(ok ? "ok" : "unavailable", components, warnings.Distinct().ToList(), profile));
 
         static async Task<string> CanConnect(Func<CancellationToken, Task<bool>> probe)
         {

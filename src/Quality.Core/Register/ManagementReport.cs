@@ -10,7 +10,7 @@ public sealed record ManagementTable(string Name, string[] Columns, List<object?
         return part;
     }
 }
-public sealed record ManagementReport(string Month, string Shift, bool Synthetic, string BaselineUtc,
+public sealed partial record ManagementReport(string Month, string Shift, bool Synthetic, string BaselineUtc,
     string GeneratedUtc, List<ManagementTable> Tables)
 {
     public void AddExceptions(IReadOnlyList<Submission> selected, (int Open, int Confirmed) issues, int unclosed)
@@ -24,22 +24,39 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
         exceptions.Rows.Add(["HOLD awaiting booking or closure", issues.Confirmed]);
         exceptions.Rows.Add(["Rework reconciliation", Tables.Single(t => t.Name == "Recorded rework decisions").Breakdown.Single(x => x.Name == "Rework checks").Rows.Sum(x => (int)x[2]!)]);
         exceptions.Rows.Add(["Unclosed shifts with entries", unclosed]);
+        UpdateStatus(exceptions);
     }
 
     public byte[] Workbook() => Xlsx.Write(Tables.Select(table =>
     {
-        var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6, ColumnWidths = [32, 30, 30, 24, 32, 32, 32] };
+        var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6,
+            FilterRange = table.Rows.Count == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{table.Rows.Count+6}",
+            ColumnWidths = [32, 30, 30, 24, 32, 32, 32] };
+        if (table.Rows.Count > 0)
+        {
+            int[] bars = table.Name switch {
+                "Defect Pareto" => [1,3], "Machine defect heatmap" => [2,3],
+                "Period trends" or "Daily reconciliation" => [3], "HOLD and ageing" => [4], _ => []
+            };
+            foreach (var col in bars)
+                sheet.BarRanges.Add($"{Xlsx.ColName(col)}7:{Xlsx.ColName(col)}{6+table.Rows.Count}");
+        }
         sheet.Merges.AddRange(["A1:G1", "A2:G2", "A3:G3", "A4:G4", "A5:G5"]);
         sheet.HeaderRows.Add(5);
         for (var i = 0; i < table.Columns.Length; i++)
             if (table.Rows.Any(row => row[i] is int or long or decimal)) sheet.RightHeaders.Add((5, i));
         sheet.NoteRows.UnionWith([1, 2, 3, 4]);
-        sheet.Set(0, 0, $"MACHINING    /    {table.Name}     •     {Month}    /    {Shift}")
+        sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {Month}    /    {Shift}")
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "REVIEW COPY     /     Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
             .Set(3, 0, "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
-                "Machine and cavity" => "Cavity rates require casting production. Other stages show cavity quantities only.",
+                "HOLD and ageing" => "Machine Shop • Holds raised in this period. Hours stop at closure. Review changed booking links separately.",
+                "Machine defect heatmap" => "MR intensity within each machine. A missing or inconsistent production count suppresses the rate.",
+                "DPR reconciliation" => "Preview using approved entries for the selected shifts, including open days. Compare with the signed DPR separately.",
+                "Stage performance" => "Traceable stages only. Never add throughput across stages. MC includes MR only, with setting shown separately.",
+                "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
+                "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
                 "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
                 "Plant Head review" => "Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.",
@@ -67,6 +84,8 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             }
             line++;
             if (detail.Rows.Count == 0) sheet.Set(line++, 0, "No matching entries");
+            if (detail.Name == "MR wheels by machine" && detail.Rows.Count > 0)
+                sheet.BarRanges.Add($"B{line+1}:{Xlsx.ColName(detail.Columns.Length-1)}{line+detail.Rows.Count}");
             foreach (var row in detail.Rows)
             {
                 for (var i = 0; i < row.Length; i++) sheet.Set(line, i, row[i]);
@@ -80,7 +99,8 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
     public static ManagementReport Build(string month, string shift, bool synthetic, DateTime baseline, DateTime now,
         IReadOnlyList<PostedFact> current, IReadOnlyList<PostedFact> previous, IReadOnlyList<ModelInfo> models,
         IReadOnlyDictionary<int, string> machines, Func<int,string?> customer, IReadOnlyList<Submission> records,
-        IReadOnlyList<PostedFact>? priorMonth = null, decimal? target = null)
+        IReadOnlyList<PostedFact>? priorMonth = null, decimal? target = null,
+        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null)
     {
         var tables = new List<ManagementTable>();
         ManagementTable Add(string title, params string[] columns)
@@ -149,7 +169,7 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
                 numbers[0] is 0L ? "Zero production" : numbers[4] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
-                g.Key.ModelId is int id ? Model(id) : "Unassigned", reason]);
+                g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
         }
         var compare = totals.Detail("Monthly comparison", "Period", measures[3], measures[4], "Target %");
         void MonthRow(string period, IEnumerable<PostedFact> facts, decimal? limit)
@@ -257,6 +277,9 @@ public sealed record ManagementReport(string Month, string Shift, bool Synthetic
             outcomes.Rows.Add([shiftRows.Key, pass, fail, Rate(pass, pass+fail), currentPass, currentFail]);
             checks.Rows.Add([shiftRows.Key, awaiting, unknown]);
         }
-        return new(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables);
+        var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables);
+        report.Analytics(first, through ?? current.Select(f => f.ProductionDate).DefaultIfEmpty(first).Max(),
+            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target);
+        return report;
     }
 }

@@ -22,12 +22,14 @@ module.exports = async function shopHandover(browser, base) {
         if (url.pathname.endsWith('/context')) body = { calendar: {}, context: {
           userId: 42, displayName: 'Synthetic Operator', registerRole: 'Operator', synthetic: true, stations,
           openShift: { id: 'stint-' + current.code, stationCode: current.code, productionDate: date,
-            shiftCode: 'A', startedAt: date + 'T06:00:00Z', machineIds: [] },
+            shiftCode: 'A', startedAt: date + 'T06:00:00Z', machineIds: [7] },
         }};
         else if (url.pathname.endsWith('/handover')) {
           const unsynced = Number(url.searchParams.get('unsyncedOnDevice'));
           counts.push([Number(url.searchParams.get('shopId')), unsynced]);
-          body = { status: 'Open', exceptions: [], machines: [], unsynced };
+          const conflict = 'Conflicting production and rejection counts';
+          body = { status: 'Open', exceptions: [conflict], machines: [
+            {machineId:7,state:conflict,produced:30,rejects:39}], unsynced };
         } else if (url.pathname.endsWith('/close')) {
           const request = route.request().postDataJSON();
           closes.push(request);
@@ -53,6 +55,10 @@ module.exports = async function shopHandover(browser, base) {
       };
       assert.ok(await (await openHandover()).isDisabled());
       assert.deepEqual(counts.at(-1), [source.shopId, 1]);
+      const warning = page.locator('.chip.missing').filter({hasText:'Conflicting production and rejection counts'});
+      await warning.waitFor();
+      assert.match(await page.locator('.kpi').filter({hasText:'Machines with conflicting counts'}).innerText(), /^1\s/);
+      assert.match(await warning.locator('xpath=ancestor::tr').innerText(), /30\s+39/);
       current = other;
       await page.reload();
       const close = await openHandover();
