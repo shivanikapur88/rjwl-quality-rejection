@@ -75,3 +75,16 @@ node tools/register/practice/r97-connected.cjs http://127.0.0.1:5193
 ```
 
 Use a disposable seeded S1/S2 API on loopback only for the second command. It leaves a synthetic attendance open. The test changes storage only in its fresh browser contexts. One case intercepts Close to return a refusal after a second tab tries to keep a draft. Other cases assert that no transition POST was sent. The offline file has simulated shift behaviour. See [R97 review notes](../../../docs/register/R97_REVIEW.md).
+
+## R98 connected checks
+
+The basic runner now calls the R97 catalogue and connected tests, followed by the R98 tests on its own synthetic two-level profile. Python 3 is required. The runner builds a temporary catalogue-only page with the same forms and no document downloads. Do not distribute that test page. The normal browser package still requires all three example workbooks and the synthetic management fixture.
+
+For a focused check, use the fresh seeded S1/S2 loopback profile above. Run these scripts sequentially. They change operator attendance and simulate a lost network response after a real synthetic Close.
+
+```sh
+node tools/register/practice/r98-connected.cjs http://127.0.0.1:5193
+node tools/register/practice/r98-recovery.cjs http://127.0.0.1:5193
+```
+
+The second script deliberately damages browser-only synthetic draft fixtures. It checks that the damaged draft can be set aside, that intact earlier drafts remain visible, and that a lost Close response blocks both automatic and explicit draft writes. See the [R98 review notes](../../../docs/register/R98_REVIEW.md).

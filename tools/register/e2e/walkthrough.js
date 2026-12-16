@@ -1992,12 +1992,19 @@ async function main() {
     // R96 shares draft recovery across tabs. Test that guard first, then model
     // the loss of just the named synthetic draft while its form stays open.
     // Keep IndexedDB and all other drafts intact for the existing race checks.
-    const loseTestDraft = async (page, remark) => page.evaluate(remark => {
-      const keys = Object.keys(localStorage).filter(k => k.startsWith('qr.recovery.') &&
-        JSON.parse(localStorage.getItem(k)).payload.remarks === remark);
-      if (keys.length !== 1 || !remark.startsWith('SYN-')) throw Error('Expected one recoverable test draft for '+remark);
-      localStorage.removeItem(keys[0]);
-    }, remark);
+    const loseTestDraft = async (page, remark) => {
+      // Autosave now serialises with the IndexedDB Close marker. Wait for the
+      // actual fixture row before simulating its loss across tabs.
+      await page.waitForFunction(remark => Object.keys(localStorage).some(k =>
+        k.startsWith('qr.recovery.') && JSON.parse(localStorage.getItem(k)).payload.remarks === remark),
+        remark, { timeout: 15000 });
+      return page.evaluate(remark => {
+        const keys = Object.keys(localStorage).filter(k => k.startsWith('qr.recovery.') &&
+          JSON.parse(localStorage.getItem(k)).payload.remarks === remark);
+        if (keys.length !== 1 || !remark.startsWith('SYN-')) throw Error('Expected one recoverable test draft for '+remark);
+        localStorage.removeItem(keys[0]);
+      }, remark);
+    };
     const nc = await newPage(u10); await signIn(nc, 'op.gdc'); await ready(nc);
     await fillReject(nc, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B10-OPENFORM' });
     await reloadTo(na); await reloadTo(nb);
