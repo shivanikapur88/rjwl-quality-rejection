@@ -18,6 +18,7 @@ for i,f in [('blank',out/'Machine-master-blank.xlsx'),('example',out/'Worked-shi
  h=h.replace(f'<a id="{i}">',f'<a id="{i}" download="{f.name}" href="data:{mime};base64,{b64encode(f.read_bytes()).decode()}">')
 a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture)).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
 scripts=[a]+[(r/'b14'/n).read_text() for n in ['i18n.js','outbox.js','register.js']]
+scripts.insert(3,(d/'practice_drafts.js').read_text())
 js=''
 for script in scripts:
  script=script.replace("सभी एंट्री सर्वर तक पहुँच गई हैं", "अभ्यास की कतार खाली है। कोई डेटा नहीं भेजा गया।")
@@ -29,7 +30,8 @@ for script in scripts:
   if report['synthetic'] is not True: raise ValueError('Synthetic report required')
   script=script.replace('  S.session = loadSession();', "  document.querySelector('#reportDemo').append(managementPanel("+json.dumps(report).replace('<',r'\u003c')+"));\n  S.session = loadSession();",1)
  if 'const issuePrefix =' in script:
-  start,end=script.index('const issuePrefix ='),script.index('function support(')
+  # Only problem reports are page-local. Draft completion must remain visible across tabs.
+  start,end=script.index('const issuePrefix ='),script.index('const deskPath =')
   script=script[:start]+script[start:end].replace('localStorage','practiceReports')+script[end:]
  script=script.replace("'Every entry has reached the server'", "'Practice queue clear. No data sent.'").replace("'This report stays on this tablet. Show it to the Quality Manager here.'", "'Practice only. Show this report here. Reset or reload clears it.'")
  script=script.replace("'This report goes to Quality. It does not change a booking.'", "'Practice only. No data leaves this device.'").replace("'Send report'", "'Save practice report'").replace("'Report recorded. Check Alerts for updates.'", "'Practice report recorded. Check Alerts.'")

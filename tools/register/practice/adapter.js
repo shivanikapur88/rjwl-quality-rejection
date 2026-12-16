@@ -21,7 +21,7 @@ const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
- put('.trybar b','R94 · ऑपरेटर अभ्यास');
+ put('.trybar b','R96 · ऑपरेटर अभ्यास');
  put('.trybar span','केवल अभ्यास के आँकड़े');
  put('#restartDemo','रीसेट करें');
  put('#activity','स्टेशन और फिर शिफ्ट S1 या S2 चुनें।');
@@ -38,7 +38,7 @@ if(hindi){
  'हाल का डिफ़ेक्ट चुनें या नाम से खोजें। ड्राफ़्ट सहेजकर दोबारा खोलें। कैविटी न पढ़ पाने पर होल्ड दर्ज करें और QM पूर्वावलोकन में टैग देखें।'];
  document.querySelectorAll('#help li').forEach((li,i)=>li.textContent=guide[i]);
  put('#help p','सेव करते समय दोष मिलने की तारीख और समय अपने आप दर्ज होते हैं। कास्टिंग की तारीख, शिफ्ट और कैविटी भी ज़रूरी हैं। HOLD का समाधान सेक्शन इंचार्ज करते हैं। डिफ़ेक्ट मिलने का समय सर्वर को मिलने के समय से अलग है। अभ्यास में पहले और बाद में S1 और S2 हैं।');
- put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीसेट, रीलोड या भाषा बदलने पर अभ्यास मिट जाता है।');
+ put('#help p+p','केवल अभ्यास के लिए। असली डेटा न डालें। लॉगिन, स्वीकृति, सिंक या हैंडओवर लाइव नहीं हैं। रीलोड या भाषा बदलने पर सेव की गई अभ्यास एंट्रियाँ मिट जाती हैं। उसी स्टेशन और शिफ्ट में ड्राफ़्ट दोबारा खोलें। रीसेट से ड्राफ़्ट भी मिट जाते हैं।');
  put('#overview','प्रबंधन रिपोर्ट (.xlsx)');put('#example','उदाहरण शिफ्ट (.xlsx)');put('#blank','खाली मशीन मास्टर (.xlsx)');
  put('#sheet summary','अभ्यास की एंट्रियाँ और मशीनिंग की गणना');
  put('#sheet p','शिफ्ट चुनें। हर एंट्री और डिफ़ेक्ट के सभी 20 कॉलम देखने के लिए तालिका खोलें।');
@@ -231,7 +231,7 @@ window.fetch=async (url,o={})=>{
 };
 sessionStorage.setItem('qr.register.session',JSON.stringify({userId:7,token:'synthetic',role:'Inspector',gen:localStorage.getItem('qr.device.signout')||'0'}));
 $('restartDemo').onclick=()=>{if(confirm(msg('Clear the practice entries and restart?','अभ्यास की एंट्रियाँ हटाकर फिर शुरू करें?'))){
- for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
+ for(const k of Object.keys(localStorage)) if(k.startsWith('qr.recovery.') || k.startsWith('qr.recent.') || k.startsWith('practice.used.'))localStorage.removeItem(k);
  for(const k of Object.keys(sessionStorage)) if(k.startsWith('qr.draft.'))sessionStorage.removeItem(k);
  location.reload();
 }};

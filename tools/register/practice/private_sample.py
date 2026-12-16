@@ -21,6 +21,9 @@ def build(kit, staged, output):
                                              isActive=True, dies=[]))
         model['dies'].append(dict(id=number+1000, modelId=model['id'], cavityNo=str(cavity), isActive=True))
     page = (kit/'01-TRY-IN-BROWSER.html').read_text()
+    if "practiceReports.getItem('practice.used." in page or 'sam87-practice-draft-claims' not in page:
+        raise ValueError('Rebuild the practice template before creating a private review')
+    page = page.replace('practice.used.', 'private96.practice.used.')
     start = page.index('const data=') + len('const data=')
     fixture, end = json.JSONDecoder().raw_decode(page, start)
     if not fixture['context']['synthetic']:
@@ -57,13 +60,21 @@ def build(kit, staged, output):
     # Only transform the template. Never replace text inside a machine or model.
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
-    page = page.replace('s87.qr.', 'private91.qr.').replace('sam87-practice-', 'private91-practice-')
-    page = page.replace('<body>', '''<body><section style="padding:1rem;background:#173753;color:white">
-    <strong>PRIVATE · Master review only</strong> | निजी समीक्षा<br>
-    Machine and model lists are for selection review. Station and model assignments are provisional.
-    Use invented entries only. PT, FI, PO, examples and downloads remain synthetic.
-    Do not forward this file or capture the screen.</section>''',1)
-    page = page.replace('SYN-MODEL-P83','a listed model').replace('SYN-M1','a listed machine').replace('SYN-G1','a listed casting machine')
+    page = page.replace('s87.qr.', 'private96.qr.').replace('sam87-practice-', 'private96-practice-')
+    root = Path(__file__).parent
+    anchor = '// Practice-only rosters.'
+    if page.count(anchor) != 1:
+        raise ValueError('Unexpected practice template')
+    page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
+    page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
+    if 'R96 ·' not in page: raise ValueError('Use the R96 practice template')
+    page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
+    page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
+    page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')
+    page = page.replace('SYN-MODEL-P83, cavity 1','a listed model and one of its cavities')
+    page = page.replace('SYN-MODEL-P83, कैविटी 1','सूची का मॉडल, उसकी कैविटी')
+    page = page.replace('SYN-M1 और','सूची की मशीन और').replace('में SYN-G1','में सूची की मशीन')
+    page = page.replace('SYN-M1 and Machining defect','a listed machine and Machining defect').replace('with SYN-G1','with a listed casting machine')
     page = page.replace('PRIVATE_DATA_PLACEHOLDER',json.dumps(fixture).replace('<',r'\u003c'),1)
     summary = json.dumps(dict(day=str(day), models=len(models),
                               cavities=len(list(book['Model cavities'].values))-2, machines=counts))

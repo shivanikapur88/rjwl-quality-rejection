@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R96
+
+[Operator recovery, shift checks, management reconciliation and review limits](R96_REVIEW.md). Private review materials stay outside Git.
+
 ## Round R94
 
 [Management reporting, calculation definitions and review evidence](R94_REVIEW.md). Internal synthetic review only.

@@ -1,0 +1,80 @@
+// R96 browser acceptance. Use a synthetic or private practice page, never a live endpoint.
+// Only invented punches. No screenshots, catalogue labels or payloads in the log.
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
+  const file=path.resolve(process.argv[2]);
+  const url='http://127.0.0.1:5198/';
+  const errors=[];
+  try {
+    const context=await browser.newContext({viewport:{width:390,height:844}});
+    await context.setOffline(true);
+    await context.route('**/*',r=>r.request().url()===url?r.fulfill({path:file,contentType:'text/html'}):(errors.push('external'),r.abort()));
+    let page;
+    const btn=name=>page.getByRole('button',{name,exact:true}).first().click();
+    const pick=(key,v)=>page.locator('[name='+key+']'+(v?'[value="'+v+'"]':'')).first().check();
+    const save=()=>page.locator('#app form button[type=submit]').click();
+    const open=async(shift='S1')=>{
+      page=await context.newPage();
+      page.on('pageerror',()=>errors.push('runtime'));
+      page.on('dialog',d=>d.accept());
+      page.setDefaultTimeout(20000);
+      await page.goto(url);
+      await pick('station','MC-LINE'); await pick('shift',shift);await save();
+      await page.waitForSelector('.shiftWork');
+      assert(await page.locator('.shiftHealth').innerText().then(v=>v.includes('Offline practice')));
+    };
+    await open();
+    await btn('Reject');await pick('category','MR');await pick('machineId');
+    await page.selectOption('[name=modelId]',{index:1});await pick('dieId');
+    await page.fill('.defectFind input','O/S   BORE');
+    assert.equal(await page.locator('.defects label:visible').count(),1);
+    await btn('Clear search');await pick('defect');
+    await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');
+    await page.fill('[name=remarks]','Synthetic recovery');
+    // The failed write must leave the draft intact, including after abrupt tab closure.
+    await page.evaluate(()=>{Outbox.save=async()=>{throw Error('test quota')}});
+    await save();await page.waitForSelector('#entryError:visible');
+    await page.close();
+    await open('S2');
+    assert.equal(await page.getByRole('button',{name:'Resume draft'}).count(),0);
+    await page.close();await open();
+    await btn('Resume draft');
+    assert.equal(await page.inputValue('[name=remarks]'),'Synthetic recovery');
+    assert.equal(await page.locator('#ledger tr').count(),1);
+    await save();await page.waitForSelector('.savedSummary');
+    assert((await page.locator('.savedSummary').innerText()).includes('S1'));
+    await page.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===2);
+    assert.equal(await page.getByRole('button',{name:'Resume draft'}).count(),0);
+    console.log('PASS failed write, tab exit, shift isolation, explicit recovery, one saved row');
+    await btn('Reject');await pick('category','MR');
+    await page.locator('.shortcuts button').first().click();
+    const models=page.locator('.shortcuts').filter({hasText:'Recent models'});
+    await models.locator('button').first().click();
+    await pick('dieId');
+    await page.selectOption('[name=modelId]',{index:2});
+    assert.equal(await page.locator('[name=dieId]:checked').count(),0);
+    await models.locator('button').first().click();
+    await pick('dieId');await pick('defect');
+    await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');
+    await page.waitForSelector('#repeatWarning:visible');
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await btn('Keep draft');await page.click('#restartDemo');
+    await page.waitForSelector('[name=station]');await page.close();await open();
+    assert.equal(await page.getByRole('button',{name:'Resume draft'}).count(),0);
+    console.log('PASS shortcuts, cavity clearing, repeated wheel warning, narrow layout and Reset');
+    await page.click('#reportDemo > summary');
+    const panel=page.locator('.mgPanel');
+    await panel.locator('details').filter({has:page.locator('.mgDrill')}).locator('summary').first().click();
+    await panel.locator('.mgDrill').first().click();
+    await page.waitForSelector('.mgCompare .ok');
+    await page.selectOption('.mgCompare select',{index:1});
+    assert.equal(await panel.locator('tr[data-defect]:visible').count(),2);
+    await btn('Back to report');
+    assert.equal(await page.locator('.mgCompare').count(),0);
+    assert.deepEqual(errors,[]);
+    console.log('PASS filtered management reconciliation and return');
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e.name,e.stack.split('\n').find(s=>s.includes('r96.cjs:')));process.exitCode=1});

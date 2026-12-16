@@ -29,19 +29,19 @@ const path = require('node:path');
       await page.check('[name=castingShift][value=S1]');
       if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');
     }));
-    const draft = await pages[0].evaluate(() => sessionStorage.getItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.'))));
-    assert.equal(Object.keys(JSON.parse(draft)).length, 1);
-    const id = Object.keys(JSON.parse(draft))[0];
+    // Both tabs now share recovery storage. First prove that two distinct
+    // forms do not overwrite each other, then exercise one shared draft.
+    const keys=await pages[0].evaluate(()=>Object.keys(localStorage).filter(k=>k.includes('qr.recovery.')));
+    assert.equal(keys.length,2);
+    const otherKey=keys[0], id=otherKey.split('.').at(-1);
+    const draft=await pages[0].evaluate(key=>localStorage.getItem(key),otherKey);
     await pages[1].waitForFunction(async id => (await navigator.locks.query()).held.some(
       l=>l.name.startsWith('register-draft:') && l.name.endsWith(':'+id)), id);
     console.log('PASS original form owns the draft lock');
-    // Practice uses a separate simulated shift per tab. Copy only the draft map
-    // into the destination stint and redraw the shift before pressing Resume.
+    for (const page of pages) await button(page,'Keep draft');
+    await pages[0].evaluate(key=>localStorage.removeItem(key),keys[1]);
     await Promise.all(pages.map(async page => {
-      await button(page, 'Keep draft');
-      await page.getByRole('button',{name:'Resume draft'}).waitFor();
-      await page.evaluate(data => {
-        sessionStorage.setItem(Object.keys(sessionStorage).find(k=>k.includes('qr.draft.')), data);
+      await page.evaluate(() => {
         const fetch = window.fetch;
         window.sentNumbers = [];
         const toast = document.querySelector('#toast');
@@ -53,7 +53,7 @@ const path = require('node:path');
             window.sentNumbers.push(JSON.parse(options.body).submissionId);
           return fetch(address, options);
         };
-      }, draft);
+      });
       await button(page, 'Reject');
       await button(page, 'Back');
       await button(page, 'Resume draft');
@@ -63,13 +63,32 @@ const path = require('node:path');
     const flags=await Promise.all(pages.map(opened));
     assert.equal(flags[0]+flags[1],1);
     const owner=pages[flags.indexOf(1)], other=pages[flags.indexOf(0)];
-    const otherKey=await other.evaluate(()=>Object.keys(sessionStorage).find(k=>k.includes("qr.draft.")));
+
     assert.deepEqual(await other.evaluate(()=>window.sentNumbers),[]);
+    if (process.argv.includes('--saved-owner')) {
+      // Saving in one simulated shift must prevent the other tab from consuming the copy.
+      await owner.click('#app form button[type=submit]');
+      await owner.waitForFunction(()=>window.sentNumbers.length===1);
+      await owner.waitForSelector('#app .entry');
+      if(process.argv.includes('--reset')){
+        owner.once('dialog',d=>d.accept());
+        await owner.click('#restartDemo');
+        await owner.waitForSelector('[name=station]');
+      }
+      await owner.close();
+      await other.evaluate(([key,data])=>localStorage.setItem(key,data),[otherKey,draft]);
+      await button(other,'Resume draft');
+      await other.waitForFunction(()=>document.querySelector('#app form') || document.body.innerText.includes('already saved or placed'));
+      assert.equal(await opened(other),0,'A completed draft reopened in the second tab');
+      assert.deepEqual(await other.evaluate(()=>window.sentNumbers),[]);
+      console.log('PASS second tab refuses a draft saved by the first tab');
+      return;
+    }
     await owner.close();
     await button(other,'Resume draft');
     await other.click('#app form button[type=submit]');
     await other.waitForFunction(()=>window.sentNumbers.length===1);
-    await other.evaluate(([key,data])=>sessionStorage.setItem(key,data),[otherKey,draft]);
+    await other.evaluate(([key,data])=>localStorage.setItem(key,data),[otherKey,draft]);
     await button(other,'Reject'); await button(other,'Back'); await button(other,'Resume draft');
     await other.waitForFunction(()=>document.body.innerText.includes('already saved or placed'));
     assert.equal(await opened(other),0);

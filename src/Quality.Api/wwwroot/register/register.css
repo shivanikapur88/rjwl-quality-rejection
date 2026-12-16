@@ -401,3 +401,25 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
   .mgPrint .mgScroll { break-inside:avoid }
   .mgPrint details:nth-of-type(5) { break-before:auto }
 }
+
+/* R96 • Operator controls and management reconciliation */
+.shiftHealth,.shiftWork,.defectFind,.mgCompare{display:flex;flex-wrap:wrap;align-items:center;gap:.55rem .85rem;margin:.7rem 0}
+.shiftHealth,.shiftWork{font-size:1rem;line-height:1.5;color:#213f55}
+.shiftHealth span,.shiftWork span{padding:.35rem .65rem;border-radius:.45rem;background:#e8f2f7;overflow-wrap:anywhere}
+.shiftHealth .lowSpace{color:#762b0a;background:#ffedcf;font-weight:700}
+.shiftHealth p,.mgCompare p{flex-basis:100%;margin:0}
+.savedSummary{overflow-wrap:anywhere;line-height:1.55}
+.savedSummary strong{display:block}
+.shortcuts{gap:.55rem;align-items:center;flex-wrap:wrap}
+.shortcuts .btn,.defectFind .btn{min-height:48px;max-width:100%;overflow-wrap:anywhere}
+.cavityPicker .choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.2rem),1fr));gap:.55rem}
+.cavityPicker .choice{justify-content:center;min-height:56px;font-size:1.15rem;font-weight:700}
+.defectFind input[type=search]{flex:1 1 12rem;min-width:0;min-height:48px}
+.matchCount{color:#254962;font-weight:600}
+.defects .choice{align-items:center;gap:.6rem;min-height:58px;line-height:1.35;padding:.75rem;overflow-wrap:anywhere}
+.defects .choice input,.cavityPicker .choice input{flex-shrink:0;margin:0}
+:is(.defects,.cavityPicker) .choice:has(:checked){background:#d6f6ed;color:#073f38;border-color:#066f62;box-shadow:inset 0 0 0 1px #066f62}
+:is(.defects,.cavityPicker) .choice:focus-within{outline:3px solid #124f9b;outline-offset:2px}
+.mgCompare{border-left:5px solid #08685b;background:#edf6f6;color:#123650;padding:1rem;overflow-wrap:anywhere}
+.mgCompare select{flex:1 1 12rem;min-width:0;min-height:48px}
+@media print{.shiftHealth,.mgCompare{display:none}}

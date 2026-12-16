@@ -1,4 +1,4 @@
-<aside id="try"><div class="trybar"><b>R94 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
+<aside id="try"><div class="trybar"><b>R96 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <details id="reportDemo"><summary>Management Report · Worked Shift</summary>
 <p>Fixed example for the synthetic June 2031 shift. Practice entries do not change this report. Machine and Cavity includes separate examples for casting, PO, PT and FI. Expand a section to see details. Print includes all sections.</p></details>
@@ -11,7 +11,7 @@
 <li>Use Report Entry, then Alerts and QM Preview. Resolve a practice issue and check its status. Nothing is sent. Preview handover leaves the shift open.</li>
 <li>Choose a recent defect or search by name. Try Keep Draft and Resume Draft. For an unreadable cavity use Record HOLD. Use Back to Shift and check the tag in QM Preview under HOLD Register as the Section Incharge. Do not save the wheel as rejected.</li></ol>
 <p>Save records the detection time automatically. This required field is separate from receipt time. This demo assumes S1 and S2 were in use both before and after the change on 14 November 2026. Please confirm the earlier schedule. The machine master still needs confirmation.</p>
-<p>Practice only. Do not enter real data. No live login, approval, sync, close or handover. Reset, reload or change language to clear this practice session. Any server confirmation shown here is simulated.</p>
+<p>Practice only. Do not enter real data. No live login, approval, sync, close or handover. Reloading or changing language clears practice entries. Reopen drafts at the same station and shift. Reset clears drafts too. Any server confirmation shown here is simulated.</p>
 <a id="overview">Management report (.xlsx)</a> &nbsp; <a id="example">Worked shift (.xlsx)</a> &nbsp; <a id="blank">Blank machine master (.xlsx)</a></details>
 <details id="sheet"><summary>Practice Entries and Machining Calculations</summary><p>Filter the practice entries by shift. Expand the tables to review individual entries and all 20 defect columns.</p><label>Shift <select id="shiftView"><option>S1+S2</option><option>S1</option><option>S2</option></select></label><details id="entryTables" open><summary>Entry Details and Defect Counts</summary><p>Scroll across each table to see all columns. The detection time is for practice only.</p><div id="ledger" role="region" aria-label="Practice entries" tabindex="0"></div>
 <h3>Machine Shop MR · Model and Cavity</h3><p>The total includes setting wheels.</p><div id="cav" role="region" aria-label="Defects by cavity" tabindex="0"></div><div id="breakdown" role="region" aria-label="Defects by model" tabindex="0"></div>

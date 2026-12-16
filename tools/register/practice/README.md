@@ -48,3 +48,19 @@ Run duplicate-draft.cjs, hold-retry.cjs, buttons.cjs, hindi-grids.cjs and draft-
 ## R94 checks
 
 Run the worked-shift test with R87_REPORT_DIR pointing at the synthetic output directory, then rebuild the kit. Run `node tools/register/practice/r94.cjs "$OUT"` with PRACTICE_AXE pointing at your local axe-core script. This checks section filters, the defect drill-down, Back, printing and accessibility in both languages. Run `management-screen.cjs` and `management.cjs` with a disposable, seeded S1/S2 loopback URL. The former exercises a read-only management session. The latter verifies the operator restrictions on both formats. Print and package before running verify.py in the output directory. See [the R94 review](../../../docs/register/R94_REVIEW.md).
+
+## R96 checks
+
+Build the synthetic HTML with the steps above. Run the following with Playwright and the test Chromium configured. The connected test requires a separate, fresh, local S1/S2 synthetic instance and leaves one synthetic stint open. Do not run it against a shared shift or a plant server.
+
+```sh
+node tools/register/practice/r96.cjs "$OUT/01-TRY-IN-BROWSER.html"
+node tools/register/practice/r96-independent.cjs "$OUT"
+node tools/register/practice/r96-connected.cjs http://127.0.0.1:5093
+node tools/register/practice/practice-drafts.cjs "$OUT"
+node tools/register/practice/duplicate-draft.cjs "$OUT" --saved-owner --reset
+node tools/register/practice/duplicate-draft.cjs "$OUT" --saved-owner
+node tools/register/practice/duplicate-draft.cjs "$OUT" --exit
+```
+
+For internal catalogue review only, run private_sample.py with the synthetic kit directory, staged workbook and a new, separate output HTML path outside Git. The builder also writes a counts manifest for internal checking. Keep all private outputs outside the synthetic package. Test the HTML with private_review.cjs using the HTML path. Set INTERCEPT=1 for an offline intercepted origin when local file navigation is unavailable. This fallback does not test local-file storage permissions. See [R96 review limits](../../../docs/register/R96_REVIEW.md).
