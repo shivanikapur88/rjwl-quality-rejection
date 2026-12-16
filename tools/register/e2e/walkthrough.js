@@ -1461,6 +1461,9 @@ async function main() {
     await na.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(na); await settle(na);
     await signOut(na); await signIn(na, 'op.gdc'); await ready(na); await sent(na);
     const holdStored = await storedWith('SYN-B9-SAVEHOLD');
+    check('R96: the committed save clears the original draft after the user changes',
+      await na.evaluate(() => !Object.keys(localStorage).some(key => key.startsWith('qr.recovery.') &&
+        localStorage.getItem(key)?.includes('SYN-B9-SAVEHOLD'))) && holdStored.length === 1);
 
     // ======================================================== B9 H3 (trial T26): a second tab punches after the handover screen opened
     await signIn(nb, 'op.gdc'); await ready(nb);
@@ -1976,6 +1979,15 @@ async function main() {
       `original ${X}, attempt ${Y}, sent ${sentBody.submissionId} (replaces ${sentBody.replacesSubmissionId}, attempt ${sentBody.replacesAttemptId}); server rows ${chain.map(v => v.submission.submissionId).join(',')}; second correction ${second.status} ${second.body && second.body.code}`);
 
     // ======================================================== B10 H2 (trial T28) and H3 (trial T29): two Closes at once; a form left open across the handover
+    // R96 shares draft recovery across tabs. Test that guard first, then model
+    // the loss of just the named synthetic draft while its form stays open.
+    // Keep IndexedDB and all other drafts intact for the existing race checks.
+    const loseTestDraft = async (page, remark) => page.evaluate(remark => {
+      const keys = Object.keys(localStorage).filter(k => k.startsWith('qr.recovery.') &&
+        JSON.parse(localStorage.getItem(k)).payload.remarks === remark);
+      if (keys.length !== 1 || !remark.startsWith('SYN-')) throw Error('Expected one recoverable test draft for '+remark);
+      localStorage.removeItem(keys[0]);
+    }, remark);
     const nc = await newPage(u10); await signIn(nc, 'op.gdc'); await ready(nc);
     await fillReject(nc, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B10-OPENFORM' });
     await reloadTo(na); await reloadTo(nb);
@@ -1983,6 +1995,11 @@ async function main() {
     let postsA = 0, postsB = 0, relA; const holdA = new Promise(r => { relA = r; });
     await na.route('**/api/register/shifts/close', async r => { postsA++; await holdA; return r.continue(); });
     await nb.route('**/api/register/shifts/close', r => { postsB++; return r.continue(); });
+    await na.getByRole('button', { name: 'Close my shift' }).click();
+    await na.waitForFunction(() => document.getElementById('toast')?.textContent.includes('Resume or discard your drafts'));
+    check('R96: another tab’s unfinished draft blocks handover before confirmation',
+      postsA === 0 && !(await na.locator('#dlg[open]').count()));
+    await loseTestDraft(nc, 'SYN-B10-OPENFORM');
     await na.getByRole('button', { name: 'Close my shift' }).click(); await na.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     for (let i = 0; i < 60 && !postsA; i++) await na.waitForTimeout(100);
     await nb.getByRole('button', { name: 'Close my shift' }).click(); await nb.getByRole('button', { name: 'Confirm handover', exact: true }).click();
@@ -2105,6 +2122,7 @@ async function main() {
     // settles it as never done (the server records it), and the form then saves
     const n11b = await newPage(u11); await signIn(n11b, 'op.gdc'); await ready(n11b);
     await fillReject(n11b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 2, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-LOSTCLOSE' });
+    await loseTestDraft(n11b, 'SYN-B11-LOSTCLOSE');
     await reloadTo(n11); await closeMyShift(n11);
     const visit11 = await n11.evaluate(() => null);
     const lost = []; await n11.route('**/api/register/shifts/close', r => { try { lost.push(JSON.parse(r.request().postData())); } catch { } return r.abort(); });
@@ -2133,6 +2151,7 @@ async function main() {
     // server answers it without closing twice. A form open across it cannot save (handed over).
     await reloadTo(n11); await reloadTo(n11b);
     await fillReject(n11b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 3, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-REACHED' });
+    await loseTestDraft(n11b, 'SYN-B11-REACHED');
     await closeMyShift(n11);
     const reached = []; let dropFirst = true, blockCtx = true;
     // the network is down after the Close reached the server: its answer and the context look-ups are lost, so the tablet cannot
@@ -2216,6 +2235,7 @@ async function main() {
     await signIn(w1, 'op.gdc'); await ready(w1); await signIn(w2, 'op.gdc'); await ready(w2); await signIn(w3, 'op.gdc'); await ready(w3);
     const noLocks = await w1.evaluate(() => !navigator.locks);
     await fillReject(w3, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 5, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B11-NOLOCKS' });
+    await loseTestDraft(w3, 'SYN-B11-NOLOCKS');
     await closeMyShift(w1); await closeMyShift(w2);
     let relW; const holdW = new Promise(r => { relW = r; }); let wp1 = 0, wp2 = 0;
     await w1.route('**/api/register/shifts/close', async r => { wp1++; await holdW; return r.continue(); });
@@ -2400,6 +2420,7 @@ async function main() {
     // form still cannot save); Cancel the Close then settles it with its own number, and the form saves once.
     const n12b = await newPage(u11); await signIn(n12b, 'op.gdc'); await ready(n12b);
     await fillReject(n12b, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 3, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B12-EMPTYCLOSE' });
+    await loseTestDraft(n12b, 'SYN-B12-EMPTYCLOSE');
     await reloadTo(n11); await closeMyShift(n11);
     let emptyCloses = 0; await n11.route('**/api/register/shifts/close', r => { emptyCloses++; return r.fulfill({ status: 200, contentType: 'application/json', body: '{}' }); });
     await n11.getByRole('button', { name: 'Close my shift' }).click(); await n11.getByRole('button', { name: 'Confirm handover', exact: true }).click();
@@ -2577,6 +2598,7 @@ async function main() {
     const m4cRows = rem(await gdcC(), 'SYN-B14-M4-CANCELLED').length;
     // closed on the server, its answer lost (a form is open in the other tab); the tablet cannot record it when that form saves
     await fillReject(f4, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 2, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B14-M4-CLOSED' });
+    await loseTestDraft(f4, 'SYN-B14-M4-CLOSED');
     await reloadOn(n11);
     await closeMyShift(n11);
     await n11.route('**/api/register/shifts/close', async r => { await r.fetch().catch(() => null); return r.abort('connectionreset'); });

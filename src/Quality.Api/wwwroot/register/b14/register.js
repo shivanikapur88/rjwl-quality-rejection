@@ -532,7 +532,7 @@
     if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.args = r.body && r.body.args; e.status = r.status; e.request = r.body && r.body.request; throw e; }
     if (path.startsWith('/api/register/context') && r.body?.context?.serverUtc) {
       const at = r.body.context.serverUtc, t = timeOf(at);
-      if (t) clockSamples.set(r.body.context,{at,offset:Date.now()-t.ms});
+      if (t) clockSamples.set(r.body.context,{at,offset:Date.now()-t.ms,ms:t.ms,tick:performance.now()});
     }
     return r.body;
   }
@@ -1641,7 +1641,7 @@
       if(reply?.id!==body.id) throw Error();
       await Outbox.finishDraft(own,id);
       if (session!==S.session) return;
-      const copy=drafts(k);delete copy[id];sessionStorage.setItem(draftKey(k),JSON.stringify(copy));
+      dropDraft(k,id);
       heldScreen(body,station);
     } catch { if(session===S.session) toast(deskFailure); }
   }
@@ -1828,6 +1828,46 @@
         ...(holds && rows.length ? holdControls(records,rows) : []),
         ...(rows.length ? rows : [el('p', { text: 'No reports to show.' })])] });
   }
+  // Refresh status in place. Never redraw a form or silently change its shift.
+  function shiftHealth(k) {
+    const status=el('div',{class:'shiftHealth'});
+    const connection=el('span'), capacity=el('span'), warning=el('p',{role:'status',class:'note warn',hidden:true});
+    const preview=visitPreview(), ctx=S.ctx;
+    status.append(connection,capacity,warning);
+    let lastEstimate=0;
+    const set=(node,value)=>{if(node.textContent!==value)node.textContent=value;};
+    async function refresh() {
+      if(!status.isConnected || ctx!==S.ctx){clearInterval(timer);return;}
+      const offline=S.offline || !navigator.onLine;
+      set(connection,tr(preview?'Offline practice':offline?'Offline · entries stay on this tablet':'Network available'));
+      if(!preview){
+        const sample=clockSamples.get(ctx);
+        const drift=sample && Date.now()-sample.ms-(performance.now()-sample.tick);
+        const alerts=[];
+        if(sample && Math.abs(drift)>120000)alerts.push(tr('Clock differs by over two minutes. Check the tablet time before saving.'));
+        const shifts=(S.cal.shifts||[]).map(x=>[x.shiftCode,x.startTime?.slice(0,5)]).filter(x=>/^([01]\d|2[0-3]):[0-5]\d$/.test(x[1])).sort((a,b)=>a[1].localeCompare(b[1]));
+        const i=shifts.findIndex(x=>x[0]===k.shift);
+        const now=plantMinute();
+        if(i>=0 && isoDay(k.date) && now) {
+          const next=(i+1)%shifts.length;
+          const end=(next? k.date:addDays(k.date,1))+'T'+shifts[next][1];
+          if(now>=end || now<k.date+'T'+shifts[i][1]) alerts.push(T('Outside shift {0}. Check the shift before saving.',k.shift));
+          else if(Date.parse(end+'Z')-Date.parse(now+'Z')<=600000) alerts.push(T('Shift {0} ends at {1}. Check outstanding entries.',k.shift,shifts[next][1]));
+        }
+        set(warning,alerts.join(' '));warning.hidden=!alerts.length;
+      }
+      if(lastEstimate && Date.now()-lastEstimate<60000)return;
+      lastEstimate=Date.now();
+      let bytes;
+      try {const est=await navigator.storage?.estimate?.();bytes=est.quota-est.usage;}catch{}
+      const known=Number.isFinite(bytes),low=known && bytes<10485760;
+      capacity.className=low?'lowSpace':'';
+      set(capacity,!known?tr('Browser storage unknown'):low?tr('Low browser storage. Check queued entries.'):T('Browser space · about {0} MB free',fmtN(Math.floor(bytes/1048576))));
+    }
+    const timer=setInterval(refresh,15000);
+    queueMicrotask(refresh);
+    return status;
+  }
   function progressPanel(k, items, partial, machines) {
     const posted = items.filter(i => i.src === 'server' && !['Voided','Returned'].includes(i.v.submission.status));
     const total = (kind, field) => posted.reduce((n,i) => n + (i.kind === kind && i.payload.category !== 'Setting' ? (i.payload[field] ?? 0) : 0), 0);
@@ -1840,10 +1880,13 @@
       el('div',{class:'metrics'}, cells.map(([label,n])=>el('div',{},el('strong',{text:partial || n == null?'–':fmtN(n)}),el('span',{text:label})))),
       items.some(i=>i.src==='tablet') ? el('p',{class:'note warn',text:'Entries waiting on this tablet are excluded from these figures.'}) : null,
       partial ? el('p',{class:'note warn',text:'Incomplete list. Refresh before checking totals.'}) : null,
+      el('div',{class:'shiftWork'},
+        el('span',{},T('Drafts · {0}',Object.keys(drafts(k)).length)),
+        el('span',{},T('On this tablet · {0}',items.filter(i=>i.src==='tablet').length)),
+        el('span',{},T('Returned for correction · {0}',partial?'–':returned)),
+        machines.length ? el('span',{},T('Machines counted · {0} of {1}',partial?'–':machines.length-missing.length,machines.length)):null),
       el('details',{},el('summary',{text:'Shift checklist'}),
-        el('p',{},T('Returned for correction · {0}',returned)),
-        el('p',{},T('On this tablet · {0}',items.filter(i=>i.src==='tablet').length)),
-        machines.length ? el('p',{},T('Machines without your production count · {0}',missing.map(m=>m.code).join(', ') || '–')) : null,
+        !partial && machines.length ? el('p',{},T('Machines without your production count · {0}',missing.map(m=>m.code).join(', ') || '–')) : null,
         el('p',{text:'Check outstanding reports and HOLD tags. Confirm which machines actually ran.'}),
         tool('Alerts',()=>desk(false))));
   }
@@ -1879,9 +1922,45 @@
     }
     return el('div',{},el('label',{for:'whenFound', text:autoDetect() ? (original ? (original.detectedLocal ? 'Original detection time (plant time)' : 'Detection time was not recorded on this entry.') : 'Detection time (automatic at Save, plant time)') : 'When was the defect found? (Plant time, optional)'}),field);
   }
-  const draftKey = k => 'qr.draft.' + owner() + '.' + JSON.stringify(k) + '.' + S.ctx.openShift?.id;
+  // One local key per draft. Never replace a sibling draft from a second tab.
+  // Production scopes recovery to the exact attendance stint. Practice assigns
+  // a fresh stint on reload, so use its synthetic station, day and shift.
+  const draftPrefix = k => 'qr.recovery.' + owner() + '.' + JSON.stringify(k) + '.' +
+    (visitPreview() ? 'practice' : S.ctx.openShift?.id) + '.';
   function drafts(k) {
-    try { return JSON.parse(sessionStorage.getItem(draftKey(k)) || '{}'); } catch { return {}; }
+    const records = Object.create(null), prefix = draftPrefix(k);
+    try {
+      const legacy='qr.draft.'+owner()+'.'+JSON.stringify(k)+'.'+S.ctx.openShift?.id;
+      try {
+        const old=JSON.parse(sessionStorage.getItem(legacy)||'null');
+        if(old){
+          for(const [id,row] of Object.entries(old))
+            if(!localStorage.getItem(prefix+id)) localStorage.setItem(prefix+id,JSON.stringify(row));
+          sessionStorage.removeItem(legacy);
+        }
+      } catch { /* leave legacy storage intact if migration fails */ }
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(prefix)) continue;
+        const id = key.slice(prefix.length);
+        try {
+          const row = JSON.parse(localStorage.getItem(key));
+          if (row?.payload && typeof row.payload === 'object' && timeOf(row.at) && id)
+            records[id] = row;
+        } catch { /* isolate a damaged record */ }
+      }
+    } catch { /* availability is also checked at each write */ }
+    return records;
+  }
+  const dropDraft = (k,id) => localStorage.removeItem(draftPrefix(k)+id);
+  async function discardStored(k,id) {
+    if (!await discardDraft() || S.view!=='shift' || !S.ctx?.openShift ||
+        JSON.stringify(k)!==JSON.stringify(shiftKey())) return;
+    const remove=()=>{dropDraft(k,id);renderShift();};
+    try {
+      if(navigator.locks) await navigator.locks.request('register-draft:'+owner()+':'+id,
+        {ifAvailable:true}, lock=>lock ? remove() : toast(DRAFT_BUSY));
+      else remove();
+    } catch { toast('Draft storage unavailable.'); }
   }
   const DRAFT_USED = 'This draft was already saved or placed on HOLD. Check the shift and Alerts.';
   const DRAFT_BUSY = 'This draft is already open in another tab. Check that tab before continuing.';
@@ -1898,10 +1977,12 @@
     const session=S.session, own=owner(), visit=S.visit;
     const open = async () => {
       const state = await Outbox.draftState(own,id);
-      if (session!==S.session || visit!==S.visit || S.view!=='shift' || !drafts(k)[id]) return;
+      if (session!==S.session || visit!==S.visit || S.view!=='shift') return;
+      r = drafts(k)[id];
+      if (!r || !station.kinds.includes(r.kind)) { renderShift(); return; }
       if (state?.hold) return retryHold(own,id,state.hold,k,station);
       if (state?.done || (visitPreview() && localStorage.getItem('practice.used.'+id))) {
-        const copy=drafts(k); delete copy[id]; sessionStorage.setItem(draftKey(k),JSON.stringify(copy));
+        dropDraft(k,id);
         renderShift(); toast(DRAFT_USED); return;
       }
       renderForm({kind:r.kind,station,initial:r.payload,draftId:id,recovered:true});
@@ -1918,7 +1999,7 @@
     const rows = Object.entries(records).filter(([,r])=>station.kinds.includes(r.kind)).map(([id,r])=>
       el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),kindLabel(r.kind),fmtTime(r.at),
         tool('Resume draft',()=>resumeDraft(k,station,id,r)),
-        tool('Discard draft',async()=>{if(await discardDraft()){const copy=drafts(k);delete copy[id];try{sessionStorage.setItem(draftKey(k),JSON.stringify(copy));renderShift();}catch{toast('Draft storage unavailable.');}}})));
+        tool('Discard draft',()=>discardStored(k,id))));
     return rows.length?el('section',{class:'card'},el('h2',{text:'Unsent drafts'}),rows):null;
   }
   function support({ back, home, place, kind, guard, count = false } = {}) {
@@ -1954,19 +2035,31 @@
       machine: st.machines?.find(m => m.id === machineId)?.code, ref };
   }
   const lastSavedId = id => !!S.savedInfo && typeof id === 'string' && id.toLowerCase() === S.savedInfo.id.toLowerCase();
+  function recentChoices(station,field,id) {
+    try {
+      const key=recentKey(station,'choices',field);
+      const old=recentDefects(key).filter(Number.isSafeInteger);
+      if (Number.isSafeInteger(id)) localStorage.setItem(key,JSON.stringify([...new Set([id,...old])].slice(0,3)));
+      return old;
+    } catch { return []; }
+  }
   function rememberEntry(k, kind, station, payload, at, id) {
+    for(const field of ['machineId','modelId']) recentChoices(k.station,field,payload[field]);
     S.savedInfo = { id, visit: S.visit, key: JSON.stringify(k), kind, payload, at,
       machine: station.machines?.find(m => m.id === payload.machineId)?.code };
   }
   function lastEntry(k) {
     const r = S.savedInfo;
     if (!r || r.visit !== S.visit || r.key !== JSON.stringify(k)) return null;
-    return el('p', { class: 'note ok', role: 'status' }, tr('Last saved on this tablet'), ' · ',
+    return el('div', { class: 'note ok savedSummary', role: 'status' },
+      tr('Last saved on this tablet'),' · ',raw(k.station+' · '+k.date+' · '+k.shift+' · '+r.id.slice(0,8)),
+      ' · ',
       raw([savedDetails(r.kind,r.payload), fmtTimeSec(r.at)].filter(Boolean).join(' · ')));
   }
   function savedDetails(kind,p,detailsOnly=false) {
     const d = describe(kind,p);
-    if (kind !== 'Rejection') return detailsOnly ? '' : d.title;
+    if (kind !== 'Rejection') return detailsOnly ? '' : [d.title,p.modelId && modelLabel(p.modelId),
+      p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId))].filter(Boolean).join(' · ');
     return [!detailsOnly && d.title,p.machineId && machineName(p.machineId),p.modelId && modelLabel(p.modelId),
       p.dieId && T('die {0}',dieCavity(p.modelId,p.dieId) || dieName(p.dieId)),
       p.detectedLocal?.replace('T',' '),p.detectionShift].filter(Boolean).join(' · ');
@@ -2283,7 +2376,7 @@
           el('button', { type: 'button', class: 'btn', text: machinesAtStart() ? 'Change station or machines' : 'Change station', onclick: () => renderStart({ station: k.station, shift: k.shift, date: k.date, machines: os.machineIds }) }),
           el('button', { type: 'button', class: 'btn primary', text: 'Hand over / close my shift', onclick: renderOperatorHandover }))),
       takeCloseNote(),
-      shiftNote(), ...clockNote(),
+      shiftNote(), ...clockNote(), shiftHealth(k),
       el('p', { id: 'outboxCount', class: 'note', text: '' }),
       // R53 (Fable UI/UX F12): offline, one amber note says it all (the server list is expected to be missing); online, a list that
       // could not be loaded is said in red
@@ -3057,15 +3150,26 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const machinePick = (legend) => machines.length ? radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); })
-      : noneInService ? el('p', { class: 'note warn', role: 'status', id: 'formNoMachines', text: NO_MACHINES_IN_SERVICE }) : '';
+    const machinePick = (legend) => machines.length ? el('div',{},shortcuts('machineId',machines,'Recent machines'),radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); })
+     ) : noneInService ? el('p', { class: 'note warn', role: 'status', id: 'formNoMachines', text: NO_MACHINES_IN_SERVICE }) : '';
+    function shortcuts(name,options,label) {
+      const choices=recentChoices(station.code,name).map(id=>options.find(o=>o.id===id && o.isActive!==false)).filter(Boolean);
+      if(!choices.length)return null;
+      return el('div',{class:'row quick shortcuts'},el('strong',{text:label}),choices.map(o=>
+        el('button',{type:'button',class:'btn',onclick:()=>{
+          if(name==='modelId'){
+            const sel=form.elements.modelId;
+            if(sel && sel.value!==String(o.id)){sel.value=String(o.id);sel.dispatchEvent(new Event('change',{bubbles:true}));}
+          }else form.querySelector('input[name=machineId][value="'+o.id+'"]')?.click();
+        }},raw(name==='modelId'?o.modelName:o.code))));
+    }
     function modelPick(needDie) {
       const box = el('div');
       const models = S.models.filter(m => m.isActive || m.id === v.modelId);
       if (!models.length) return el('p', { class: 'note bad', text: 'The model and die list is empty. Ask the administrator to load it.' });
       const sel = el('select', { name: 'modelId', onchange: e => { v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; drawDie(); } },
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
-      const dieBox = el('div');
+      const dieBox = el('div',{class:'cavityPicker'});
       function drawDie() {
         if (!needDie) { dieBox.replaceChildren(); v.cavityUnreadable = null; return; }
         const m = modelOf(v.modelId);
@@ -3084,6 +3188,8 @@
           : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); v.cavityUnreadable = null; }), unread || '');
       }
       drawDie();
+      const recentModels=shortcuts('modelId',models,'Recent models');
+      if (recentModels) box.append(recentModels);
       box.append(field('Model', sel), dieBox);
       return box;
     }
@@ -3260,11 +3366,20 @@
     }
     function defectPick(options, legend) {
       const listId = nid('defects');
+      const matches=el('span',{class:'matchCount',role:'status'});
+      const clear=tool('Clear search',()=>{filter.value='';filter.dispatchEvent(new Event('input'));filter.focus();});
       const recent = recentDefects(recentKey(station.code,kind,v.category || v.reworkOperation)).filter(name=>options.some(o=>o.name===name));
       const mismatch = el('p', { class: 'note warn', hidden: true, role: 'status' });
       const filter = el('input', { type: 'search', placeholder: 'Type to filter', 'aria-label':'Type to filter', 'aria-controls': listId, oninput: e => {
         const q = e.target.value.trim().toUpperCase();
-        list.querySelectorAll('label').forEach(l => { l.hidden = !!q && !l.textContent.toUpperCase().includes(q); });
+        const words=q.split(/\s+/);
+        let count=0;
+        list.querySelectorAll('label').forEach(l=>{
+          l.hidden=!words.every(w=>l.textContent.toUpperCase().includes(w));
+          if(!l.hidden)count++;
+        });
+        matches.textContent=q ? T('Matches · {0} of {1}',count,options.length) : '';
+        clear.hidden=!q;
         const held = list.querySelector('label[hidden] input:checked');
         mismatch.hidden = !held;
         mismatch.textContent = held ? T('Your selection ({0}) is hidden. Clear the filter or choose another option before saving.', held.value) : '';
@@ -3274,7 +3389,7 @@
       return el('fieldset', {}, el('legend', { text: T(legend === 'Cause' ? 'Cause ({0} on the {1} sheet)' : 'Defect ({0} on the {1} sheet)', options.length, options[0] ? options[0].sourceSheet : '') }), recent.length ? el('div',{class:'row quick'},el('strong',{text:'Recently used'}),recent.map(name=>tool(name,()=>{
         const radio = [...list.querySelectorAll('input')].find(n=>n.value===name);
         if (radio) { filter.value=''; filter.dispatchEvent(new Event('input')); radio.focus(); radio.click(); }
-      }))) : null, options.length > 1 ? filter : null, mismatch, list);
+      }))) : null, options.length > 1 ? el('div',{class:'defectFind'},filter,Object.assign(clear,{hidden:true}),matches) : null, mismatch, list);
     }
     /** Astra R82 follow-up M1: every named control of the form as it is on screen, by the key of `v` it edits. A radio group gives
      *  its chosen option's own value (a number stays a number); none chosen gives null, but only when the value in `v` is one of its
@@ -3326,7 +3441,7 @@
       // An in-flight cancellation must take effect immediately, before any awaited read finishes.
       if (!busy && draftChanged() && !await discardDraft()) return;
       if (!live()) return;
-      if (!busy) updateDraft(true);
+      if (!busy && !updateDraft(true)) { toast('Draft storage unavailable.'); return; }
       cancelled = true; if (S.ctx.registerRole === 'Operator') { if (opts.correct || opts.rebook) operatorHome(); else renderShift(); } else go(S.view0 || 'posted'); }
 
     // R83 follow-up (Fable M5): what the tablet's own check said before Save ("Enter the wheel's casting date.") is cleared as soon as
@@ -3442,7 +3557,7 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
-      if (canDraft && !updateDraft(true) && opts.recovered) { toast('Draft storage unavailable.'); return; }
+      if (canDraft && !updateDraft(false) && opts.recovered) { toast('Draft storage unavailable.'); return; }
       busy = true; submit.disabled = true;
       try {
         if (opts.amend) {
@@ -3495,6 +3610,7 @@
             const lost = why => ({ why, fix: !!r0, kind, payload, stationCode: r0 ? r0.stationCode : station.code, shopId: r0?.shopId ?? station.shopId ?? null,
               productionDate: k.date, shiftCode: k.shift, stint: r0 ? r0.visit ?? null : visit0 ?? null, at: pressedAt });
             if (x?.consumed) {
+              updateDraft(true);
               if (live()) { cancelled = true; renderShift(); toast(DRAFT_USED); }
               return;
             }
@@ -3509,7 +3625,11 @@
             const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
             e.storage = true; e.notSaved = lost('storage'); throw e;
           }
+          // The write committed for the original owner. Only touch the key
+          // captured when that form opened, even if another user signed in.
+          const draftRemoved = updateDraft(true);
           if (!same()) return;
+          if (!draftRemoved) toast('Draft storage unavailable.');
           if (canDraft && visitPreview()) try { localStorage.setItem('practice.used.'+draftId,'1'); } catch {}
           rememberEntry(k, kind, station, payload, pressedAt, formId);
           if (payload.defect) {
@@ -3535,6 +3655,7 @@
         // Astra R82 (thirteenth review) M1: the form is gone, so a failure that shows nothing was recorded says so and asks for the entry
         // again, on the screen and in a note that stays on the shift and Start screens until the person says it was entered again
         if (!live()) {
+          if (e.notSaved && canDraft) updateDraft(true);
           if (S.session !== who || S.visit !== seen || !m || e.late || e.moved) return;
           if (e.notSaved) { keepNotSaved(e.notSaved); toast(notSavedText(e.notSaved)); } else toast(m);
           // Astra R82 (fourteenth review) M2: the entry changed or went (another tab): the entries on screen are read again, so the
@@ -3549,6 +3670,7 @@
     });
     const snapshot = () => JSON.stringify([...new FormData(form)]);
     if (opts.recovered) {
+      fields.before(el('p',{class:'note warn',text:'Recovered draft. Check every field before saving.'}));
       const restored = readForm();
       let stale = false;
       for (const key of ['machineId','modelId','dieId','defect','reworkOperation','category','castingShift']) {
@@ -3573,16 +3695,13 @@
       navigator.locks.request('register-draft:'+owner()+':'+draftId, () => waitForDraftExit(form))
         .catch(() => { if (live()) toast('Draft storage unavailable.'); });
     }
-    const storageKey = canDraft ? draftKey(k) : '';
+    const storageKey = canDraft ? draftPrefix(k)+draftId : '';
     function updateDraft(remove) {
       if (!canDraft) return true;
       try {
-        const all = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
-        // Copies inherit one draft identity. Only the first committed save can consume it.
-        if (remove) delete all[draftId];
-        else all[draftId] = {kind, payload:clean(kind,{...v,...Object.fromEntries(readForm())}), at:new Date().toISOString()};
-        if (Object.keys(all).length) sessionStorage.setItem(storageKey,JSON.stringify(all));
-        else sessionStorage.removeItem(storageKey);
+        if (remove) localStorage.removeItem(storageKey);
+        else localStorage.setItem(storageKey,JSON.stringify({kind,
+          payload:clean(kind,{...v,...Object.fromEntries(readForm())}),at:new Date().toISOString()}));
         return true;
       } catch { return false; }
     }
@@ -3610,27 +3729,36 @@
     if (canDraft) bar.append(tool('Keep draft',()=>{
       if (busy || !live()) return;
       if (!updateDraft(false)) return toast('Draft storage unavailable.');
-      renderShift(); toast('Draft kept in this tab. Nothing was sent.');
+      renderShift(); toast('Draft kept on this device. Resume it in the same shift.');
     }));
     const duplicate = el('p', { class: 'note warn', hidden: true, role: 'status', id: 'repeatWarning',
-      text: 'This matches your last entry. Check that it is a separate operation or wheel before saving.' });
+      text: 'This matches a recent entry. Check that it is a separate operation or wheel before saving.' });
     err.before(duplicate);
+    const prior=canDraft ? myItems().filter(x=>!x.bad && !x.other && x.kind===kind && x.station===k.station &&
+      (x.src==='tablet' || !['Returned','Voided'].includes(x.v.submission.status))) : [];
     function warnRepeat() {
       const last = S.savedInfo;
-      if (!op || rl || before0 || !last || last.visit !== S.visit || last.kind !== kind ||
-          last.key !== JSON.stringify(k) || Date.now() - Date.parse(last.at) > 120000) { duplicate.hidden = true; return; }
+      if (!op || rl || before0 || !canDraft) { duplicate.hidden = true; return; }
       const shown = Object.fromEntries(readForm());
-      const current = clean(kind,{...v,...shown}), previous = clean(kind,last.payload);
-      delete current.detectedLocal; delete previous.detectedLocal;
-      delete current.remarks; delete previous.remarks;
-      duplicate.hidden = canon(current) !== canon(previous);
+      const fingerprint=p=>{
+        const x=clean(kind,p); delete x.detectedLocal; delete x.remarks; return canon(x);
+      };
+      const signature=fingerprint({...v,...shown});
+      const matches=(p,at)=>{
+        const when=timeOf(at);
+        return when && Math.abs(Date.now()-when.ms)<=120000 && signature===fingerprint(p);
+      };
+      duplicate.hidden=!(last && last.visit===S.visit && last.kind===kind &&
+        last.key===JSON.stringify(k) && matches(last.payload,last.at)) &&
+        !prior.some(x=>matches(x.payload,x.at));
     }
     form.addEventListener('input', warnRepeat);
     form.addEventListener('change', warnRepeat);
     $('app').replaceChildren(bar, form);
+    if(canDraft)form.querySelector('h2').after(shiftHealth(k));
     if (op) renderOutboxCount();
     warnRepeat();
-    if (S.savedInfo) setTimeout(() => { if (live()) warnRepeat(); }, Math.max(0, Date.parse(S.savedInfo.at) + 120001 - Date.now()));
+    const repeatTimer=setInterval(()=>{if(!live())clearInterval(repeatTimer);else if(!duplicate.hidden)warnRepeat();},10000);
     form.querySelector('h2').setAttribute('tabindex', '-1'); form.querySelector('h2').focus();
   }
 
@@ -7535,7 +7663,7 @@
       const clone = panel.cloneNode(true);
       clone.querySelectorAll('[hidden]').forEach(n=>n.hidden=false);
       clone.querySelectorAll('.mgDrill').forEach(n=>n.replaceWith(raw(n.textContent)));
-      clone.querySelectorAll('.mgNav').forEach(n=>n.remove());
+      clone.querySelectorAll('.mgNav,.mgCompare').forEach(n=>n.remove());
       clone.querySelectorAll('details').forEach(d => { d.open = true; });
       clone.classList.add('mgPrint');
       document.body.append(clone);
@@ -7602,14 +7730,43 @@
     controls.append(...groups.map(g=>g.b),search,reset,status,
       el('small',{text:'Filters change the sections shown. Totals, Excel and printing cover the full selection.'}));
     panel.append(controls,back);
-    function drill(button,defect) {
+    // Reconcile the Pareto number with both independent groupings. Missing
+    // counts must never be treated as zero or silently added across tables.
+    function drill(button,defect,expected) {
+      const heat=report.tables.find(t=>t.name==='Machine defect heatmap');
+      const detail=heat?.breakdown?.find(t=>t.name==='MR detail');
+      function sum(rows,code,qty,machine,column) {
+        const found=rows?.filter(r=>r[code]===defect && (!machine || r[column]===machine));
+        return found?.length && found.every(r=>Number.isSafeInteger(r[qty]) && r[qty]>=0)
+          ? found.reduce((n,r)=>n+r[qty],0):null;
+      }
+      const machineList=[...new Set((heat?.rows||[]).filter(r=>r[1]===defect).map(r=>r[0]))];
+      const pick=el('select',{'aria-label':'Filter by machine'},el('option',{value:'',text:'All machines'}),
+        machineList.map(code=>el('option',{value:code},raw(code))));
+      const message=el('p',{role:'status'});
+      const compare=el('div',{class:'mgCompare'},el('strong',{},raw(defect)),pick,message);
+
       const target=sections.get('Machine defect heatmap');
       const rows=target.querySelectorAll('tbody tr[data-defect]');
+      const reconcile=()=>{
+        const machine=pick.value;
+        const a=sum(heat?.rows,1,2,machine,0),b=sum(detail?.rows,4,5,machine,2);
+        const full=sum(heat?.rows,1,2),grouped=sum(detail?.rows,4,5);
+        const consistent=Number.isSafeInteger(expected) && expected===full && full===grouped &&
+          machineList.every(m=>sum(heat.rows,1,2,m,0)===sum(detail?.rows,4,5,m,2));
+        message.className=consistent?'note ok':'note warn';
+        message.textContent=T('Pareto total {0} · Selected machines {1} · Matching detail {2}',expected??'–',a??'–',b??'–')+
+          ' · '+tr(consistent?'Counts agree':'Check counts before reporting');
+        rows.forEach(row=>row.hidden=row.dataset.defect!==defect || (!!machine && row.dataset.machine!==machine));
+      };
+      pick.onchange=reconcile;
+      back.after(compare);
       const saved=Array.from(sections.values(),node=>[node,node.hidden,node.open]);
       restore=()=>{
         saved.forEach(([node,hidden,open])=>{node.hidden=hidden;node.open=open;});
         rows.forEach(row=>row.hidden=false);
         target.querySelectorAll('[data-matrix]').forEach(node=>node.hidden=false);
+        compare.remove();
         controls.hidden=false;
         back.hidden=true;
         button.focus();
@@ -7617,7 +7774,7 @@
       };
       for (const node of sections.values()) node.hidden=node!==target;
       target.open=true;
-      rows.forEach(row=>row.hidden=row.dataset.defect!==defect);
+      reconcile();
       target.querySelectorAll('[data-matrix]').forEach(node=>node.hidden=true);
       controls.hidden=true;
       back.hidden=false;
@@ -7661,7 +7818,7 @@
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));
-              button.onclick=()=>drill(button,value);
+              button.onclick=()=>drill(button,value,row[1]);
               cell.replaceChildren(button);
             }
             if (['Review required','Incomplete','Above target'].includes(value)) cell.className='mgWarning';
@@ -7670,7 +7827,7 @@
               cell.append(el('meter', { min: 0, max: 100, value: v, 'aria-hidden': 'true' }));
             return cell;
           });
-          rows.append(el('tr', { 'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
+          rows.append(el('tr', { 'data-machine':t.name==='MR detail'?row[2]:t.name==='Machine defect heatmap'?row[0]:null,'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
         }
         table.append(rows);
         detail.append(el('div', { class: 'mgScroll', 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': t.name }, table));
