@@ -213,6 +213,9 @@ window.fetch=async (url,o={})=>{
  }
  if(p.endsWith('/submissions')){
  const old=list.find(x=>x.submission.submissionId===b.submissionId);if(old)return ok(old);
+ const chosen=data.models.find(m=>m.id===b.payload.modelId);
+ if((b.payload.modelId!=null&&!chosen?.isActive)||(b.payload.dieId!=null&&!chosen?.dies.some(d=>d.id===b.payload.dieId&&d.isActive)))
+   return ok({code:'validation',title:msg('Choose an active model and cavity.','सक्रिय मॉडल और कैविटी चुनें।')},400);
  if(!holdOk(b,b.payload))return ok({code:'hold_mismatch',args:[]},409);
  if(duplicate(b,b.payload))return conflict();
  const now=new Date().toISOString();

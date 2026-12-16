@@ -1,5 +1,9 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R97
+
+[Handover, station changes, earlier drafts and retired options](R97_REVIEW.md). All plant restrictions remain in place.
+
 ## Round R96
 
 [Operator recovery, shift checks, management reconciliation and review limits](R96_REVIEW.md). Private review materials stay outside Git.

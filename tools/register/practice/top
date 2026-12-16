@@ -1,4 +1,4 @@
-<aside id="try"><div class="trybar"><b>R96 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
+<aside id="try"><div class="trybar"><b>R97 · Operator Practice</b> <span>Practice data only</span> <button id="restartDemo">Reset</button></div>
 <div id="activity" role="status">Choose a station, then select shift S1 or S2.</div>
 <details id="reportDemo"><summary>Management Report · Worked Shift</summary>
 <p>Fixed example for the synthetic June 2031 shift. Practice entries do not change this report. Machine and Cavity includes separate examples for casting, PO, PT and FI. Expand a section to see details. Print includes all sections.</p></details>

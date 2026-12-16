@@ -1,6 +1,6 @@
 // Private page only. Render supplied identifiers as text and keep them out of logs.
 {
- const hi=localStorage.getItem('private96.qr.register.lang')==='hi';
+ const hi=localStorage.getItem('private97.qr.register.lang')==='hi';
  const say=(a,b)=>hi?b:a;
  const stations=data.stations.filter(s=>['GDC','MC'].includes(s.stage));
  const entries=[

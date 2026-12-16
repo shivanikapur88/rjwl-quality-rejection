@@ -64,3 +64,14 @@ node tools/register/practice/duplicate-draft.cjs "$OUT" --exit
 ```
 
 For internal catalogue review only, run private_sample.py with the synthetic kit directory, staged workbook and a new, separate output HTML path outside Git. The builder also writes a counts manifest for internal checking. Keep all private outputs outside the synthetic package. Test the HTML with private_review.cjs using the HTML path. Set INTERCEPT=1 for an offline intercepted origin when local file navigation is unavailable. This fallback does not test local-file storage permissions. See [R96 review limits](../../../docs/register/R96_REVIEW.md).
+
+## R97 checks
+
+Build the synthetic practice page as above. The catalogue probe requires the synthetic fixture with at least two active models and two cavities on the first model. It tests retiring the chosen model or cavity separately, followed by an explicit replacement.
+
+```sh
+node tools/register/practice/r97-catalogue.cjs "$OUT/01-TRY-IN-BROWSER.html"
+node tools/register/practice/r97-connected.cjs http://127.0.0.1:5193
+```
+
+Use a disposable seeded S1/S2 API on loopback only for the second command. It leaves a synthetic attendance open. The test changes storage only in its fresh browser contexts. One case intercepts Close to return a refusal after a second tab tries to keep a draft. Other cases assert that no transition POST was sent. The offline file has simulated shift behaviour. See [R97 review notes](../../../docs/register/R97_REVIEW.md).

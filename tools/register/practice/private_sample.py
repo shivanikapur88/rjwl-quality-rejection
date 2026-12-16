@@ -23,7 +23,7 @@ def build(kit, staged, output):
     page = (kit/'01-TRY-IN-BROWSER.html').read_text()
     if "practiceReports.getItem('practice.used." in page or 'sam87-practice-draft-claims' not in page:
         raise ValueError('Rebuild the practice template before creating a private review')
-    page = page.replace('practice.used.', 'private96.practice.used.')
+    page = page.replace('practice.used.', 'private97.practice.used.')
     start = page.index('const data=') + len('const data=')
     fixture, end = json.JSONDecoder().raw_decode(page, start)
     if not fixture['context']['synthetic']:
@@ -60,14 +60,14 @@ def build(kit, staged, output):
     # Only transform the template. Never replace text inside a machine or model.
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
-    page = page.replace('s87.qr.', 'private96.qr.').replace('sam87-practice-', 'private96-practice-')
+    page = page.replace('s87.qr.', 'private97.qr.').replace('sam87-practice-', 'private97-practice-')
     root = Path(__file__).parent
     anchor = '// Practice-only rosters.'
     if page.count(anchor) != 1:
         raise ValueError('Unexpected practice template')
     page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
     page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
-    if 'R96 ·' not in page: raise ValueError('Use the R96 practice template')
+    if 'R97 ·' not in page: raise ValueError('Use the R97 practice template')
     page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
     page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
     page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')

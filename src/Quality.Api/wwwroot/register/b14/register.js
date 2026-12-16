@@ -1869,6 +1869,7 @@
     return status;
   }
   function progressPanel(k, items, partial, machines) {
+    const scan = inspectDrafts(k);
     const posted = items.filter(i => i.src === 'server' && !['Voided','Returned'].includes(i.v.submission.status));
     const total = (kind, field) => posted.reduce((n,i) => n + (i.kind === kind && i.payload.category !== 'Setting' ? (i.payload[field] ?? 0) : 0), 0);
     const missing = machines.filter(m => !posted.some(i => i.kind === 'Production' && i.payload.machineId === m.id));
@@ -1881,7 +1882,7 @@
       items.some(i=>i.src==='tablet') ? el('p',{class:'note warn',text:'Entries waiting on this tablet are excluded from these figures.'}) : null,
       partial ? el('p',{class:'note warn',text:'Incomplete list. Refresh before checking totals.'}) : null,
       el('div',{class:'shiftWork'},
-        el('span',{},T('Drafts · {0}',Object.keys(drafts(k)).length)),
+        el('span',{},T('Drafts · {0}',scan.incomplete ? '–' : Object.keys(scan.records).length)),
         el('span',{},T('On this tablet · {0}',items.filter(i=>i.src==='tablet').length)),
         el('span',{},T('Returned for correction · {0}',partial?'–':returned)),
         machines.length ? el('span',{},T('Machines counted · {0} of {1}',partial?'–':machines.length-missing.length,machines.length)):null),
@@ -1927,29 +1928,96 @@
   // a fresh stint on reload, so use its synthetic station, day and shift.
   const draftPrefix = k => 'qr.recovery.' + owner() + '.' + JSON.stringify(k) + '.' +
     (visitPreview() ? 'practice' : S.ctx.openShift?.id) + '.';
-  function drafts(k) {
+  const DRAFT_CHECK = 'Drafts could not be checked. Stay in this shift and ask the Quality Manager.';
+  const DRAFT_MOVE = 'Resume or discard your drafts before changing shifts or stations.';
+  const DRAFT_CLOSE = 'Resume or discard your drafts before handover.';
+  const DRAFT_WAIT = 'Shift change in progress. Keep this form open and check the shift before saving.';
+  const draftKinds = ['Rejection','Production','Transfer','Rework','WipCount','LeakTest'];
+  function readDraft(text) {
+    const row = JSON.parse(text);
+    if (!row?.payload || typeof row.payload !== 'object' || Array.isArray(row.payload) ||
+        !timeOf(row.at) || !draftKinds.includes(row.kind)) throw Error(DRAFT_CHECK);
+    return row;
+  }
+  // Readable drafts remain visible even when a neighbouring row cannot be read.
+  // A partial scan is never evidence that it is safe to leave the stint.
+  function inspectDrafts(k) {
     const records = Object.create(null), prefix = draftPrefix(k);
+    let incomplete = false;
     try {
-      const legacy='qr.draft.'+owner()+'.'+JSON.stringify(k)+'.'+S.ctx.openShift?.id;
-      try {
-        const old=JSON.parse(sessionStorage.getItem(legacy)||'null');
-        if(old){
-          for(const [id,row] of Object.entries(old))
-            if(!localStorage.getItem(prefix+id)) localStorage.setItem(prefix+id,JSON.stringify(row));
-          sessionStorage.removeItem(legacy);
+      const legacy = 'qr.draft.'+owner()+'.'+JSON.stringify(k)+'.'+S.ctx.openShift?.id;
+      const text = sessionStorage.getItem(legacy);
+      if (text !== null) {
+        const old = JSON.parse(text);
+        if (!old || Array.isArray(old) || typeof old !== 'object') throw Error(DRAFT_CHECK);
+        for (const [id,row] of Object.entries(old)) {
+          if (!id) throw Error(DRAFT_CHECK);
+          const data = JSON.stringify(row);
+          readDraft(data);
+          if (localStorage.getItem(prefix+id) === null) localStorage.setItem(prefix+id,data);
         }
-      } catch { /* leave legacy storage intact if migration fails */ }
+        sessionStorage.removeItem(legacy);
+      }
+    } catch { incomplete = true; }
+    try {
       for (const key of Object.keys(localStorage)) {
         if (!key.startsWith(prefix)) continue;
-        const id = key.slice(prefix.length);
         try {
-          const row = JSON.parse(localStorage.getItem(key));
-          if (row?.payload && typeof row.payload === 'object' && timeOf(row.at) && id)
-            records[id] = row;
-        } catch { /* isolate a damaged record */ }
+          const id = key.slice(prefix.length);
+          if (!id) throw Error(DRAFT_CHECK);
+          records[id] = readDraft(localStorage.getItem(key));
+        } catch { incomplete = true; }
       }
-    } catch { /* availability is also checked at each write */ }
-    return records;
+    } catch { incomplete = true; }
+    return {records,incomplete};
+  }
+  const drafts = k => inspectDrafts(k).records;
+  function draftBlock(k, reason) {
+    const {records,incomplete} = inspectDrafts(k);
+    return incomplete ? DRAFT_CHECK : Object.keys(records).length ? reason : null;
+  }
+  // Publish a short-lived barrier before the last scan, also without Web Locks.
+  // Each request owns only its own marker. A crashed tab cannot block forever.
+  const movePrefix = prefix => 'qr.moving.'+prefix+'.';
+  function moving(prefix) {
+    const base = movePrefix(prefix);
+    for (const key of Object.keys(localStorage)) if (key.startsWith(base)) {
+      const until = Number(localStorage.getItem(key));
+      if (until > Date.now()) return true;
+      localStorage.removeItem(key);
+    }
+    return false;
+  }
+  async function withDraftGate(k, reason, send) {
+    const prefix = draftPrefix(k), key = movePrefix(prefix)+Outbox.newId();
+    let blocked;
+    try {
+      localStorage.setItem(key,String(Date.now()+120000));
+      blocked = draftBlock(k,reason);
+    } catch { blocked = DRAFT_CHECK; }
+    try { return blocked ? {draftError:blocked} : await send(); }
+    finally { try { localStorage.removeItem(key); } catch { /* expires */ } }
+  }
+  // An interrupted or remotely ended stint may still have local work. Keep
+  // this view read-only. Never retarget a punch or inherit its old timestamp.
+  function earlierDrafts() {
+    if (visitPreview() || S.ctx.registerRole !== 'Operator') return null;
+    const base = 'qr.recovery.'+owner()+'.', current = shiftKey();
+    const rows = [];
+    try {
+      for (const key of Object.keys(localStorage)) {
+        if (!key.startsWith(base) || (current && key.startsWith(draftPrefix(current)))) continue;
+        const tail = key.slice(base.length), split = tail.lastIndexOf('}.');
+        const k = JSON.parse(tail.slice(0,split+1));
+        const row = readDraft(localStorage.getItem(key));
+        rows.push(el('details',{},el('summary',{},raw([k.station,k.date,k.shift,kindLabel(row.kind),fmtTime(row.at)].join(' · '))),
+          el('p',{},raw(savedDetails(row.kind,row.payload))),
+          el('p',{},raw([row.payload.castingDate,row.payload.castingShift,row.payload.remarks].filter(Boolean).join(' · ')))));
+      }
+    } catch { rows.push(el('p',{class:'note warn',text:DRAFT_CHECK})); }
+    return rows.length ? el('section',{class:'card earlierDrafts'},
+      el('h2',{text:'Earlier drafts'}),
+      el('p',{class:'note warn',text:'Read only. Check these entries with the Quality Manager before entering anything again.'}),rows) : null;
   }
   const dropDraft = (k,id) => localStorage.removeItem(draftPrefix(k)+id);
   async function discardStored(k,id) {
@@ -1995,11 +2063,12 @@
     } catch { toast('Draft storage unavailable.'); }
   }
   function draftControls(k, station) {
-    const records = drafts(k);
+    const {records,incomplete} = inspectDrafts(k);
     const rows = Object.entries(records).filter(([,r])=>station.kinds.includes(r.kind)).map(([id,r])=>
       el('div',{class:'row'},el('span',{class:'chip draft',text:'Draft'}),kindLabel(r.kind),fmtTime(r.at),
         tool('Resume draft',()=>resumeDraft(k,station,id,r)),
         tool('Discard draft',()=>discardStored(k,id))));
+    if (incomplete) rows.unshift(el('p',{class:'note warn',role:'alert',text:DRAFT_CHECK}));
     return rows.length?el('section',{class:'card'},el('h2',{text:'Unsent drafts'}),rows):null;
   }
   function support({ back, home, place, kind, guard, count = false } = {}) {
@@ -2163,7 +2232,18 @@
             return;
           }
         }
-        await call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines, app: APP_N } });
+        const os = S.ctx.openShift;
+        if (os && os.stationCode === station.code && os.productionDate === fd.get('date') &&
+            os.shiftCode === fd.get('shift') && (!machinesAtStart() ||
+              (os.machineIds?.length === machines.length && machines.every(id=>os.machineIds.includes(id))))) {
+          await operatorHome();
+          return;
+        }
+        const start = () => call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines, app: APP_N } });
+        if (os) {
+          const result = await withDraftGate(shiftKey(),DRAFT_MOVE,start);
+          if (result?.draftError) throw Error(tr(result.draftError));
+        } else await start();
         const res = await call('/api/register/context?date=' + fd.get('date'));
         if (!same()) return;
         applyContext(res); toast('Shift started.');
@@ -2178,7 +2258,7 @@
       if (form.isConnected && S.ctx.openShift && !startBtn.disabled) renderShift();
     };
     app.replaceChildren(...[support({ back: S.ctx.openShift ? leaveStart : null, place: startPlace, count: true }),
-      notSavedCard(), form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
+      notSavedCard(), earlierDrafts(), form, pendingRebooksCard(), returnedCard(null)].filter(Boolean));
     renderOutboxCount();
     closeBanner();
     // R52: while the saved entries are still opening (a slow or held upgrade: see the note at the top) the tablet CAN store
@@ -2433,7 +2513,7 @@
     $('app').replaceChildren(...[support({ place: () => issueContext(k), home: () => {
       const target = $('msTitle') || $('boardTitle') || listCard;
       target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: 'center' });
-    } }), notSavedCard(), head, lastEntry(k), quick, draftControls(k,station),
+    } }), notSavedCard(), head, lastEntry(k), quick, draftControls(k,station), earlierDrafts(),
       progressPanel(k, mine.filter(i=>!i.bad), unknown || capped || unread || waiting, station.kinds.includes('Production') ? boardMachines : []), el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
@@ -3135,6 +3215,11 @@
     const machines = opts.rebook ? (opts.rebook.machines || []) : rosterOnly ? shiftMs : shiftMs.length ? shiftMs : (station.machines || []);
     const noneInService = (rosterOnly || !!opts.rebook) && !machines.length;
     const v = { ...p0 };   // the values being edited
+    if (opts.recovered && v.modelId != null) {
+      const active = S.models.find(m=>m.id===v.modelId && m.isActive);
+      if (!active) v.modelId = null;
+      if (!active?.dies?.some(d=>d.id===v.dieId && d.isActive)) v.dieId = null;
+    }
     // R74: a stored booking of several welds in one booking being corrected, rebooked or amended; or several welds in an entry kept
     // on this tablet (queued by an older screen, refused by the server): each is said on the form
     const storedAggregate = (opts.correct || opts.amend || opts.rebook) && weldAggregate(p0) ? p0.operations : 0;
@@ -3524,6 +3609,13 @@
       }
       // a count changed between 0 and made parts redraws the form, as on input; every other value was read above, so none is lost
       if (changed.includes('produced') && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); }
+      if (opts.recovered && v.modelId != null) {
+        const model = S.models.find(m=>m.id===v.modelId && m.isActive);
+        if (!model || (v.dieId != null && !model.dies.some(d=>d.id===v.dieId && d.isActive))) {
+          showEntryError('Some draft choices are no longer available. Check the entry and choose again.');
+          return;
+        }
+      }
       const payload = clean(kind, v);
       if (detected && autoDetect() && detected.value) {
         if (detectionBase?.deviceCapturedAt) {
@@ -3557,7 +3649,7 @@
       }
       const reasonMissing = opts.amend && !(v._reason || '').trim();
       if (msg || reasonMissing) { showEntryError(msg || 'Give the reason.'); return; }
-      if (canDraft && !updateDraft(false) && opts.recovered) { toast('Draft storage unavailable.'); return; }
+      if (canDraft && !updateDraft(false) && opts.recovered) { toast(draftFailure); return; }
       busy = true; submit.disabled = true;
       try {
         if (opts.amend) {
@@ -3695,20 +3787,28 @@
       navigator.locks.request('register-draft:'+owner()+':'+draftId, () => waitForDraftExit(form))
         .catch(() => { if (live()) toast('Draft storage unavailable.'); });
     }
-    const storageKey = canDraft ? draftPrefix(k)+draftId : '';
+    const recoveryPrefix = canDraft ? draftPrefix(k) : '';
+    const storageKey = recoveryPrefix+draftId;
+    let draftFailure;
     function updateDraft(remove) {
+      draftFailure = 'Draft storage unavailable.';
       if (!canDraft) return true;
       try {
         if (remove) localStorage.removeItem(storageKey);
+        else if (moving(recoveryPrefix)) { draftFailure = DRAFT_WAIT; return false; }
         else localStorage.setItem(storageKey,JSON.stringify({kind,
           payload:clean(kind,{...v,...Object.fromEntries(readForm())}),at:new Date().toISOString()}));
         return true;
       } catch { return false; }
     }
     if (canDraft) {
-      const autosave = () => { if (!busy && live() && !updateDraft(!draftChanged())) toast('Draft storage unavailable.'); };
+      const autosave = () => { if (!busy && live() && !updateDraft(!draftChanged())) toast(draftFailure); };
       form.addEventListener('input',autosave);
-      form.addEventListener('change',autosave);
+      // Text edits are already captured on input. A second write on blur can
+      // raise a warning under the pointer between Save's down and up events.
+      form.addEventListener('change',e=>{
+        if (!e.target.matches('textarea,input[type=text],input:not([type]),input[type=number]')) autosave();
+      });
     }
     form.leaveDraft = async () => !draftChanged() || (!!await discardDraft() && live() && updateDraft(true));
     const op = S.ctx.registerRole === 'Operator';
@@ -3728,7 +3828,7 @@
     } : null });
     if (canDraft) bar.append(tool('Keep draft',()=>{
       if (busy || !live()) return;
-      if (!updateDraft(false)) return toast('Draft storage unavailable.');
+      if (!updateDraft(false)) return toast(draftFailure);
       renderShift(); toast('Draft kept on this device. Resume it in the same shift.');
     }));
     const duplicate = el('p', { class: 'note warn', hidden: true, role: 'status', id: 'repeatWarning',
@@ -4017,6 +4117,8 @@
     // owner's token and a time limit, so the lock is always released; the screen is drawn after it, only for the same visit.
     const sameClose = m => m.shopId === station.shopId && m.productionDate === k.date && m.shiftCode === k.shift && !!m.visit && m.visit === visit0;
     async function runClose(locked) {
+      const blocked = draftBlock(k,DRAFT_CLOSE);
+      if (blocked) return {outcome:'draft',blocked};
       let mark;
       try {
         for (let round = 0; ; round++) {
@@ -4042,7 +4144,14 @@
       const resumed = !!mark.resumed, token = mark.token, visit = resumed ? mark.mark.visit : visit0;
       if (resumed && !sameClose(mark.mark)) return { outcome: 'pending', mark: mark.mark };   // never another Close's number
       let r;
-      try { r = await outboxCall('/api/register/shifts/close', sess, { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0, attendanceId: visit, closeId: token, app: APP_N } }, SEND_TIMEOUT_MS); }
+      try {
+        const gated = await withDraftGate(k,DRAFT_CLOSE,()=>outboxCall('/api/register/shifts/close', sess, { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0, attendanceId: visit, closeId: token, app: APP_N } }, SEND_TIMEOUT_MS));
+        if (gated.draftError) {
+          if (!resumed) await Outbox.endClose(owner0, token);
+          return {outcome:'draft',blocked:gated.draftError};
+        }
+        r = gated;
+      }
       catch (e) {
         // not sent at all (signed out elsewhere first): a new Close's mark goes; one sent before keeps its mark
         if (e && e.ended && !resumed) { await Outbox.endClose(owner0, token).catch(() => { }); return { outcome: 'ended' }; }
@@ -4082,11 +4191,14 @@
     }
     const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0 || unsaved > 0, 'data-close-guard': 'close',
       'data-stint': visit0 ?? '', 'data-shop': station.shopId ?? '', 'data-date': k.date, 'data-shift': k.shift, onclick: async () => {
-      if (Object.keys(drafts(k)).length) { toast('Resume or discard your drafts before handover.'); return; }
+      const blocked = draftBlock(k,DRAFT_CLOSE);
+      if (blocked) { toast(blocked); return; }
       const confirmed = await ask({ title: 'Confirm handover and close', okText: 'Confirm handover',
         body: [el('p', { text: placeText(station.code, k.date, k.shift) }),
           el('p', { text: 'Check your entries. Closing confirms your handover and ends your shift at this station.' })] });
       if (!confirmed || !onCard() || close.disabled || S.ctx.openShift?.id !== visit0) return;
+      const late = draftBlock(k,DRAFT_CLOSE);
+      if (late) { toast(late); return; }
       // B9 (Astra H3): the count is taken again when Close is pressed, in ONE tablet transaction that also marks this shift as being
       // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close is settled.
       if (unsavedNow()) { renderOperatorHandover(); return; }   // Astra R82 (fourteenth review) M1: a warning of this shift came meanwhile
@@ -4114,6 +4226,7 @@
           await handedOver(visit0, () => onCard() || onShift());
           return;
         }
+        case 'draft': toast(res.blocked); again(); return;
         case 'busy': toast(BUSY); again(); return;
         case 'left': say(Tn(res.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); redraw(); return;
         case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
