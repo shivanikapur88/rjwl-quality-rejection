@@ -144,6 +144,16 @@ async function fillProduction(page, { machine, produced, model, die, noRejects }
   if (noRejects) await page.locator('input[name=noRejects]').check();
 }
 async function production(page, o) { await fillProduction(page, o); await save(page); }
+// R97: wait for each submission's own reply. Save hides the preceding
+// error synchronously and re-enables the button after handling refusal.
+const saveAndReadRefusal = async (page, expected) => {
+  const submit = page.locator('#app form button[type=submit]');
+  await submit.click();
+  const reply = page.locator('#app form .error:visible').filter({hasText:expected});
+  await reply.waitFor({timeout:10000});
+  await page.locator('#app form button[type=submit]:enabled').waitFor({timeout:10000});
+  return reply.innerText();
+};
 async function fillReject(page, { machine, category, defect, qty, model, die, remarks }) {
   await openAction(page, 'Reject');
   if (machine) await radio(page, 'machineId', machine);
@@ -2006,18 +2016,15 @@ async function main() {
     const busyToast = await nb.waitForFunction(() => /already being closed in another tab/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
     await shot(nb, '56_b10_h2_second_close_refused', 'tablet', 'B10 (Astra H2, trial T28): Close my shift was pressed in two tabs at once. The first Close is running (it holds the tablet\'s close lock); the second does nothing and says the shift is already being closed in another tab.');
     // the open form saves while the first Close runs: refused; again with its clock 121 s behind: still refused (the mark has no time limit)
-    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1000);
-    const duringMsg = await nc.locator('#app form .error').innerText().catch(() => '');
+    const duringMsg = await saveAndReadRefusal(nc, /being closed in another tab/);
     await nc.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() - 121000; });
-    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1000);
-    const skewMsg = await nc.locator('#app form .error').innerText().catch(() => '');
+    const skewMsg = await saveAndReadRefusal(nc, /being closed in another tab/);
     const notSavedDuring = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
     relA();
     await na.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(na);
     const closedA = await onStart(na);
     // after the handover the open form's Save is refused: its stint was handed over on this tablet; the values stay
-    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1200);
-    const afterMsg = await nc.locator('#app form .error').innerText().catch(() => ''), kept = await nc.locator('#app form input[name=quantity]').inputValue().catch(() => '');
+    const afterMsg = await saveAndReadRefusal(nc, /handed over this shift/), kept = await nc.locator('#app form input[name=quantity]').inputValue().catch(() => '');
     const notSavedAfter = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
     await shot(nc, '57_b10_h3_form_after_handover_not_saved', 'tablet', 'B10 (Astra H3, trial T29): this reject form was open in another tab when the operator handed over the shift. Its Save now stores nothing ("You handed over this shift at this station"); the values stay on the screen.');
     // the server refuses a punch of that stint after the handover as well (a tablet that never saw the Close)
@@ -2246,13 +2253,11 @@ async function main() {
     const w2Toast = await toastLike(w2, /earlier Close of your shift has no answer/);
     await w2.waitForSelector('#closePending', { timeout: 10000 }).catch(() => { });
     await shot(w2, '61_b11_h3_no_web_locks_second_close_waits', 'tablet', 'B11 (Astra H3, trial T28): a browser without Web Locks. The first tab\'s Close is on its way; a Close pressed in a second tab sends nothing: the server has not seen the first Close yet, so it is shown with its number until it is answered, checked or cancelled.');
-    await w3.locator('#app form button[type=submit]').click(); await w3.waitForTimeout(1200);
-    const w3During = await formMsg(w3);
+    const w3During = await saveAndReadRefusal(w3, /no answer from the server yet/);
     relW();
     await w1.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(w1);
     const w1Closed = await onStart(w1);
-    await w3.locator('#app form button[type=submit]').click(); await w3.waitForTimeout(1500);
-    const w3After = await formMsg(w3);
+    const w3After = await saveAndReadRefusal(w3, /handed over this shift/);
     const wRows = rem(await gdcC(), 'SYN-B11-NOLOCKS');
     await w1.unroute('**/api/register/shifts/close'); await w2.unroute('**/api/register/shifts/close');
     check('B11 H3 (T28) without Web Locks: while the first Close is on its way, a second Close sends nothing and says the earlier Close has no answer yet, and a save in a third tab is refused (values kept); after the first Close is answered, that form cannot save (handed over); one close request in all',
