@@ -235,8 +235,18 @@ public sealed class RegisterSheetsService
         IReadOnlyList<Submission> prior = first.Year > 1
             ? await _store.ListAsync(new RegisterQuery(shops, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0)) : [];
         var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var today = await _register.ProductionDayAsync(now);
+        var through = today < end ? today : end.AddDays(-1);
+        var history = new List<PostedFact>(PostedView.Resolve(previous));
+        // Fetch one earlier month at a time. Keep only the facts needed for the April comparison.
+        for (var start = ManagementReport.YearStart(first); start.AddMonths(1) < first; start = start.AddMonths(1))
+        {
+            var past = await _store.ListAsync(new RegisterQuery(shops, start, start.AddMonths(1).AddDays(-1), null, null, null, 0));
+            history.AddRange(PostedView.Resolve(past.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift))
+                .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
+        }
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through);
         if (_options.StageTraceability)
         {
             var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
@@ -251,8 +261,11 @@ public sealed class RegisterSheetsService
             var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
         }
-        var issues = await _store.HoldCountsAsync(shops, first, end, shift);
-        report.AddExceptions(selected, issues, open.Rows.Count);
+        var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
+        var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
+        report.AddHolds(holds, now, await _store.ChainsAsync(links));
+        report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
+            holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
         return ServiceResult<ManagementReport>.Ok(report);
     }
 

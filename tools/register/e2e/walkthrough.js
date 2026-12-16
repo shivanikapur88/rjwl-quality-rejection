@@ -419,6 +419,7 @@ async function main() {
     await shot(gp, '04_operator_refused_duplicate', 'landscape', 'Failure case: a second production count for the same machine and shift is not accepted; the operator reads why and discards it.');
     await card(gp, /Not accepted/).getByRole('button', { name: 'Discard' }).click();
     await gp.waitForSelector('#dlg[open]'); await gp.click('#dlgOk'); await settle(gp);
+    await gp.locator('.chip.refused').waitFor({ state: 'detached', timeout: 15000 });
     check('failure: the refused entry is discarded from the tablet', (await gp.locator('.chip.refused').count()) === 0);
     let gl = await list(tok.qm, { shopId: GDC, from: D1, to: D1, shift: 'A' });
     check('server: exactly one production count for SYN-G1 on day 1', gl.filter(v => v.submission.kind === 'Production' && cur(v.submission).machineId === M['SYN-G1']).length === 1);
@@ -649,7 +650,7 @@ async function main() {
     // ======================================================== Management: morning screen and period (read only)
     const g2 = await actor(browser, 'mgmt', 'desktop'); actors.push(g2); const xp = g2.page;
     await signIn(xp, 'mgmt');
-    check('management: read only — Morning, Period, the booking-point sheets (R59) and Sheets; no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Booking points,Sheets');
+    check('management: read only — Morning, Period, the booking-point sheets (R59) Sheets and Management; no review or close', (await xp.locator('nav.tabs button').allInnerTexts()).join(',') === 'Morning,Period,Booking points,Sheets,Management');
     t = await text(xp);
     // R59 revised (plant rule, 7 Dec): machine setting is usage and adds 0, so day 1 is 6 rejects (it was 7 with setting in CR)
     check('morning (day 1): overall 6 ÷ 100 = 6.00%', /Overall\s+6\.00%[\s\S]*?6 ÷ 100 = 6\.00%/.test(t));
@@ -713,7 +714,9 @@ async function main() {
     const t1 = await actor(browser, 'op.gdc (B3 trial tablet)', 'tablet'); actors.push(t1); const tp = t1.page;
     await signIn(tp, 'op.gdc');
     await startShift(tp, { station: 'GDC-CAST', shift: 'B', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
-    await production(tp, { machine: M['SYN-G1'], produced: 30, model: 'SYN-MODEL-A', die: 'S1' }); await sent(tp);
+    // This shift accumulates 39 approved rejects during the recovery exercises.
+    // Reserve the 39-against-30 exception case for the handover conflict check.
+    await production(tp, { machine: M['SYN-G1'], produced: 100, model: 'SYN-MODEL-A', die: 'S1' }); await sent(tp);
     await production(tp, { machine: M['SYN-G2'], produced: 0 }); await sent(tp);
 
     // H3: a double tap on Save makes one entry
@@ -993,9 +996,34 @@ async function main() {
       b7refused >= 1 && b7retires >= 1 && (await card(da, 'SYN-B7-LATE').locator('.chip.refused').count()) === 1 && /Discard/.test(lateCard) && /its number is closed/.test(lateCard) && rem(bl, 'SYN-B7-LATE').length === 0,
       `posts ${b7posts}, refused ${b7refused}, settles ${b7retires}: ${lateCard.replace(/\s+/g, ' ').slice(0, 200)}`);
     await shot(da, '42_b7_h1_entry_number_retired', 'tablet', 'B7 (Astra H1, trial T18): the first send got a 502, the tablet clock moved 130 s on, and the resend was refused. The tablet asked the server to settle the entry number; the server retired it, so the earlier send can never be stored. Only now is the entry offered for correction or discarding.');
+    // Delay the refresh kicked off by Discard until the next form is populated.
+    await da.evaluate(() => {
+      const read = Outbox.forOwner;
+      const gate = new Promise(resolve => { window.releaseDiscardRefresh = resolve; });
+      window.discardRefreshReads = 0;
+      Outbox.forOwner = async function (...args) {
+        if (!/refreshOperator/.test(new Error().stack || '')) return read(...args);
+        window.discardRefreshReads++;
+        await gate;
+        const result = await read(...args);
+        if (window.discardRefreshReads >= 2) {
+          Outbox.forOwner = read;
+          setTimeout(() => { window.discardRefreshDone = true; }, 0);
+        }
+        return result;
+      };
+    });
     await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Discard' }).click();
-    await da.waitForSelector('#dlg[open]', { timeout: 15000 }); await da.click('#dlgOk'); await settle(da);
-    await rejectOne(da, 'SYN-B7-LATE'); await sent(da);
+    await da.waitForSelector('#dlg[open]', { timeout: 15000 }); await da.click('#dlgOk');
+    await da.waitForFunction(() => window.discardRefreshReads > 0);
+    await fillReject(da, { machine: M['SYN-G1'], category:'Casting', defect:'Cold Shot', qty:1,
+      model:'SYN-MODEL-A', die:'S1', remarks:'SYN-B7-LATE' });
+    await da.evaluate(() => window.releaseDiscardRefresh());
+    await da.waitForFunction(() => window.discardRefreshDone);
+    check('R94: the late Discard refresh preserves the next form and its values',
+      await da.locator('textarea[name=remarks]').inputValue() === 'SYN-B7-LATE' &&
+      await da.locator('input[name=category]:checked').inputValue() === 'Casting');
+    await save(da); await sent(da);
     const late = await call(lateTok, 'POST', '/api/register/submissions', lateReq);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B7 H1 (T18): the person discards and enters it again; the original request then arrives and is refused (id_retired): one entry in the register',

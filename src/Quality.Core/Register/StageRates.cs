@@ -15,7 +15,7 @@ public static class StageRates
             .Where(f => f.Kind != RegisterKinds.Rejection || f.Payload.DetectionStage != Stages.Machining ||
                 f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)
             .GroupBy(f => f.Kind == RegisterKinds.Rejection ? f.Payload.DetectionStage : stages.GetValueOrDefault(f.SubmissionId));
-        foreach (var stage in source.OrderBy(g => g.Key))
+        foreach (var stage in source.OrderBy(g => g.Key switch { Stages.Gdc => 0, Stages.Machining => 1, Stages.PostOps => 2, Stages.PreTreatment => 3, _ => 4 }))
         {
             if (stage.Key is not (Stages.Gdc or Stages.Machining or Stages.PostOps or Stages.PreTreatment or Stages.Final)) continue;
             var mc = stage.Key == Stages.Machining;
@@ -23,15 +23,16 @@ public static class StageRates
             var part = target.Detail(stage.Key + (mc ? " | MR only • gross and net input scenarios" : " | Detection stage • approved counts"),
                 "Group","Name","Rejects","Production",mc ? "Setting" : "Coverage",mc ? "Gross %" : "Rate %",mc ? "Net %" : "Basis");
             string Model(int? id) => names.GetValueOrDefault(id ?? 0, "Unknown");
-            foreach (var dimension in new[] { "Model", "Customer", "Machine", "Cavity" })
+            foreach (var dimension in new[] { "Stage", "Model", "Customer", "Machine", "Cavity" })
             {
                 (int?, int?, string) Key(PostedFact f)
                 {
                     var p = f.Payload;
                     return dimension switch
                     {
+                        "Stage" => (null, null, stage.Key),
                         "Model" => (p.ModelId, null, Model(p.ModelId)),
-                        "Customer" => (null, null, p.ModelId is int m ? customer(m) ?? "Unknown" : "Unknown"),
+                        "Customer" => (null, null, p.ModelId is int m ? customer(m) ?? "Unassigned" : "Unassigned"),
                         "Machine" => (p.MachineId, null, machines.GetValueOrDefault(p.MachineId ?? 0,"Unknown")),
                         _ => (p.ModelId, p.DieId, Model(p.ModelId) + " / " + cavities.GetValueOrDefault((p.ModelId ?? 0,p.DieId ?? 0),"Unknown"))
                     };
@@ -58,6 +59,12 @@ public static class StageRates
                         setting += setup;
                     }
                     decimal? Rate(long n) => complete && n > 0 ? Math.Round(100m * rejected / n, 2, MidpointRounding.AwayFromZero) : null;
+                    if (dimension == "Stage")
+                    {
+                        report.Tables.SingleOrDefault(t => t.Name == "Stage performance")?.Rows.Add([stage.Key, rejected,
+                            complete ? made : null, mc ? setting : null, grossOk ? Rate(made-setting) : null, mc ? Rate(made) : null]);
+                        continue;
+                    }
                     part.Rows.Add([dimension, group.Key.Item3, rejected, complete ? made : null,
                         mc ? setting : noDenominator ? "No cavity count" : complete ? "Matched" : "Check counts",
                         grossOk ? Rate(made - setting) : null, mc ? Rate(made) : noDenominator ? "Quantity only" : "Stage count"]);

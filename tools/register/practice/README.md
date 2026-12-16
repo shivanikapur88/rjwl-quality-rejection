@@ -10,7 +10,7 @@ The output directory must already exist. The practice builder reads report.json 
 2. Run the worked shift unit test with REGISTER_WORKED_SHIFT_DIR set to OUT. Run `python tools/register/practice/workbook.py "$OUT"` and `python tools/register/practice/master.py "$OUT"`. The files are generated outside Git.
 3. Run `python tools/register/practice/build.py "$OUT"`. The simulator uses the register sources plus a local adapter. It isolates its practice outbox, disables service worker installation and uses synthetic replies. It is a review aid only.
 4. Run `node tools/register/practice/test.cjs "$OUT"` with the same Chromium and Playwright environment as the register browser tests. This exercises the page with intercepted navigation and network disabled after loading. Save an 800-pixel-wide screenshot through the machining download panel of the synthetic management Sheets view as screens/12-monthly.jpg inside OUT. See the [review guide](../../../docs/register/R87_REVIEW.md).
-5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 24 screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
+5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 28 screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
 
 ## Review before sharing
 
@@ -38,3 +38,13 @@ Use the existing synthetic test prerequisites only. From the repository root run
 ## R90 checks
 
 Run `node tools/register/practice/r90.cjs "$OUT"` against the rebuilt offline kit. This covers the order of casting and detection, duplicate counts and correction to 55. Run `python tools/register/stage_masters_check.py` for the synthetic staging check. The connected runner executes the legacy profile first and then the strict S1/S2 profile in separate disposable databases. See [R90 scope and limits](../../../docs/register/R90_REVIEW.md).
+
+## R92 checks
+
+Run `python tools/register/stage_masters_check.py` and `python tools/register/practice/private_sample_check.py "$OUT"` with synthetic fixtures. For a separate authorised private preview, use the R91 instructions. Keep the generated HTML and its companion .counts.json file outside the repository and the shareable ZIP. The date used to filter service is the fixture date. The private preview does not certify real assignments.
+
+Run duplicate-draft.cjs, hold-retry.cjs, buttons.cjs, hindi-grids.cjs and draft-storage.cjs with Node and the output directory as their argument. Use hold-picker.cjs against the connected synthetic API. The reviewer needs no Node installation.
+
+## R94 checks
+
+Run the worked-shift test with R87_REPORT_DIR pointing at the synthetic output directory, then rebuild the kit. Run `node tools/register/practice/r94.cjs "$OUT"` with PRACTICE_AXE pointing at your local axe-core script. This checks section filters, the defect drill-down, Back, printing and accessibility in both languages. Run `management-screen.cjs` and `management.cjs` with a disposable, seeded S1/S2 loopback URL. The former exercises a read-only management session. The latter verifies the operator restrictions on both formats. Print and package before running verify.py in the output directory. See [the R94 review](../../../docs/register/R94_REVIEW.md).

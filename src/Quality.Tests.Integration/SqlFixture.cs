@@ -87,6 +87,7 @@ public sealed class SqlFixture : IAsyncLifetime
                 ["Jwt:Audience"] = "QualityRejectionApp", ["Jwt:ExpiryMinutes"] = "480",
                 ["LoginThrottle:RequestsPerMinutePerClient"] = "100000",   // the whole suite runs from one test client address
                 ["Bootstrap:AdminEmployeeCode"] = AdminEmp, ["Bootstrap:AdminUsername"] = AdminUser, ["Bootstrap:AdminPassword"] = AdminPassword,
+                ["Register:HistoricalFixture"] = "true", // pre-capture API fixtures only. R92 explicitly exercises capture.
                 ["Register:ApprovalLevels"] = "1",   // R55: the earlier one-step review; the two-level tests pass 2
                 // R83: the earlier rounds' two-level tests book Machine Shop MR without a casting date; the R83 tests switch it on
                 ["Register:CastingDateAtMachining"] = "false",

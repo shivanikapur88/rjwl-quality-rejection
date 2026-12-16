@@ -110,7 +110,7 @@ caption { text-align: left; font-weight: 600; padding-bottom: .3rem; }
 
 .grid2 { display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr); }
 .grid2 > * { min-width: 0; }
-td .chip { white-space: normal; }
+td .chip { white-space: normal; border-radius: .55rem; line-height: 1.4; text-align: center; }
 .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .6rem; }
 .kpi { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem; background: #fff; }
 .kpi .v { font-size: 1.7rem; font-weight: 700; }
@@ -363,3 +363,41 @@ table.summary tbody tr.total th[scope=row] { font-weight: 700; }
 .mgPanel h3 { margin:1.25rem 0 .5rem; font-size:1.06rem; color:#123c58 }
 .mgPanel .mgStats>div { overflow-wrap:anywhere }
 .mgPanel .mgChart td:nth-child(4) meter { accent-color:#24577b }
+
+/* Keep HOLD search and status usable in the narrow register dialog. */
+.holdFilters { display:grid; gap:.65rem; margin:1rem 0 .5rem; grid-template-columns:minmax(0,1fr) }
+.holdFilters label { display:grid; gap:.3rem; font-weight:600; color:#173753 }
+.holdFilters input,.holdFilters select { width:100%; min-width:0; min-height:48px; font-size:1rem }
+#holdMatches { font-weight:600; color:#174e65 }
+.issueRow .age + button { margin-inline-start:.6rem; margin-block:.35rem }
+
+/* Management report navigation, matrix and printable drill-down. */
+.mgPanel [hidden] { display:none!important }
+.mgPanel .mgNav { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:12px 0; padding:12px; background:#edf5f8; border-radius:10px }
+.mgPanel .mgNav input { flex:1 1 190px; min-width:0; max-width:100%; min-height:46px; padding:8px; border:1px solid #506d80; border-radius:6px; color:#102f49; background:white; font-size:16px }
+.mgPanel .mgNav small { flex-basis:100%; color:#294964; font-size:15px }
+.mgPanel .mgNav button, #try .mgNav button { margin:0; min-height:46px; background:white; color:#123954; border:1px solid #506d80 }
+.mgPanel .mgNav button[aria-pressed=true], #try .mgNav button[aria-pressed=true] { background:#075b54; color:white; box-shadow:inset 0 -4px #53d9c5 }
+.mgPanel .mgDrill, #try .mgDrill { color:#045957; background:white; text-decoration:underline; min-height:44px; font:inherit; margin:0; padding:4px 8px; border:1px solid #6b9291; border-radius:5px }
+.mgPanel td.mgHigh { background:#075b54; color:white }
+.mgPanel td.mgMid { background:#91d6c7; color:#102f49 }
+.mgPanel td.mgLow { background:#d9f2eb; color:#102f49 }
+.mgPanel td.mgWarning { background:#ffedcc; color:#663301; font-weight:700 }
+.mgPanel :focus-visible { outline:3px solid #074fa0; outline-offset:2px }
+@media print {
+  .mgPrint .mgScroll { max-height:none; overflow:visible }
+  .mgPrint table { table-layout:fixed; width:100% }
+  .mgPrint td,.mgPrint th { overflow-wrap:anywhere }
+  .mgPrint h3 { break-after:avoid }
+  .mgPrint meter { display:none }
+}
+.mgTrend { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0 16px }
+.mgTrend>div { display:flex; gap:8px; align-items:center; font-variant-numeric:tabular-nums; padding:6px 10px; background:#edf5f8; border-radius:5px }
+.mgTrend strong { color:#075b54 }
+.mgTrend meter { accent-color:#075b54 }
+@media print {
+  .mgPrint .mgTrend,.mgPrint .mgBanner~h3 { display:none }
+  .mgPrint details { break-inside:auto }
+  .mgPrint .mgScroll { break-inside:avoid }
+  .mgPrint details:nth-of-type(5) { break-before:auto }
+}

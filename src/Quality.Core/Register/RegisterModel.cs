@@ -134,6 +134,12 @@ public sealed record RegisterPayload
     public int? CountedQuantity { get; init; }
     public string? HoldTag { get; init; }
     public string? Remarks { get; init; }
+    // Preserved in each immutable version, alongside the server's independent CreatedAt.
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DeviceCapturedAt { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DetectionSource { get; init; }
+    public string? DetectionShift { get; init; }
     public string? DetectedLocal { get; init; }
     /// <summary>R59: the booking point (1, 2, 3A, 3B, 4, 5) a matrix rework was booked at; on a reject, if sent, it must be the one its
     /// stage and category give. Old bookings have none.</summary>

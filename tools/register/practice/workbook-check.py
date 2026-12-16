@@ -6,6 +6,14 @@ import sys
 import openpyxl
 
 cases = {
+    'ref-empty': [('Shift reconciliation','C6',None)],
+    'ref-zero': [('Shift reconciliation','C6',4)],
+    'ref-rate': [('Shift reconciliation','C6',201)],
+    'ref-offset': [('Shift reconciliation','C6',201),('Shift reconciliation','C7',5)],
+    'ref-fraction': [('Shift reconciliation','C7',4.5)],
+    'trend-blank': [('Production','E5',None)],
+    'trend-added': [('Punches','A19',18)],
+    'trend-stage': [('Punches','I9','MR'),('Punches','J9','CHATTERING')],
     'missing-shift': [('Punches','H8',None)],
     'casting-date': [('Punches','G2',None)],
     'later-shift': [('Punches','H2','S2')],
@@ -41,10 +49,23 @@ with TemporaryDirectory() as temp:
     for name in cases:
         wb = openpyxl.load_workbook(dest/(name+'.xlsx'),data_only=True)
         assert not any(c.data_type=='e' for s in wb for row in s for c in row),name
+        comparison = wb['Shift reconciliation']
+        if name.startswith('ref-'):
+            assert comparison['E15'].value == ('Review' if name in ('ref-rate','ref-offset') else 'Check inputs'),name
+            if name == 'ref-offset':
+                assert comparison['D12'].value==0 and comparison['D6'].value==-1
+            print('PASS',name)
+            continue
         valid = name in ('valid','dent','label','case')
+        assert comparison['E15'].value == ('Matched' if valid else 'Check inputs'),name
         mr = wb['Machine shop MR']
         assert mr['A10'].value == ('Checks passed' if valid else 'Check inputs'), name
         assert wb['Machining formula']['H9'].value == (3.06 if valid else 'CHECK'),name
+        trend = wb['Rej. Trends (day)']
+        if not valid:
+            assert trend['G2'].value == 'CHECK',name
+            if name.startswith('trend-'):
+                assert trend['H2'].value == (6 if name=='trend-stage' else 'CHECK'),name
         if valid:
             assert mr['I9'].value == (0 if name=='valid' else 1),name
         print('PASS',name)

@@ -86,6 +86,9 @@ public sealed class RegisterRuleTests
     {
         List<PostedFact> facts = [Prod(Gdc, D1, 50, 1), Rej(D1, RejectCategory.Casting, 2, 1), Prod(Gdc, D1, 40, 2, noRejects: true), Prod(Gdc, D1, 0, 3), Prod(Gdc, D1, 30, 5)];
         var rows = MachineShiftRules.Classify([1, 2, 3, 4, 5], facts).ToDictionary(x => x.MachineId, x => x.State);
+        var conflicts = MachineShiftRules.Classify([2, 3], [..facts,
+            Rej(D1, RejectCategory.Casting, 1, 2), Rej(D1, RejectCategory.Casting, 1, 3)]);
+        Assert.All(conflicts, r => Assert.Equal(MachineShiftState.Conflict, r.State));
         Assert.Equal(MachineShiftState.RanWithRejects, rows[1]);
         Assert.Equal(MachineShiftState.RanConfirmedZero, rows[2]);
         Assert.Equal(MachineShiftState.ConfirmedZeroProduction, rows[3]);
@@ -330,6 +333,20 @@ public sealed class RegisterRuleTests
 
     /// <summary>R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), so a machine with only setting usage has
     /// no rejects: it is not "ran with rejects" and its zero still has to be confirmed.</summary>
+    [Theory]
+    [InlineData(4, 5, false, MachineShiftState.Conflict)]
+    [InlineData(5, 5, false, MachineShiftState.RanWithRejects)]
+    [InlineData(5, 1, true, MachineShiftState.Conflict)]
+    [InlineData(5, 0, true, MachineShiftState.ZeroRejectsUnconfirmed)]
+    public void R93_machine_counts_reconcile_across_runs(int made, int rejected, bool tick, string expected)
+    {
+        List<PostedFact> facts = [Prod(Gdc, D1, made - 1, 1, noRejects: tick), Prod(Gdc, D1, 1, 1)];
+        if (rejected > 0) facts.Add(Rej(D1, RejectCategory.Casting, rejected, 1));
+        var row = Assert.Single(MachineShiftRules.Classify([1], facts));
+        Assert.Equal(expected, row.State);
+        Assert.Equal(expected != MachineShiftState.RanWithRejects, MachineShiftState.IsException(row.State));
+    }
+
     [Fact]
     public void Setting_usage_alone_is_not_rejects_in_the_machine_state()
     {

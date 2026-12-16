@@ -33,6 +33,8 @@ public static class Xlsx
     public sealed class SheetBuilder(string name)
     {
         public string Name { get; } = name;
+        public List<string> BarRanges { get; } = [];
+        public string? FilterRange { get; init; }
         public int FrozenRows { get; init; }
         public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
         public HashSet<int> HeaderRows { get; } = [];
@@ -224,14 +226,17 @@ public static class Xlsx
                         w.WriteEndElement();
                     }
                     w.WriteEndElement();
+                    if (sh.FilterRange is string filter) w.WriteRaw($"<autoFilter ref='{filter}'/>");
                     if (sh.Merges.Count > 0)
                     {
                         w.WriteStartElement("mergeCells", Main); w.WriteAttributeString("count", sh.Merges.Count.ToString(CultureInfo.InvariantCulture));
                         foreach (var m in sh.Merges) { w.WriteStartElement("mergeCell", Main); w.WriteAttributeString("ref", m); w.WriteEndElement(); }
                         w.WriteEndElement();
                     }
+                    for (int bar=0; bar<sh.BarRanges.Count; ++bar)
+                        w.WriteRaw($"<conditionalFormatting sqref='{sh.BarRanges[bar]}'><cfRule type='dataBar' priority='{bar+1}'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='max'/><color rgb='FF74CFBE'/></dataBar></cfRule></conditionalFormatting>");
                     if (sh.FrozenRows > 0)
-                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='0'/><headerFooter><oddHeader>&amp;LQUALITY   /   MACHINING&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
+                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='0'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
                     w.WriteEndElement();
                 });
             }

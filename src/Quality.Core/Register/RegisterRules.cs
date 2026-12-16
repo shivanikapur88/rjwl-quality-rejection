@@ -16,6 +16,7 @@ public static class RegisterValidation
     public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false, RegisterPayload? before = null)
     {
         var e = new List<string>();
+        if (p.HoldTag is { } tag && (tag.Length > 80 || tag.Any(char.IsControl))) e.Add("Check the HOLD tag and confirmed cavity with the Section Incharge. Only one matching booking is allowed.");
         void Need(bool ok, string msg) { if (!ok) e.Add(msg); }
         static bool Pos(int? n, int max = 99999) => n is > 0 && n <= max;
         switch (kind)
@@ -200,9 +201,10 @@ public static class ProductionLedger
 
 public static class MachineShiftState
 {
+    public const string Conflict = "Conflicting production and rejection counts";
     public const string RanWithRejects = "Ran with rejects", RanConfirmedZero = "Ran with confirmed zero rejects", ConfirmedZeroProduction = "Confirmed zero production",
         CountMissing = "Production count missing", ZeroRejectsUnconfirmed = "Ran; no rejects punched and none confirmed";
-    public static bool IsException(string s) => s is CountMissing or ZeroRejectsUnconfirmed;
+    public static bool IsException(string s) => s is CountMissing or ZeroRejectsUnconfirmed or Conflict;
 }
 
 public sealed record MachineShiftRow(int MachineId, string State, int? Produced, int Rejects);
@@ -223,6 +225,7 @@ public static class MachineShiftRules
             int? produced = prod.Count == 0 ? null : prod.Sum(f => f.Payload.Produced ?? 0);
             var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
             var state = produced is null ? MachineShiftState.CountMissing
+                : rejects > 0 && (rejects > produced.Value || ran.Any(f => f.Payload.NoRejectsConfirmed == true)) ? MachineShiftState.Conflict
                 : produced == 0 ? MachineShiftState.ConfirmedZeroProduction
                 : rejects > 0 ? MachineShiftState.RanWithRejects
                 : ran.All(f => f.Payload.NoRejectsConfirmed == true) ? MachineShiftState.RanConfirmedZero : MachineShiftState.ZeroRejectsUnconfirmed;

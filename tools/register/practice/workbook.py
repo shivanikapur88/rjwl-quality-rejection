@@ -53,7 +53,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A4;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R88  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R93  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -191,9 +191,71 @@ for r in (2,3,6,7,9):
  for col in 'HJK':
   c=f[f'{col}{r}']
   c.value=f"""=IF('Machine shop MR'!$A$10="Checks passed",{c.value[1:]},"CHECK")"""
+# The DPR is also an output. Do not publish partial figures after an invalid edit.
+for cell in w['Rej. Trends (day)'][2]:
+ if cell.data_type == 'f':
+  cell.value=f"""=IF('Machine shop MR'!$A$10="Checks passed",{cell.value[1:]},"CHECK")"""
+trend=w['Rej. Trends (day)']
+# A misclassified non-machining punch is excluded. Keep the valid MR subtotal
+# visible only if the machining population and all production rows are complete.
+trend['H2']='=IF(AND(COUNTIF(Production!F2:F7,"OK")=6,COUNTA(Production!A:G)=COUNTA(Production!A1:G7),COUNTA(Punches!A:J)=COUNTA(Punches!A1:J18),COUNTIFS(Punches!C2:C18,"Machine Shop",Punches!K2:K18,"<>OK")=0,COUNTIF(Punches!K2:K18,"OK")+COUNTIFS(Punches!C2:C18,"GDC",Punches!I2:I18,"MR",Punches!K2:K18,"CHECK")=17),COUNTIFS(Punches!I2:I18,"MR",Punches!C2:C18,"Machine Shop",Punches!K2:K18,"OK"),"CHECK")'
+trend['A4'] = '''=IF('Machine shop MR'!A10="Checks passed","The DPR records zero under machine setting and reports the number of setting wheels separately.","Check inputs before using the DPR. The MR subtotal excludes invalid punches.")'''
 s['B26']='=IF(A10="Checks passed",B23-B24,"CHECK")'
 a['A23']='Edit existing rows only. Use the listed model and cavity pairs. Check row 10 of the MR sheet before relying on totals.'
 f['A14']='Original example only. Both bases give 6 ÷ 196 = 3.06% after setting. The original balance is 190.'
+# Compare the changing register example with independently entered figures.
+# Never derive the reference column from the same punches being checked.
+rc=w.create_sheet("Shift reconciliation")
+rc.freeze_panes="B6"
+rc.sheet_view.showGridLines=False
+rc.sheet_properties.pageSetUpPr.fitToPage=True
+rc.page_setup.orientation='landscape'
+rc.page_setup.paperSize=rc.PAPERSIZE_A4
+rc.page_setup.fitToWidth=rc.page_setup.fitToHeight=1
+rc.print_area='A1:E18'
+for j,width in enumerate([38,20,22,21,24],1):
+ rc.column_dimensions[L(j)].width=width
+def caption(row,text):
+ rc.merge_cells(start_row=row,end_row=row,start_column=1,end_column=5)
+ rc.cell(row,1,text)
+caption(1,'R93    /    Machine Shop    •    Shift reconciliation')
+caption(2,'Synthetic S1 example    /    03 June 2031    /    Gross production basis for review')
+caption(3,'Enter comparison counts in the three yellow cells. Use the same day, shift and scope as the register.')
+for j,t in enumerate(['Quantity','Register','Reference','Difference','Check'],1):
+ rc.cell(5,j,t)
+for row,(name,source,reference) in enumerate([
+ ('A    Total wheels machined','C',200),('C    Setting rejects','E',4),
+ ('E    Other machining rejects','G',6),('B    Total rejects','D','=C7+C8'),
+ ('D    Excluding setting','F','=C6-C7'),('Balance after setting and MR',None,'=C10-C8'),
+ ('Rejection rate','H','=IFERROR(ROUND(C8/C10*100,2),"CHECK")')],6):
+ rc.cell(row,1,name)
+ expr=f"'Machining formula'!{source}9" if source else 'B10-B8'
+ rc.cell(row,2,f'''=IF('Machine shop MR'!A10="Checks passed",{expr},"CHECK")''')
+ rc.cell(row,3,reference)
+ rc.cell(row,4,f'=IFERROR(IF(AND($E$14="Valid",ISNUMBER(B{row})),ROUND(B{row}-C{row},2),"CHECK"),"CHECK")')
+ rc.cell(row,5,f'=IF(ISNUMBER(D{row}),IF(D{row}=0,"Matched","Review"),"Check inputs")')
+for row in (9,10,11):
+ rc[f'C{row}']=f'=IFERROR(IF($E$14="Valid",{rc[f"C{row}"].value[1:]},"CHECK"),"CHECK")'
+rc['A14']='Reference counts'
+rc['E14']='=IFERROR(IF(AND(COUNT(C6:C8)=3,MIN(C6:C8)>=0,C6=INT(C6),C7=INT(C7),C8=INT(C8),C6>C7,C6>=C7+C8),"Valid","Check inputs"),"Check inputs")'
+rc['A15']='Overall comparison'
+rc['E15']='=IF(COUNT(D6:D12)<>7,"Check inputs",IF(COUNTIF(E6:E12,"Matched")=7,"Matched","Review"))'
+caption(16,'Difference = register minus reference. The rate difference is in percentage points (pp).')
+caption(17,'Use a separate source for setting. The DPR setting column adds zero and cannot supply this count.')
+caption(18,'The day line is comparable here only because the example has one shift. This check does not approve a shift.')
+for row in range(1,19):
+ rc.row_dimensions[row].height=32 if row==1 else 24
+ for col in range(1,6):
+  cell=rc.cell(row,col)
+  dark=row in (1,5,15)
+  colour='143752' if row==1 else '00685F' if dark else 'FFF0B9' if col==3 and 6<=row<=8 else 'E6F1F6' if row%2==0 else 'F6FAFC'
+  cell.fill=PatternFill('solid',fgColor=colour)
+  cell.font=Font(name='Calibri',size=16 if row==1 else 11,bold=dark or col==5,color='FFFFFF' if dark else '143752')
+  cell.alignment=Alignment(vertical='center',horizontal='right' if 2<=col<=4 else 'left',indent=1,wrap_text=True)
+for col in 'BCD':
+ rc[f'{col}12'].number_format='0.00" pp"' if col=='D' else '0.00"%"'
+for target,first in [('E6:E12',6),('E15',15)]:
+ rc.conditional_formatting.add(target,FormulaRule(formula=[f'E{first}<>"Matched"'],fill=PatternFill('solid',fgColor='FFE2CC'),font=Font(color='762500',bold=True)))
 w.save('unrecalculated.xlsx')
 path=ws.recalc('unrecalculated.xlsx')
 assert ws.check(fx,layout,path,'worked_shift_register.json', recalculated=True)
@@ -205,5 +267,6 @@ for j in range(3,24):
  for i in [15,16]:
   assert s.cell(i,j).value==sum(s.cell(z,j).value for z in range(5,9) if s.cell(z,1).value==s.cell(i,2).value)
 assert [s[f'B{i}'].value for i in range(20,27)]==[200,10,4,196,6,3.06,190]
+assert b['Shift reconciliation']['E15'].value=='Matched'
 print('63 rollups and 7 S1 values matched')
 shutil.copy(path,'Worked-shift.xlsx')

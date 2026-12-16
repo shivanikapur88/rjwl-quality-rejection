@@ -1,5 +1,17 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R94
+
+[Management reporting, calculation definitions and review evidence](R94_REVIEW.md). Internal synthetic review only.
+
+## Round R93
+
+[Operator confirmations, HOLD filters, clock checks, reconciliation and verification](R93_REVIEW.md). Internal synthetic review only.
+
+## Round R92
+
+[Detection in both profiles, HOLD, reporting and test guidance](R92_REVIEW.md). This supersedes the R91 detection settings.
+
 ## Round R91
 
 [Review the R91 corrections, trial settings and private sample instructions](R91_REVIEW.md). This supersedes earlier defaults and manual time entry.

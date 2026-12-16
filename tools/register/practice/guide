@@ -1,4 +1,4 @@
-R91   |   SAM'S SHOP-FLOOR REVIEW
+R94   |   INTERNAL MANAGEMENT AND OPERATOR REVIEW
 Synthetic examples only. No installation or Node.js is needed.
 The example uses shop-specific HOLD tags, a confirmed idle-machine
 exception and the production-day start in India for comparisons. Please
@@ -58,6 +58,11 @@ Please review on a desktop or laptop.
    only via an approved private channel. Keep real data out of the demo.
 
 MANAGEMENT REPORT  |  SCREENS 21–22
+Choose one or more views or find a section by name. In Defect Pareto,
+select a defect to inspect the matching machines and MR detail. Back to
+report restores your view. Print and Excel always include all 18 sections.
+The report uses a separate fixed shift. Its rates are provisional.
+
 Open Management Report at the top. Expand the sections and try Print or save
 PDF. For a ready-to-read copy, open Management-review.pdf.
 Open Instructions and Excel Downloads for Management-review.xlsx.
@@ -111,6 +116,13 @@ PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
 - Are the two MR totals and the model/customer breakdown correct?
 - Please confirm missing machine numbers and the PT, FI and PO rosters.
 
+- For a wheel on HOLD, should detection mean the time HOLD began or
+  the time the wheel was booked? How late may the booking be made?
+  May a physical tag be used again after the previous HOLD is closed?
+- If the tablet clock is wrong, should anyone be allowed to override
+  the detection time? If yes, who and with what approval?
+- Should the trial require full stage traceability? Should the master
+  station and service dates determine which machines appear?
 - Must a HOLD tag be unique across the plant or only in its shop? Who books
   the rejection once the Section Incharge has confirmed the cavity? Must we record the Section Incharge’s name? Can Quality
   release a wheel without a rejection, and who authorises that release?
@@ -141,3 +153,15 @@ authorised users. No official DPR formula has changed. Practice includes
 synthetic entries before approval. Its workbook is a separate example.
 The demo has no live authentication, handover, approval or synchronisation.
 No trial or installation is authorised by this review.
+
+Detection is filled at Save. Practice uses a simulated shift clock. No entries are sent to a server.
+
+R94 REVIEW EXERCISES
+- In the HOLD register, choose a status, then search for a tag. Clear the
+  search to see all records for that status. The oldest open wheel comes first.
+- Open Shift reconciliation in Worked-shift.xlsx. The three yellow inputs
+  are independent example figures. Change gross production to 201 and
+  setting to 5. The rate remains 3.06%, but the changed counts need review.
+  Close without saving to restore the example.
+- The connected register compares clocks and shows the interval between
+  detection and server receipt. The practice page has no server clock.
