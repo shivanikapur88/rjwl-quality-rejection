@@ -90,7 +90,7 @@ def build(fx, path):
         ("Setting is usage that adds 0 to rejection (plant rule, 7 Dec), so the register's MR count is E. SETTING keeps its own column.", None),
         ("Enter total machined wheels including setting. The DPR uses the actual production after deducting setting once.", None),
         ("Example: 200 machined, 4 setting, 6 actual rejects and a balance of 190 after MR.", BOLD),
-        ("The 'Machining formula' sheet shows both readings. Nothing in the register's calculation changes until the plant answers.", None),
+        ("New machining counts are gross. Deduct setting once. Keep historical net production as entered.", None),
         ("", None),
         ("A cavity labelled S1 is the die's cavity, not shift S1.", NOTE),
     ]

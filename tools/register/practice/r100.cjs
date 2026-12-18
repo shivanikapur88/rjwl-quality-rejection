@@ -45,7 +45,7 @@ const path = require('node:path');
   assert.equal(await page.locator('#formula td').last().textContent(),'–');
   await page.locator('#sheet > summary').click();
   await page.locator('#practiceCoverage').waitFor({state:'visible'});
-  assert.match(await page.locator('#practiceCoverage').innerText(),/Missing production/);
+  assert.match(await page.locator('#practiceCoverage').innerText(),/^Rejects at zero\./);
   assert.equal(await page.locator('#formula tr').last().locator('td').nth(5).textContent(),'1');
   await page.evaluate(()=>{document.querySelector('#toast').hidden=true;document.querySelector('#practiceCoverage').scrollIntoView({block:'center'});});
   await page.screenshot({path:path.join(kit,'screens','12-zero-count.jpg'),quality:90});

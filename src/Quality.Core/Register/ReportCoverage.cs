@@ -4,21 +4,38 @@ public sealed partial record ManagementReport
 {
     // Only observed machine/model/shift combinations can be checked. Never infer
     // that an absent machine was idle, or redistribute a reject to another day.
-    internal static string Coverage(IEnumerable<PostedFact> source)
+    // A tablet zero has no model or cavity. Index it before filtering a
+    // breakdown, without allocating a count or a loss to another group.
+    internal static bool IdleRow(PostedFact f) => f.Kind == RegisterKinds.Production &&
+        f.Payload is { Produced: 0, ModelId: null, DieId: null, MachineId: > 0 };
+
+    internal static Func<PostedFact,bool> IdleLookup(IEnumerable<PostedFact> source, bool casting = false)
+    {
+        var zeros = source.Where(IdleRow).Select(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId,
+            Cell: casting ? f.Payload.CastingCell : null)).ToHashSet();
+        return f => zeros.Contains((f.ProductionDate, f.ShiftCode, f.Payload.MachineId,
+            casting ? f.Payload.CastingCell : null));
+    }
+
+    internal static string Coverage(IEnumerable<PostedFact> source, Func<PostedFact,bool>? idleAt = null)
     {
         var facts = source.ToArray();
         if (facts.Length == 0) return "No entries";
         var basis = ProductionRules.Classify(facts.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload));
         if (basis == ProductionRules.Basis.Mixed) return "Mixed basis";
+        idleAt ??= IdleLookup(facts);
         bool missing = false, excess = false, zeroLoss = false, idle = false;
         foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId)))
         {
             long? actual = ProductionRules.Net(cell.Where(f => f.Kind == RegisterKinds.Production),cell);
             long lost = cell.Where(f => f.Payload.Category == RejectCategory.MR).Sum(f => (long)(f.Payload.Quantity ?? 0));
-            if (!cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue)) missing = true;
+            bool setting = cell.Any(f => f.Payload.Category == RejectCategory.Setting && f.Payload.Quantity > 0);
+            if ((lost > 0 || setting) && (idleAt(cell.First()) ||
+                cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced == 0))) zeroLoss = true;
+            else if (!cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue)) missing = true;
             else if (actual == 0 && lost > 0) zeroLoss = true;
             else if (actual == null || lost > actual) excess = true;
-            else if (actual == 0) idle = true;
+            else if (actual == 0 && !setting) idle = true;
         }
         return missing ? "Missing production" : excess ? "Check deductions" : zeroLoss ? "Rejects at zero" :
             basis == ProductionRules.Basis.Idle ? "Zero production" : idle ? "Includes zero" : "Recorded";
@@ -26,13 +43,14 @@ public sealed partial record ManagementReport
 
     // Check the observed casting combinations before aggregating. Do not
     // apply this same-shift test to downstream losses against casting output.
-    private static string CastingCoverage(IEnumerable<PostedFact> rows, bool cavity)
+    private static string CastingCoverage(IEnumerable<PostedFact> rows, bool cavity, Func<PostedFact,bool> idleAt)
     {
         bool excess = false, zeroLoss = false, idle = false, positive = false;
         foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.CastingCell,
                      f.Payload.MachineId, f.Payload.ModelId, f.Payload.DieId)))
         {
             var counts = cell.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            if (counts.Length == 0 && idleAt(cell.First())) { zeroLoss = true; continue; }
             if (counts.Length == 0 || counts.Any(f => f.Payload.Produced == null)) return "Missing production";
             long output = counts.Sum(f => (long)(f.Payload.Produced ?? 0));
             long losses = cell.Where(f => f.Kind == RegisterKinds.Rejection).Sum(f => (long)(f.Payload.Quantity ?? 0));

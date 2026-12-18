@@ -91,8 +91,12 @@ public sealed class RegisterR104Rules
         var points=new[]{("1",2,9),("2",3,11),("3A",4,9),("4",4,15),("5",3,12)};
         var ops=points.SelectMany(t=>Enumerable.Range(0,t.Item2).Select(i=>new MakerOperation(t.Item1,"SYN-"+i,
             Enumerable.Range(0,i==0?t.Item3-t.Item2+1:1).Select(j=>"SYN-"+j).ToArray()))).ToArray();
-        RegisterOptions With(int id,DateOnly d)=>o with{Maker=new MakerFlow(ops,[new(d,"SYN-1",id,1,5)])};
-        Assert.True(Check(With(21,Day)).ChecksPassed);
+        RegisterOptions With(int id,DateOnly d)=>o with{ApprovedMaker=new MakerFlow(ops,[]),Maker=new MakerFlow(ops,[new(d,"SYN-1",id,1,5)])};
+        var good = With(21,Day);
+        Assert.True(Check(good).ChecksPassed);
+        Assert.False(Check(good with { ApprovedMaker=null }).ChecksPassed);
+        foreach (var changed in new[]{ops[0] with { Name="OTHER" }, ops[0] with { Causes=ops[0].Causes.Reverse().ToArray() }})
+            Assert.False(Check(good with { Maker=good.Maker! with { Operations=[changed,..ops.Skip(1)] } }).ChecksPassed);
         foreach(var stage in new[]{"PO","PT","FI"})
         {
             var availability=Stages.Detection.SelectMany(x=>new[]{"S1","S2"}.Select(sh=>

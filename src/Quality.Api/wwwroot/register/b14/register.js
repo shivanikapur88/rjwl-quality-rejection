@@ -2587,11 +2587,11 @@
     const whole = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
     if (p.machineId != null && !whole(p.machineId, 1, 2147483647)) return false;
     // Astra R82 (seventh review) M4: as the server requires (RegisterValidation): a production count and a reject found at GDC or in
-    // machining name their machine (only PO, PT and FI book none), and "no rejects" is a true/false tick, never the string "false"
+    // machining name their machine. Earlier PO, PT and FI rows can predate machine capture. Check "no rejects" is a true/false tick, never the string "false"
     if (p.noRejectsConfirmed != null && typeof p.noRejectsConfirmed !== 'boolean') return false;
     switch (kind) {
       case 'Production': return p.machineId != null && whole(p.produced, 0, QTY_MAX);
-      case 'Rejection': return (p.machineId != null || noMachineStage(p.detectionStage)) && whole(p.quantity, 1, QTY_MAX);
+      case 'Rejection': return (p.machineId != null || ['PO','PT','FI'].includes(p.detectionStage)) && whole(p.quantity, 1, QTY_MAX);
       case 'Transfer': return whole(p.quantity, 1, QTY_MAX);
       case 'Rework': return whole(p.operations, 1, QTY_MAX);
       case 'WipCount': return whole(p.countedQuantity, 0, COUNT_MAX);
@@ -2741,7 +2741,8 @@
     // R54 (Astra M2): without a current server list the board counts only this tablet's own entries (rows of an older read are not
     // presented as figures)
     // Astra R82 M3: bookings that cannot be shown in full are counted in no figure, and the board and the summary say how many
-    const unread = unknown ? 0 : mine.filter(i => i.bad && i.src !== 'tablet').length, counted = mine.filter(i => !i.bad);
+    const usable = i => !i.bad && !(traceRequired() && i.kind === "Rejection" && i.payload.machineId == null);
+    const unread = unknown ? 0 : mine.filter(i => !usable(i) && i.src !== "tablet").length, counted = mine.filter(usable);
     // Astra R82 (ninth review) M2: this tablet's entries awaiting a check of an ambiguous history (shown, counted in no figure)
     const waiting = mine.filter(i => i.bad && i.src === 'tablet').length;
     // Astra R82 (eighth review) M4: a list cut at its limit (the latest 1,000 of 1,001) leaves entries of the shift out just as an
@@ -2767,7 +2768,7 @@
       const target = $('msTitle') || $('boardTitle') || listCard;
       target.tabIndex = -1; target.focus(); target.scrollIntoView({ block: 'center' });
     } }), notSavedCard(), pendingHoldCard(), startNotice(k), head, lastEntry(k), quick, draftControls(k,station), earlierDrafts(),
-      progressPanel(k, mine.filter(i=>!i.bad), unknown || capped || unread || waiting, station.kinds.includes('Production') ? boardMachines : []), el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
+      progressPanel(k, counted, unknown || capped || unread || waiting, station.kinds.includes('Production') ? boardMachines : []), el('div', { class: 'grid2' }, left, listCard), pendingRebooksCard(), returnedCard(k, new Set(items.filter(i => i.src === 'server' || (i.src === 'tablet' && ambiguousLocal(i.o))).map(i => i.id)))].filter(Boolean));
     renderOutboxCount();
     closeBanner();
   }
@@ -3440,6 +3441,8 @@
     const before0 = opts.correct || opts.rebook || opts.amend ? p0 : null;   // R83 follow-up: the record a change is checked against
     let legacyNote = makerFlow() && kind === 'Rework' && !opts.rebook && !!before0 &&
       ['machineId','modelId','dieId','castingDate','castingShift','castingCell'].every(key=>p0[key]==null);
+    if (traceRequired() && kind === 'Rejection' && !opts.rebook && before0 &&
+        p0.machineId == null && ['PO','PT','FI'].includes(p0.detectionStage)) legacyNote = true;
     const detectionBase = before0 || (opts.replaceLocal && p0.deviceCapturedAt ? p0 : null);
     // H5: a correction of a refused tablet entry keeps the entry's own day and shift (never the shift open now)
     const k = opts.rebook ? { date: opts.rebook.date, shift: opts.rebook.shift } : opts.correct ? { date: opts.correct.productionDate, shift: opts.correct.shiftCode } : opts.amend ? { date: opts.amend.target.productionDate, shift: opts.amend.target.shiftCode }
@@ -3592,6 +3595,12 @@
           break;
         }
         case 'Rejection': {
+          if (legacyNote) {
+            fields.append(el('p',{class:'note',text:'This earlier rejection has no machine. Edit remarks only to keep the original details.'}),
+              el('p',{},raw([p0.category,p0.defect,p0.quantity].filter(has).join(' · '))),
+              tool('Change rejection details',()=>{legacyNote=false;draw();}));
+            break;
+          }
           const cats = catsAt(station.stage);
           const pts = pointsAt(station.stage);
           // R58 (Astra R57 H3): a rebook asks for the category when the target books several and the old one is not among them
@@ -3931,11 +3940,11 @@
         }
       }
       const payload = legacyNote ? {...p0, remarks: (v.remarks || '').trim() || null} : clean(kind, v);
-      if (!isGdc) delete payload.castingCell;
+      if (!isGdc && !legacyNote) delete payload.castingCell;
       if (confirmedRules() && kind==='Production') {
         if (station.stage==='MC' && (!before0 || before0.grossMachining)) payload.grossMachining=true;
       }
-      if (detected && autoDetect() && detected.value) {
+      if (!legacyNote && detected && autoDetect() && detected.value) {
         if (detectionBase?.deviceCapturedAt && !fromHold) {
           payload.deviceCapturedAt = detectionBase.deviceCapturedAt;
           payload.detectionSource = detectionBase.detectionSource;

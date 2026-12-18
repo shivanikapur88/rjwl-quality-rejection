@@ -3,6 +3,12 @@ namespace Quality.Core.Register;
 /// <summary>What each operator action must carry. Errors are plain sentences for the floor.</summary>
 public static class RegisterValidation
 {
+    // Only an existing downstream record can keep an absent machine.
+    // Equality includes every field other than the remarks.
+    public static bool HistoricalNote(RegisterPayload p, RegisterPayload? before) =>
+        before is { MachineId: null, DetectionStage: Stages.PostOps or Stages.PreTreatment or Stages.Final } &&
+        (before with { Remarks = p.Remarks }) == p;
+
     public static string? TraceError(RegisterPayload p, RegisterPayload? before = null) =>
         before != null && before.DetectedLocal != p.DetectedLocal ? "Keep the original detection time when correcting a booking." :
         (p.CavityUnreadable == true || p.DieId is not > 0) &&
@@ -12,7 +18,7 @@ public static class RegisterValidation
         (string.IsNullOrWhiteSpace(p.CastingShift) && (before == null || before.CastingShift != null ||
             before.CastingDate != p.CastingDate || before.Category != p.Category)) ? "Give the casting date and shift of the wheel." :
         before == null && string.IsNullOrWhiteSpace(p.DetectedLocal) ? "Choose a detection time in this shift, no later than now." :
-        p.MachineId is not > 0 ? "Choose the machine." :
+        p.MachineId is not > 0 && !HistoricalNote(p,before) ? "Choose the machine." :
         p.ModelId is not > 0 ? "Choose the model." : null;
 
     public static IReadOnlyList<string> Validate(string kind, RegisterPayload p, bool trace = false, RegisterPayload? before = null)

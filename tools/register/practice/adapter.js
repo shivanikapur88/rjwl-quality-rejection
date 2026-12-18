@@ -87,22 +87,33 @@ function recalc(){
  $('result').textContent=[a,b,k].every(Number.isSafeInteger)&&a>=b&&b>=k&&k>=0&&a>k?'D = '+(a-k)+'  ·  E = '+(b-k)+msg('  ·  Final rejection ','  ·  अंतिम रिजेक्शन ')+percentage(b-k,a-k)+msg('%  ·  Balance after these deductions ','%  ·  कटौती के बाद शेष ')+(a-b):msg('Check A ≥ B ≥ C ≥ 0 and A > C. Use whole wheels.','A ≥ B ≥ C ≥ 0 और A > C जाँचें। पूरे पहिए गिनें।');
 }
 ['gross','rejects','setting'].forEach(id=>$(id).oninput=recalc);recalc();
-function stageRates(){
+// A tablet idle count covers a machine, not a model. Retain it for
+// warning checks without inventing a model, customer or cavity row.
+const idleKey=(s,p)=>JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.castingCell??null]);
+function idleCounts(){
+ const idle=new Set();
+ for(const {submission:s} of list){
+   const p=s.versions.at(-1).payload;
+   if(s.kind==='Production' && p.produced===0 && p.modelId==null && p.dieId==null)idle.add(idleKey(s,p));
+ }
+ return idle;
+}
+function stageRates(idle){
  const groups=new Map();
  for(const {submission:s} of list){
    if(!['Production','Rejection'].includes(s.kind) || !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
    const st=data.stations.find(x=>x.code===s.stationCode), p=s.versions.at(-1).payload;
    if(st.stage==='MC' && s.kind==='Rejection' && !['MR','Setting'].includes(p.category))continue;
-   if(s.kind==='Production' && !p.modelId)continue;
-   const m=find(data.models,p.modelId), name=m.modelName, cavity=m.dies.find(x=>x.id===p.dieId)?.cavityNo;
+   const m=find(data.models,p.modelId), name=m?.modelName, cavity=m?.dies.find(x=>x.id===p.dieId)?.cavityNo;
    const machine=find(st.machines,p.machineId).code;
-   const customer=m.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
+   const customer=m?.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
    for(const [dimension,label] of [['Model',name],['Customer',customer],['Machine',machine],['Cavity',name+' / '+cavity]]){
+     if(!m && dimension!=='Machine')continue;
      if(dimension==='Cavity'&&!cavity)continue;
      const key=JSON.stringify([st.stage,dimension,label]);
      if(!groups.has(key))groups.set(key,new Map());
      const cells=groups.get(key), id=JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.modelId,st.stage==='GDC'?p.dieId:null,p.castingCell??null]);
-     if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0,seen:false});
+     if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0,seen:idle.has(idleKey(s,p))});
      const cell=cells.get(id);
      if(s.kind==='Production'){cell.made+=p.produced;cell.seen=true;}
      else if(st.stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
@@ -124,6 +135,7 @@ function stageRates(){
      if(observed.some(x=>!x.seen))check=msg('Missing production','उत्पादन दर्ज नहीं है');
      else if(observed.some(x=>x.qty+x.setup>x.made && x.made>0))check=msg('Check deductions','कटौती जाँचें');
      else if(observed.some(x=>!x.made && x.qty+x.setup))check=msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट');
+     else if(observed.every(x=>!x.made))check=msg('Zero production','शून्य उत्पादन');
      else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
      else check=msg('Recorded','दर्ज है');
    }
@@ -133,7 +145,8 @@ function stageRates(){
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);
 }
 function calc(){
- stageRates();
+ const idle=idleCounts();
+ stageRates(idle);
  const rows=[],cav=new Map(),byModel=new Map(),tot=new Map(), buckets=new Map();
  function counts(map,key){if(!map.has(key))map.set(key,columns.map(()=>0));return map.get(key)}
  for(const {submission:s,found} of list){
@@ -142,7 +155,8 @@ function calc(){
   rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.castingShift,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations,p.castingCell]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
   const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId,p.machineId]);
-  if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,false]});
+  if(s.kind==='Production' && p.produced===0 && p.modelId==null)continue;
+  if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,idle.has(idleKey(s,p))]});
   const t=buckets.get(key).values;
   if(s.kind==='Production'){t[0]+=p.produced;t[3]=true;continue;}
   const set=p.category==='Setting',i=columns.indexOf(set?'SETTING':p.defect);

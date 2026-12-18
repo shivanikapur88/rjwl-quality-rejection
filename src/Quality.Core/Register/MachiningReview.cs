@@ -19,6 +19,7 @@ public static class MachiningReview
         // A count from another day or shift cannot cover missing production.
         var made = selected.Where(f => f.Kind == RegisterKinds.Production)
             .ToLookup(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId));
+        var idleAt = ManagementReport.IdleLookup(selected);
         var missing = new HashSet<int>();
         var invalidGross = new HashSet<int>();
         var invalidNet = new HashSet<int>();
@@ -103,7 +104,7 @@ public static class MachiningReview
                 var included = modelIds.ToHashSet();
                 var basis = ProductionRules.Classify(production.Where(p => included.Contains(p.ModelId??0)));
                 summary.Set(line,9,ManagementReport.Coverage(rejectFacts.Concat(selected.Where(f=>f.Kind==RegisterKinds.Production))
-                    .Where(f=>included.Contains(f.Payload.ModelId??0))));
+                    .Where(f=>included.Contains(f.Payload.ModelId??0)), idleAt));
                 long? actual = ProductionRules.Actual(basis, n, c);
                 if (actual >= 0) summary.Set(line,6,actual);
                 if (actual >= e) summary.Set(line,8,actual-e);

@@ -62,6 +62,21 @@ const assert=require('node:assert/strict');
     const combined=await p.locator('#rates td:nth-child(7)').allTextContents();
     assert.deepEqual(combined,Array(4).fill('Missing production'));
    }
+   if(direct){
+     // Match the tablet shape: an idle count clears model and cavity.
+     await p.evaluate(async stage=>{
+       const records=await (await fetch('/api/register/submissions?from=2026-12-14&shift=S1')).json();
+       const prod=records.find(x=>x.submission.kind==='Production').submission;
+       const reply=await fetch('/api/register/submissions/'+prod.submissionId+'/versions',{method:'POST',
+          body:JSON.stringify({expectedVersion:1,payload:{...prod.versions[0].payload,produced:0,modelId:null,dieId:null}})});
+       if(!reply.ok)throw Error('Idle count refused '+stage);
+     },stage);
+     await p.selectOption('#shiftView','S1');
+     const idleRows=await p.locator('#rates tr').evaluateAll(rs=>rs.slice(1).map(r=>Array.from(r.cells,c=>c.textContent)));
+     assert.equal(idleRows.length,4);
+     assert(idleRows.filter(r=>stage==='GDC'||r[1]!=='Cavity').every(r=>r[6]==='Rejects at zero'));
+     if(stage==='MC')assert.match(await p.locator('#practiceCoverage').textContent(),/Rejects at zero/);
+   }
    console.log('PASS',stage,'production, trace, blocked incomplete rejection and rates');
    await p.close();
   }

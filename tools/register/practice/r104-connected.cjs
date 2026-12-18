@@ -26,6 +26,7 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   assert.equal(check.checksPassed,false);
   assert.equal(check.assignments,0);
   assert(Array.isArray(check.rosterGaps));
+  if(process.env.REQUIRE_REFERENCE_GAP) assert(check.issues.includes('Check the approved rework operations and causes'));
   for(const stage of ["PO","PT","FI"])for(const shift of ["S1","S2"]){
     const gap=check.rosterGaps.find(g=>g.stage===stage && g.shift===shift);
     assert(gap && gap.station && !gap.available,stage+" "+shift+" should have no machines in this fixture");

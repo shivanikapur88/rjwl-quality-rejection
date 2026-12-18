@@ -325,8 +325,8 @@ async function approveAll(page, end = Infinity) {
     const b = page.locator('li.entry button', { hasText: /^(Ratify & approve|पुष्टि करें और मंज़ूर करें)$/ }).first();
     if (!(await b.count())) break;
     if (Date.now() >= end) break;   // L2: checked again immediately before the click that opens the approval
-    try { await b.click({ timeout: timeLeft(end) }); } catch { break; }   // twelfth review L1: the click is bounded too
-    if (!(await dialogOk(page, null, end))) break;
+    try { await b.click({ timeout: timeLeft(end) }); } catch { if (end !== Infinity) return null; break; }   // twelfth review L1: the click is bounded too
+    if (!(await dialogOk(page, null, end))) return null;
     n++;
   }
   return n;
@@ -353,11 +353,13 @@ async function approveQueue(page, token, filter, ms = 30000, read = null) {
   const running = new Set(), track = p => { const t = Promise.resolve(p).catch(() => null).finally(() => running.delete(t)); running.add(t); return t; };
   let n = 0, left = null;
   while (Date.now() < end) {
-    const a = await byDeadline(track(approveAll(page, end).catch(() => 0)), end);
-    if (typeof a === 'number') n += a;
-    if (Date.now() >= end) { left = null; break; }
+    // A cancelled or timed-out approval cannot establish queue state.
+    // The timer can resolve before the wall clock advances to the deadline.
+    const a = await byDeadline(track(approveAll(page, end)), end);
+    if (typeof a !== 'number' || Date.now() >= end) { left = null; break; }
+    n += a;
     const l = await byDeadline(track(readQueue()), end);
-    left = Array.isArray(l) ? l.filter(v => ['Submitted', 'Verified'].includes(v.submission.status)) : null;
+    left = Date.now() < end && Array.isArray(l) ? l.filter(v => ['Submitted', 'Verified'].includes(v.submission.status)) : null;
     if (left && !left.length) break;
     if (Date.now() >= end) break;
     await page.waitForTimeout(Math.max(1, Math.min(500, end - Date.now())));
