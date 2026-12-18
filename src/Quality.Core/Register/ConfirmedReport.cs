@@ -14,6 +14,8 @@ public sealed partial record ManagementReport
         var production = facts.Where(f=>f.Kind==RegisterKinds.Production && f.Payload.ProductionStage==null).ToArray();
         var casting = production.Where(f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Gdc).ToArray();
         var machining = production.Where(f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Machining).ToArray();
+        var idleGdc = IdleLookup(casting, true);
+        var idleMc = IdleLookup(machining);
         var names = models.ToDictionary(m=>m.Id,m=>m.ModelName);
         var dies = models.SelectMany(m=>m.Dies).ToDictionary(d=>(d.ModelId,d.Id),d=>d.CavityNo);
         string Model(RegisterPayload p) => names.GetValueOrDefault(p.ModelId??0,"Unknown");
@@ -46,7 +48,7 @@ public sealed partial record ManagementReport
         status.Rows.Add([InputBasis(machining),Coverage(machining.Concat(mr).Concat(setup)),"After setting and MR only"]);
         var cells=detail.Detail("Casting production","Cell","Machine","Model / cavity","Wheels");
         foreach(var g in casting.GroupBy(f=>(f.Payload.CastingCell,f.Payload.MachineId,f.Payload.ModelId,f.Payload.DieId)))
-            cells.Rows.Add([g.Key.CastingCell??"Historical",Machine(g.First().Payload),Cavity(g.First().Payload),g.Sum(f => (long?)f.Payload.Produced)]);
+            cells.Rows.Add([g.Key.CastingCell??"Historical",Machine(g.First().Payload),IdleRow(g.First()) ? "Idle machine" : Cavity(g.First().Payload),g.Sum(f => (long?)f.Payload.Produced)]);
         foreach(var code in new[]{Stages.Gdc,Stages.Machining,Stages.PostOps,Stages.PreTreatment,Stages.Final})
         {
             bool mc=code==Stages.Machining, downstream=code is Stages.Final or Stages.PreTreatment;
@@ -67,7 +69,8 @@ public sealed partial record ManagementReport
                 }
                 var prod=cavity?casting:counts;
                 bool unmapped=dimension=="Machine" && code is Stages.PostOps or Stages.PreTreatment or Stages.Final;
-                var entries=rejects.Concat(unmapped ? [] : prod).Concat(mc && !cavity ? setup : []);
+                var dimensionalCounts = dimension is "Machine" or "Stage" ? prod : prod.Where(f => !IdleRow(f));
+                var entries=rejects.Concat(unmapped ? [] : dimensionalCounts).Concat(mc && !cavity ? setup : []);
                 // Names need not be unique. A display label must never join two cavity or machine ids.
                 var grouped=entries.GroupBy(f=>(Label:Key(f), Id:dimension switch {
                     "Machine"=>f.Payload.MachineId, "Model" or "Cavity"=>f.Payload.ModelId, _=>null },
@@ -89,8 +92,8 @@ public sealed partial record ManagementReport
                     });
                     var rate=unmapped || (!cavity && downstream) || !known ? null : Rate(lost,d);
                     var check = unmapped ? "Mapping pending" : !cavity && downstream ? "Basis pending" :
-                        !known ? "Mapping pending" : code == Stages.Gdc ? CastingCoverage(g,cavity) :
-                        mc && !cavity ? Coverage(g) : d == null ? "Missing production" :
+                        !known ? "Mapping pending" : code == Stages.Gdc ? CastingCoverage(g,cavity,idleGdc) :
+                        mc && !cavity ? Coverage(g,idleMc) : d == null ? "Missing production" :
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
                         lost > d ? "Check deductions" : cavity ? "Period comparison" : "Recorded";
                     if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:null,rate,check]);

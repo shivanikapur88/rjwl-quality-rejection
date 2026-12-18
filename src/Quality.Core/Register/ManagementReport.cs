@@ -128,7 +128,10 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             rows.Where(f => Reject(f) && f.Payload.Category == category).Sum(f => (long)(f.Payload.Quantity ?? 0));
         static long Made(IEnumerable<PostedFact> rows) => rows.Where(f => f.Kind == RegisterKinds.Production).Sum(f => (long)(f.Payload.Produced ?? 0));
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
-        object?[] Figures(IEnumerable<PostedFact> group)
+        var idleMc = IdleLookup(current);
+        object?[] CurrentFigures(IEnumerable<PostedFact> group) => Calculate(group, idleMc);
+        object?[] Figures(IEnumerable<PostedFact> group) => Calculate(group, null);
+        object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt)
         {
             var rows = group.ToList();
             var mr = Qty(rows, RejectCategory.MR);
@@ -137,7 +140,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (confirmedRules || counts.Any(f=>f.Payload.GrossMachining==true))
             {
                 var d = ProductionRules.Net(counts,rows);
-                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows) : null];
+                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows,idleAt) : null];
             }
             var complete = true;
             var gross = true;
@@ -174,13 +177,16 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             var date = first.AddDays(i);
             trend.Rows.Add([date.ToString("yyyy-MM-dd"), ..(byDate.Contains(date) ? Figures(byDate[date]) : new object?[5])]);
         }
+        var machinesWithLoss = basis.Where(f => f.Kind == RegisterKinds.Rejection)
+            .Select(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId)).ToHashSet();
         var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
-            var numbers = Figures(g);
+            var numbers = CurrentFigures(g);
             var reason = confirmedRules ? (numbers[4] is "Recorded" ? null : numbers[4] as string) : numbers[0] is null ? "Missing production" :
                 numbers[0] is 0L ? "Zero production" : numbers[4] is null && numbers[3] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
+            if (confirmedRules && g.All(IdleRow) && machinesWithLoss.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId))) continue;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
         }
@@ -200,8 +206,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         var clients = Add("Customer and model", ["Customer", "Model", ..measures]);
         foreach (var g in basis.Where(f => !(f.Kind == RegisterKinds.Production && f.Payload.ModelId == null && f.Payload.Produced == 0)).GroupBy(f => Customer(f.Payload.ModelId ?? 0)).OrderBy(g => g.Key))
         {
-            foreach (var m in g.GroupBy(f => f.Payload.ModelId ?? 0).OrderBy(m => m.Key)) clients.Rows.Add([g.Key, Model(m.Key), ..Figures(m)]);
-            clients.Rows.Add([g.Key, "Subtotal", ..Figures(g)]);
+            foreach (var m in g.GroupBy(f => f.Payload.ModelId ?? 0).OrderBy(m => m.Key)) clients.Rows.Add([g.Key, Model(m.Key), ..CurrentFigures(m)]);
+            clients.Rows.Add([g.Key, "Subtotal", ..CurrentFigures(g)]);
         }
         var rejects = current.Where(Reject).ToList();
         var mrRows = rejects.Where(f => f.Payload.Category == RejectCategory.MR);

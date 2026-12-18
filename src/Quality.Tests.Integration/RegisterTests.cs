@@ -1157,6 +1157,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
     {
         var D = new DateOnly(2031, 6, 10);
         await using var fl = await FloorAsync(D, "SETUP");
+        Task<int> HistoryCount() => SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterStationMachineHistory");
+        var historyBefore = await HistoryCount();
         var op = await F.CreateUserAsync("QualityInspector", "GDC");
         var sup = await F.CreateUserAsync("Supervisor", "GDC");
         var gcode = await SqlFixture.Scalar<string>(F.MasterCs, $"SELECT MachineCode FROM qa.Machines WHERE Id = {fl.G1}");
@@ -1173,7 +1175,7 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
             var changes = dry.Body.GetProperty("changes").EnumerateArray().Select(c => c.GetString()!).ToList();
             Assert.Contains($"{op.Username}: stations none → GDC-CAST", changes);
             Assert.Contains($"GDC-CAST: + {gcode}", changes);
-            Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterStationMachineHistory"));   // nothing written
+            Assert.Equal(historyBefore, await HistoryCount());   // nothing written
 
             // every problem is named and nothing is written: unknown account, not an operator, a station of another shop,
             // a machine of another shop, a machine at two stations
@@ -1192,7 +1194,9 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.Contains(p, x => x.Contains("not assigned to the shop of MC-LINE"));
             Assert.Contains(p, x => x.Contains($"no active machine \"{mcode}\""));
             Assert.Contains(p, x => x.Contains($"{gcode} is also listed at GDC-CAST"));
-            Assert.Empty((await Get(fl.Admin, "/api/register/admin/stations/history")).Body.EnumerateArray());
+            Assert.Equal(historyBefore, await HistoryCount());
+            Assert.DoesNotContain((await Get(fl.Admin, "/api/register/admin/stations/history")).Body.EnumerateArray(),
+                h => h.GetProperty("machineId").GetInt32() == fl.G1);
 
             var apply = await Post(fl.Admin, "/api/register/admin/setup", Req(false, new { username = op.Username, stations = new[] { "GDC-CAST" } }));
             Assert.True(apply.Body.GetProperty("applied").GetBoolean(), apply.ToString());

@@ -182,7 +182,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
     bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
-    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null)
+    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null)
 {
     public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => ConfirmedRules || StageTraceabilitySetting == true;
@@ -1202,7 +1202,8 @@ public sealed class RegisterService
             // R63 (Astra R62 H4): "keeps the wheel" is judged against the booking IN FORCE (its latest approved amendment), not the row named
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
-            var check = await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued);
+            bool preserve = amendment && r.Kind == RegisterKinds.Rejection && RegisterValidation.HistoricalNote(r.Payload,original);
+            var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -1761,6 +1762,9 @@ public sealed class RegisterService
     {
         if (cur.IsReversal || cur.AmendsSubmissionId is not Guid up || await _store.GetAsync(up) is not { } target) return null;
         var inForceNow = (await InForceAsync(target, cur.SubmissionId)).InForce;
+        if (_options.StageTraceability && cur.Kind == RegisterKinds.Rejection && cur.Current.MachineId == null &&
+            !RegisterValidation.HistoricalNote(cur.Current,inForceNow))
+            return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost);
         var errors = PunchRules.Check(_options, cur.Kind, cur.Current, inForceNow);
         if (errors.Count > 0) return new ServiceError(ErrorKind.Conflict, "approval_rules", AmendmentLost + " " + string.Join(" ", errors));
         if ((await _store.GetStationsAsync()).FirstOrDefault(x => x.Code == cur.StationCode) is { } station

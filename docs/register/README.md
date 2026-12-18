@@ -1701,3 +1701,7 @@ See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handl
 ## R105
 
 [Production coverage, trial rosters, report labels and review checks](R105_REVIEW.md).
+
+## R106
+
+[Idle production, historical corrections, approved rework and regression checks](R106_REVIEW.md).

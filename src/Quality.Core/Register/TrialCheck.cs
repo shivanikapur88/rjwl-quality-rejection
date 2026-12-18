@@ -45,6 +45,13 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
             if (group.Count!=n || group.Sum(o=>o.Causes.Length)!=c || ops.Length!=16)
             { issues.Add("Check the rework matrix"); break; }
         }
+        // The approved copy is maintained independently of the active file.
+        // Daily assignments may change without changing the operation list.
+        var reference = options.ApprovedMaker?.Operations;
+        if (reference == null || reference.Length != ops.Length || !ops.Zip(reference).All(pair =>
+                pair.Second != null && pair.First.Point == pair.Second.Point && pair.First.Name == pair.Second.Name &&
+                pair.Second.Causes != null && pair.First.Causes.SequenceEqual(pair.Second.Causes)))
+            issues.Add("Check the approved rework operations and causes");
         var daily = options.Maker?.Assignments.Where(x=>x.Day==day).ToArray() ?? [];
         var cells = options.CastingCells ?? [];
         var pairs=active.SelectMany(m=>m.Dies.Where(d=>d.IsActive).Select(d=>(m.Id,d.Id))).ToHashSet();
