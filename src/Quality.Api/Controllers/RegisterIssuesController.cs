@@ -50,6 +50,20 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         return Ok(list);
     }
 
+    // A subsequent maker may have the physical tag. Never expose the previous maker's issues.
+    public record Lookup(string Station, string Tag);
+    [HttpPost("confirmation")]
+    public async Task<IActionResult> Confirmation(Lookup request)
+    {
+        var ctx = await Context();
+        if (ctx?.ConfirmedRules != true || ctx.RegisterRole != RegisterRoles.Operator ||
+            ctx.OpenShift is not { } shift || shift.StationCode != request.Station) return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Tag) || request.Tag.Length>80) return BadRequest();
+        var h = await store.FindHoldAsync(shift.ShopId,request.Tag.Trim().ToUpperInvariant(),null);
+        if (h?.Station != shift.StationCode || h.BookingId != null || h.Resolved is not DateTime at) return NotFound();
+        return Ok(new { resolved = ProductionRules.UtcStamp(at) });
+    }
+
     [HttpPost]
     public async Task<IActionResult> Create(NewIssue request)
     {
@@ -133,7 +147,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var root = await store.GetAsync(booking);
         if (root == null || root.AmendsSubmissionId != null || root.IsReversal ||
             root.ShopId != item.ShopId || root.StationCode != item.Station ||
-            root.ProductionDate < item.Date || (root.ProductionDate == item.Date && root.ShiftCode != item.Shift) ||
+            root.ProductionDate < item.Date || (root.ProductionDate == item.Date && root.ShiftCode != item.Shift && root.Versions.Single(v => v.VersionNo == 1).Payload.DetectionSource != "hold") ||
             root.Kind != RegisterKinds.Rejection || root.Status != SubmissionStatus.Approved ||
             root.CreatedAt < item.Created || item.ModelId == null || item.Ref == null) return null;
         // Never offer a previous use of a recycled tag, even on the same shift.
@@ -188,7 +202,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var ctx = await Context();
         if (ctx?.RegisterRole is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Forbid();
         // Release without a rejection booking awaits a plant decision. Keep it confined to synthetic practice.
-        if (request.Released && !ctx.Synthetic) return Forbid();
+        if (request.Released && (ctx.ConfirmedRules || !ctx.Synthetic)) return Forbid();
         var item = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Issue == 8);
         if (item == null) return NotFound();
         if (item.Resolved == null || request.Released == request.BookingId.HasValue) return Conflict();

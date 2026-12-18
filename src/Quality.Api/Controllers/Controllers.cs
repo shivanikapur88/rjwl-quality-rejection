@@ -834,6 +834,16 @@ public sealed class RegisterController : ApiControllerBase
     public async Task<IActionResult> SheetViews([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
         Map(await sheets.SheetViewsAsync(Me, from, to));
 
+    [HttpGet("reports/trial-check")]
+    public async Task<IActionResult> TrialCheck([FromServices] Quality.Core.Services.ReportService reports,
+        [FromServices] IConfiguration config)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var cal = await reports.CalendarAsync();
+        return Map(await _svc.TrialAsync(Me, cal.ProductionDate, cal.Shifts.Select(s=>s.ShiftCode).ToArray(),
+            id=>config[$"Register:ModelCustomers:{id}"]));
+    }
+
     [HttpGet("reports/management")]
     public async Task<IActionResult> ManagementReview([FromQuery] string? month, [FromQuery] string? shift,
         [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false)

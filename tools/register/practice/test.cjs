@@ -88,8 +88,8 @@ const {chromium}=require('playwright');
  await page.fill('#confirmedDie','unknown');await page.click('#dlgOk');
  await page.getByText('Choose a cavity listed for this model.',{exact:true}).waitFor();
  await page.fill('#confirmedDie','1');await page.click('#dlgOk');await page.getByText(/Confirmed cavity/).waitFor();
- await btn('Close HOLD');await page.check('#dlg [name=release]');await page.click('#dlgOk');
- await page.locator('.issueRow').getByText('Released',{exact:true}).waitFor();
+ ok.equal(await page.getByRole('button',{name:'Close HOLD'}).count(),0);
+ ok.equal(await page.locator('#dlg [name=release]').count(),0);
  await page.click('#dlgOk');
  ok.equal(await page.locator('#app .entry').count(),1);
  console.log('PASS recent defects, draft, separate HOLD and confirmed cavity');
@@ -97,13 +97,16 @@ const {chromium}=require('playwright');
  console.log('Correction OK');
  await btn('Reject');await pick('category','CRAM');await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('05-cram');await submit();await has('Pending For Verification');
  console.log('CRAM OK');
- await btn('Reject');await pick('category','Setting');await page.locator('[name=machineId]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.fill('[name=quantity]','4');if(await page.locator('[name=dieId]').count())await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('06-setting');await submit();console.log('Setting',await page.locator('#formula').textContent());
- await btn('Rework');await page.getByLabel(/Booking point 3B/).check();await page.getByLabel(/^1[.] Welding/).check();await page.locator('[name=defect]').first().check();console.log('causes',await page.locator('[name=defect]').count());await shot('07-rework');await submit();
- console.log('after weld',(await txt()).slice(-240));
+ await btn('Reject');await pick('category','Setting');await page.locator('[name=machineId]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});ok.equal(await page.locator('[name=quantity]').count(),0);if(await page.locator('[name=dieId]').count())await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('06-setting');await submit();console.log('Setting',await page.locator('#formula').textContent());
+ await btn('Rework');await page.locator('[name=machineId]').first().check();
+ await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');
+ await page.locator('[name=reworkOperation]').first().check();
+ await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.locator('[name=defect]').first().check();console.log('causes',await page.locator('[name=defect]').count());await shot('07-rework');await submit();
+ console.log('after rework',(await txt()).slice(-240));
  await btn('Production count');await page.locator('[name=machineId]').first().check();if(await page.locator('[name=modelId]').count())await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.fill('[name=produced]','50');await shot('08-production');await submit();
  console.log('production',await page.locator('#formula').textContent());
  await btn('Change station');await pick('station','GDC-CAST');await pick('shift','S2');await submit();
- await btn('Reject');await pick('category','Casting');console.log('gdc',await page.locator('[name=defect]').count());await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('09-gdc');await submit();
+ await btn('Reject');await pick('category','Casting');await page.selectOption('[name=castingCell]','SYN-CELL-1');console.log('gdc',await page.locator('[name=defect]').count());await page.locator('[name=machineId]').first().check();await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('09-gdc');await submit();
  await btn('Change station');await pick('station','PT-INSP');await pick('shift','S2');await submit();await btn('Reject');await page.fill('[name=castingDate]','2026-12-11');await pick('castingShift','S1');await page.locator('[name=defect]').first().check();await page.selectOption('[name=modelId]',{label:'SYN-MODEL-P83'});await page.locator('[name=dieId]').first().check();await page.locator('[name=machineId]').first().check();if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');await shot('10-pt');await submit();
  await page.locator('#sheet > summary').click();console.log(await page.locator('#ledger').innerText());ok.equal(await page.locator('#ledger tr').count(),8);
  console.log(await page.locator('#formula').innerText());
@@ -113,8 +116,8 @@ const {chromium}=require('playwright');
  await page.evaluate(()=>{document.getElementById('toast').hidden=true;window.scrollTo(0,0)});
  if(process.env.PRACTICE_AXE) await shot('11-calculation');
  await page.locator('#sheet').screenshot({path:dir+'/screens/11-calculation.jpg',quality:90});
- ok.match(await page.locator('#formula').innerText(),/2.17%/);
- await page.selectOption('#basis','net');ok.match(await page.locator('#formula').innerText(),/2.00%/);
+ ok.match(await page.locator('#formula').innerText(),/2.04%/);
+ ok.equal(await page.locator('#basis').count(),0);
  await page.selectOption('#shiftView','S1');ok.equal(await page.locator('#ledger tr').count(),6);
  await page.selectOption('#shiftView','S2');ok.equal(await page.locator('#ledger tr').count(),3);
  ok.match(await page.locator('#result').innerText(),/3.06%/);
@@ -134,15 +137,15 @@ const {chromium}=require('playwright');
  await page.fill('[name=castingDate]','2026-12-10');await pick('castingShift','S1');if(!await page.locator('#whenFound').evaluate(n=>n.readOnly&&!!n.value))throw Error('Expected automatic detection');
  await submit();await has('Pending For Verification');
  await page.locator('#sheet > summary').click();
- for(const basis of ['net','gross']){
-   await page.selectOption('#basis',basis);
+ {
+
    for(const view of ['S2','S1+S2']){
      await page.selectOption('#shiftView',view);
      ok.deepEqual(await page.locator('#formula td:last-child').allTextContents(),['–','–','–']);
      ok.equal(await page.locator('#formula tr').last().locator('td').nth(5).textContent(),view==='S2'?'1':'2');
    }
    await page.selectOption('#shiftView','S1');
-   ok.equal(await page.locator('#formula td').last().textContent(),basis==='net'?'2.00%':'2.17%');
+   ok.equal(await page.locator('#formula td').last().textContent(),'2.04%');
  }
  console.log('PASS operator practice, rounding and independent shift coverage');
  }catch(e){console.log(e.stack.slice(0,500),await page.locator('#app').innerText().then(t=>t.slice(-320)));process.exitCode=1}finally{await b.close()}

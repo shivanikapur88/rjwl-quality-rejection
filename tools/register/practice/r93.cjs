@@ -43,7 +43,7 @@ const path = require('node:path');
         const now=Date.now();
         const hold=(id,minutes,more)=>({id,issue:8,station:'MC-LINE',ref:'SYN-'+id,created:new Date(now-minutes*60000).toISOString(),...more});
         const resolved=new Date(now-10000).toISOString();
-        return Promise.resolve(Response.json([hold('B',10),hold('A',70,{resolved,cavity:'1'}),
+        return Promise.resolve(Response.json([hold('B',1500),hold('A',810,{resolved:new Date(now-790*60000).toISOString(),cavity:'1'}),
           hold('C',200,{resolved,finishedAt:resolved,requiresReconciliation:true,bookingId:'SYN-LINK'}),
           hold('D',300,{resolved,finishedAt:resolved})]));
       };
@@ -51,8 +51,8 @@ const path = require('node:path');
     await click('QM preview'); await click('HOLD register');
     const ids=()=>page.locator('.issueRow:visible').evaluateAll(rows=>rows.map(r=>r.id));
     await page.waitForSelector('#holdSearch');
-    assert.deepEqual(await ids(),['report-A','report-B','report-D','report-C']);
-    assert.match(await page.locator('#report-A .age').innerText(),/1 h 10 min/);
+    assert.deepEqual(await ids(),['report-B','report-A','report-D','report-C']);
+    assert.match(await page.locator('#report-A .age').innerText(),/13 h 30 min/);
     await page.fill('#holdSearch','syn-a'); await page.press('#holdSearch','Enter');
     assert.deepEqual(await ids(),['report-A']);
     await page.selectOption('#holdStage','cavity');
@@ -63,6 +63,13 @@ const path = require('node:path');
       await page.selectOption('#holdStage',filter);
       assert.deepEqual(await ids(),['report-'+id]);
     }
+    await page.selectOption('#holdStage','age');
+    assert.deepEqual(await ids(),['report-B']);
+    assert.match(await page.locator('#report-B').innerText(),/Do not book twice/);
+    await page.selectOption('#holdStage','prior');
+    assert.deepEqual(await ids(),['report-A']);
+    assert.match(await page.locator('#report-A').innerText(),/Confirmed in an earlier shift/);
+    await page.selectOption('#holdStage','review');
     await page.fill('#holdSearch','syn-link');
     assert.deepEqual(await ids(),['report-C']);
     assert.ok(await page.locator('#dlg').evaluate(n=>n.scrollWidth<=n.clientWidth+1));

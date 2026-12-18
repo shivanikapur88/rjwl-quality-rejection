@@ -112,7 +112,12 @@ async function axe(page, label) {
 // ------------------------------------------------------------------------------------------------------------ operator steps
 const onStart = page => page.locator('h2', { hasText: /^(Start your shift|अपनी शिफ्ट शुरू करें)$/i }).isVisible();
 async function startShift(page, { station, shift = 'A', date, machines = [] }) {
-  if (!(await onStart(page))) { await page.getByRole('button', { name: 'Change station or machines' }).click(); await page.waitForSelector('select[name=date]'); }
+  // The handover heading can still be present while Close is refreshing the
+  // context. Wait for an actionable destination before choosing the path.
+  const change = page.getByRole('button', { name: 'Change station or machines' });
+  const start = page.locator('select[name=date]');
+  await start.or(change).first().waitFor({ state: 'visible', timeout: 30000 });
+  if (!(await start.isVisible())) { await change.click(); await start.waitFor(); }
   await page.locator('label.choice', { has: page.locator('input[name=station]'), hasText: station }).locator('input').check();
   await page.locator(`input[name=shift][value="${shift}"]`).check();
   await page.locator('select[name=date]').selectOption(date);

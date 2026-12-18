@@ -53,7 +53,7 @@ s['B25'].number_format='0.00"%"'
 s.sheet_properties.pageSetUpPr.fitToPage=True;s.page_setup.orientation='landscape';s.page_setup.paperSize=s.PAPERSIZE_A4;s.page_setup.fitToWidth=1;s.page_setup.fitToHeight=1
 s.freeze_panes='C5'
 a=w['Read me']
-a['A1']='R93  |  Machine Shop Review  |  Synthetic S1'
+a['A1']='R105  |  Machine Shop Review  |  Synthetic S1'
 a['A2']='All names, dates and figures in this example are fictional.'
 a['A6']='Punches lists one row per wheel with its machine, model, cavity and casting date.'
 a['A7']='Production shows the end-of-shift count for each machine.'
@@ -63,8 +63,8 @@ a['A10']='Rej. Trends (day) shows the daily line exported to the DPR.'
 a['A12']='Machining Formula'
 a['A13']='A = gross production. B = all MR sheet rejects including setting. C = setting wheels.'
 a['A14']='D = A − C. E = B − C. Final rejection % = E ÷ D × 100. Balance = D − E.'
-a['A19']='Of 200 machined, 4 are setting wheels and 6 are other rejects. What count do you enter?'
-a['A20']='Is it 200 gross, 196 excluding setting, or another figure? Deduct setting only once.'
+a['A19']='Enter 200 machined wheels. Four setting punches and six MR punches give 10 in total.'
+a['A20']='The system deducts setting once. MR balance = 196 − 6 = 190.'
 a['A22']='S1 in the cavity column is a cavity code. The example covers a single shift.'
 a['A23']='Edit existing rows only. Keep the category and defect consistent.'
 f=w['Machining formula']
@@ -74,14 +74,14 @@ f['C1']='A · Gross\nproduction'
 f['F1']='D · Net\nproduction\nA − C'
 f['G1']='E · MR rejects\nB − C'
 f['H1']='Rejection %\nE ÷ D × 100'
-f['A11']='H is the target rate. J and K divide by different raw punches for this same shift.'
-f['A12']='J uses 196 net. K uses 200 gross without adjustment. Only J matches H in this example.'
-f['A13']='In the browser, switching basis keeps the input fixed. To match this shift enter 200 gross OR 196 net.'
-f['A14']='Either basis gives 6 ÷ 196 = 3.06% after accounting for setting exactly once. The remaining balance is 190.'
+f['A11']='Use column H for the final rate. J independently checks the same denominator.'
+f['A12']='Column K is an unadjusted comparison for checking only. Do not use it for reporting.'
+f['A13']='The operator records the gross count. Enter each rejection and each setting wheel separately.'
+f['A14']='The worked example gives 6 ÷ 196 = 3.06%.'
 # Give the exported workbook the same reading order and contrast as the kit.
 a['A16']='How the register calculates MR'
 a['A17']='Setting wheels count towards the MR sheet total. They add zero to the MR count in the DPR.'
-a['A18']='The DPR divides MR by the production count entered by the operator.'
+a['A18']='The DPR uses actual production after deducting setting once.'
 s['C1']='Rejections by model and cavity'
 s['A3']='Model'
 s.merge_cells('C1:W1')
@@ -202,7 +202,7 @@ trend['H2']='=IF(AND(COUNTIF(Production!F2:F7,"OK")=6,COUNTA(Production!A:G)=COU
 trend['A4'] = '''=IF('Machine shop MR'!A10="Checks passed","The DPR records zero under machine setting and reports the number of setting wheels separately.","Check inputs before using the DPR. The MR subtotal excludes invalid punches.")'''
 s['B26']='=IF(A10="Checks passed",B23-B24,"CHECK")'
 a['A23']='Edit existing rows only. Use the listed model and cavity pairs. Check row 10 of the MR sheet before relying on totals.'
-f['A14']='Original example only. Both bases give 6 ÷ 196 = 3.06% after setting. The original balance is 190.'
+f['A14']='Original example only. 200 machined less 4 setting wheels and 6 MR leaves a balance of 190.'
 # Compare the changing register example with independently entered figures.
 # Never derive the reference column from the same punches being checked.
 rc=w.create_sheet("Shift reconciliation")
@@ -218,7 +218,7 @@ for j,width in enumerate([38,20,22,21,24],1):
 def caption(row,text):
  rc.merge_cells(start_row=row,end_row=row,start_column=1,end_column=5)
  rc.cell(row,1,text)
-caption(1,'R93    /    Machine Shop    •    Shift reconciliation')
+caption(1,'R105    /    Machine Shop    •    Shift reconciliation')
 caption(2,'Synthetic S1 example    /    03 June 2031    /    Gross production basis for review')
 caption(3,'Enter comparison counts in the three yellow cells. Use the same day, shift and scope as the register.')
 for j,t in enumerate(['Quantity','Register','Reference','Difference','Check'],1):

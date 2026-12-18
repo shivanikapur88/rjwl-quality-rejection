@@ -88,8 +88,8 @@ def build(fx, path):
         ("", None),
         ("How the register books it", BOLD),
         ("Setting is usage that adds 0 to rejection (plant rule, 7 Dec), so the register's MR count is E. SETTING keeps its own column.", None),
-        ("The register divides MR by the Machine Shop production as punched. That equals D only if the punched count leaves out the setting wheels.", None),
-        ("Question for the plant: is the Machine Shop production that will be punched gross (setting wheels included, like A) or net (like D)?", BOLD),
+        ("Enter total machined wheels including setting. The DPR uses the actual production after deducting setting once.", None),
+        ("Example: 200 machined, 4 setting, 6 actual rejects and a balance of 190 after MR.", BOLD),
         ("The 'Machining formula' sheet shows both readings. Nothing in the register's calculation changes until the plant answers.", None),
         ("", None),
         ("A cavity labelled S1 is the die's cavity, not shift S1.", NOTE),
@@ -214,9 +214,9 @@ def build(fx, path):
             fm.cell(row=rr, column=j).number_format = "0.00"
     r += 2
     for t in ["Columns C to H follow the plant's formula. Column I is the register's MR: setting adds 0, so it equals E.",
-              "Column J is what the register shows if the Machine Shop punches net production (setting wheels left out): it equals H.",
-              "Column K is what the register would show if the punched count is gross (setting wheels included, like A): it is lower than H,",
-              "so the register would then have to deduct the setting usage from production before dividing. The plant is asked which it is."]:
+              "Column J checks the rate after deducting setting once.",
+              "Column K is the unadjusted comparison for checking only.",
+              "Use column H for the final rejection rate."]:
         fm.cell(row=r, column=1, value=t).font = NOTE
         r += 1
     widths(fm, [16, 17, 12, 12, 10, 14, 14, 15, 13, 18, 18])
@@ -225,11 +225,11 @@ def build(fx, path):
     # ---- Rej. Trends (day) ----
     rt = wb.create_sheet("Rej. Trends (day)")
     header(rt, 1, ["Date", "GDC production", "Warm-Up", "Casting defects", "Machine setting (adds 0)", "CR = Warm-Up + casting + setting",
-                   "Machining production", "MR", "CRAM at machining", "CRAM at PT", "CRAM at FI", "CRAM", "Setting usage (shown apart)",
+                   "Actual machining production", "MR", "CRAM at machining", "CRAM at PT", "CRAM at FI", "CRAM", "Setting usage (shown apart)",
                    "Total rejection"])
     cat = lambda c, st=None: (f'COUNTIFS({rng("I")},"{c}"' + (f',{rng("C")},"{st}"' if st else "") + ")")
     vals = [fx["date"], f'=SUMIFS({prg("E")},{prg("B")},"GDC")', "=" + cat("Warm-Up"), "=" + cat("Casting"), 0, "=C2+D2+E2",
-            f'=SUMIFS({prg("E")},{prg("B")},"Machine Shop")', "=" + cat("MR"), "=" + cat("CRAM", "Machine Shop"), "=" + cat("CRAM", "PT"),
+            f'=SUMIFS({prg("E")},{prg("B")},"Machine Shop")-M2', "=" + cat("MR"), "=" + cat("CRAM", "Machine Shop"), "=" + cat("CRAM", "PT"),
             "=" + cat("CRAM", "FI"), "=I2+J2+K2", "=" + cat("Setting"), "=F2+H2+L2"]
     for j, v in enumerate(vals, 1):
         rt.cell(row=2, column=j, value=v).border = BOX
@@ -281,7 +281,7 @@ def check(fx, layout, path, register=None, *, recalculated=False):
         got = [fm.cell(row=r, column=j).value for j in range(3, 8)]
         eq(f"{name} A..E", got, [w["A"], w["B"], w["C"], w["D"], w["E"]])
         eq(f"{name} final rejection %", f"{fm.cell(row=r, column=8).value:.2f}", w["pct"])
-        eq(f"{name} register % if net", f"{fm.cell(row=r, column=10).value:.2f}", w["pct"])
+        eq(f"{name} gross less setting %", f"{fm.cell(row=r, column=10).value:.2f}", w["pct"])
         eq(f"{name} register % if gross", f"{fm.cell(row=r, column=11).value:.2f}", w["pctIfDividedByA"])
     rt = wb["Rej. Trends (day)"]
     d = fx["expected"]["dprDay"]

@@ -1,0 +1,68 @@
+"""Run directly. Temporary invented master inputs only."""
+from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from openpyxl import Workbook
+from maker_flow import HEADERS, daily, append_day
+from master_review import compare
+
+class Review(unittest.TestCase):
+    def test_daily(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'day.xlsx'
+            book=Workbook()
+            book.active.append(HEADERS)
+            row=[date(2036,1,2),'SYN-1',9,3,2]
+            book.active.append(row)
+            book.active.append(row)
+            book.save(path)
+            with self.assertRaises(ValueError):daily(path)
+            book.active['D3']=4
+            book.active['E3']=5
+            book.save(path)
+            batch=daily(path)
+            old=dict(operations=['SYN'],assignments=[dict(batch[0],day='2036-01-01')])
+            joined=append_day(old,['SYN'],batch,'2036-01-02')
+            self.assertEqual(len(joined),3)
+            self.assertEqual(len(old['assignments']),1)
+            for ops,day in [(['SYN'],'2036-01-01'),(['SYN-2'],'2036-01-02')]:
+                with self.assertRaises(ValueError):append_day(old,ops,batch,day)
+            with self.assertRaises(ValueError):append_day(dict(old,assignments=joined),['SYN'],batch,'2036-01-02')
+
+    def test_reconciliation(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)
+            book=Workbook()
+            sheet=book.active
+            sheet.title='Model cavities'
+            sheet.append(['Title'])
+            sheet.append(['Columns'])
+            sheet.append(['SYN-C','SYN-A','X',5])
+            sheet.append(['SYN-C','SYN-B','Y',6])
+            machine=book.create_sheet('Machines')
+            machine['A3']='MC'
+            machine['E3']=11
+            book.save(path/'stage.xlsx')
+            book=Workbook()
+            sheet=book.active
+            sheet.title='Machine shop MR (Stage 3A)'
+            sheet['W4']='Total'
+            for i in range(5,208):
+                sheet[f'A{i}']='SYN-A'
+                sheet[f'B{i}']='X'
+                sheet[f'W{i}']=f'=SUM(C{i}:V{i})'
+            sheet['B95']=None
+            sheet['W11']=0
+            for i in (229,230):
+                sheet[f'B{i}']='SYN-A'
+                sheet[f'C{i}']=f'=SUMIFS(C5:C207,A5:A207,B{i})'
+            sheet['A268']='Total'
+            book.save(path/'layout.xlsx')
+            result=compare(path/'stage.xlsx',path/'layout.xlsx')
+            self.assertEqual(result['missingFromMR'],[6])
+            self.assertEqual(result['unmatchedMR'],[95])
+            self.assertEqual(result['missingMachines'],[11])
+            self.assertEqual(result['changedTotals'],[11])
+            self.assertEqual(result['repeatedSubtotals'],[229,230])
+if __name__=='__main__':unittest.main()

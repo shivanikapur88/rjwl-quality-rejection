@@ -5,7 +5,7 @@ Every model, customer, machine, count and date below is **synthetic**. No plant 
 - shifts S1 and S2 (S1 is 06:00–18:00);
 - one wheel per punch;
 - the cavity is required;
-- the casting date is required at the Machine Shop;
+- casting date, shift and cavity are required for new entries at every stage;
 - setting counts as usage that adds 0 to rejection.
 
 The same figures are in three places:
@@ -66,28 +66,19 @@ The plant's rule (14 Dec 2026):
 - E = B − C;
 - final rejection % = E ÷ D × 100.
 
-| | A | B | C | D = A − C | E = B − C | E ÷ D × 100 | Register: E ÷ punched count, if net | Register: E ÷ punched count, if gross |
-|---|---|---|---|---|---|---|---|---|
-| SYN-MODEL-A (SYN-CUSTOMER-1) | 120 | 6 | 2 | 118 | 4 | **3.39 %** | 3.39 % | 3.33 % |
-| SYN-MODEL-B (SYN-CUSTOMER-2) | 80 | 4 | 2 | 78 | 2 | **2.56 %** | 2.56 % | 2.50 % |
-| **Shift** | 200 | 10 | 4 | 196 | 6 | **3.06 %** | 3.06 % | 3.00 % |
+| Model | Gross A | Total B | Setting C | Actual D | MR E | Accepted | MR % |
+|---|---|---|---|---|---|---|---|
+| SYN-MODEL-A | 120 | 6 | 2 | 118 | 4 | 114 | 3.39% |
+| SYN-MODEL-B | 80 | 4 | 2 | 78 | 2 | 76 | 2.56% |
+| **Shift** | **200** | **10** | **4** | **196** | **6** | **190** | **3.06%** |
 
-The workbook also has the model summary grouped by customer. Each customer here has one model, so its figures repeat the model's line.
-
-**What the register does.** The register's MR count is E, because setting adds 0 and SETTING stays in its own column. The register divides E by the Machine Shop production **as punched**.
-
-**Question for the plant: is the Machine Shop production punched gross or net?**
-
-- **If it is net** (the setting wheels are not counted), the punched count is D. The register shows exactly the plant's %.
-- **If it is gross** (the setting wheels are counted, like A), the register would show E ÷ A: 3.00 % instead of 3.06 % for this shift. Before dividing, it would then have to subtract the setting usage from production.
-
-Nothing in the register's calculation changes until the plant answers.
+The maker enters the gross count. Setting is already included in B. Deduct C once from A and once from B, then divide E by D. The workbook retains the unadjusted comparison only to detect a missed deduction. Each customer in the example has one model.
 
 ## 4. The day line the register exports (Rej. Trends)
 
 | GDC production | Warm-Up | Casting defects | Machine setting | CR | Machining production | MR | CRAM at machining / PT / FI | CRAM | Setting usage (apart) | Total rejection |
 |---|---|---|---|---|---|---|---|---|---|---|
-| 220 | 2 | 2 | 0 | 4 | 200 | 6 | 1 / 1 / 1 | 3 | 4 | 13 |
+| 220 | 2 | 2 | 0 | 4 | 196 | 6 | 1 / 1 / 1 | 3 | 4 | 13 |
 
 Notes on the day line:
 

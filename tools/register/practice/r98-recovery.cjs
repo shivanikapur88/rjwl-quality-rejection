@@ -10,6 +10,18 @@ async function run(browser,mode) {
   const ctx=await browser.newContext({viewport:{width:360,height:800},timezoneId:'Asia/Kolkata'});
   ctx.setDefaultTimeout(25000);
   const errors=[];
+  // R102. Simulate a failed local marker while IndexedDB stays available.
+  if(mode==='marker')await ctx.addInitScript(()=>{
+    window.blocked=0;
+    const original=Storage.prototype.setItem;
+    Storage.prototype.setItem=function(key,value){
+      if(String(key).startsWith('qr.ended.')){
+        window.blocked++;
+        throw new DOMException('Synthetic quota failure','QuotaExceededError');
+      }
+      return original.apply(this,arguments);
+    };
+  });
   async function open(){
     const p=await ctx.newPage();
     p.on('pageerror',e=>errors.push(e.message));
@@ -30,7 +42,7 @@ async function run(browser,mode) {
   }
   try {
     const a=await open();
-    if(mode==='lost'){
+    if(mode==='lost' || mode==='marker'){
       const b=await open();
       await btn(b,'Reject').click();
       await btn(a,'Hand over / close my shift').click();
@@ -57,10 +69,19 @@ async function run(browser,mode) {
       assert.equal(await b.inputValue('[name=remarks]'),'SYN-lost');
       await btn(a,'Check the Close').click();
       await a.waitForSelector('select[name=date]');
+      if (mode==='marker') {
+        await a.waitForFunction(()=>window.blocked>0);
+        assert.equal(await b.evaluate(()=>Object.keys(localStorage).some(k=>k.startsWith('qr.ended.'))),false);
+        await b.fill('[name=remarks]','SYN-lost-again');
+        await b.locator('#toast').filter({hasText:'shift changed or ended'}).waitFor();
+      }
       await btn(b,'Keep draft').click();
       await b.locator('#entryError').filter({hasText:'shift changed or ended'}).waitFor();
       assert.deepEqual(await keys(b),[]);
-      console.log('PASS unanswered Close stops autosave and Keep, one automatic warning, values retained until settlement');
+      assert.equal(await b.inputValue('[name=remarks]'),mode==='marker'?'SYN-lost-again':'SYN-lost');
+      assert.equal(await btn(b,'Resume draft').count(),0);
+      await b.locator('#toast').filter({hasText:'shift changed or ended'}).waitFor();
+      console.log('PASS',mode,'unanswered Close stops autosave and Keep, one automatic warning, values retained until settlement');
       return;
     }
     await btn(a,'Reject').click();
@@ -107,6 +128,6 @@ async function run(browser,mode) {
 }
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
-  try {for(const mode of ['damaged','lost'])await run(browser,mode);}
+  try {for(const mode of ['damaged','lost','marker'])await run(browser,mode);}
   finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

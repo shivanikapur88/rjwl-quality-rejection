@@ -1,5 +1,21 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R102
+
+[Rework amendment checks, destination casting age, durable Close and casting-cell recovery](R102_REVIEW.md). Isolated review only.
+
+## Round R101
+
+[Maker workflow, daily combinations, test profile and open decisions](R101_REVIEW.md). Retain the R99 and R100 safeguards. Isolated review only.
+
+## Round R100
+
+[Confirmed recording rules, reporting calculations, limits and open decisions](R100_REVIEW.md). This section supersedes earlier gross or net questions.
+
+## Round R99
+
+[Unconfirmed Start, draft revisions and pending HOLD recovery](R99_REVIEW.md). Synthetic review only.
+
 ## Round R98
 
 [Draft conflict handling and shift attendance checks](R98_REVIEW.md). Local review only.
@@ -1673,3 +1689,15 @@ The [review guide](R87_REVIEW.md) describes the two production bases, production
 ## R88 review corrections
 
 See [R88 register corrections](R88_REVIEW.md) for draft ownership, tagged HOLD closure, exception reporting, rework history, workbook validation and provisional plant decisions. Repeat db/28 and db/15 on the disposable test environment before testing the new build.
+
+## R103 reporting and private sample
+
+See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handling, large production totals, and the private cell roster regression. All release holds remain.
+
+## R104
+
+[Reporting checks, HOLD review and open decisions](R104_REVIEW.md).
+
+## R105
+
+[Production coverage, trial rosters, report labels and review checks](R105_REVIEW.md).

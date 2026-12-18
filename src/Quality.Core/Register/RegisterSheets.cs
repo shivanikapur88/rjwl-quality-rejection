@@ -246,7 +246,7 @@ public sealed class RegisterSheetsService
                 .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
         }
         var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
-            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through);
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules);
         if (_options.StageTraceability)
         {
             var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
@@ -266,6 +266,23 @@ public sealed class RegisterSheetsService
         report.AddHolds(holds, now, await _store.ChainsAsync(links));
         report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
             holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
+        if (_options.ConfirmedRules)
+        {
+            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
+            var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
+            var pending=report.Tables.Single(t=>t.Name=="Open review")
+                .Detail("All stages by station","Station","Submitted","Verified","Returned","Adjustments pending");
+            foreach (var group in slice.GroupBy(x=>x.StationCode).OrderBy(g=>g.Key))
+            {
+                var openItems=group.Where(s=>s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).ToList();
+                if(openItems.Count>0) pending.Rows.Add([group.Key,openItems.Count(s=>s.Status==SubmissionStatus.Submitted),
+                    openItems.Count(s=>s.Status==SubmissionStatus.Verified),openItems.Count(s=>s.Status==SubmissionStatus.Returned),
+                    openItems.Count(s=>s.AmendsSubmissionId!=null)]);
+            }
+            report.ApplyConfirmed(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
+                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
+                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+        }
         return ServiceResult<ManagementReport>.Ok(report);
     }
 
@@ -278,7 +295,7 @@ public sealed class RegisterSheetsService
             return Fail<byte[]>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
         var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
         var facts = (await _register.PeriodFactsAsync(null, first, first.AddMonths(1).AddDays(-1))).Booked;
-        return ServiceResult<byte[]>.Ok(MachiningReview.Write(month!, shift, facts, await _store.GetModelsAsync(), shops, customer, _options.Synthetic));
+        return ServiceResult<byte[]>.Ok(MachiningReview.Write(month!, shift, facts, await _store.GetModelsAsync(), shops, customer, _options.Synthetic, _options.ConfirmedRules));
     }
 
     /// <summary>
@@ -314,6 +331,8 @@ public sealed class RegisterSheetsService
         }
         else await Waiting(SubmissionStatus.Submitted, null, "booking awaiting approval", "bookings awaiting approval");
         await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
+        if (_options.Maker != null)
+            catalogue = catalogue.Concat(Stages.Detection.SelectMany(stage => _options.Maker.Options(_options, stage))).ToList();
         return ServiceResult<SheetViews>.Ok(RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic));
     }
 
@@ -349,6 +368,8 @@ public sealed class RegisterSheetsService
         var left = m.LeftOut.Values.Sum();
         var source = (_options.Synthetic ? "Synthetic register (not plant figures): " : "Shop-floor register: ") + $"approved entries, {first:MMMM yyyy}, {rm.Days.Count} complete day{(rm.Days.Count == 1 ? "" : "s")}"
             + (left > 0 ? $"; {left} rejects without a production count left out of the rate" : "");
+        if (!RegisterAnalysis.FitsAnalysis(m))
+            return Fail<RegisterAnalysisOutcome>(ErrorKind.Validation, "analysis_volume_limit", "Production exceeds the analysis limit. The register report remains available. Nothing was published.");
         var bundle = RegisterAnalysis.Bundle(m, rm.ShopCodes, source);
         var fp = Fingerprint(bundle);
         if (!dryRun && !string.Equals(fingerprint, fp, StringComparison.Ordinal))

@@ -223,6 +223,13 @@ public static class DprWorkbook
     {
         var notes = new List<string>(); var controls = new List<DprControl>();
         void Control(string kind, string where, DateOnly? date, string what, string? rec = null, string? exp = null) { if (controls.Count < 500) controls.Add(new DprControl(kind, where, date, what, rec, exp)); }
+        long? Production(object? value, string sheet, int r, int c, DateOnly? date)
+        {
+            // Excel numbers have at most 15 significant decimal digits.
+            if (value is double n && n >= 0 && n <= 999_999_999_999_999 && n == Math.Truncate(n))
+                return (long)n;
+            return Count(value, sheet, r, c, date, blankIsNull: true);
+        }
         int? Count(object? v, string sheet, int r, int c, DateOnly? date, bool blankIsNull = false)
         {
             switch (v)
@@ -230,7 +237,7 @@ public static class DprWorkbook
                 case null: return blankIsNull ? null : 0;
                 case string s when string.IsNullOrWhiteSpace(s): return blankIsNull ? null : 0;
                 case string s when s.Trim() is "-" or "--" or "—" or "–": return 0;
-                case double d when d >= 0 && Math.Abs(d - Math.Round(d)) < 1e-9: return (int)Math.Round(d);
+                case double d when d >= 0 && d <= int.MaxValue && Math.Abs(d - Math.Round(d)) < 1e-9: return (int)Math.Round(d);
             }
             var why = v switch { XlsxBad b => b.Reason, double d => d < 0 ? "a negative number" : "not a whole number", bool => "TRUE/FALSE", _ => $"text \"{Trunc(v.ToString() ?? "", 20)}\"" };
             Control(DprControl.Unknown, $"{sheet}!{Xlsx.ColName(c)}{r + 1}", date, $"{why}; the cell cannot be counted", Trunc(v switch { XlsxBad => "", _ => Convert.ToString(v, CultureInfo.InvariantCulture) ?? "" }, 40));
@@ -351,7 +358,7 @@ public static class DprWorkbook
             if (date.ToString("yyyy-MM", CultureInfo.InvariantCulture) != month) { Control(DprControl.Fails, $"{DprSheets.Trends}!A{r + 1}", date, $"a row dated {date:d MMM yyyy} in the {month} sheet; it is not read"); continue; }
             if (days.Any(d => d.Date == date)) { Control(DprControl.Fails, $"{DprSheets.Trends}!A{r + 1}", date, $"{date:d MMM} appears twice; the first row is used"); continue; }
             int? C(int c) => Count(tr[r, c], DprSheets.Trends, r, c, date, blankIsNull: true);
-            days.Add(new DprDay(date, C(DprLayout.TGdc), C(DprLayout.TWarm), null, C(DprLayout.TSetting), C(DprLayout.TMc), C(DprLayout.TMr), null, null, null,
+            days.Add(new DprDay(date, Production(tr[r, DprLayout.TGdc], DprSheets.Trends, r, DprLayout.TGdc, date), C(DprLayout.TWarm), null, C(DprLayout.TSetting), Production(tr[r, DprLayout.TMc], DprSheets.Trends, r, DprLayout.TMc, date), C(DprLayout.TMr), null, null, null,
                 CrRecorded: C(DprLayout.TCr), CramRecorded: C(DprLayout.TCram), FromSheet: true));
         }
         // B11 (Astra H5) / B12 (Astra H5): the heading of a counted column must name THAT column's own measure ("GDC Production" over
@@ -383,9 +390,9 @@ public static class DprWorkbook
                 foreach (var c in counted)
                 {
                     if (tr[r, c] is null || tr[r, c] is string sb && string.IsNullOrWhiteSpace(sb)) continue;
-                    var tot = Count(tr[r, c], DprSheets.Trends, r, c, null, blankIsNull: true);
-                    var sum = days.Sum(d => (int?)TrendsValue(d, c) ?? 0);
-                    if (tot is int t && t != sum)
+                    var tot = Production(tr[r, c], DprSheets.Trends, r, c, null);
+                    var sum = days.Sum(d => TrendsValue(d, c) ?? 0);
+                    if (tot is long t && t != sum)
                         Control(DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", null, $"the \"{Trunc(label, 30)}\" row is not the sum of the days", t.ToString(CultureInfo.InvariantCulture), sum.ToString(CultureInfo.InvariantCulture));
                 }
                 UncountedFigures(r, null, $"a figure on the \"{Trunc(label, 30)}\" row");
@@ -413,7 +420,7 @@ public static class DprWorkbook
             Grid(g, DprLayout.StageFirstRow, int.MaxValue, c => c <= rq);
             var from = gdc ? DprLayout.GdcFirstDefect : 4;
             var stageOnly = new List<int>();
-            var colSum = new int[rq + 1];
+            var colSum = new long[rq + 1];
             var cellsByRow = ByRow(g);
             // B5 (Astra H4): right of Rej. Qty only calculated percentage columns ("Rej. %") are expected; a figure in any other is named.
             // B6 (Astra H4, H5): every populated column of the row, also beyond the reader's columns (BI and further right), and a number
@@ -460,7 +467,7 @@ public static class DprWorkbook
                     var total = Count(g[r, rq], name, r, rq, date) ?? 0;
                     if (total != rowSum + warm)
                         Control(DprControl.Fails, $"{name}!{Xlsx.ColName(rq)}{r + 1}", date, $"Rej. Qty is not the sum of its defects{(gdc ? " and warm-up" : "")}", total.ToString(CultureInfo.InvariantCulture), (rowSum + warm).ToString(CultureInfo.InvariantCulture));
-                    var processed = g[r, 3] is null ? (int?)null : Count(g[r, 3], name, r, 3, date);
+                    var processed = Production(g[r, 3], name, r, 3, date);
                     for (var c = 3; c <= rq; c++) colSum[c] += c == 3 ? processed ?? 0 : c == rq ? total : c == DprLayout.GdcWarm && gdc ? warm : Positive(g[r, c]) && hdr[c] != "" ? (int)Math.Round((double)g[r, c]!) : 0;
                     if (processed is null && warm == 0 && rowSum == 0 && setting == 0) continue;
                     if (!dayset.Contains(date)) { if (!stageOnly.Contains(day)) stageOnly.Add(day); }
@@ -480,7 +487,7 @@ public static class DprWorkbook
                     for (var c = 3; c <= rq; c++)
                     {
                         if (g[r, c] is null || g[r, c] is string sb && string.IsNullOrWhiteSpace(sb)) continue;
-                        if (Count(g[r, c], name, r, c, null, blankIsNull: true) is int t && t != colSum[c])
+                        if (Production(g[r, c], name, r, c, null) is long t && t != colSum[c])
                             Control(DprControl.Fails, $"{name}!{Xlsx.ColName(c)}{r + 1}", null, $"the \"{Trunc(label, 30)}\" row is not the sum of the month's rows", t.ToString(CultureInfo.InvariantCulture), colSum[c].ToString(CultureInfo.InvariantCulture));
                     }
                     continue;
@@ -648,7 +655,7 @@ public static class DprWorkbook
     }
     // a rework column heading that names a total ("Total", "Total RW Qty") is an overall total column
     private static bool IsTotalHeading(string t) => t.Contains("TOTAL", StringComparison.OrdinalIgnoreCase) && !t.Contains('%');
-    private static int? TrendsValue(DprDay d, int c) => c switch
+    private static long? TrendsValue(DprDay d, int c) => c switch
     {
         DprLayout.TGdc => d.GdcProduction, DprLayout.TCr => d.CrRecorded, DprLayout.TMc => d.MachiningProduction, DprLayout.TMr => d.Mr,
         DprLayout.TCram => d.CramRecorded, DprLayout.TWarm => d.WarmUp, DprLayout.TSetting => d.MachineSetting, _ => null,

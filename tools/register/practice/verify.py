@@ -2,8 +2,8 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R94-Browser-Kit.zip') as z:
- assert len(z.namelist())==35 and z.testzip() is None
+with ZipFile('Sam-R105-Browser-Kit.zip') as z:
+ assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
  for file in ['Machine-master-blank.xlsx','Worked-shift.xlsx','Management-review.xlsx']:
@@ -15,24 +15,28 @@ with ZipFile('Sam-R94-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Machine-master-blank.xlsx')),data_only=True)
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
+ for tab in ['Read me','Shift reconciliation']:
+  assert w[tab]['A1'].value.startswith('R105 '), tab
+ assert w['Rej. Trends (day)']['G2'].value==196
+ assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
  for row in list(w['Punches'].values)[1:]:
   assert all(row[5:8]) and row[10]=='OK'
  for row in list(w['Production'].values)[1:]:
   assert bool(row[6])==(row[1]=='GDC') and row[5]=='OK'
  d=fitz.open(stream=z.read('02-Screens.pdf'),filetype='pdf')
- assert len(d)==28
+ assert len(d)==33
  assert all(abs(page.rect.width-595)<2 and abs(page.rect.height-842)<2 for page in d)
- toc=d.get_toc();assert len(toc)==28 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
+ toc=d.get_toc();assert len(toc)==33 and all(page==i and title.startswith(f"{i:02d}  ") for i,(_,title,page) in enumerate(toc,1))
  for i,p in enumerate(d,1):
-  assert len(p.get_images())==1 and f'SCREEN {i:02d} / 28' in p.get_text()
+  assert len(p.get_images())==1 and f'SCREEN {i:02d} / 33' in p.get_text()
   assert len([n for n in z.namelist() if n.startswith(f'Screens/{i:02d}-')])==1
   for line in p.get_text('blocks'):
    assert line[0]>=0 and line[2]<=p.rect.width+0.1
- print('PASS 35 files, 28 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
+ print('PASS 40 files, 33 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R94-Browser-Kit.zip') as z:
+with ZipFile('Sam-R105-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert len(w.sheetnames)==18
  for t in data['tables']:
@@ -49,15 +53,20 @@ with ZipFile('Sam-R94-Browser-Kit.zip') as z:
     assert [c.value for c in sh[i]][:len(row)]==row,(sh.title,i,row)
    line+=3+max(1,len(part['rows']))
  assert len(w['Machine defect heatmap'].conditional_formatting)>=3
- assert [c.value for c in w['DPR reconciliation'][7]][1:7]==[6,6,200,200,4,'Matched']
- assert [c.value for c in w['Executive summary'][7]][1:6]==[200,4,6,3.06,3]
- assert w['Stage performance']['E7'].value==2
+ assert [c.value for c in w['DPR reconciliation'][7]][1:7]==[6,6,200,196,4,'Matched']
+ assert [c.value for c in w['Executive summary'][7]][1:5]==[200,4,6,3.06]
+ stage=w['Stage performance']
+ assert {row[0]:row[1:5] for row in list(stage.values)[6:11]}=={
+    'GDC':(1,50,None,2),'MC':(6,196,4,3.06),'PO':(1,50,None,2),
+    'PT':(1,200,None,None),'FI':(1,200,None,None)}
+ assert any(row[:7]==(200,10,4,196,6,190,3.06) for row in w['Executive summary'].values)
+ assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Sam-R94-Browser-Kit.zip') as z:
+with ZipFile('Sam-R105-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)
- assert '3.06%' in s and '3.00%' in s and 'Operator Practice' not in s
+ assert '3.06%' in s and '3.00%' not in s and 'Operator Practice' not in s
  assert not re.search(r"NaN|Infinity|undefined",s)
  assert len(re.findall(r"\bYes\b",s))==4 and re.search(r"\bNo\b",s)
  for t in data['tables']:assert t['name'] in s,t['name']

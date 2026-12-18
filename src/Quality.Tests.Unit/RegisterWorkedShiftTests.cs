@@ -63,7 +63,7 @@ public sealed class RegisterWorkedShiftTests
         return facts;
     }
 
-    private static string Pct(int e, int d) => (e * 100m / d).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Pct(int e, long d) => (e * 100m / d).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
     [Theory]
     [InlineData("S1", true)]
@@ -123,7 +123,8 @@ public sealed class RegisterWorkedShiftTests
         var fx = Load();
         Assert.True(fx.Root.GetProperty("synthetic").GetBoolean());
         var models = Models(fx);
-        var facts = Facts(fx);
+        var facts = Facts(fx).Select(f=>f.ShopId==fx.Shop("MC") && f.Kind==RegisterKinds.Production
+            ? f with {Payload=f.Payload with {GrossMachining=true}} : f).ToList();
         var views = RegisterSheetViews.Build(fx.Date, fx.Date, facts, RegisterR59RuleTests.Catalogue(), models, BookingPoints.Default, [], true);
         Assert.Equal(SheetViews.Complete, views.Status);
 
@@ -158,7 +159,7 @@ public sealed class RegisterWorkedShiftTests
         foreach (var x in machining.EnumerateObject())
         {
             var rows = x.Name == "Shift" ? mrRows : mrRows.Where(r => r.Model == x.Name).ToList();
-            var a = rows.Sum(r => r.Processed ?? 0);                 // A: Machine Shop production as punched
+            var a = rows.Sum(r => (r.Processed ?? 0) + r.SettingUsage);                 // A: Machine Shop production as punched
             var c = rows.Sum(r => r.SettingUsage);                    // C: setting
             var ee = rows.Sum(r => r.Defects.Values.Sum());           // E: the register's MR (setting adds 0)
             var b = ee + c;                                           // B: the plant sheet's Total, SETTING included
@@ -198,8 +199,8 @@ public sealed class RegisterWorkedShiftTests
             return f with { Payload = f.Payload with { MachineId = machines.FirstOrDefault(t=>t.Value==name).Key } };
         }).Where(f=>f.ShopId == fx.Shop("MC")).ToArray();
         var noon = fx.Date.ToDateTime(new TimeOnly(18,0),DateTimeKind.Utc);
-        ManagementReport Build(PostedFact[] facts) => ManagementReport.Build("2031-06","S1",true,noon.Date.AddMinutes(30),noon,
-            facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),[]);
+        ManagementReport Build(PostedFact[] facts, bool confirmed=false) => ManagementReport.Build("2031-06","S1",true,noon.Date.AddMinutes(30),noon,
+            facts,[],Models(fx),machines,id=>customers.GetValueOrDefault(id),[],confirmedRules:confirmed);
         var report = Build(rows);
         var totals = report.Tables[0].Rows[0];
         var trend = report.Tables[1].Breakdown.Single(t => t.Name == "Calendar trend");
@@ -268,6 +269,19 @@ public sealed class RegisterWorkedShiftTests
         Assert.True(bytes.Length>1000);
         if (Environment.GetEnvironmentVariable("R87_REPORT_DIR") is string path)
         {
+            if (Environment.GetEnvironmentVariable("R100_REVIEW") == "1")
+            {
+                var gross = combined.Select(f=>f.Kind != RegisterKinds.Production ? f : f with {
+                    Payload = f.Payload with {
+                        GrossMachining=stageById[f.SubmissionId]==Stages.Machining ? true : null,
+                        CastingCell=stageById[f.SubmissionId]==Stages.Gdc ? "SYN-CELL-1" : null }
+                }).ToList();
+                report = Build(gross.Where(f=>stagesForReview(f)).ToArray(), true);
+                bool stagesForReview(PostedFact f) => stageById[f.SubmissionId]==Stages.Machining;
+                report.AddExceptions([], (0,0), 0);
+                report.ApplyConfirmed(gross, stageById, Models(fx), roster, id=>customers.GetValueOrDefault(id));
+                bytes=report.Workbook();
+            }
             File.WriteAllBytes(Path.Combine(path,"Management-review.xlsx"),bytes);
             File.WriteAllText(Path.Combine(path,"report.json"),JsonSerializer.Serialize(report,JsonSerializerOptions.Web));
         }

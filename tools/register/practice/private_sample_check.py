@@ -1,9 +1,10 @@
 """Exercise the staging and sample builders using invented workbooks only."""
 import json
 import sys
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from private_sample import build
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -45,6 +46,9 @@ def check(kit, work):
         if station['stage'] in ('GDC','MC'):
             expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
             assert [m['code'] for m in station['machines']]==[expected]
+    assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
+    assert 'PRIVATE · R105 · OFFLINE' in html
+    assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
     for invalid in ['SYN-G123','Machine','7']:
         sheet.append(['SYN','SYN-LINE',invalid])
         if invalid=='7':
@@ -56,6 +60,26 @@ def check(kit, work):
         else:
             raise AssertionError(invalid)
         sheet.delete_rows(7,2)
+    # Rebuild the private sample, with only invented rows, through the same
+    # entry point used for the handover. The test never opens private inputs.
+    staged=load_workbook(work/'staged.xlsx')
+    equipment=staged['Machines']
+    equipment.delete_rows(3, equipment.max_row-2)
+    for i in range(12):
+        equipment.append(['GDC','SYN','SYN-A' if i<6 else 'SYN-B',f'SYN-M{i}',i+3])
+    equipment.append(['MC','SYN','SYN-LINE','SYN-MC',15])
+    staged.save(work/'switch.xlsx')
+    build(kit,work/'switch.xlsx',work/'01-TRY-IN-BROWSER.html')
+    subprocess.run(['node',str(Path(__file__).with_name('r103-cells.cjs')),str(work)],check=True)
+    equipment.cell(3,3).value=None
+    staged.save(work/'missing.xlsx')
+    try:
+        build(kit,work/'missing.xlsx',work/'invalid.html')
+    except ValueError as error:
+        assert 'Missing casting cell' in str(error)
+        assert not (work/'invalid.html').exists()
+    else:
+        raise AssertionError('A machine without its cell must stop the build')
     print('PASS synthetic master boundaries, repeated headers, duplicate codes and exact identifiers')
 
 

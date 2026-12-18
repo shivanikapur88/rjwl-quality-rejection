@@ -5,7 +5,9 @@ public static class RegisterValidation
 {
     public static string? TraceError(RegisterPayload p, RegisterPayload? before = null) =>
         before != null && before.DetectedLocal != p.DetectedLocal ? "Keep the original detection time when correcting a booking." :
-        p.CavityUnreadable == true || p.DieId is not > 0 ? "Keep the wheel on HOLD until the Section Incharge confirms the cavity." :
+        (p.CavityUnreadable == true || p.DieId is not > 0) &&
+        !(before != null && before.DieId == null && p.DieId == null && before.ModelId == p.ModelId &&
+          before.Category == p.Category && (p.CavityUnreadable != true || before.CavityUnreadable == true)) ? "Keep the wheel on HOLD until the Section Incharge confirms the cavity." :
         (p.CastingDate == null && (before == null || before.CastingDate != null || before.Category != p.Category)) ||
         (string.IsNullOrWhiteSpace(p.CastingShift) && (before == null || before.CastingShift != null ||
             before.CastingDate != p.CastingDate || before.Category != p.Category)) ? "Give the casting date and shift of the wheel." :
@@ -125,7 +127,7 @@ public static class PostedView
 }
 
 /// <summary>A period rate with its working shown: rejects / production, what is counted and what is left out.</summary>
-public sealed record PeriodRate(string Name, int Rejects, int? Production, decimal? Rate, string Basis, IReadOnlyList<string> Exclusions)
+public sealed record PeriodRate(string Name, int Rejects, long? Production, decimal? Rate, string Basis, IReadOnlyList<string> Exclusions)
 {
     public string Text => Production is null ? $"{Name}: {Rejects} rejects · production count missing" : Production == 0
         ? $"{Name}: {Rejects} rejects · no production · rate not assessed" : $"{Name}: {Rejects} / {Production} = {Rate:0.00}%";
@@ -149,12 +151,12 @@ public static class RegisterRates
         var rej = facts.Where(f => f.Kind == RegisterKinds.Rejection).ToList();
         int Sum(string cat) => rej.Where(f => f.Payload.Category == cat).Sum(f => f.Payload.Quantity ?? 0);
         var prod = facts.Where(f => f.Kind == RegisterKinds.Production).ToList();
-        int gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0), mc = prod.Where(f => machiningShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0);
+        long gdc = prod.Where(f => castingShops.Contains(f.ShopId)).Sum(f => (long)(f.Payload.Produced ?? 0)); var mc = ProductionRules.Net(prod.Where(f => machiningShops.Contains(f.ShopId)), rej);
         var hasGdc = prod.Any(f => castingShops.Contains(f.ShopId)); var hasMc = prod.Any(f => machiningShops.Contains(f.ShopId));
-        // R59 revised: setting usage adds 0 (plant rule); the machining denominator is unchanged (pending a signed example)
+        // The production basis is recorded on new machining counts.
         int cr = Sum(RejectCategory.WarmUp) + Sum(RejectCategory.Casting), mr = Sum(RejectCategory.MR), cram = Sum(RejectCategory.CRAM);
         var excl = (missingCounts ?? []).ToList();
-        PeriodRate Make(string n, int r, int? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
+        PeriodRate Make(string n, int r, long? d, string basis) => new(n, r, d, d is > 0 ? Math.Round(100m * r / d.Value, 2, MidpointRounding.AwayFromZero) : null, basis, excl);
         return [
             Make("Overall", cr + mr + cram, hasGdc ? gdc : null, "CR + MR + CRAM over GDC production"),
             Make("CR", cr, hasGdc ? gdc : null, "warm-up + casting defects over GDC production (setting usage adds 0)"),
@@ -207,7 +209,7 @@ public static class MachineShiftState
     public static bool IsException(string s) => s is CountMissing or ZeroRejectsUnconfirmed or Conflict;
 }
 
-public sealed record MachineShiftRow(int MachineId, string State, int? Produced, int Rejects);
+public sealed record MachineShiftRow(int MachineId, string State, long? Produced, int Rejects);
 
 public static class MachineShiftRules
 {
@@ -222,7 +224,7 @@ public static class MachineShiftRules
             // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), so a machine with only setting usage has no
             // rejects: it still needs its zero confirmed
             var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m && RejectCategory.CountsAsRejection(f.Payload.Category)).Sum(f => f.Payload.Quantity ?? 0);
-            int? produced = prod.Count == 0 ? null : prod.Sum(f => f.Payload.Produced ?? 0);
+            long? produced = prod.Count == 0 ? null : prod.Sum(f => (long)(f.Payload.Produced ?? 0));
             var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
             var state = produced is null ? MachineShiftState.CountMissing
                 : rejects > 0 && (rejects > produced.Value || ran.Any(f => f.Payload.NoRejectsConfirmed == true)) ? MachineShiftState.Conflict
@@ -282,12 +284,15 @@ public static class PunchRules
     public static IReadOnlyList<string> Check(RegisterOptions o, string kind, RegisterPayload p, RegisterPayload? before = null)
     {
         var e = new List<string>();
+        if (o.ConfirmedRules && kind == RegisterKinds.Rework && p.Operations != 1 &&
+            !(before?.Operations == p.Operations && before?.ReworkOperation == p.ReworkOperation && before?.ReworkStage == p.ReworkStage))
+            e.Add("Book one rework operation at a time.");
         if (kind != RegisterKinds.Rejection) return e;
         // R60 (Astra R59 H5): the rules of the TARGET category apply. An older record keeps what it already had only while it keeps
         // its meaning (the same category): setting usage of 3 wheels corrected to an MR reject is a new ordinary rejection, so it is
         // one wheel with its cavity like any other
         var legacy = before is not null && before.Category == p.Category;
-        if (o.OneWheelPerPunch && p.Category != RejectCategory.Setting && p.Quantity != 1 && !(legacy && before!.Quantity == p.Quantity))
+        if (o.OneWheelPerPunch && (o.ConfirmedRules || p.Category != RejectCategory.Setting) && p.Quantity != 1 && !(legacy && before!.Quantity == p.Quantity))
             e.Add(OneWheel);
         // R83 follow-up (Astra R83 M1): the HOLD rule stands on its own. "Cavity unreadable" on an MR or CRAM punch is refused whatever
         // else the punch keeps: an older record's missing die (same category) no longer lets a correction, rebook or amendment newly
@@ -457,7 +462,7 @@ public static class RegisterCatalogue
 public static class DieRules
 {
     public const int ProvisionalExposure = 2000;   // provisional threshold, pending plant sign-off
-    public sealed record DieRow(string Die, int WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
+    public sealed record DieRow(string Die, long WheelsCast, int CastingOriginRejects, decimal? Rate, bool Provisional);
     /// <summary>Die figures from posted register facts: wheels cast (casting production on the die), and the die's
     /// casting-origin rejects: warm-up and casting defects at GDC plus CRAM found later. MR and setting are not the die's.</summary>
     public static IReadOnlyList<DieRow> FromFacts(IReadOnlyList<PostedFact> facts, IReadOnlySet<int> castingShops, Func<int, string> dieName)
@@ -465,13 +470,13 @@ public static class DieRules
         var withDie = facts.Where(f => f.Payload.DieId is int).ToList();
         return Compare(withDie.GroupBy(f => f.Payload.DieId!.Value).Select(g => (
             dieName(g.Key),
-            g.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId)).Sum(f => f.Payload.Produced ?? 0),
+            g.Where(f => f.Kind == RegisterKinds.Production && castingShops.Contains(f.ShopId)).Sum(f => (long)(f.Payload.Produced ?? 0)),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category is RejectCategory.WarmUp or RejectCategory.Casting).Sum(f => f.Payload.Quantity ?? 0),
             g.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.Category == RejectCategory.CRAM).Sum(f => f.Payload.Quantity ?? 0),
             0)));
     }
 
-    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, int Cast, int Cr, int Cram, int Mr)> dies) =>
+    public static IReadOnlyList<DieRow> Compare(IEnumerable<(string Die, long Cast, int Cr, int Cram, int Mr)> dies) =>
         dies.Select(d => new DieRow(d.Die, d.Cast, d.Cr + d.Cram, d.Cast > 0 ? Math.Round(100m * (d.Cr + d.Cram) / d.Cast, 2, MidpointRounding.AwayFromZero) : null, d.Cast < ProvisionalExposure))
             .OrderByDescending(r => r.Provisional ? -1 : r.Rate ?? -1).ToList();
 }
