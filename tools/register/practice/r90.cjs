@@ -20,14 +20,12 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  await select('castingShift','S1');await send();
  await page.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===2);
  console.log('Later shift blocked, same shift accepted',await page.locator('#ledger tr').last().textContent());
- // R92: the shift already has an MR. Neither conflicting confirmation can be saved.
- await button('Production count');await common();await page.fill('[name=produced]','0');await send();
- await page.locator('#entryError').filter({hasText:/Rejects are already listed/}).waitFor();
- await page.fill('[name=produced]','50');await common();await page.check('[name=noRejects]');await send();
+ // R100 permits zero production with detected rejects, but never a false no-rejects confirmation.
+ await button("Production count");await common();await page.fill("[name=produced]","50");await page.check("[name=noRejects]");await send();
  await page.locator('#entryError').filter({hasText:/Rejects are already listed/}).waitFor();
  assert.equal(await page.locator('#ledger tr').count(),2);
  await button('Cancel');if(await page.locator('#dlgOk').isVisible())await page.click('#dlgOk');
- console.log('PASS conflicting zero and no-rejects confirmations stopped');
+ console.log('PASS conflicting no-rejects confirmations stopped');
  for (let qty of ['50','55']){
  await button('Production count');await common();await page.fill('[name=produced]',qty);await send();
  if(qty==='50')await page.waitForFunction(()=>document.querySelectorAll('#ledger tr').length===3);
@@ -52,7 +50,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
    const sample=kind=>rows.find(x=>x.submission.kind===kind).submission;
    const count=sample('Production'), entry=sample('Rejection');
    const duplicate=await post('submissions',{...count,submissionId:crypto.randomUUID(),payload:count.versions.at(-1).payload});
-   const payload={...entry.versions[0].payload,holdTag:'SYN-HOLD-90'};
+   const payload={...entry.versions[0].payload,holdTag:'SYN-HOLD-90',detectionSource:'hold',deviceCapturedAt:new Date(entry.productionDate+'T08:45:00+05:30').toISOString()};
    const issue={id:crypto.randomUUID(),station:entry.stationCode,date:entry.productionDate,shift:entry.shiftCode,
                 shop:entry.shopId,modelId:payload.modelId,ref:payload.holdTag,issue:8};
    const submit=()=>post('submissions',{...entry,submissionId:crypto.randomUUID(),payload});

@@ -1,7 +1,7 @@
 from pathlib import Path
 from base64 import b64encode
 import json,re
-import sys
+import sys,os
 d=Path(__file__).resolve().parent
 r=Path('src/Quality.Api/wwwroot/register')
 out=Path(sys.argv[1])
@@ -9,6 +9,17 @@ out=Path(sys.argv[1])
 catalogue_only=sys.argv[2:]==['--catalogue-test']
 fixture=json.loads((out/'demo.json').read_text())
 if fixture['context']['synthetic'] is not True: raise ValueError('Synthetic fixture required')
+# Only the explicit private build reads a locally staged matrix. No station,
+# machine or model master is copied by this hook.
+if not catalogue_only:
+ flow=os.environ.get("PRIVATE_MAKER_MATRIX")
+ if flow:
+  if out.resolve().is_relative_to(Path.cwd().resolve()): raise ValueError('Private output must stay outside the repository')
+  fixture['makerOperations']=json.loads(Path(flow).read_text())['operations']
+ else:
+  fixture['makerOperations']=[dict(point=point,name=f"SYN operation {i}",causes=[f"SYN cause {i}.{n+1}" for n in range(count)])
+   for point,counts in zip(['1','2','3A','4','5'],[[7,2],[7,2,2],[3,1,2,3],[7,3,2,3],[7,4,1]])
+   for i,count in enumerate(counts,1)]
 h=(r/'index.html').read_text()
 h=re.sub(r'<link .*?>|<script src=.*?</script>','',h)
 h=h.replace('<head>',"""<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">""")
@@ -19,7 +30,7 @@ for i,f in [('blank',out/'Machine-master-blank.xlsx'),('example',out/'Worked-shi
  if catalogue_only: continue
  mime='application/pdf' if i=='shots' else 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
  h=h.replace(f'<a id="{i}">',f'<a id="{i}" download="{f.name}" href="data:{mime};base64,{b64encode(f.read_bytes()).decode()}">')
-a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture)).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
+a=(d/'adapter.js').read_text().replace('DATA_OBJECT',json.dumps(fixture).replace('<',r'\u003c')).replace('MR_COLUMNS',json.dumps(json.load(open('tools/register/worked_shift/shift.synthetic.json'))['mrColumns']))
 scripts=[a]+[(r/'b14'/n).read_text() for n in ['i18n.js','outbox.js','register.js']]
 scripts.insert(3,(d/'practice_drafts.js').read_text())
 js=''
@@ -27,6 +38,7 @@ for script in scripts:
  script=script.replace("सभी एंट्री सर्वर तक पहुँच गई हैं", "अभ्यास की कतार खाली है। कोई डेटा नहीं भेजा गया।")
  script=script.replace("Astra's", "Previous").replace("Astra", "Review")
  script=script.replace("text: 'Hand over / close my shift', onclick: renderOperatorHandover","text: 'Preview handover', onclick: () => ask({ title: 'Confirm handover and close', body: [el('p',{text:placeText(station.code,k.date,k.shift)}), el('p',{text:'Check your entries. Closing confirms your handover and ends your shift at this station.'}), el('p',{class:'note warn',text:'Preview only. Your practice shift stays open.'})], okText:'Done', noCancel:true })").replace("'Sent for verification.'","'Saved in practice only.'").replace("'Correction sent for verification.'","'Corrected in practice only.'").replace('navigator.onLine','true').replace("'qr-register'", "'sam87-practice-'+practiceId").replace("'qr.","'s87.qr.").replace("'serviceWorker' in navigator",'false').replace('</script','<\\/script')
+ script=script.replace('function priorConfirmation(r, now) {', 'function priorConfirmation(r, now) { if (typeof r.practiceEarlier==="boolean") return r.practiceEarlier;')
  script=script.replace("const visitPreview = () => false;", "const visitPreview = () => true;")
  if not catalogue_only and 'function managementPanel(' in script:
   report=json.loads((out/'report.json').read_text())

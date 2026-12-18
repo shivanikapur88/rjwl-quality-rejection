@@ -135,8 +135,8 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift, app = RegisterApp.Current }));
 
     private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null,
-        Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null, Guid? stint = null) =>
-        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app, attempt, stint)));
+        Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null, Guid? stint = null, DateTimeOffset? queuedAt = null) =>
+        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app, attempt, stint, Queued: queuedAt.HasValue, SavedAtUtc: queuedAt)));
 
     private static async Task<Res> Decide(HttpClient c, Guid id, int version, string decision, string? note = null, Guid? dup = null) =>
         await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, note, dup)));
@@ -257,6 +257,10 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.True(early.Body.GetProperty("awaitingApproval").GetInt32() > 0);
         Assert.True(early.Body.GetProperty("provisional").GetBoolean());
 
+        // R99: idle counts are fresh punches. Return to their stations first.
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D1, "A", g)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D1, "A", m)).Status);
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D1, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D1, "A");
         // B3 (Astra H4): each operator hands over from a tablet with nothing waiting, then the Quality Manager closes
@@ -1068,6 +1072,9 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D, "A")).Status);
         await Punch(fl.OpM, "REWORK", D, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "PT", ReworkOperation = "Welding", Operations = 1 });
         await Punch(fl.OpM, "REWORK", D, "A", RegisterKinds.Rework, new RegisterPayload { ReworkStage = "FI", ReworkOperation = "Paint", Defect = paintCause, Operations = 2 });
+        // R99: idle counts are fresh punches. Return to their stations first.
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", m)).Status);
         await ZeroForIdleMachines(fl.OpG, "GDC-CAST", fl.SupA, fl.Gdc, D, "A");
         await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D, "A");
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "A")).Status);
@@ -1658,12 +1665,13 @@ public sealed partial class RegisterTests(SqlFixture f) : SqlTest(f)
         var s1 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
         Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "C", stint: s1)).Status);
         var s2 = await StartAt(fl.OpG, "GDC-CAST", "C", fl.G1);
+        var savedBeforeMove = fl.Clock.Now.AddSeconds(1);
         var s3 = await StartAt(fl.OpG, "GDC-HT", "C");
         Assert.Equal((true, false), await StintRow(s2));
         var w = Guid.NewGuid();
-        var moved = await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(2, "SYN-B11-M2"), w, stint: s2);
+        var moved = await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(2, "SYN-B11-M2"), w, stint: s2, queuedAt: savedBeforeMove);
         Assert.True(moved.Status == HttpStatusCode.Created, moved.ToString());
-        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1, "SYN-B11-M2-NOSTINT"))).Status);
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1, "SYN-B11-M2-NOSTINT"), queuedAt: savedBeforeMove)).Status);
         var old = Guid.NewGuid();
         Assert.Equal((HttpStatusCode.Conflict, "stint_ended"), await Submit(fl.OpG, "GDC-CAST", D, "C", RegisterKinds.Rejection, R(1, "SYN-B11-M2-OLD"), old, stint: s1) is var o ? (o.Status, o.Code) : default);
         Assert.Equal(0, await Stored(old));

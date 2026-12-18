@@ -3,18 +3,18 @@
 Use a new temporary output directory outside the repository. From the repository root with Python 3, openpyxl, LibreOffice, reportlab, DejaVu Sans, Node and Playwright available, set OUT to that directory. The reviewer needs only a browser.
 
 Generate the synthetic management example first with
-`R87_REPORT_DIR="$OUT" dotnet test --project src/Quality.Tests.Unit` in a prepared test environment.
+`R100_REVIEW=1 R87_REPORT_DIR="$OUT" dotnet test --project src/Quality.Tests.Unit` in a prepared test environment.
 The output directory must already exist. The practice builder reads report.json and Management-review.xlsx.
 
 1. Run the R83 profile on its disposable synthetic databases. Before stopping its local API run `node tools/register/practice/fixture.cjs http://127.0.0.1:5091 "$OUT"`. The fixture reads synthetic operators, the shift schedule, model choices and the available operations. The practice date stays 2026-12-14. Use the ordinary synthetic seed. Never use a production connection.
 2. Run the worked shift unit test with REGISTER_WORKED_SHIFT_DIR set to OUT. Run `python tools/register/practice/workbook.py "$OUT"` and `python tools/register/practice/master.py "$OUT"`. The files are generated outside Git.
 3. Run `python tools/register/practice/build.py "$OUT"`. The simulator uses the register sources plus a local adapter. It isolates its practice outbox, disables service worker installation and uses synthetic replies. It is a review aid only.
 4. Run `node tools/register/practice/test.cjs "$OUT"` with the same Chromium and Playwright environment as the register browser tests. This exercises the page with intercepted navigation and network disabled after loading. Save an 800-pixel-wide screenshot through the machining download panel of the synthetic management Sheets view as screens/12-monthly.jpg inside OUT. See the [review guide](../../../docs/register/R87_REVIEW.md).
-5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 28 screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
+5. Run `node tools/register/practice/stages.cjs "$OUT"` for the stage checks and images 25–28. Run `node tools/register/practice/r102-drafts.cjs "$OUT"`, `node tools/register/practice/r100.cjs "$OUT"` and `node tools/register/practice/r101.cjs "$OUT"` to verify the confirmed rules and generate images 29–33. Run `node tools/register/practice/print.cjs "$OUT"` to prepare Management-review.pdf. Run `python tools/register/practice/package.py "$OUT" "$OUT"`. Only send the resulting browser kit after reviewing it. The packaging script includes the readme, interactive HTML, PDF, worked shift, blank master and 33 screenshots and Management-review.xlsx. Keep generated JSON, workbook inputs and any returned equipment master outside Git.
 
 ## Review before sharing
 
-Extract the ZIP into a clean directory and rerun the browser test on that directory. The script writes disposable screenshots in its lowercase screens directory. Keep the original ZIP intact. Test the start screen, expanded guide, MR form and problem dialog at 360, 390, 800 and 1280 CSS pixels. Check that only the wide tables scroll horizontally and verify keyboard focus on each table. Check the calculator with a blank field, with three rejects out of 4,000, and with S2 rejects lacking S2 production. Confirm that all 24 PDF bookmarks match the numbered images and that all three embedded Excel downloads match the files in the ZIP.
+Extract the ZIP into a clean directory and rerun the browser test on that directory. The script writes disposable screenshots in its lowercase screens directory. Keep the original ZIP intact. Test the start screen, expanded guide, MR form and problem dialog at 360, 390, 800 and 1280 CSS pixels. Check that only the wide tables scroll horizontally and verify keyboard focus on each table. Check the calculator with a blank field, with three rejects out of 4,000, and with S2 rejects lacking S2 production. Confirm that all 33 PDF bookmarks match the numbered images and that all three embedded Excel downloads match the files in the ZIP.
 
 For the register report flow run `node tools/register/practice/support.cjs http://127.0.0.1:5091` against a disposable loopback API with the synthetic walkthrough accounts. This checks separate operator views and Quality Manager resolution on the same browser profile. The preview button is available only in the generated simulator.
 Run `node tools/register/practice/buttons.cjs "$OUT"` on the extracted kit to check the downloads, English and Hindi buttons, keyboard focus, contrast and touch targets.
@@ -88,3 +88,69 @@ node tools/register/practice/r98-recovery.cjs http://127.0.0.1:5193
 ```
 
 The second script deliberately damages browser-only synthetic draft fixtures. It checks that the damaged draft can be set aside, that intact earlier drafts remain visible, and that a lost Close response blocks both automatic and explicit draft writes. See the [R98 review notes](../../../docs/register/R98_REVIEW.md).
+
+## R99 connected and practice checks
+
+After the R98 checks, the basic runner calls the following on its disposable legacy S1/S2 profile.
+
+    node tools/register/practice/r99-connected.cjs http://127.0.0.1:5193
+
+This changes synthetic attendance. It checks the lost Start reply, formatted JSON, pending HOLD recovery with intact and damaged drafts, two competing revisions without Web Locks, Cancel during the draft write and the Quality Manager’s scoped list of set-aside drafts. The HOLD refusal and production submission responses in this focused script are simulated. The adjacent plant profile exercises the connected API. Run buttons.cjs against the rebuilt practice folder to check both round labels and Excel downloads. See the [R99 review guide](../../../docs/register/R99_REVIEW.md).
+
+## R100 synthetic review package
+
+This procedure supersedes earlier packaging instructions. Use the synthetic fixture, master template and workbook builders above. Generate the management fixture with R100_REVIEW=1 and both R87_REPORT_DIR and REGISTER_WORKED_SHIFT_DIR pointing at the output directory. Run build.py, then the browser checks including test.cjs, stages.cjs, r100.cjs and print.cjs. The new test supplies screens 12 and 24. Do not add the old picker or export images. From the output directory run package.py with the kit and destination paths, then verify.py. The ZIP contains 28 JPGs, an indexed screen PDF, an offline page, an operator guide, a management PDF and three workbooks.
+
+For a fresh, isolated synthetic S1/S2 API with the R100 settings in docs/register/R100_REVIEW.md, run node tools/register/practice/r100-connected.cjs with the loopback base URL as its only argument. It submits synthetic counts for two makers. Do not point these checks at an operational database.
+
+See [R101](../../../docs/register/R101_REVIEW.md) for the private staging boundary and separate connected checks. Keep PRIVATE_MAKER_MATRIX unset for synthetic tests. Run verify.py from the assembled output folder before sharing.
+
+See [R102](../../../docs/register/R102_REVIEW.md) for the connected reload and offline Resume checks. Run r102-drafts.cjs and r101.cjs on the assembled practice folder before packaging.
+
+## R103 private cell roster
+
+Build from a fresh R105 template. Run the following from the repository root with
+the synthetic practice folder, Python, Playwright and Chromium available.
+
+    python tools/register/practice/private_sample_check.py "$OUT"
+
+This includes the r103-cells.cjs test on a temporary invented roster. It checks
+that changing a GDC cell clears the old machine and preserves the new cell
+through Keep draft and Resume. For an authorised separate offline build, supply
+the staged master and private destination outside Git.
+
+    python tools/register/practice/private_sample.py "$OUT" "$STAGED_XLSX" "$PRIVATE_HTML"
+
+Check the sibling counts JSON. Missing numbers remain excluded and a missing
+cell on an eligible casting machine stops the build. Never distribute the staged
+workbook or use private labels in tests. See [R103](../../../docs/register/R103_REVIEW.md).
+
+## R104 review and daily lists
+
+Use a fresh directory and the matching R105 assets. For connected review run
+`node tools/register/practice/r104-connected.cjs http://127.0.0.1:5193`
+against a disposable, seeded confirmed profile with the synthetic maker
+matrix and no daily assignments. Run `python tools/register/practice/r104_masters_test.py`
+for the independent staging and comparison fixtures. Run r93.cjs and r100.cjs
+against the synthetic practice directory for both HOLD filters and the worksheet.
+
+Keep the original matrix and every staging file outside Git. The following
+commands illustrate the separate, private preparation steps. Supply paths for
+the variables. Use new output names each time.
+
+    python tools/register/practice/maker_flow.py "$MATRIX" "$BASE" --template "$BLANK"
+    python tools/register/practice/maker_flow.py "$MATRIX" "$NEXT" --previous "$BASE" --daily "$DAILY" --day YYYY-MM-DD
+    python tools/register/practice/master_review.py "$STAGED_MASTER" "$MR_LAYOUT" "$CHECKS"
+
+Review the blank template first. For a new day use the most recent reviewed
+matrix as BASE. Use register IDs and one complete day per input. Same-day
+replacement, deletion and matrix revisions need a separate review. The
+comparison produces row references and counts. Check differences before reuse.
+No step deploys a configuration. See [R104](../../../docs/register/R104_REVIEW.md).
+
+## R105 package check
+
+Run stages.cjs with the generated kit directory to check the Coverage column.
+Run verify.py in the distribution directory with the matching report.json,
+Sam-R105-Browser-Kit.zip and Sam-R105-Screens.pdf. Keep the synthetic release
+separate from any private handover. See [R105](../../../docs/register/R105_REVIEW.md).

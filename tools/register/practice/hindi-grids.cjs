@@ -6,7 +6,7 @@ const checkGrid = require('./defects.cjs');
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
   try {
     for(const [station,kind,count] of [['MC-LINE','MR',19],['MC-LINE','CRAM',30],
-      ['GDC-CAST','Casting',25],['PT-INSP','CRAM',30],['MC-LINE','WELD',7]]) {
+      ['GDC-CAST','Casting',25],['PT-INSP','CRAM',30],['GDC-CAST','REWORK',7]]) {
       const page=await browser.newPage();
       const url='http://127.0.0.1:5198/';
       const errors=[];
@@ -21,10 +21,9 @@ const checkGrid = require('./defects.cjs');
       await page.check('[name=station][value="'+station+'"]');
       await page.check('[name=shift][value=S1]');
       await page.click('#app form button[type=submit]');
-      await page.getByRole('button',{name:kind==='WELD'?'रीवर्क':'रिजेक्ट',exact:true}).first().click();
-      if(kind==='WELD') {
-        await page.check('[name=bookingPoint][value="3B"]');
-        await page.check('[name=reworkOperation][value=WELD]');
+      await page.getByRole('button',{name:kind==='REWORK'?'रीवर्क':'रिजेक्ट',exact:true}).first().click();
+      if(kind==='REWORK') {
+        await page.locator('[name=reworkOperation]').first().check();
       } else if(station!=='PT-INSP') await page.check('[name=category][value="'+kind+'"]');
       const inputs=page.locator('.defects input');
       await inputs.first().waitFor();

@@ -99,6 +99,9 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     CastingDateMaxAgeSetting: builder.Configuration.GetValue<int?>("Register:CastingDateMaxAgeDays"),
     // R84 (Astra R83 follow-up M3): the casting shifts of a casting date before Register:ShiftCutover (comma-separated; the historical
     // schedule, Register:HistoricalShifts, when not set). The plant states its old stock was cast on S1/S2: confirm before installation.
+    ConfirmedRules: builder.Configuration.GetValue<bool>("Register:ConfirmedRules"),
+    Maker: Quality.Core.Register.MakerFlow.Load(builder.Configuration["Register:MakerFlowPath"]),
+    CastingCells: builder.Configuration["Register:CastingCells"]?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
     HistoricalFixture: builder.Configuration.GetValue<bool>("Register:HistoricalFixture"),
     HoldBookingDays: builder.Configuration.GetValue<int?>("Register:HoldBookingDays"),
     StageTraceabilitySetting: builder.Configuration.GetValue<bool?>("Register:StageTraceability"),

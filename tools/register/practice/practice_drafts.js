@@ -38,11 +38,11 @@
     try { return await local.save(item,pastMark); }
     catch(error) { await marker(item.draftId,'release',token); throw error; }
   };
-  Outbox.holdDraft = async (owner,id,body) => {
+  Outbox.holdDraft = async (owner,id,body,revision) => {
     const state = await local.draftState(owner,id);
     if (state) return state;
     if (await marker(id,'take',body.id)) return {done:true};
-    try { return await local.holdDraft(owner,id,body); }
+    try { return await local.holdDraft(owner,id,body,revision); }
     catch(error) { await marker(id,'release',body.id); throw error; }
   };
   Outbox.releaseRefusedHold = async (owner,id,requestId) => {

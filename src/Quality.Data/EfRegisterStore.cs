@@ -896,14 +896,19 @@ public sealed class EfRegisterStore : IRegisterStore
         try { await _db.SaveChangesAsync(); } catch (DbUpdateException ex) when (Quality.Core.Abstractions.DbErrors.SqlNumber(ex) is 2627 or 2601) { } finally { _db.ChangeTracker.Clear(); }
     }
 
-    public async Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today)
+    public async Task LockAttendanceAsync(int userId)
     {
-        await using var tx = await BeginAsync();
         // Different targets take different shift locks. Serialise starts for this
         // operator too, and hold the current row until the transaction commits.
         var rc = (await _db.Database.SqlQueryRaw<int>(
-            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", $"qr-register-start:{a.UserId}").ToListAsync()).Single();
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", $"qr-register-start:{userId}").ToListAsync()).Single();
         if (rc < 0) throw new RegisterShiftBusyException();
+    }
+
+    public async Task<ShiftAttendance?> StartAttendanceAsync(ShiftAttendance a, Guid? expected, DateOnly today)
+    {
+        await using var tx = await BeginAsync();
+        await LockAttendanceAsync(a.UserId);
         // Older clients omit the precondition. Empty means no open attendance
         // in the calendar window shown to the operator.
         if (expected.HasValue)

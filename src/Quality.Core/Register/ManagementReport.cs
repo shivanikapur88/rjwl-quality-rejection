@@ -49,17 +49,24 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         sheet.Set(0, 0, $"QUALITY    /    {table.Name}     •     {Month}    /    {Shift}")
             .Set(1, 0, (Synthetic ? "SYNTHETIC DATA     •     " : "") + "REVIEW COPY     /     Approved figures only. Open reviews and test decisions are separate.")
             .Set(2, 0, $"Baseline IST    {DateTimeOffset.Parse(BaselineUtc, System.Globalization.CultureInfo.InvariantCulture).ToOffset(TimeSpan.FromMinutes(330)):yyyy-MM-dd HH:mm}        •        Generated UTC    {GeneratedUtc}")
-            .Set(3, 0, "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
+            .Set(3, 0, ConfirmedRules ? (table.Name switch
+            {
+                "Stage performance" => "All stages • MC is MR only • Check coverage",
+                "Recorded rework decisions" => "Machine Shop decisions • Casting details across all stages",
+                "Machine and cavity" => "Machine Shop • Stage breakdowns cover all stages",
+                _ => "MC • Baseline provisional • Check coverage before using rates • A dash means unavailable"
+            }) : "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
+                "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Adjustments are a subset.",
                 "HOLD and ageing" => "Machine Shop • Holds raised in this period. Hours stop at closure. Review changed booking links separately.",
-                "Machine defect heatmap" => "MR intensity within each machine. A missing or inconsistent production count suppresses the rate.",
+                "Machine defect heatmap" => "MR intensity within each machine. Review flagged rates against shift counts.",
                 "DPR reconciliation" => "Preview using approved entries for the selected shifts, including open days. Compare with the signed DPR separately.",
                 "Stage performance" => "Traceable stages only. Never add throughput across stages. MC includes MR only, with setting shown separately.",
                 "Period trends" => "Rates use summed units on recorded days. April year start is provisional. Check day coverage before comparing.",
                 "Machine and cavity" => "Do not add groups together. Each group shows the same wheels. Cavity rates require casting production.",
                 "Recorded rework decisions" => "Includes earlier versions. Pass % is the share of recorded decisions, not a wheel recovery rate.",
                 "Recurring MR defects" => "Two bookings do not establish that the same wheel failed twice.",
-                "Plant Head review" => "Blank production means missing or incomplete counts. Changes include late approvals, amendments and reversals. Check the signed DPR.",
+                "Plant Head review" => "Review production coverage before using this comparison. Changes include late approvals, amendments and reversals. Check the signed DPR.",
                 "Top five MR defects" => "Includes ties at fifth place. Cumulative share includes every defect through that row.",
                 _ => "Review the production basis with the shift owner. This report does not replace the signed DPR."
             });
@@ -100,7 +107,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         IReadOnlyList<PostedFact> current, IReadOnlyList<PostedFact> previous, IReadOnlyList<ModelInfo> models,
         IReadOnlyDictionary<int, string> machines, Func<int,string?> customer, IReadOnlyList<Submission> records,
         IReadOnlyList<PostedFact>? priorMonth = null, decimal? target = null,
-        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null)
+        IReadOnlyList<PostedFact>? history = null, DateOnly? through = null, bool confirmedRules = false)
     {
         var tables = new List<ManagementTable>();
         ManagementTable Add(string title, params string[] columns)
@@ -121,11 +128,17 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             rows.Where(f => Reject(f) && f.Payload.Category == category).Sum(f => (long)(f.Payload.Quantity ?? 0));
         static long Made(IEnumerable<PostedFact> rows) => rows.Where(f => f.Kind == RegisterKinds.Production).Sum(f => (long)(f.Payload.Produced ?? 0));
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
-        static object?[] Figures(IEnumerable<PostedFact> group)
+        object?[] Figures(IEnumerable<PostedFact> group)
         {
             var rows = group.ToList();
             var mr = Qty(rows, RejectCategory.MR);
             var setting = Qty(rows, RejectCategory.Setting);
+            var counts = rows.Where(f=>f.Kind==RegisterKinds.Production).ToArray();
+            if (confirmedRules || counts.Any(f=>f.Payload.GrossMachining==true))
+            {
+                var d = ProductionRules.Net(counts,rows);
+                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows) : null];
+            }
             var complete = true;
             var gross = true;
             var net = true;
@@ -147,7 +160,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         }
         var basis = current.Where(f => f.Kind == RegisterKinds.Production ||
             (Reject(f) && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)).ToList();
-        string[] measures = ["Punched", "Setting", "MR", "MR ÷ (punched − setting) %", "MR ÷ punched %"];
+        string[] measures = confirmedRules ? ["Punched", "Setting", "MR", "MR %", "Coverage"] : ["Punched", "Setting", "MR", "MR ÷ (punched − setting) %", "MR ÷ punched %"];
         var totals = Add("Shift comparison", ["Shift", ..measures]);
         if (basis.Count > 0) totals.Rows.Add(["Total", ..Figures(basis)]);
         foreach (var g in basis.GroupBy(f => f.ShiftCode).OrderBy(g => g.Key)) totals.Rows.Add([g.Key, ..Figures(g)]);
@@ -165,8 +178,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
             var numbers = Figures(g);
-            var reason = numbers[0] is null ? "Missing production" :
-                numbers[0] is 0L ? "Zero production" : numbers[4] is null ? "Check production and MR" :
+            var reason = confirmedRules ? (numbers[4] is "Recorded" ? null : numbers[4] as string) : numbers[0] is null ? "Missing production" :
+                numbers[0] is 0L ? "Zero production" : numbers[4] is null && numbers[3] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
@@ -183,7 +196,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         var known = totals.Detail("Recorded production", "Shift", "Known count", "Coverage");
         foreach (var g in basis.GroupBy(x => x.ShiftCode).OrderBy(g => g.Key))
             known.Rows.Add([g.Key, g.Any(x=>x.Payload.Produced.HasValue) ? Made(g) : null,
-                Figures(g)[0] is null ? "Incomplete" : "Recorded"]);
+                confirmedRules ? Coverage(g) : Figures(g)[0] is null ? "Incomplete" : "Recorded"]);
         var clients = Add("Customer and model", ["Customer", "Model", ..measures]);
         foreach (var g in basis.Where(f => !(f.Kind == RegisterKinds.Production && f.Payload.ModelId == null && f.Payload.Produced == 0)).GroupBy(f => Customer(f.Payload.ModelId ?? 0)).OrderBy(g => g.Key))
         {
@@ -232,7 +245,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             bridge.Rows.Add([label, prior, revised - prior, revised]);
         }
         // Absence of a production booking is different from a confirmed zero.
-        static long? Punched(IReadOnlyList<PostedFact> facts) =>
+        long? Punched(IReadOnlyList<PostedFact> facts) =>
             Figures(facts.Where(f => f.Kind == RegisterKinds.Production ||
                 (Reject(f) && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)))[0] as long?;
         var baselineCount = Punched(previous);
@@ -279,7 +292,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         }
         var report = new ManagementReport(month, shift, synthetic, baseline.ToString("u"), now.ToString("u"), tables);
         report.Analytics(first, through ?? current.Select(f => f.ProductionDate).DefaultIfEmpty(first).Max(),
-            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target);
+            current, previous, history ?? priorMonth ?? [], records, Machine, Model, Defect, Figures, measures, target, confirmedRules);
         return report;
     }
 }

@@ -1,167 +1,51 @@
-R94   |   INTERNAL MANAGEMENT AND OPERATOR REVIEW
-Synthetic examples only. No installation or Node.js is needed.
-The example uses shop-specific HOLD tags, a confirmed idle-machine
-exception and the production-day start in India for comparisons. Please
-confirm those choices, the closure roles and the production basis.
-Please review on a desktop or laptop.
+R105    |    SHOP-FLOOR REVIEW
+Synthetic practice only    •    No installation required
 
-1. Extract the ZIP. Open 01-TRY-IN-BROWSER.html with Chrome or Edge.
-   No installation, Node.js or internet connection is needed for the demo.
-   Email previews may hide interactive content. If your browser blocks local
-   HTML, keep its settings in place and open 02-Screens.pdf instead.
-   Choose your language first. Changing it restarts practice. The register
-   controls are bilingual. The practice guide and calculator are in English.
-2. Choose Machining line and S1. Start without ticking machines. Choose the
-   machine on each applicable entry. Use Change station to try S2 or GDC.
-3. Choose Reject, SYN-M1 and Machining defect. Pick Bearing Bore O/S and
-   SYN-MODEL-P83. Select cavity 1. Try saving with no casting date. Then use
-   10 December 2026. Select casting shift S1. The demo fills 08:45 on 14 December in S1.
-   Filter for CHATTERING without selecting it. Save should stop and name
-   the hidden selection. Clear the filter, confirm Bearing Bore O/S and save.
-   On a separate draft, try casting on 14 December in S2 with detection
-   at 08:45 in S1. Save must stop. Discard that draft.
-   All rejections require a readable cavity. If unreadable, keep the wheel on
-   HOLD for the Section Incharge. Each rejected wheel needs its own punch.
-4. Check the defect breakdown in My Bookings and the detail in My Entries.
-   Correct the defect to CHATTERING. Check that the quantity stays at 1.
-   Try CRAM separately. It does not increase the machining MR count.
-5. Choose Machine setting usage and record 4 on the same model. Enter a
-   production count of 50 for this model. Open Practice entries & machining
-   calculations. Gross gives 1 / 46 = 2.17%. Net gives 1 / 50 = 2.00%.
-   Try entering 55 again for that same machine and model. Save should
-   stop. Cancel and discard the duplicate draft. Use Correct on the count
-   of 50 to replace it with 55. Check that only one count remains.
-   Try the shift filter. The separate worked example uses different numbers.
-6. Open Rework, pick point 3B, Welding and a reason. Check work location.
-   Save once per weld. Check the operations at point 3A as well.
-7. Change to GDC casting cell, S2. Check SYN-G1, a casting defect, model
-   and cavity. Check the 25 choices and the one-wheel rule. At PT, also
-   check the casting shift options. This demo assumes S1/S2 both before
-   and from 14 November 2026. Confirm the earlier schedule separately.
-   Use Reset to clear practice entries.
-8. Review Worked-shift.xlsx. Cavity and customer/model totals include
-   SETTING. The formula subtracts it from both gross production and rejects.
-   The worked shift fixes gross production at 200. After 4 setting wheels,
-   net production is 196. The 6 MR rejects leave 190. The calculated rate is
-   6 / 196 = 3.06%. The workbook shows how dividing by the raw punch
-   gives 3.06% for 196 net or 3.00% for 200 gross. The browser keeps
-   the same punch when you switch its basis. For the same physical
-   shift enter either 200 gross or 196 net, never both.
-   In Plant Head review, blank production means no approved count. A zero
-   means an approved zero. Change requires counts at both points.
-   A dash means the rate cannot be confirmed. Check production for
-   each date, shift and model with MR or setting before combining.
-   If editing Worked-shift.xlsx, use existing rows and the four listed
-   model and cavity pairs. Check Production column G for casting cavities. DENT and DENT MR both count. Check row 10 of
-   Machine shop MR before using any totals. CHECK means rates are withheld.
-   The machine template is blank. Please send any outstanding details
-   only via an approved private channel. Keep real data out of the demo.
+1   Extract the folder. Open 01-TRY-IN-BROWSER.html in Chrome or Edge.
+    Use the operator form below the instructions. If local HTML is blocked
+    by your organisation, use the PDF walkthrough or ask IT.
+2   Try the machining line on S1. Record one MR wheel and one setting
+    wheel. Record gross production of 50, including the setting wheel.
+    Open Practice Entries and Machining Calculations. Check 1 / 49 = 2.04%.
+    A setting entry and an MR entry each represent one wheel.
+3   Try a HOLD for a different wheel. Keep it separate. In QM Preview,
+    use the HOLD register to simulate confirmation by the Section Incharge.
+    As maker, use the same tag, model and confirmed cavity when booking.
+    Check the time. A HOLD uses confirmation time. Release without a
+    rejection is prohibited. Practice has no real approval or final close.
+4   Try casting production. Choose cell, machine, model and cavity.
+    Change station. PO uses casting production. PT and FI use machining
+    production. Cavity percentages use casting production for the same
+    model and cavity within the selection. No count means no rate.
+    Try Rework at each station. GDC and machining require a machine.
+    GDC also requires a cell. Select casting date and shift, operation,
+    phenomenon, model and cavity. Review the saved entry. Use screens
+    29–33 to compare the stages. Operations never add to reject totals.
+5   Open Management Report at the top. It uses a separate fixed example.
+    Review the Excel, PDF and 33 screens. In Worked-shift.xlsx edit only
+    existing input rows. The example has 200 gross, 10 including 4 setting,
+    196 actual, 6 MR, 190 after MR and a rate of 3.06%.
+6   Try Hindi, narrow-screen use, Back, Keep draft, Resume, Cancel, Save,
+    correction and Reset. Use invented examples only. Close practice tabs
+    and reset after review. Do not use live information or real masters.
 
-MANAGEMENT REPORT  |  SCREENS 21–22
-Choose one or more views or find a section by name. In Defect Pareto,
-select a defect to inspect the matching machines and MR detail. Back to
-report restores your view. Print and Excel always include all 18 sections.
-The report uses a separate fixed shift. Its rates are provisional.
+Please confirm
+• For PT and FI, should the example use 200 or 196 as production?
+• Should downstream cavity comparisons match the casting date and shift
+  or production in the selected report period? Please share the formula.
+• How should a reject on an idle day affect the next production day
+  without counting it twice in the month? Does zero complete reporting?
+• Does the HOLD deadline mean 24 hours or the following production day?
+  Can a tag be reused? Who closes the link after approval? How should
+  a confirmed wheel missed before shift end or expiry be handled?
+• Which cell-to-machine combinations apply? Please confirm the historical
+  shift schedule, defect lists, rework operations, and translated labels.
+• Which roles may see each report and which comparison time applies?
+  Please share the revised blank DPR headings through the approved channel.
 
-Open Management Report at the top. Expand the sections and try Print or save
-PDF. For a ready-to-read copy, open Management-review.pdf.
-Open Instructions and Excel Downloads for Management-review.xlsx.
-This is a fixed June 2031 example, separate from practice entries. Review
-the two percentage bases, Pareto order and the count by cavity. Changes
-compare approved figures with the production-day baseline shown in IST. A missing count for one
-machine and model can suppress the rate for the entire shift. Current
-rework results refer to the effective revision. Reconciliation flags
-identify results that need a review. The signed DPR
-remains in use. Empty queues and decision sections have no sample events.
+Practice uses a fixed shift clock for detection. Start and receipt labels
+may display your browser time. A dash in My Shift Progress can mean
+another machine has no count. Review the individual machine rows.
 
-TRY THE NEW CONTROLS  |  SCREENS 13–20
-- Report Entry links a problem to the selected booking. Report a Problem
-  works without a booking. Pick one of the eight reasons. Check Alerts,
-  then open QM Preview and mark the problem resolved. Check Alerts again.
-  Only the connected register shares reports with Quality. The browser demo simulates this.
-  Reports and entries in this demo disappear on reset or reload.
-- Preview handover shows what to check before closing. It closes no shift.
-- Within two minutes, repeat the last MR entry exactly. Check for the warning.
-  Save again only for a different wheel. Help gives instructions for the task.
-- Change a field and use Back or My Shift Summary. Cancel in the dialog
-  keeps your changes. Discard changes leaves the form. An ordinary Save
-  already pressed may finish even if you leave. Check My Entries first.
-- Check the last save time, machine and queue message. Practice replies
-  are simulated. For a real entry awaiting confirmation, do not enter it again.
-
-- Open Repeat Last Entry after a rejection or rework. Check the new punch
-  before saving. The time refreshes at Save. Remarks start blank.
-- Type part of a defect name or choose a recent defect. Press Keep Draft,
-  then Resume Draft. Only one tab may resume the same draft. Finish or discard drafts before handover.
-- Use Record HOLD on a rejection. Choose the model and enter a unique
-  synthetic wheel tag. Separate the wheel. Check screen 23, then
-  choose Back to Shift. The draft has closed without saving a rejection.
-  In QM Preview act as Section Incharge and open HOLD Register. Choose Mark Resolved and enter the
-  cavity confirmed by the Section Incharge. Use Close HOLD to practise
-  release without a rejection. This option is for simulation only.
-  No punch is created. Use a different tag to practise booking. Resolve it
-  first, then enter one matching wheel. A second booking must be refused.
-  In the connected register, book
-  the confirmed wheel with its tag, then have Quality use screen 24 to select the matching
-  approved booking and check the tag. A later production day can be used after resolution at the same station.
-  For a different station or shift on the original day, ask Quality. A short reference alone is
-  never proof of identity. Check the shift checklist too.
-
-PLEASE REPLY WITH THE SCREEN NUMBER AND EITHER OK OR THE CHANGE REQUIRED
-- Check that each rejection records detection date, time and shift, even offline.
-- Are the rework operations and causes correct? Is a count above one ever
-  allowed for non-welding operations and machine setting usage?
-- For 200 machined including 4 setting and 6 other MR rejects, what does
-  the operator enter as production? 200, 196 or another figure?
-- Are the two MR totals and the model/customer breakdown correct?
-- Please confirm missing machine numbers and the PT, FI and PO rosters.
-
-- For a wheel on HOLD, should detection mean the time HOLD began or
-  the time the wheel was booked? How late may the booking be made?
-  May a physical tag be used again after the previous HOLD is closed?
-- If the tablet clock is wrong, should anyone be allowed to override
-  the detection time? If yes, who and with what approval?
-- Should the trial require full stage traceability? Should the master
-  station and service dates determine which machines appear?
-- Must a HOLD tag be unique across the plant or only in its shop? Who books
-  the rejection once the Section Incharge has confirmed the cavity? Must we record the Section Incharge’s name? Can Quality
-  release a wheel without a rejection, and who authorises that release?
-- Should a confirmed idle machine count as complete? When a model has
-  no production count, should its subtotal and the overall rate be blank?
-- For S2 castings after midnight, do you use the calendar date or the
-  production day that started the shift?
-- Should the Plant Head comparison start at local midnight, shift end
-  or the configured month lock? The example uses the production day.
-- Should shop Quality Managers also see the report? Is a report needed
-  for GDC, PT or FI? Which monthly targets should apply, if any?
-
-STAGE REPORTS
-Open the practice worksheet and find Rejection by Stage. Try production
-in GDC with machine, model and cavity. Try MC, PT, FI and PO with machine
-and model only. Compare the model, customer, machine and cavity rows.
-The demo uses synthetic machines and illustrative FI and PO defects.
-Cavity rates use casting production only. Do not divide downstream
-rejects by total model production to estimate a cavity rate.
-In Management Report open Machine and Cavity for separate examples
-at GDC (1 of 50, or 2%), PO, PT and FI. These examples do not change
-the machining figures. See screens 25 to 28 for a guided review.
-
-LIMITS
-The register keeps mandatory detection time separately from receipt time. The reviewed build
-adds the defect summary and a monthly Excel comparison under Sheets for
-authorised users. No official DPR formula has changed. Practice includes
-synthetic entries before approval. Its workbook is a separate example.
-The demo has no live authentication, handover, approval or synchronisation.
-No trial or installation is authorised by this review.
-
-Detection is filled at Save. Practice uses a simulated shift clock. No entries are sent to a server.
-
-R94 REVIEW EXERCISES
-- In the HOLD register, choose a status, then search for a tag. Clear the
-  search to see all records for that status. The oldest open wheel comes first.
-- Open Shift reconciliation in Worked-shift.xlsx. The three yellow inputs
-  are independent example figures. Change gross production to 201 and
-  setting to 5. The rate remains 3.06%, but the changed counts need review.
-  Close without saving to restore the example.
-- The connected register compares clocks and shows the interval between
-  detection and server receipt. The practice page has no server clock.
+The device clock must be locked by IT. The browser cannot enforce it.
+This package has no connection to the plant. Continue existing sheets and DPR.

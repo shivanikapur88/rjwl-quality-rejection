@@ -112,7 +112,7 @@ if [ "$profile" = legacy ]; then
     node tools/register/practice/fixture.cjs http://127.0.0.1:5091 "$kit"
     python3 tools/register/practice/build.py "$kit" --catalogue-test
     node tools/register/practice/r97-catalogue.cjs "$kit/catalogue-test.html"
-    for check in r97-connected r98-connected r98-recovery; do
+    for check in r97-connected r98-connected r98-recovery r99-connected; do
       node "tools/register/practice/$check.cjs" http://127.0.0.1:5091
     done
   )

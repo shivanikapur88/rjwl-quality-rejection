@@ -13,7 +13,7 @@ public sealed partial record ManagementReport
     private void Analytics(DateOnly first, DateOnly through, IReadOnlyList<PostedFact> current,
         IReadOnlyList<PostedFact> previous, IReadOnlyList<PostedFact> history, IReadOnlyList<Submission> records,
         Func<PostedFact,string> machine, Func<int,string> model, Func<PostedFact,string> defect,
-        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target)
+        Func<IEnumerable<PostedFact>,object?[]> figures, string[] measures, decimal? target, bool confirmedRules)
     {
         ManagementTable Add(string title, params string[] columns)
         {
@@ -27,6 +27,11 @@ public sealed partial record ManagementReport
         static bool Mr(PostedFact f) => Basis(f) && f.Kind == RegisterKinds.Rejection && f.Payload.Category == RejectCategory.MR;
         static long Units(IEnumerable<PostedFact> facts) => facts.Sum(f => (long)(f.Payload.Quantity ?? 0));
         static decimal? Percent(long n, long d) => d > 0 ? Math.Round(100m*n/d, 2, MidpointRounding.AwayFromZero) : null;
+        long? Actual(IEnumerable<PostedFact> rows)
+        {
+            var counts = rows.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            return ProductionRules.Net(counts, rows);
+        }
         var basis = current.Where(Basis).ToList();
         var mr = basis.Where(Mr).ToList();
         var all = history.Where(f => f.ProductionDate < first).Concat(basis).Where(Basis).ToList();
@@ -58,9 +63,9 @@ public sealed partial record ManagementReport
         }
         var signals = summary.Detail("Target review", "Basis", "Rate %", "Target %", "State");
         var month = figures(basis);
-        foreach (var i in new[]{3,4})
-            signals.Rows.Add([i == 3 ? "Gross input" : "Net input", month[i], target,
-                target == null ? "No approved target" : month[i] is not decimal rate ? "Incomplete" :
+        foreach (var i in confirmedRules ? new[]{3} : new[]{3,4})
+            signals.Rows.Add([confirmedRules ? InputBasis(basis) : i == 3 ? "Gross input" : "Net input", month[i], target,
+                confirmedRules && month[4] is not "Recorded" ? "Review required" : target == null ? "No approved target" : month[i] is not decimal rate ? "Incomplete" :
                 rate > target ? "Above target" : "Within target"]);
         var daily = periods.Detail("Daily movement", ["Day", "Shift", ..measures]);
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode)).OrderBy(g => g.Key))
@@ -79,19 +84,21 @@ public sealed partial record ManagementReport
             pareto.Rows.Add([row.Key,row.Count,Percent(row.Count,total),Percent(cumulative,total),focus ? "Yes" : "No",
                 priorMr.Contains(row.Key) ? Units(priorMr[row.Key]) : null]);
         }
-        var heat = Add("Machine defect heatmap","Machine","Defect","MR","Machine MR share %","Gross %","Net %");
+        var heat = Add("Machine defect heatmap","Machine","Defect","MR","Machine MR share %",confirmedRules ? "MR %" : "Gross %",confirmedRules ? "Coverage" : "Net %");
         var machines = basis.GroupBy(f => f.Payload.MachineId).OrderBy(g => g.Key).ToList();
         foreach (var g in machines)
         {
             var counts = figures(g);
+            var denominator = confirmedRules || g.Any(f => f.Payload.GrossMachining == true)
+                ? Actual(g) : (long?)counts[0] - (long)counts[1]!;
             var rejected = g.Where(Mr).ToList();
             var sum = Units(rejected);
             foreach (var cell in rejected.GroupBy(defect).OrderByDescending(Units).ThenBy(c => c.Key))
             {
                 var n = Units(cell);
                 heat.Rows.Add([machine(cell.First()),cell.Key,n,Percent(n,sum),
-                    counts[3] != null ? Percent(n,(long)counts[0]!-(long)counts[1]!) : null,
-                    counts[4] != null ? Percent(n,(long)counts[0]!) : null]);
+                    counts[3] != null && denominator is long d ? Percent(n, d) : null,
+                    confirmedRules ? counts[4] : counts[4] != null ? Percent(n,(long)counts[0]!) : null]);
             }
         }
         var matrix = mr.ToLookup(f => (f.Payload.MachineId, Defect:defect(f)));
@@ -115,9 +122,15 @@ public sealed partial record ManagementReport
                 a.Reason,a.CreatedBy,a.ApprovedBy]);
         var changes = audit.Detail("Rate movement","Basis","Baseline %","Revised %","Change (pp)");
         var old = figures(previous.Where(Basis));
-        foreach (var i in new[]{3,4})
-            changes.Rows.Add([i == 3 ? "Gross input" : "Net input",old[i],month[i],
+        foreach (var i in confirmedRules ? new[]{3} : new[]{3,4})
+            changes.Rows.Add([confirmedRules ? InputBasis(basis) : i == 3 ? "Gross input" : "Net input",old[i],month[i],
                 old[i] is decimal a && month[i] is decimal b ? (b-a).ToString("+0.00;-0.00;0.00",System.Globalization.CultureInfo.InvariantCulture) : null]);
+        if (confirmedRules)
+        {
+            var bases = audit.Detail("Comparison inputs","Period","Basis","Coverage");
+            bases.Rows.Add(["Baseline",InputBasis(previous.Where(Basis)),old[4]]);
+            bases.Rows.Add(["Revised",InputBasis(basis),month[4]]);
+        }
         var dpr = Add("DPR reconciliation","Day","MR","DPR MR","Punched","DPR production","DPR setting","Check");
         var groups = basis.ToLookup(f => f.ProductionDate);
         var preview = RegisterDpr.Build(Month,current,groups.Select(g => g.Key).ToHashSet(),new HashSet<int>(),
@@ -126,7 +139,8 @@ public sealed partial record ManagementReport
         {
             var row = figures(groups[day.Date]);
             dpr.Rows.Add([day.Date.ToString("yyyy-MM-dd"),row[2],day.Mr,row[0],day.MachiningProduction,day.SettingUsage,
-                row[0] is long n && day.MachiningProduction == n && day.Mr == (long)row[2]! &&
+                confirmedRules && row[4] is not ("Recorded" or "Includes zero") ? row[4] :
+                Actual(groups[day.Date]) is long actual && day.MachiningProduction == actual && day.Mr == (long)row[2]! &&
                 day.SettingUsage == (long)row[1]! ? "Matched" : "Review required"]);
         }
         var definitions = Add("Calculation definitions","Measure","Numerator","Denominator","Scope");
@@ -158,7 +172,7 @@ public sealed partial record ManagementReport
             }
             int Hours(DateTime until) => Math.Max(0,(int)(until-h.Created).TotalHours);
             Section("HOLD and ageing").Rows.Add([h.Day.ToString("yyyy-MM-dd"),h.Shift,h.Station,
-                h.Closed != null ? "Closed" : h.Resolved != null ? "Confirmed" : "Open",Hours(h.Closed ?? now),
+                h.Closed != null ? "Closed" : ConfirmedRules && now-h.Created > TimeSpan.FromDays(1) ? "Review age" : h.Resolved != null ? "Confirmed" : "Open",Hours(h.Closed ?? now),
                 h.Resolved is DateTime resolved ? Hours(resolved) : null,link]);
         }
     }

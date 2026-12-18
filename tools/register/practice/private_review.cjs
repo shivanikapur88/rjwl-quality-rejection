@@ -27,11 +27,22 @@ const check=(ok,msg)=>{if(!ok)throw Error(msg)};
  await p.getByRole('button',{name:stage==='MC'?'Reject':'रिजेक्ट',exact:true}).first().click();
  await p.check('[name=category][value='+(stage==='MC'?'MR':'Casting')+']');
  const machines=p.locator('input[name=machineId]');
- check(await machines.count()===s.machines.length,'machine count');
- await machines.first().check();
- await p.fill('.machineFind input','___absent___');
- check(await p.locator('input[name=machineId]:visible').count()===1,'keep selection');
- await p.fill('.machineFind input','');
+ const byCell=stage==='GDC' && data.reviewCells?.length;
+ const options=byCell ? data.reviewCells : [null];
+ for(const cell of options){
+  if(byCell)await p.selectOption('[name=castingCell]',cell);
+  const expected=s.machines.filter(m=>!byCell || m.reviewCell===cell);
+  const seen=await machines.evaluateAll(ms=>ms.map(m=>Number(m.value)));
+  check(seen.length===expected.length && expected.every(m=>seen.includes(m.id)),'station or cell machine list');
+  if(byCell)check(await p.locator('input[name=machineId]:checked').count()===0,'previous machine retained');
+  if(!seen.length)continue;
+  await machines.first().check();
+  if(await p.locator('.machineFind input').count()){
+   await p.fill('.machineFind input','___absent___');
+   check(await p.locator('input[name=machineId]:visible').count()===1,'keep selection');
+   await p.fill('.machineFind input','');
+  }
+ }
  for (const m of data.models){
  await p.selectOption('[name=modelId]',String(m.id));
  const ids=await p.locator('input[name=dieId]').evaluateAll(a=>a.map(x=>+x.value));
