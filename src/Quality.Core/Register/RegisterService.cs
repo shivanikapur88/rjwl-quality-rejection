@@ -693,6 +693,8 @@ public sealed class RegisterService
     private static bool IsDownstream(Station station) =>
         station.Stage is Stages.PostOps or Stages.PreTreatment or Stages.Final;
 
+    private static DateTime? Earliest(DateTime? a, DateTime? b) => a is DateTime x && b is DateTime y ? (x < y ? x : y) : a ?? b;
+
     private async Task<(string Code, string Message, string[] Args)?> CheckCastingAsync(Station station, string kind, RegisterPayload p, DateOnly productionDate, string shiftCode, RegisterPayload? before = null, bool queued = false, bool rebook = false, DateTime? writtenAt = null)
     {
         bool makerRework = kind == RegisterKinds.Rework && _options.Maker != null;
@@ -1227,7 +1229,10 @@ public sealed class RegisterService
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
             bool preserve = amendment && r.Kind == RegisterKinds.Rejection && RegisterValidation.HistoricalNote(r.Payload,original);
-            var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued);
+            // R112 (review M1): a rejection held on the tablet is judged against the allocation in force when it was saved, the time
+            // D11 already trusts for it; a 09:30 save delivered at 10:05 keeps the previous day's carried allocation.
+            DateTime? written = !amendment && ProductionRules.QueuedRejection(r) && r.SavedAtUtc!.Value.UtcDateTime <= Now ? r.SavedAtUtc.Value.UtcDateTime : null;
+            var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued, writtenAt: written);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
         // B3 (Astra H4/H8): the close check, the duplicate-production check and the insert run under the shop-shift's lock, so a
@@ -1249,9 +1254,10 @@ public sealed class RegisterService
                 var origin = mine.Where(a => a.StationCode == station.Code &&
                         (r.AttendanceId == null || a.Id == r.AttendanceId))
                     .OrderByDescending(OpenStint).ThenByDescending(a => a.StartedAt).FirstOrDefault();
-                // R112: the late entry was saved within the stint it names, before that stint was handed over or ended.
+                // R112: the late entry was saved within the stint it names, before that stint was handed over or ended, whichever
+                // came first (review L1: a stint ended at a move and marked handed over later stops at the move).
                 if (lateClose && (origin == null || origin.Id != r.AttendanceId || r.SavedAtUtc!.Value.UtcDateTime < origin.StartedAt ||
-                        (origin.HandoverAt ?? origin.EndedAt) is DateTime stop && r.SavedAtUtc.Value.UtcDateTime >= stop))
+                        Earliest(origin.HandoverAt, origin.EndedAt) is DateTime stop && r.SavedAtUtc.Value.UtcDateTime >= stop))
                     return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
                 if (!lateClose && StintEndedFor(mine, station.Code, r.AttendanceId,
                         await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode)))

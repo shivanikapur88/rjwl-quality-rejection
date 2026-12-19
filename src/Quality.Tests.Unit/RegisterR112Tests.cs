@@ -70,6 +70,8 @@ public class RegisterR112Tests
         Assert.Equal("Missing production",Check(loss));
         Assert.Equal("Rejects at zero",Check(Count(0),loss));
         Assert.Equal("Check deductions",Check(Count(2),loss));
+        // Review L4: setting above the machining count leaves no actual production; this is a deduction to check, not a gap.
+        Assert.Equal("Check deductions",Check(Count(4),Loss(Stages.Machining,RejectCategory.Setting,6),loss));
         Assert.Equal("Mixed basis",Check(Count(100),Count(50,gross:false,shift:"S2"),loss));
         Assert.Null(Build(Count(100),Count(50,gross:false,shift:"S2"),loss).Tables.Single(t=>t.Name=="Stage performance")
             .Rows.Single(r=>(string)r[0]==Stages.PreTreatment)[4]);

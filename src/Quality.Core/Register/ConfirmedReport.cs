@@ -103,7 +103,9 @@ public sealed partial record ManagementReport
                     var rate=unmapped || mixed || !known ? null : Rate(lost,d);
                     var check = unmapped ? "Mapping pending" : mixed ? "Mixed basis" :
                         !known ? "Mapping pending" : code == Stages.Gdc ? CastingCoverage(g,cavity,idleGdc) :
-                        mc && !cavity ? Coverage(g,idleMc) : d == null ? "Missing production" :
+                        mc && !cavity ? Coverage(g,idleMc) :
+                        // R112 (review L4): setting above the machining count leaves no actual production; the kit says the same.
+                        d == null ? actual && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? "Check deductions" : "Missing production" :
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
                         lost > d ? "Check deductions" : cavity || downstream ? "Period comparison" : "Recorded";
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;

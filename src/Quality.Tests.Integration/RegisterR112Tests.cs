@@ -79,6 +79,36 @@ public sealed partial class RegisterTests
             new { id = Guid.NewGuid(), station = "MC-LINE", date = d, shift = "A", issue = 8, modelId = f.Model, @ref = "SYN-H112" })).StatusCode);
     }
 
+    // R112 (review M2): a HOLD another request is holding (a manual close, a correction) cannot be closed within the lock wait; the
+    // approval still answers OK and the HOLD stays open for the Quality Manager.
+    [Fact]
+    public async Task R112_a_busy_hold_lock_leaves_the_hold_open_and_the_approval_answered()
+    {
+        var d = new DateOnly(2036, 9, 20);
+        await using var f = await FloorAsync(d, "R112K", 2, true, Trial100());
+        var (hold, _, booking) = await HoldBookingAsync(f, d, "SYN-H112K");
+        await using (var other = new Microsoft.Data.SqlClient.SqlConnection(F.MasterCs))
+        {
+            await other.OpenAsync();
+            await using var tx = other.BeginTransaction();
+            await using var take = new Microsoft.Data.SqlClient.SqlCommand(
+                "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = @r, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 0; SELECT @rc;", other, tx);
+            take.Parameters.AddWithValue("@r", RegisterService.HoldKey(hold));
+            Assert.True((int)(await take.ExecuteScalarAsync())! >= 0);
+            var approved = await Decide(f.Pqm, booking, 1, Decisions.Approve);
+            Assert.True(approved.Status == HttpStatusCode.OK, approved.ToString());
+            await tx.RollbackAsync();
+        }
+        Assert.Equal(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs,
+            $"SELECT COUNT(*) FROM qa.AuditLog WHERE Action='REGISTER_HOLD_CLOSED_ON_APPROVAL' AND EntityId='{hold}'"));
+        // The approval stands, and the Quality Manager closes the HOLD by hand as before.
+        Assert.Equal(SubmissionStatus.Approved, (await Get(f.Pqm, $"/api/register/submissions/{booking}")).Body.GetProperty("submission").GetProperty("status").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await f.SupA.PostAsJsonAsync($"/api/register/issues/{hold}/finish",
+            new { bookingId = booking, effectiveId = booking, effectiveVersion = 1 })).StatusCode);
+        Assert.NotEqual(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
+    }
+
     [Fact]
     public async Task R112_a_returned_booking_leaves_the_hold_open_until_approval()
     {
@@ -157,5 +187,40 @@ public sealed partial class RegisterTests
         Assert.True(close.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, close.ToString());
         f.Clock.Now = f.Clock.Now.AddHours(2);
         Assert.Equal("shift_closed", (await Submit(f.OpG, "GDC-CAST", d, "A", RegisterKinds.Rejection, p, stint: stint, queuedAt: saved)).Code);
+    }
+
+    // R112 (review M1): an offline rejection is judged against the allocation in force when it was saved on the tablet.
+    [Fact]
+    public async Task R112_offline_rejection_saved_before_the_daily_update_keeps_the_carried_allocation()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var d = new DateOnly(2036, 9, 17);
+            await using var f = await FloorAsync(d, "R112A", 2, true, Trial100());
+            // Only the previous day's allocation exists: today's has not been published yet.
+            var ops = new[] { "1", "2", "3A", "4", "5" }.Select(x => new MakerOperation(x, "SYN-Op", ["SYN-A"])).ToArray();
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new MakerFlow(ops, [new DailyCell(d.AddDays(-1), "SYN-1", f.G1, f.Model, f.Die1)])));
+            var (app, As) = await SameFloorAsync(f, new Dictionary<string, string?> { ["Register:MakerFlowPath"] = path });
+            await using var _ = app;
+            var op = await As("OpG");
+            f.Clock.Now = DateTimeOffset.Parse("2036-09-17T03:40:00Z");   // 09:10 IST
+            var stint = (await Start(op, "GDC-CAST", d, "A", f.G1)).Body.GetProperty("id").GetGuid();
+            RegisterPayload At(DateTimeOffset t) => Rej(f.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Cold Shot", model: f.Model, die: f.Die1) with {
+                CastingCell = "SYN-1", CastingDate = d, CastingShift = "A", DetectedLocal = t.UtcDateTime.AddMinutes(330).ToString("yyyy-MM-dd'T'HH:mm"), DetectionShift = "A",
+                DetectionSource = "tablet", DeviceCapturedAt = ProductionRules.UtcStamp(t.UtcDateTime) };
+            var saved = DateTimeOffset.Parse("2036-09-17T04:10:00Z");   // 09:40 IST, saved with no network
+            f.Clock.Now = saved;
+            var live = await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(saved), stint: stint);
+            Assert.True(live.Status == HttpStatusCode.Created, live.ToString());
+            f.Clock.Now = DateTimeOffset.Parse("2036-09-17T04:35:00Z");   // 10:05 IST, the tablet reconnects
+            var sent = await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(saved), stint: stint, queuedAt: saved);
+            Assert.True(sent.Status == HttpStatusCode.Created, sent.ToString());
+            // A punch made after 10:00, live or saved offline, needs today's allocation.
+            Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(f.Clock.Now), stint: stint)).Code);
+            var after = DateTimeOffset.Parse("2036-09-17T04:31:00Z");
+            Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(after), stint: stint, queuedAt: after)).Code);
+        }
+        finally { File.Delete(path); }
     }
 }
