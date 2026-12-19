@@ -1486,16 +1486,20 @@ async function main() {
     await signIn(nb, 'op.gdc'); await ready(nb);
     await closeMyShift(na);
     const closeOn = !(await na.getByRole('button', { name: 'Close my shift' }).isDisabled());
+    // R111 watches an empty handover too. Hold the confirmation open so
+    // the new entry always reaches the atomic check, even on slow hosts.
+    await na.getByRole('button', { name: 'Close my shift' }).click();
+    await na.getByRole('button', { name: 'Confirm handover', exact: true }).waitFor();
     await nb.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());
     await rejectOne(nb, 'SYN-B9-HANDOVER');
     let closePosts = 0; await na.route('**/api/register/shifts/close', r => { closePosts++; return r.continue(); });
     // the entry's sends are held on the whole tablet (this tab also tries to send it when the screen is drawn again)
     await na.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());
-    await na.getByRole('button', { name: 'Close my shift' }).click(); await na.getByRole('button', { name: 'Confirm handover', exact: true }).click();
+    await na.getByRole('button', { name: 'Confirm handover', exact: true }).click();
     const hoToast = await na.waitForFunction(() => /still on this tablet/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
     await na.waitForTimeout(1500); await settle(na);
     const hv = await text(na), closeOff = await na.getByRole('button', { name: 'Close my shift' }).isDisabled();
-    await shot(na, '52_b9_h3_close_rechecks_the_tablet', 'tablet', 'B9 (Astra H3, trial T26): the handover screen was open with nothing on the tablet; another tab then saved an entry of the shift. Pressing Close my shift counts the tablet again: one entry is still here, so the shift is not handed over.');
+    await shot(na, '52_b9_h3_close_rechecks_the_tablet', 'tablet', 'B9 (Astra H3, trial T26): the handover screen was open with nothing on the tablet; another tab then saved an entry of the shift. Confirming handover counts the tablet again: one entry is still here, so the shift is not handed over.');
     await na.unroute('**/api/register/submissions'); await nb.unroute('**/api/register/submissions'); await reloadTo(nb); await sent(nb);
     const hoStored = await storedWith('SYN-B9-HANDOVER');
     // the other order: a Close in progress marks the shift; a save of that shift in another tab is refused and its values stay

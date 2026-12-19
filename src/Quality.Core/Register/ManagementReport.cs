@@ -31,7 +31,16 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
     {
         var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6,
             FilterRange = table.Rows.Count == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{table.Rows.Count+6}",
-            ColumnWidths = [32, 30, 30, 24, 32, 32, 32] };
+            ColumnWidths = table.Name=="Daily reconciliation" ? [32,30,30,24,32,32,32,30,45] : [32,30,30,24,32,32,32] };
+        void Write(int row, int col, string heading, object? value)
+        {
+            sheet.Set(row,col,value);
+            if (heading is "Coverage" or "Check" or "State" or "Comparison" or "Basis" or "Link" or "Status" or "Source" &&
+                value is string label && label.Split(" · ").Any(s=>s is "Conflicting counts" or "Review" or "Review required"
+                    or "Missing production" or "Rejects at zero" or "Check deductions" or "Mixed basis" or "Basis pending"
+                    or "Mapping pending" or "Incomplete" or "Above target" or "Review age" or "Includes zero" or "Zero production"))
+                sheet.WarningCells.Add((row,col));
+        }
         if (table.Rows.Count > 0)
         {
             int[] bars = table.Name switch {
@@ -75,7 +84,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (table.Rows[r][0] is "Total" || table.Rows[r][1] is "Subtotal") sheet.TotalRows.Add(r + 6);
         for (var i = 0; i < table.Columns.Length; i++) sheet.Set(5, i, table.Columns[i]);
         for (var r = 0; r < table.Rows.Count; r++)
-            for (var c = 0; c < table.Columns.Length; c++) sheet.Set(r + 6, c, table.Rows[r][c]);
+            for (var c = 0; c < table.Columns.Length; c++) Write(r + 6, c, table.Columns[c], table.Rows[r][c]);
         var line = 8 + table.Rows.Count;
         foreach (var detail in table.Breakdown)
         {
@@ -95,7 +104,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 sheet.BarRanges.Add($"B{line+1}:{Xlsx.ColName(detail.Columns.Length-1)}{line+detail.Rows.Count}");
             foreach (var row in detail.Rows)
             {
-                for (var i = 0; i < row.Length; i++) sheet.Set(line, i, row[i]);
+                for (var i = 0; i < row.Length; i++) Write(line, i, detail.Columns[i], row[i]);
                 line++;
             }
             line++;
@@ -129,7 +138,6 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         static long Made(IEnumerable<PostedFact> rows) => rows.Where(f => f.Kind == RegisterKinds.Production).Sum(f => (long)(f.Payload.Produced ?? 0));
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
         var idleMc = IdleLookup(current);
-        object?[] CurrentFigures(IEnumerable<PostedFact> group) => Calculate(group, idleMc);
         object?[] Figures(IEnumerable<PostedFact> group) => Calculate(group, null);
         object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt)
         {
@@ -181,6 +189,14 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             .Select(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId)).ToHashSet();
         var conflicts = basis.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
             .Where(g => ConflictingCounts(g,idleMc)).Select(g=>g.Key).ToHashSet();
+        object?[] CurrentFigures(IEnumerable<PostedFact> group)
+        {
+            var result = Calculate(group, idleMc);
+            if (confirmedRules && result[4] is string label &&
+                group.Any(f=>conflicts.Contains((f.ProductionDate,f.ShiftCode,f.Payload.MachineId))))
+                result[4] = WithConflict(label);
+            return result;
+        }
         var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
@@ -189,9 +205,6 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 numbers[0] is 0L ? "Zero production" : numbers[4] is null && numbers[3] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
             if (confirmedRules && g.All(IdleRow) && machinesWithLoss.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId))) continue;
-            if (confirmedRules && conflicts.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId)))
-                reason = reason is null or "Zero production" or "Includes zero" ? "Conflicting counts" :
-                    reason.StartsWith("Conflicting counts",StringComparison.Ordinal) ? reason : "Conflicting counts · " + reason;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
         }

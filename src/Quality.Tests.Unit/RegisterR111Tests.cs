@@ -1,0 +1,70 @@
+using Quality.Core.Register;
+using Xunit;
+
+namespace Quality.Tests.Unit;
+
+public class RegisterR111Tests
+{
+    static PostedFact Fact(string stage, int model, int? output, string shift="S1", string? category=null) =>
+        new(Guid.NewGuid(),output.HasValue?"Production":"Rejection",1,new(2036,9,1),shift,new(){
+            MachineId=1, ModelId=model, DieId=stage=="GDC" || output==null ? model+4 : null,
+            CastingCell=stage=="GDC"?"SYN-A":null, Quantity=output==null ? 1 : null,
+            Category=category,DetectionStage=output==null?stage:null,
+            Produced=output,GrossMachining=stage=="MC" && output.HasValue?true:null},DateTime.UnixEpoch);
+    static ManagementReport Build(string stage,params PostedFact[] facts)
+    {
+        ModelInfo[] models=[new(1,"SYN-A",true,[new(5,1,"X",true)]),new(2,"SYN-B",true,[new(6,2,"Y",true)])];
+        Dictionary<int,string> machines=new(){{1,"SYN-M1"}};
+        var r=ManagementReport.Build("2036-09","S1+S2",true,DateTime.UnixEpoch,DateTime.UnixEpoch.AddDays(1),
+            stage=="MC"?facts:[],[],models,machines,id=>"SYN-C"+id,[],confirmedRules:true);
+        r.ApplyConfirmed(facts,facts.ToDictionary(f=>f.SubmissionId,_=>stage),models,machines,id=>"SYN-C"+id);
+        return r;
+    }
+    [Theory]
+    [InlineData("MC","S1",true)]
+    [InlineData("GDC","S1",true)]
+    [InlineData("MC","S2",false)]
+    [InlineData("GDC","S2",false)]
+    public void Conflict_is_checked_before_breakdown(string stage,string shift,bool conflict)
+    {
+        var report=Build(stage,Fact(stage,1,200),Fact(stage,2,0,shift));
+        var rows=report.Tables.SelectMany(t=>t.Breakdown).Single(t=>t.Name==stage+" | Approved counts").Rows;
+        Assert.Equal(stage=="MC"?5:7,rows.Count);
+        if(stage=="MC")
+        {
+            var clients=report.Tables.Single(t=>t.Name=="Customer and model").Rows;
+            Assert.Equal(4,clients.Count);
+            Assert.All(clients,row=>Assert.Equal(conflict,row.Last()!.ToString()!.Contains("Conflicting counts")));
+        }
+        Assert.All(rows,row=>Assert.Equal(conflict,row.Last()!.ToString()!.Contains("Conflicting counts")));
+    }
+    [Theory]
+    [InlineData("GDC","Casting")]
+    [InlineData("MC","MR")]
+    [InlineData("MC","CRAM")]
+    [InlineData("MC","Setting")]
+    public void Exception_list_keeps_booking_and_shift_without_moving_losses(string stage,string category)
+    {
+        var loss=Fact(stage,1,null,category:category);
+        var later=Fact(stage,1,200,"S2");
+        foreach(var n in new[]{-1,0,100})
+        {
+            var report=Build(stage,n<0?[loss,later]:[loss,later,Fact(stage,1,n)]);
+            var rows=report.Tables.SelectMany(t=>t.Breakdown).Single(t=>t.Name=="Output exceptions").Rows;
+            if(n>0) { Assert.Empty(rows);continue; }
+            var row=Assert.Single(rows);
+            Assert.Equal("S1",row[1]);
+            Assert.Equal(loss.SubmissionId.ToString(),row[^1]);
+            Assert.Equal(n==0?"Rejects at zero":"Missing production",row[^2]);
+            Assert.True(report.Workbook().Length>1000);
+        }
+    }
+    [Fact]
+    public void Trial_cannot_silently_fall_back_to_legacy()
+    {
+        var options=new RegisterOptions(null,true,Enabled:true,ApprovalLevels:2,ConfirmedRules:true,
+            OneWheelPerPunchSetting:true,CavityRequiredSetting:true,MonthEndLockDays:0,MonthEndHodDays:2,CastingCells:["SYN-A"]);
+        Assert.Null(options.MonthEndProblem());
+        Assert.Contains("SupervisedTrial",(options with {SupervisedTrial=true}).MonthEndProblem());
+    }
+}

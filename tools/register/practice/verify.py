@@ -2,7 +2,7 @@
 from zipfile import ZipFile
 from pathlib import Path
 import fitz,openpyxl,io,base64,re
-with ZipFile('Sam-R110-Browser-Kit.zip') as z:
+with ZipFile('Sam-R111-Browser-Kit.zip') as z:
  assert len(z.namelist())==40 and z.testzip() is None
  h=z.read('01-TRY-IN-BROWSER.html').decode()
  assert "connect-src 'none'" in h and '14 November 2026' in h
@@ -16,7 +16,7 @@ with ZipFile('Sam-R110-Browser-Kit.zip') as z:
  assert all(c.value is None for row in list(w.active.rows)[1:] for c in row)
  w=openpyxl.load_workbook(io.BytesIO(z.read('Worked-shift.xlsx')),data_only=True)
  for tab in ['Read me','Shift reconciliation']:
-  assert w[tab]['A1'].value.startswith('R110 '), tab
+  assert w[tab]['A1'].value.startswith('R111 '), tab
  assert w['Rej. Trends (day)']['G2'].value==196
  assert w['Machine shop MR']['B26'].value==190
  assert [c.value for c in w['Machining formula'][9]][2:]==[200,10,4,196,6,3.06,6,3.06,3]
@@ -36,7 +36,7 @@ with ZipFile('Sam-R110-Browser-Kit.zip') as z:
  print('PASS 40 files, 33 numbered images and PDF pages, three matching embedded Excel files, blank master, no external workbook links, correct totals')
 import json
 data=json.load(open('report.json'))
-with ZipFile('Sam-R110-Browser-Kit.zip') as z:
+with ZipFile('Sam-R111-Browser-Kit.zip') as z:
  w=openpyxl.load_workbook(io.BytesIO(z.read('Management-review.xlsx')),data_only=True)
  assert len(w.sheetnames)==18
  for t in data['tables']:
@@ -62,7 +62,7 @@ with ZipFile('Sam-R110-Browser-Kit.zip') as z:
  assert any(row[:7]==(200,10,4,196,6,190,3.06) for row in w['Executive summary'].values)
  assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
 print('PASS management workbook against all browser tables and breakdowns')
-with ZipFile('Sam-R110-Browser-Kit.zip') as z:
+with ZipFile('Sam-R111-Browser-Kit.zip') as z:
  pdf=fitz.open(stream=z.read('Management-review.pdf'),filetype='pdf')
  assert len(pdf)>=5
  s=' '.join(' '.join(p.get_text().split()) for p in pdf)

@@ -1285,19 +1285,34 @@
   // Observe durable delivery transitions, including refusals that retain
   // the ID. Ignore retry bookkeeping. A failed read never clears a warning.
   let peerTimer;
-  function watchPeerDelivery(node, rows, belongs = () => true) {
-    if (!node.isConnected || !S.session || !rows.length) return;
+  function watchPeerDelivery(node, rows, belongs = () => true, closeButton = null) {
+    if (!node.isConnected || !S.session || (!rows.length && !closeButton)) return;
     clearTimeout(peerTimer);
     const who = S.session, visit = S.visit, me = owner(), view = S.view;
     const snapshot = items => JSON.stringify(items.filter(o => o.owner === me && belongs(o))
       .map(o => JSON.stringify([o.id, o.state, !!o.held, !!o.ambiguous, o.code])).sort());
     const shown = snapshot(rows);
+    let stale = false;
     const current = () => node.isConnected && S.session === who && S.visit === visit && S.view === view;
     async function poll() {
       if (!current()) return;
       const local = await Outbox.forOwner(me).catch(()=>null);
       if (!current()) return;
-      if (Array.isArray(local) && snapshot(local) !== shown && !$('dlg')?.open && !flushing && S.online) {
+      // Never replace an active confirmation or compete with its atomic close check.
+      if (closeButton && ($('dlg')?.open || closeButton.dataset.checking)) {
+        peerTimer=setTimeout(poll,1000);
+        return;
+      }
+      const readable = Array.isArray(local);
+      const changed = readable && snapshot(local) !== shown;
+      // A redraw may need the network. Disable Close before starting it.
+      if (closeButton && (!readable || changed)) {
+        closeButton.disabled = true;
+        stale = true;
+        if (!readable && !node.querySelector('[data-peer-error]'))
+          node.prepend(el('p', {class:'note bad', 'data-peer-error':'1', text:'The tablet could not check its saved entries'}));
+      }
+      if (readable && (changed || stale) && !$('dlg')?.open && !flushing && (S.online || closeButton)) {
         // Read the updated handover summary even if some entries remain.
         // Skip flush so a redraw cannot send, retry, or close anything.
         if (view === 'handover') await renderOperatorHandover(true).catch(()=>{});
@@ -1597,7 +1612,7 @@
     if ((render && !stayOnScreen) || S.view === 'shift') renderShift();
     // A retry may finish after Send now has already redrawn the blocked card.
     // Re-read the handover only when its queue clears. Never resubmit from a redraw.
-    else if (local && S.view === 'handover' && $('handoverWaiting') &&
+    else if (local && S.view === 'handover' && ($('handoverWaiting') || $('handoverRefused')) &&
       S.ctx.openShift?.id === stintAtRead && !local.some(o=>Outbox.belongsToHandover(o,k.date,k.shift,
         stationOf(k.station).shopId,S.ctx.stations))) await renderOperatorHandover(true);
     else renderOutboxCount();
@@ -4584,7 +4599,10 @@
     // (taken only by the drawing that is shown, so a drawing that gave way never uses up the note)
     const said = takeCloseNote(); if (said) card.insertBefore(said, card.children[2] || null);
     // R53 (Fable UI/UX F13): offline, "Send now" cannot work: it is off and says that the entries go when the network returns
-    if (left.length) card.append(el('p', { id: 'handoverWaiting', class: 'note bad', text: Tn(left.length, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
+    const rejected = left.filter(o => o.state === 'refused').length;
+    const waiting = left.length - rejected;
+    if (rejected) card.append(el('p', { id: 'handoverRefused', class: 'note bad', text: Tn(rejected, '{0} entry was not accepted. Go back to the shift to review it.', '{0} entries were not accepted. Go back to the shift to review them.') }));
+    if (waiting) card.append(el('p', { id: 'handoverWaiting', class: 'note bad', text: Tn(waiting, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', disabled: !S.online, onclick: async () => { backoff = 5000; await flush(); if (onCard()) renderOperatorHandover(); } }),
       S.online ? '' : el('p', { class: 'hint', text: 'They are sent when the network returns.' }));
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds, S.ctx.displayName));
@@ -4696,6 +4714,7 @@
       // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close is settled.
       if (unsavedNow()) { renderOperatorHandover(); return; }   // Astra R82 (fourteenth review) M1: a warning of this shift came meanwhile
       close.disabled = true;
+      close.dataset.checking='1';
       let res = null;
       if (!hasLocks) res = await runClose(false);
       else {
@@ -4704,7 +4723,7 @@
         if (!res) res = { outcome: 'busy' };
       }
       if (!here()) return;
-      await afterClose(res);
+      try { await afterClose(res); } finally { delete close.dataset.checking; }
     } });
     async function afterClose(res) {
       const again = () => { if (onCard() && !unsavedNow()) close.disabled = false; };
@@ -4721,7 +4740,7 @@
         }
         case 'draft': toast(res.blocked); again(); return;
         case 'busy': toast(BUSY); again(); return;
-        case 'left': say(Tn(res.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); redraw(); return;
+        case 'left': say(T('An entry is still on this tablet. Check its status before closing your shift.')); redraw(); return;
         case 'queue': toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); again(); return;
         case 'pending': say('An earlier Close of your shift has no answer from the server yet. Check it or cancel it below before you close again.', 'bad', res.mark); redraw(); return;
         case 'unavailable': toast('A Close of your shift on this tablet did not finish, and the server could not be reached to check it. Try again when the network works.'); again(); return;
@@ -4754,8 +4773,8 @@
     }
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, close));
     $('app').replaceChildren(...[support({ back: renderShift, home: renderShift, place: () => issueContext(k) }), notSavedCard(), card].filter(Boolean));
-    if (left.length && $('handoverWaiting')) watchPeerDelivery($('handoverWaiting'),left,
-      o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations));
+    watchPeerDelivery(card, left,
+      o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations), close);
     closeBanner();
   }
 
@@ -8467,14 +8486,14 @@
           const cells = row.map((v,i) => {
             const value = formatted(t.columns[i],v);
             const label = t.columns[i];
-            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope'].includes(label) ? tr(value) : value));
+            const cell = el('td', {}, raw(['Total','Subtotal'].includes(value) || ['Check','State','Group','Basis','Kind','Measure','Coverage','Period','Through 80%','Link','Action','Numerator','Denominator','Scope','Source','Status','Comparison'].includes(label) ? tr(value) : value));
             if (matrix && i>0 && v>0) cell.className = v/peak >= 0.67 ? 'mgHigh' : v/peak >= 0.33 ? 'mgMid' : 'mgLow';
             if (t.name==='Defect Pareto' && i===0) {
               const button=el('button',{type:'button',class:'mgDrill'},raw(value));
               button.onclick=()=>drill(button,value,row[1]);
               cell.replaceChildren(button);
             }
-            if (['Check','State','Coverage','Status','Basis','Link','Comparison'].includes(label) &&
+            if (['Check','State','Coverage','Status','Basis','Link','Comparison','Source'].includes(label) &&
                 value.split(' · ').some(part => managementWarnings.has(part))) cell.className='mgWarning';
             if (typeof v==='number' && ((['Defect Pareto','Top five MR defects'].includes(t.name) && (i===2 || i===3)) ||
                 (['Period trends','Daily movement'].includes(t.name) && label.endsWith('%'))))

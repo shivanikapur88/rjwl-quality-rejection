@@ -61,14 +61,25 @@ def daily(path):
             left,top,right,end=range_boundaries(sheet.auto_filter.ref)
             if (left,top,right)!=(1,1,len(HEADERS)) or end is None or end<2:
                 raise ValueError('Daily assignment filter must cover A1 through E and the last entry')
-        rows=checked_rows(sheet)
-        if list(next(rows, ()))!=HEADERS: raise ValueError('Check the assignment columns')
+        def assignments():
+            for number, row in enumerate(checked_rows(sheet),1):
+                for column,value in enumerate(row[len(HEADERS):],len(HEADERS)+1):
+                    if value is not None:
+                        ref=sheet.cell(number,column).coordinate
+                        raise ValueError(f'Unexpected value at {sheet.title}!{ref}. Use only columns A through E')
+                yield row[:len(HEADERS)]
+        rows=assignments()
+        if list(next(rows, ()))!=HEADERS: raise ValueError('Check the assignment columns A1 through E1')
+        gap=None
         result=[]
         seen={}
         for number,r in enumerate(rows,2):
             if all(x is None for x in r):
                 if number==2: raise ValueError('Start the assignment list at row 2')
+                if gap is None: gap=number
                 continue
+            if gap is not None:
+                raise ValueError(f'Blank assignment row {gap} before row {number}. Keep assignments together')
             if end and number>end:
                 raise ValueError(f'Daily assignment row {number} exceeds the filter. Generate a larger template with --template-rows')
             d,cell,machine,model,die=r

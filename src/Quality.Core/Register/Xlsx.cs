@@ -37,6 +37,7 @@ public static class Xlsx
         public string? FilterRange { get; init; }
         public int FrozenRows { get; init; }
         public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
+        public HashSet<(int Row,int Column)> WarningCells { get; } = [];
         public HashSet<int> HeaderRows { get; } = [];
         public HashSet<int> TotalRows { get; } = [];
         public HashSet<int> NoteRows { get; } = [];
@@ -68,9 +69,10 @@ public static class Xlsx
         foreach (var fmt in new[]{164, 3})
             formats.AddRange([Style(0,4,fmt), Style(0,0,fmt), Style(3,5,fmt)]);
         formats.Add(Style(2,3,align:"right"));
+        formats.Add(Style(4,6));
         return $"<styleSheet xmlns='{Main}'><numFmts count='1'><numFmt numFmtId='164' formatCode='0.00&quot;%&quot;'/></numFmts>" +
-            $"<fonts count='4'>{Font("173349",11)}{Font("FFFFFF",14,true)}{Font("FFFFFF",11,true)}{Font("07574E",11,true)}</fonts>" +
-            $"<fills count='6'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>{Fill("12324A")}{Fill("106762")}{Fill("EDF4F8")}{Fill("D6F1EB")}</fills>" +
+            $"<fonts count='5'>{Font("173349",11)}{Font("FFFFFF",14,true)}{Font("FFFFFF",11,true)}{Font("07574E",11,true)}{Font("663301",11,true)}</fonts>" +
+            $"<fills count='7'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>{Fill("12324A")}{Fill("106762")}{Fill("EDF4F8")}{Fill("D6F1EB")}{Fill("FFEDCC")}</fills>" +
             "<borders count='1'><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
             "<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>" +
             $"<cellXfs count='{formats.Count}'>{string.Concat(formats)}</cellXfs>" +
@@ -187,6 +189,7 @@ public static class Xlsx
                         w.WriteEndElement();
                     }
                     w.WriteStartElement("sheetData", Main);
+                    var warnings = sh.WarningCells.Select(c=>c.Row).ToHashSet();
                     foreach (var (r, cells) in sh.Rows)
                     {
                         w.WriteStartElement("row", Main); w.WriteAttributeString("r", (r + 1).ToString(CultureInfo.InvariantCulture));
@@ -196,7 +199,7 @@ public static class Xlsx
                         var vertical = sh.VerticalRows.Contains(r);
                         if (sh.FrozenRows > 0)
                         {
-                            w.WriteAttributeString("ht", vertical ? "146" : r == 0 ? "36" : header || note ? "40" : "30");
+                            w.WriteAttributeString("ht", vertical ? "146" : r == 0 ? "36" : header || note ? "40" : warnings.Contains(r) ? "74" : "30");
                             w.WriteAttributeString("customHeight", "1");
                         }
                         foreach (var (c, v) in cells)
@@ -204,7 +207,7 @@ public static class Xlsx
                             w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
                             if (sh.FrozenRows > 0 && v is not DateOnly)
                             {
-                                var style = r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains((r, c)) ? 18 : 4) : note ? 5 :
+                                var style = sh.WarningCells.Contains((r,c)) ? 19 : r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains((r, c)) ? 18 : 4) : note ? 5 :
                                     (total ? 8 : r % 2 == 0 ? 6 : 7) + (v is decimal ? 6 : v is string ? 0 : 9);
                                 w.WriteAttributeString("s", style.ToString(CultureInfo.InvariantCulture));
                             }

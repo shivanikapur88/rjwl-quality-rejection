@@ -57,6 +57,13 @@ public sealed partial record ManagementReport
 
     // Check the observed casting combinations before aggregating. Do not
     // apply this same-shift test to downstream losses against casting output.
+    private static string WithConflict(string status) => status switch
+    {
+        "Recorded" or "Includes zero" or "Zero production" or "Period comparison" => "Conflicting counts",
+        _ when status.Contains("Conflicting counts",StringComparison.Ordinal) => status,
+        _ => "Conflicting counts · " + status
+    };
+
     private static string Issues(bool conflict, bool missing, bool excess, bool zeroLoss) =>
         string.Join(" · ", new[] {
             conflict ? "Conflicting counts" : null, missing ? "Missing production" : null,

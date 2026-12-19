@@ -16,6 +16,13 @@ public sealed partial record ManagementReport
         var machining = production.Where(f=>stages.GetValueOrDefault(f.SubmissionId)==Stages.Machining).ToArray();
         var idleGdc = IdleLookup(casting, true);
         var idleMc = IdleLookup(machining);
+        // Index before splitting machine shifts across customers, models and cavities.
+        static HashSet<Guid> Conflicts(PostedFact[] rows) => rows.Where(f=>f.Payload.MachineId>0)
+            .GroupBy(f=>(f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
+            .Where(g=>g.Any(f=>f.Payload.Produced==0) && g.Any(f=>f.Payload.Produced>0))
+            .SelectMany(g=>g.Select(f=>f.SubmissionId)).ToHashSet();
+        var castingConflicts=Conflicts(casting);
+        var machiningConflicts=Conflicts(machining);
         var names = models.ToDictionary(m=>m.Id,m=>m.ModelName);
         var dies = models.SelectMany(m=>m.Dies).ToDictionary(d=>(d.ModelId,d.Id),d=>d.CavityNo);
         string Model(RegisterPayload p) => names.GetValueOrDefault(p.ModelId??0,"Unknown");
@@ -96,11 +103,43 @@ public sealed partial record ManagementReport
                         mc && !cavity ? Coverage(g,idleMc) : d == null ? "Missing production" :
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
                         lost > d ? "Check deductions" : cavity ? "Period comparison" : "Recorded";
+                    var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
+                    if (made.Any(f=>conflicts.Contains(f.SubmissionId)))
+                        check = WithConflict(check);
                     if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:null,rate,check]);
                     else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Machine link pending":mc?InputBasis(made):basis,check]);
                 }
             }
         }
+        // A read-only queue of exceptions from the selected approved facts.
+        // Never infer a downstream machine link, move a posting or allocate it twice.
+        var pending = (Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail).Detail("Output exceptions",
+            "Day","Shift","Stage","Machine","Model / cavity","Category","Quantity","Check","Booking");
+        foreach (var code in new[]{Stages.Gdc,Stages.Machining})
+        {
+            bool gdc = code == Stages.Gdc;
+            var output = gdc ? casting : machining;
+            var idle = gdc ? idleGdc : idleMc;
+            var counts = output.ToLookup(Bucket);
+            var setting = setup.ToLookup(Bucket);
+            (DateOnly,string,int?,int?,string?,int?) Bucket(PostedFact f) =>
+                (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId,
+                    gdc ? f.Payload.CastingCell : null,gdc ? f.Payload.DieId : null);
+            foreach (var f in facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
+                (gdc ? RejectCategory.CountsAsRejection(f.Payload.Category) : f.Payload.Category is RejectCategory.MR or RejectCategory.Setting or RejectCategory.CRAM))
+                .OrderBy(f=>f.ProductionDate).ThenBy(f=>f.ShiftCode).ThenBy(f=>f.SubmissionId))
+            {
+                var k = Bucket(f);
+                var made = counts[k];
+                var positive = made.Any(x=>x.Payload.Produced>0);
+                if (positive && (gdc || f.Payload.Category==RejectCategory.Setting || ProductionRules.Net(made,setting[k]) != 0)) continue;
+                var reason = positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
+                pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Machine(f.Payload),
+                    Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,reason,f.SubmissionId.ToString()]);
+            }
+        }
+        definitions.Rows.Add(["Output exceptions","GDC and MC only","Selected shifts","Review only. No allocation."]);
+        definitions.Rows.Add(["Downstream machines","PO uses casting","PT and FI use machining","Machine link pending"]);
         var trace = facts.Where(f => f.Kind == RegisterKinds.Rework && f.Payload.CastingDate != null).ToList();
         if (trace.Count > 0)
         {
