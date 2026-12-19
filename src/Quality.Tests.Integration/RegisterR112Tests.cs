@@ -1,0 +1,161 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Quality.Core.Register;
+using Xunit;
+namespace Quality.Tests.Integration;
+
+/// <summary>R112: the plant's confirmed answers B6 (a HOLD closes when its rejection is approved) and D11 (an offline rejection
+/// saved during its shift and delivered after the shift closed is booked against its detection day and shift).</summary>
+public sealed partial class RegisterTests
+{
+    private async Task<(Guid Hold, string Tag, Guid Booking)> HoldBookingAsync(Floor f, DateOnly d, string tag)
+    {
+        f.Clock.Now = new DateTimeOffset(d.ToDateTime(new TimeOnly(3, 40)), TimeSpan.Zero);
+        await Start(f.OpM, "MC-LINE", d, "A", f.M1);
+        const string path = "/api/register/issues";
+        var hold = new { id = Guid.NewGuid(), station = "MC-LINE", date = d, shift = "A", issue = 8, modelId = f.Model, @ref = tag };
+        Assert.Equal(HttpStatusCode.OK, (await f.OpM.PostAsJsonAsync(path, hold)).StatusCode);
+        f.Clock.Now = new DateTimeOffset(d.ToDateTime(new TimeOnly(6, 0)), TimeSpan.Zero);   // 11:30 IST
+        Assert.Equal(HttpStatusCode.OK, (await f.SupA.PostAsJsonAsync($"{path}/{hold.id}/resolve", new { cavity = "S1" })).StatusCode);
+        var lookup = await Post(f.OpM, path + "/confirmation", new { station = hold.station, tag });
+        Assert.Equal(HttpStatusCode.OK, lookup.Status);
+        f.Clock.Now = f.Clock.Now.AddMinutes(20);
+        var p = Rej(f.M1, "MR", "MC", "MC", 1, "CHATTERING", model: f.Model, die: f.Die1) with {
+            CastingDate = d, CastingShift = "A", DetectedLocal = $"{d:yyyy-MM-dd}T11:30", DetectionShift = "A",
+            DetectionSource = "hold", DeviceCapturedAt = lookup.Body.GetProperty("resolved").GetString(), HoldTag = tag };
+        var booking = await Punch(f.OpM, hold.station, d, "A", RegisterKinds.Rejection, p);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(f.SupA, booking, 1, Decisions.Verify)).Status);
+        return (hold.id, tag, booking);
+    }
+
+    /// <summary>Two-level review of everything pending in the shop-shift, then a confirmed 0 (gross machining where required) for every
+    /// other machine in service, also reviewed.</summary>
+    private static async Task ReviewAndZeroAsync(Floor f, HttpClient op, string station, int shop, DateOnly d, string shift, bool gross)
+    {
+        async Task Review()
+        {
+            foreach (var (status, who, decision) in new[] { (SubmissionStatus.Submitted, f.SupA, Decisions.Verify), (SubmissionStatus.Verified, f.Pqm, Decisions.Approve) })
+                foreach (var v in (await Get(who, $"/api/register/submissions?shopId={shop}&from={d:yyyy-MM-dd}&to={d:yyyy-MM-dd}&shift={shift}&status={status}")).Body.EnumerateArray())
+                {
+                    var s = v.GetProperty("submission");
+                    var r = await Decide(who, s.GetProperty("submissionId").GetGuid(), s.GetProperty("currentVersion").GetInt32(), decision);
+                    Assert.True(r.Status == HttpStatusCode.OK, r.ToString());
+                }
+        }
+        await Review();
+        var h = await Get(f.Pqm, $"/api/register/shifts/handover?shopId={shop}&productionDate={d:yyyy-MM-dd}&shiftCode={shift}");
+        foreach (var m in h.Body.GetProperty("machines").EnumerateArray().Where(m => m.GetProperty("state").GetString() == MachineShiftState.CountMissing))
+            await Punch(op, station, d, shift, RegisterKinds.Production, Prod(m.GetProperty("machineId").GetInt32(), 0) with { GrossMachining = gross ? true : null });
+        await Review();
+    }
+
+    private static async Task<JsonElement> IssueAsync(HttpClient c, Guid id) =>
+        (await Get(c, "/api/register/issues")).Body.EnumerateArray().Single(x => x.GetProperty("id").GetGuid() == id);
+
+    [Fact]
+    public async Task R112_approval_closes_the_matching_hold_and_a_later_manual_close_is_answered()
+    {
+        var d = new DateOnly(2036, 9, 17);
+        await using var f = await FloorAsync(d, "R112H", 2, true, Trial100());
+        var (hold, _, booking) = await HoldBookingAsync(f, d, "SYN-H112");
+        Assert.Equal(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(f.Pqm, booking, 1, Decisions.Approve)).Status);
+        var closed = await IssueAsync(f.SupA, hold);
+        Assert.NotEqual(JsonValueKind.Null, closed.GetProperty("finishedAt").ValueKind);
+        Assert.Equal(f.PqmId, closed.GetProperty("finishedBy").GetInt32());
+        Assert.Equal(booking, closed.GetProperty("bookingId").GetGuid());
+        Assert.Equal(booking, closed.GetProperty("effectiveId").GetGuid());
+        Assert.Equal(1, closed.GetProperty("effectiveVersion").GetInt32());
+        Assert.False(closed.GetProperty("requiresReconciliation").GetBoolean());
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs,
+            $"SELECT COUNT(*) FROM qa.AuditLog WHERE Action='REGISTER_HOLD_CLOSED_ON_APPROVAL' AND EntityId='{hold}'"));
+        // A Quality Manager pressing Close HOLD for the same booking (a tablet that had not refreshed) is answered, not refused.
+        var url = $"/api/register/issues/{hold}/finish";
+        Assert.Equal(HttpStatusCode.OK, (await f.SupA.PostAsJsonAsync(url, new { bookingId = booking, effectiveId = booking, effectiveVersion = 1 })).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await f.SupA.PostAsJsonAsync(url, new { bookingId = Guid.NewGuid(), effectiveId = booking, effectiveVersion = 1 })).StatusCode);
+        // The tag is free again for the next HOLD.
+        Assert.Equal(HttpStatusCode.OK, (await f.OpM.PostAsJsonAsync("/api/register/issues",
+            new { id = Guid.NewGuid(), station = "MC-LINE", date = d, shift = "A", issue = 8, modelId = f.Model, @ref = "SYN-H112" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task R112_a_returned_booking_leaves_the_hold_open_until_approval()
+    {
+        var d = new DateOnly(2036, 9, 18);
+        await using var f = await FloorAsync(d, "R112R", 2, true, Trial100());
+        var (hold, _, booking) = await HoldBookingAsync(f, d, "SYN-H112R");
+        // Only an approval closes it. A returned booking leaves the HOLD for the Quality Manager.
+        Assert.Equal(HttpStatusCode.OK, (await DecideWhy(f.Pqm, booking, 1, Decisions.Return, ReturnReasons.WrongQuantity, "synthetic")).Status);
+        Assert.Equal(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
+    }
+
+    [Fact]
+    public async Task R112_offline_rejection_saved_before_close_is_booked_on_its_shift_after_close()
+    {
+        var d = new DateOnly(2036, 9, 16);
+        await using var f = await FloorAsync(d, "R112L", 2, true, Trial100());
+        f.Clock.Now = DateTimeOffset.Parse("2036-09-16T03:40:00Z");
+        var stint = (await Start(f.OpM, "MC-LINE", d, "A", f.M1)).Body.GetProperty("id").GetGuid();
+        var prod = await Punch(f.OpM, "MC-LINE", d, "A", RegisterKinds.Production, Prod(f.M1, 100, f.Model) with { GrossMachining = true });
+        var first = await Punch(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, Rej(f.M1, "MR", "MC", "MC", 1, "CHATTERING", model: f.Model, die: f.Die1) with {
+            CastingDate = d, CastingShift = "A", DetectedLocal = "2036-09-16T09:10", DetectionShift = "A",
+            DetectionSource = "tablet", DeviceCapturedAt = ProductionRules.UtcStamp(f.Clock.Now.UtcDateTime) });
+        f.Clock.Now = f.Clock.Now.AddMinutes(30);
+        var saved = f.Clock.Now;   // saved on the tablet, no network
+        var p = Rej(f.M1, "MR", "MC", "MC", 1, "CHATTERING", model: f.Model, die: f.Die1) with {
+            CastingDate = d, CastingShift = "A", DetectedLocal = "2036-09-16T09:40", DetectionShift = "A",
+            DetectionSource = "tablet", DeviceCapturedAt = ProductionRules.UtcStamp(saved.UtcDateTime) };
+        f.Clock.Now = f.Clock.Now.AddMinutes(10);
+        await ReviewAndZeroAsync(f, f.OpM, "MC-LINE", f.Cnc, d, "A", true);
+        Assert.Equal(HttpStatusCode.OK, (await Close(f.OpM, f.Cnc, d, "A", stint: stint)).Status);
+        var close = await Close(f.Pqm, f.Cnc, d, "A");
+        Assert.True(close.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, close.ToString());
+
+        f.Clock.Now = f.Clock.Now.AddHours(2);   // the tablet reconnects
+        var key = Guid.NewGuid();
+        // Punched now, on a live tablet (not saved offline): the closed shift refuses it as before.
+        var live = p with { DetectedLocal = f.Clock.Now.UtcDateTime.AddMinutes(330).ToString("yyyy-MM-dd'T'HH:mm"),
+            DeviceCapturedAt = ProductionRules.UtcStamp(f.Clock.Now.UtcDateTime) };
+        Assert.Equal("shift_closed", (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, live, key, stint: stint)).Code);
+        // Saved after the close (the tablet's capture stamp no longer matches the save), or before this stint began: still refused.
+        Assert.Equal("shift_closed", (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, p, stint: stint, queuedAt: f.Clock.Now)).Code);
+        var early = DateTimeOffset.Parse("2036-09-16T03:30:00Z");
+        Assert.Equal("shift_closed", (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection,
+            p with { DetectedLocal = "2036-09-16T09:00", DeviceCapturedAt = ProductionRules.UtcStamp(early.UtcDateTime) }, stint: stint, queuedAt: early)).Code);
+        // Production after close stays refused: only rejections are carried.
+        Assert.Equal("shift_closed", (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Production, Prod(f.M1, 0, f.Model) with { GrossMachining = true },
+            stint: stint, queuedAt: saved)).Code);
+
+        var late = await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, p, key, stint: stint, queuedAt: saved);
+        Assert.True(late.Status == HttpStatusCode.Created, late.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, p, key, stint: stint, queuedAt: saved)).Status);
+        // It is reviewed like any other entry; the shift itself stays closed.
+        Assert.Equal(HttpStatusCode.OK, (await Decide(f.SupA, key, 1, Decisions.Verify)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Decide(f.Pqm, key, 1, Decisions.Approve)).Status);
+        Assert.Equal("shift_closed", (await Submit(f.OpM, "MC-LINE", d, "A", RegisterKinds.Rejection, live, stint: stint)).Code);
+        Assert.Equal(ShiftCloseStatus.Closed, await SqlFixture.Scalar<string>(F.MasterCs,
+            "SELECT Status FROM qa.ShiftCloses WHERE ShopId=@s AND ProductionDate=@d AND ShiftCode='A'", ("@s", f.Cnc), ("@d", d.ToDateTime(TimeOnly.MinValue))));
+    }
+
+    [Fact]
+    public async Task R112_late_offline_rejection_needs_the_confirmed_rules()
+    {
+        var d = new DateOnly(2036, 9, 19);
+        var rules = Trial100(); rules["Register:ConfirmedRules"] = "false";
+        await using var f = await FloorAsync(d, "R112N", 2, true, rules);
+        f.Clock.Now = DateTimeOffset.Parse("2036-09-19T03:40:00Z");
+        var stint = (await Start(f.OpG, "GDC-CAST", d, "A", f.G1)).Body.GetProperty("id").GetGuid();
+        var saved = f.Clock.Now;
+        var p = Rej(f.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: f.Model, die: f.Die1) with {
+            DetectedLocal = "2036-09-19T09:10", DetectionShift = "A", DetectionSource = "tablet", DeviceCapturedAt = ProductionRules.UtcStamp(saved.UtcDateTime) };
+        await Punch(f.OpG, "GDC-CAST", d, "A", RegisterKinds.Production, Prod(f.G1, 50, f.Model, f.Die1));
+        await Punch(f.OpG, "GDC-CAST", d, "A", RegisterKinds.Rejection, p);
+        await ReviewAndZeroAsync(f, f.OpG, "GDC-CAST", f.Gdc, d, "A", false);
+        Assert.Equal(HttpStatusCode.OK, (await Close(f.OpG, f.Gdc, d, "A", stint: stint)).Status);
+        var close = await Close(f.Pqm, f.Gdc, d, "A");
+        Assert.True(close.Body.GetProperty("status").GetString() == ShiftCloseStatus.Closed, close.ToString());
+        f.Clock.Now = f.Clock.Now.AddHours(2);
+        Assert.Equal("shift_closed", (await Submit(f.OpG, "GDC-CAST", d, "A", RegisterKinds.Rejection, p, stint: stint, queuedAt: saved)).Code);
+    }
+}

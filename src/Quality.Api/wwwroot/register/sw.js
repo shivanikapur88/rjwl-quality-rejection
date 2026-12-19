@@ -14,11 +14,11 @@
 'use strict';
 const BUILD = 'B14';
 // BUNDLE-BEGIN (written by tools/register/bundle.js --write; do not edit by hand)
-const BUNDLE_ID = '37ef2f712287a0e6';
+const BUNDLE_ID = 'f42ff736c834ffc5';
 const BUNDLE = {
   'index.html': '078561cf1878dd9ea378ae5284ff2b0cb4de037e30d8925904e50bcb9b2b378a',
   'register.css': '13610ed6112d1d4424155cf32b2abb13f9b3c3f633163c40828a680b49a21f15',
-  'b14/i18n.js': 'e260bbf633e37ade4d550da765407136a38586a053f019b85e504bf4002ce286',
+  'b14/i18n.js': '1372b2d6e39323f065fb79cd4903330b88d97b7f83d4b139f57d5846edace90f',
   'b14/outbox.js': '09c890971a81d1aca8ed31040dfe82a97dfae1c772369ea313a89c354d724a6f',
   'b14/register.js': '923fb76d7796a78d20285b5de4b65b0850a2d608f99ba71115494495186f7e27',
   'stale.js': '3a3baee1a59ce7ee6ec9d5b3f8534e4b21a9ab98f08a686e660b3b2fc34b90d6',

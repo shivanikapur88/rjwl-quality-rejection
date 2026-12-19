@@ -285,7 +285,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             var from = Mc(previous);
             var to = Mc(current);
             var period = $"{month} / {shift}";
-            var rates = bridge.Detail("Machining MR • provisional baseline", "Period", "Previous %", "Change (pp)", "Revised %", "Coverage");
+            var rates = bridge.Detail("Machining MR • production-day baseline", "Period", "Previous %", "Change (pp)", "Revised %", "Coverage");
             rates.Rows.Add([period, from[3], from[3] is decimal x && to[3] is decimal y ? y-x : null, to[3], to[4]]);
             AddApprovalMovement(bridge, records, previous, current, baseline, now, period);
         }

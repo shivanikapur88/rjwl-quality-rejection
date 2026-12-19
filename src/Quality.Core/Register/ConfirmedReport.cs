@@ -62,7 +62,8 @@ public sealed partial record ManagementReport
             var counts=code is Stages.Gdc or Stages.PostOps ? casting : machining;
             var rejects=facts.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.DetectionStage==code &&
                 (mc ? f.Payload.Category==RejectCategory.MR : RejectCategory.CountsAsRejection(f.Payload.Category))).ToArray();
-            string basis=downstream?"MC input · basis pending":"Casting";
+            // R112 (plant reply C6): PT and FI use machining actual production, excluding setting.
+            string basis=downstream?"MC actual excluding setting":"Casting";
             var part=detail.Detail(code+" | Approved counts","Group","Name","Rejects","Production","Rate %","Source","Coverage");
             foreach(var dimension in new[]{"Stage","Model","Customer","Machine","Cavity"})
             {
@@ -77,7 +78,8 @@ public sealed partial record ManagementReport
                 var prod=cavity?casting:counts;
                 bool unmapped=dimension=="Machine" && code is Stages.PostOps or Stages.PreTreatment or Stages.Final;
                 var dimensionalCounts = dimension is "Machine" or "Stage" ? prod : prod.Where(f => !IdleRow(f));
-                var entries=rejects.Concat(unmapped ? [] : dimensionalCounts).Concat(mc && !cavity ? setup : []);
+                bool actual=(mc || downstream) && !cavity;
+                var entries=rejects.Concat(unmapped ? [] : dimensionalCounts).Concat(actual && !unmapped ? setup : []);
                 // Names need not be unique. A display label must never join two cavity or machine ids.
                 var grouped=entries.GroupBy(f=>(Label:Key(f), Id:dimension switch {
                     "Machine"=>f.Payload.MachineId, "Model" or "Cavity"=>f.Payload.ModelId, _=>null },
@@ -87,7 +89,7 @@ public sealed partial record ManagementReport
                     var made=g.Where(f=>f.Kind==RegisterKinds.Production).ToList();
                     var lost=Qty(g.Where(f=>f.Kind==RegisterKinds.Rejection && f.Payload.Category!=RejectCategory.Setting));
                     var picked=g.Where(f=>f.Payload.Category==RejectCategory.Setting);
-                    var d=ProductionRules.Net(made,mc && !cavity ? picked : []);
+                    var d=ProductionRules.Net(made,actual ? picked : []);
                     // Resolve by identifier. A real catalogue name can include a placeholder word.
                     bool known = g.All(f => dimension switch {
                         "Model" => f.Payload.ModelId is int id && names.ContainsKey(id),
@@ -97,12 +99,13 @@ public sealed partial record ManagementReport
                         "Customer" => f.Payload.ModelId is int id && !string.IsNullOrWhiteSpace(customer(id)),
                         _ => true
                     });
-                    var rate=unmapped || (!cavity && downstream) || !known ? null : Rate(lost,d);
-                    var check = unmapped ? "Mapping pending" : !cavity && downstream ? "Basis pending" :
+                    bool mixed=downstream && !cavity && ProductionRules.Classify(made.Select(f=>f.Payload))==ProductionRules.Basis.Mixed;
+                    var rate=unmapped || mixed || !known ? null : Rate(lost,d);
+                    var check = unmapped ? "Mapping pending" : mixed ? "Mixed basis" :
                         !known ? "Mapping pending" : code == Stages.Gdc ? CastingCoverage(g,cavity,idleGdc) :
                         mc && !cavity ? Coverage(g,idleMc) : d == null ? "Missing production" :
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
-                        lost > d ? "Check deductions" : cavity ? "Period comparison" : "Recorded";
+                        lost > d ? "Check deductions" : cavity || downstream ? "Period comparison" : "Recorded";
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
                     if (made.Any(f=>conflicts.Contains(f.SubmissionId)))
                         check = WithConflict(check);
@@ -154,10 +157,11 @@ public sealed partial record ManagementReport
             }
         }
 
-        definitions.Rows.Add(["PT and FI","Stage rejects","MC count shown","Gross/net pending"]);
+        definitions.Rows.Add(["PT and FI","Stage rejects","MC actual production excluding setting","Selected period, no cohort matching"]);
         definitions.Rows.Add(["Cavity rate","Stage rejects","Casting for same model and cavity","Selected period, no cohort matching"]);
         definitions.Rows.Add(["No production","Count on detection day","No daily rate","No automatic carry-forward"]);
         var bridge=Section("Plant Head review");
-        bridge.Detail("Reporting baseline","Status","Comparison").Rows.Add(["Provisional","Production-day start. Awaiting confirmation."]);
+        // R112 (plant reply D10): the Plant Head compares from the start of the production day.
+        bridge.Detail("Reporting baseline","Status","Comparison").Rows.Add(["Confirmed","Start of the production day"]);
     }
 }

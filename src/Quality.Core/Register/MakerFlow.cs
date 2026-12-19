@@ -86,7 +86,12 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
         kind == RegisterKinds.Rework && before is { CastingDate: null, CastingShift: null, CastingCell: null,
             MachineId: null, ModelId: null, DieId: null } && (before with { Remarks = p.Remarks }) == p;
 
-    public string? Check(RegisterOptions o, string stage, string kind, RegisterPayload p, DateOnly day, RegisterPayload? before)
+    /// <summary>R112 (plant reply A3): the allocation in force for <paramref name="day"/> at <paramref name="utc"/>: the day's own
+    /// rows and, before the daily update deadline, the previous day's rows restated for this day. Other days are unchanged.</summary>
+    public DailyCell[] Effective(RegisterOptions o, DateOnly day, DateTime utc) => !o.CarriesAllocation(day, utc) ? Assignments :
+        Assignments.Concat(Assignments.Where(a => a.Day == day.AddDays(-1)).Select(a => a with { Day = day })).Distinct().ToArray();
+
+    public string? Check(RegisterOptions o, string stage, string kind, RegisterPayload p, DateOnly day, RegisterPayload? before, DateTime? at = null)
     {
         if (LegacyNote(kind, p, before)) return null;
         if (kind == RegisterKinds.Rework)
@@ -106,7 +111,8 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
         if (before != null && p.CastingCell == before.CastingCell && p.MachineId == before.MachineId &&
             p.ModelId == before.ModelId && p.DieId == before.DieId && kind != RegisterKinds.Rework) return null;
         if (p.CastingCell == null || o.CastingCells?.Contains(p.CastingCell) != true) return "Check the casting cell.";
-        if ((o.RequireDailyAssignments || !o.Synthetic || Assignments.Length > 0) && !Assignments.Any(a => a.Day == day && a.Cell == p.CastingCell &&
+        var allocation = at is DateTime written ? Effective(o, day, written) : Assignments;
+        if ((o.RequireDailyAssignments || !o.Synthetic || Assignments.Length > 0) && !allocation.Any(a => a.Day == day && a.Cell == p.CastingCell &&
             a.MachineId == p.MachineId && (kind == RegisterKinds.Production && p.Produced == 0 ||
             a.ModelId == p.ModelId && a.DieId == p.DieId))) return "Check the daily cell, machine, model and cavity combination.";
         return null;

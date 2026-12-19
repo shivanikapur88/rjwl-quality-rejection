@@ -38,7 +38,11 @@ for(const hi of [false,true]) for(const stage of ['MC','GDC']){
  if(stage==='MC'){
    const pt=check([fact(100),fact(0),fact(null,'PT','S1','2036-09-01','CRAM')],null);
    const status=pt.find(row=>row[0]==='PT' && row[1]==='Model').at(-1);
-   assert.equal(status,hi?'गिनती में अंतर है · गणना का आधार तय होना बाकी है':'Conflicting counts · Basis pending');
+   assert.equal(status,hi?'गिनती में अंतर है':'Conflicting counts');
+   // R112 (plant reply C6): PT uses MC actual production excluding setting.
+   const rate=check([fact(100),fact(null,'MC','S1','2036-09-01','Setting'),fact(null,'PT','S1','2036-09-02','CRAM')],null)
+     .find(row=>row[0]==='PT' && row[1]==='Model');
+   assert.equal(JSON.stringify(rate.slice(3)),JSON.stringify([1,99,'1.01%',hi?'अवधि की तुलना':'Period comparison']));
  }
  if(stage==='MC')check([fact(1),fact(null,'MC','S1','2036-09-01','Setting')],zero);
 }

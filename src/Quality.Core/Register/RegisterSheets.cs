@@ -214,6 +214,15 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    /// <summary>R112 (plant reply D11): the rejections of one closed shop-shift that reached the server after it was closed, oldest
+    /// first, as rows of the "Received after shift close" detail (received time in plant time). Corrections and voided entries are left out.</summary>
+    public static IEnumerable<string[]> ReceivedAfterClose(IEnumerable<Submission> entries, int shop, DateOnly day, string shift, DateTime closedAt) =>
+        entries.Where(s => s.ShopId == shop && s.ProductionDate == day && s.ShiftCode == shift && s.AmendsSubmissionId == null &&
+                s.Kind == RegisterKinds.Rejection && s.Status != SubmissionStatus.Voided && s.CreatedAt > closedAt)
+            .OrderBy(s => s.CreatedAt)
+            .Select(e => new[] { day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), shift, e.StationCode,
+                e.CreatedAt.AddMinutes(330).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), e.Status, e.SubmissionId.ToString() });
+
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
         Func<int, string?> customer, decimal? target = null)
     {
@@ -256,10 +265,16 @@ public sealed class RegisterSheetsService
                 (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
         }
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
+        // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
+        var late = _options.ConfirmedRules ? report.Tables.Single(t => t.Name == "Open review")
+            .Detail("Received after shift close", "Day", "Shift", "Station", "Received IST", "Status", "Booking") : null;
         foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
-            var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
+            var close = await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode);
+            var status = close?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
+            else if (late != null && close?.ClosedAt is DateTime closedAt)
+                late.Rows.AddRange(ReceivedAfterClose(selected, k.ShopId, k.ProductionDate, k.ShiftCode, closedAt));
         }
         var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();

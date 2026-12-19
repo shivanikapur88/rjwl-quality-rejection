@@ -10,7 +10,7 @@ namespace Quality.Api.Controllers;
 
 [ApiController, Route("api/register/issues"), Authorize, RegisterGate]
 public sealed class RegisterIssuesController(RegisterService register, MasterDbContext db,
-    IRegisterStore store, ReportService reports, TimeProvider clock) : ApiControllerBase
+    IRegisterStore store, ReportService reports, TimeProvider clock, HoldClosure closure) : ApiControllerBase
 {
     public record NewIssue(Guid Id, string Station, DateOnly Date, string Shift, int Issue, string? Machine, string? Ref, int? ModelId = null);
     public record Resolution(string? Cavity, int? ModelId = null);
@@ -139,33 +139,8 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         return Ok(new { id });
     }
 
-    private sealed record Candidate(Guid BookingId, Guid EffectiveId, int EffectiveVersion, string? Machine,
-        DateOnly Date, string Shift, string? Defect, DateTime Created);
-
-    private async Task<Candidate?> Match(RegisterIssue item, Guid booking)
-    {
-        var root = await store.GetAsync(booking);
-        if (root == null || root.AmendsSubmissionId != null || root.IsReversal ||
-            root.ShopId != item.ShopId || root.StationCode != item.Station ||
-            root.ProductionDate < item.Date || (root.ProductionDate == item.Date && root.ShiftCode != item.Shift && root.Versions.Single(v => v.VersionNo == 1).Payload.DetectionSource != "hold") ||
-            root.Kind != RegisterKinds.Rejection || root.Status != SubmissionStatus.Approved ||
-            root.CreatedAt < item.Created || item.ModelId == null || item.Ref == null) return null;
-        // Never offer a previous use of a recycled tag, even on the same shift.
-        if (item.Ref != null && (await store.FindHoldAsync(item.ShopId, item.Ref.ToUpperInvariant(), booking)) is { } bound && bound.Id != item.Id)
-            return null;
-        var effective = (await store.ChainAsync(booking)).Where(x => x.AmendsSubmissionId != null &&
-            x.Status == SubmissionStatus.Approved && x.ApprovedAt != null)
-            .OrderBy(x => x.ApprovedAt).ThenBy(x => x.ApprovalSeq).LastOrDefault() ?? root;
-        var p = effective.ApprovedPayload;
-        if (p == null || effective.IsReversal || effective.ApprovedVersion is not int version ||
-            p.ModelId != item.ModelId || p.Quantity != 1 ||
-            !string.Equals(p.HoldTag?.Trim(), item.Ref, StringComparison.OrdinalIgnoreCase) ||
-            !(await store.GetModelsAsync()).Any(m => m.Id == item.ModelId &&
-                m.Dies.Any(d => d.Id == p.DieId && d.CavityNo == item.Cavity))) return null;
-        var machine = await register.MachineCodeForHoldAsync(p.MachineId);
-        if (item.Machine != null && item.Machine != machine) return null;
-        return new(booking, effective.SubmissionId, version, machine, root.ProductionDate, root.ShiftCode, p.Defect, root.CreatedAt);
-    }
+    // R112: one matching rule for the manual close and the close on approval.
+    private Task<HoldClosure.Candidate?> Match(RegisterIssue item, Guid booking) => closure.Match(item, booking);
 
     [HttpGet("{id:guid}/candidates")]
     public async Task<IActionResult> Candidates(Guid id)
@@ -176,7 +151,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         if (item == null) return NotFound();
         if (item.Resolved == null || item.FinishedAt != null) return Conflict();
         var rows = await store.ListAsync(new RegisterQuery([item.ShopId], item.Date, null, null, null, null, 0));
-        var eligible = new List<Candidate>();
+        var eligible = new List<HoldClosure.Candidate>();
         var used = (await db.RegisterIssues.Where(x=>x.ShopId==item.ShopId && x.Date>=item.Date && x.BookingId != null)
             .Select(x=>x.BookingId).ToListAsync()).ToHashSet();
         var tagged = rows.Where(x => x.Status == SubmissionStatus.Approved &&
@@ -187,7 +162,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
             var seen = new HashSet<Guid>();
             while (root.AmendsSubmissionId is Guid parent && seen.Add(parent) &&
                 rows.FirstOrDefault(x=>x.SubmissionId == parent) is Submission up) root = up;
-            if (used.Add(root.SubmissionId) && await Match(item, root.SubmissionId) is Candidate c) eligible.Add(c);
+            if (used.Add(root.SubmissionId) && await Match(item, root.SubmissionId) is { } c) eligible.Add(c);
         }
         if (ctx.StageTraceability && (eligible.Count > 1 || eligible.Count == 1 &&
             (item.Ref == null || !await register.UniqueHoldOwnerAsync(item.ShopId, item.Date, item.Shift,
@@ -207,7 +182,9 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         if (item == null) return NotFound();
         if (item.Resolved == null || request.Released == request.BookingId.HasValue) return Conflict();
         if (item.FinishedAt != null)
-            return item.FinishedBy == Me.Id && item.BookingId == request.BookingId && item.EffectiveId == request.EffectiveId && item.EffectiveVersion == request.EffectiveVersion ? Ok(new { id }) : Conflict();
+            // R112: a HOLD already closed on approval of this same booking answers the Quality Manager's own close.
+            return (item.FinishedBy == Me.Id || request.BookingId != null) && item.BookingId == request.BookingId &&
+                item.EffectiveId == request.EffectiveId && item.EffectiveVersion == request.EffectiveVersion ? Ok(new { id }) : Conflict();
         await using var tx = await db.Database.BeginTransactionAsync();
         if (request.BookingId is Guid booking)
         {
