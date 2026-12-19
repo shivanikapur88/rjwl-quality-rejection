@@ -220,6 +220,13 @@ public sealed partial class RegisterTests
             Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(f.Clock.Now), stint: stint)).Code);
             var after = DateTimeOffset.Parse("2036-09-17T04:31:00Z");
             Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(after), stint: stint, queuedAt: after)).Code);
+            // Sonnet review M-B: a save time outside the entry's own shift, or before its stint began, is not trusted. A 09:00 save
+            // claimed for a shift B entry, or a save from before this stint, is judged at receipt and needs today's allocation.
+            var early = DateTimeOffset.Parse("2036-09-17T03:30:00Z");   // 09:00 IST, before the stint started at 09:10
+            Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "A", RegisterKinds.Rejection, At(early), stint: stint, queuedAt: early)).Code);
+            var stintB = (await Start(op, "GDC-CAST", d, "B", f.G1)).Body.GetProperty("id").GetGuid();
+            Assert.Equal("maker_workflow", (await Submit(op, "GDC-CAST", d, "B", RegisterKinds.Rejection, At(saved) with { DetectionShift = "B" },
+                stint: stintB, queuedAt: saved)).Code);
         }
         finally { File.Delete(path); }
     }

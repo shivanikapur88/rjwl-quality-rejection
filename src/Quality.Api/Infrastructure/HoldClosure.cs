@@ -49,8 +49,8 @@ public sealed class HoldClosure(RegisterService register, MasterDbContext db, IR
             var tag = s.Versions.Single(v => v.VersionNo == 1).Payload.HoldTag?.Trim().ToUpperInvariant();
             if (string.IsNullOrEmpty(tag)) continue;
             try { await CloseAsync(s, tag, approver); }
-            // R112 (review M2): a busy chain lock (another close or correction) leaves the HOLD open; the approval already stands.
-            catch (Exception e) when (e is DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException or RegisterShiftBusyException)
+            // R112 (reviews M2 and Sonnet L1): any failure here, a busy lock included, leaves the HOLD open; the approval already stands.
+            catch (Exception e) when (e is not OperationCanceledException)
             {
                 db.ChangeTracker.Clear();
                 log.LogWarning(e, "HOLD for booking {Booking} left open for the Quality Manager.", s.SubmissionId);

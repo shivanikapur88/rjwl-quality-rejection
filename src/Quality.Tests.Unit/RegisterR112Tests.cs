@@ -39,6 +39,7 @@ public class RegisterR112Tests
         var row = report.Tables.Single(t=>t.Name=="Stage performance").Rows.Single(r=>(string)r[0]==stage);
         Assert.Equal(2L,row[1]);
         Assert.Equal(196L,row[2]);
+        Assert.Equal(4L,row[3]);   // Sonnet review L7: the setting deducted is shown
         Assert.Equal(1.02m,row[4]);
         Assert.Equal("Period comparison",row[5]);
         foreach (var dimension in new[]{"Model","Customer"})
@@ -58,6 +59,7 @@ public class RegisterR112Tests
         var report = Build(Count(196,gross:false), Loss(Stages.Machining,RejectCategory.Setting,4), Loss(Stages.Final,RejectCategory.CRAM,2));
         var row = report.Tables.Single(t=>t.Name=="Stage performance").Rows.Single(r=>(string)r[0]==Stages.Final);
         Assert.Equal(196L,row[2]);
+        Assert.Null(row[3]);   // a net count had nothing deducted
         Assert.Equal(1.02m,row[4]);
     }
 
@@ -111,6 +113,24 @@ public class RegisterR112Tests
         Assert.Contains(options.Maker.Effective(options,day,when), a => a == yesterday);
         // Without the confirmed plant rules nothing is carried.
         Assert.NotNull(options.Maker.Check(options with { ConfirmedRules=false },Stages.Gdc,RegisterKinds.Rejection,p,day,null,when));
+    }
+
+    // Sonnet review M-A: the trial readiness check honours the carried allocation at the time it is judged.
+    [Fact]
+    public void Trial_readiness_counts_the_carried_allocation_until_the_daily_update()
+    {
+        var day = new DateOnly(2036,9,2);
+        var options = new RegisterOptions(null,true,ConfirmedRules:true,CastingCells:["A"],
+            Maker:new MakerFlow([],[new(day.AddDays(-1),"A",21,1,5)]));
+        TrialCheck At(string utc) => TrialCheck.Inspect(options,day,["S1"],[new(1,"SYN-X",true,[new(5,1,"X",true)])],_=>"SYN-C",
+            [21],[31],Stages.Detection,castingRosters:new Dictionary<(string,string),IReadOnlyList<int>> { [("SYN-G","S1")]=[21] },
+            now:DateTime.Parse(utc,null,System.Globalization.DateTimeStyles.AdjustToUniversal));
+        var before = At("2036-09-02T04:10:00Z");   // 09:40 IST
+        var after = At("2036-09-02T04:35:00Z");    // 10:05 IST
+        Assert.Empty(before.AssignmentGaps);
+        Assert.DoesNotContain("Review daily assignments and idle machines", before.Issues);
+        Assert.Equal(new TrialAssignmentGap("SYN-G","S1"), Assert.Single(after.AssignmentGaps));
+        Assert.Contains("Review daily assignments and idle machines", after.Issues);
     }
 
     [Fact]

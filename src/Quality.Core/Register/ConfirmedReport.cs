@@ -111,7 +111,8 @@ public sealed partial record ManagementReport
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
                     if (made.Any(f=>conflicts.Contains(f.SubmissionId)))
                         check = WithConflict(check);
-                    if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:null,rate,check]);
+                    // R112 (Sonnet review L7): PT and FI show the setting deducted from their machining denominator (gross counts only).
+                    if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
                     else part.Rows.Add([dimension,g.Key.Label,lost,d,rate,cavity?"Casting by model and cavity":unmapped?"Machine link pending":mc?InputBasis(made):basis,check]);
                 }
             }

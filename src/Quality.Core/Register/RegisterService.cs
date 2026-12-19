@@ -1147,7 +1147,22 @@ public sealed class RegisterService
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
         if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
         var role = RoleOf(u);
-        if (_options.SupervisedTrial && role == RegisterRoles.Operator && !await ReadyForTrialAsync(r.ProductionDate))
+        // R112 (Sonnet review M-B): the save time of a rejection held on the tablet is trusted only when it falls in the entry's own
+        // production day and shift and inside the stint it names, the same bounds D11 applies to a late entry.
+        async Task<DateTime?> HeldAtAsync()
+        {
+            if (!_options.ConfirmedRules || r.AmendsSubmissionId != null || !ProductionRules.QueuedRejection(r) || _calendar is null) return null;
+            var saved = r.SavedAtUtc!.Value.UtcDateTime;
+            if (saved > Now) return null;
+            var local = (await _calendar.GetAsync()).Resolve(saved);
+            if (local.ProductionDate != r.ProductionDate || local.ShiftCode != r.ShiftCode) return null;
+            var stint = (await _store.ListAttendanceAsync(u.Id, station.ShopId, r.ProductionDate, r.ShiftCode))
+                .FirstOrDefault(a => a.Id == r.AttendanceId && a.StationCode == station.Code);
+            return stint != null && saved >= stint.StartedAt && !(Earliest(stint.HandoverAt, stint.EndedAt) is DateTime stop && saved >= stop) ? saved : null;
+        }
+        var heldAt = await HeldAtAsync();
+        // R112 (Sonnet review M-A): a held rejection meets the trial readiness check as it stood when it was saved.
+        if (_options.SupervisedTrial && role == RegisterRoles.Operator && !await ReadyForTrialAsync(r.ProductionDate, heldAt))
             return Fail<SubmitResult>(ErrorKind.Unavailable, "trial_not_ready", TrialNotReady);
         var amendment = r.AmendsSubmissionId is not null;
         Submission? amendTarget = null;
@@ -1229,9 +1244,9 @@ public sealed class RegisterService
             if (amendment && !r.IsReversal && r.Kind == RegisterKinds.LeakTest && await InForceAsync(amendTarget!, null) is var (inForceA, ownA)
                 && await LeakRetestAsync(r.Kind, r.Payload, amendTarget!.SubmissionId, inForceA, null, ownA) is { } leakA) return Fail<SubmitResult>(ErrorKind.Validation, "leak_retest", leakA);
             bool preserve = amendment && r.Kind == RegisterKinds.Rejection && RegisterValidation.HistoricalNote(r.Payload,original);
-            // R112 (review M1): a rejection held on the tablet is judged against the allocation in force when it was saved, the time
-            // D11 already trusts for it; a 09:30 save delivered at 10:05 keeps the previous day's carried allocation.
-            DateTime? written = !amendment && ProductionRules.QueuedRejection(r) && r.SavedAtUtc!.Value.UtcDateTime <= Now ? r.SavedAtUtc.Value.UtcDateTime : null;
+            // R112 (review M1): a rejection held on the tablet is judged against the allocation in force when it was saved (heldAt,
+            // bounded above); a 09:40 save delivered at 10:05 keeps the previous day's carried allocation.
+            var written = heldAt;
             var check = (preserve ? null : await CheckMachineAsync(station, r.ProductionDate, r.ShiftCode, r.Kind, r.Payload.MachineId)) ?? await CheckCastingAsync(station, r.Kind, r.Payload, r.ProductionDate, r.ShiftCode, amendment ? (await InForceAsync(amendTarget!, null)).InForce : null, r.Queued, writtenAt: written);
             if (check is { } bad) return Fail<SubmitResult>(KindOf(bad.Code), bad.Code, bad.Message, bad.Args);
         }
@@ -2712,13 +2727,13 @@ public sealed class RegisterService
     }
 
     private const string TrialNotReady = "Trial checks failed for this day. Ask the Quality Manager to check both shifts.";
-    private async Task<bool> ReadyForTrialAsync(DateOnly day)
+    private async Task<bool> ReadyForTrialAsync(DateOnly day, DateTime? at = null)
     {
         var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToArray();
-        return (await InspectTrialAsync(day, shifts, _options.TrialCustomer!)).ChecksPassed;
+        return (await InspectTrialAsync(day, shifts, _options.TrialCustomer!, at)).ChecksPassed;
     }
 
-    private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer)
+    private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer, DateTime? at = null)
     {
         var stations=(await _store.GetStationsAsync()).Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
         HashSet<int> casting=[], machining=[];
@@ -2733,7 +2748,7 @@ public sealed class RegisterService
                 if (s.Stage == Stages.Machining) machining.UnionWith(ids);
             }
         return TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
-            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters,Now);
+            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters,at ?? Now);
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)

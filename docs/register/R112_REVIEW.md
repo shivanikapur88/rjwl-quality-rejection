@@ -15,7 +15,7 @@ R112 applies five plant answers to the R111 clarification list. The codes are th
 ## C6: PT and FI percentages
 
 * The rate is stage rejects ÷ (machining gross − setting) over the selected period. Example: 200 gross, 4 setting and 2 PT rejects give 2 ÷ 196 = 1.02%. Machining MR does not reduce the PT and FI denominator. It is a period comparison. It is not matched to a cohort, so the rows are marked **Period comparison**.
-* Setting is deducted once. A historical net figure is not reduced again.
+* Setting is deducted once. A historical net figure is not reduced again. On the Stage performance table, the PT and FI rows show the setting deducted in the Setting column when the machining counts are gross; it is blank for net counts, where nothing was deducted.
 * If gross and net basis are mixed in the period, the rate is blank and the row reads **Mixed basis**. A missing count and a zero count stay distinct. Rejects above the actual production read **Check deductions**, and so does setting above the machining count (there is then no actual production to divide by). **Conflicting counts** still comes only from a zero and a positive count for the same machine.
 * Rows for individual machines still read **Mapping pending**. The plant has not yet linked downstream rejects to machining machines (A2 remains open).
 * In the report definitions, the PT and FI denominator now reads "MC actual production excluding setting".
@@ -38,7 +38,8 @@ Closure happens only when all of these hold:
 Behaviour:
 
 * The closure records the approver, the booking and the version in force. It is audited as `REGISTER_HOLD_CLOSED_ON_APPROVAL`.
-* It runs after the approval is saved, in its own transaction. If it cannot complete, the approval still stands and is answered OK, the HOLD stays open, and the Quality Manager closes it manually as before. This includes the case where another request holds the HOLD's lock for longer than the 10-second wait (for example a manual close or a correction at the same moment).
+* It runs after the approval is saved, in its own transaction. If it cannot complete for any reason, the approval still stands and is answered OK, the HOLD stays open, and the Quality Manager closes it manually as before. This includes the case where another request holds the HOLD's lock for longer than the 10-second wait (for example a manual close or a correction at the same moment). Each closure can wait up to 10 seconds per lock, so a group approval meeting several busy HOLDs can take noticeably longer.
+* A single approval cannot be replayed, so a HOLD left open after it stays open until closed by hand. A replayed group approval or group settle can close it.
 * A returned booking leaves the HOLD open.
 * If a Quality Manager presses Close HOLD for the same booking after the automatic closure, they get OK, not a conflict.
 
@@ -64,7 +65,8 @@ Once accepted:
 
 * Before 10:00 plant time on a production day, GDC entries are checked against both that day's allocation and the previous day's. From 10:00, only that day's allocation applies.
 * The same window applies to the readiness check and to the allocation the tablet receives in its context.
-* An entry is judged when it is received. A live punch uses the server time. A rejection held on the tablet uses its save time, under the same conditions D11 already trusts for it (queued, naming its stint, with a capture stamp no later than the save). A rejection saved at 09:40 under yesterday's allocation and delivered at 10:05 is therefore accepted. A punch made after 10:00, live or saved offline, needs that day's allocation.
+* An entry is judged when it is received. A live punch uses the server time. A rejection held on the tablet uses its save time, under the same bounds D11 applies: it is queued, names its stint, has a capture stamp no later than the save, and the save falls in the entry's own production day and shift, inside the stint it names and no later than the server clock. Otherwise the server time is used. A rejection saved at 09:40 under yesterday's allocation and delivered at 10:05 is therefore accepted. A punch made after 10:00, live or saved offline, needs that day's allocation.
+* Under `Register:SupervisedTrial`, the trial readiness check for such a held rejection is also taken at its save time, so the carried allocation counts there too.
 * Original entries are not rechecked against the allocation at approval, so an entry accepted at 09:30 stays valid after 10:00. An amendment is rechecked against the allocation in force when its version was written.
 * The carry is a plain union until the deadline. Two consequences need the plant's view (see Still open):
   * if the Section Incharge publishes a changed allocation before 10:00, the previous day's rows are still accepted until 10:00;
@@ -96,9 +98,13 @@ New tests:
   * a queued rejection accepted after close, and the refusals for live, late-saved, pre-stint and production entries;
   * no late acceptance without the confirmed rules;
   * a GDC rejection saved offline at 09:40 under the previous day's allocation and delivered at 10:05 being accepted, while live and offline punches made after 10:00 are refused;
+  * a held rejection whose save time is before its stint began, or claimed for another shift, being judged at receipt (refused with `maker_workflow`);
   * a busy HOLD lock during approval: the approval is answered OK, the HOLD stays open and can be closed by hand.
+* The unit tests also cover the trial readiness check counting the carried allocation at 09:40 and not at 10:05, and the PT and FI Setting column.
 
-Both of the last two tests were also run against the code without their fix, and failed as expected (`maker_workflow` on the delivered entry, and `shift_busy` on the approval).
+The allocation and busy-lock integration tests were also run against the code without their fixes, and failed as expected (`maker_workflow` on the delivered entry, a refusal missing for the out-of-shift save time, and `shift_busy` on the approval).
+
+Trial mode (`Register:SupervisedTrial`) is not switched on in any integration test, because a trial-ready day needs a full set of rosters, customers and an approved reference. Its readiness check is covered by unit tests only.
 
 The management report needs S1 and S2 shifts, which the shared integration database does not have. The "Received after shift close" rows are therefore covered by unit tests, and the API acceptance by integration tests.
 
@@ -114,6 +120,17 @@ A complete independent review of the R112 change found no High findings. The con
 | L4 | Setting above the machining count reads **Check deductions**, not **Missing production**, as the practice kit already does. |
 | Docs | The C6, B6, D11 and A3 sections above were corrected. |
 
+A second independent review (Sonnet) also found no High findings. Its confirmed findings were fixed:
+
+| Finding | Change |
+|---|---|
+| M-A | Under trial mode, a held rejection meets the trial readiness check at its save time, so the 09:40 case is no longer refused with `trial_not_ready`. |
+| M-B | The trusted save time is bounded to the entry's own day, shift and stint. |
+| L1 | Any failure while closing a HOLD after approval leaves it open; the approval is still answered OK. |
+| L2 | The code comment about replays was corrected. |
+| L7 | PT and FI show the setting deducted on the Stage performance table. The practice kit check was updated to match. |
+| Docs | The A3 and B6 sections above were corrected. |
+
 Left as they are, and noted here:
 
 * **L2.** D11 relies on the tablet's save time and capture stamp. The entry stays bounded to the operator's own stint and station. It is reviewed normally and listed for management by the server's received time.
@@ -121,6 +138,12 @@ Left as they are, and noted here:
 * **L5.** The practice kit does not close a HOLD on approval. Its HOLD stays open until closed by hand.
 * **L7.** An automatic closure is recorded under the final approver.
 * **L8.** The unused "Basis pending" label is still in the label lists.
+* From the second review:
+  * **M-C.** A late rejection at a GDC station changes a closed shift's totals but is not listed for management (see L3). Listing it needs a report change across shops; it waits for the owner's decision.
+  * The manual Close HOLD answers OK to any Quality Manager who can see the HOLD when the booking and version match, even when someone else closed it. It changes nothing.
+  * The automatic closure reads the HOLD tag from version 1 and matches against the approved version. If a correction changes the approved booking so it no longer matches, nothing is closed.
+  * The plant offset of 5 h 30 min is fixed in the deadline and the report's received time, while the shift calendar has its own zone setting. This is correct for IST.
+  * The practice kit deducts setting from every machining count. It has no net or mixed basis, unlike the server.
 
 ## Still open
 

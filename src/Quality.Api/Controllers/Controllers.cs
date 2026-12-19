@@ -734,7 +734,8 @@ public sealed class RegisterController : ApiControllerBase
         if (result.Value is { } view) await Closure.AfterApprovalAsync([view.Submission], Me.Id);
         return WithRequest(Map(result), new { action = "decision", submissionId = id, version = r.Version, decision = r.Decision });
     }
-    // R112 (plant reply B6): after any approval, close the HOLD its rejection carries. A replayed answer settles a lost close.
+    // R112 (plant reply B6): after any approval, close the HOLD its rejection carries. A replayed group or settle answer can close it
+    // again; a single decision cannot be replayed, so a HOLD left open after it is closed by hand.
     private Quality.Api.Infrastructure.HoldClosure Closure => HttpContext.RequestServices.GetRequiredService<Quality.Api.Infrastructure.HoldClosure>();
 
     /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
