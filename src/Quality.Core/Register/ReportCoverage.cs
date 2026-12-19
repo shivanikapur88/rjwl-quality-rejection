@@ -17,6 +17,16 @@ public sealed partial record ManagementReport
             casting ? f.Payload.CastingCell : null));
     }
 
+    // A historical zero and a positive count on one machine and shift
+    // need reconciliation. Preserve both counts and never move a loss.
+    private static bool ConflictingCounts(IEnumerable<PostedFact> facts, Func<PostedFact,bool> idleAt)
+    {
+        var counts = facts.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId > 0);
+        return counts.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.MachineId))
+            .Any(g => g.Any(f => f.Payload.Produced > 0) &&
+                (g.Any(f => f.Payload.Produced == 0) || g.Any(idleAt)));
+    }
+
     internal static string Coverage(IEnumerable<PostedFact> source, Func<PostedFact,bool>? idleAt = null)
     {
         var facts = source.ToArray();
@@ -24,6 +34,7 @@ public sealed partial record ManagementReport
         var basis = ProductionRules.Classify(facts.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload));
         if (basis == ProductionRules.Basis.Mixed) return "Mixed basis";
         idleAt ??= IdleLookup(facts);
+        if (ConflictingCounts(facts, idleAt)) return "Conflicting counts";
         bool missing = false, excess = false, zeroLoss = false, idle = false;
         foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId)))
         {
@@ -33,7 +44,6 @@ public sealed partial record ManagementReport
             if ((lost > 0 || setting) && (idleAt(cell.First()) ||
                 cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced == 0))) zeroLoss = true;
             else if (!cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue)) missing = true;
-            else if (actual == 0 && lost > 0) zeroLoss = true;
             else if (actual == null || lost > actual) excess = true;
             else if (actual == 0 && !setting) idle = true;
         }
@@ -45,6 +55,7 @@ public sealed partial record ManagementReport
     // apply this same-shift test to downstream losses against casting output.
     private static string CastingCoverage(IEnumerable<PostedFact> rows, bool cavity, Func<PostedFact,bool> idleAt)
     {
+        if (ConflictingCounts(rows, idleAt)) return "Conflicting counts";
         bool excess = false, zeroLoss = false, idle = false, positive = false;
         foreach (var cell in rows.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.CastingCell,
                      f.Payload.MachineId, f.Payload.ModelId, f.Payload.DieId)))

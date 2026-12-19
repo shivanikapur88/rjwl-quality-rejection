@@ -1,5 +1,9 @@
-R106    |    SHOP-FLOOR REVIEW
+R108    |    SHOP-FLOOR REVIEW
 Synthetic practice only    •    No installation required
+
+    Sample machines and defect options. No daily assignments.
+    Handover is simulated. Practice totals reset on reload.
+    The PDFs and downloaded workbooks are fixed examples.
 
 1   Extract the folder. Open 01-TRY-IN-BROWSER.html in Chrome or Edge.
     Use the operator form below the instructions. If local HTML is blocked

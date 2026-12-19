@@ -34,6 +34,14 @@ Object.assign(c,{confirmedRules:true,castingCells:data.reviewCells || ['SYN-CELL
 for (const st of data.stations)st.kinds=st.kinds.filter(k=>k!=='Transfer');
 const hindi=localStorage.getItem('qr.register.lang')==='hi';
 const msg=(en,hi)=>hindi?hi:en;
+$('reviewProfile').textContent = [
+ msg('Offline practice · Simulated handover','ऑफ़लाइन अभ्यास · शिफ्ट सौंपने का अभ्यास'),
+ data.reviewCells ? msg('Private static roster','निजी स्थिर सूची') : msg('Sample roster','नमूना सूची'),
+ msg('No daily assignments. PO, PT and FI machines and defect options are examples.',
+     'दैनिक सूची उपलब्ध नहीं है। PO, PT और FI की मशीनें और डिफ़ेक्ट विकल्प उदाहरण हैं।'),
+ msg('Practice totals update here until reload. Excel downloads and PDFs are fixed examples.',
+     'पेज फिर खोलने तक अभ्यास के कुल यहाँ बदलते हैं। एक्सेल और पीडीएफ स्थिर उदाहरण हैं।')
+].join(' · ');
 if(hindi){
  const put=(sel,text)=>document.querySelector(sel).textContent=text;
  put('.trybar b',document.querySelector('.trybar b').textContent.split(' · ')[0]+' · ऑपरेटर अभ्यास');
@@ -82,6 +90,24 @@ function percentage(e,d){
  const scaled=(BigInt(e)*20000n+BigInt(d))/(2n*BigInt(d));
  return (scaled/100n)+'.'+String(scaled%100n).padStart(2,'0');
 }
+// Compare both unresolved downstream bases without writing any report state.
+$('compareTitle').textContent=msg('PT and FI · Compare production bases','PT और FI · उत्पादन के आधार की तुलना');
+$('compareNote').textContent=msg('Illustration only. Neither basis has been approved. Use invented values for one stage. These figures never enter a report.',
+ 'केवल उदाहरण। किसी भी आधार को मंज़ूरी नहीं मिली है। एक चरण के लिए काल्पनिक गिनती भरें। ये आँकड़े रिपोर्ट में नहीं जाएँगे।');
+$('basisA').textContent=msg('Total machined','कुल मशीनिंग');
+$('basisC').textContent=msg('Setting wheels','सेटिंग के पहिए');
+$('basisLoss').textContent=msg('PT or FI rejects','PT या FI रिजेक्ट');
+function compareBases(){
+ const [a,c,n]=['basisGross','basisSetup','basisRejects'].map(k=>$(k).valueAsNumber);
+ const rate=d=>d>0? n+' ÷ '+d+' = '+percentage(n,d)+'%':'—';
+ const bad=![a,c,n].every(k=>Number.isSafeInteger(k)&&k>=0)||c>a;
+ $('basisResult').textContent=bad?msg('Use whole counts. Setting cannot exceed total machined.',
+   'पूरी गिनती भरें। सेटिंग कुल मशीनिंग से अधिक नहीं हो सकती।'):
+   msg('Gross','कुल')+' · '+rate(a)+'   /   '+msg('After setting','सेटिंग घटाकर')+' · '+rate(a-c)+
+   (n>a-c?msg(' · Check production and timing.',' · उत्पादन और समय जाँचें।'):'');
+}
+for(const key of ['basisGross','basisSetup','basisRejects'])$(key).oninput=compareBases;
+compareBases();
 function recalc(){
  const a=$('gross').valueAsNumber, b=$('rejects').valueAsNumber, k=$('setting').valueAsNumber;
  $('result').textContent=[a,b,k].every(Number.isSafeInteger)&&a>=b&&b>=k&&k>=0&&a>k?'D = '+(a-k)+'  ·  E = '+(b-k)+msg('  ·  Final rejection ','  ·  अंतिम रिजेक्शन ')+percentage(b-k,a-k)+msg('%  ·  Balance after these deductions ','%  ·  कटौती के बाद शेष ')+(a-b):msg('Check A ≥ B ≥ C ≥ 0 and A > C. Use whole wheels.','A ≥ B ≥ C ≥ 0 और A > C जाँचें। पूरे पहिए गिनें।');
@@ -113,9 +139,9 @@ function stageRates(idle){
      const key=JSON.stringify([st.stage,dimension,label]);
      if(!groups.has(key))groups.set(key,new Map());
      const cells=groups.get(key), id=JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.modelId,st.stage==='GDC'?p.dieId:null,p.castingCell??null]);
-     if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0,seen:idle.has(idleKey(s,p))});
+     if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0,recorded:false,seen:idle.has(idleKey(s,p))});
      const cell=cells.get(id);
-     if(s.kind==='Production'){cell.made+=p.produced;cell.seen=true;}
+     if(s.kind==='Production'){cell.made+=p.produced;cell.seen=cell.recorded=true;}
      else if(st.stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
      else if(st.stage!=='MC'||p.category==='MR')cell.qty+=p.quantity;
    }
@@ -128,7 +154,11 @@ function stageRates(idle){
    const den=dim==='Machine' && source!==stage ? null : groups.get(JSON.stringify([source,dim,label]));
    let count=0,units=0;
    for(const cell of cells.values())count+=cell.qty;
-   if(den)for(const cell of den.values())units+=cell.made-(stage==='MC'&&!cavity?cell.setup:0);
+   // A machine-only idle entry can explain a warning, never a model count.
+   const counts=den ? [...den.values()].filter(x=>x.recorded) : [];
+   const input=counts.reduce((sum,x)=>sum+x.made,0);
+   units=input;
+   if(input && stage==='MC' && !cavity) for(const cell of den.values()) units-=cell.setup;
    const observed=Array.from(cells.values());
    let check=null;
    if(stage==='GDC'||stage==='MC'&&!cavity){
@@ -139,7 +169,7 @@ function stageRates(idle){
      else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
      else check=msg('Recorded','दर्ज है');
    }
-   output.push([stage,dim,label,count,units>0?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
+   output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
 
  }
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);
@@ -147,6 +177,7 @@ function stageRates(idle){
 function calc(){
  const idle=idleCounts();
  stageRates(idle);
+ let recordedIdle=false;
  const rows=[],cav=new Map(),byModel=new Map(),tot=new Map(), buckets=new Map();
  function counts(map,key){if(!map.has(key))map.set(key,columns.map(()=>0));return map.get(key)}
  for(const {submission:s,found} of list){
@@ -155,10 +186,10 @@ function calc(){
   rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.castingShift,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations,p.castingCell]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
   const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId,p.machineId]);
-  if(s.kind==='Production' && p.produced===0 && p.modelId==null)continue;
-  if(!buckets.has(key))buckets.set(key,{model,values:[0,0,0,idle.has(idleKey(s,p))]});
+  if(s.kind==='Production' && p.produced===0 && p.modelId==null){recordedIdle=true;continue;}
+  if(!buckets.has(key))buckets.set(key,{model,recorded:false,values:[0,0,0,idle.has(idleKey(s,p))]});
   const t=buckets.get(key).values;
-  if(s.kind==='Production'){t[0]+=p.produced;t[3]=true;continue;}
+  if(s.kind==='Production'){t[0]+=p.produced;t[3]=true;buckets.get(key).recorded=true;continue;}
   const set=p.category==='Setting',i=columns.indexOf(set?'SETTING':p.defect);
   if(i<0){$('activity').textContent='Unmapped defect. Check the practice entry.';continue;}
   t[1]+=p.quantity;if(set)t[2]+=p.quantity;
@@ -169,32 +200,38 @@ function calc(){
  // A missing count leaves the shift review incomplete.
 
  const warnings=new Set();
- for(const {model,values:[n,b,k,seen]} of buckets.values()){
+
+ for(const {model,recorded,values:[n,b,k,seen]} of buckets.values()){
    if(!seen)warnings.add(msg('Missing production','उत्पादन दर्ज नहीं है'));
    else if(!n&&b)warnings.add(msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'));
    else if(b>n)warnings.add(msg('Check deductions','कटौती जाँचें'));
    else if(!n)warnings.add(msg('Zero production','शून्य उत्पादन'));
-   if(!tot.has(model))tot.set(model,[0,0,0,true]);
+   if(!tot.has(model))tot.set(model,[0,0,0,false]);
    const t=tot.get(model);
    t[0]+=n;t[1]+=b;t[2]+=k;
-   t[3]=t[3]&&seen;
+   t[3]=t[3]||recorded;
  }
+ if(recordedIdle && !warnings.size)warnings.add([...buckets.values()].some(x=>x.values[0]>0)?msg('Includes zero','शून्य शामिल है'):msg('Zero production','शून्य उत्पादन'));
  let note=$('practiceCoverage');
  if(!note){
    note=document.createElement('p');note.id='practiceCoverage';note.setAttribute('role','status');
    note.className='note warn';$('formula').before(note);
  }
  note.hidden=!warnings.size;
- note.textContent=[...warnings].join(' · ')+(warnings.size?msg('. Check the machine, model and shift before using rates.','। दर का उपयोग करने से पहले मशीन, मॉडल और शिफ्ट जाँचें।'):'');
+ note.textContent=[...warnings].join(' · ')+(warnings.size?msg('. Rates with missing or conflicting counts are provisional. Check the machine, model and shift.','। अधूरी या गलत गिनती पर दर अस्थायी है। मशीन, मॉडल और शिफ्ट जाँचें।'):'');
  const customers=new Map();
  for(const [name,t] of tot){
    const key=data.models.find(x=>x.modelName===name)?.customer || 'SYN-CUSTOMER-'+({'SYN-MODEL-A':'1','SYN-MODEL-B':'2'}[name]||'3');
-   if(!customers.has(key))customers.set(key,[0,0,0,true]);
-   const g=customers.get(key);for(let i=0;i<3;i++)g[i]+=t[i];g[3]=g[3]&&t[3];
+   if(!customers.has(key))customers.set(key,[0,0,0,false]);
+   const g=customers.get(key);for(let i=0;i<3;i++)g[i]+=t[i];g[3]=g[3]||t[3];
  }
- const grand=[0,0,0,!!tot.size];
- for(const t of tot.values()){for(let i=0;i<3;i++)grand[i]+=t[i];grand[3]=grand[3]&&t[3];}
- render('formula',['Model / customer','A','B','C','D','E','MR balance','Final %'],[...tot,...customers,['Overall',grand]].map(([name,[a,b,k,ok]])=>[name,ok?a:null,b,k,ok&&a>=k?a-k:null,b-k,ok&&a>=b?a-b:null,ok&&a>k?percentage(b-k,a-k)+'%':null]));
+ const grand=[0,0,0,recordedIdle];
+ for(const t of tot.values()){for(let i=0;i<3;i++)grand[i]+=t[i];grand[3]=grand[3]||t[3];}
+ render('formula',['Model / customer','A','B','C','D','E','MR balance','Final %'],[...tot,...customers,['Overall',grand]].map(([name,[a,b,k,ok]])=>{
+   const actual=!ok ? null : a===0 ? 0 : a>=k ? a-k : null;
+   return [name,ok?a:null,b,k,actual,b-k,actual!==null && actual>=b-k?actual-(b-k):null,
+     actual>0?percentage(b-k,actual)+'%':null];
+ }));
 }
 $('shiftView').onchange=calc;calc();
 const issues=[];
@@ -258,7 +295,14 @@ window.fetch=async (url,o={})=>{
  const conflict=()=>ok({code:'production_already_recorded',title:msg('Count already recorded. Correct the existing count.','गिनती दर्ज है। मौजूदा गिनती सुधारें।')},409);
  function valid(s,v){
    const st=data.stations.find(x=>x.code===s.stationCode);
-   if(!st?.kinds.includes(s.kind))return false;
+   if(!st?.kinds.includes(s.kind) || !v)return false;
+   // Validate corrections before replacing the stored version or redrawing the ledger.
+   if(['Production','Rejection'].includes(s.kind) && !find(st.machines,v.machineId))return false;
+   const model=find(data.models,v.modelId);
+   if(v.modelId!=null && !model?.isActive)return false;
+   if(v.dieId!=null && !model?.dies.some(d=>d.id===v.dieId && d.isActive))return false;
+   if(s.kind==='Production' && (!Number.isSafeInteger(v.produced) || v.produced<0 ||
+     (v.produced>0 && (!model || (st.stage==='GDC' && !v.dieId)))))return false;
    if(data.reviewCells && st.stage==='GDC' && ['Production','Rework','Rejection'].includes(s.kind) &&
       !st.machines.some(m=>m.id===v.machineId && m.reviewCell===v.castingCell))return false;
    if(s.kind==='Production')return st.stage==='MC'?v.grossMachining===true:st.stage==='GDC'&&c.castingCells.includes(v.castingCell);
@@ -275,7 +319,8 @@ window.fetch=async (url,o={})=>{
    }
    if(s.kind!=='Rejection')return true;
    const age=(Date.parse(s.productionDate)-Date.parse(v.castingDate))/86400000;
-   return v.quantity===1&&v.machineId&&v.modelId&&v.dieId&&age>=0&&age<=366&&
+   return !(age===0 && s.shiftCode==='S1' && v.castingShift==='S2') &&
+     v.quantity===1&&v.machineId&&v.modelId&&v.dieId&&age>=0&&age<=366&&
      ['S1','S2'].includes(v.castingShift)&&v.detectedLocal&&v.deviceCapturedAt&&v.detectionShift===s.shiftCode;
  }
  if(p.endsWith('/versions')){
@@ -283,6 +328,8 @@ window.fetch=async (url,o={})=>{
  if(!r||r.submission.currentVersion!==b.expectedVersion)return ok({title:'Practice entry changed.'},409);
  const s=r.submission;
  if(!valid(s,b.payload))return ok({code:"validation"},400);
+ if(s.kind==='Rejection' && ['detectedLocal','deviceCapturedAt','detectionShift','detectionSource']
+     .some(k=>(b.payload[k]??null)!==(s.versions.at(-1).payload[k]??null)))return ok({code:'validation'},400);
  if(!holdOk(s,b.payload,s.versions.at(-1).payload))return ok({code:'hold_mismatch',args:[]},409);
  if(duplicate(s,b.payload))return conflict();
  s.currentVersion++;

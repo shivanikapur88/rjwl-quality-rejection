@@ -1,5 +1,6 @@
 namespace Quality.Core.Register;
 
+public sealed record TrialAssignmentGap(string Station, string Shift);
 public sealed record TrialRoster(string Station, string Stage, string Shift, bool Available);
 
 // A diagnostic for the selected day. It cannot activate a profile, approve
@@ -8,10 +9,12 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
     int MissingCustomers, int InvalidLinks, int UnassignedMachines, string[] Issues)
 {
     public TrialRoster[] RosterGaps { get; init; } = [];
+    public TrialAssignmentGap[] AssignmentGaps { get; init; } = [];
     public bool ChecksPassed => Issues.Length == 0;
     public static TrialCheck Inspect(RegisterOptions options, DateOnly day, IEnumerable<string> shifts,
         IReadOnlyList<ModelInfo> models, Func<int,string?> customer, HashSet<int> casting, HashSet<int> machining,
-        IEnumerable<string> stages, IReadOnlyList<TrialRoster>? rosters = null)
+        IEnumerable<string> stages, IReadOnlyList<TrialRoster>? rosters = null,
+        IReadOnlyDictionary<(string Station,string Shift),IReadOnlyList<int>>? castingRosters = null)
     {
         var issues = new List<string>();
         if (!options.ConfirmedRules || options.MonthEndProblem()!=null || !options.LeakNoRetest ||
@@ -48,18 +51,30 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
         // The approved copy is maintained independently of the active file.
         // Daily assignments may change without changing the operation list.
         var reference = options.ApprovedMaker?.Operations;
-        if (reference == null || reference.Length != ops.Length || !ops.Zip(reference).All(pair =>
+        if (options.Maker?.SameSource(options.ApprovedMaker) == true || reference == null || reference.Length != ops.Length || !ops.Zip(reference).All(pair =>
                 pair.Second != null && pair.First.Point == pair.Second.Point && pair.First.Name == pair.Second.Name &&
                 pair.Second.Causes != null && pair.First.Causes.SequenceEqual(pair.Second.Causes)))
             issues.Add("Check the approved rework operations and causes");
         var daily = options.Maker?.Assignments.Where(x=>x.Day==day).ToArray() ?? [];
         var cells = options.CastingCells ?? [];
         var pairs=active.SelectMany(m=>m.Dies.Where(d=>d.IsActive).Select(d=>(m.Id,d.Id))).ToHashSet();
-        int invalid=daily.Count(x=>!cells.Contains(x.Cell) || !casting.Contains(x.MachineId) || !pairs.Contains((x.ModelId,x.DieId)));
-        int uncovered=casting.Except(daily.Select(x=>x.MachineId)).Count();
+        // A link to a retired cavity does not cover a machine. A combination
+        // usable at one station need not be selectable at another.
+        var usable = daily.Where(x => cells.Contains(x.Cell) && casting.Contains(x.MachineId) &&
+            pairs.Contains((x.ModelId,x.DieId))).ToArray();
+        var assigned = usable.Select(x => x.MachineId).ToHashSet();
+        int invalid = daily.Length - usable.Length;
+        int uncovered = casting.Except(assigned).Count();
+        var blocked = new List<TrialAssignmentGap>();
+        if (castingRosters != null)
+            foreach (var (key, ids) in castingRosters)
+                if (ids.Count != 0 && !ids.Any(assigned.Contains))
+                    blocked.Add(new(key.Station,key.Shift));
+        if (blocked.Count > 0) issues.Add("No usable daily casting assignment for these stations and shifts");
         if (casting.Count==0 || machining.Count==0 || invalid>0) issues.Add("Check machine and model links");
-        if (daily.Length==0 || uncovered!=0 || cells.Except(daily.Select(x=>x.Cell)).Any())
+        if (usable.Length==0 || uncovered!=0 || cells.Except(usable.Select(x=>x.Cell)).Any())
             issues.Add("Review daily assignments and idle machines");
-        return new(day,ops.Length,choices,daily.Length,missing,invalid,uncovered,issues.ToArray()) { RosterGaps = gaps.ToArray() };
+        return new(day,ops.Length,choices,daily.Length,missing,invalid,uncovered,issues.ToArray())
+            { RosterGaps = gaps.ToArray(), AssignmentGaps = blocked.ToArray() };
     }
 }

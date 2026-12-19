@@ -2752,8 +2752,13 @@ async function main() {
     await startShift(t1, { station: 'MC-LINE', shift: 'C', date: D2, machines: [M['SYN-M1']] });
     const cnc2 = (await openTwo() || {}).id;
     await closeMyShift(t1);
+    // The pending result and cancellation each redraw handover. The toast
+    // precedes the first redraw, so capture each outgoing card separately.
+    const beforePending = await t1.locator('[data-close-guard=close]').elementHandle();
     const n2 = closes.length; await pressClose();
     const bPending = await toastLike(t1, /earlier Close of your shift has no answer from the server yet/, 15000);
+    await t1.waitForFunction(old => !old.isConnected, beforePending, { timeout: 15000 });
+    await t1.locator('#closePending').waitFor({ state: 'visible', timeout: 15000 });
     const bAfter = { posts: closes.length - n2, mark: await markTwo(t1) };
     const oldClose = await t1.locator('[data-close-guard=close]').elementHandle();
     await t1.getByRole('button', { name: 'Cancel the Close' }).click(); await t1.waitForSelector('#dlg[open]'); await t1.click('#dlgOk');

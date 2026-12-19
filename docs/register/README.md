@@ -1705,3 +1705,11 @@ See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handl
 ## R106
 
 [Idle production, historical corrections, approved rework and regression checks](R106_REVIEW.md).
+
+## R107
+
+[Production coverage, trial checks, daily assignments, the adjustment review and offline practice](R107_REVIEW.md).
+
+## R108
+
+[Daily assignment diagnostics, private master comparisons and open decisions](R108_REVIEW.md).

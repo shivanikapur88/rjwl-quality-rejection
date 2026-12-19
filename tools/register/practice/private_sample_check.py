@@ -36,6 +36,18 @@ def check(kit, work):
         stage(work/'models.xlsx',work/'machines.xlsx',work/'staged.xlsx')
     prepare()
     build(kit,work/'staged.xlsx',work/'review.html')
+    template=Workbook()
+    for row in range(5,208):
+        template.active.cell(row,1,'---')
+        template.active.cell(row,23,f'=SUM(C{row}:V{row})')
+    for expected,cavity in [('Matched','01'),('Master only','1')]:
+        template.active['A5']='SYN-M123'
+        template.active['B5']=cavity
+        template.save(work/'mr.xlsx')
+        target=work/f'pair-{cavity}.html'
+        build(kit,work/'staged.xlsx',target,work/'mr.xlsx')
+        page=json.JSONDecoder().raw_decode(target.read_text().split('const data=',1)[1])[0]
+        assert page['mrCompared'] and page['models'][0]['dies'][0]['mrMatch']==expected
     counts=json.loads((work/'review.counts.json').read_text())
     assert counts['machines']['GDC']==counts['machines']['MC']==1
     html=(work/'review.html').read_text()
@@ -47,7 +59,7 @@ def check(kit, work):
             expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
             assert [m['code'] for m in station['machines']]==[expected]
     assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
-    assert 'PRIVATE · R106 · OFFLINE' in html
+    assert 'PRIVATE · R108 · OFFLINE' in html
     assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
     for invalid in ['SYN-G123','Machine','7']:
         sheet.append(['SYN','SYN-LINE',invalid])

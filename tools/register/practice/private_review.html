@@ -10,13 +10,33 @@
 .machineFind{display:block;margin:8px 0}
 .machineFind+div.choices{max-height:18rem;overflow:auto;padding:5px}
 .machineFind+div.choices [hidden]{display:none!important}
+#privateReview select,#privateReview button{font:inherit;min-height:48px;width:100%;box-sizing:border-box;border:1px solid #829cb2;border-radius:6px;padding:8px;background:white;color:#102e47}
+#privateReview .pairGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+#privateReview .pairGrid label{min-width:0}
+#privateReview .pairGrid span{display:block;font-weight:600;padding:4px 0}
+#privateReview :focus-visible{outline:3px solid #f9bd47;outline-offset:3px}
+#privateReview details{border-top:1px solid #56738b;margin-top:10px}
+#privateReview #pairResult{background:#e1f6f2;color:#0d3844;border-left:5px solid #33b19c;padding:12px}
+#privateReview #pairResult.attention{background:#ffefc5;color:#492f00;border-color:#edae28}
 </style>
-<strong>PRIVATE · R106 · OFFLINE</strong>
+<strong>PRIVATE · R108 · OFFLINE</strong>
 <h2 id="privateTitle">Master review</h2>
 <div id="privateScope"></div>
 <details><summary id="reviewToggle"></summary>
 <label><span id="reviewLabel"></span><input type="search" id="lookup" autocomplete="off"></label>
 <div id="matchCount" role="status"></div>
 <ul id="matches" tabindex="0" aria-labelledby="reviewToggle"></ul>
+</details>
+<details id="assignmentReview">
+<summary id="pairTitle"></summary>
+<p id="pairNote"></p>
+<div class="pairGrid">
+<label><span id="cellCaption"></span><select id="pairCell"></select></label>
+<label><span id="machineCaption"></span><select id="pairMachine"></select></label>
+<label><span id="modelCaption"></span><select id="pairModel"></select></label>
+<label><span id="dieCaption"></span><select id="pairDie"></select></label>
+</div>
+<p id="pairResult" role="status"></p>
+<button type="button" id="clearPair"></button>
 </details>
 </section>

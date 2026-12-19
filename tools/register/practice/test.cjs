@@ -141,7 +141,9 @@ const {chromium}=require('playwright');
 
    for(const view of ['S2','S1+S2']){
      await page.selectOption('#shiftView',view);
-     ok.deepEqual(await page.locator('#formula td:last-child').allTextContents(),['–','–','–']);
+     // The combined view shows the same provisional 2 / 49 as Excel.
+     ok.deepEqual(await page.locator('#formula td:last-child').allTextContents(),Array(3).fill(view==='S2'?'–':'4.08%'));
+     ok.match(await page.locator('#practiceCoverage').innerText(),/Missing production/);
      ok.equal(await page.locator('#formula tr').last().locator('td').nth(5).textContent(),view==='S2'?'1':'2');
    }
    await page.selectOption('#shiftView','S1');

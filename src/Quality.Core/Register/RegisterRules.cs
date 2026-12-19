@@ -215,7 +215,12 @@ public static class MachineShiftState
     public static bool IsException(string s) => s is CountMissing or ZeroRejectsUnconfirmed or Conflict;
 }
 
-public sealed record MachineShiftRow(int MachineId, string State, long? Produced, int Rejects);
+public sealed record MachineShiftRow(int MachineId, string State, long? Produced, int Rejects)
+{
+    public long Setting { get; init; }
+    public long Mr { get; init; }
+    public long Cram { get; init; }
+}
 
 public static class MachineShiftRules
 {
@@ -232,12 +237,19 @@ public static class MachineShiftRules
             var rejects = shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection && f.Payload.MachineId == m && RejectCategory.CountsAsRejection(f.Payload.Category)).Sum(f => f.Payload.Quantity ?? 0);
             long? produced = prod.Count == 0 ? null : prod.Sum(f => (long)(f.Payload.Produced ?? 0));
             var ran = prod.Where(f => f.Payload.Produced > 0).ToList();
+            long Loss(string category) => shiftFacts.Where(f => f.Kind == RegisterKinds.Rejection &&
+                f.Payload.MachineId == m && f.Payload.Category == category).Sum(f => (long)(f.Payload.Quantity ?? 0));
+            long setting = Loss(RejectCategory.Setting), mr = Loss(RejectCategory.MR);
             var state = produced is null ? MachineShiftState.CountMissing
+                : ran.Count > 0 && prod.Any(f => f.Payload.Produced == 0) ? MachineShiftState.Conflict
+                : setting > 0 && (produced == 0 || (ProductionRules.Classify(prod.Select(f => f.Payload)) == ProductionRules.Basis.Gross &&
+                    setting + mr > produced)) ? MachineShiftState.Conflict
                 : rejects > 0 && (rejects > produced.Value || ran.Any(f => f.Payload.NoRejectsConfirmed == true)) ? MachineShiftState.Conflict
                 : produced == 0 ? MachineShiftState.ConfirmedZeroProduction
                 : rejects > 0 ? MachineShiftState.RanWithRejects
                 : ran.All(f => f.Payload.NoRejectsConfirmed == true) ? MachineShiftState.RanConfirmedZero : MachineShiftState.ZeroRejectsUnconfirmed;
-            rows.Add(new MachineShiftRow(m, state, produced, rejects));
+            rows.Add(new MachineShiftRow(m, state, produced, rejects)
+                { Setting = setting, Mr = mr, Cram = Loss(RejectCategory.CRAM) });
         }
         return rows;
     }

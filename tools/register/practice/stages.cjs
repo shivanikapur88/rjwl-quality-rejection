@@ -53,6 +53,12 @@ const assert=require('node:assert/strict');
     await p.evaluate(async()=>{
      const saved=await (await fetch('/api/register/submissions?from=2026-12-14&shift=S1')).json();
      const entry=saved.find(x=>x.submission.kind==='Rejection').submission;
+     const change=payload=>fetch('/api/register/submissions/'+entry.submissionId+'/versions',{
+      method:'POST',body:JSON.stringify({expectedVersion:entry.currentVersion,payload})});
+     for(const patch of [{castingDate:entry.productionDate,castingShift:'S2'},{dieId:99999999},{machineId:99999999},{detectedLocal:'2026-12-14T09:05'}]){
+      const result=await change({...entry.versions[0].payload,...patch});
+      if(result.status!==400)throw Error('Invalid correction accepted: '+Object.keys(patch)[0]);
+     }
      const payload={...entry.versions[0].payload,detectionShift:'S2',detectedLocal:'2026-12-14T20:45',deviceCapturedAt:'2026-12-14T15:15:00.000Z'};
      const reply=await fetch('/api/register/submissions',{method:'POST',body:JSON.stringify({
       productionDate:entry.productionDate,stationCode:entry.stationCode,shiftCode:'S2',kind:'Rejection',submissionId:crypto.randomUUID(),payload})});

@@ -182,7 +182,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
     bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
-    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null)
+    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false)
 {
     public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => ConfirmedRules || StageTraceabilitySetting == true;
@@ -209,6 +209,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
             MonthEndLockDays != 0 || MonthEndHodDays != 2 || MachinesAtStart || UnreadableCavityAllowed ||
             CastingCells is not { Length: > 0 } || CastingCells.Any(x => x.Length > 40 || x.Any(char.IsControl))) ?
             "ConfirmedRules requires two levels, automatic detection, one wheel, 366 days, month locks 0/2, station roster, readable cavities and configured casting cells." :
+        RequireDailyAssignments && Maker == null ? "Check the maker matrix and daily casting assignments." :
         Maker != null && !Maker.Valid(this) ? "Check the maker matrix and daily casting assignments." :
         HoldBookingDays < 0 ? "HoldBookingDays cannot be negative." :
         MonthEndLockDays is < 0 ? "Register:MonthEndLockDays is 0 or more (leave it unset for no month-end lock)."
@@ -495,7 +496,7 @@ public sealed record RegisterContext(string RegisterRole, int UserId, string Dis
     bool OneWheelPerPunch = false, bool CavityRequired = false, bool UnreadableCavityAllowed = false, bool LeakNoRetest = false,
     bool OneWeldPerBooking = false, IReadOnlyCollection<string>? WeldingOperations = null, bool SelectedReview = false,
     bool MachinesAtStart = true, bool CastingDateAtMachining = false, int? MonthEndLockDays = null, int? MonthEndHodDays = null,
-    CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null);
+    CastingSchedule? CastingShifts = null, bool StageTraceability = false, bool AutomaticDetection = true, int? HoldBookingDays = null, DateTimeOffset? ServerUtc = null, bool ConfirmedRules = false, string[]? CastingCells = null, bool MakerWorkflow = false, DailyCell[]? DailyCells = null, bool DailyRequired = false);
 /// <summary>R84 (Astra R83 follow-up M3): the casting-shift choices by casting date. A casting date before <see cref="Cutover"/> takes
 /// <see cref="Before"/> (the schedule in force before the S1/S2 cutover); one on or after it, the shifts in force. No cutover: the
 /// shifts in force on every date.</summary>
@@ -2672,16 +2673,17 @@ public sealed class RegisterService
         var stations=(await _store.GetStationsAsync()).Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
         HashSet<int> casting=[], machining=[];
         var rosters = new List<TrialRoster>();
+        var castingRosters = new Dictionary<(string,string),IReadOnlyList<int>>();
         foreach (var s in stations.Where(x => Stages.Detection.Contains(x.Stage)))
             foreach (var shift in shifts)
             {
                 var ids = await StationRosterAsync(s,day,shift);
                 rosters.Add(new(s.Code,s.Stage,shift,ids.Any()));
-                if (s.Stage == Stages.Gdc) casting.UnionWith(ids);
+                if (s.Stage == Stages.Gdc) { casting.UnionWith(ids); castingRosters[(s.Code,shift)] = ids; }
                 if (s.Stage == Stages.Machining) machining.UnionWith(ids);
             }
         return ServiceResult<TrialCheck>.Ok(TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
-            customer,casting,machining,stations.Select(s=>s.Stage),rosters));
+            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters));
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)
@@ -2756,7 +2758,7 @@ public sealed class RegisterService
             _options.OneWeldPerBooking, _options.WeldingOps, SelectedReview: _options.TwoLevel,
             MachinesAtStart: _options.MachinesAtStart, CastingDateAtMachining: _options.CastingDateAtMachining, MonthEndLockDays: _options.MonthEndLockDays, MonthEndHodDays: _options.MonthEndHodDays,
             CastingShifts: await CastingScheduleAsync(), StageTraceability: _options.StageTraceability, AutomaticDetection: _options.AutomaticDetection, HoldBookingDays: _options.HoldBookingDays, ServerUtc: _time.GetUtcNow(), ConfirmedRules: _options.ConfirmedRules, CastingCells: _options.CastingCells,
-            MakerWorkflow: _options.Maker != null, DailyCells: _options.Maker?.Assignments));
+            MakerWorkflow: _options.Maker != null, DailyCells: _options.Maker?.Assignments, DailyRequired: _options.RequireDailyAssignments || !_options.Synthetic));
     }
 
     /// <summary>R84 (Astra R83 follow-up M3): the schedule a casting shift is chosen from, by casting date (see <see cref="CastingSchedule"/>).

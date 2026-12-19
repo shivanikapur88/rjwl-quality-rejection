@@ -11,9 +11,37 @@ public sealed record MakerOperation(string Point, string Name, string[] Causes)
 public sealed record DailyCell(DateOnly Day, string Cell, int MachineId, int ModelId, int DieId);
 public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignments)
 {
-    public static MakerFlow? Load(string? path) => string.IsNullOrWhiteSpace(path) ? null :
-        JsonSerializer.Deserialize<MakerFlow>(File.ReadAllText(path), new JsonSerializerOptions(JsonSerializerDefaults.Web))
-        ?? throw new InvalidDataException("Empty maker matrix.");
+    [System.Text.Json.Serialization.JsonIgnore]
+    private string? SourcePath { get; init; }
+
+    // A missing independent reference fails trial readiness, not ordinary
+    // registration. Malformed configuration and active-file errors still fail fast.
+    public static MakerFlow? LoadReference(string? path)
+    {
+        try { return Load(path); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    public static MakerFlow? Load(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var full = Path.GetFullPath(path);
+        var resolved = Path.GetPathRoot(full)!;
+        foreach (var part in full[resolved.Length..].Split(Path.DirectorySeparatorChar))
+        {
+            var next = Path.Combine(resolved, part);
+            FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
+            resolved = info.ResolveLinkTarget(true)?.FullName ?? next;
+        }
+        var data = JsonSerializer.Deserialize<MakerFlow>(File.ReadAllText(resolved), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+            ?? throw new InvalidDataException("Empty maker matrix.");
+        return data with { SourcePath = resolved };
+    }
+
+    public bool SameSource(MakerFlow? other) => ReferenceEquals(this, other) ||
+        SourcePath != null && string.Equals(SourcePath, other?.SourcePath, StringComparison.OrdinalIgnoreCase);
+
 
     public bool Valid(RegisterOptions o)
     {
@@ -73,7 +101,7 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
         if (before != null && p.CastingCell == before.CastingCell && p.MachineId == before.MachineId &&
             p.ModelId == before.ModelId && p.DieId == before.DieId && kind != RegisterKinds.Rework) return null;
         if (p.CastingCell == null || o.CastingCells?.Contains(p.CastingCell) != true) return "Check the casting cell.";
-        if (Assignments.Length > 0 && !Assignments.Any(a => a.Day == day && a.Cell == p.CastingCell &&
+        if ((o.RequireDailyAssignments || !o.Synthetic || Assignments.Length > 0) && !Assignments.Any(a => a.Day == day && a.Cell == p.CastingCell &&
             a.MachineId == p.MachineId && (kind == RegisterKinds.Production && p.Produced == 0 ||
             a.ModelId == p.ModelId && a.DieId == p.DieId))) return "Check the daily cell, machine, model and cavity combination.";
         return null;
