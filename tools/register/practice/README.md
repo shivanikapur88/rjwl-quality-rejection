@@ -109,7 +109,7 @@ See [R102](../../../docs/register/R102_REVIEW.md) for the connected reload and o
 
 ## R103 private cell roster
 
-Build from a fresh R108 template. Run the following from the repository root with
+Build from a fresh R109 template. Run the following from the repository root with
 the synthetic practice folder, Python, Playwright and Chromium available.
 
     python tools/register/practice/private_sample_check.py "$OUT"
@@ -127,7 +127,7 @@ workbook or use private labels in tests. See [R103](../../../docs/register/R103_
 
 ## R104 review and daily lists
 
-Use a fresh directory and the matching R108 assets. For connected review run
+Use a fresh directory and the matching R109 assets. For connected review run
 `node tools/register/practice/r104-connected.cjs http://127.0.0.1:5193`
 against a disposable, seeded confirmed profile with the synthetic maker
 matrix and no daily assignments. Run `python tools/register/practice/r104_masters_test.py`
@@ -148,11 +148,11 @@ replacement, deletion and matrix revisions need a separate review. The
 comparison produces row references and counts. Check differences before reuse.
 No step deploys a configuration. See [R104](../../../docs/register/R104_REVIEW.md).
 
-## R108 package check
+## R109 package check
 
 Run stages.cjs with the generated kit directory to check the Coverage column.
 Run verify.py in the distribution directory with the matching report.json,
-Sam-R108-Browser-Kit.zip and Sam-R108-Screens.pdf. Keep the synthetic release
+Sam-R109-Browser-Kit.zip and Sam-R109-Screens.pdf. Keep the synthetic release
 separate from any private handover. See [R107](../../../docs/register/R107_REVIEW.md).
 
 The [R107 checks](../../../docs/register/R107_REVIEW.md#regression-checks)
@@ -162,7 +162,7 @@ and pass its result to `mr_crosswalk.add_sheet(feedback_workbook, rows)`.
 Run outside Git on authorised local copies only. The result contains
 private identifiers. Keep it out of the synthetic distribution.
 
-## R108 review controls
+## R109 review controls
 
 Run the synthetic workbook tests in addition to the browser kit checks.
 
@@ -183,3 +183,15 @@ The optional review_forms.add_forms helper adds six response tabs to a private
 workbook given the displayed catalogue tuples (stage, category, operation,
 name), crosswalk rows and missing machine row numbers. Its output contains no
 authorisations. Use the blank daily list only with reviewed register IDs.
+
+R109 keeps the R108 selector and adds synthetic historical conflict checks.
+Run these additional checks from the repository root.
+
+    node tools/register/practice/r109.cjs
+    python tools/register/practice/r104_masters_test.py
+    python tools/register/practice/mr_crosswalk_check.py
+    python tools/register/practice/approval_example.py "$OUT/Approval-movements.xlsx"
+
+Use a fresh destination for the separate synthetic example. Recalculate in
+Excel or LibreOffice before sharing. See the [R109 guide](../../../docs/register/R109_REVIEW.md)
+for the expanded daily template, reconciliation and remaining plant questions.

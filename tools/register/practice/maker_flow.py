@@ -37,15 +37,21 @@ def operations(path):
     return result
 
 def daily(path):
-    book=load_workbook(path,read_only=True,keep_links=False)
+    book=load_workbook(path,keep_links=False)
     try:
         sheet=book['Daily GDC mapping'] if 'Daily GDC mapping' in book else book.active
+        from openpyxl.utils.cell import range_boundaries
+        end=range_boundaries(sheet.auto_filter.ref)[3] if sheet.auto_filter.ref else None
         rows=iter(sheet.values)
         if list(next(rows, ()))!=HEADERS: raise ValueError('Check the assignment columns')
         result=[]
         seen={}
         for number,r in enumerate(rows,2):
-            if all(x is None for x in r): continue
+            if all(x is None for x in r):
+                if number==2: raise ValueError('Start the assignment list at row 2')
+                continue
+            if end and number>end:
+                raise ValueError(f'Daily assignment row {number} exceeds the filter. Generate a larger template with --template-rows')
             d,cell,machine,model,die=r
             try:
                 if isinstance(d,datetime):
@@ -90,7 +96,10 @@ def main():
     a.add_argument('--template',type=Path)
     a.add_argument('--previous',type=Path,help='Existing reviewed matrix to preserve')
     a.add_argument('--day',type=date.fromisoformat,help='Production date for the new assignment list')
+    a.add_argument('--template-rows',type=int,default=1000,help='Number of rows covered by the review template')
     p=a.parse_args()
+    if not 1<=p.template_rows<=1048575: a.error('Choose between 1 and 1048575 rows')
+    last=p.template_rows+1
     if (p.previous or p.day) and not (p.previous and p.daily and p.day):
         a.error('Use --previous, --daily and --day together')
     for path in (p.output,p.template):
@@ -110,7 +119,7 @@ def main():
             c.font=Font(color='FFFFFF',bold=True)
             s.column_dimensions[c.column_letter].width=24
         s.freeze_panes='A2'
-        s.auto_filter.ref='A1:E1001'
+        s.auto_filter.ref=f'A1:E{last}'
         s.sheet_view.showGridLines=True
         s.sheet_properties.pageSetUpPr.fitToPage=True
         s.page_setup.paperSize=s.PAPERSIZE_A4
@@ -124,7 +133,7 @@ def main():
         ids.showErrorMessage=True
         ids.error='Use a positive register ID'
         s.add_data_validation(ids)
-        ids.add('C2:E1001')
+        ids.add(f'C2:E{last}')
         from openpyxl.formatting.rule import FormulaRule
         from openpyxl.styles import Alignment
         s.page_setup.orientation='landscape'
@@ -140,15 +149,15 @@ def main():
         day.showErrorMessage=True
         day.error='Start at row 2 and use the same date on every row.'
         s.add_data_validation(day)
-        day.add('A2:A1001')
+        day.add(f'A2:A{last}')
         cells=DataValidation(type='textLength',operator='between',formula1='1',formula2='40',allow_blank=False)
         cells.showErrorMessage=True
         cells.error='Enter a casting cell of up to 40 characters.'
         s.add_data_validation(cells)
-        cells.add('B2:B1001')
+        cells.add(f'B2:B{last}')
         for formula in ['AND(COUNTA($A2:$E2)>0,OR(COUNTA($A2:$E2)<5,$A2<>$A$2))',
-                        'AND(COUNTA($A2:$E2)=5,COUNTIFS($A$2:$A$1001,$A2,$B$2:$B$1001,$B2,$C$2:$C$1001,$C2,$D$2:$D$1001,$D2,$E$2:$E$1001,$E2)>1)']:
-            s.conditional_formatting.add('A2:E1001',FormulaRule(formula=[formula],fill=PatternFill('solid',fgColor='FFDEAA')))
+                        f'AND(COUNTA($A2:$E2)=5,COUNTIFS($A$2:$A${last},$A2,$B$2:$B${last},$B2,$C$2:$C${last},$C2,$D$2:$D${last},$D2,$E$2:$E${last},$E2)>1)']:
+            s.conditional_formatting.add(f'A2:E{last}',FormulaRule(formula=[formula],fill=PatternFill('solid',fgColor='FFDEAA')))
         tips=book.create_sheet('Guide')
         tips.column_dimensions['A'].width=110
         tips.sheet_view.showGridLines=False
@@ -161,7 +170,8 @@ def main():
             'Use register IDs for machine, model and cavity. Do not substitute display numbers.',
             'One row represents one valid combination. Repeat a machine for each eligible model and cavity.',
             'Review missing cells, idle machines and changes separately. Do not overwrite an earlier day.',
-            'Start in row 2. Amber marks incomplete entries, different dates or repeated combinations.',
+            f'Start at row 2. This template covers {p.template_rows} rows. Request a larger template for longer lists.',
+            'Amber marks incomplete entries, different dates or repeated combinations.',
             'Use text for cell codes. The browser preview does not supply register IDs or allocate work.',
             'Use trial configuration checks to verify links to active machines, models and cavities.',
             'This blank template does not activate a roster or authorise installation.'],1):

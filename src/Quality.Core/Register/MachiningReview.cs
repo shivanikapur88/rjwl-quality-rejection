@@ -84,7 +84,7 @@ public static class MachiningReview
         int line = 2;
         // A machine-only idle count belongs to the shift, not to an invented model.
         var dimensional = selected.Where(f => f.Kind == RegisterKinds.Production &&
-            (!confirmed || !ManagementReport.IdleRow(f))).Select(f => f.Payload);
+            !ManagementReport.IdleRow(f)).Select(f => f.Payload);
         var totals = rejects.Concat(dimensional).Select(p => p.ModelId ?? 0).Distinct().OrderBy(Customer).ThenBy(Model)
             .Select(id => new { Id = id, Customer = Customer(id), Made = dimensional.Where(p => (p.ModelId ?? 0) == id).ToList(),
                 Rejected = rejects.Where(p => (p.ModelId ?? 0) == id).ToList() }).ToList();

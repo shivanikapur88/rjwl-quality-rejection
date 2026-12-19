@@ -33,3 +33,21 @@ except ValueError:
     print('PASS layout drift, exact matches, distinct keys, duplicates and placeholders')
 else:
     raise AssertionError('Changed detail layout accepted')
+
+s['W120']='=SUM(C120:V120)'
+s['A208']='SYN-NEW'
+s['B208']='001'
+s['W208']='=SUM($C208:$V208)'
+assert ('MR only','SYN-NEW','001','','208') in compare(master,s)
+s['A209']='Total'
+s['C209']='=SUM(C5:C208)'
+s['W209']='=SUM(W5:W208)'
+assert len(compare(master,s))>0
+s['A210']='SYN-other'
+s['B210']='01'
+for val in (None,'=SUM(C210:V210)'):
+    s['W210']=val
+    try: compare(master,s)
+    except ValueError as e: assert '210' in str(e)
+    else: raise AssertionError('Skipped displaced row')
+print('PASS expanded detail with absolute references and displaced rows')
