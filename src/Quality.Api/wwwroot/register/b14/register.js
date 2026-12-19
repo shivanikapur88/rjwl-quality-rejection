@@ -1531,6 +1531,7 @@
   }
 
   async function refreshOperator(render, { stayOnScreen = false } = {}) {
+    const stintAtRead = S.ctx.openShift?.id;
     const k = shiftKey(); if (!k) return;
     const sess = S.session, key = `${sess.userId}|${k.date}|${k.shift}`;
     if (render) await loadReturned();
@@ -1567,6 +1568,11 @@
     if (!same()) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
     if (local) S.outbox = local;
     if ((render && !stayOnScreen) || S.view === 'shift') renderShift();
+    // A retry may finish after Send now has already redrawn the blocked card.
+    // Re-read the handover only when its queue clears. Never resubmit from a redraw.
+    else if (local && S.view === 'handover' && $('handoverWaiting') &&
+      S.ctx.openShift?.id === stintAtRead && !local.some(o=>Outbox.belongsToHandover(o,k.date,k.shift,
+        stationOf(k.station).shopId,S.ctx.stations))) await renderOperatorHandover(true);
     else renderOutboxCount();
   }
 
@@ -1935,6 +1941,13 @@
     queueMicrotask(refresh);
     return status;
   }
+  function machiningLosses(items) {
+    const sum = category => items.reduce((n,i) => n + (i.kind === 'Rejection' && i.payload.category === category ? i.payload.quantity : 0), 0);
+    return { setting:sum('Setting'), mr:sum('MR'), cram:sum('CRAM') };
+  }
+  function lossLine({setting,mr,cram}) {
+    return el('div',{class:'hint'},T('Setting {0} · MR {1} · CRAM {2}',fmtN(setting),fmtN(mr),fmtN(cram)));
+  }
   function progressPanel(k, items, partial, machines) {
     const scan = inspectDrafts(k);
     const posted = items.filter(i => i.src === 'server' && !['Voided','Returned'].includes(i.v.submission.status));
@@ -1946,6 +1959,7 @@
     return el('section', { class:'card progress' }, el('h2',{text:'My shift progress'}),
       el('p',{class:'hint',text:'Listed server entries, including pending bookings. Setting is separate.'}),
       el('div',{class:'metrics'}, cells.map(([label,n])=>el('div',{},el('strong',{text:partial || n == null?'–':fmtN(n)}),el('span',{text:label})))),
+      !partial && confirmedRules() && stationOf(k.station)?.stage==='MC' ? lossLine(machiningLosses(posted)) : null,
       items.some(i=>i.src==='tablet') ? el('p',{class:'note warn',text:'Entries waiting on this tablet are excluded from these figures.'}) : null,
       partial ? el('p',{class:'note warn',text:'Incomplete list. Refresh before checking totals.'}) : null,
       el('div',{class:'shiftWork'},
@@ -2752,7 +2766,7 @@
     // is empty: a shift can have no machine in service although the station had machines earlier in the day
     const boardMachines = machinesAtStart() ? (shiftMachines.length ? shiftMachines : station.machines) : shiftMachines;
     if (!machinesAtStart() && !shiftMachines.length && (station.kinds.includes('Production') || station.kinds.includes('LeakTest') || (station.kinds.includes('Rejection') && !noMachineStage(station.stage)))) left.append(el('p', { class: 'note warn', role: 'status', id: 'noMachinesInService', text: NO_MACHINES_IN_SERVICE }));
-    if (station.kinds.includes('Production')) left.append(machineBoard(boardMachines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting));
+    if (station.kinds.includes('Production')) left.append(machineBoard(boardMachines, unknown ? mine.filter(i => i.src === 'tablet' && !i.bad) : counted, unknown, unread, capped, waiting, confirmedRules() && station.stage === 'MC'));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
     const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
     if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
@@ -2774,11 +2788,12 @@
   }
 
   /** Each machine of the shift: its count and rejects from the person's own entries (approved or not), as the handover will judge it. */
-  function machineBoard(machines, items, unknown, unread = 0, capped = false, waiting = 0) {
+  function machineBoard(machines, items, unknown, unread = 0, capped = false, waiting = 0, machining = false) {
     const soft = !machinesAtStart();
     const rows = machines.map(m => {
       // B10 (Astra H1): an entry held from an earlier version is not counted until a person decides it (two copies may be one reject)
-      const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && i.v.submission.status === 'Voided') && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
+      const live = items.filter(i => i.payload.machineId === m.id && !(i.src === 'server' && ['Voided','Returned'].includes(i.v.submission.status)) && !(i.src === 'tablet' && (i.o.state === 'refused' || i.o.held)));
+      const losses = machiningLosses(live);
       const prod = live.filter(i => i.kind === 'Production');
       const produced = prod.length ? prod.reduce((a, i) => a + (i.payload.produced || 0), 0) : null;
       // R82 (Fable check H3): setting usage adds 0 to rejection (plant rule, 7 Dec), as in the server's machine states
@@ -2796,10 +2811,12 @@
       }
       // R83 follow-up (Fable M6): without a machine list at Start the board lists the station's machines in service, which the person
       // may not run: a missing count is said plainly, not in red
-      if (produced === null && rejects > 0) { state = 'Production count pending'; cls = soft ? 'submitted' : 'missing'; }
+      if (produced === null && (rejects > 0 || losses.setting > 0)) { state = 'Production count pending'; cls = soft ? 'submitted' : 'missing'; }
       else if (produced === null) { state = soft ? 'No count from you' : 'No count yet'; cls = soft ? 'submitted' : 'missing'; }
       // Astra R82 (eighth review) M4: nor "confirmed zero production" while an entry of the shift is left out (unreadable, or beyond
       // a list cut at its limit): it may be another count of this machine. The readable count is still shown, with why
+      else if (ran.length && prod.some(i => i.payload.produced === 0)) { state = 'Check counts'; cls = 'missing'; }
+      else if (losses.setting && (!produced || (ran.length && ran.every(i=>i.payload.grossMachining===true) && losses.setting+losses.mr>produced))) { state='Check setting and production'; cls='missing'; }
       else if (rejects > 0 && (rejects > produced || ran.some(i => i.payload.noRejectsConfirmed === true))) { state = 'Rejects recorded — check production'; cls = 'missing'; }
       else if (produced === 0 && (unread || capped || waiting)) { state = unread ? ZERO_NOT_CONFIRMED_LEFT_OUT : capped ? ZERO_NOT_CONFIRMED_CAPPED : ZERO_NOT_CONFIRMED_WAITING; cls = 'missing'; }
       else if (produced === 0) { state = 'Confirmed zero production'; cls = 'ok'; }
@@ -2809,9 +2826,9 @@
       else if (confirmed && unread) { state = NOT_CONFIRMED_LEFT_OUT; cls = 'missing'; }
       else if (confirmed && capped) { state = NOT_CONFIRMED_CAPPED; cls = 'missing'; }
       else if (confirmed && waiting) { state = NOT_CONFIRMED_WAITING; cls = 'missing'; }
-      else if (confirmed) { state = 'Ran, no rejects (confirmed)'; cls = 'ok'; }
+      else if (confirmed) { state = machining && losses.setting ? 'No MR or CRAM (confirmed)' : 'Ran, no rejects (confirmed)'; cls = 'ok'; }
       else { state = 'Ran; confirm no rejects or punch them'; cls = 'missing'; }
-      return el('tr', {}, el('th', { scope: 'row', class: 'machineCode', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state })));
+      return el('tr', {}, el('th', { scope: 'row', class: 'machineCode', text: m.code }), el('td', { class: 'num', text: produced === null ? '–' : fmtN(produced) }), el('td', { class: 'num', text: fmtN(rejects) }), el('td', {}, el('span', { class: 'chip ' + cls, text: state }), machining ? lossLine(losses) : null));
     });
     return el('section', { class: 'card', 'aria-labelledby': 'boardTitle' }, el('h2', { id: 'boardTitle', text: soft ? 'Machines at this station this shift' : 'My machines this shift' }),
       unknown ? el('p', { class: 'note warn', text: 'Server figures unavailable: counts and rejects already on the server are not shown. Figures marked "tablet only" are entries kept on this tablet.' }) : leftOutNote(unread),
@@ -3497,8 +3514,34 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const machinePick = (legend) => machines.length ? el('div',{},shortcuts('machineId',machines,'Recent machines'),radios(legend || 'Machine', 'machineId', machines.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { v.machineId = Number(x); })
+    const assigned = (S.ctx.dailyCells || []).filter(a=>a.day===k.date);
+    const scheduled = makerFlow() && isGdc && (S.ctx.dailyRequired || S.ctx.dailyCells?.length);
+    const filtered = scheduled && (!before0 || opts.rebook) && ['Production','Rejection','Rework'].includes(kind);
+    const allowed = (machine,model,die) => !filtered || assigned.some(a=>a.cell===v.castingCell &&
+      a.machineId===machine && (model==null || a.modelId===model) && (die==null || a.dieId===die));
+    function clearDependents() {
+      if (!allowed(v.machineId,v.modelId)) v.modelId=null;
+      if (!v.modelId || !allowed(v.machineId,v.modelId,v.dieId)) v.dieId=null;
+    }
+    const cellMachines = () => machines.filter(m=>allowed(m.id) &&
+      (!isGdc || !m.reviewCell || !v.castingCell || m.reviewCell===v.castingCell));
+    function changeCell(e) {
+      v.castingCell=e.target.value;
+      if (!cellMachines().some(m=>m.id===v.machineId)) v.machineId=null;
+      clearDependents();
+      draw();
+    }
+    if (filtered) changeInvalid();
+    function changeInvalid() {
+      if (!assigned.some(a=>a.cell===v.castingCell)) v.castingCell=null;
+      if (!allowed(v.machineId)) v.machineId=null;
+      clearDependents();
+    }
+    function machinePick(legend) {
+      const available = cellMachines();
+      return available.length ? el('div',{},shortcuts('machineId',available,'Recent machines'),radios(legend || 'Machine', 'machineId', available.map(m => ({ value: m.id, label: m.code, small: m.name })), v.machineId, x => { if (v.machineId!==Number(x)) { v.machineId = Number(x); if (filtered) { clearDependents(); draw(); } } })
      ) : noneInService ? el('p', { class: 'note warn', role: 'status', id: 'formNoMachines', text: NO_MACHINES_IN_SERVICE }) : '';
+    }
     function shortcuts(name,options,label) {
       const choices=recentChoices(station.code,name).map(id=>options.find(o=>o.id===id && o.isActive!==false)).filter(Boolean);
       if(!choices.length)return null;
@@ -3512,7 +3555,8 @@
     }
     function modelPick(needDie) {
       const box = el('div');
-      const models = S.models.filter(m => m.isActive || m.id === v.modelId);
+      const models = S.models.filter(m => (m.isActive || m.id === v.modelId) && allowed(v.machineId,m.id));
+      if (filtered && !v.machineId) return el('p',{class:'hint',text:'Choose the cell and machine first.'});
       if (!models.length) return el('p', { class: 'note bad', text: 'The model and die list is empty. Ask the administrator to load it.' });
       const sel = el('select', { name: 'modelId', onchange: e => { v.modelId = e.target.value ? Number(e.target.value) : null; v.dieId = null; drawDie(); } },
         el('option', { value: '', text: 'Choose the model' }), models.map(m => el('option', { value: m.id, text: m.modelName, selected: m.id === v.modelId })));
@@ -3532,7 +3576,7 @@
         const unread = hold ? el('p', { class: 'note warn', id: 'cavityHold', text: keptUnreadable && v.cavityUnreadable ? CAVITY_KEPT : CAVITY_HOLD }) : kind === 'Rejection' ? el('label', { class: 'choice', style: 'margin-top:.5rem' }, el('input', { type: 'checkbox', name: 'cavityUnreadable', checked: !!v.cavityUnreadable,
           onchange: e => { v.cavityUnreadable = e.target.checked || null; if (v.cavityUnreadable) v.dieId = null; drawDie(); } }), el('span', { text: 'Cavity number cannot be read' })) : null;
         dieBox.replaceChildren(v.cavityUnreadable && !hold ? el('p', { class: 'note', text: 'Booked against the model with the cavity marked unreadable.' })
-          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => d.isActive || d.id === v.dieId).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); v.cavityUnreadable = null; }), unread || '');
+          : radios('Die (cavity) that cast the wheel', 'dieId', m.dies.filter(d => (d.isActive || d.id === v.dieId) && allowed(v.machineId,m.id,d.id)).map(d => ({ value: d.id, label: d.cavityNo })), v.dieId, x => { v.dieId = Number(x); v.cavityUnreadable = null; }), unread || '');
       }
       drawDie();
       const recentModels=shortcuts('modelId',models,'Recent models');
@@ -3543,10 +3587,12 @@
 
     /** The casting date, with the chosen day written out under it (R83 follow-up, Fable M5): the browser shows a date box in its own
      *  order (12/11/2026 may read as 11 December or 12 November), so the day is also said as "12 Nov 2026". */
-    function drawCell() {
-      fields.append(field('Casting cell', el('select',{name:'castingCell',onchange:e=>{v.castingCell=e.target.value;}},
+    function drawCell(cells=S.ctx.castingCells||[]) {
+      if (makerFlow() && (!before0 || opts.rebook)) fields.append(el('p',{class:scheduled && !assigned.length?'note warn':'hint',id:'dailyStatus',
+        text:!scheduled?'Review only. Daily casting assignments have not been supplied.':assigned.length?'Daily casting assignments are in use.':'No casting assignments for this day. Ask Quality before booking.'}));
+      fields.append(field('Casting cell', el('select',{name:'castingCell',onchange:changeCell},
         el('option',{value:'',text:'Choose the casting cell.'}),
-        (S.ctx.castingCells||[]).map(code=>el('option',{value:code,selected:code===v.castingCell},raw(code))))));
+        cells.filter(code=>!filtered || assigned.some(a=>a.cell===code && machines.some(m=>m.id===a.machineId))).map(code=>el('option',{value:code,selected:code===v.castingCell},raw(code))))));
     }
     function drawCasting() {
       // R84 (Astra R83 follow-up M3): the casting shifts are those of the schedule in force on the casting date (A/B/C before
@@ -3577,14 +3623,12 @@
       fields.replaceChildren();
       switch (kind) {
         case 'Production': {
-          fields.append(machinePick());
           if (confirmedRules() && isGdc && (!before0 || before0.castingCell || before0.machineId!==v.machineId)) {
             const cells = new Set(S.ctx.castingCells||[]);
             if (before0?.castingCell && before0.machineId===v.machineId) cells.add(before0.castingCell);
-            fields.append(field('Casting cell', el('select',{name:'castingCell',onchange:e=>{v.castingCell=e.target.value;}},
-              el('option',{value:'',text:'Choose the casting cell.'}),
-              [...cells].map(code=>el('option',{value:code,selected:code===v.castingCell},raw(code))))));
+            drawCell([...cells]);
           }
+          fields.append(machinePick());
           fields.append(field(confirmedRules() && station.stage==='MC' && (!before0 || before0.grossMachining)
             ? 'Total machined including setting wheels' : 'Parts made this shift', num('produced', v.produced, 0), 'Enter 0 if the machine did not run. A blank is never a zero.'));
           if (v.produced !== 0) {
@@ -4300,7 +4344,9 @@
     if (makerFlow() && station.stage === 'GDC' && ['Rejection','Rework','Production'].includes(kind)) {
       const kept = !rebook && kind !== 'Rework' && before && ['castingCell','machineId','modelId','dieId'].every(key=>(before[key]??null)===(p[key]??null));
       if (!kept && !S.ctx.castingCells?.includes(p.castingCell)) return 'Choose the casting cell.';
-      if (!kept && S.ctx.dailyCells?.length && !S.ctx.dailyCells.some(a=>a.day===k.date && a.cell===p.castingCell &&
+      if (p.machineId && machines.some(m=>m.reviewCell) && !machines.some(m=>m.id===p.machineId && m.reviewCell===p.castingCell))
+        return 'Check the daily cell, machine, model and cavity combination.';
+      if (!kept && (S.ctx.dailyRequired || S.ctx.dailyCells?.length) && !(S.ctx.dailyCells||[]).some(a=>a.day===k.date && a.cell===p.castingCell &&
         a.machineId===p.machineId && ((kind==='Production' && p.produced===0) || (a.modelId===p.modelId && a.dieId===p.dieId))))
         return 'Check the daily cell, machine, model and cavity combination.';
     }
@@ -4480,14 +4526,14 @@
   }
 
   // ---------------------------------------------------------------- operator handover
-  async function renderOperatorHandover() {
+  async function renderOperatorHandover(skipFlush = false) {
     S.view = 'handover';
     // B7 (Astra H3): the handover screen belongs to this visit; after a sign-out or another sign-in nothing of it is drawn
     const v = S.visit, sess = S.session, here = () => v === S.visit && S.session === sess && !!sess, owner0 = owner();
     // R53: this drawing gives way once the person has left the card (Back, a form) or the card is drawn again: a late redraw
     // (after a Close's answer, for one) never covers the screen the person moved to
     const draw = S.handoverDraw = (S.handoverDraw || 0) + 1, live = () => here() && S.view === 'handover' && S.handoverDraw === draw;
-    await flush();
+    if (skipFlush !== true) await flush();
     if (!live()) return;
     // B11 (Astra H4): the Close names the stint shown here, so the shift is read again from the server first (another tab may have
     // started it again); offline, the kept context is used and the server refuses a Close of a stint that has since changed
@@ -4511,9 +4557,9 @@
     // (taken only by the drawing that is shown, so a drawing that gave way never uses up the note)
     const said = takeCloseNote(); if (said) card.insertBefore(said, card.children[2] || null);
     // R53 (Fable UI/UX F13): offline, "Send now" cannot work: it is off and says that the entries go when the network returns
-    if (left.length) card.append(el('p', { class: 'note bad', text: Tn(left.length, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
+    if (left.length) card.append(el('p', { id: 'handoverWaiting', class: 'note bad', text: Tn(left.length, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', disabled: !S.online, onclick: async () => { backoff = 5000; await flush(); if (onCard()) renderOperatorHandover(); } }),
-      S.online ? null : el('p', { class: 'hint', text: 'They are sent when the network returns.' }));
+      S.online ? '' : el('p', { class: 'hint', text: 'They are sent when the network returns.' }));
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds, S.ctx.displayName));
     // Astra R82 (fourteenth review) M1: an entry of this shift that the tablet failed to save is in no queue, so the count above cannot
     // see it. Its warning is shown above, and "Close my shift" stays off until the person says it was entered again or recorded on
@@ -4707,7 +4753,8 @@
     if (ms.length) box.append(el('div', { class: 'scroll' }, el('table', {}, el('caption', { text: 'Machines (approved entries only: entries awaiting approval or returned are not counted here)' }),
       el('thead', {}, el('tr', {}, el('th', { text: 'Machine' }), el('th', { text: 'State' }), el('th', { class: 'num', text: 'Count' }), el('th', { class: 'num', text: 'Rejects' }))),
       el('tbody', {}, ms.map(m => el('tr', {}, el('th', { scope: 'row', text: machineName(m.machineId) }),
-        el('td', {}, el('span', { class: 'chip ' + (['Ran with rejects','Ran with confirmed zero rejects','Confirmed zero production'].includes(m.state) ? 'ok' : 'missing'), text: m.state })),
+        el('td', {}, el('span', { class: 'chip ' + (['Ran with rejects','Ran with confirmed zero rejects','Confirmed zero production'].includes(m.state) ? 'ok' : 'missing'), text: m.setting && m.state==='Ran with confirmed zero rejects' ? 'No MR or CRAM (confirmed)' : m.state }),
+          (m.setting || m.mr || m.cram) && m.setting!=null ? lossLine(m) : null),
         el('td', { class: 'num', text: m.produced === null ? '–' : fmtN(m.produced) }), el('td', { class: 'num', text: fmtN(m.rejects) })))))));
     return box;
   }
@@ -8432,11 +8479,13 @@
           try {
             const x=await sessionCall('/api/register/reports/trial-check');
             if (!checks.isConnected) return;
-            if (!Array.isArray(x.issues) || !Array.isArray(x.rosterGaps) || (x.checksPassed && x.rosterGaps.length) || !isoDay(x.day) || x.checksPassed !== !x.issues.length) throw Error();
+            if (!Array.isArray(x.issues) || !Array.isArray(x.rosterGaps) || !Array.isArray(x.assignmentGaps) ||
+                (x.checksPassed && (x.rosterGaps.length || x.assignmentGaps.length)) || !isoDay(x.day) || x.checksPassed !== !x.issues.length) throw Error();
             checks.append(el('p',{class:x.checksPassed?'note':'note warn',text:x.checksPassed?'Configuration checks passed. Plant approval is still required.':'Configuration needs review. Keep the existing records in use.'}),
               el('p',{},T('Day {0} · Operations {1} · Choices {2} · Daily rows {3}',x.day,x.operations,x.choices,x.assignments)),
               el('p',{},T('Missing customers {0} · Invalid links {1} · Unassigned machines {2}',x.missingCustomers,x.invalidLinks,x.unassignedMachines)),
               el('ul',{},x.issues.map(v=>el('li',{},tr(v)))),
+              x.assignmentGaps.length ? el('ul',{id:'assignmentGaps'},x.assignmentGaps.map(g=>el('li',{},raw(['GDC',g.station,g.shift].join(' · '))))) : null,
               x.rosterGaps.length ? el('ul',{},x.rosterGaps.map(g=>el('li',{},raw([g.stage,g.station,g.shift].filter(Boolean).join(' · '))))) : null);
           } catch { checks.append(el('p',{class:'note bad',text:'Configuration could not be checked. Try again.'})); }
           finally { check.disabled=false; }

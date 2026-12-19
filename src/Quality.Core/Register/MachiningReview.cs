@@ -82,8 +82,11 @@ public static class MachiningReview
         if (confirmed) headings = ["Customer","Model","Punched","B incl. setting","C setting","E actual MR","D actual","MR %","MR balance","Coverage"];
         for (int j = 0; j < headings.Length; j++) summary.Set(1, j, headings[j]);
         int line = 2;
-        var totals = rejects.Concat(production).Select(p => p.ModelId ?? 0).Distinct().OrderBy(Customer).ThenBy(Model)
-            .Select(id => new { Id = id, Customer = Customer(id), Made = production.Where(p => (p.ModelId ?? 0) == id).ToList(),
+        // A machine-only idle count belongs to the shift, not to an invented model.
+        var dimensional = selected.Where(f => f.Kind == RegisterKinds.Production &&
+            (!confirmed || !ManagementReport.IdleRow(f))).Select(f => f.Payload);
+        var totals = rejects.Concat(dimensional).Select(p => p.ModelId ?? 0).Distinct().OrderBy(Customer).ThenBy(Model)
+            .Select(id => new { Id = id, Customer = Customer(id), Made = dimensional.Where(p => (p.ModelId ?? 0) == id).ToList(),
                 Rejected = rejects.Where(p => (p.ModelId ?? 0) == id).ToList() }).ToList();
         void Rate(string cust, string model, IEnumerable<RegisterPayload> entries, long? n, IEnumerable<int> modelIds)
         {
@@ -127,7 +130,7 @@ public static class MachiningReview
             Rate(group.Key, "Subtotal", entries, !confirmed && group.Any(t => Punched(t.Made) == null) ? null : Punched(group.SelectMany(t => t.Made).ToList()),group.Select(t=>t.Id));
         }
         Counts("Total", "", rejects);
-        Rate("Overall", "", rejects, !confirmed && totals.Any(t => Punched(t.Made) == null) ? null : Punched(production),totals.Select(t=>t.Id));
+        Rate("Overall", "", rejects, !confirmed && totals.Any(t => Punched(t.Made) == null) ? null : Punched(production),totals.Select(t=>t.Id).Append(0));
         summary.Set(++line, 0, confirmed ? "New counts include setting. Historical net counts are retained. Mixed bases need reconciliation." : "Gross uses punched minus setting. Net uses punched as entered. For blank rates check production by day, shift and model.");
         summary.Set(++line, 0, "MC cavity rates use casting output in the management report. Combined shifts include only S1 and S2. Customer totals are weighted.");
         summary.Merges.AddRange([$"A{line}:J{line}", $"A{line+1}:J{line+1}"]);

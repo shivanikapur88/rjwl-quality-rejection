@@ -259,6 +259,24 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         bridge.Rows.Add(["Punched", baselineCount, currentCount - baselineCount, currentCount]);
         foreach (var category in new[]{RejectCategory.MR, RejectCategory.Setting, RejectCategory.CRAM}) Compare(category, rows => Qty(rows, category));
         Compare("Rework operations", rows => rows.Where(f => f.Kind == RegisterKinds.Rework).Sum(f => (long)(f.Payload.Operations ?? 0)));
+        if (confirmedRules)
+        {
+            // One period movement, regardless of how many decisions led to it.
+            object?[] Mc(IEnumerable<PostedFact> facts) => Figures(facts.Where(f => f.Kind == RegisterKinds.Production ||
+                (Reject(f) && f.Payload.Category is RejectCategory.MR or RejectCategory.Setting)));
+            var from = Mc(previous);
+            var to = Mc(current);
+            var period = $"{month} / {shift}";
+            var rates = bridge.Detail("Machining MR • provisional baseline", "Period", "Previous %", "Change (pp)", "Revised %", "Coverage");
+            rates.Rows.Add([period, from[3], from[3] is decimal x && to[3] is decimal y ? y-x : null, to[3], to[4]]);
+            var links = bridge.Detail("Approved changes since baseline", "Period", "Day / shift", "Action", "Booking → decision", "Reason", "Authorised by");
+            foreach (var a in records.Where(s => s.AmendsSubmissionId.HasValue && s.Status == SubmissionStatus.Approved &&
+                         s.ApprovedAt > baseline && s.ApprovedAt <= now)
+                     .OrderBy(s => s.ApprovedAt).ThenBy(s => s.ApprovalSeq))
+                links.Rows.Add([period, $"{a.ProductionDate:yyyy-MM-dd} / {a.ShiftCode}",
+                    a.Kind + (a.IsReversal ? " reversal" : " amendment"),
+                    $"{a.AmendsSubmissionId:D} → {a.SubmissionId:D}", a.Reason, a.ApprovedBy]);
+        }
         var queue = Add("Open review", "Shift", "Submitted", "Verified", "Returned", "Oldest (hours)");
         foreach (var g in records.Where(s => s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))
             queue.Rows.Add([g.Key, g.Count(s => s.Status == SubmissionStatus.Submitted), g.Count(s => s.Status == SubmissionStatus.Verified),

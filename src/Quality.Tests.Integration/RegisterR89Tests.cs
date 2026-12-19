@@ -56,7 +56,8 @@ public sealed partial class RegisterTests
         }
         finally
         {
-            Assert.Equal(HttpStatusCode.NoContent,(await fl.Admin.PutAsJsonAsync(path,Array.Empty<int>())).StatusCode);
+            try { Assert.Equal(HttpStatusCode.NoContent,(await fl.Admin.PutAsJsonAsync(path,Array.Empty<int>())).StatusCode); }
+            finally { await ForgetStationMapAsync(); }
         }
     }
 }

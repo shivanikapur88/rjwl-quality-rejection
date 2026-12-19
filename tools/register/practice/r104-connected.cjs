@@ -25,6 +25,11 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   const check=await (await response).json();
   assert.equal(check.checksPassed,false);
   assert.equal(check.assignments,0);
+  for (const shift of ['S1','S2']) {
+    const gap=check.assignmentGaps.find(g=>g.shift===shift);
+    assert(gap?.station,'Missing GDC daily assignment gap '+shift);
+    await p.locator('#assignmentGaps').getByText('GDC · '+gap.station+' · '+shift,{exact:true}).waitFor();
+  }
   assert(Array.isArray(check.rosterGaps));
   if(process.env.REQUIRE_REFERENCE_GAP) assert(check.issues.includes('Check the approved rework operations and causes'));
   for(const stage of ["PO","PT","FI"])for(const shift of ["S1","S2"]){

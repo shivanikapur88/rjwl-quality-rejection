@@ -10,6 +10,13 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    'Setting {0} · MR {1} · CRAM {2}':'सेटिंग {0} · एमआर {1} · क्रैम {2}',
+    'Check setting and production':'सेटिंग और उत्पादन जाँचें',
+    'No MR or CRAM (confirmed)':'एमआर या क्रैम नहीं (पुष्टि हुई)',
+    'Choose the cell and machine first.':'पहले सेल और मशीन चुनें।',
+    'Review only. Daily casting assignments have not been supplied.':'केवल समीक्षा के लिए। कास्टिंग की दैनिक सूची नहीं मिली है।',
+    'Daily casting assignments are in use.':'कास्टिंग की दैनिक सूची लागू है।',
+    'No casting assignments for this day. Ask Quality before booking.':'इस दिन के लिए कास्टिंग की सूची नहीं है। बुकिंग से पहले क्वालिटी से पूछें।',
     "Confirmed in an earlier shift": "पिछली किसी शिफ्ट में पुष्टि हुई",
     "Confirmed in an earlier shift. Check for an existing booking and ask the Quality Manager before proceeding.": "पिछली किसी शिफ्ट में पुष्टि हुई थी। देखें कि बुकिंग पहले से है या नहीं और आगे बढ़ने से पहले क्वालिटी मैनेजर से पूछें।",
     "Open over 24 hours": "24 घंटे से अधिक समय से खुला",
@@ -25,6 +32,7 @@ const I18N = (() => {
     "Configuration could not be checked. Try again.": "सेटिंग की जाँच नहीं हो सकी। फिर कोशिश करें।",
     "Check confirmed rules": "पुष्ट नियम जाँचें",
     "Check S1 and S2": "S1 और S2 जाँचें",
+    "No usable daily casting assignment for these stations and shifts": "इन स्टेशनों और शिफ्टों में आज का कोई मान्य कास्टिंग आवंटन नहीं है",
     "Check machine availability by station and shift": "हर स्टेशन और शिफ्ट के लिए मशीन की उपलब्धता जाँचें",
     "Total includes setting wheels. MR excludes setting wheels.": "कुल में सेटिंग के पहिए शामिल हैं। MR में सेटिंग के पहिए शामिल नहीं हैं।",
     "New rejection entries require the machine, casting date, casting shift and cavity.": "नई रिजेक्शन एंट्री के लिए मशीन, कास्टिंग की तारीख, कास्टिंग शिफ्ट और कैविटी ज़रूरी हैं।",

@@ -30,6 +30,21 @@ class Review(unittest.TestCase):
                 with self.assertRaises(ValueError):append_day(old,ops,batch,day)
             with self.assertRaises(ValueError):append_day(dict(old,assignments=joined),['SYN'],batch,'2036-01-02')
 
+    def test_daily_file_rejects_invalid_rows_before_staging(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'daily.xlsx'
+            for column,value in [(1,date(2036,1,3)),(2,' '*3),(2,'X'*41),(3,2147483648),(4,0),(5,1.5)]:
+                book=Workbook()
+                sheet=book.active
+                sheet.title='Daily GDC mapping'
+                sheet.append(HEADERS)
+                sheet.append([date(2036,1,2),'SYN-1',9,3,2])
+                sheet.append([date(2036,1,2),'SYN-1',9,4,5])
+                sheet.cell(3,column,value)
+                book.active=book.create_sheet('Guide')
+                book.save(path)
+                with self.assertRaisesRegex(ValueError,'row 3'): daily(path)
+
     def test_reconciliation(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)

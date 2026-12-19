@@ -37,21 +37,38 @@ def operations(path):
     return result
 
 def daily(path):
-    sheet=load_workbook(path,read_only=True).active
-    rows=iter(sheet.values)
-    if list(next(rows))!=HEADERS: raise ValueError('Check the assignment columns')
-    result=[]
-    for r in rows:
-        if all(x is None for x in r):continue
-        d,cell,machine,model,die=r
-        if isinstance(d,datetime): d=d.date()
-        if not isinstance(d,date): d=date.fromisoformat(str(d))
-        if not all(type(x) is int and x>0 for x in (machine,model,die)):raise ValueError('Use positive register IDs')
-        item=dict(day=d.isoformat(),cell=clean(cell),machineId=machine,modelId=model,dieId=die)
-        if item in result: raise ValueError('Duplicate assignment')
-        result.append(item)
-    if not result:raise ValueError('Empty daily list')
-    return result
+    book=load_workbook(path,read_only=True,keep_links=False)
+    try:
+        sheet=book['Daily GDC mapping'] if 'Daily GDC mapping' in book else book.active
+        rows=iter(sheet.values)
+        if list(next(rows, ()))!=HEADERS: raise ValueError('Check the assignment columns')
+        result=[]
+        seen={}
+        for number,r in enumerate(rows,2):
+            if all(x is None for x in r): continue
+            d,cell,machine,model,die=r
+            try:
+                if isinstance(d,datetime):
+                    if d.time()!=datetime.min.time(): raise ValueError('Use a production day without a time')
+                    d=d.date()
+                if not isinstance(d,date): d=date.fromisoformat(str(d))
+                if d==date.min or (result and d.isoformat()!=result[0]['day']):
+                    raise ValueError('Use one production day per workbook')
+                if not all(type(x) is int and 0<x<=2147483647 for x in (machine,model,die)):
+                    raise ValueError('Use positive register IDs up to 2147483647')
+                cell=clean(cell)
+                if len(cell)>40 or not cell.isprintable() or cell.startswith('='):
+                    raise ValueError('Check the casting cell')
+                key=(cell,machine,model,die)
+                if key in seen: raise ValueError(f'Duplicate of row {seen[key]}')
+                seen[key]=number
+                result.append(dict(day=d.isoformat(),cell=cell,machineId=machine,modelId=model,dieId=die))
+            except ValueError as e:
+                raise ValueError(f'Daily assignment row {number} – {e}') from e
+        if not result:raise ValueError('Empty daily list')
+        return result
+    finally:
+        book.close()
 
 def append_day(previous, ops, incoming, day):
     # Retain days that may still have queued punches. Never decide a same-day
@@ -103,11 +120,35 @@ def main():
         s.sheet_view.showGridLines=False
         s.print_title_rows='1:1'
         for col in "ABCDE":s.column_dimensions[col].width=24
-        ids=DataValidation(type='whole',operator='greaterThan',formula1='0',allow_blank=False)
+        ids=DataValidation(type='whole',operator='between',formula1='1',formula2='2147483647',allow_blank=False)
         ids.showErrorMessage=True
         ids.error='Use a positive register ID'
         s.add_data_validation(ids)
         ids.add('C2:E1001')
+        from openpyxl.formatting.rule import FormulaRule
+        from openpyxl.styles import Alignment
+        s.page_setup.orientation='landscape'
+        s.sheet_format.defaultRowHeight=21
+        s.column_dimensions['A'].number_format='yyyy-mm-dd'
+        s.column_dimensions['B'].number_format='@'
+        s.column_dimensions['B'].width=36
+        for col in "ABCDE":
+            s.column_dimensions[col].fill=PatternFill('solid',fgColor='EBF5FF')
+        for c in s[1]:
+            c.alignment=Alignment(horizontal='center',vertical='center')
+        day=DataValidation(type='custom',formula1='AND(ISNUMBER(A2),A2>0,A2=INT(A2),A2=$A$2)',allow_blank=False)
+        day.showErrorMessage=True
+        day.error='Start at row 2 and use the same date on every row.'
+        s.add_data_validation(day)
+        day.add('A2:A1001')
+        cells=DataValidation(type='textLength',operator='between',formula1='1',formula2='40',allow_blank=False)
+        cells.showErrorMessage=True
+        cells.error='Enter a casting cell of up to 40 characters.'
+        s.add_data_validation(cells)
+        cells.add('B2:B1001')
+        for formula in ['AND(COUNTA($A2:$E2)>0,OR(COUNTA($A2:$E2)<5,$A2<>$A$2))',
+                        'AND(COUNTA($A2:$E2)=5,COUNTIFS($A$2:$A$1001,$A2,$B$2:$B$1001,$B2,$C$2:$C$1001,$C2,$D$2:$D$1001,$D2,$E$2:$E$1001,$E2)>1)']:
+            s.conditional_formatting.add('A2:E1001',FormulaRule(formula=[formula],fill=PatternFill('solid',fgColor='FFDEAA')))
         tips=book.create_sheet('Guide')
         tips.column_dimensions['A'].width=110
         tips.sheet_view.showGridLines=False
@@ -120,6 +161,9 @@ def main():
             'Use register IDs for machine, model and cavity. Do not substitute display numbers.',
             'One row represents one valid combination. Repeat a machine for each eligible model and cavity.',
             'Review missing cells, idle machines and changes separately. Do not overwrite an earlier day.',
+            'Start in row 2. Amber marks incomplete entries, different dates or repeated combinations.',
+            'Use text for cell codes. The browser preview does not supply register IDs or allocate work.',
+            'Use trial configuration checks to verify links to active machines, models and cavities.',
             'This blank template does not activate a roster or authorise installation.'],1):
             c=tips.cell(i,1,line)
             c.font=Font(name='Calibri',size=12,bold=i==1,color='FFFFFF' if i==1 else '13304B')

@@ -8,33 +8,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 
-def bind_cells(page):
-    # Apply to the embedded practice script only. Refuse a changed template
-    # before publishing a page with a partial roster or missing Save check.
-    def replace(old, new, expected=1):
-        nonlocal page
-        if page.count(old) != expected:
-            raise ValueError("Recheck private cell controls against the practice template")
-        page = page.replace(old, new)
-
-    replace("const machinePick = (legend)", """const cellMachines = () =>
-      !isGdc || !v.castingCell ? machines : machines.filter(m => m.reviewCell === v.castingCell);
-    function changeCell(event) {
-      v.castingCell = event.target.value;
-      if (!cellMachines().some(m => m.id === v.machineId)) v.machineId = null;
-      draw();
-    }
-    const machinePick = (legend)""")
-    replace("shortcuts('machineId',machines,", "shortcuts('machineId',cellMachines(),")
-    replace("'machineId', machines.map(m => ({ value: m.id", "'machineId', cellMachines().map(m => ({ value: m.id")
-    replace("onchange:e=>{v.castingCell=e.target.value;}", "onchange:changeCell", 2)
-    replace("if (!kept && S.ctx.dailyCells?.length", """if (p.machineId && !machines.some(m => m.id === p.machineId && m.reviewCell === p.castingCell))
-        return 'Check the daily cell, machine, model and cavity combination.';
-      if (!kept && S.ctx.dailyCells?.length""")
-    return page
-
-
-def build(kit, staged, output):
+def build(kit, staged, output, template=None):
     if output.suffix != '.html' or any((p/'.git'/'HEAD').exists() or (p/'.git').is_file() for p in output.resolve().parents):
         raise ValueError("Use a new private HTML file outside source control")
     if kit.resolve() in output.resolve().parents:
@@ -55,6 +29,16 @@ def build(kit, staged, output):
     if not fixture['context']['synthetic']:
         raise ValueError('Only local practice is supported')
     fixture['models'] = list(models.values())
+    if template is not None:
+        # Compare source keys only. No uploaded quantities, formulas or paths
+        # are copied to the practice page.
+        from mr_crosswalk import compare, key
+        pairs = compare(book['Model cavities'], load_workbook(template, keep_links=False).active)
+        status = {(m,c): label for label,m,c,_,_ in pairs if m and c}
+        for model in fixture['models']:
+            for die in model['dies']:
+                die['mrMatch'] = status[key(model['modelName']), key(die['cavityNo'])]
+        fixture['mrCompared'] = True
     day = date.fromisoformat(fixture['context']['date'])
     counts = Counter()
     cells = {}
@@ -97,8 +81,9 @@ def build(kit, staged, output):
     page = page[:start] + 'PRIVATE_DATA_PLACEHOLDER' + page[end:]
     # A separate browser storage namespace avoids mixing private and sample drafts.
     if 'castingCells:data.reviewCells' not in page or 'm.reviewCell===v.castingCell' not in page:
-        raise ValueError('Rebuild the R106 practice template with cell validation')
-    page = bind_cells(page)
+        raise ValueError('Rebuild the R108 practice template with cell validation')
+    if 'const cellMachines = ()' not in page or 'm.reviewCell===p.castingCell' not in page:
+        raise ValueError('Rebuild the practice template with roster filtering')
     page = page.replace('s87.qr.', 'private104.qr.').replace('sam87-practice-', 'private104-practice-')
     root = Path(__file__).parent
     anchor = '// Practice-only rosters.'
@@ -106,7 +91,7 @@ def build(kit, staged, output):
         raise ValueError('Unexpected practice template')
     page = page.replace('<body>', '<body>' + (root/'private_review.html').read_text(),1)
     page = page.replace(anchor,(root/'private_review.js').read_text() + '\n' + anchor,1)
-    if 'R106 ·' not in page: raise ValueError('Use the R106 practice template')
+    if 'R108 ·' not in page: raise ValueError('Use the R108 practice template')
     page = page.replace('Synthetic data – not plant figures', 'Private lists · Practice entries')
     page = page.replace('नमूना (सिंथेटिक) डेटा – प्लांट के आँकड़े नहीं', 'निजी सूचियाँ · अभ्यास की एंट्रियाँ')
     page = page.replace('Practice data only', 'Practice only').replace('केवल अभ्यास के आँकड़े','केवल अभ्यास')
