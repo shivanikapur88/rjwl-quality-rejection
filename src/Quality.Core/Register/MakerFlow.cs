@@ -12,6 +12,7 @@ public sealed record DailyCell(DateOnly Day, string Cell, int MachineId, int Mod
 public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignments)
 {
     [System.Text.Json.Serialization.JsonIgnore]
+    private MakerFileIdentity? Identity { get; init; }
     private string? SourcePath { get; init; }
 
     // A missing independent reference fails trial readiness, not ordinary
@@ -19,8 +20,8 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
     public static MakerFlow? LoadReference(string? path)
     {
         try { return Load(path); }
-        catch (FileNotFoundException) { return null; }
-        catch (DirectoryNotFoundException) { return null; }
+        catch (UnauthorizedAccessException) { return null; }
+        catch (IOException) { return null; }
     }
 
     public static MakerFlow? Load(string? path)
@@ -34,13 +35,17 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
             FileSystemInfo info = Directory.Exists(next) ? new DirectoryInfo(next) : new FileInfo(next);
             resolved = info.ResolveLinkTarget(true)?.FullName ?? next;
         }
-        var data = JsonSerializer.Deserialize<MakerFlow>(File.ReadAllText(resolved), new JsonSerializerOptions(JsonSerializerDefaults.Web))
+        using var input = File.OpenRead(resolved);
+        using var reader = new StreamReader(input);
+        var data = JsonSerializer.Deserialize<MakerFlow>(reader.ReadToEnd(), new JsonSerializerOptions(JsonSerializerDefaults.Web))
             ?? throw new InvalidDataException("Empty maker matrix.");
-        return data with { SourcePath = resolved };
+        return data with { SourcePath = resolved, Identity = MakerFileIdentity.Read(input.SafeFileHandle) };
     }
 
     public bool SameSource(MakerFlow? other) => ReferenceEquals(this, other) ||
-        SourcePath != null && string.Equals(SourcePath, other?.SourcePath, StringComparison.OrdinalIgnoreCase);
+        Identity.HasValue && Identity == other?.Identity ||
+        SourcePath != null && (string.Equals(SourcePath, other?.SourcePath, OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase) ||
+            (other?.SourcePath != null && (OperatingSystem.IsLinux() || OperatingSystem.IsWindows()) && (Identity == null || other.Identity == null)));
 
 
     public bool Valid(RegisterOptions o)

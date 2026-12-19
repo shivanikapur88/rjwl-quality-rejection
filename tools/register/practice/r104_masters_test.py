@@ -45,6 +45,25 @@ class Review(unittest.TestCase):
                 book.save(path)
                 with self.assertRaisesRegex(ValueError,'row 3'): daily(path)
 
+    def test_daily_ranges(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'test.xlsx'
+            book=Workbook()
+            s=book.active
+            s.append(HEADERS)
+            s.auto_filter.ref='A1:E1001'
+            s.append([])
+            s.append([date(2036,1,2),'SYN-1',9,4,3])
+            book.save(path)
+            with self.assertRaisesRegex(ValueError,'row 2'): daily(path)
+            s.delete_rows(2)
+            for i in range(5,1005):s.append([date(2036,1,2),'SYN-1',9,i,3])
+            book.save(path)
+            with self.assertRaisesRegex(ValueError,'filter'): daily(path)
+            s.auto_filter.ref='A1:E1002'
+            book.save(path)
+            self.assertEqual(len(daily(path)),1001)
+
     def test_reconciliation(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)

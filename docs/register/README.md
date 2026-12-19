@@ -1713,3 +1713,7 @@ See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handl
 ## R108
 
 [Daily assignment diagnostics, private master comparisons and open decisions](R108_REVIEW.md).
+
+## R109
+
+[Approval reconciliation, configuration checks, master file validation and pending plant questions](R109_REVIEW.md).

@@ -1,4 +1,5 @@
 """Private review only. Read identifiers and source rows, never punched figures."""
+import re
 from collections import defaultdict, Counter
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -15,11 +16,17 @@ def compare(master, template):
         if not key(model) or not key(cavity):
             raise ValueError("Incomplete staged pair")
         staged[key(model), key(cavity)].append(row)
-    # The detail block ends before the monthly total and subtotal formulas.
-    # Stop on layout drift rather than silently missing a newly added line.
-    for i in range(5, 208):
-        if template.cell(i, 23).value != f'=SUM(C{i}:V{i})':
-            raise ValueError(f'Check the MR layout at row {i}')
+    # Accept contiguous additions to the verified detail layout. Never
+    # classify a row by whether its model is already in the master.
+    def formula(row,col):
+        return re.sub(r'[\s$]', '', key(template.cell(row,col).value))
+    last=4
+    for i in range(5, max(207,template.max_row)+1):
+        if formula(i,23) != f'=SUM(C{i}:V{i})':
+            if i<=207:
+                raise ValueError(f'Check the MR layout at row {i}')
+            break
+        last=i
         model, cavity = (key(template.cell(i, c).value) for c in (1, 2))
         if model == '---' and not cavity:
             notes.append(('Detail placeholder', '', '', '', i))
@@ -27,10 +34,16 @@ def compare(master, template):
             notes.append(('Incomplete MR row', model, cavity, '', i))
         else:
             detail[model, cavity].append(i)
-    for i in range(208, template.max_row+1):
-        if key(template.cell(i, 2).value) == '---' and str(template.cell(i,3).value).startswith('=SUMIFS'):
-            notes.append(('Subtotal placeholder', '', '', '', i))
-        if str(template.cell(i,23).value)==f'=SUM(C{i}:V{i})' and not str(template.cell(i,3).value).startswith('=SUMIFS') and key(template.cell(i,1).value) in {m for m,c in staged}:
+    for i in range(last+1,template.max_row+1):
+        a,b=(key(template.cell(i,col).value) for col in (1,2))
+        c,w=formula(i,3),formula(i,23)
+        if c.startswith('=SUMIFS(') and (not w or w.startswith('=SUMIFS(')):
+            if b=='---': notes.append(('Subtotal placeholder', '', '', '', i))
+            continue
+        # Grand totals sum vertically. A new or displaced model/cavity
+        # pair or a horizontal sum below the block needs manual review.
+        if (a and b) or (a and not (c.startswith('=SUM(C') and w.startswith('=SUM(W'))) or (
+                w.startswith('=') and not w.startswith('=SUM(W')):
             raise ValueError(f'Check the MR detail boundary at row {i}')
     def refs(rows):
         return ', '.join(map(str,rows))

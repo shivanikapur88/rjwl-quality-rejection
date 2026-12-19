@@ -124,7 +124,17 @@ function idleCounts(){
  }
  return idle;
 }
-function stageRates(idle){
+const machineKey=(s,p)=>JSON.stringify([s.productionDate,s.shiftCode,p.machineId]);
+function conflictingMachines(){
+ const counts=new Map();
+ for(const {submission:s} of list){
+   if(s.kind!=='Production'||!['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
+   const p=s.versions.at(-1).payload, key=machineKey(s,p);
+   if(p.machineId!=null)counts.set(key,(counts.get(key)||0)|(p.produced===0?1:p.produced>0?2:0));
+ }
+ return new Set([...counts].filter(([,mask])=>mask===3).map(([key])=>key));
+}
+function stageRates(idle, conflicts=conflictingMachines()){
  const groups=new Map();
  for(const {submission:s} of list){
    if(!['Production','Rejection'].includes(s.kind) || !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
@@ -141,6 +151,7 @@ function stageRates(idle){
      const cells=groups.get(key), id=JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.modelId,st.stage==='GDC'?p.dieId:null,p.castingCell??null]);
      if(!cells.has(id))cells.set(id,{made:0,qty:0,setup:0,recorded:false,seen:idle.has(idleKey(s,p))});
      const cell=cells.get(id);
+     if(conflicts.has(machineKey(s,p)))cell.conflict=true;
      if(s.kind==='Production'){cell.made+=p.produced;cell.seen=cell.recorded=true;}
      else if(st.stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
      else if(st.stage!=='MC'||p.category==='MR')cell.qty+=p.quantity;
@@ -169,6 +180,13 @@ function stageRates(idle){
      else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
      else check=msg('Recorded','दर्ज है');
    }
+   if(observed.some(x=>x.conflict)){
+     const problems=[msg('Conflicting counts','गिनती में अंतर है')];
+     if(observed.some(x=>!x.seen))problems.push(msg('Missing production','उत्पादन दर्ज नहीं है'));
+     if(observed.some(x=>x.qty+x.setup>x.made && x.made>0))problems.push(msg('Check deductions','कटौती जाँचें'));
+     if(observed.some(x=>x.seen&&!x.made&&x.qty+x.setup))problems.push(msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'));
+     check=problems.join(' · ');
+   }
    output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
 
  }
@@ -176,8 +194,9 @@ function stageRates(idle){
 }
 function calc(){
  const idle=idleCounts();
- stageRates(idle);
- let recordedIdle=false;
+ const conflicts=conflictingMachines();
+ stageRates(idle,conflicts);
+ let recordedIdle=false,mcConflict=false;
  const rows=[],cav=new Map(),byModel=new Map(),tot=new Map(), buckets=new Map();
  function counts(map,key){if(!map.has(key))map.set(key,columns.map(()=>0));return map.get(key)}
  for(const {submission:s,found} of list){
@@ -185,6 +204,7 @@ function calc(){
   const p=s.versions.at(-1).payload,m=find(data.models,p.modelId),model=m?.modelName||'—',die=m?.dies?.find(x=>x.id===p.dieId)?.cavityNo||'—',st=data.stations.find(x=>x.code===s.stationCode),machine=find(st.machines,p.machineId)?.code||'—';
   rows.push([s.productionDate,s.shiftCode,st.stage,machine,model,die,p.castingDate,p.castingShift,p.detectedLocal?.replace('T',' '),s.kind,p.category||p.reworkOperation,p.defect,p.quantity??p.produced??p.operations,p.castingCell]);
   if(st.stage!=='MC'||!(s.kind==='Production'||s.kind==='Rejection'&&['MR','Setting'].includes(p.category)))continue;
+  if(conflicts.has(machineKey(s,p)))mcConflict=true;
   const key=JSON.stringify([s.productionDate,s.shiftCode,p.modelId,p.machineId]);
   if(s.kind==='Production' && p.produced===0 && p.modelId==null){recordedIdle=true;continue;}
   if(!buckets.has(key))buckets.set(key,{model,recorded:false,values:[0,0,0,idle.has(idleKey(s,p))]});
@@ -200,6 +220,7 @@ function calc(){
  // A missing count leaves the shift review incomplete.
 
  const warnings=new Set();
+ if(mcConflict)warnings.add(msg('Conflicting counts','गिनती में अंतर है'));
 
  for(const {model,recorded,values:[n,b,k,seen]} of buckets.values()){
    if(!seen)warnings.add(msg('Missing production','उत्पादन दर्ज नहीं है'));

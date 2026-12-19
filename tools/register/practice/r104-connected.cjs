@@ -39,6 +39,20 @@ assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
   }
   await p.getByText('Review daily assignments and idle machines',{exact:true}).waitFor();
   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  const clean={...check,operations:16,choices:56,assignments:1,missingCustomers:0,invalidLinks:0,
+     unassignedMachines:0,issues:[],rosterGaps:[],assignmentGaps:[],checksPassed:true};
+  let responseBody;
+  await p.route('**/reports/trial-check',r=>r.fulfill({json:responseBody}));
+  for(const delta of [{},{invalidLinks:1},{missingCustomers:1},{unassignedMachines:1},{assignments:0},
+      {choices:55},{operations:null},{missingCustomers:'0'},{assignmentGaps:undefined},{rosterGaps:check.rosterGaps}]){
+    responseBody={...clean,...delta};
+    await button('Check trial configuration').click();
+    await p.waitForFunction(()=>Array.from(document.querySelectorAll('button')).some(
+      b=>b.textContent==='Check trial configuration' && !b.disabled));
+    const label=Object.keys(delta).length?'Configuration could not be checked. Try again.':'Configuration checks passed. Plant approval is still required.';
+    await p.getByText(label,{exact:true}).waitFor();
+  }
+  await p.unroute('**/reports/trial-check');
   await button('Management report').click();
   await p.locator('.mgBanner').waitFor();
   await p.getByText(/Matched means internal arithmetic only/).waitFor();

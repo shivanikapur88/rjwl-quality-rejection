@@ -16,8 +16,8 @@ authorised. The database layout is unchanged.
 3. The trial check rejects a shared path for the active and approved
    operation files, including paths resolved through symbolic links. Use a
    separately controlled read-only snapshot and retain approval evidence
-   outside Git. Path checks cannot certify who reviewed a file or distinguish
-   two hard links. A failure is a trial diagnostic. It does not change roles.
+   outside Git. Path checks cannot certify who reviewed a file. See R109 for
+   the hard-link check. A failure is a trial diagnostic. It does not change roles.
 4. A recorded idle shift displays zero production and no rate. A missing
    count remains blank. A machine-only count cannot supply a model count.
 5. Check deductions if one gross wheel is used for setting and there is

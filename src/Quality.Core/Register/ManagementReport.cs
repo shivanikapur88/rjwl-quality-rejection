@@ -17,7 +17,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
     {
         var exceptions = Tables.Single(t => t.Name == "Open review").Detail("Exception summary", "Check", "Count");
         exceptions.Rows.Add(["Missing machine counts", Tables.Single(t => t.Name == "Daily reconciliation").Breakdown.Single(x => x.Name == "Production checks")
-            .Rows.Count(x => Equals(x[^1], "Missing production"))]);
+            .Rows.Count(x => x[^1] is string label && label.Contains("Missing production",StringComparison.Ordinal))]);
         foreach (var status in new[] { SubmissionStatus.Submitted, SubmissionStatus.Verified, SubmissionStatus.Returned })
             exceptions.Rows.Add([status, selected.Count(x => x.Status == status)]);
         exceptions.Rows.Add(["HOLD awaiting cavity confirmation", issues.Open]);
@@ -179,6 +179,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         }
         var machinesWithLoss = basis.Where(f => f.Kind == RegisterKinds.Rejection)
             .Select(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId)).ToHashSet();
+        var conflicts = basis.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
+            .Where(g => ConflictingCounts(g,idleMc)).Select(g=>g.Key).ToHashSet();
         var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {
@@ -187,6 +189,9 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 numbers[0] is 0L ? "Zero production" : numbers[4] is null && numbers[3] is null ? "Check production and MR" :
                 numbers[3] is null ? "Check setting and gross production" : null;
             if (confirmedRules && g.All(IdleRow) && machinesWithLoss.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId))) continue;
+            if (confirmedRules && conflicts.Contains((g.Key.ProductionDate,g.Key.ShiftCode,g.Key.MachineId)))
+                reason = reason is null or "Zero production" or "Includes zero" ? "Conflicting counts" :
+                    reason.StartsWith("Conflicting counts",StringComparison.Ordinal) ? reason : "Conflicting counts · " + reason;
             if (reason != null) gaps.Rows.Add([g.Key.ProductionDate.ToString("yyyy-MM-dd"), g.Key.ShiftCode, Machine(g.First()),
                 g.Key.ModelId is int id ? Model(id) : numbers[0] is 0L ? "Idle machine" : "Unassigned", reason]);
         }
@@ -269,13 +274,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             var period = $"{month} / {shift}";
             var rates = bridge.Detail("Machining MR • provisional baseline", "Period", "Previous %", "Change (pp)", "Revised %", "Coverage");
             rates.Rows.Add([period, from[3], from[3] is decimal x && to[3] is decimal y ? y-x : null, to[3], to[4]]);
-            var links = bridge.Detail("Approved changes since baseline", "Period", "Day / shift", "Action", "Booking → decision", "Reason", "Authorised by");
-            foreach (var a in records.Where(s => s.AmendsSubmissionId.HasValue && s.Status == SubmissionStatus.Approved &&
-                         s.ApprovedAt > baseline && s.ApprovedAt <= now)
-                     .OrderBy(s => s.ApprovedAt).ThenBy(s => s.ApprovalSeq))
-                links.Rows.Add([period, $"{a.ProductionDate:yyyy-MM-dd} / {a.ShiftCode}",
-                    a.Kind + (a.IsReversal ? " reversal" : " amendment"),
-                    $"{a.AmendsSubmissionId:D} → {a.SubmissionId:D}", a.Reason, a.ApprovedBy]);
+            AddApprovalMovement(bridge, records, previous, current, baseline, now, period);
         }
         var queue = Add("Open review", "Shift", "Submitted", "Verified", "Returned", "Oldest (hours)");
         foreach (var g in records.Where(s => s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).GroupBy(s => s.ShiftCode).OrderBy(g => g.Key))

@@ -1282,8 +1282,34 @@
     return 'held';
   }
 
+  // A peer can complete delivery while this tab is displaying a waiting
+  // card. Check durable ownership only while that card is on screen. An
+  // unreadable queue proves nothing. This observer never retries a POST.
+  let peerTimer;
+  function watchPeerDelivery(node, rows) {
+    if (!node.isConnected || !S.session || !rows.length) return;
+    clearTimeout(peerTimer);
+    const who = S.session, visit = S.visit, me = owner(), view = S.view;
+    let ids = rows.filter(o => o.owner === me && o.state !== 'refused' && !o.held).map(o=>o.id);
+    if (!ids.length) return;
+    const current = () => node.isConnected && S.session === who && S.visit === visit && S.view === view;
+    async function poll() {
+      if (!current()) return;
+      const local = await Outbox.forOwner(me).catch(()=>null);
+      if (!current()) return;
+      if (Array.isArray(local) && ids.some(id=>!local.some(o=>o.id===id)) &&
+          !$('dlg')?.open && !flushing && S.online) {
+        await refreshOperator().catch(()=>{});
+        ids=ids.filter(id=>local.some(o=>o.id===id));
+      }
+      if (current() && ids.length) peerTimer=setTimeout(poll,4000);
+    }
+    peerTimer=setTimeout(poll,4000);
+  }
+
   function renderOutboxCount() {
     const n = $('outboxCount') || $('supportCount'); if (!n) return;
+    if (n.id === 'outboxCount' && S.view === 'shift') watchPeerDelivery(n, S.outbox || []);
     // R53 (Fable UI/UX F11): an entry the server refused is not "not yet confirmed": it is said apart, in red, with what to do.
     // F12: offline, an empty queue says only that nothing waits here (whether the server has everything cannot be known offline)
     Outbox.forOwner(owner()).then(items => {
@@ -4727,6 +4753,7 @@
     }
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, close));
     $('app').replaceChildren(...[support({ back: renderShift, home: renderShift, place: () => issueContext(k) }), notSavedCard(), card].filter(Boolean));
+    if (left.length && $('handoverWaiting')) watchPeerDelivery($('handoverWaiting'),left);
     closeBanner();
   }
 
@@ -8479,8 +8506,12 @@
           try {
             const x=await sessionCall('/api/register/reports/trial-check');
             if (!checks.isConnected) return;
+            const counts=[x.operations,x.choices,x.assignments,x.missingCustomers,x.invalidLinks,x.unassignedMachines];
             if (!Array.isArray(x.issues) || !Array.isArray(x.rosterGaps) || !Array.isArray(x.assignmentGaps) ||
-                (x.checksPassed && (x.rosterGaps.length || x.assignmentGaps.length)) || !isoDay(x.day) || x.checksPassed !== !x.issues.length) throw Error();
+                !counts.every(n=>Number.isSafeInteger(n) && n>=0) || x.invalidLinks>x.assignments ||
+                !isoDay(x.day) || x.checksPassed !== !x.issues.length ||
+                (x.checksPassed && (x.rosterGaps.length || x.assignmentGaps.length || x.operations!==16 ||
+                  x.choices!==56 || !x.assignments || x.missingCustomers || x.invalidLinks || x.unassignedMachines))) throw Error();
             checks.append(el('p',{class:x.checksPassed?'note':'note warn',text:x.checksPassed?'Configuration checks passed. Plant approval is still required.':'Configuration needs review. Keep the existing records in use.'}),
               el('p',{},T('Day {0} · Operations {1} · Choices {2} · Daily rows {3}',x.day,x.operations,x.choices,x.assignments)),
               el('p',{},T('Missing customers {0} · Invalid links {1} · Unassigned machines {2}',x.missingCustomers,x.invalidLinks,x.unassignedMachines)),

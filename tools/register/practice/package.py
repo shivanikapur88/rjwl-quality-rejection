@@ -44,9 +44,9 @@ for stage in ['GDC', 'Post Operations', 'Machine Shop', 'PT', 'FI']:
     screens.append((stage+' · Rework', 'Check the stage-specific operations and causes. Save one operation for the selected model and cavity.'))
 images = sorted((kit/'screens').glob('*.jpg'))
 assert len(images) == len(screens)
-pdf = dest/'Sam-R108-Screens.pdf'
+pdf = dest/'Sam-R109-Screens.pdf'
 c = Canvas(str(pdf))
-c.setTitle('R108 | Shop-floor operator review')
+c.setTitle('R109 | Shop-floor operator review')
 for font, suffix in [('regular',''), ('bold','-Bold')]:
     pdfmetrics.registerFont(TTFont(font, '/usr/share/fonts/truetype/dejavu/DejaVuSans'+suffix+'.ttf'))
 for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
@@ -63,7 +63,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     size = min(size, h - 130 - len(lines)*20)
     c.setFillColorRGB(.03,.35,.36)
     c.setFont('bold',11)
-    c.drawString(32,h-32,'R108    /    SYNTHETIC REVIEW')
+    c.drawString(32,h-32,'R109    /    SYNTHETIC REVIEW')
     c.drawRightString(648,h-32,f'SCREEN {i:02d} / {len(images)}')
     c.setFillColorRGB(.07,.18,.26)
     c.setFont('bold',20)
@@ -77,7 +77,7 @@ for i, (im, (title, note)) in enumerate(zip(images, screens), 1):
     c.drawImage(pic,(680-display)/2,h-110-len(lines)*20-size,display,size)
     c.showPage()
 c.save()
-with ZipFile(dest/'Sam-R108-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
+with ZipFile(dest/'Sam-R109-Browser-Kit.zip','w',ZIP_DEFLATED) as z:
     z.write(guide,'00-READ-ME.txt')
     z.write(kit/'01-TRY-IN-BROWSER.html','01-TRY-IN-BROWSER.html')
     z.write(pdf,'02-Screens.pdf')
