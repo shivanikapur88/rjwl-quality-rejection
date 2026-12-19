@@ -88,7 +88,10 @@ BEGIN
         SELECT d.Id, d.SubmissionId AS Root, d.VersionNo, d.Decision, d.DecidedBy, d.DecidedAt, d.EffectiveSubmissionId AS Eid, d.EffectiveVersion AS Ev
         FROM qa.RegisterDecisions d JOIN qa.RegisterSubmissions r ON r.SubmissionId = d.SubmissionId
         WHERE d.Decision IN (N''ReworkPass'', N''ReworkFail'') AND r.AmendsSubmissionId IS NULL),
-    roots AS (SELECT DISTINCT Root FROM res),
+    -- R100. Only roots with a child can contribute to hist (which excludes the root itself).
+    -- Keep every result in res for classification, including those with no amendment.
+    roots AS (SELECT DISTINCT r.Root FROM res r WHERE EXISTS
+        (SELECT 1 FROM qa.RegisterSubmissions a WHERE a.AmendsSubmissionId = r.Root)),
     down AS (
         SELECT roots.Root, roots.Root AS Sid, CAST(N''|'' + CONVERT(nchar(36), roots.Root) + N''|'' AS nvarchar(max)) AS Path FROM roots
         UNION ALL

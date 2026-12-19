@@ -36,7 +36,7 @@ const seed = (records, legacy) => {
 };
 const request = (id, origStation, q, extra = {}) => ({ id, body: { stationCode: origStation, productionDate: date, shiftCode: 'S2', payload: { ...mcReject, quantity: q }, note: null }, ...extra });
 const voidedLinked = (v, to) => ({ json: { submission: { ...v.submission, status: 'Voided', decisions: [...v.submission.decisions, { decision: 'Void', decidedBy: 7, decidedAt: `${date}T09:00:00Z`, versionNo: v.submission.currentVersion, duplicateOf: to }] }, statusText: 'Rebooked' } });
-const pendingCard = page => page.locator('section', { has: page.getByRole('heading', { name: /^Pending rebooks/ }) });
+const pendingCard = page => page.locator('section', { has: page.getByRole('heading', { name: /^Pending rebooks/i }) });
 
 async function legacyUnknown(browser, base) {
   const st = { errors: [] };
@@ -221,9 +221,9 @@ async function lateAnswers(browser, base) {
       await form.locator('input[name="quantity"]').fill('17');
       release();
       await page.waitForTimeout(600);
-      assert.equal(await form.getByRole('heading', { name: /^Correct: / }).count(), 1, 'the correction stays open');
+      assert.equal(await form.getByRole('heading', { name: /^Correct: /i }).count(), 1, 'the correction stays open');
       assert.equal(await form.locator('input[name="quantity"]').inputValue(), '17');
-      assert.equal(await page.getByRole('heading', { name: /^Book again/ }).count(), 0, 'the late roster opened nothing');
+      assert.equal(await page.getByRole('heading', { name: /^Book again/i }).count(), 0, 'the late roster opened nothing');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
@@ -250,7 +250,7 @@ async function lateAnswers(browser, base) {
       release();
       await until(page, async () => Object.keys(await kept(page)).length === 0, 'the storage settled');
       await page.waitForTimeout(300);
-      assert.equal(await form.getByRole('heading', { name: /^Correct: / }).count(), 1, 'the correction stays open');
+      assert.equal(await form.getByRole('heading', { name: /^Correct: /i }).count(), 1, 'the correction stays open');
       assert.equal(await form.locator('input[name="quantity"]').inputValue(), '17');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }

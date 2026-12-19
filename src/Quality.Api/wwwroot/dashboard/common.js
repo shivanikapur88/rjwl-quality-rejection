@@ -78,7 +78,7 @@ const QR = (() => {
   // again) is dropped: nothing after it runs, so it can neither draw the earlier person's data nor end the new session with a 401
   const dropped = () => new Promise(() => { });
   const sameSession = s => { const now = session(); return (!s && !now) || !!(s && now && s.token === now.token); };
-  async function api(path, opts = {}) {
+  async function api(path, opts = {}, binary = false) {
     if (checkSignedOut()) throw new Error('You were signed out on this device.');   // B5 (Astra H2): before every privileged call
     const s = session();
     const headers = Object.assign({ Accept: 'application/json' }, opts.headers || {});
@@ -91,7 +91,7 @@ const QR = (() => {
     // B7 (Astra H3): the body is read first, and the person is checked again once it has arrived: a body that outlives a sign-out
     // or a new sign-in is dropped like a late answer, and a late 401 never ends the session that came after it
     let body;
-    try { body = await r.text(); }
+    try { body = binary && r.ok ? await r.blob() : await r.text(); }
     catch { if (s && (!sameSession(s) || !fresh(session()))) return dropped(); throw new Error('Cannot reach the server. Check the network and try again.'); }
     if (s && (!sameSession(s) || !fresh(session()))) return dropped();
     if (r.status === 401 && s) { expire(); throw new Error('Your session has expired.'); }
@@ -106,6 +106,7 @@ const QR = (() => {
       error.code = problem?.code;
       throw error;
     }
+    if (binary && !(body instanceof Blob && type.includes('spreadsheetml.sheet'))) throw new Error('Excel report unavailable.');
     return type.includes('json') ? parsed() : body;
   }
 

@@ -1,0 +1,100 @@
+"""Exercise the staging and sample builders using invented workbooks only."""
+import json
+import sys
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from openpyxl import Workbook, load_workbook
+from private_sample import build
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from stage_masters import stage
+
+
+def check(kit, work):
+    models = Workbook()
+    sheet = models.active
+    sheet.title = 'Consolidate'
+    for row in [('Model','Cavity'), ('SYN-M123','01'), ('TOTAL',1), ('SYN-C','SYN-M123'), (1,'TOTAL')]:
+        sheet.append(row)
+    models.save(work/'models.xlsx')
+    machines = Workbook()
+    machines.remove(machines.active)
+    for title, code, station in [('GDC','SYN-G123','GDC-CAST'),('Machine shop','SYN-M123','MC-LINE')]:
+        sheet = machines.create_sheet('Machine master for '+title)
+        sheet.append(['Shop','Cell','Machine','Station','Status','From','Until'])
+        for suffix, place, status, start, end in [
+            ('',station,'Active','2026-12-14','2026-12-14'),
+            ('OLD',station,'Active',None,'2026-12-13'),
+            ('NEW',station,'Active','2026-12-15',None),
+            ('OFF',station,'Inactive',None,None),
+            ('OTHER','SYN-OTHER','Active',None,None)
+        ]:
+            sheet.append(['SYN', 'SYN-LINE', code+suffix,place,status,start,end])
+    def prepare():
+        machines.save(work/'machines.xlsx')
+        stage(work/'models.xlsx',work/'machines.xlsx',work/'staged.xlsx')
+    prepare()
+    build(kit,work/'staged.xlsx',work/'review.html')
+    template=Workbook()
+    for row in range(5,208):
+        template.active.cell(row,1,'---')
+        template.active.cell(row,23,f'=SUM(C{row}:V{row})')
+    for expected,cavity in [('Matched','01'),('Master only','1')]:
+        template.active['A5']='SYN-M123'
+        template.active['B5']=cavity
+        template.save(work/'mr.xlsx')
+        target=work/f'pair-{cavity}.html'
+        build(kit,work/'staged.xlsx',target,work/'mr.xlsx')
+        page=json.JSONDecoder().raw_decode(target.read_text().split('const data=',1)[1])[0]
+        assert page['mrCompared'] and page['models'][0]['dies'][0]['mrMatch']==expected
+    counts=json.loads((work/'review.counts.json').read_text())
+    assert counts['machines']['GDC']==counts['machines']['MC']==1
+    html=(work/'review.html').read_text()
+    data,_=json.JSONDecoder().raw_decode(html.split('const data=',1)[1])
+    assert data['models'][0]['modelName']=='SYN-M123'
+    assert data['models'][0]['dies'][0]['cavityNo']=='01'
+    for station in data['stations']:
+        if station['stage'] in ('GDC','MC'):
+            expected = 'SYN-G123' if station['stage']=='GDC' else 'SYN-M123'
+            assert [m['code'] for m in station['machines']]==[expected]
+    assert data['reviewCells']==['SYN-LINE'] and counts['cells']==1
+    assert 'PRIVATE · R111 · OFFLINE' in html
+    assert next(s for s in data['stations'] if s['stage']=='GDC')['machines'][0]['reviewCell']=='SYN-LINE'
+    for invalid in ['SYN-G123','Machine','7']:
+        sheet.append(['SYN','SYN-LINE',invalid])
+        if invalid=='7':
+            sheet.append(['SYN','SYN-LINE','007'])
+        try:
+            prepare()
+        except ValueError as error:
+            assert 'machine' in str(error).lower()
+        else:
+            raise AssertionError(invalid)
+        sheet.delete_rows(7,2)
+    # Rebuild the private sample, with only invented rows, through the same
+    # entry point used for the handover. The test never opens private inputs.
+    staged=load_workbook(work/'staged.xlsx')
+    equipment=staged['Machines']
+    equipment.delete_rows(3, equipment.max_row-2)
+    for i in range(12):
+        equipment.append(['GDC','SYN','SYN-A' if i<6 else 'SYN-B',f'SYN-M{i}',i+3])
+    equipment.append(['MC','SYN','SYN-LINE','SYN-MC',15])
+    staged.save(work/'switch.xlsx')
+    build(kit,work/'switch.xlsx',work/'01-TRY-IN-BROWSER.html')
+    subprocess.run(['node',str(Path(__file__).with_name('r103-cells.cjs')),str(work)],check=True)
+    equipment.cell(3,3).value=None
+    staged.save(work/'missing.xlsx')
+    try:
+        build(kit,work/'missing.xlsx',work/'invalid.html')
+    except ValueError as error:
+        assert 'Missing casting cell' in str(error)
+        assert not (work/'invalid.html').exists()
+    else:
+        raise AssertionError('A machine without its cell must stop the build')
+    print('PASS synthetic master boundaries, repeated headers, duplicate codes and exact identifiers')
+
+
+if __name__ == '__main__':
+    with TemporaryDirectory() as temp:
+        check(Path(sys.argv[1]),Path(temp))

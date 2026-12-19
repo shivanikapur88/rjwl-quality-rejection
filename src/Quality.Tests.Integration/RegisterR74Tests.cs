@@ -45,7 +45,6 @@ public sealed partial class RegisterTests
         await using var fl = await FloorAsync(D, "R74W", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
-        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D, "A")).Status);
 
         // new bookings of two welds: matrix 3B, RCM (G12 at GDC), legacy Welding; then a tablet's queued request
         var ids = new List<Guid>();
@@ -54,9 +53,16 @@ public sealed partial class RegisterTests
             (fl.OpG, "GDC-CAST", Weld("G12", "1", 2, fl.Model, Stages.Gdc)),
             (fl.OpM, "REWORK", new RegisterPayload { ReworkStage = "PT", ReworkOperation = "Welding", Operations = 2 }) })
         {
+            if (st == "REWORK")
+            {
+                fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+                Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "REWORK", D, "A")).Status);
+            }
             var id = Guid.NewGuid(); ids.Add(id);
             WeldRefused(await Submit(c, st, D, "A", RegisterKinds.Rework, p, id: id), WeldRules.Code, 2);
         }
+        fl.Clock.Now = fl.Clock.Now.AddSeconds(1);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         var queued = Guid.NewGuid(); ids.Add(queued);
         // an R73 tablet's queued request (the same app version, its number field still showing 3), sent and sent again by its outbox
         foreach (var _ in Enumerable.Range(0, 2))

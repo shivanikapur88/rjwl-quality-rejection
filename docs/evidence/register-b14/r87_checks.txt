@@ -1,0 +1,120 @@
+R87 INDEPENDENT REVIEW FOLLOW-UP
+Source base c03f8d7. Register bundle d5df3b5e25def32b, 14 assets.
+Synthetic fixtures and disposable systems only. No plant connection or mutation run.
+
+Changes and checks
+H-1, M-1, L-13, L-14
+  Apply the revised db/28 to Master and db/15 to all three test databases.
+  Readiness checks the API grants. CREATE, resolution and final disposition
+  are audited. Tag uniqueness continues until disposition. Finish requires
+  an approved rejection matching shop, station, model and cavity. The
+  physical tag still needs manual checking. Release without a rejection
+  remains a simulation. A machine is required for a leak test.
+  Restricted API login, fresh setup and repeat migration, 17/17 independent
+  issue checks passed. The connected report, isolation and HOLD tests passed.
+  SQL tests also exercised role boundaries and repeat confirmation.
+
+H-2, M-2, M-3, L-1 through L-5
+  Distinguish a confirmed zero from missing or incomplete production.
+  Keep an idle machine without a model out of the rate completeness test.
+  Include Returned, queue age, current rework results, tied fifth places,
+  standardised DENT, administrator download, machine rates and reporting gaps.
+  The independent C# harness passed 26 of 27 checks. Its last time-policy
+  check passes midnight UTC directly to PostedView.Resolve while expecting
+  midnight IST. It never calls the application's baseline provider. The
+  integration test exercised the actual report endpoint with two lock days
+  and checked August 3, 06:00 IST (00:30 UTC) for a July report. The plant
+  must confirm the baseline before it becomes policy. The signed DPR is unchanged.
+
+H-3, H-5, M-4, M-7, M-8, L-6, L-11 and L-12
+  Checked keyboard focus through radio changes and the actual Hindi HOLD
+  instruction. Native validation remains enabled with localised messages
+  and an inline explanation. Invalid times stop Save. Missing production is
+  a dash. Draft recovery warns about stale choices. Two simulated tabs
+  resuming the same draft produced distinct numbers. Reset and sign-out
+  remove practice or draft data within their scope.
+  Browser regression scripts were adapted to this workspace and current
+  control labels. The cloud browser blocked direct file navigation. Offline
+  tests used the extracted HTML via intercepted loopback with all other
+  requests blocked. Confirm opening the local file in the recipient's browser.
+
+H-4, M-5, M-6, M-9, M-10 and L-10
+  LibreOffice matched 59 reference figures, 63 rollups and 7 S1 values.
+  The 22 independent spreadsheet scenarios included 4 valid results and
+  18 input warnings. Extra punches outside the fixed example are flagged.
+  The practice kit has 29 files, 22 screens with corresponding PDF pages,
+  3 matching embedded Excel files and a 5-page management PDF. All nine
+  sections were checked against the workbook. 84 automated screen/width
+  checks passed. Hindi covers 1,186 screen sentences and 190 refusals.
+  No production per cavity is available. Cavity tables show counts only.
+
+L-7 to L-9
+  Wait for discard prompts and the replacement handover screen, isolate
+  the database test and require full Git history for recovery checks.
+  The first walkthrough scored 285/286. After cancelling an earlier Close
+  the test could press the old button before the screen was replaced.
+
+Release limits
+  Review and supervised synthetic diagnosis only. Keep paper sheets and
+  the DPR. Confirm HOLD ownership, tag scope, approval and release authority,
+  production basis, target, lock and night-shift dates, reporting access and
+  scope with the plant. No physical tablet, two-tablet rehearsal or plant
+  installation was performed. No release, live capture or deployment.
+
+Basic suite results
+  Final unit run 664/664. Register bundle, Hindi coverage and independent
+  R82 tablet checks 55/55 passed. Real-API walkthrough 286/286 with 91
+  screenshots and axe checks on 15 screens. Its first two-level follow-on
+  exposed an incorrect machine requirement on Post Operations. The API
+  now exempts PO alongside PT and FI for rejections. The two-level screens
+  were repeated on fresh databases, 123/123. R77 passed 33/33 and the
+  plant profile passed 66/66. The one-level walkthrough predates the PO fix.
+  Initial integration testing found obsolete machine-free leak fixtures.
+  That superseded run was stopped. The replacement full suite includes the
+  corrected fixtures. The subsequent tag-index change and PO exemption
+  were checked separately. Three focused SQL tests passed on the final
+  code, including refusal of a machine-free leak, the production boundary,
+  report access and HOLD confirmation, tag retention and disposition.
+  Replacement SQL Server integration suite 279/279 passed with zero
+  skipped. Final recovery 227 PASS lines, zero FAIL, including the R70 lock
+  case. Browser practice checks and the full recovery used the final bundle.
+  The real-API phases ran on isolated loopback services, in separate runs.
+
+--- Archived evidence for the original R87 build follows ---
+
+R87 synthetic operator and management review, 15 December 2026 (India)
+Basic suite only. No mutation testing, plant connection or deployment.
+Bundle d41a4ad42a0791ef checked against 14 files and read from the local API.
+New script db/28_upgrade_master_register_r87.sql tested on disposable Master.
+
+Unit 664/664. SQL Server integration 277/277 on both runs, no skips.
+Final recovery 227 PASS lines and 0 FAIL. Three extra cases passed, including
+both dashboard checks. English/Hindi coverage 1,165 screen sentences and 190 refusals.
+Walkthrough 286/286, 91 screenshots, axe on 15 screens.
+R59 two-level review 123/123. R77 rehearsal 33/33. Plant profile 66/66.
+Management API and Excel operator exclusion, shift options and bad filter passed.
+Separate browser contexts verified scoped alerts, QM resolution and operator
+status. HOLD retry, conflict, cavity requirement and resolution checks passed.
+
+Worked shift recalculation 59/59 figures. The 63 rollups and seven S1 values
+used the same LibreOffice output after a redundant second conversion timed out.
+All nine management tables agree between browser and Excel. Print includes all
+nine sections on two A4 pages. The nine-sheet Excel review also opened and
+rendered in LibreOffice. Gross and net bases remain provisional.
+
+Extracted browser ZIP tested offline via intercepted Chromium navigation.
+29 files, 22 numbered synthetic images and 22 corresponding PDF pages.
+Three embedded Excel downloads match the files byte for byte. No workbook
+external links or macros. The master has headers and no equipment records.
+84 layout and axe checks at widths 360, 390, 800 and 1280 plus 16 guide and
+form checks. Connected management checked at all four widths, including the
+S1, S2 and combined downloads. English and Hindi grids checked for spacing,
+contrast, selected state and alignment. The Hindi group checks covered 19 MR,
+30 MC CRAM, 25 GDC, 30 PT and 7 welding options at all four widths.
+
+During review, older browser assets and a missing historical Git fixture
+invalidated preliminary runs. A transient pending-group button count was
+replaced with a bounded visibility wait followed by the original strict count.
+The revised defect grid initially spaced phone labels too tightly and split
+the quantity from its defect in the summary. The final build keeps them together.
+Only the final bundle is scored above. Device and plant acceptance remain open.

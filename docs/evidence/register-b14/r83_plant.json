@@ -1,0 +1,272 @@
+{
+ "synthetic": true,
+ "profile": "plant (S1/S2, two levels, one wheel per punch, cavity HOLD, MR/CRAM casting date at the Machine Shop, no machine list at Start)",
+ "checks": [
+  {
+   "name": "plant calendar: the shifts are S1 and S2 only (db/21 on the test master; A, B and C switched off)",
+   "ok": true,
+   "detail": "[\"S1\",\"S2\"]"
+  },
+  {
+   "name": "plant profile on the server: two levels, one wheel per punch, cavity required, no unreadable-cavity booking, MR/CRAM casting date at the Machine Shop, no machine list at Start",
+   "ok": true,
+   "detail": "{\"a\":2,\"w\":true,\"c\":true,\"u\":false,\"d\":true,\"m\":false}"
+  },
+  {
+   "name": "plant profile on the server: the month closes on the 1st (lock days 0) and the HOD corrects until the 2nd (HOD days 2)",
+   "ok": true,
+   "detail": "{\"lock\":0,\"hod\":2}"
+  },
+  {
+   "name": "start: the shift choices are S1 and S2 only",
+   "ok": true,
+   "detail": "[\"S1\",\"S2\"]"
+  },
+  {
+   "name": "start: no machine list to tick (Quality cannot tell which machines are running)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "start: the screen says the machine is named on each entry",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "layout: r83_02_operator_start fits the tablet without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_02_operator_start_tablet.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "layout: r83_02_operator_start fits the phone without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_02_operator_start_phone.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "axe: plant-profile start has no serious or critical WCAG 2.1 AA violation",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "start: the server recorded the station's machines in service for the shift (the tablet sent none)",
+   "ok": true,
+   "detail": "{\"stint\":[3,4],\"station\":[3,4]}"
+  },
+  {
+   "name": "shift screen: the board is titled for the station's machines, with a plain (not red) \"No count from you\"",
+   "ok": true,
+   "detail": "Machines at This Station This Shift"
+  },
+  {
+   "name": "shift screen: the header names the station and the S1/S2 shift, and offers \"Change station\" (not machines)",
+   "ok": true,
+   "detail": "Machining Line · Shift S2 |  | Mon, 14 Dec 2026 · started 06:16 pm"
+  },
+  {
+   "name": "MR form: no quantity box; one punch is one wheel",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: the casting date of the wheel is asked",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: the detection day and shift are shown, and the time is said to be when the server receives the entry",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: the cavity (die) is chosen from the model's cavities 1, 2, 3",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: no \"cavity cannot be read\" box; the HOLD rule is said instead",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: Save without the casting date is stopped with \"Enter the wheel's casting date.\"",
+   "ok": true,
+   "detail": "Enter the wheel's casting date."
+  },
+  {
+   "name": "MR form: filling the casting date clears \"Enter the wheel's casting date.\"",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "MR form: the chosen casting date is written out under the box (never only dd/mm or mm/dd)",
+   "ok": true,
+   "detail": "Casting date: Fri, 11 Dec 2026"
+  },
+  {
+   "name": "layout: r83_03_operator_reject_form fits the tablet without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_03_operator_reject_form_tablet.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "layout: r83_03_operator_reject_form fits the phone without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_03_operator_reject_form_phone.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "axe: plant-profile MR reject form has no serious or critical WCAG 2.1 AA violation",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "shift screen: the MR reject is listed with its casting date and \"Pending For Verification\"",
+   "ok": true,
+   "detail": "Reject\nProduction count\nTransfer / return"
+  },
+  {
+   "name": "layout: r83_05_operator_shift fits the tablet without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_05_operator_shift_tablet.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "server: an MR reject with an unreadable cavity is refused with the HOLD rule (nothing saved)",
+   "ok": true,
+   "detail": "400 {\"title\":\"The cavity cannot be read: do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked. Nothing was saved.\",\"status\":400,\"code\":\"invalid_entry\"}"
+  },
+  {
+   "name": "server: an MR reject without the casting date is refused",
+   "ok": true,
+   "detail": "400 {\"title\":\"MR and CRAM rejects at the Machine Shop need the wheel's casting date. Enter it.\",\"status\":400,\"code\":\"invalid_entry\"}"
+  },
+  {
+   "name": "server: a casting date after the day the reject was found is refused",
+   "ok": true,
+   "detail": "400 {\"title\":\"The casting date is after the day the reject was found.\",\"status\":400,\"code\":\"casting_after_detection\"}"
+  },
+  {
+   "name": "server: no casting shift at the Machine Shop",
+   "ok": true,
+   "detail": "400 {\"title\":\"The casting date and shift are recorded on rejects found at PT or FI; at the Machine Shop, MR and CRAM rejects record the casting date only.\",\"status\":400,\"code\":\"invalid_entry\"}"
+  },
+  {
+   "name": "no page errors on the Machine Shop maker's screens",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "PT form: the casting shift choices are S1 and S2 only",
+   "ok": true,
+   "detail": "[\"S1\",\"S2\"]"
+  },
+  {
+   "name": "PT form: the HOLD rule is said in place of an unreadable-cavity box",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "layout: r83_03b_pt_reject_form fits the tablet without sideways scrolling",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no stray null/undefined on r83_03b_pt_reject_form_tablet.jpg",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "axe: plant-profile PT reject form has no serious or critical WCAG 2.1 AA violation",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "no page errors on the PT maker's screens",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "server: a PT reject naming retired shift A as the casting shift (cast after the S1/S2 cutover) is refused",
+   "ok": true,
+   "detail": "400 {\"title\":\"Shift A was not worked on the casting date. Choose the casting shift from the shifts in force that day.\",\"status\":400,\"code\":\"casting_shift_not_in_force\",\"args\":[\"A\"]}"
+  },
+  {
+   "name": "server: a PT CRAM reject without its cavity is asked for the die only (no \"tick cavity unreadable\")",
+   "ok": true,
+   "detail": "400 {\"title\":\"Choose the die (cavity no.) that cast the wheel.\",\"status\":400,\"code\":\"invalid_entry\"}"
+  },
+  {
+   "name": "handover: the Machine Shop shift lists \"1 pending for verification\"",
+   "ok": true,
+   "detail": "[\"1 pending for verification\",\"2 machines without a production count\",\"Handover not confirmed: Synthetic Maker Machine Shop at MC-LINE\"]"
+  }
+ ],
+ "axe": [
+  {
+   "what": "plant-profile start",
+   "violations": []
+  },
+  {
+   "what": "plant-profile MR reject form",
+   "violations": []
+  },
+  {
+   "what": "plant-profile PT reject form",
+   "violations": []
+  }
+ ],
+ "screenshots": [
+  {
+   "file": "r83_02_operator_start_tablet.jpg",
+   "view": "tablet",
+   "desc": "Plant profile: a Quality maker starts the shift with the station and the shift (S1 or S2) only; there is no machine list, the machine is named on each entry."
+  },
+  {
+   "file": "r83_02_operator_start_phone.jpg",
+   "view": "phone",
+   "desc": "Plant profile: the start screen on a phone (S1 and S2 only, no machine list)."
+  },
+  {
+   "file": "r83_03_operator_reject_form_tablet.jpg",
+   "view": "tablet",
+   "desc": "Plant profile: a Machine Shop MR reject: machine, defect, one wheel, model, cavity (with the HOLD rule for an unreadable cavity), casting date, and the detection day and shift (time taken at Save)."
+  },
+  {
+   "file": "r83_03_operator_reject_form_phone.jpg",
+   "view": "phone",
+   "desc": "Plant profile: the Machine Shop MR reject form on a phone."
+  },
+  {
+   "file": "r83_05_operator_shift_tablet.jpg",
+   "view": "tablet",
+   "desc": "Plant profile: the shift screen; the reject reads \"Pending For Verification\" with its cavity and casting date."
+  },
+  {
+   "file": "r83_03b_pt_reject_form_tablet.jpg",
+   "view": "tablet",
+   "desc": "Plant profile: a PT CRAM reject: casting date and casting shift (S1 or S2), one wheel, model and cavity with the HOLD rule; PT books no machine."
+  }
+ ]
+}

@@ -304,7 +304,7 @@ async function m3_shift_calendar_outbox_retry(browser, base) {
         list.push(201);
         return route.fulfill({ status: 201, json: { submission: { submissionId: body.submissionId, createdBy: 42, kind: body.kind, stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
           shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${day}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 42, submittedAt: `${day}T09:00:00Z` }], decisions: [] },
-          statusText: 'Awaiting verification', changesFromPrevious: [] } });
+          statusText: 'Pending For Verification', changesFromPrevious: [] } });
       }
       if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
       if (p.endsWith('/catalogue')) return route.fulfill({ json: {} });
@@ -378,7 +378,7 @@ async function m3_shift_calendar_rebook_retry(browser, base) {
 }
 
 // ---- the Section Incharge's rework list (PASS/FAIL)
-const booked = { modelId: 1, reworkStage: 'MC', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
+const booked = { modelId: 1, bookingPoint: '3A', reworkStage: 'G3A', reworkOperation: 'BORE', operations: 1, defect: 'Synthetic bore fault' };
 const outcomeView = (n, payload, effective) => ({ submission: { submissionId: uuid(n), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
   createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`, amendsSubmissionId: null, isReversal: false,
   versions: [{ versionNo: 1, payload, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
@@ -407,7 +407,7 @@ async function siPage(browser, base, rows, answer) {
     const a = echoed(answer(call, st.decided.length) || {}, decisionOf(call));   // R73: the register's echo
     return route.fulfill({ status: a.status || 200, json: a.json ?? {} });
   });
-  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, sec, row, listReads: () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length };
@@ -461,7 +461,7 @@ async function m6_operation_required(browser, base) {
     const bad = [['Synthetic empty amendment', 'an empty payload'], ['Synthetic zero operations', '0 operations'], ['Synthetic part operation', '1.5 operations'],
       ['Synthetic blank operation', 'a blank operation'], ['Synthetic booked with no count', 'no count as booked']];
     // the first row's payload is {}: found by its amendment note, the only row with no title of its own
-    const rowsAll = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) }).locator('li.entry');
+    const rowsAll = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) }).locator('li.entry');
     await until(page, async () => (await rowsAll.count()) === 6, 'six rows');
     const first = rowsAll.first();
     await first.getByText(REASON).waitFor({ timeout: 4000 });

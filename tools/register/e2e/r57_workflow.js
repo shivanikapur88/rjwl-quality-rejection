@@ -9,6 +9,7 @@
 //   summaryPages    M2  the review summary pages past its cap and filters the shift on the server
 //   remarkOnce      L1  a reviewer card shows the remarks once
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2032-03-02', other = '2032-03-03', earlier = '2032-02-27';
@@ -61,11 +62,11 @@ async function makerPage(browser, base, st, { open = date, returned = [], shiftL
       if (a && a.status) return route.fulfill({ status: a.status, json: a.json });
       return route.fulfill({ json: { submission: { submissionId: body.submissionId, createdBy: 7, kind: 'Rejection', stationCode: body.stationCode, shopId: 2, productionDate: body.productionDate,
         shiftCode: body.shiftCode, status: 'Submitted', currentVersion: 1, createdAt: `${date}T09:00:00Z`, versions: [{ versionNo: 1, payload: body.payload, submittedBy: 7, submittedAt: `${date}T09:00:00Z`, note: body.note || null }], decisions: [] },
-        statusText: 'Awaiting verification', changesFromPrevious: [] } });
+        statusText: 'Pending For Verification', changesFromPrevious: [] } });
     }
     if (method === 'POST' && p.endsWith('/versions')) {
       const body = route.request().postDataJSON(); st.posts.push({ path: p, body });
-      const v = returned[0]; return route.fulfill({ json: { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Awaiting verification' } });
+      const v = returned[0]; return route.fulfill({ json: { submission: Object.assign({}, v.submission, { status: 'Submitted', currentVersion: 2 }), statusText: 'Pending For Verification' } });
     }
     if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: url.searchParams.get('status') === 'Returned' ? returned : shiftList });
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
@@ -87,7 +88,7 @@ async function rebookLost(browser, base) {
     await dlg.getByLabel('Shift').selectOption('S2');
     await dlg.getByRole('button', { name: 'Next' }).click();
     const form = page.locator('#app form');
-    await form.getByRole('heading', { name: /^Book again: / }).waitFor({ timeout: 3000 });
+    await form.getByRole('heading', { name: /^Book again: /i }).waitFor({ timeout: 3000 });
     await form.getByLabel('Note (optional)').fill('punched on the wrong shift');
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the first rebook request');
@@ -127,7 +128,7 @@ async function rebookDiffers(browser, base) {
     await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the first rebook request');
     await form.getByText(/No answer from the server/).waitFor();
-    await form.getByRole('button', { name: 'Cancel' }).click();
+    await form.getByRole('button', { name: 'Cancel' }).click(); await finishCancel(page);
     await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
     await dlg.getByLabel('Production day').fill(other);
     await dlg.getByRole('button', { name: 'Next' }).click();
@@ -192,7 +193,7 @@ async function returnedToMe(browser, base) {
       await until(page, () => st.posts.length === 1, 'the correction');
       assert.match(st.posts[0].path, new RegExp(`/submissions/${uuid(503)}/versions$`));
       await page.getByText('Correction sent for verification.').waitFor({ timeout: 3000 });
-      await page.getByRole('heading', { name: open ? /Machining · Shift S1/ : 'Start your shift' }).waitFor({ timeout: 3000 });
+      await page.getByRole('heading', { name: open ? /Machining · Shift S1/i : 'Start your shift' }).waitFor({ timeout: 3000 });
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
@@ -219,7 +220,7 @@ async function reviewerPage(browser, base, st, role, userId, routes = {}) {
   return { context, page };
 }
 
-const summaryEntry = (n, payload, extra = {}) => Object.assign({ submissionId: uuid(n), version: 1, status: 'Submitted', statusText: 'Awaiting verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
+const summaryEntry = (n, payload, extra = {}) => Object.assign({ submissionId: uuid(n), version: 1, status: 'Submitted', statusText: 'Pending For Verification', createdAt: `${date}T07:${String(n % 60).padStart(2, '0')}:00Z`,
   createdBy: 7, makerName: 'Demo PE-1', stationCode: mc.code, machineId: 1, quantity: payload.quantity || 1, castingDate: null, verifiedBy: null, verifierName: null, returnReason: null, returnNote: null, versions: 1, payload }, extra);
 const group = (key, defect, list) => ({ key, shopId: 2, stationCode: mc.code, productionDate: date, shiftCode: 'S1', kind: 'Rejection', modelId: 1, defect, category: 'MR',
   status: 'Submitted', quantity: list.reduce((a, e) => a + e.quantity, 0), unit: 'wheels', entries: list });

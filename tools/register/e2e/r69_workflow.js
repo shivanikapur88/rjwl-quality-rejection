@@ -132,7 +132,7 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   if (!opts.context) for (const s of opts.init || []) await context.addInitScript(s);
   const { page } = await regPage(browser, base, st, { user: 42, context, noLocks: opts.noLocks });
   await routes(page, st, answer, one);
-  const sec = page.locator('section', { has: page.getByRole('heading', { name: opts.heading || /^Rework awaiting PASS\/FAIL/ }) });
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: opts.heading || /^Rework awaiting PASS\/FAIL/i }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };

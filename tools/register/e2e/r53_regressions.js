@@ -1,5 +1,6 @@
 // R53: Astra R52 regressions (H1, H2, M1, M2, M3, M4) on the real register UI and IndexedDB, with synthetic loopback API answers.
 'use strict';
+const finishCancel = require('./finish_cancel.js');
 const assert = require('node:assert/strict');
 
 const date = '2031-06-02';
@@ -96,6 +97,10 @@ async function h2(browser, base) {
     const close = page.getByRole('button', { name: 'Close my shift', exact: true });
     await close.waitFor();
     await close.click();
+    await page.click('#dlgCancel');
+    assert.equal(st.closes.length, 0, 'Cancel at handover does not send a Close');
+    assert.equal(await close.isEnabled(), true, 'the handover screen stays available');
+    await close.click(); await page.click('#dlgOk');
     for (let i = 0; i < 50 && !st.closes.length; i++) await page.waitForTimeout(100);
     assert.equal(st.closes.length, 1);
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -108,7 +113,7 @@ async function h2(browser, base) {
     await page.waitForTimeout(600);
     assert.equal(await qty.isVisible(), true, 'the form is not replaced by the late answer');
     assert.equal(await qty.inputValue(), '17', 'what the operator typed is kept');
-    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click(); await finishCancel(page);
     const note = page.locator('#closeNote');
     await note.waitFor();
     assert.match(await note.innerText(), /No answer from the server: your shift may or may not be closed/);
@@ -127,7 +132,7 @@ async function h2back(browser, base) {
     let release;
     st.contextGate = new Promise(r => { release = r; });
     const reads = st.contextReads;
-    await close.click();
+    await close.click(); await page.click('#dlgOk');
     for (let i = 0; i < 100 && st.contextReads === reads; i++) await page.waitForTimeout(50);
     assert.ok(st.contextReads > reads, 'the card is being drawn again');
     await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -149,7 +154,7 @@ async function m1(browser, base) {
     await page.getByRole('button', { name: 'Hand over / close my shift' }).click();
     const close = page.getByRole('button', { name: 'Close my shift', exact: true });
     await close.waitFor();
-    await close.click();
+    await close.click(); await page.click('#dlgOk');
     await page.getByRole('heading', { name: 'Handover complete' }).waitFor();
     assert.equal(st.closes.length, 1);
     assert.equal(await page.getByRole('button', { name: 'WIP count', exact: true }).count(), 0, 'nothing of the closed stint can be punched');

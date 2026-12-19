@@ -48,7 +48,7 @@ public sealed partial class RegisterTests
         var fixedV = await Read(await fl.OpG.PostAsJsonAsync($"/api/register/submissions/{id}/versions", new CorrectRequest(1, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Pin Deep", model: fl.Model, die: fl.Die1), "the defect was pin deep")));
         Assert.Equal(HttpStatusCode.OK, fixedV.Status);
         Assert.Equal(SubmissionStatus.Submitted, StatusOf(fixedV));
-        Assert.Equal("Awaiting verification", fixedV.Body.GetProperty("statusText").GetString());
+        Assert.Equal("Pending For Verification", fixedV.Body.GetProperty("statusText").GetString());
         var versions = fixedV.Body.GetProperty("submission").GetProperty("versions").EnumerateArray().ToList();
         Assert.Equal(["Cold Shot", "Pin Deep"], versions.Select(v => v.GetProperty("payload").GetProperty("defect").GetString()));
         Assert.Equal("the defect was pin deep", versions[1].GetProperty("note").GetString());
@@ -149,7 +149,7 @@ public sealed partial class RegisterTests
         var h = (await Get(fl.SupA, $"/api/register/shifts/handover?shopId={fl.Gdc}&productionDate={D:yyyy-MM-dd}&shiftCode=A")).Body;
         Assert.Equal((1, 9, 1), (h.GetProperty("pending").GetInt32(), h.GetProperty("awaitingApproval").GetInt32(), h.GetProperty("returned").GetInt32()));
         Assert.Contains(h.GetProperty("exceptions").EnumerateArray(), x => x.GetString() == "9 verified and awaiting approval");
-        Assert.Contains(h.GetProperty("exceptions").EnumerateArray(), x => x.GetString() == "1 awaiting verification");
+        Assert.Contains(h.GetProperty("exceptions").EnumerateArray(), x => x.GetString() == "1 pending for verification");
 
         // the HOD approves the nine; management sees 9 approved wheels, 1 awaiting sign-off (the returned one is not counted as
         // awaiting: it is with its maker), the warm-up apart, and the queues by who must act

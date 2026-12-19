@@ -398,10 +398,13 @@ async function p2_weld_form(browser, base) {
     await form.locator('button[type=submit]').click();
     await until(page, () => st.posts.length === 1, 'the two-weld entry sent');
     assert.equal(st.posts[0].body.payload.operations, 2);
+    // A POST alone does not prove the refusal is in the tablet queue. Reload only
+    // after the saved refusal is displayed, then require it again under the new rule.
+    const card = page.locator('li.entry', { hasText: 'Each welding operation is now its own booking' });
+    await card.waitFor({ timeout: 8000 });
     // the rule is on (the server was updated): the refused entry says why and offers its correction
     rule = true;
     await page.reload(); await page.waitForSelector('#app');
-    const card = page.locator('li.entry', { hasText: 'Each welding operation is now its own booking' });
     await card.waitFor({ timeout: 8000 });
     await shot(page, 'p2_refused_two_welds');
     await card.getByRole('button', { name: 'Correct and send again' }).click();
@@ -425,6 +428,7 @@ async function p2_weld_form(browser, base) {
     await form.getByLabel('Paint', { exact: true }).check();
     assert.equal(await form.locator('input[name="operations"]').count(), 1, 'other rework keeps its number');
     await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     // a returned booking of three welds in one booking: kept at 3 or corrected to 1, said as an earlier booking
     await page.getByRole('button', { name: /Correct/ }).first().click();
     await form.waitFor();

@@ -346,3 +346,120 @@ Summarised from Quality's written reply (the reply itself, names and any plant f
 - The worked example shift, which the plant will send. The DPR headings, the machining denominator and the worked shift are still needed to reconcile.
 
 Decisions 2, 3, 4, 7 and the leak part of 5 in section C are partly answered as above; their defaults stay in force until each change is built and reviewed.
+
+## S. R83: the plant's answers of 14 Dec 2026 and the review of the R82 screens
+
+Summarised from Quality's written answers and the plant's review of the R82 screenshots. The answers themselves, the photos, staff names and any plant figures stay outside Git.
+
+**Confirmed rules**
+
+| # | Rule (as confirmed) | R83 build |
+|---|---|---|
+| 1 | **Weld:** the Section Incharge identifies the wheel by physical verification and verifies the weld. The maker's screen asks for no wheel number on a weld | Unchanged (no wheel-number field on rework) |
+| 2 | **Unreadable cavity:** if neither the maker nor the verifier can read it, the wheel is kept on **HOLD**. Nothing is booked as "cavity unreadable"; the Section Incharge confirms the cavity before the wheel is booked. Applies to Machine Shop MR, Machine Shop CRAM, PT CRAM and FI CRAM | Built. `Register:UnreadableCavityAllowed` **stays false** (this supersedes the 10 Dec answer in section D, rule 3). The server's refusal and the tablet both say: "do not book this wheel. Keep it on HOLD; the Section Incharge must confirm the cavity before it is booked". The MR/CRAM form no longer offers a "cavity cannot be read" box; it shows the HOLD rule instead (GDC Warm-Up and casting rejects keep the box where the cavity is not required) |
+| 3 | **Shifts:** there are no old A/B/C records. Everything was recorded under S1/S2 | Decision 1 in section C is answered: S1/S2 apply from the **first register day**. On the plant server db/21 runs before the first day, and `Register:ShiftCutover` is that day; `Register:ShiftMap` is not needed. A/B/C remain only in the old-data regression tests |
+| 4 | **Handover:** pending entries are marked **"Pending For Verification"**, stay on the Section Incharge's regular work page, are verified finally by the authorised Verifier, and every pending entry is included in the shift handover | Built: the two-level status text is "Pending For Verification" (server and tablet), the handover lists "*n* pending for verification", and the sheets list "*n* bookings pending for verification" |
+| 5 | **Leak:** Quality records the model and casting of the wheels from leak testing (machining) and only posts | Unchanged (leak test keeps model, casting date, result). The DPR headings for the blank revised sheet are still awaited |
+| 6 | **Month-end:** corrections for December until **2 January at most**; the Plant Head **receives** the revised report (does not sign); "previously reported 11, adjustment −1, revised 10" appears **only** in the Plant Head's summary report; the management board shows corrected figures only | Built: `Register:MonthEndLockDays = 0` with the new `Register:MonthEndHodDays = 2`. From the 1st of the month after, only the HOD changes a closed month (by an amendment with a reason); from the 3rd the month is **final** and the server refuses every change to it (`403 month_final`): new bookings, corrections, amendments, and verification, approval or return of a booking (single or group). A booking still awaiting a decision on the 3rd stays as it is and is not counted as approved; a rework result (pass/fail, which changes no figure) is still recorded. The management board already shows the corrected (approved) figures. The **Plant Head's adjustment summary** (previously reported / adjustment / revised) is **not built yet**: it needs the report's layout. Until then the corrections are visible in the register's amendment history |
+
+**From the review of the R82 screens (Machine Shop and start screen)**
+
+| Point | R83 build |
+|---|---|
+| The shift choice must be S1 and S2 only | The plant-profile run applies db/21 and shows S1/S2 only (A/B/C are switched off) |
+| Quality cannot tell at Start which machines are running | New `Register:MachinesAtStart` (default: **off** with two levels). The start screen asks for the station and shift only; the shift offers every machine of the station, and each entry names its machine |
+| Quantities must be 1 | One wheel per punch (already on with two levels) is part of the plant profile: the reject form has no quantity box |
+| MR (and CRAM) at the Machine Shop need the casting cavity and casting date, with the detection date and time | New `Register:CastingDateAtMachining` (default: **on** with two levels). Machine Shop MR and CRAM rejects require the casting date (never after the detection day; no casting shift at the Machine Shop). The cavity is required as before. The form shows the detection day and shift; the time is the punch's own (taken at Save). A correction of an earlier record without a casting date may keep it (same category), as with a missing cavity |
+| The machine names for GDC and machining for the trial | The plant may send the machine master. It is kept outside Git and loaded on the plant server at installation (the set-up tool / db/10 loader), never in the repository |
+
+**Plant profile (settings for the trial):** `Register:ApprovalLevels = 2`, `Register:OneWheelPerPunch = true`, `Register:CavityRequired = true`, `Register:UnreadableCavityAllowed = false`, `Register:CastingDateAtMachining = true`, `Register:MachinesAtStart = false`, `Register:MonthEndLockDays = 0`, `Register:MonthEndHodDays = 2`, db/21 before the first day and `Register:ShiftCutover` = the first day. The synthetic screenshots of R83 (`r83_*`) are taken with this profile (`tools/register/e2e/r83_plant.js`).
+
+**Machining rejection formula (received from the plant on 14 Dec 2026, with its Machine Shop MR sheet; the sheet and its figures stay outside Git).** Per model and cavity, for the month:
+
+| Symbol | Quantity | Rule |
+|---|---|---|
+| A | Total production | as counted at the Machine Shop |
+| B | Total rejection | the sheet's Total, which **includes** the SETTING column |
+| C | Setting rejection | included in B |
+| D | Final production | D = A − C |
+| E | Final rejection | E = B − C |
+| | **Final rejection %** | E ÷ D × 100 |
+
+Setting rejection is deducted from **both** production and rejection. Example with made-up figures: A = 1,000, B = 24, C = 4 gives D = 996, E = 20 and 20 ÷ 996 × 100 = 2.01 %. The sheet is kept cavity-wise by model, with a model summary grouped by customer.
+
+How the register matches it: setting usage adds 0 to the rejection (plant rule of 7 Dec), so the register's MR count is already E. The register divides by the machining production **net of setting** (`DprMonth`: "Machining production is NET"; `RegisterAnalysis` subtracts the setting column from a workbook's received count). That is D only if the production counted at the Machine Shop **excludes** the wheels used for setting. **Question for the plant:** is the Machine Shop production that will be entered gross (setting wheels included, like A)? If so, the register must subtract the setting usage from it before dividing. Nothing in the calculation was changed in R83; it changes only once the plant confirms.
+
+**Still owed to the plant:** the worked shift (made-up figures in the plant's sheet format), now with the formula above. **Still awaited from the plant:** the answer on gross or net Machine Shop production, the DPR headings for the blank revised sheet, and the layout of the Plant Head's adjustment summary.
+
+### S.1 R83 follow-up: Astra's review of R83 (`f0d4c44`) and the Fable check
+
+Fixed in one consolidated follow-up; each fix has a regression test that fails on `f0d4c44` (`RegisterR83FollowUpTests.cs`, `RegisterR83RuleTests.cs`, `r83_plant.js`).
+
+| Point | Rule now |
+|---|---|
+| HOLD on older records (Astra M1) | Only a record **already booked** as "cavity unreadable" (same category, no die) keeps that flag when other fields are corrected, rebooked or amended. Any other record (an older MR or CRAM booked without a die included) cannot **newly** declare the cavity unreadable: the server refuses it with the HOLD sentence, and the tablet shows the HOLD note instead of the box |
+| Start without a machine list (Astra M2, Fable M1) | With `Register:MachinesAtStart` off, the server starts a Quality maker's shift with the **shift's roster** (every machine in service at the station that day and shift) and ignores the ids sent, so a tablet holding an older list is never refused `machine_not_in_service`. The tablet sends none. With the setting on, the R58 rule stands |
+| Detection time (Astra M3) | The time recorded is the **server's receipt** of the entry: at Save when the tablet is online, later when it is offline. The form now says so. **Question for the plant:** is the time the wheel was found needed (the tablet would then send the time of Save, checked against the shift), or is the receipt time enough? |
+| Final month (Astra M4, Fable L2, M2) | A rebook checks both days for `month_final` before `month_closed`, again under the lock: `403 month_final` out of or into a final month. Reopening a shift and marking a shift not worked are refused `month_final` too. **Close** is still allowed in a final month: it seals a worked shift and changes no figure. The tablet disables Save on a correction, amendment or rebook of a final month and says why |
+| Month-end settings (Astra M4, Fable L6) | The API refuses to start when `Register:MonthEndLockDays` is negative (−1 used to turn the lock off silently beside `MonthEndHodDays`) |
+| Casting shift (Astra L1) | At PT and FI the casting shift must be one of the shifts **in force on the casting date**; a retired shift (A/B/C after the cutover) is accepted only for a casting date before `Register:ShiftCutover` when the historical calendar lists it, or when an older record keeps it (`casting_shift_not_in_force`) |
+| HOLD wording (Astra L1) | Under the HOLD rule a missing MR or CRAM die says "Choose the die (cavity no.) that cast the wheel." with no "or tick cavity unreadable" |
+| Plant profile (Astra L2) | The plant-profile run sets `MonthEndLockDays = 0`, `MonthEndHodDays = 2` and `ShiftCutover`, and checks them in the context |
+| Casting date age (Fable L10) | A casting date more than **366 days** before the detection day is refused `casting_too_old` (a typing slip), unless an older record keeps it. `Register:CastingDateMaxAgeDays` sets another limit; 0 turns it off. One-level: off unless set |
+| HOD amendment (Fable L5) | An HOD amendment of a posted MR booked without a casting date keeps that (the amendment is checked against the booking in force) |
+| Screens (Fable M5, M6, L1, L7, L8) | A local check message clears as soon as the field is changed; the casting date is echoed as a date ("Casting date: Mon, 7 Aug 2034"); the machine board under the plant profile is titled "Machines at this station this shift" with "No count from you" (not a fault); the handover tile reads "Pending For Verification"; Hindi for every new sentence |
+
+**Open plant decisions (documented, not changed):**
+- **Fable M3:** an HOD amendment filed on the 2nd (the last correction day) cannot be approved by another HOD on the 3rd, because the month is final. Should the second HOD's approval be allowed on the 3rd, or must both happen by the 2nd?
+- **Fable M4:** with `MonthEndLockDays = 0`, an offline punch from the month's last shift that reaches the server on the 1st is refused `month_closed` and can only be entered by the HOD's amendment. Is that acceptable, or should the last shift's punches get a grace period?
+- **Astra:** during the HOD's correction days (1st and 2nd), may pending bookings of the closed month still be **verified or approved**, or are only the HOD's corrections allowed? The build currently allows the decisions until the month is final.
+
+
+### S.2 R84: Astra's review of the R83 follow-up (`3264c81`)
+
+Fixed in one consolidated correction. Each fix has a reproduction:
+
+- M1, M3 and L1 tests (`RegisterR84Tests.cs`) fail on `3264c81` and pass now;
+- the M4 test needs the new clock seam, so it cannot run on `3264c81`. Astra reproduced M4 independently;
+- the tablet checks for M2 and M3 are in `r83_plant.js`.
+
+The regression suite is kept as it was.
+
+| Point | Rule now |
+|---|---|
+| Stale amendment (Astra M1) | Approving a rejection amendment takes the chain lock, reads the booking **in force at that moment** and checks the amendment against it again: the punch rules (cavity unreadable under HOLD, die needed) and the casting rules (casting date, casting shift, age). If the amendment would now break one, approval is refused `409 approval_rules` ("This amendment can no longer be approved: the booking in force changed after it was made…"). Nothing is approved and the figures in force are unchanged. The amendment stays pending; the approver returns it, or a new amendment is recorded from the booking in force. A correction of a pending amendment is judged against the booking in force too, not against the record it replaced. The same applies to a missing casting date and a grandfathered quantity |
+| Empty roster (Astra M2) | With `Register:MachinesAtStart` off, the shift's roster is authoritative **even when it is empty**. The shift board and the reject form then offer no machine and say: "No machines are in service at this station for this shift. Check the station and shift or ask the Quality Manager." (Hindi: "इस शिफ्ट में इस स्टेशन पर कोई मशीन सेवा में नहीं है। स्टेशन और शिफ्ट की जाँच करें या क्वालिटी मैनेजर से पूछें।"). Save of a new entry that needs a machine is stopped with the same sentence. The handover reads "All machines in service at this station for the shift" |
+| Casting shift follows the casting date (Astra M3) | Server and tablet use one schedule. A casting date **before** `Register:ShiftCutover` offers the shifts worked before the cutover; a casting date **on or after** it offers the shifts in force (S1/S2). An older record keeps its combination. The tablet rebuilds the casting-shift choices whenever the casting date changes and clears a choice that is no longer offered. The context reports the schedule as `castingShifts` (cutover date and the shifts before it) |
+| Final month at the instant written (Astra M4) | Reopen and Mark Not Worked check `month_final` **after** every awaited read, at the same instant that is written to the record (`ReopenedAt`, `ClosedAt`). A request that starts before the 3rd and writes after midnight is refused `403 month_final`. Reopen now holds the shift lock, as Close and Mark Not Worked do |
+| Rebook order (Astra L1) | A rebook checks **both** days for `month_final` first, then both for `month_closed`, before the lock and again inside the transaction. A final destination month is no longer hidden behind a closed source month |
+
+**New setting, a plant decision: `Register:CastingShiftsBeforeCutover`.** It lists the shifts the plant worked before the register's first day (the cutover). If it is not set, the historical calendar's shifts are used (`Register:HistoricalShifts`, A, B and C by default). The plant has said that all of its earlier records are under S1/S2, so for the plant the setting would be `S1,S2`. **The historical casting schedule must be confirmed with the plant before installation.** The register does not invent an A/B/C history for castings made before its first day. The synthetic tests use A/B/C before a synthetic cutover only to exercise both schedules.
+
+**Worked shift (owed to the plant, now built).** [WORKED_SHIFT.md](WORKED_SHIFT.md) traces one synthetic S1 shift:
+
+- from the punches to the Machine Shop MR sheet in the plant's layout;
+- through the machining formula, A to E and the final rejection %;
+- to the day line the register exports.
+
+Every figure is synthetic. The workbook's formulas are recalculated and compared with the register's own figures (59 of 59 agree). The gross/net question stays open: with gross production the register would show E ÷ A (3.00 % in the example) instead of E ÷ D (3.06 %).
+
+**Still open with the plant (unchanged by R84):**
+
+- the HOD amendment filed on the 2nd and approved on the 3rd;
+- an offline late entry after month-end;
+- verification and approval during the HOD days;
+- detection time vs receipt time;
+- the historical casting calendar (above);
+- the maximum casting age (366 days, provisional);
+- the gross/net Machine Shop production;
+- the Plant Head summary layout;
+- the DPR headings;
+- the machine master.
+
+### S.3 · R85 review scope
+
+The MR worksheet total includes SETTING. The register's MR measure excludes it. Both values are shown together. The monthly review export is an approved-only snapshot of S1, S2 or their union. Earlier A/B/C shifts are outside that export. The existing DPR and official rate are unchanged. Customer assignments are supplied privately by model ID through the optional Register:ModelCustomers configuration section. Missing assignments appear under Unassigned. No customer or machine master is shipped.
+
+Actual detection time remains a proposed field in operator practice only. Retain receipt time on the server. Confirm time capture, historical shifts, maximum casting age, late punches, approval windows, production basis, machine numbers, the adjustment statement and DPR headings with the plant. One-wheel rejection and one-weld rules remain. Setting is usage and other rework is counted in operations.
+
+The HOLD instruction remains physical. No wheel is booked as a new unreadable MR or CRAM. A separate HOLD log, a new equipment import workflow, expanded rework trace, delay analysis and the outstanding-action report are separate proposals. No live trial, parallel operation or replacement of the current paper records is authorised.

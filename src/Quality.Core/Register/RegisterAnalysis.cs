@@ -12,12 +12,19 @@ public static class RegisterAnalysis
 {
     public const string RegisterSheet = "Register", Stage = "Register stage entries", Rework = "Register rework";
 
+    // The existing analysis store uses 32-bit quantities. Check totals before conversion.
+    public static bool FitsAnalysis(DprMonth m) =>
+        m.Days.Sum(d => d.GdcProduction ?? 0) <= int.MaxValue &&
+        m.Days.Sum(d => d.MachiningProduction ?? 0) <= int.MaxValue &&
+        m.Rows.Where(r => r.Sheet is DprSheets.Gdc or DprSheets.Mr).GroupBy(r => r.Sheet)
+            .All(g => g.Sum(r => r.Processed ?? 0) <= int.MaxValue);
+
     public static AnalysisBundle Bundle(DprMonth m, IReadOnlyList<string> shopCodes, string source)
     {
         var register = m.Days.Select(d => new RegisterDay
         {
-            Date = d.Date, GdcProduction = d.GdcProduction, WarmUp = d.WarmUp, CastingDefects = d.CastingDefects, MachineSetting = d.MachineSetting,
-            CrRegister = d.Cr, MachiningProduction = d.MachiningProduction, MrRegister = d.Mr, CramMachining = d.CramMachining, CramPt = d.CramPt, CramFinal = d.CramFinal,
+            Date = d.Date, GdcProduction = checked((int?)d.GdcProduction), WarmUp = d.WarmUp, CastingDefects = d.CastingDefects, MachineSetting = d.MachineSetting,
+            CrRegister = d.Cr, MachiningProduction = checked((int?)d.MachiningProduction), MrRegister = d.Mr, CramMachining = d.CramMachining, CramPt = d.CramPt, CramFinal = d.CramFinal,
             NoCastingConfirmed = d.GdcProduction == 0, Sheet = RegisterSheet,
         }).ToList();
         var defects = new List<StageDefectRow>(); var volumes = new List<VolumeRow>();
@@ -37,10 +44,10 @@ public static class RegisterAnalysis
             if (r.WarmUp > 0) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = AnalysisStages.Gdc, Defect = "Warm-up shots", DefectClass = DefectClasses.WarmUp, Quantity = r.WarmUp, Sheet = Stage });
             if (r.Setting > 0) defects.Add(new StageDefectRow { Date = r.Date, Model = model, Stage = AnalysisStages.Machining, Defect = "Machine setting", DefectClass = DefectClasses.MachineSetting, Quantity = r.Setting, Sheet = Stage });
             // volumes: wheels cast (GDC), and machining pieces NET of setting (as the register and "Rej. Trends" count them)
-            if (r.Sheet == DprSheets.Gdc && r.Processed is int cast)
-                volumes.Add(new VolumeRow { Date = r.Date, Model = model, Basis = VolumeBases.Cast, Quantity = cast, Sheet = Stage });
-            if (r.Sheet == DprSheets.Mr && r.Processed is int received)
-                volumes.Add(new VolumeRow { Date = r.Date, Model = model, Basis = VolumeBases.MachiningProcessed, Quantity = Math.Max(0, received - r.Setting), Sheet = Stage });
+            if (r.Sheet == DprSheets.Gdc && r.Processed is long cast)
+                volumes.Add(new VolumeRow { Date = r.Date, Model = model, Basis = VolumeBases.Cast, Quantity = checked((int)cast), Sheet = Stage });
+            if (r.Sheet == DprSheets.Mr && r.Processed is long received)
+                volumes.Add(new VolumeRow { Date = r.Date, Model = model, Basis = VolumeBases.MachiningProcessed, Quantity = checked((int)Math.Max(0, received - r.Setting)), Sheet = Stage });
         }
         var rework = m.Rework.Where(x => x.Operations > 0).Select(x => new ReworkRow { Date = x.Date, Model = null, Cause = x.Key, Operations = x.Operations, Sheet = Rework }).ToList();
         return new AnalysisBundle

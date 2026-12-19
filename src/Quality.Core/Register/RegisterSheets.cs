@@ -66,6 +66,9 @@ public sealed class RegisterReadHook
     /// <summary>R76 (Astra R75 H2): runs in the review rows' read after each SQL page (attempt, page number): a test corrects a booking
     /// here, between two pages of one read.</summary>
     public Func<int, int, Task>? RowsBetweenPages { get; set; }
+    /// <summary>R84 (Astra R83 follow-up M4): runs in Reopen and Mark Not Worked after their reads, just before the instant the record
+    /// is stamped with is taken (a test moves the clock across the final-month boundary here).</summary>
+    public Func<Task>? BeforeShiftStamp { get; set; }
 }
 
 /// <summary>
@@ -211,6 +214,90 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
+        Func<int, string?> customer, decimal? target = null)
+    {
+        if (!MayReadAll(u)) return Fail<ManagementReport>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<ManagementReport>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<ManagementReport>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToList();
+        if (shops.Count == 0) return Fail<ManagementReport>(ErrorKind.Validation, "shop_unknown", "The Machine Shop is unavailable. Ask the administrator to check the shop list.");
+        var end = first.AddMonths(1);
+        var scope = _options.StageTraceability ? null : shops;
+        var period = await _store.ListAsync(new RegisterQuery(scope, first, end.AddDays(-1), null, null, null, 0));
+        var all = period.Where(s => shops.Contains(s.ShopId));
+        var selected = all.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var machines = (await _master.GetMachinesAsync(null, null, null)).Where(m => shops.Contains(m.ShopId)).ToDictionary(m => m.Id, m => m.MachineCode);
+        var now = _time.GetUtcNow().UtcDateTime;
+        var baseline = await _register.ReportBaselineAsync(first, now);
+        IReadOnlyList<Submission> prior = first.Year > 1
+            ? await _store.ListAsync(new RegisterQuery(shops, first.AddMonths(-1), first.AddDays(-1), null, null, null, 0)) : [];
+        var previous = prior.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToList();
+        var today = await _register.ProductionDayAsync(now);
+        var through = today < end ? today : end.AddDays(-1);
+        var history = new List<PostedFact>(PostedView.Resolve(previous));
+        // Fetch one earlier month at a time. Keep only the facts needed for the April comparison.
+        for (var start = ManagementReport.YearStart(first); start.AddMonths(1) < first; start = start.AddMonths(1))
+        {
+            var past = await _store.ListAsync(new RegisterQuery(shops, start, start.AddMonths(1).AddDays(-1), null, null, null, 0));
+            history.AddRange(PostedView.Resolve(past.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift))
+                .Where(f => f.Kind is RegisterKinds.Production or RegisterKinds.Rejection));
+        }
+        var report = ManagementReport.Build(month!, shift, _options.Synthetic, baseline, now,
+            PostedView.Resolve(selected), PostedView.Resolve(selected, baseline), await _store.GetModelsAsync(), machines, customer, selected, PostedView.Resolve(previous), target, history, through, _options.ConfirmedRules);
+        if (_options.StageTraceability)
+        {
+            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
+            var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
+            report.AddStageRates(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
+                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
+                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+        }
+        var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
+        foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
+        {
+            var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
+            if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
+        }
+        var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
+        var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
+        report.AddHolds(holds, now, await _store.ChainsAsync(links));
+        report.AddExceptions(selected, (holds.Count(h => h.Closed == null && h.Resolved == null),
+            holds.Count(h => h.Closed == null && h.Resolved != null)), open.Rows.Count);
+        if (_options.ConfirmedRules)
+        {
+            var stages = (await _store.GetStationsAsync()).ToDictionary(x => x.Code, x => x.Stage);
+            var slice = period.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift).ToArray();
+            var pending=report.Tables.Single(t=>t.Name=="Open review")
+                .Detail("All stages by station","Station","Submitted","Verified","Returned","Adjustments pending");
+            foreach (var group in slice.GroupBy(x=>x.StationCode).OrderBy(g=>g.Key))
+            {
+                var openItems=group.Where(s=>s.Status is SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned).ToList();
+                if(openItems.Count>0) pending.Rows.Add([group.Key,openItems.Count(s=>s.Status==SubmissionStatus.Submitted),
+                    openItems.Count(s=>s.Status==SubmissionStatus.Verified),openItems.Count(s=>s.Status==SubmissionStatus.Returned),
+                    openItems.Count(s=>s.AmendsSubmissionId!=null)]);
+            }
+            report.ApplyConfirmed(PostedView.ResolveStages(slice), slice.ToDictionary(x => x.SubmissionId,
+                x => stages.GetValueOrDefault(x.StationCode, "")), await _store.GetModelsAsync(),
+                (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
+        }
+        return ServiceResult<ManagementReport>.Ok(report);
+    }
+
+    public async Task<ServiceResult<byte[]>> MachiningReviewAsync(CurrentUser u, string? month, string? shift, Func<int, string?> customer)
+    {
+        if (!MayReadAll(u)) return Fail<byte[]>(ErrorKind.Forbidden, "not_plant_reader", "This export is for Management, the plant Quality Manager and the administrator.");
+        if (!TryMonth(month, out var first) || first.Year == 9999)
+            return Fail<byte[]>(ErrorKind.Validation, "month_invalid", "Give the month as YYYY-MM.");
+        if (shift is not ("S1" or "S2" or "S1+S2"))
+            return Fail<byte[]>(ErrorKind.Validation, "shift_invalid", "Choose S1, S2 or S1+S2.");
+        var shops = (await _master.GetAllShopsAsync()).Where(s => s.ShopCode == ShopCodes.Cnc).Select(s => s.Id).ToHashSet();
+        var facts = (await _register.PeriodFactsAsync(null, first, first.AddMonths(1).AddDays(-1))).Booked;
+        return ServiceResult<byte[]>.Ok(MachiningReview.Write(month!, shift, facts, await _store.GetModelsAsync(), shops, customer, _options.Synthetic, _options.ConfirmedRules));
+    }
+
     /// <summary>
     /// R59: the six revised rejection sheets and the rework report for a range (up to 31 days), built from APPROVED bookings, with the
     /// bridge to the register's headlines and the DPR measures. For the plant Quality Manager, Quality Managers, Management and the
@@ -238,12 +325,14 @@ public sealed class RegisterSheetsService
         }
         if (_options.TwoLevel)
         {
-            await Waiting(SubmissionStatus.Submitted, false, "booking awaiting verification", "bookings awaiting verification");
+            await Waiting(SubmissionStatus.Submitted, false, "booking pending for verification", "bookings pending for verification");
             await Waiting(SubmissionStatus.Verified, null, "booking awaiting sign-off (verified)", "bookings awaiting sign-off (verified)");
             await Waiting(SubmissionStatus.Submitted, true, "adjustment awaiting approval", "adjustments awaiting approval");
         }
         else await Waiting(SubmissionStatus.Submitted, null, "booking awaiting approval", "bookings awaiting approval");
         await Waiting(SubmissionStatus.Returned, null, "booking returned to its maker", "bookings returned to their makers");
+        if (_options.Maker != null)
+            catalogue = catalogue.Concat(Stages.Detection.SelectMany(stage => _options.Maker.Options(_options, stage))).ToList();
         return ServiceResult<SheetViews>.Ok(RegisterSheetViews.Build(from, to, facts, catalogue, models, _options.Points, waiting, _options.Synthetic));
     }
 
@@ -279,6 +368,8 @@ public sealed class RegisterSheetsService
         var left = m.LeftOut.Values.Sum();
         var source = (_options.Synthetic ? "Synthetic register (not plant figures): " : "Shop-floor register: ") + $"approved entries, {first:MMMM yyyy}, {rm.Days.Count} complete day{(rm.Days.Count == 1 ? "" : "s")}"
             + (left > 0 ? $"; {left} rejects without a production count left out of the rate" : "");
+        if (!RegisterAnalysis.FitsAnalysis(m))
+            return Fail<RegisterAnalysisOutcome>(ErrorKind.Validation, "analysis_volume_limit", "Production exceeds the analysis limit. The register report remains available. Nothing was published.");
         var bundle = RegisterAnalysis.Bundle(m, rm.ShopCodes, source);
         var fp = Fingerprint(bundle);
         if (!dryRun && !string.Equals(fingerprint, fp, StringComparison.Ordinal))

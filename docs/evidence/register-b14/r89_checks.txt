@@ -1,0 +1,14 @@
+R89 local verification on the R88 working copy based on 8c47594
+Synthetic register data only. No mutation tests.
+Unit suite 675 passed, 0 failures, 0 skipped.
+Disposable SQL Server, filter *R89_* only, 2 passed.
+- Mandatory trace and Section Incharge authority. The initial test omitted Start and received a conflict. Added the required shift start before testing refusals.
+- Mapped PO production, approval, isolation of casting totals and rejection of a production cavity at PO.
+Browser practice checks passed on isolated Chromium with local responses and external requests blocked.
+- Five stages, production grain, missing detection, separate shifts, rates and blank downstream cavity percentages.
+- Practice workflow including MR, CRAM, GDC, PT, rework, HOLD, correction, shift filtering, gross/net and rounding.
+- Duplicate draft, workbook links, keyboard focus, design checks and Hindi grids.
+- The expanded practice test sets detection within the selected S2 window.
+- Screens 12 and 24 are existing synthetic illustrations of connected screens. The other 26 are browser practice captures.
+Hindi coverage 1195 screen sentences and 192 server refusals. Bundle 77c40d5ac961c03b, 14 files.
+The full historical integration suite and the connected API walkthrough were not rerun. No physical tablet test.

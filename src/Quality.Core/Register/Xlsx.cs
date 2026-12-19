@@ -33,6 +33,16 @@ public static class Xlsx
     public sealed class SheetBuilder(string name)
     {
         public string Name { get; } = name;
+        public List<string> BarRanges { get; } = [];
+        public string? FilterRange { get; init; }
+        public int FrozenRows { get; init; }
+        public HashSet<(int Row, int Column)> RightHeaders { get; } = [];
+        public HashSet<(int Row,int Column)> WarningCells { get; } = [];
+        public HashSet<int> HeaderRows { get; } = [];
+        public HashSet<int> TotalRows { get; } = [];
+        public HashSet<int> NoteRows { get; } = [];
+        public HashSet<int> VerticalRows { get; } = [];
+        public IReadOnlyList<int> ColumnWidths { get; init; } = [];
         public SortedDictionary<int, SortedDictionary<int, object>> Rows { get; } = new();
         /// <summary>Merged ranges ("A5:C5"), written after the cells.</summary>
         public List<string> Merges { get; } = [];
@@ -46,6 +56,29 @@ public static class Xlsx
     }
 
     /// <param name="sharedStrings">B4: text in a shared-strings part (as Excel saves it, compact XML) instead of inline strings.</param>
+    private static string ReviewStyles()
+    {
+        static string Font(string color, int size, bool bold = false) =>
+            $"<font>{(bold ? "<b/>" : "")}<sz val='{size}'/><color rgb='FF{color}'/><name val='Calibri'/></font>";
+        static string Fill(string color) => $"<fill><patternFill patternType='solid'><fgColor rgb='FF{color}'/><bgColor indexed='64'/></patternFill></fill>";
+        static string Style(int font, int fill, int fmt = 0, int angle = 0, string align = "general") =>
+            $"<xf numFmtId='{fmt}' fontId='{font}' fillId='{fill}' borderId='0' xfId='0' applyAlignment='1' applyFill='1' applyFont='1' applyNumberFormat='1'><alignment horizontal='{align}' vertical='center' wrapText='1' indent='1' textRotation='{angle}'/></xf>";
+        var formats = new List<string> { Style(0,0), Style(0,0,14), Style(3,0),
+            Style(1,2), Style(2,3), Style(0,4), Style(0,4), Style(0,0), Style(3,5),
+            Style(0,0), Style(0,0), Style(2,3,0,90) };
+        foreach (var fmt in new[]{164, 3})
+            formats.AddRange([Style(0,4,fmt), Style(0,0,fmt), Style(3,5,fmt)]);
+        formats.Add(Style(2,3,align:"right"));
+        formats.Add(Style(4,6));
+        return $"<styleSheet xmlns='{Main}'><numFmts count='1'><numFmt numFmtId='164' formatCode='0.00&quot;%&quot;'/></numFmts>" +
+            $"<fonts count='5'>{Font("173349",11)}{Font("FFFFFF",14,true)}{Font("FFFFFF",11,true)}{Font("07574E",11,true)}{Font("663301",11,true)}</fonts>" +
+            $"<fills count='7'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>{Fill("12324A")}{Fill("106762")}{Fill("EDF4F8")}{Fill("D6F1EB")}{Fill("FFEDCC")}</fills>" +
+            "<borders count='1'><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
+            "<cellStyleXfs count='1'><xf numFmtId='0' fontId='0' fillId='0' borderId='0'/></cellStyleXfs>" +
+            $"<cellXfs count='{formats.Count}'>{string.Concat(formats)}</cellXfs>" +
+            "<cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>";
+    }
+
     public static byte[] Write(IReadOnlyList<SheetBuilder> sheets, bool sharedStrings = false)
     {
         var sst = new List<string>(); var sstIndex = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -105,7 +138,10 @@ public static class Xlsx
                 if (sharedStrings) Rel($"rId{sheets.Count + 2}", "sharedStrings", "sharedStrings.xml");
                 w.WriteEndElement();
             });
-            Part("xl/styles.xml", w => w.WriteRaw(
+            if (sheets.Any(sh => sh.FrozenRows > 0))
+                Part("xl/styles.xml", w => w.WriteRaw(ReviewStyles()), raw: true);
+            else
+                Part("xl/styles.xml", w => w.WriteRaw(
                 $"<styleSheet xmlns=\"{Main}\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
                 "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
                 "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
@@ -131,13 +167,50 @@ public static class Xlsx
                 var sh = sheets[i];
                 Part($"xl/worksheets/sheet{i + 1}.xml", w =>
                 {
-                    w.WriteStartElement("worksheet", Main); w.WriteStartElement("sheetData", Main);
+                    w.WriteStartElement("worksheet", Main);
+                    if (sh.FrozenRows > 0)
+                    {
+                        var n = sh.FrozenRows;
+                        w.WriteRaw($"<sheetPr><tabColor rgb='FF087568'/><pageSetUpPr fitToPage='1'/></sheetPr><sheetViews><sheetView workbookViewId='0' showGridLines='0'><pane ySplit='{n}' topLeftCell='A{n+1}' activePane='bottomLeft' state='frozen'/></sheetView></sheetViews>");
+                    }
+                    if (sh.ColumnWidths.Count > 0)
+                    {
+                        w.WriteStartElement("cols", Main);
+                        for (var column = 0; column < sh.ColumnWidths.Count; column++)
+                        {
+                            var number = (column + 1).ToString(CultureInfo.InvariantCulture);
+                            w.WriteStartElement("col", Main);
+                            w.WriteAttributeString("min", number);
+                            w.WriteAttributeString("max", number);
+                            w.WriteAttributeString("width", sh.ColumnWidths[column].ToString(CultureInfo.InvariantCulture));
+                            w.WriteAttributeString("customWidth", "1");
+                            w.WriteEndElement();
+                        }
+                        w.WriteEndElement();
+                    }
+                    w.WriteStartElement("sheetData", Main);
+                    var warnings = sh.WarningCells.Select(c=>c.Row).ToHashSet();
                     foreach (var (r, cells) in sh.Rows)
                     {
                         w.WriteStartElement("row", Main); w.WriteAttributeString("r", (r + 1).ToString(CultureInfo.InvariantCulture));
+                        var header = sh.HeaderRows.Contains(r);
+                        var total = sh.TotalRows.Contains(r);
+                        var note = sh.NoteRows.Contains(r);
+                        var vertical = sh.VerticalRows.Contains(r);
+                        if (sh.FrozenRows > 0)
+                        {
+                            w.WriteAttributeString("ht", vertical ? "146" : r == 0 ? "36" : header || note ? "40" : warnings.Contains(r) ? "74" : "30");
+                            w.WriteAttributeString("customHeight", "1");
+                        }
                         foreach (var (c, v) in cells)
                         {
                             w.WriteStartElement("c", Main); w.WriteAttributeString("r", ColName(c) + (r + 1).ToString(CultureInfo.InvariantCulture));
+                            if (sh.FrozenRows > 0 && v is not DateOnly)
+                            {
+                                var style = sh.WarningCells.Contains((r,c)) ? 19 : r == 0 ? 3 : vertical ? 11 : header ? (sh.RightHeaders.Contains((r, c)) ? 18 : 4) : note ? 5 :
+                                    (total ? 8 : r % 2 == 0 ? 6 : 7) + (v is decimal ? 6 : v is string ? 0 : 9);
+                                w.WriteAttributeString("s", style.ToString(CultureInfo.InvariantCulture));
+                            }
                             switch (v)
                             {
                                 case string s when sharedStrings:
@@ -156,12 +229,17 @@ public static class Xlsx
                         w.WriteEndElement();
                     }
                     w.WriteEndElement();
+                    if (sh.FilterRange is string filter) w.WriteRaw($"<autoFilter ref='{filter}'/>");
                     if (sh.Merges.Count > 0)
                     {
                         w.WriteStartElement("mergeCells", Main); w.WriteAttributeString("count", sh.Merges.Count.ToString(CultureInfo.InvariantCulture));
                         foreach (var m in sh.Merges) { w.WriteStartElement("mergeCell", Main); w.WriteAttributeString("ref", m); w.WriteEndElement(); }
                         w.WriteEndElement();
                     }
+                    for (int bar=0; bar<sh.BarRanges.Count; ++bar)
+                        w.WriteRaw($"<conditionalFormatting sqref='{sh.BarRanges[bar]}'><cfRule type='dataBar' priority='{bar+1}'><dataBar minLength='0' maxLength='100'><cfvo type='num' val='0'/><cfvo type='max'/><color rgb='FF74CFBE'/></dataBar></cfRule></conditionalFormatting>");
+                    if (sh.FrozenRows > 0)
+                        w.WriteRaw("<printOptions horizontalCentered='1'/><pageMargins left='0.32' right='0.32' top='0.55' bottom='0.55' header='0.22' footer='0.22'/><pageSetup paperSize='9' orientation='landscape' fitToWidth='1' fitToHeight='0'/><headerFooter><oddHeader>&amp;LQUALITY   /   REGISTER&amp;R&amp;A</oddHeader><oddFooter>&amp;LREVIEW COPY&amp;R&amp;P / &amp;N</oddFooter></headerFooter>");
                     w.WriteEndElement();
                 });
             }

@@ -27,7 +27,7 @@ public static class DprSheets
 /// <summary>One day of "Rej. Trends". CR = warm-up + casting defects + the "Machine setting" column. R59 revised (plant rule): the
 /// register books setting as usage that adds 0, so a day built from the register carries 0 in <see cref="MachineSetting"/> and the
 /// usage apart in <see cref="SettingUsage"/>; a plant workbook's column is read as it stands. Machining production is NET.</summary>
-public sealed record DprDay(DateOnly Date, int? GdcProduction, int? WarmUp, int? CastingDefects, int? MachineSetting, int? MachiningProduction, int? Mr,
+public sealed record DprDay(DateOnly Date, long? GdcProduction, int? WarmUp, int? CastingDefects, int? MachineSetting, long? MachiningProduction, int? Mr,
     int? CramMachining, int? CramPt, int? CramFinal, int? CrRecorded = null, int? CramRecorded = null, bool FromSheet = false, int? SettingUsage = null)
 {
     /// <summary>CR as the register computes it, or (read from a workbook, <see cref="FromSheet"/>) exactly as "Rej. Trends" records
@@ -61,7 +61,7 @@ public sealed record ReconDay(DateOnly Date, string Coverage, string RegisterSta
 /// <summary>One model row of a stage sheet on one day. Processed = column D (GDC production; "received" in machining, which is
 /// net production + setting). Defects are keyed by the sheet's column heading. R59 revised: a row built from the register has
 /// Setting 0 (setting adds 0 to rejection) and the wheels used to set machines in <see cref="SettingUsage"/>.</summary>
-public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, int? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
+public sealed record DprStageRow(DateOnly Date, string Sheet, string Model, long? Processed, int WarmUp, IReadOnlyDictionary<string, int> Defects, int Setting)
 {
     public int SettingUsage { get; init; }
     public int Rejected => Defects.Values.Sum() + (Sheet == DprSheets.Gdc ? WarmUp : 0);
@@ -145,11 +145,11 @@ public static class RegisterDpr
             bool mcAny = mcProd.Count > 0 || Cat(RejectCategory.MR).Any() || Cat(RejectCategory.Setting).Any() || Cat(RejectCategory.CRAM, Stages.Machining).Any();
             bool ptAny = Cat(RejectCategory.CRAM, Stages.PreTreatment).Any(), fiAny = Cat(RejectCategory.CRAM, Stages.Final).Any();
             days.Add(new DprDay(date,
-                gdcProd.Count > 0 ? gdcProd.Sum(f => f.Payload.Produced ?? 0) : null,
+                gdcProd.Count > 0 ? gdcProd.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.WarmUp)) : null,
                 gdcAny ? Sum(Cat(RejectCategory.Casting)) : null,
                 mcAny ? 0 : null,   // R59 revised: setting adds 0 to rejection (its usage is SettingUsage below)
-                mcProd.Count > 0 ? mcProd.Sum(f => f.Payload.Produced ?? 0) : null,
+                ProductionRules.Net(mcProd, rej),
                 mcAny ? Sum(Cat(RejectCategory.MR)) : null,
                 mcAny ? Sum(Cat(RejectCategory.CRAM, Stages.Machining)) : null,
                 mcAny || ptAny ? Sum(Cat(RejectCategory.CRAM, Stages.PreTreatment)) : null,
@@ -169,12 +169,12 @@ public static class RegisterDpr
                     .GroupBy(f => f.Payload.Defect ?? "").ToDictionary(g => g.Key, g => g.Sum(f => f.Payload.Quantity ?? 0));
                 var warm = sheet == DprSheets.Gdc ? mine.Where(f => f.Payload.Category == RejectCategory.WarmUp).Sum(f => f.Payload.Quantity ?? 0) : 0;
                 var usage = sheet == DprSheets.Mr ? mine.Where(f => f.Payload.Category == RejectCategory.Setting).Sum(f => f.Payload.Quantity ?? 0) : 0;
-                int? processed = sheet switch
+                long? processed = sheet switch
                 {
-                    DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => f.Payload.Produced ?? 0) : null,
+                    DprSheets.Gdc => gdcProd.Where(Mine).ToList() is { Count: > 0 } g ? g.Sum(f => (long)(f.Payload.Produced ?? 0)) : null,
                     // "received" in machining: net production (R59 revised: setting adds 0, so the SETTING column is 0 and
                     // net = received - 0; the setting usage is reported apart)
-                    DprSheets.Mr or DprSheets.CramMc => mcProd.Where(Mine).ToList() is { Count: > 0 } m ? m.Sum(f => f.Payload.Produced ?? 0) : null,
+                    DprSheets.Mr or DprSheets.CramMc => ProductionRules.Net(mcProd.Where(Mine), rej.Where(Mine)),
                     _ => null,
                 };
                 rows.Add(new DprStageRow(date, sheet, model, processed, warm, defects, 0) { SettingUsage = usage });
@@ -194,9 +194,9 @@ public static class RegisterDpr
 
 /// <summary>One compared figure. Status: Agree, Differs, "Register only" (the sheet has nothing there), "Sheet only" (the
 /// register has nothing there).</summary>
-public sealed record ReconLine(string Level, DateOnly? Date, string Figure, int? Register, int? Sheet, string Status)
+public sealed record ReconLine(string Level, DateOnly? Date, string Figure, long? Register, long? Sheet, string Status)
 {
-    public int? Difference => Register is int r && Sheet is int s ? r - s : null;
+    public long? Difference => Register is long r && Sheet is long s ? r - s : null;
 }
 
 public sealed record ReconSummary(string Month, int Compared, int Agree, int Differ, int RegisterOnly, int SheetOnly, IReadOnlyList<DateOnly> DaysCompared,
@@ -348,7 +348,7 @@ public static class DprReconcile
         foreach (var c in coverage.Where(c => c.RegisterState == DprDayState.Open && c.OnSheet)) notes.Add($"{c.Date:d MMM}: in the workbook, not compared: open in the register ({c.Detail ?? "shifts not final"}).");
         notes.AddRange(sheet.Notes.Select(n => "Workbook: " + n));
         var set = days.ToHashSet(); var lines = new List<ReconLine>();
-        void Add(string level, DateOnly? date, string figure, int? r, int? s)
+        void Add(string level, DateOnly? date, string figure, long? r, long? s)
         {
             if (r is null && s is null) return;
             // a day with no register entries (every shift final): a 0 on the sheet is nothing booked on either side
@@ -381,7 +381,7 @@ public static class DprReconcile
         {
             DprStageRow[] Of(DprMonth x) => x.Rows.Where(r => r.Date == date && r.Sheet == sh && Norm(r.Model) == m).ToArray();
             var ra = Of(register); var rb = Of(sheet);
-            int? P(DprStageRow[] x) => x.Length == 0 || x.All(r => r.Processed is null) ? null : x.Sum(r => r.Processed ?? 0);
+            long? P(DprStageRow[] x) => x.Length == 0 || x.All(r => r.Processed is null) ? null : x.Sum(r => r.Processed ?? 0);
             int? R(DprStageRow[] x) => x.Length == 0 ? null : x.Sum(r => r.Rejected);
             if (sh is DprSheets.Gdc or DprSheets.Mr or DprSheets.CramMc) Add("Model", date, $"{sh} · {m} · {(sh == DprSheets.Gdc ? "production" : "received")}", P(ra), P(rb));
             Add("Model", date, $"{sh} · {m} · rejects{(sh == DprSheets.Gdc ? " (with warm-up)" : "")}", R(ra), R(rb));

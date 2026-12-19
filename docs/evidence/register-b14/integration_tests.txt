@@ -1,4 +1,5 @@
-  total: 265
+  total: 271
   failed: 0
-  succeeded: 265
-(full run: R79's 264 plus RegisterR80Tests 1, all pass. R57_M1 now uses its own day, 2033-04-14, apart from R57_H3's 2033-04-04; on the old day the two tests in one database failed exactly as the R79 review saw. The 31/32-day test fails on de1fb99's server: 32 days answered 200)
+  succeeded: 271
+  duration: 19m 21s
+(R83 follow-up: 267 + 4 new in RegisterR83FollowUpTests; each of the 4 fails on f0d4c44)

@@ -87,7 +87,7 @@ async function siPage(browser, base, rows, answer, one) {
     st.gets.push(id);
     return fulfil(route, echoed(one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } }, readOf(id)));
   });
-  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+  const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/i }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, row, listReads: () => st.reads.filter(r => /awaitingOutcome=true/.test(r)).length };

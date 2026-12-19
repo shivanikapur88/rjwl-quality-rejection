@@ -37,6 +37,16 @@ public sealed class HealthController : ControllerBase
     private const string RegisterGrantsSql = """
         SELECT v.Obj + N' ' + v.Perm + ISNULL(N' (' + v.Col + N')', N'') AS [Value]
         FROM (VALUES
+            (N'qa.RegisterIssue', N'SELECT', NULL), (N'qa.RegisterIssue', N'INSERT', NULL),
+            (N'qa.RegisterIssue', N'UPDATE', N'Resolved'),
+            (N'qa.RegisterIssue', N'UPDATE', N'ResolvedBy'),
+            (N'qa.RegisterIssue', N'UPDATE', N'Cavity'),
+            (N'qa.RegisterIssue', N'UPDATE', N'ModelId'),
+            (N'qa.RegisterIssue', N'UPDATE', N'FinishedAt'),
+            (N'qa.RegisterIssue', N'UPDATE', N'FinishedBy'),
+            (N'qa.RegisterIssue', N'UPDATE', N'EffectiveId'),
+            (N'qa.RegisterIssue', N'UPDATE', N'EffectiveVersion'),
+            (N'qa.RegisterIssue', N'UPDATE', N'BookingId'),
             (N'qa.RegisterStations', N'SELECT', NULL), (N'qa.RegisterDefects', N'SELECT', NULL),
             (N'qa.RegisterModels', N'SELECT', NULL), (N'qa.RegisterModels', N'INSERT', NULL), (N'qa.RegisterModels', N'UPDATE', N'IsActive'),
             (N'qa.RegisterDies', N'SELECT', NULL), (N'qa.RegisterDies', N'INSERT', NULL), (N'qa.RegisterDies', N'UPDATE', N'IsActive'),
@@ -214,7 +224,7 @@ public sealed class HealthController : ControllerBase
                 components["register"] = missing.Count == 0 ? "ok" : "unavailable";
                 if (missing.Count > 0)
                 {
-                    warnings.Add("register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
+                    warnings.Add(missing.Any(m => m.Contains("RegisterIssue")) ? "RegisterIssue is unavailable. Apply db/28 to Master and repeat db/15 with the API login." : "register: its tables or the API login's rights on them are incomplete; run db/19 and db/20, then db/15 again (see the database runbook).");
                     HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError("Readiness: register schema or grants missing: {Missing}", string.Join(", ", missing));
                 }
             }
@@ -228,7 +238,9 @@ public sealed class HealthController : ControllerBase
         // Sixth Sonnet review: after a database restart the pools hold dead connections that would otherwise be discarded one
         // per failed use. Clearing them here (at most once per readiness period, 10 s) lets the API recover by itself quickly.
         if (connectFailed) Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
-        return (ok ? 200 : 503, new ReadinessDto(ok ? "ok" : "unavailable", components, warnings.Distinct().ToList()));
+        var reg = HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>();
+        var profile = reg.Enabled ? $"Automatic detection={reg.AutomaticDetection}, stage traceability={reg.StageTraceability}, HOLD booking days={reg.HoldBookingDays?.ToString() ?? "unset"}, calendar={calendar.Zone.Id}" : null;
+        return (ok ? 200 : 503, new ReadinessDto(ok ? "ok" : "unavailable", components, warnings.Distinct().ToList(), profile));
 
         static async Task<string> CanConnect(Func<CancellationToken, Task<bool>> probe)
         {
@@ -587,7 +599,7 @@ public sealed class RegisterController : ApiControllerBase
     private readonly Quality.Data.EfRegisterStore _store;
     public RegisterController(Quality.Core.Register.RegisterService svc, Quality.Data.EfRegisterStore store) { _svc = svc; _store = store; }
 
-    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null);
+    public sealed record StartShiftBody(string? StationCode, int? ShopId, DateOnly ProductionDate, string ShiftCode, List<int>? MachineIds, int? App = null, Guid? ExpectedAttendanceId = null);
     /// <param name="AttendanceId">B11 (Astra H4): the stint the operator's Close is for (taken when Close was pressed).</param>
     /// <param name="CloseId">B11 (Astra H3): this Close's own number, chosen on the tablet; a repeat is answered, never done twice.</param>
     public sealed record ShiftBody(int ShopId, DateOnly ProductionDate, string ShiftCode, int UnsyncedOnDevice = 0, Guid? AttendanceId = null, Guid? CloseId = null, int? App = null);
@@ -641,7 +653,7 @@ public sealed class RegisterController : ApiControllerBase
         await _store.SetDieActiveAsync(id, b.IsActive) ? NoContent() : ProblemFor(404, "not_found", "Die not found.");
 
     [HttpPost("shift/start")]
-    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App));
+    public async Task<IActionResult> StartShift([FromBody] StartShiftBody b) => Map(await _svc.StartShiftAsync(Me, b.StationCode, b.ShopId, b.ProductionDate, b.ShiftCode, b.MachineIds, b.App, b.ExpectedAttendanceId));
 
     [HttpPost("shift/end")]
     public async Task<IActionResult> EndShift() => Map(await _svc.EndShiftAsync(Me));
@@ -821,6 +833,39 @@ public sealed class RegisterController : ApiControllerBase
     [HttpGet("sheets/views")]
     public async Task<IActionResult> SheetViews([FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>
         Map(await sheets.SheetViewsAsync(Me, from, to));
+
+    [HttpGet("reports/trial-check")]
+    public async Task<IActionResult> TrialCheck([FromServices] Quality.Core.Services.ReportService reports,
+        [FromServices] IConfiguration config)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var cal = await reports.CalendarAsync();
+        return Map(await _svc.TrialAsync(Me, cal.ProductionDate, cal.Shifts.Select(s=>s.ShiftCode).ToArray(),
+            id=>config[$"Register:ModelCustomers:{id}"]));
+    }
+
+    [HttpGet("reports/management")]
+    public async Task<IActionResult> ManagementReview([FromQuery] string? month, [FromQuery] string? shift,
+        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config, [FromQuery] bool excel = false)
+    {
+        Response.Headers.CacheControl = "no-store";
+        var configured = config[$"Register:MachiningTargets:{month}"];
+        decimal? target = decimal.TryParse(configured, System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var pct) && pct is >= 0 and <= 100 ? pct : null;
+        var result = await sheets.ManagementAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"], target);
+        if (!result.IsSuccess || !excel) return Map(result);
+        return File(result.Value!.Workbook(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Management_{month}_{shift}.xlsx");
+    }
+
+    [HttpGet("export/machining-review")]
+    public async Task<IActionResult> MachiningReview([FromQuery] string? month, [FromQuery] string? shift,
+        [FromServices] Quality.Core.Register.RegisterSheetsService sheets, [FromServices] IConfiguration config)
+    {
+        var result = await sheets.MachiningReviewAsync(Me, month, shift, id => config[$"Register:ModelCustomers:{id}"]);
+        if (!result.IsSuccess) return Map(result);
+        Response.Headers.CacheControl = "no-store";
+        return File(result.Value!, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"Machining_review_{month}_{shift}.xlsx");
+    }
 
     [HttpGet("reconciliations")]
     public async Task<IActionResult> Reconciliations([FromQuery] string? month, [FromServices] Quality.Core.Register.RegisterSheetsService sheets) =>

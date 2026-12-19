@@ -1,0 +1,380 @@
+{
+ "synthetic": true,
+ "note": "Synthetic worked shift. Every model, customer, machine, defect count and date is made up; no plant figure is used.",
+ "date": "2031-06-03",
+ "shift": "S1",
+ "shiftHours": "06:00-18:00",
+ "month": "2031-06",
+ "shops": {
+  "GDC": 1,
+  "MC": 2,
+  "PT": 3,
+  "FI": 4
+ },
+ "models": [
+  {
+   "id": 1,
+   "name": "SYN-MODEL-A",
+   "customer": "SYN-CUSTOMER-1",
+   "dies": [
+    {
+     "id": 11,
+     "cavity": "S1"
+    },
+    {
+     "id": 12,
+     "cavity": "S2"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "name": "SYN-MODEL-B",
+   "customer": "SYN-CUSTOMER-2",
+   "dies": [
+    {
+     "id": 21,
+     "cavity": "S3"
+    },
+    {
+     "id": 22,
+     "cavity": "S4"
+    }
+   ]
+  }
+ ],
+ "production": [
+  {
+   "time": "17:45",
+   "station": "GDC",
+   "machine": "SYN-GDC-01",
+   "model": 1,
+   "produced": 66,
+   "die": 11
+  },
+  {
+   "time": "17:46",
+   "station": "GDC",
+   "machine": "SYN-GDC-02",
+   "model": 1,
+   "produced": 64,
+   "die": 12
+  },
+  {
+   "time": "17:47",
+   "station": "GDC",
+   "machine": "SYN-GDC-03",
+   "model": 2,
+   "produced": 90,
+   "die": 21
+  },
+  {
+   "time": "17:50",
+   "station": "MC",
+   "machine": "SYN-CNC-01",
+   "model": 1,
+   "produced": 60
+  },
+  {
+   "time": "17:51",
+   "station": "MC",
+   "machine": "SYN-CNC-02",
+   "model": 1,
+   "produced": 60
+  },
+  {
+   "time": "17:52",
+   "station": "MC",
+   "machine": "SYN-CNC-03",
+   "model": 2,
+   "produced": 80
+  }
+ ],
+ "punches": [
+  {
+   "time": "06:20",
+   "station": "GDC",
+   "machine": "SYN-GDC-01",
+   "model": 1,
+   "die": 11,
+   "category": "WarmUp",
+   "defect": null,
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
+  },
+  {
+   "time": "06:25",
+   "station": "GDC",
+   "machine": "SYN-GDC-03",
+   "model": 2,
+   "die": 21,
+   "category": "WarmUp",
+   "defect": null,
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
+  },
+  {
+   "time": "09:10",
+   "station": "GDC",
+   "machine": "SYN-GDC-02",
+   "model": 1,
+   "die": 12,
+   "category": "Casting",
+   "defect": "Pin Deep",
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
+  },
+  {
+   "time": "13:40",
+   "station": "GDC",
+   "machine": "SYN-GDC-03",
+   "model": 2,
+   "die": 21,
+   "category": "Casting",
+   "defect": "Cold Shot",
+   "castingDate": "2031-06-03",
+   "castingShift": "S1"
+  },
+  {
+   "time": "06:35",
+   "station": "MC",
+   "machine": "SYN-CNC-01",
+   "model": 1,
+   "die": 11,
+   "category": "Setting",
+   "defect": "SETTING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "06:40",
+   "station": "MC",
+   "machine": "SYN-CNC-02",
+   "model": 1,
+   "die": 12,
+   "category": "Setting",
+   "defect": "SETTING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "06:45",
+   "station": "MC",
+   "machine": "SYN-CNC-03",
+   "model": 2,
+   "die": 21,
+   "category": "Setting",
+   "defect": "SETTING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "06:50",
+   "station": "MC",
+   "machine": "SYN-CNC-03",
+   "model": 2,
+   "die": 21,
+   "category": "Setting",
+   "defect": "SETTING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "08:15",
+   "station": "MC",
+   "machine": "SYN-CNC-01",
+   "model": 1,
+   "die": 11,
+   "category": "MR",
+   "defect": "CHATTERING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "10:05",
+   "station": "MC",
+   "machine": "SYN-CNC-01",
+   "model": 1,
+   "die": 11,
+   "category": "MR",
+   "defect": "CHATTERING",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "11:30",
+   "station": "MC",
+   "machine": "SYN-CNC-01",
+   "model": 1,
+   "die": 11,
+   "category": "MR",
+   "defect": "DIMENSION NG",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "12:20",
+   "station": "MC",
+   "machine": "SYN-CNC-02",
+   "model": 1,
+   "die": 12,
+   "category": "MR",
+   "defect": "OVALITY",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "14:55",
+   "station": "MC",
+   "machine": "SYN-CNC-03",
+   "model": 2,
+   "die": 21,
+   "category": "MR",
+   "defect": "RUN OUT NG",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "16:10",
+   "station": "MC",
+   "machine": "SYN-CNC-03",
+   "model": 2,
+   "die": 22,
+   "category": "MR",
+   "defect": "VALVE HOLE OUT",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "15:20",
+   "station": "MC",
+   "machine": "SYN-CNC-02",
+   "model": 1,
+   "die": 12,
+   "category": "CRAM",
+   "defect": "BORE SHIFT",
+   "castingDate": "2031-06-02",
+   "castingShift": "S2"
+  },
+  {
+   "time": "11:05",
+   "station": "PT",
+   "machine": "SYN-PT-LINE",
+   "model": 2,
+   "die": 21,
+   "category": "CRAM",
+   "defect": "PIN DEEP",
+   "castingDate": "2031-06-01",
+   "castingShift": "S2"
+  },
+  {
+   "time": "16:40",
+   "station": "FI",
+   "machine": "SYN-FI-LINE",
+   "model": 1,
+   "die": 11,
+   "category": "CRAM",
+   "defect": "HUB BEND",
+   "castingDate": "2031-06-01",
+   "castingShift": "S1"
+  }
+ ],
+ "mrColumns": [
+  "BEARING BORE O/S",
+  "CHATTERING",
+  "DIMENSION NG",
+  "POWER CUT",
+  "WALL THICKNESS NG",
+  "SETTING",
+  "DENT",
+  "VALVE HOLE OUT",
+  "M/C STEP",
+  "INSERT BROKEN",
+  "OVALITY",
+  "CI RING CHIP OFF",
+  "M/C SHIFT",
+  "WHEEL SLIP",
+  "CI RING DIA O/S",
+  "RIM UNCLEAN",
+  "OPERATION MISS",
+  "RUN OUT NG",
+  "VMC OUT",
+  "OTHERS"
+ ],
+ "expected": {
+  "machining": {
+   "SYN-MODEL-A": {
+    "A": 120,
+    "B": 6,
+    "C": 2,
+    "D": 118,
+    "E": 4,
+    "pct": "3.39",
+    "pctIfDividedByA": "3.33"
+   },
+   "SYN-MODEL-B": {
+    "A": 80,
+    "B": 4,
+    "C": 2,
+    "D": 78,
+    "E": 2,
+    "pct": "2.56",
+    "pctIfDividedByA": "2.50"
+   },
+   "Shift": {
+    "A": 200,
+    "B": 10,
+    "C": 4,
+    "D": 196,
+    "E": 6,
+    "pct": "3.06",
+    "pctIfDividedByA": "3.00"
+   }
+  },
+  "mrCavities": [
+   {
+    "model": "SYN-MODEL-A",
+    "cavity": "S1",
+    "B": 4,
+    "C": 1,
+    "E": 3
+   },
+   {
+    "model": "SYN-MODEL-A",
+    "cavity": "S2",
+    "B": 2,
+    "C": 1,
+    "E": 1
+   },
+   {
+    "model": "SYN-MODEL-B",
+    "cavity": "S3",
+    "B": 3,
+    "C": 2,
+    "E": 1
+   },
+   {
+    "model": "SYN-MODEL-B",
+    "cavity": "S4",
+    "B": 1,
+    "C": 0,
+    "E": 1
+   }
+  ],
+  "dprDay": {
+   "gdcProduction": 220,
+   "warmUp": 2,
+   "castingDefects": 2,
+   "machineSetting": 0,
+   "cr": 4,
+   "machiningProduction": 196,
+   "mr": 6,
+   "settingUsage": 4,
+   "cramMachining": 1,
+   "cramPt": 1,
+   "cramFinal": 1,
+   "cram": 3,
+   "totalRejection": 13
+  }
+ }
+}
