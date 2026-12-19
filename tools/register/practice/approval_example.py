@@ -1,4 +1,4 @@
-"""Generate the synthetic R109 example. No input data or macros."""
+"""Generate the synthetic R110 example. No input data or macros."""
 from pathlib import Path
 import sys
 from openpyxl import Workbook
@@ -18,7 +18,7 @@ def build():
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H21'
-    s.oddFooter.left.text = 'R109    /    SYNTHETIC EXAMPLE'
+    s.oddFooter.left.text = 'R110    /    SYNTHETIC EXAMPLE'
     s.oddFooter.right.text = '&P  /  &N'
     for j, width in enumerate([23, 36, 13, 12, 12, 14, 15, 15],1):
         s.column_dimensions[get_column_letter(j)].width = width

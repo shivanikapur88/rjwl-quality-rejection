@@ -17,7 +17,7 @@ const dir = process.argv[2];
     await p.goto(url);
     await p.context().setOffline(true);
     await p.waitForSelector('.support');
-    assert.match(await p.locator('.trybar b').innerText(), /^R109 · /);
+    assert.match(await p.locator('.trybar b').innerText(), /^R110 · /);
     await p.locator('#help summary').click();
     for (const [link, file] of [['overview','Management-review.xlsx'],['example','Worked-shift.xlsx'],['blank','Machine-master-blank.xlsx']]) {
       const [d] = await Promise.all([p.waitForEvent('download'),p.click('#'+link)]);
@@ -74,7 +74,7 @@ const dir = process.argv[2];
     p.once("dialog", d => d.accept());
     await p.click('#lang');
     await p.waitForSelector('html[lang=hi] .support');
-    assert.match(await p.locator('.trybar b').innerText(), /^R109 · /);
+    assert.match(await p.locator('.trybar b').innerText(), /^R110 · /);
     await p.check('input[name=station][value=MC-LINE]');
     await p.check('input[name=shift][value=S1]');
     await p.click('#app form button[type=submit]');
