@@ -17,6 +17,8 @@ section('All approved decisions since baseline').rows=[['SYN','SYN / S1','Reject
 section('Machining movements by decision').rows=[['SYN-B','MR',1,2,1]];
 section('Other activity since baseline').rows=[['SYN-B','Rework operations',1,2,1]];
 section('Movement reconciliation').rows=[['MR',0,0,0,'Matched'],['MR',1,2,1,'Review']];
+const counts=report.tables.flatMap(t=>t.breakdown||[]).find(t=>t.name==='MC | Approved counts');
+counts.rows=['Missing production','Zero production','Mixed basis'].map(v=>['Model','SYN',1,0,null,v,'']);
 const body=html.slice(0,start)+JSON.stringify(report)+html.slice(end);
 (async()=>{
  const b=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
@@ -31,6 +33,9 @@ const body=html.slice(0,start)+JSON.stringify(report)+html.slice(end);
    const root=page.locator('#reportDemo');
    await root.locator('.mgPanel').waitFor({state:'attached',timeout:12000});
    await root.evaluate(el=>{el.open=true;for(const d of el.querySelectorAll('details'))d.open=true});
+   const source=root.locator('tr').filter({has:page.locator('td:nth-child(2)',{hasText:/^SYN$/})}).locator('td:nth-child(6).mgWarning');
+   assert.equal(await source.count(),3);
+   if(hi)assert((await source.allTextContents()).every(s=>/[\u0900-\u097f]/.test(s)));
    const detail=root.locator('details').filter({hasText:'SYN-A → SYN-B'});
    assert.equal(await detail.count(),1);
    const warnings=await detail.locator('td.mgWarning').evaluateAll(cells=>cells.map(c=>[c.textContent,getComputedStyle(c).backgroundColor]));

@@ -1721,3 +1721,7 @@ See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handl
 ## R110
 
 [Combined production warnings, two-tab delivery, workbook checks and open plant decisions](R110_REVIEW.md).
+
+## R111
+
+[Read the supervised trial, production exceptions and handover review guide](R111_REVIEW.md).

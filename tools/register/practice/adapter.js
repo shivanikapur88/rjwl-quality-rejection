@@ -118,7 +118,8 @@ function recalc(){
 ['gross','rejects','setting'].forEach(id=>$(id).oninput=recalc);recalc();
 // A tablet idle count covers a machine, not a model. Retain it for
 // warning checks without inventing a model, customer or cavity row.
-const idleKey=(s,p)=>JSON.stringify([s.productionDate,s.shiftCode,p.machineId,p.castingCell??null]);
+const idleKey=(s,p)=>JSON.stringify([stageKey(s),s.productionDate,s.shiftCode,p.machineId,p.castingCell??null]);
+const stageKey=s=>data.stations.find(x=>x.code===s.stationCode)?.stage;
 function idleCounts(){
  const idle=new Set();
  for(const {submission:s} of list){
@@ -127,7 +128,7 @@ function idleCounts(){
  }
  return idle;
 }
-const machineKey=(s,p)=>JSON.stringify([s.productionDate,s.shiftCode,p.machineId]);
+const machineKey=(s,p)=>JSON.stringify([stageKey(s),s.productionDate,s.shiftCode,p.machineId]);
 function conflictingMachines(){
  const counts=new Map();
  for(const {submission:s} of list){
@@ -186,15 +187,54 @@ function stageRates(idle, conflicts=conflictingMachines()){
      else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
      else check=msg('Recorded','दर्ज है');
    }
+   const conflict=msg('Conflicting counts','गिनती में अंतर है');
+   if(!check)check=den==null && dim==='Machine' && source!==stage ? msg('Mapping pending','मिलान बाकी है') :
+     down&&!cavity ? msg('Basis pending','गणना का आधार तय होना बाकी है') :
+     !counts.length ? msg('Missing production','उत्पादन दर्ज नहीं है') :
+     units===0 ? (count ? msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट') : msg('Zero production','शून्य उत्पादन')) :
+     units<count ? msg('Check deductions','कटौती जाँचें') :
+     cavity ? msg('Period comparison','अवधि की तुलना') : msg('Recorded','दर्ज है');
+   if(counts.some(x=>x.conflict) && !check.includes(conflict)){
+     const plain=[msg('Zero production','शून्य उत्पादन'),msg('Includes zero','शून्य शामिल है'),
+       msg('Recorded','दर्ज है'),msg('Period comparison','अवधि की तुलना')];
+     check=plain.includes(check)?conflict:conflict+' · '+check;
+   }
    output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
 
  }
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);
 }
+function outputExceptions(idle){
+ const counts=new Map(), losses=[];
+ for(const {submission:s} of list){
+   const stage=stageKey(s),p=s.versions.at(-1).payload;
+   if(!['GDC','MC'].includes(stage)||!['Production','Rejection'].includes(s.kind)||
+      !['S1+S2',s.shiftCode].includes($('shiftView').value))continue;
+   const key=JSON.stringify([machineKey(s,p),p.modelId,stage==='GDC'?p.dieId:null,p.castingCell??null]);
+   if(!counts.has(key))counts.set(key,{gross:0,setup:0,seen:idle.has(idleKey(s,p))});
+   const cell=counts.get(key);
+   if(s.kind==='Production'){cell.gross+=p.produced;cell.seen=true;continue;}
+   if(stage==='MC'&&p.category==='Setting')cell.setup+=p.quantity;
+   losses.push({s,stage,p,cell});
+ }
+ const rows=[];
+ for(const {s,stage,p,cell} of losses){
+   if(cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
+   const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
+   rows.push([s.productionDate,s.shiftCode,stage,find(station.machines,p.machineId)?.code,
+     m?.modelName,m?.dies.find(x=>x.id===p.dieId)?.cavityNo,p.category,p.quantity,
+     cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId]);
+ }
+ $('exceptionTitle').textContent=msg('Output exceptions · GDC and MC','उत्पादन की जाँच बाकी है · GDC और MC');
+ $('exceptionNote').textContent=msg('Selected shifts only. These entries stay on their detection day. No allocation to a later day.', 'केवल चुनी हुई शिफ्टें। ये एंट्रियाँ पता चलने के दिन ही गिनी गई हैं। इन्हें अगले दिन नहीं जोड़ा गया है।');
+ $('outputExceptions').hidden=!rows.length;
+ render('outputRows',['Day','Shift','Stage','Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग')],rows);
+}
 function calc(){
  const idle=idleCounts();
  const conflicts=conflictingMachines();
  stageRates(idle,conflicts);
+ outputExceptions(idle);
  let recordedIdle=false,mcConflict=false;
  const rows=[],cav=new Map(),byModel=new Map(),tot=new Map(), buckets=new Map();
  function counts(map,key){if(!map.has(key))map.set(key,columns.map(()=>0));return map.get(key)}

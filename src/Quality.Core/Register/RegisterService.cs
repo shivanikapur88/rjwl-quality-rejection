@@ -182,7 +182,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     bool? OneWeldPerBookingSetting = null, IReadOnlyCollection<string>? WeldingOperationCodes = null, ReviewPaging? PagingSetting = null,
     bool? MachinesAtStartSetting = null, bool? CastingDateAtMachiningSetting = null, int? MonthEndHodDays = null, int? CastingDateMaxAgeSetting = null,
     IReadOnlyList<string>? CastingShiftsBeforeCutover = null,
-    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false)
+    bool? StageTraceabilitySetting = null, bool HistoricalFixture = false, int? HoldBookingDays = null, bool ConfirmedRules = false, string[]? CastingCells = null, MakerFlow? Maker = null, MakerFlow? ApprovedMaker = null, bool RequireDailyAssignments = false, bool SupervisedTrial = false, Func<int,string?>? TrialCustomer = null)
 {
     public bool AutomaticDetection => !(Synthetic && HistoricalFixture);
     public bool StageTraceability => ConfirmedRules || StageTraceabilitySetting == true;
@@ -192,8 +192,7 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// <c>Register:MachinesAtStart</c> says otherwise.</summary>
     public bool MachinesAtStart => MachinesAtStartSetting ?? !TwoLevel;
     /// <summary>R83 (plant, Sam's review 14 Dec): an MR or CRAM reject booked at the Machine Shop carries the wheel's casting date (as PT
-    /// and FI do), besides its cavity. On with the plant workflow unless <c>Register:CastingDateAtMachining</c> says otherwise. No
-    /// casting shift is asked at the Machine Shop.</summary>
+    /// and FI do), besides its cavity. On with the plant workflow unless <c>Register:CastingDateAtMachining</c> says otherwise. Confirmed rules also require casting shift for new entries.</summary>
     public bool CastingDateAtMachining => CastingDateAtMachiningSetting ?? TwoLevel;
     /// <summary>R83 follow-up (Fable L10): how many days before the day a reject was found its casting date may be (a typing slip of a
     /// year is refused). 366 with the plant workflow unless <c>Register:CastingDateMaxAgeDays</c> says otherwise (0 or less: no limit);
@@ -205,6 +204,9 @@ public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Ena
     /// <summary>R83 follow-up (Astra R83 M4, Fable L6): why the month-end settings may not start the server, or null. Lock days are 0 or
     /// more (a negative value no longer means "off": leave it unset); HOD days need lock days and are at least as many.</summary>
     public string? MonthEndProblem() =>
+        SupervisedTrial && (!Enabled || !Synthetic || !ConfirmedRules || !RequireDailyAssignments ||
+            Maker == null || ApprovedMaker == null || Maker.SameSource(ApprovedMaker) || TrialCustomer == null || HistoricalFixture) ?
+            "SupervisedTrial requires the isolated synthetic confirmed profile, daily assignments and an independent approved reference." :
         ConfirmedRules && (!TwoLevel || !AutomaticDetection || !OneWheelPerPunch || CastingDateMaxAgeDays != 366 ||
             MonthEndLockDays != 0 || MonthEndHodDays != 2 || MachinesAtStart || UnreadableCavityAllowed ||
             CastingCells is not { Length: > 0 } || CastingCells.Any(x => x.Length > 40 || x.Any(char.IsControl))) ?
@@ -1135,6 +1137,8 @@ public sealed class RegisterService
         var station = (await _store.GetStationsAsync()).FirstOrDefault(s => s.Code == r.StationCode && s.IsActive);
         if (station is null) return Fail<SubmitResult>(ErrorKind.NotFound, "station_not_found", "Station not found.");
         var role = RoleOf(u);
+        if (_options.SupervisedTrial && role == RegisterRoles.Operator && !await ReadyForTrialAsync(r.ProductionDate))
+            return Fail<SubmitResult>(ErrorKind.Unavailable, "trial_not_ready", TrialNotReady);
         var amendment = r.AmendsSubmissionId is not null;
         Submission? amendTarget = null;
         if (amendment)
@@ -2635,6 +2639,8 @@ public sealed class RegisterService
         {
             var station = (await MyStationsAsync(u)).Value?.FirstOrDefault(s => s.Code == stationCode);
             if (station is null) return Fail<ShiftAttendance>(ErrorKind.Forbidden, "station_not_assigned", "You are not assigned to this station.");
+            if (_options.SupervisedTrial && !await ReadyForTrialAsync(date))
+                return Fail<ShiftAttendance>(ErrorKind.Conflict, "trial_not_ready", TrialNotReady);
             shop = station.ShopId; code = station.Code;
             var roster = await StationRosterAsync(station, date, shift);
             // R83 follow-up (Astra R83 M2, Fable M1): with no machine list at Start (plant profile) the server takes the station's
@@ -2670,6 +2676,18 @@ public sealed class RegisterService
     {
         if (RoleOf(user) is not (RegisterRoles.Management or RegisterRoles.PlantQualityManager))
             return Fail<TrialCheck>(ErrorKind.Forbidden,"not_plant_reader","You cannot read this report.");
+        return ServiceResult<TrialCheck>.Ok(await InspectTrialAsync(day, shifts, customer));
+    }
+
+    private const string TrialNotReady = "Trial checks failed for this day. Ask the Quality Manager to check both shifts.";
+    private async Task<bool> ReadyForTrialAsync(DateOnly day)
+    {
+        var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToArray();
+        return (await InspectTrialAsync(day, shifts, _options.TrialCustomer!)).ChecksPassed;
+    }
+
+    private async Task<TrialCheck> InspectTrialAsync(DateOnly day, IEnumerable<string> shifts, Func<int,string?> customer)
+    {
         var stations=(await _store.GetStationsAsync()).Where(s=>s.IsActive && s.Kinds.Contains(RegisterKinds.Rejection)).ToList();
         HashSet<int> casting=[], machining=[];
         var rosters = new List<TrialRoster>();
@@ -2682,8 +2700,8 @@ public sealed class RegisterService
                 if (s.Stage == Stages.Gdc) { casting.UnionWith(ids); castingRosters[(s.Code,shift)] = ids; }
                 if (s.Stage == Stages.Machining) machining.UnionWith(ids);
             }
-        return ServiceResult<TrialCheck>.Ok(TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
-            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters));
+        return TrialCheck.Inspect(_options,day,shifts,await _store.GetModelsAsync(),
+            customer,casting,machining,stations.Select(s=>s.Stage),rosters,castingRosters);
     }
 
     public async Task<ServiceResult<RegisterContext>> ContextAsync(CurrentUser u, DateOnly date)

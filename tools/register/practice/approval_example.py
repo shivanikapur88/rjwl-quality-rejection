@@ -1,4 +1,4 @@
-"""Generate the synthetic R110 example. No input data or macros."""
+"""Generate the synthetic R111 example. No input data or macros."""
 from pathlib import Path
 import sys
 from openpyxl import Workbook
@@ -18,7 +18,7 @@ def build():
     s.page_setup.paperSize = s.PAPERSIZE_A4
     s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
     s.print_area = 'A1:H21'
-    s.oddFooter.left.text = 'R110    /    SYNTHETIC EXAMPLE'
+    s.oddFooter.left.text = 'R111    /    SYNTHETIC EXAMPLE'
     s.oddFooter.right.text = '&P  /  &N'
     for j, width in enumerate([23, 36, 13, 12, 12, 14, 15, 15],1):
         s.column_dimensions[get_column_letter(j)].width = width
@@ -61,6 +61,45 @@ def build():
     line(19,'The first revision adds four MR wheels and 100 gross wheels. The rate moves from 0.50% to 1.67%, up 1.17 percentage points.')
     line(20,'The second revision leaves two setting wheels, zero MR and 298 actual wheels. Rework changes independently.')
     line(21,'This example is separate from the worked shift and the report examples. It does not change the register.',section=True)
+    # Keep alternative links outside the posting path until the plant selects a rule.
+    s = book.create_sheet('Candidate days')
+    s.sheet_view.showGridLines = False
+    s.freeze_panes = 'C6'
+    s.sheet_properties.pageSetUpPr.fitToPage = True
+    s.sheet_properties.tabColor = 'B77717'
+    s.page_setup.orientation = 'landscape'
+    s.page_setup.paperSize = s.PAPERSIZE_A4
+    s.page_setup.fitToHeight = s.page_setup.fitToWidth = 1
+    s.print_area = 'A1:H20'
+    s.oddFooter.left.text = 'R111    /    REVIEW ONLY'
+    for j,width in enumerate([18,22,15,15,13,13,17,17],1):
+        s.column_dimensions[get_column_letter(j)].width=width
+    line(1,'Output exceptions   /   Which next production day applies?',section=True)
+    line(2,'Synthetic MC booking SYN-001. One MR on 28 June, shift S2. Production was zero. The monthly loss stays in June.')
+    line(3,'Edit the gross or setting counts below. The two candidate dates use different matching rules. Neither posts a change.')
+    line(4,'01   /   Daily production after detection, ordered by production day',accent=True)
+    line(5,'Day','Machine','Model','Gross','Setting','Actual','Model only','Both keys')
+    from datetime import date, timedelta
+    for i,(machine,model,gross,setting) in enumerate([
+            ('SYN-1','SYN-A',0,0),('SYN-1','SYN-A',4,4),('SYN-2','SYN-A',12,0),
+            ('SYN-1','SYN-B',6,0),('SYN-1','SYN-A',20,2)],6):
+        line(i,date(2036,6,28)+timedelta(days=i-6),machine,model,gross,setting,
+             f'=D{i}-E{i}',f'=IF(AND(A{i}>A$6,F{i}>0,C{i}=C$6),A{i},"")',
+             f'=IF(AND(ISNUMBER(G{i}),B{i}=B$6),A{i},"")')
+        for j in (1,7,8): s.cell(i,j).number_format='dd mmm yyyy'
+    line(11,'02   /   Candidate dates for SYN-001 within this example only',accent=True)
+    for i,key,col in [(12,'Same model','G'),(13,'Same model and machine','H')]:
+        line(i,'SYN-001',key,f'=IF(COUNT({col}7:{col}10)=0,"None",MIN({col}7:{col}10))')
+        s.merge_cells(start_row=i,start_column=3,end_row=i,end_column=4)
+        s.cell(i,3).number_format='dd mmm yyyy'
+        s.row_dimensions[i].height=36
+    line(14,'The model runs on a different machine before it runs on the original machine. The second option crosses month-end.')
+    line(15,'03   /   Please decide before any allocation',accent=True)
+    line(16,'Which matching rule applies? Should casting also match the cell and cavity?')
+    line(17,'Does a day used entirely for setting count? Should a later shift on the detection day qualify?')
+    line(18,'May the candidate cross month-end? What happens if the count changes or the rejection is reversed?')
+    line(19,'The dates illustrate positive actual production only. There is no carry-forward or second rejection in the register.')
+    line(20,'Use the Reply sheet to record the decision. These examples do not affect reports or the DPR.',section=True)
     return book
 
 

@@ -1,7 +1,7 @@
 namespace Quality.Core.Register;
 
 /// <summary>Approved facts only. No change to the official DPR or to posted quantities.
-/// Both interpretations of the machine counter stay visible until the plant chooses one.</summary>
+/// Confirmed entries use gross output. Legacy comparisons preserve historical input.</summary>
 public static class MachiningReview
 {
     private static readonly string[] Columns = ["BEARING BORE O/S", "CHATTERING", "DIMENSION NG", "POWER CUT", "WALL THICKNESS NG", "SETTING", "DENT MR", "VALVE HOLE OUT", "M/C STEP", "INSERT BROKEN", "OVALITY", "CI RING CHIP OFF", "M/C SHIFT", "WHEEL SLIP", "CI RING DIA O/S", "RIM UNCLEAN", "OPERATION MISS", "RUN OUT NG", "VMC OUT", "OTHERS"];

@@ -29,6 +29,25 @@ class Review(unittest.TestCase):
             book.save(path)
             self.assertEqual(daily(path)[0]['cell'],'SYN-1')
 
+    def test_stray_cells_and_interior_gap(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'daily.xlsx'
+            book=Workbook()
+            s=book.active
+            s.append(HEADERS)
+            s.append([date(2036,1,2),'SYN-1',9,3,2])
+            for ref in ['F1','G2']:
+                s[ref]='SYN'
+                book.save(path)
+                with self.assertRaisesRegex(ValueError,'!'+ref): daily(path)
+                s[ref]=None
+            s['G5'].number_format='0'
+            book.save(path)
+            self.assertEqual(len(daily(path)),1)
+            s['A4']=date(2036,1,2)
+            book.save(path)
+            with self.assertRaisesRegex(ValueError,'Blank assignment row 3'): daily(path)
+
     def test_daily(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)/'day.xlsx'
