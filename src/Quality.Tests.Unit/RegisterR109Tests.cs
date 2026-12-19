@@ -22,6 +22,24 @@ public class RegisterR109Tests
         Start.AddDays(1),PostedView.Resolve(all),PostedView.Resolve(all,Start),[],new Dictionary<int,string>(),
         _=>"SYN",all,confirmedRules:true);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Excess_survives_a_conflicting_machine_only_zero(bool first)
+    {
+        var original = Book(1,0,true);
+        var version = original.Versions.Single();
+        var idle = original with { Versions = [version with { Payload = version.Payload with { ModelId=null } }] };
+        Submission[] entries = [idle,Book(2,2,true),Book(3,1),Book(4,1),Book(5,1)];
+        var report = Report(first ? entries : entries.Reverse().ToArray());
+        const string expected = "Conflicting counts · Check deductions";
+        var total = report.Tables.Single(t=>t.Name=="Shift comparison").Rows[0];
+        Assert.Equal(150m,total[4]);
+        Assert.Equal(expected,total[^1]);
+        var checks = report.Tables.Single(t=>t.Name=="Daily reconciliation").Breakdown.Single(b=>b.Name=="Production checks");
+        Assert.Equal(expected,Assert.Single(checks.Rows)[^1]);
+    }
+
     [Fact]
     public void Late_originals_and_amendments_reconcile()
     {

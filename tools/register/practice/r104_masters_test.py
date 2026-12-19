@@ -8,6 +8,27 @@ from maker_flow import HEADERS, daily, append_day
 from master_review import compare
 
 class Review(unittest.TestCase):
+    def test_staging_rejects_excel_errors_and_partial_filters(self):
+        with TemporaryDirectory() as folder:
+            path=Path(folder)/'daily.xlsx'
+            book=Workbook()
+            s=book.active
+            s.title='Daily GDC mapping'
+            s.append(HEADERS)
+            s.append([date(2036,1,2),'SYN-1',9,3,2])
+            for ref in ['B1:E2','A1:D2','A3:E20','A1:E1','A1:F2']:
+                s.auto_filter.ref=ref
+                book.save(path)
+                with self.assertRaisesRegex(ValueError,'filter'): daily(path)
+            s.auto_filter.ref='A1:E2'
+            for value in ['#REF!','#N/A','#DIV/0!']:
+                s['B2']=value
+                book.save(path)
+                with self.assertRaisesRegex(ValueError,'Daily GDC mapping!B2'): daily(path)
+            s['B2']='SYN-1'
+            book.save(path)
+            self.assertEqual(daily(path)[0]['cell'],'SYN-1')
+
     def test_daily(self):
         with TemporaryDirectory() as folder:
             path=Path(folder)/'day.xlsx'

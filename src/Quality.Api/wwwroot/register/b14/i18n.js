@@ -10,6 +10,49 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "Transfer": "ट्रांसफ़र",
+    "Conflicting counts": "गिनती में अंतर है",
+    "Review": "जाँच करें",
+    "All approved decisions since baseline": "आधार समय के बाद स्वीकृत सभी निर्णय",
+    "Day / shift": "दिन / शिफ्ट",
+    "Booking \u2192 decision": "बुकिंग → निर्णय",
+    "Reason": "कारण",
+    "Authorised by": "स्वीकृति देने वाले",
+    "Approved UTC": "स्वीकृति का समय (UTC)",
+    "Machining movements by decision": "निर्णय के अनुसार मशीनिंग में बदलाव",
+    "Decision": "निर्णय",
+    "Before": "पहले",
+    "After": "बाद में",
+    "Other activity since baseline": "आधार समय के बाद की अन्य गतिविधि",
+    "Activity": "गतिविधि",
+    "Movement reconciliation": "बदलावों का मिलान",
+    "Expected change": "अपेक्षित बदलाव",
+    "Listed change": "सूची में दर्ज बदलाव",
+    "Difference": "अंतर",
+    "Machining MR \u2022 provisional baseline": "मशीनिंग MR • अस्थायी आधार",
+    "Previous %": "पिछला %",
+    "Rejection": "रिजेक्ट",
+    "LeakTest": "लीक टेस्ट",
+    "WipCount": "डब्ल्यूआईपी की गिनती",
+    "Production original": "उत्पादन · मूल एंट्री",
+    "Production amendment": "उत्पादन · संशोधन",
+    "Production reversal": "उत्पादन · एंट्री रद्द",
+    "Rejection original": "रिजेक्ट · मूल एंट्री",
+    "Rejection amendment": "रिजेक्ट · संशोधन",
+    "Rejection reversal": "रिजेक्ट · एंट्री रद्द",
+    "Rework original": "रीवर्क · मूल एंट्री",
+    "Rework amendment": "रीवर्क · संशोधन",
+    "Rework reversal": "रीवर्क · एंट्री रद्द",
+    "WipCount original": "डब्ल्यूआईपी की गिनती · मूल एंट्री",
+    "WipCount amendment": "डब्ल्यूआईपी की गिनती · संशोधन",
+    "WipCount reversal": "डब्ल्यूआईपी की गिनती · एंट्री रद्द",
+    "LeakTest original": "लीक टेस्ट · मूल एंट्री",
+    "LeakTest amendment": "लीक टेस्ट · संशोधन",
+    "LeakTest reversal": "लीक टेस्ट · एंट्री रद्द",
+    "Transfer original": "ट्रांसफ़र · मूल एंट्री",
+    "Transfer amendment": "ट्रांसफ़र · संशोधन",
+    "Transfer reversal": "ट्रांसफ़र · एंट्री रद्द",
+
     'Setting {0} · MR {1} · CRAM {2}':'सेटिंग {0} · एमआर {1} · क्रैम {2}',
     'Check setting and production':'सेटिंग और उत्पादन जाँचें',
     'No MR or CRAM (confirmed)':'एमआर या क्रैम नहीं (पुष्टि हुई)',
@@ -2249,6 +2292,12 @@ const I18N = (() => {
   function tr(s) {
     if (lang !== 'hi' || typeof s !== 'string' || !s) return s;
     if (Object.prototype.hasOwnProperty.call(HI, s)) return HI[s];
+    // Only compose known report statuses. Never split a name or a remark.
+    if (s.includes(' · ')) {
+      const labels = s.split(' · ');
+      if (labels.every(x => ['Conflicting counts','Missing production','Check deductions','Rejects at zero'].includes(x)))
+        return labels.map(x => HI[x]).join(' · ');
+    }
     for (const [re, f] of PATTERNS) { const m = s.match(re); if (m) { const out = f(m); if (out) return out; } }
     // a refusal made of several sentences: translate each one that is known
     const parts = s.split(/(?<=[.!?])\s+/);

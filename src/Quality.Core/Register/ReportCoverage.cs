@@ -41,22 +41,27 @@ public sealed partial record ManagementReport
             long? actual = ProductionRules.Net(cell.Where(f => f.Kind == RegisterKinds.Production),cell);
             long lost = cell.Where(f => f.Payload.Category == RejectCategory.MR).Sum(f => (long)(f.Payload.Quantity ?? 0));
             bool setting = cell.Any(f => f.Payload.Category == RejectCategory.Setting && f.Payload.Quantity > 0);
-            if ((lost > 0 || setting) && (idleAt(cell.First()) ||
-                cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced == 0))) zeroLoss = true;
-            else if (!cell.Any(f => f.Kind == RegisterKinds.Production && f.Payload.Produced.HasValue)) missing = true;
+            // An idle marker cannot cancel a positive model count. Check
+            // deductions against recorded production even when counts conflict.
+            var counts = cell.Where(f => f.Kind == RegisterKinds.Production).ToArray();
+            bool positive = counts.Any(f => f.Payload.Produced > 0);
+            bool zero = counts.Any(f => f.Payload.Produced == 0) || idleAt(cell.First());
+            if (!positive && zero && (lost > 0 || setting)) zeroLoss = true;
+            else if (!counts.Any(f => f.Payload.Produced.HasValue)) missing = true;
             else if (actual == null || lost > actual) excess = true;
             else if (actual == 0 && !setting) idle = true;
         }
-        if (conflict) return ConflictLabel(missing,excess,zeroLoss);
-        return missing ? "Missing production" : excess ? "Check deductions" : zeroLoss ? "Rejects at zero" :
-            basis == ProductionRules.Basis.Idle ? "Zero production" : idle ? "Includes zero" : "Recorded";
+        if (conflict || missing || excess || zeroLoss) return Issues(conflict,missing,excess,zeroLoss);
+        return basis == ProductionRules.Basis.Idle ? "Zero production" : idle ? "Includes zero" : "Recorded";
     }
 
     // Check the observed casting combinations before aggregating. Do not
     // apply this same-shift test to downstream losses against casting output.
-    private static string ConflictLabel(bool missing, bool excess, bool zeroLoss) =>
-        "Conflicting counts" + (missing ? " · Missing production" : "") +
-        (excess ? " · Check deductions" : "") + (zeroLoss ? " · Rejects at zero" : "");
+    private static string Issues(bool conflict, bool missing, bool excess, bool zeroLoss) =>
+        string.Join(" · ", new[] {
+            conflict ? "Conflicting counts" : null, missing ? "Missing production" : null,
+            excess ? "Check deductions" : null, zeroLoss ? "Rejects at zero" : null
+        }.Where(label => label != null));
 
     private static string CastingCoverage(IEnumerable<PostedFact> rows, bool cavity, Func<PostedFact,bool> idleAt)
     {
@@ -73,9 +78,8 @@ public sealed partial record ManagementReport
             if (output == 0) { idle = true; zeroLoss |= losses > 0; }
             else { positive = true; excess |= losses > output; }
         }
-        if (conflict) return ConflictLabel(missing,excess,zeroLoss);
-        if (missing) return "Missing production";
-        return excess ? "Check deductions" : zeroLoss ? "Rejects at zero" : !positive ? "Zero production" :
+        if (conflict || missing || excess || zeroLoss) return Issues(conflict,missing,excess,zeroLoss);
+        return !positive ? "Zero production" :
             idle ? "Includes zero" : cavity ? "Period comparison" : "Recorded";
     }
 

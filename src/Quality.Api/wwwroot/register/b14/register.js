@@ -1282,27 +1282,28 @@
     return 'held';
   }
 
-  // A peer can complete delivery while this tab is displaying a waiting
-  // card. Check durable ownership only while that card is on screen. An
-  // unreadable queue proves nothing. This observer never retries a POST.
+  // Observe durable delivery transitions, including refusals that retain
+  // the ID. Ignore retry bookkeeping. A failed read never clears a warning.
   let peerTimer;
-  function watchPeerDelivery(node, rows) {
+  function watchPeerDelivery(node, rows, belongs = () => true) {
     if (!node.isConnected || !S.session || !rows.length) return;
     clearTimeout(peerTimer);
     const who = S.session, visit = S.visit, me = owner(), view = S.view;
-    let ids = rows.filter(o => o.owner === me && o.state !== 'refused' && !o.held).map(o=>o.id);
-    if (!ids.length) return;
+    const snapshot = items => JSON.stringify(items.filter(o => o.owner === me && belongs(o))
+      .map(o => JSON.stringify([o.id, o.state, !!o.held, !!o.ambiguous, o.code])).sort());
+    const shown = snapshot(rows);
     const current = () => node.isConnected && S.session === who && S.visit === visit && S.view === view;
     async function poll() {
       if (!current()) return;
       const local = await Outbox.forOwner(me).catch(()=>null);
       if (!current()) return;
-      if (Array.isArray(local) && ids.some(id=>!local.some(o=>o.id===id)) &&
-          !$('dlg')?.open && !flushing && S.online) {
-        await refreshOperator().catch(()=>{});
-        ids=ids.filter(id=>local.some(o=>o.id===id));
+      if (Array.isArray(local) && snapshot(local) !== shown && !$('dlg')?.open && !flushing && S.online) {
+        // Read the updated handover summary even if some entries remain.
+        // Skip flush so a redraw cannot send, retry, or close anything.
+        if (view === 'handover') await renderOperatorHandover(true).catch(()=>{});
+        else await refreshOperator().catch(()=>{});
       }
-      if (current() && ids.length) peerTimer=setTimeout(poll,4000);
+      if (current()) peerTimer=setTimeout(poll,4000);
     }
     peerTimer=setTimeout(poll,4000);
   }
@@ -4753,7 +4754,8 @@
     }
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, close));
     $('app').replaceChildren(...[support({ back: renderShift, home: renderShift, place: () => issueContext(k) }), notSavedCard(), card].filter(Boolean));
-    if (left.length && $('handoverWaiting')) watchPeerDelivery($('handoverWaiting'),left);
+    if (left.length && $('handoverWaiting')) watchPeerDelivery($('handoverWaiting'),left,
+      o => Outbox.belongsToHandover(o, k.date, k.shift, station.shopId, stations));
     closeBanner();
   }
 
@@ -8299,6 +8301,9 @@
     const num = h => Number(r.headers.get(h) || 0) || 0;
     return { name: decodeURIComponent(name), days: (r.headers.get('X-Register-Days') || '').split(',').filter(Boolean), rcm: num('X-Register-Rcm-Welding'), leftOut: num('X-Register-Left-Out') };
   }
+  const managementWarnings = new Set(['Review','Conflicting counts','Review required','Incomplete','Above target',
+    'Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending',
+    'Basis pending','Includes zero','Zero production']);
   function managementPanel(report) {
     const panel = el('section', { class: 'mgPanel', tabIndex: -1 });
     const ist = utc => {
@@ -8454,7 +8459,7 @@
         const matrix=t.name==='MR wheels by machine';
         if (extra) detail.append(el('h3',{text:t.name,'data-matrix':matrix}));
         if (!t.rows.length) { detail.append(el('p', { text: 'No matching entries.' })); return; }
-        const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': t.name },
+        const table = el('table', { class:t.name === 'Top five MR defects' ? 'mgChart' : '', 'aria-label': tr(t.name) },
           el('thead', {}, el('tr', {}, t.columns.map(c => (t.name === 'MR by defect and model' && c !== 'Defect') || (matrix && c !== 'Machine') ? el('th',{},raw(c)) : el('th', { text: c })))));
         const rows = el('tbody');
         const peak = matrix ? t.rows.reduce((a,r)=>Math.max(a,...r.slice(1)),1) : 1;
@@ -8469,7 +8474,8 @@
               button.onclick=()=>drill(button,value,row[1]);
               cell.replaceChildren(button);
             }
-            if (['Review required','Incomplete','Above target','Check deductions','Mixed basis','Rejects at zero','Missing production','Review age','Mapping pending','Basis pending','Includes zero','Zero production'].includes(value)) cell.className='mgWarning';
+            if (['Check','State','Coverage','Status','Basis','Link','Comparison'].includes(label) &&
+                value.split(' · ').some(part => managementWarnings.has(part))) cell.className='mgWarning';
             if (typeof v==='number' && ((['Defect Pareto','Top five MR defects'].includes(t.name) && (i===2 || i===3)) ||
                 (['Period trends','Daily movement'].includes(t.name) && label.endsWith('%'))))
               cell.append(el('meter', { min: 0, max: 100, value: v, 'aria-hidden': 'true' }));
@@ -8478,7 +8484,7 @@
           rows.append(el('tr', { 'data-machine':t.name==='MR detail'?row[2]:t.name==='Machine defect heatmap'?row[0]:null,'data-defect':t.name==='MR detail'?row[4]:t.name==='Machine defect heatmap'?row[1]:null, class:row[0] === 'Total' || row[1] === 'Subtotal' ? 'mgTotal' : '' }, cells));
         }
         table.append(rows);
-        detail.append(el('div', { class: 'mgScroll', 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': t.name }, table));
+        detail.append(el('div', { class: 'mgScroll', 'data-matrix':matrix, role: 'region', tabIndex: 0, 'aria-label': tr(t.name) }, table));
       }
       renderTable(t, false);
       for (const extra of t.breakdown || []) renderTable(extra, true);

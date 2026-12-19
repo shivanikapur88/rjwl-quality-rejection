@@ -82,7 +82,10 @@ data.calendar.currentShift='S1';
 const base={context:c,calendar:data.calendar},find=(a,id)=>a.find(m=>m.id===id);
 const render=(id,head,rows)=>{
  const table=document.createElement('table');
- for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=(hindi && Object.hasOwn(labels,v)?labels[v]:v)??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';tr.append(cell);}}
+ for(let [i,r] of [head,...rows].entries()){let tr=table.insertRow();for(let v of r){let cell=document.createElement(i?'td':'th');cell.textContent=(hindi && Object.hasOwn(labels,v)?labels[v]:v)??'–';if(i&&typeof v==='number'&&v>0)cell.className='hit';
+   if(i && id==='rates' && tr.cells.length===6 && v && ![msg('Recorded','दर्ज है'),msg('Period comparison','अवधि की तुलना')].includes(v))
+     cell.className='mgWarning';
+   tr.append(cell);}}
  $(id).replaceChildren(table);
 };
 // Integer hundredths of a percent, half up as in the register export.
@@ -173,19 +176,15 @@ function stageRates(idle, conflicts=conflictingMachines()){
    const observed=Array.from(cells.values());
    let check=null;
    if(stage==='GDC'||stage==='MC'&&!cavity){
-     if(observed.some(x=>!x.seen))check=msg('Missing production','उत्पादन दर्ज नहीं है');
-     else if(observed.some(x=>x.qty+x.setup>x.made && x.made>0))check=msg('Check deductions','कटौती जाँचें');
-     else if(observed.some(x=>!x.made && x.qty+x.setup))check=msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट');
-     else if(observed.every(x=>!x.made))check=msg('Zero production','शून्य उत्पादन');
-     else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
-     else check=msg('Recorded','दर्ज है');
-   }
-   if(observed.some(x=>x.conflict)){
-     const problems=[msg('Conflicting counts','गिनती में अंतर है')];
+     const problems=[];
+     if(observed.some(x=>x.conflict))problems.push(msg('Conflicting counts','गिनती में अंतर है'));
      if(observed.some(x=>!x.seen))problems.push(msg('Missing production','उत्पादन दर्ज नहीं है'));
      if(observed.some(x=>x.qty+x.setup>x.made && x.made>0))problems.push(msg('Check deductions','कटौती जाँचें'));
      if(observed.some(x=>x.seen&&!x.made&&x.qty+x.setup))problems.push(msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'));
-     check=problems.join(' · ');
+     if(problems.length)check=problems.join(' · ');
+     else if(observed.every(x=>!x.made))check=msg('Zero production','शून्य उत्पादन');
+     else if(observed.some(x=>!x.made))check=msg('Includes zero','शून्य शामिल है');
+     else check=msg('Recorded','दर्ज है');
    }
    output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
 

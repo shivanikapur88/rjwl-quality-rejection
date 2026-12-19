@@ -14,16 +14,29 @@ def clean(value):
         raise ValueError('Expected a non-empty text label')
     return value.strip()
 
+def checked_rows(sheet):
+    for row in sheet.iter_rows():
+        for cell in row:
+            if cell.data_type == 'e':
+                raise ValueError(f'Excel error at {sheet.title}!{cell.coordinate}')
+        yield tuple(cell.value for cell in row)
+
+
 def operations(path):
-    first,second=load_workbook(path,read_only=True).worksheets
-    rows=list(second.values)
+    book=load_workbook(path,read_only=True)
+    try:
+        first,second=book.worksheets
+        summary=list(checked_rows(first))
+        rows=list(checked_rows(second))
+    finally:
+        book.close()
     sections=[i for i,r in enumerate(rows) if str(r[0]).strip().lower()=='operations']
     if len(sections)!=5: raise ValueError('Expected five stage sections')
     result=[]
     for index,(point,start,end) in enumerate(zip(POINTS,sections,sections[1:]+[len(rows)])):
-        expected=[clean(r[index*3+1]) for r in list(first.values)[1:] if r[index*3+1]]
+        expected=[clean(r[index*3+1]) for r in summary[1:] if r[index*3+1]]
         found=[]
-        if str(first.cell(1,1+index*3).value).replace(' ','').replace('-','').lower().find('stage'+point.lower())<0 or ('stage'+point.lower()) not in str(rows[start-1][0]).replace(' ','').replace('-','').lower():
+        if str(summary[0][index*3]).replace(' ','').replace('-','').lower().find('stage'+point.lower())<0 or ('stage'+point.lower()) not in str(rows[start-1][0]).replace(' ','').replace('-','').lower():
             raise ValueError('Check stage order')
         for row in rows[start+1:end-1 if index<4 else end]:
             if not any(row): continue
@@ -41,8 +54,14 @@ def daily(path):
     try:
         sheet=book['Daily GDC mapping'] if 'Daily GDC mapping' in book else book.active
         from openpyxl.utils.cell import range_boundaries
-        end=range_boundaries(sheet.auto_filter.ref)[3] if sheet.auto_filter.ref else None
-        rows=iter(sheet.values)
+        # Legacy unfiltered lists use all rows. A filter must cover the
+        # header, all assignment columns and every populated data row.
+        end=None
+        if sheet.auto_filter.ref:
+            left,top,right,end=range_boundaries(sheet.auto_filter.ref)
+            if (left,top,right)!=(1,1,len(HEADERS)) or end is None or end<2:
+                raise ValueError('Daily assignment filter must cover A1 through E and the last entry')
+        rows=checked_rows(sheet)
         if list(next(rows, ()))!=HEADERS: raise ValueError('Check the assignment columns')
         result=[]
         seen={}
