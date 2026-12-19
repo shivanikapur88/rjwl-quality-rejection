@@ -942,7 +942,7 @@
 941,"Machine setting usage is punched in machining (an operational count: it adds 0 to MR, CR and total rejection).","मशीन सेटिंग उपयोग मशीनिंग में दर्ज होता है (यह कामकाज की गिनती है: MR, CR और कुल रिजेक्शन में 0 जोड़ता है)।",,,
 942,"Machine Shop holds raised in this period. Hours stop when the HOLD closes.","इस अवधि में मशीन शॉप में लगाए गए होल्ड। होल्ड बंद होने पर घंटों की गिनती रुकती है।",,,
 943,"Machine Shop MR review","मशीन शॉप एमआर समीक्षा",,,
-944,"Machine Shop queue. Pending counts by station cover all stages. Adjustments are a subset.","मशीन शॉप की सूची। स्टेशन के अनुसार लंबित संख्या में सभी चरण हैं। समायोजन इसी में शामिल हैं।",,,
+944,"Machine Shop queue. Pending counts by station cover all stages. Received after shift close covers every shop. Adjustments are a subset.","मशीन शॉप की सूची। स्टेशन के अनुसार लंबित संख्या में सभी चरण हैं। शिफ्ट बंद होने के बाद प्राप्त सूची में सभी शॉप हैं। समायोजन इसी में शामिल हैं।",,,
 945,"Machine Shop totals. Stage tables cover all stages. Check flagged rates before use. Matched means internal arithmetic only.","कुल आँकड़े मशीन शॉप के हैं। चरण की तालिकाओं में सभी चरण हैं। चिह्नित दरों को पहले जाँचें। मिलान केवल आंतरिक गणना का है।",,,
 946,"Machine, model, die (ids): {0}","मशीन, मॉडल, डाई (आईडी): {0}",,,
 947,"Machines","मशीनें",,,

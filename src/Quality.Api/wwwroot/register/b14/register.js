@@ -8472,7 +8472,7 @@
     for (const t of [...report.tables].sort((a,b)=>priority(a)-priority(b))) {
       const detail = el('details', { open: t.name==='Executive summary' },
         el('summary', { text: t.name }));
-      if (report.confirmedRules && t.name==='Open review') detail.append(el('p',{text:'Machine Shop queue. Pending counts by station cover all stages. Adjustments are a subset.'}));
+      if (report.confirmedRules && t.name==='Open review') detail.append(el('p',{text:'Machine Shop queue. Pending counts by station cover all stages. Received after shift close covers every shop. Adjustments are a subset.'}));
       if (notes[t.name]) detail.append(el('p', { text: notes[t.name] }));
       function renderTable(t, extra) {
         const matrix=t.name==='MR wheels by machine';

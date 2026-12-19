@@ -59,7 +59,7 @@ Once accepted:
 
 * The entry is reviewed and approved like any other. The shift stays closed.
 * The month lock and rebooking into a closed shift are unchanged.
-* The management report lists these entries under **Open review → Received after shift close**, with columns Day, Shift, Station, Received IST, Status and Booking.
+* The management report lists these entries under **Open review → Received after shift close**, with columns Day, Shift, Shop, Station, Received IST, Status and Booking. The list covers every shop, so a late rejection at a GDC station is listed beside the Machine Shop's. Only shop-shifts whose close is final (Closed or Not worked) are listed. The **Unclosed shifts with entries** list above it stays the Machine Shop's.
 
 ## A3: daily allocation deadline
 
@@ -100,9 +100,9 @@ New tests:
   * a GDC rejection saved offline at 09:40 under the previous day's allocation and delivered at 10:05 being accepted, while live and offline punches made after 10:00 are refused;
   * a held rejection whose save time is before its stint began, or claimed for another shift, being judged at receipt (refused with `maker_workflow`);
   * a busy HOLD lock during approval: the approval is answered OK, the HOLD stays open and can be closed by hand.
-* The unit tests also cover the trial readiness check counting the carried allocation at 09:40 and not at 10:05, and the PT and FI Setting column.
+* The unit tests also cover the trial readiness check counting the carried allocation at 09:40 and not at 10:05, the PT and FI Setting column, and the late list across shops (a GDC and a Machine Shop row; nothing for a reopened shift, a shop with no close, an entry saved before the close or a production count).
 
-The allocation and busy-lock integration tests were also run against the code without their fixes, and failed as expected (`maker_workflow` on the delivered entry, a refusal missing for the out-of-shift save time, and `shift_busy` on the approval).
+The late list test fails when the list is limited to the Machine Shop (one row instead of two). The allocation and busy-lock integration tests were also run against the code without their fixes, and failed as expected (`maker_workflow` on the delivered entry, a refusal missing for the out-of-shift save time, and `shift_busy` on the approval).
 
 Trial mode (`Register:SupervisedTrial`) is not switched on in any integration test, because a trial-ready day needs a full set of rosters, customers and an approved reference. Its readiness check is covered by unit tests only.
 
@@ -129,17 +129,17 @@ A second independent review (Sonnet) also found no High findings. Its confirmed 
 | L1 | Any failure while closing a HOLD after approval leaves it open; the approval is still answered OK. |
 | L2 | The code comment about replays was corrected. |
 | L7 | PT and FI show the setting deducted on the Stage performance table. The practice kit check was updated to match. |
+| M-C | Built at the owner's request: **Received after shift close** lists late rejections from every shop, with a Shop column. The screen and workbook notes say so. |
 | Docs | The A3 and B6 sections above were corrected. |
 
 Left as they are, and noted here:
 
 * **L2.** D11 relies on the tablet's save time and capture stamp. The entry stays bounded to the operator's own stint and station. It is reviewed normally and listed for management by the server's received time.
-* **L3.** After a shift is reopened and closed again, the **Received after shift close** list measures from the latest close, so earlier late entries drop off it. The list follows the management report's existing Machine Shop scope, so a late rejection at a GDC station is accepted and reviewed but not listed there.
+* **L3.** After a shift is reopened and closed again, the **Received after shift close** list measures from the latest close, so earlier late entries drop off it. Since the second review's M-C, the list covers every shop.
 * **L5.** The practice kit does not close a HOLD on approval. Its HOLD stays open until closed by hand.
 * **L7.** An automatic closure is recorded under the final approver.
 * **L8.** The unused "Basis pending" label is still in the label lists.
 * From the second review:
-  * **M-C.** A late rejection at a GDC station changes a closed shift's totals but is not listed for management (see L3). Listing it needs a report change across shops; it waits for the owner's decision.
   * The manual Close HOLD answers OK to any Quality Manager who can see the HOLD when the booking and version match, even when someone else closed it. It changes nothing.
   * The automatic closure reads the HOLD tag from version 1 and matches against the approved version. If a correction changes the approved booking so it no longer matches, nothing is closed.
   * The plant offset of 5 h 30 min is fixed in the deadline and the report's received time, while the shift calendar has its own zone setting. This is correct for IST.

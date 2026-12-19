@@ -165,10 +165,47 @@ public class RegisterR112Tests
             S(RegisterKinds.Rejection, closed.AddHours(1), amends: first.SubmissionId), // a correction
             S(RegisterKinds.Rejection, closed.AddHours(1), shift: "S2"),                // another shift
             S(RegisterKinds.Rejection, closed.AddHours(1), shop: 4),                    // another shop
-        ], 3, day, "S1", closed).ToList();
+        ], 3, day, "S1", closed, "Machine Shop").ToList();
         Assert.Equal(2, rows.Count);
-        Assert.Equal(["2036-09-16","S1","MC-SYN","2036-09-16 10:31",SubmissionStatus.Submitted,first.SubmissionId.ToString()], rows[0]);
-        Assert.Equal("2036-09-16 12:30", rows[1][3]);
-        Assert.Equal(SubmissionStatus.Approved, rows[1][4]);
+        Assert.Equal(["2036-09-16","S1","Machine Shop","MC-SYN","2036-09-16 10:31",SubmissionStatus.Submitted,first.SubmissionId.ToString()], rows[0]);
+        Assert.Equal("2036-09-16 12:30", rows[1][4]);
+        Assert.Equal(SubmissionStatus.Approved, rows[1][5]);
+    }
+
+    // R112 second review M-C: a late rejection at a GDC station is listed for management beside the Machine Shop's, and only
+    // for shop-shifts whose close is final.
+    [Fact]
+    public async Task Received_after_close_lists_every_shop_with_a_final_close()
+    {
+        var day = new DateOnly(2036,9,16);
+        var closed = new DateTime(2036,9,16,5,0,0,DateTimeKind.Utc);
+        Submission S(int shop, string station, DateTime at, string shift = "S1", string kind = RegisterKinds.Rejection) => new()
+        {
+            SubmissionId = Guid.NewGuid(), Kind = kind, ShopId = shop, ProductionDate = day, ShiftCode = shift, StationCode = station,
+            Status = SubmissionStatus.Submitted, CreatedAt = at, CurrentVersion = 1,
+            Versions = [new SubmissionVersion(1, new RegisterPayload { Quantity = 1 }, 1, at, null)],
+        };
+        var gdc = S(1, "GDC-SYN", closed.AddMinutes(20));
+        var mc = S(3, "MC-SYN", closed.AddMinutes(10));
+        var closes = new Dictionary<(int, string), ShiftClose>
+        {
+            [(1, "S1")] = new(1, day, "S1", ShiftCloseStatus.Closed, 7, closed, null, null, null, 1),
+            [(3, "S1")] = new(3, day, "S1", ShiftCloseStatus.Closed, 7, closed, null, null, null, 1),
+            [(1, "S2")] = new(1, day, "S2", ShiftCloseStatus.Open, null, null, null, null, null, 1),  // reopened: not final
+        };
+        var asked = new List<(int, string)>();
+        var rows = await RegisterSheetsService.ReceivedAfterCloseAllShops([
+                gdc, mc,
+                S(1, "GDC-SYN", closed.AddMinutes(-5)),                              // before the close
+                S(1, "GDC-SYN", closed.AddHours(1), shift: "S2"),                    // its shift is open again
+                S(2, "PT-SYN", closed.AddHours(1)),                                  // a shop with no close record
+                S(1, "GDC-SYN", closed.AddHours(1), kind: RegisterKinds.Production), // not a rejection
+            ],
+            (shop, d, shift) => { asked.Add((shop, shift)); return Task.FromResult(closes.GetValueOrDefault((shop, shift))); },
+            id => id == 1 ? "GDC Shop" : id == 3 ? "Machine Shop" : $"Shop {id}");
+        Assert.Equal(2, rows.Count);
+        Assert.Equal(["2036-09-16","S1","GDC Shop","GDC-SYN","2036-09-16 10:50",SubmissionStatus.Submitted,gdc.SubmissionId.ToString()], rows[0]);
+        Assert.Equal(["Machine Shop","MC-SYN"], rows[1][2..4]);
+        Assert.Equal([(1,"S1"),(2,"S1"),(3,"S1"),(1,"S2")], asked);   // one close read per shop-shift with a late candidate
     }
 }

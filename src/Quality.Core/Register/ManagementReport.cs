@@ -66,7 +66,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
                 _ => "MC • Baseline provisional • Check coverage before using rates • A dash means unavailable"
             }) : "Choose the rate for the production basis. Missing production leaves the count and rates blank.")
             .Set(4, 0, table.Name switch {
-                "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Adjustments are a subset.",
+                "Open review" when ConfirmedRules => "MC • Pending counts by station below cover all stages. Late receipts cover every shop. Adjustments are a subset.",
                 "HOLD and ageing" => "Machine Shop • Holds raised in this period. Hours stop at closure. Review changed booking links separately.",
                 "Machine defect heatmap" => "MR intensity within each machine. Review flagged rates against shift counts.",
                 "DPR reconciliation" => "Preview using approved entries for the selected shifts, including open days. Compare with the signed DPR separately.",
