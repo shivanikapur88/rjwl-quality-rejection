@@ -10,6 +10,9 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "This tablet could not save that this result is kept for the HOD. It is not offered for sending again here, but do not send it again after the app is reloaded: show it to the HOD.": "यह टैबलेट यह सहेज नहीं सका कि यह नतीजा HOD के लिए रखा गया है। इसे यहाँ फिर से भेजने का विकल्प नहीं दिया जाता, पर ऐप दोबारा लोड होने के बाद भी इसे फिर से न भेजें: इसे HOD को दिखाएँ।",
+    "A second send of this result was not answered on this tablet (the app was closed while it was on its way, or this tablet could not save its answer), so it can only be checked here, not sent again. If nothing is recorded on it, the HOD reconciles it.": "इस नतीजे को दूसरी बार भेजने का जवाब इस टैबलेट पर नहीं मिला (भेजते समय ऐप बंद हो गया, या यह टैबलेट उसका जवाब सहेज नहीं सका), इसलिए इसे यहाँ सिर्फ़ जाँचा जा सकता है, फिर से भेजा नहीं जा सकता। अगर उस पर कुछ दर्ज नहीं है, तो HOD उसका मिलान करेंगे।",
+    "Rework {0} was already recorded on version {1}.": "रीवर्क {0} वर्ज़न {1} पर पहले से दर्ज था।",
     // R71 (Astra R70 H1): the first send refused after the kept press was sent again or checked
     "The register refused this send, but meanwhile the result was sent again or checked (in this or another tab), so this tablet checked what is stored for the version you pressed.": "रजिस्टर ने यह भेजना मना कर दिया, पर इस बीच नतीजा फिर से भेजा गया या जाँचा गया (इस या किसी दूसरे टैब में), इसलिए इस टैबलेट ने आपके दबाए वर्ज़न के लिए दर्ज फ़ैसला जाँचा।",
     // R70 (Astra R69 H1, M1, M2): a refused second send is checked against the stored decision (the press kept for the HOD when the

@@ -193,8 +193,9 @@ async function h1_retry_not_found_kept(browser, base) {
     await A.dlg.getByText(/^The stored decision could not be read: Synthetic: not found\./).waitFor({ timeout: 2000 });
     await A.dlg.getByText(GONE).waitFor({ timeout: 2000 });
     await A.dlg.getByText(STILL).waitFor({ timeout: 2000 });
-    // R71 (Astra R70 H1): kept, marked resent before the second send (the check was refused: no hold is recorded)
-    const resent = marked(before, { resent: true });
+    // R71 (Astra R70 H1): kept, marked resent before the second send
+    // R72 (Astra R71 M2): the register's own not_found to the check also keeps it for the HOD, saved with the press
+    const resent = marked(before, { resent: true, hold: 'not_found' });
     assert.deepEqual(await kept(A.page), resent, 'kept, resent');
     await shot(A.page, 'h1_retry_not_found_kept');
     await A.page.locator('#dlgOk').click();
@@ -217,7 +218,8 @@ async function h1_retry_200_later_version(browser, base) {
   const { st, context, page, row, dlg } = await siPage(browser, base, () => [plainRow()], (c, n) => posts[n - 1], () => ({ json: storedView(plainRow, { outcomes: [] }) }));
   try {
     await lostThenEmpty(page, dlg, row);
-    await toastAfter(page, () => dlg.getByRole('button', { name: 'Send the same result again' }).click(), 'Rework PASS recorded.', 'confirmed from outcomes v1');
+    // R72 (Astra R71): the booking is at v2 now: the reply is the v1 result stored before, said as such
+    await toastAfter(page, () => dlg.getByRole('button', { name: 'Send the same result again' }).click(), 'Rework PASS was already recorded on version 1.', 'confirmed from outcomes v1');
     assert.deepEqual(await kept(page), {});
     assert.equal(await dlg.getByRole('heading', { name: 'Result not confirmed' }).count(), 0);
     await shot(page, 'h1_retry_200_later_version');
@@ -316,7 +318,7 @@ async function m1_note_mismatch_not_confirmed(browser, base) {
     assert.equal(st.decided.length, 4);
     assert.equal(st.decided[0].body.note, B, 'the note pressed is sent');
     assert.equal(st.decided[2].body.note, A, 'trimmed');
-    assert.ok(st.decided.every(d => d.body.pressId === undefined), 'pressId is never sent');
+    assert.ok(st.decided.every(d => d.body.pressId === undefined && d.body.pid === undefined), 'the press identity is never sent');   // R72: pid
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }
