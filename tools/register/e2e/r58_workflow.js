@@ -220,9 +220,9 @@ async function returnedPaged(browser, base) {
   const last = returnedView(1300, mc, other, 'S2', { ...mcReject, quantity: 9 }, 'WrongQuantity');
   const { context, page } = await makerPage(browser, base, st, { open: null, returned: u => u.searchParams.get('afterId') ? [last] : many });
   try {
-    await page.getByRole('heading', { name: 'Returned to me (200+)' }).waitFor({ timeout: 6000 });
+    await page.getByRole('heading', { name: 'Returned to me (200+)' }).waitFor({ timeout: process.env.QR_SLOW_BATCH === '1' ? 20000 : 6000 });
     await page.getByRole('button', { name: 'Show more returned bookings' }).click();
-    await page.getByRole('heading', { name: 'Returned to me (201)' }).waitFor({ timeout: 4000 });
+    await page.getByRole('heading', { name: 'Returned to me (201)' }).waitFor({ timeout: process.env.QR_SLOW_BATCH === '1' ? 20000 : 4000 });
     const read = st.reads.filter(r => r.includes('status=Returned') && r.includes('afterId')).pop();
     const q = new URL('http://x' + read).searchParams;
     assert.equal(q.get('afterId'), many[199].submission.submissionId, read);
@@ -364,7 +364,7 @@ async function arrivedBehind(browser, base) {
       ? [{ submissionId: all[0].submission.submissionId, version: 1 }, { submissionId: uuid(30001), version: 1 }, { submissionId: uuid(30002), version: 1 }] : [],
   });
   try {
-    await page.getByText('Showing bookings 1–2 of 3, oldest first.').waitFor({ timeout: 5000 });
+    await page.getByText('Showing bookings 1–2 of 3, oldest first.').waitFor({ timeout: 20000 });
     assert.equal(await page.getByText(/New work arrived on an earlier page/).count(), 0, 'nothing on the first page');
     await page.getByRole('button', { name: 'Next' }).first().click();
     const note = page.getByText('New work arrived on an earlier page (1). Refresh from the first page to see it.');

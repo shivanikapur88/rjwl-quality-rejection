@@ -10,6 +10,11 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    "{0} held entry needs individual review. Return to the shift before closing.": "{0} रोकी गई एंट्री की अलग से जाँच करें। शिफ्ट बंद करने से पहले वापस जाएँ।",
+    "{0} held entries need individual review. Return to the shift before closing.": "{0} रोकी गई एंट्रियों की अलग से जाँच करें। शिफ्ट बंद करने से पहले वापस जाएँ।",
+    "Approved booking found. Check the booking and close this HOLD. Do not book it again.": "स्वीकृत बुकिंग मिली। बुकिंग जाँचें और यह होल्ड बंद करें। दोबारा बुक न करें।",
+    "Approved, closure pending": "स्वीकृत, होल्ड बंद करना बाकी है",
+    "The previous allocation has expired. Refresh the shift and check the current assignment.": "पिछला आवंटन समाप्त हो गया है। शिफ्ट रीफ़्रेश करें और नया आवंटन जाँचें।",
     "{0} entry was not accepted. Go back to the shift to review it.": "{0} एंट्री स्वीकार नहीं हुई। उसकी जाँच के लिए शिफ्ट पर वापस जाएँ।",
     "{0} entries were not accepted. Go back to the shift to review them.": "{0} एंट्रियाँ स्वीकार नहीं हुईं। उनकी जाँच के लिए शिफ्ट पर वापस जाएँ।",
     "An entry is still on this tablet. Check its status before closing your shift.": "एक एंट्री अभी भी इस टैबलेट पर है। शिफ्ट बंद करने से पहले उसकी स्थिति जाँचें।",

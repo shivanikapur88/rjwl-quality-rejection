@@ -27,14 +27,25 @@ public sealed partial record ManagementReport
                 (g.Any(f => f.Payload.Produced == 0) || g.Any(idleAt)));
     }
 
-    internal static string Coverage(IEnumerable<PostedFact> source, Func<PostedFact,bool>? idleAt = null)
+    // Index the whole stage before any cut by customer, model or cavity.
+    internal static Func<PostedFact,bool> ConflictLookup(IEnumerable<PostedFact> stage)
+    {
+        var keys = stage.Where(f => f.Kind == RegisterKinds.Production && f.Payload.MachineId > 0)
+            .GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
+            .Where(g => g.Any(f => f.Payload.Produced == 0) && g.Any(f => f.Payload.Produced > 0))
+            .Select(g => g.Key).ToHashSet();
+        return f => keys.Contains((f.ProductionDate,f.ShiftCode,f.Payload.MachineId));
+    }
+
+    internal static string Coverage(IEnumerable<PostedFact> source, Func<PostedFact,bool>? idleAt = null,
+        Func<PostedFact,bool>? conflictAt = null)
     {
         var facts = source.ToArray();
         if (facts.Length == 0) return "No entries";
         var basis = ProductionRules.Classify(facts.Where(f => f.Kind == RegisterKinds.Production).Select(f => f.Payload));
-        if (basis == ProductionRules.Basis.Mixed) return "Mixed basis";
+        var mixed = basis == ProductionRules.Basis.Mixed;
         idleAt ??= IdleLookup(facts);
-        var conflict = ConflictingCounts(facts, idleAt);
+        var conflict = conflictAt != null ? facts.Any(conflictAt) : ConflictingCounts(facts, idleAt);
         bool missing = false, excess = false, zeroLoss = false, idle = false;
         foreach (var cell in facts.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId,f.Payload.ModelId)))
         {
@@ -48,8 +59,14 @@ public sealed partial record ManagementReport
             bool zero = counts.Any(f => f.Payload.Produced == 0) || idleAt(cell.First());
             if (!positive && zero && (lost > 0 || setting)) zeroLoss = true;
             else if (!counts.Any(f => f.Payload.Produced.HasValue)) missing = true;
+            else if (actual == null && ProductionRules.Classify(counts.Select(x=>x.Payload)) == ProductionRules.Basis.Mixed) continue;
             else if (actual == null || lost > actual) excess = true;
             else if (actual == 0 && !setting) idle = true;
+        }
+        if (mixed)
+        {
+            var other = Issues(false,missing,excess,zeroLoss);
+            return (conflict ? "Conflicting counts · " : "") + "Mixed basis" + (other.Length>0 ? " · "+other : "");
         }
         if (conflict || missing || excess || zeroLoss) return Issues(conflict,missing,excess,zeroLoss);
         return basis == ProductionRules.Basis.Idle ? "Zero production" : idle ? "Includes zero" : "Recorded";

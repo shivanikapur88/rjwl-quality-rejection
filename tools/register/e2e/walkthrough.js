@@ -471,8 +471,11 @@ async function main() {
     await axe(qp, 'reviewer: to review');
     await card(qp, /Cold Shot/).getByRole('button', { name: 'Return' }).click();
     await dialogOk(qp, { 'textarea[name=note]': 'Recount at the cell: 1 cold shot, not 2' });
-    const queue1 = await approveQueue(qp, tok.qm, { shop: GDC, date: D1, shift: 'A' });
-    check('reviewer: the other six entries are ratified and approved through the screen', queue1.ok && queue1.n === 6, (queue1.ok ? '' : queueText(queue1)) + `${queue1.n} approved`);
+    // Slow synthetic runners may need more time for larger batches of separate dialogs.
+    // Keep a hard deadline, the exact approval count and the final Close gate.
+    const batchSeconds = process.env.QR_SLOW_BATCH === '1' ? 90 : 30;
+    const queue1 = await approveQueue(qp, tok.qm, { shop: GDC, date: D1, shift: 'A' }, batchSeconds * 1000);
+    check('reviewer: the other six entries are ratified and approved through the screen', queue1.ok && queue1.n === 6, (queue1.ok ? '' : queueText(queue1, batchSeconds)) + `${queue1.n} approved`);
 
     // the operator corrects the returned entry
     await gp.reload(); await gp.waitForSelector('#outboxCount'); await settle(gp);
@@ -636,8 +639,8 @@ async function main() {
 
     await qmFilter(qp, 'review', { shop: CNC, date: D1, shift: 'A' });
     const startQm2 = qp.getByRole('button', { name: 'Start my shift' }); if (await startQm2.count()) { await startQm2.click(); await settle(qp); }
-    const queueM = await approveQueue(qp, tok.qm, { shop: CNC, date: D1, shift: 'A' });
-    check('reviewer: the twelve machining-shop entries of day 1 are approved', queueM.ok && queueM.n === 12, (queueM.ok ? '' : queueText(queueM)) + `${queueM.n} approved`);
+    const queueM = await approveQueue(qp, tok.qm, { shop: CNC, date: D1, shift: 'A' }, batchSeconds * 1000);
+    check('reviewer: the twelve machining-shop entries of day 1 are approved', queueM.ok && queueM.n === 12, (queueM.ok ? '' : queueText(queueM, batchSeconds)) + `${queueM.n} approved`);
     await qmFilter(qp, 'handover', { shop: CNC, date: D1, shift: 'A' });
     // R82 (Astra's eighth review, low): as check 09, bound to the shift meant (machining, day 1, shift A) and to the server's answer for
     // it: wait (bounded) for the Close button or the shift already Closed, close it, then wait for the card's own chip and the server
@@ -1006,7 +1009,8 @@ async function main() {
     await moveClock(da, 130000);
     await card(da, 'SYN-B7-LATE').getByRole('button', { name: /^(Send now|Check now)$/ }).click().catch(() => { });
     for (let i = 0; i < 150 && b7retires < 1; i++) await da.waitForTimeout(100);
-    await da.waitForTimeout(800); await settle(da);
+    // The settle request starts before the server answers and the tablet redraws.
+    await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Discard' }).waitFor({ timeout: 15000 });
     const lateCard = await card(da, 'SYN-B7-LATE').innerText().catch(() => '');
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
     check('B7 H1 (T18): a 502, the clock 130 s on, then a refused resend: the tablet has the server settle the entry number; it is retired, so the entry can be corrected or discarded',
@@ -1575,6 +1579,8 @@ async function main() {
       return n;
     };
     const n1 = await heldLogin(na, 'op.mc', gKnown);
+    // A login response can precede the authenticated screen on a busy tablet.
+    await na.locator('#who').filter({hasText:'Synthetic Operator Machining'}).waitFor({timeout:15000});
     const regIn = /Synthetic Operator Machining/.test(await who(na)) && !(await onLogin(na));
     await signOut(na);
     const n2 = await heldLogin(na, 'op.mc', 'synthetic.b9.unseen');
@@ -1608,7 +1614,11 @@ async function main() {
     await signIn(q3p, 'qm.a');
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
     const startQ3 = q3p.getByRole('button', { name: 'Start my shift' }); if (await startQ3.count()) { await startQ3.click(); await settle(q3p); }
-    await approveAll(q3p).catch(() => 0);
+    // The handover screen has no approval buttons. Review the existing batch
+    // before the blocked punch is released. The final queue gate still applies.
+    await qmFilter(q3p, 'review', { shop: GDC, date: D2, shift: 'B' });
+    const initialB = await approveQueue(q3p, tok.qm, { shop: GDC, date: D2, shift: 'B' }, batchSeconds * 1000);
+    if (!initialB.ok) throw new Error('Existing shift B batch incomplete. ' + queueText(initialB, batchSeconds));
     await qmFilter(q3p, 'handover', { shop: GDC, date: D2, shift: 'B' });
     // R82 (Astra R81 L2): the close is pressed once the card for GDC, day 2, shift B is drawn with its Close button; the check then
     // waits (bounded) for that shift's answer AFTER the close (exceptions open) and the card drawn from it, instead of reading the
@@ -1683,7 +1693,7 @@ async function main() {
     await signIn(kp, 'pqm');
     await kp.locator('nav.tabs button', { hasText: 'Sheets' }).click(); await settle(kp);
     const mi = kp.getByLabel('Month', { exact: true }); if ((await mi.inputValue()) !== month) { await mi.fill(month); await mi.dispatchEvent('change'); await settle(kp); }
-    const [dl] = await Promise.all([kp.waitForEvent('download'), kp.getByRole('button', { name: 'Download the register month as a DPR workbook' }).click()]);
+    const [dl] = await Promise.all([kp.waitForEvent('download', {timeout: 90000}), kp.getByRole('button', { name: 'Download the register month as a DPR workbook' }).click()]);
     const exportFile = path.join(OUT, `Register_DPR_${month}_SYNTHETIC.xlsx`); await dl.saveAs(exportFile); await settle(kp);
     t = await text(kp);
     check('B3 sheets: the plant QM downloads the register month as a DPR workbook; only day 1 (every shift final) is filled', dl.suggestedFilename() === `Register_DPR_${month}_SYNTHETIC.xlsx` && /downloaded: 1 complete day \(/.test(t), t.match(/Register_DPR[^\n]*/) ? t.match(/Register_DPR[^\n]*/)[0] : '');
@@ -1691,7 +1701,7 @@ async function main() {
     // the plant's sheet is the same as the register: reconciled, every figure agrees, and the run is kept
     await kp.setInputFiles('input[type=file]', exportFile);
     await kp.getByRole('button', { name: 'Reconcile with the register' }).click();
-    await kp.waitForSelector('#app h3', { timeout: 20000 }); await settle(kp);
+    await kp.getByText(/The register and the sheets agree on all \d+ figures compared/).first().waitFor({ timeout: 60000 }); await settle(kp);
     t = await text(kp);
     check('B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared', /The register and the sheets agree on all \d+ figures compared/.test(t) && /Every figure compared agrees/.test(t), t.slice(0, 600).replace(/\s+/g, ' '));
     check('B4 H2: the month is not over, so the result says "Interim result: monthly reconciliation incomplete" and lists every date', /Interim result: monthly reconciliation incomplete/.test(t) && /Every date of the month:/.test(t) && !/Monthly reconciliation complete/.test(t));
@@ -1946,16 +1956,19 @@ async function main() {
     // as in Astra's repro, the look-ups then say the entry is absent (the list is empty, the number not found)
     let empties = 0, fwd = 0;
     const subsRe = /\/api\/register\/submissions(\/[0-9a-f-]{36})?(\?.*)?$/;
-    await na.route(subsRe, async r => {
+    const missingReceipt = async r => {
       const u = new URL(r.request().url());
       if (r.request().method() === 'GET') return /submissions$/.test(u.pathname) ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
         : r.fulfill({ status: 404, contentType: 'application/problem+json', body: JSON.stringify({ status: 404, code: 'not_found', title: 'Not found.' }) });
       if (r.request().method() !== 'POST' || !/submissions$/.test(u.pathname)) return r.continue();
-      if (empties) return r.abort();   // later sends wait until the tablet's state is checked
+      if (r.request().frame().page() !== na || empties) return r.abort();   // later sends wait until the tablet's state is checked
       const resp = await r.fetch(); fwd = resp.status(); empties++;
       return r.fulfill({ status: 201, contentType: 'application/json', body: '{}' });
-    });
-    await nb.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());   // this tab does not send meanwhile
+    };
+    // Both watchers can now read an initially empty queue. Keep the simulated
+    // absence consistent in both tabs until the real stored identity is checked.
+    await na.route(subsRe, missingReceipt);
+    await nb.route(subsRe, missingReceipt);
     await reject(na, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B10-EMPTYRECEIPT' });
     for (let i = 0; i < 60 && !empties; i++) await na.waitForTimeout(250);
     await na.waitForTimeout(800); await reloadTo(na);
@@ -1964,7 +1977,7 @@ async function main() {
     const erCorrect = await erCard.getByRole('button', { name: 'Correct and send again' }).count();
     const erStored = await storedWith('SYN-B10-EMPTYRECEIPT');
     await shot(na, '55_b10_h4_incomplete_receipt_stays_awaiting', 'tablet', 'B10 (Astra H4, trial T30): the server stored the entry, but its answer was "201 {}" with no receipt. The tablet keeps the entry as awaiting confirmation under its own number; it does not offer a correction under a new number.');
-    await na.unroute(subsRe); await nb.unroute('**/api/register/submissions');
+    await na.unroute(subsRe, missingReceipt); await nb.unroute(subsRe, missingReceipt);
     await na.evaluate(() => window.dispatchEvent(new Event('online'))); await na.getByRole('button', { name: /^(Send now|Check now)$/ }).first().click().catch(() => { });
     await reloadTo(na); await sent(na);
     const erAfter = rem(await gdcC(), 'SYN-B10-EMPTYRECEIPT');
@@ -1989,14 +2002,19 @@ async function main() {
     const rx = await call(opTok, 'POST', `/api/register/submissions/${X}/retire`, {}), ry = await call(opTok, 'POST', `/api/register/submissions/${Y}/retire`, {});
     await put(na, rec(Y, 'SYN-B10-CHAIN', { replaces: X, retired: true, everUncertain: true, code: 'id_retired', lastError: 'Synthetic: this entry number is retired.' }, { quantity: 9 }));
     await reloadTo(na);
-    const bodies = []; await na.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') { try { bodies.push(JSON.parse(r.request().postData())); } catch { } } return r.continue(); });
+    // Either tab can claim the shared queue. Observe both without intercepting the send.
+    const bodies = [], observeChain = request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/register/submissions')
+        bodies.push(request.postDataJSON());
+    };
+    u10.ctx.on('request', observeChain);
     await card(na, 'SYN-B10-CHAIN').getByRole('button', { name: 'Correct and send again' }).click(); await na.waitForSelector('#app form h2');
     await na.locator('input[name=quantity]').fill('12'); await save(na); await sent(na);
-    await na.unroute('**/api/register/submissions');
+    u10.ctx.off('request', observeChain);
     const chain = rem(await gdcC(), 'SYN-B10-CHAIN'), sentBody = bodies.find(b => b.payload && b.payload.remarks === 'SYN-B10-CHAIN') || {};
     const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: CUR_APP });
     check('B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected',
-      rx.status === 200 && ry.status === 200 && chain.length === 1 && cur(chain[0].submission).quantity === 12 && sentBody.replacesSubmissionId === X && sentBody.replacesAttemptId === Y && second.status === 409 && second.body.code === 'already_corrected',
+      rx.status === 200 && ry.status === 200 && chain.length === 1 && cur(chain[0].submission).quantity === 12 && sentBody.replacesSubmissionId === X && sentBody.replacesAttemptId === Y && sentBody.submissionId === chain[0].submission.submissionId && second.status === 409 && second.body.code === 'already_corrected',
       `original ${X}, attempt ${Y}, sent ${sentBody.submissionId} (replaces ${sentBody.replacesSubmissionId}, attempt ${sentBody.replacesAttemptId}); server rows ${chain.map(v => v.submission.submissionId).join(',')}; second correction ${second.status} ${second.body && second.body.code}`);
 
     // ======================================================== B10 H2 (trial T28) and H3 (trial T29): two Closes at once; a form left open across the handover

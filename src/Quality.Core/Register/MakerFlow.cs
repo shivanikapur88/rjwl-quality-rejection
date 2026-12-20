@@ -88,7 +88,7 @@ public sealed record MakerFlow(MakerOperation[] Operations, DailyCell[] Assignme
 
     /// <summary>R112 (plant reply A3): the allocation in force for <paramref name="day"/> at <paramref name="utc"/>: the day's own
     /// rows and, before the daily update deadline, the previous day's rows restated for this day. Other days are unchanged.</summary>
-    public DailyCell[] Effective(RegisterOptions o, DateOnly day, DateTime utc) => !o.CarriesAllocation(day, utc) ? Assignments :
+    public DailyCell[] Effective(RegisterOptions o, DateOnly day, DateTime utc) => !o.CarriesAllocation(day, utc) || Assignments.Any(a=>a.Day==day) ? Assignments :
         Assignments.Concat(Assignments.Where(a => a.Day == day.AddDays(-1)).Select(a => a with { Day = day })).Distinct().ToArray();
 
     public string? Check(RegisterOptions o, string stage, string kind, RegisterPayload p, DateOnly day, RegisterPayload? before, DateTime? at = null)

@@ -54,10 +54,21 @@ public class RegisterR111Tests
             if(n>0) { Assert.Empty(rows);continue; }
             var row=Assert.Single(rows);
             Assert.Equal("S1",row[1]);
+            Assert.Equal(stage=="GDC"?"SYN-A":null,row[3]);
             Assert.Equal(loss.SubmissionId.ToString(),row[^1]);
             Assert.Equal(n==0?"Rejects at zero":"Missing production",row[^2]);
             Assert.True(report.Workbook().Length>1000);
         }
+    }
+    [Fact]
+    public void Mixed_basis_does_not_hide_a_machine_conflict()
+    {
+        var old=Fact("MC",2,60,"S2");
+        old=old with {Payload=old.Payload with {GrossMachining=null}};
+        var report=Build("MC",Fact("MC",1,200),Fact("MC",2,0),old);
+        var total=report.Tables.Single(t=>t.Name=="Shift comparison").Rows.Single(r=>Equals("Total",r[0]));
+        Assert.Contains("Mixed basis",total.Last()!.ToString());
+        Assert.Contains("Conflicting counts",total.Last()!.ToString());
     }
     [Fact]
     public void Trial_cannot_silently_fall_back_to_legacy()

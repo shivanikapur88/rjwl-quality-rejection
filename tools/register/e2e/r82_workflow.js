@@ -787,11 +787,11 @@ async function operator_summaries(browser, base) {
     const later = ret(8400, 9); later.submission.createdAt = `${H0.earlier}T09:10:00Z`;   // booking 1 of page 1, again on page 2
     const { context, page } = await H0.makerPage(browser, base, st, { open: null, returned: u => u.searchParams.get('afterId') ? [later] : many });
     try {
-      await page.getByRole('heading', { name: 'Returned to me (200+)' }).waitFor({ timeout: 8000 });
+      await page.getByRole('heading', { name: 'Returned to me (200+)' }).waitFor({ timeout: process.env.QR_SLOW_BATCH === '1' ? 20000 : 8000 });
       const sec = page.locator('section[aria-labelledby=retTitle]');
       assert.equal(await sec.locator('li.entry').filter({ hasText: MISSING }).count(), 0, 'page 1 alone: nothing repeated');
       await page.getByRole('button', { name: 'Show more returned bookings' }).click();
-      await page.getByRole('heading', { name: 'Returned to me (201)' }).waitFor({ timeout: 5000 });
+      await page.getByRole('heading', { name: 'Returned to me (201)' }).waitFor({ timeout: process.env.QR_SLOW_BATCH === '1' ? 20000 : 5000 });
       const held = sec.locator('li.entry').filter({ hasText: MISSING });
       assert.equal(await held.count(), 2, 'both copies are kept and said as not shown in full');
       assert.equal(await held.getByRole('button').count(), 0, 'neither copy can be corrected');

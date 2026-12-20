@@ -7,6 +7,20 @@ namespace Quality.Tests.Unit;
 // shift close). Synthetic data only.
 public class RegisterR112Tests
 {
+    [Fact]
+    public void R114_carry_is_refused_outside_synthetic_review()
+    {
+        var day = new DateOnly(2036,9,2);
+        var clock = new DateTime(2036,9,2,4,15,0,DateTimeKind.Utc);
+        var live = new RegisterOptions(null,false,ConfirmedRules:true,AllowPreviousAllocation:true);
+        Assert.Contains("AllowPreviousAllocation",live.MonthEndProblem());
+        Assert.False(live.CarriesAllocation(day,clock));
+        var synthetic = live with { Synthetic=true };
+        Assert.True(synthetic.CarriesAllocation(day,clock));
+        Assert.False(synthetic.CarriesAllocation(day,clock.AddMinutes(15)));
+        Assert.False(synthetic.CarriesAllocation(day,clock.AddHours(-4)));
+    }
+
     static readonly ModelInfo[] Models = [new(1,"SYN-A",true,[new(5,1,"X",true)])];
     static readonly Dictionary<int,string> Machines = new(){{1,"SYN-M1"}};
 
@@ -102,14 +116,17 @@ public class RegisterR112Tests
         var day = new DateOnly(2036,9,2);
         DailyCell yesterday = new(day.AddDays(-1),"SYN-A",1,1,5), today = new(day,"SYN-A",2,1,5);
         var options = new RegisterOptions(null,true,Enabled:true,ApprovalLevels:2,ConfirmedRules:true,CastingCells:["SYN-A"],
-            RequireDailyAssignments:true) with { Maker = new MakerFlow([], [yesterday, today]) };
+            RequireDailyAssignments:true,AllowPreviousAllocation:true) with { Maker = new MakerFlow([], [yesterday]) };
         var when = DateTime.Parse(at,null,System.Globalization.DateTimeStyles.AdjustToUniversal);
         var p = new RegisterPayload { CastingCell="SYN-A", MachineId=1, ModelId=1, DieId=5, Quantity=1, Category=RejectCategory.Casting };
         var message = options.Maker!.Check(options,Stages.Gdc,RegisterKinds.Rejection,p,day,null,when);
         Assert.Equal(carried, message == null);
-        // The day's own allocation always applies; other days are unchanged.
+        Assert.Equal(carried ? 2 : 1,options.Maker.Effective(options,day,when).Length);
+        Assert.NotNull(options.Maker.Check(options with { AllowPreviousAllocation=false },Stages.Gdc,RegisterKinds.Rejection,p,day,null,when));
+        options=options with { Maker = new MakerFlow([], [yesterday,today]) };
+        Assert.NotNull(options.Maker.Check(options,Stages.Gdc,RegisterKinds.Rejection,p,day,null,when));
         Assert.Null(options.Maker.Check(options,Stages.Gdc,RegisterKinds.Rejection,p with { MachineId=2 },day,null,when));
-        Assert.Equal(carried ? 3 : 2, options.Maker.Effective(options,day,when).Length);
+        Assert.Equal(2, options.Maker.Effective(options,day,when).Length);
         Assert.Contains(options.Maker.Effective(options,day,when), a => a == yesterday);
         // Without the confirmed plant rules nothing is carried.
         Assert.NotNull(options.Maker.Check(options with { ConfirmedRules=false },Stages.Gdc,RegisterKinds.Rejection,p,day,null,when));
@@ -120,7 +137,7 @@ public class RegisterR112Tests
     public void Trial_readiness_counts_the_carried_allocation_until_the_daily_update()
     {
         var day = new DateOnly(2036,9,2);
-        var options = new RegisterOptions(null,true,ConfirmedRules:true,CastingCells:["A"],
+        var options = new RegisterOptions(null,true,ConfirmedRules:true,AllowPreviousAllocation:true,CastingCells:["A"],
             Maker:new MakerFlow([],[new(day.AddDays(-1),"A",21,1,5)]));
         TrialCheck At(string utc) => TrialCheck.Inspect(options,day,["S1"],[new(1,"SYN-X",true,[new(5,1,"X",true)])],_=>"SYN-C",
             [21],[31],Stages.Detection,castingRosters:new Dictionary<(string,string),IReadOnlyList<int>> { [("SYN-G","S1")]=[21] },
@@ -136,7 +153,7 @@ public class RegisterR112Tests
     [Fact]
     public void Configured_deadline_moves_the_carry_window()
     {
-        var options = new RegisterOptions(null,true,ConfirmedRules:true,DailyAssignmentBy:new TimeOnly(9,30));
+        var options = new RegisterOptions(null,true,ConfirmedRules:true,AllowPreviousAllocation:true,DailyAssignmentBy:new TimeOnly(9,30));
         var day = new DateOnly(2036,9,2);
         Assert.True(options.CarriesAllocation(day,new DateTime(2036,9,2,3,59,0,DateTimeKind.Utc)));
         Assert.False(options.CarriesAllocation(day,new DateTime(2036,9,2,4,0,0,DateTimeKind.Utc)));

@@ -720,6 +720,39 @@ public sealed class EfRegisterStore : IRegisterStore
         return (flags.Count(x => !x), flags.Count(x => x));
     }
 
+    // R114: project only tag metadata. Keep ordinal comparison independent of SQL collation,
+    // then hydrate just the matching families, including reversals and pending amendments.
+    private sealed class HoldLink
+    {
+        public Guid Id { get; set; }
+        public string Tag { get; set; } = "";
+    }
+
+    public async Task<IReadOnlyList<Submission>> HoldFamiliesAsync(int shop, DateOnly from, IEnumerable<string> tags)
+    {
+        var wanted = tags.Select(t => t.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0) return [];
+        var links = await _db.Database.SqlQuery<HoldLink>($"""
+            SELECT s.SubmissionId AS Id, j.Tag
+            FROM qa.RegisterSubmissions s
+            JOIN qa.RegisterVersions v ON v.SubmissionId = s.SubmissionId
+            CROSS APPLY (SELECT COALESCE(JSON_VALUE(v.Payload,'$.holdTag'), JSON_VALUE(v.Payload,'$.HoldTag')) AS Tag) j
+            WHERE s.ShopId = {shop} AND s.ProductionDate >= {from} AND s.Kind = {RegisterKinds.Rejection}
+              AND j.Tag IS NOT NULL
+            """).ToListAsync();
+        var roots = new HashSet<Guid>();
+        foreach (var id in links.Where(x => wanted.Contains(x.Tag.Trim())).Select(x => x.Id).Distinct())
+        {
+            var cur = id;
+            var seen = new HashSet<Guid>();
+            while (seen.Add(cur) && await _db.Set<RegisterSubmissionRow>().Where(r => r.SubmissionId == cur)
+                .Select(r => r.AmendsSubmissionId).SingleOrDefaultAsync() is Guid parent) cur = parent;
+            roots.Add(cur);
+        }
+        return (await ChainsAsync(roots)).Values.SelectMany(x => x)
+            .Where(x => x.ShopId == shop && x.ProductionDate >= from).ToArray();
+    }
+
     public async Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q)
     {
         var s = await FilterAsync(q);

@@ -31,7 +31,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
     {
         var sheet = new Xlsx.SheetBuilder(table.Name) { FrozenRows = 6,
             FilterRange = table.Rows.Count == 0 ? null : $"A6:{Xlsx.ColName(table.Columns.Length-1)}{table.Rows.Count+6}",
-            ColumnWidths = table.Name=="Daily reconciliation" ? [32,30,30,24,32,32,32,30,45] : [32,30,30,24,32,32,32] };
+            ColumnWidths = table.Name=="Daily reconciliation" ? [32,30,30,24,32,32,32,30,32,48] : [32,30,30,24,32,32,32] };
         void Write(int row, int col, string heading, object? value)
         {
             sheet.Set(row,col,value);
@@ -139,7 +139,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         static decimal? Rate(long n, long d) => d > 0 && n <= d ? Math.Round(100m * n / d, 2, MidpointRounding.AwayFromZero) : null;
         var idleMc = IdleLookup(current);
         object?[] Figures(IEnumerable<PostedFact> group) => Calculate(group, null);
-        object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt)
+        object?[] Calculate(IEnumerable<PostedFact> group, Func<PostedFact,bool>? idleAt, Func<PostedFact,bool>? conflicts = null)
         {
             var rows = group.ToList();
             var mr = Qty(rows, RejectCategory.MR);
@@ -148,7 +148,7 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
             if (confirmedRules || counts.Any(f=>f.Payload.GrossMachining==true))
             {
                 var d = ProductionRules.Net(counts,rows);
-                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows,idleAt) : null];
+                return [counts.Length==0 ? null : Made(rows),setting,mr,d is > 0 ? Math.Round(100m*mr/d.Value,2,MidpointRounding.AwayFromZero) : null, confirmedRules ? Coverage(rows,idleAt,conflicts) : null];
             }
             var complete = true;
             var gross = true;
@@ -187,16 +187,8 @@ public sealed partial record ManagementReport(string Month, string Shift, bool S
         }
         var machinesWithLoss = basis.Where(f => f.Kind == RegisterKinds.Rejection)
             .Select(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId)).ToHashSet();
-        var conflicts = basis.GroupBy(f => (f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
-            .Where(g => ConflictingCounts(g,idleMc)).Select(g=>g.Key).ToHashSet();
-        object?[] CurrentFigures(IEnumerable<PostedFact> group)
-        {
-            var result = Calculate(group, idleMc);
-            if (confirmedRules && result[4] is string label &&
-                group.Any(f=>conflicts.Contains((f.ProductionDate,f.ShiftCode,f.Payload.MachineId))))
-                result[4] = WithConflict(label);
-            return result;
-        }
+        var conflictAt = ConflictLookup(basis);
+        object?[] CurrentFigures(IEnumerable<PostedFact> group) => Calculate(group, idleMc, conflictAt);
         var gaps = day.Detail("Production checks", "Day", "Shift", "Machine", "Model", "Check");
         foreach (var g in basis.GroupBy(f => (f.ProductionDate, f.ShiftCode, f.Payload.ModelId, f.Payload.MachineId)).OrderBy(g => g.Key))
         {

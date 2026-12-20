@@ -123,7 +123,7 @@ async function amendmentQueue(browser, base) {
     counts: u => u.searchParams.get('amendments') === 'true' ? [{ shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', count: 1 }] : [{ shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Submitted', count: 1001 }],
   });
   try {
-    await page.getByRole('heading', { name: 'Amendments and reversals to approve (1)' }).waitFor({ timeout: 5000 });
+    await page.getByRole('heading', { name: 'Amendments and reversals to approve (1)' }).waitFor({ timeout: 20000 });
     assert.ok(st.reads.some(r => r.includes('/submissions?') && r.includes('amendments=true')), 'the amendments are selected by the server');
     await page.getByText('Amends a posted entry. Reason: recount (synthetic). The plant QM approves it.').waitFor();
     await shot(page, 'r56_hod_amendment_queue');

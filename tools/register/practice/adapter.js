@@ -222,13 +222,13 @@ function outputExceptions(idle){
    if(cell.gross>0 && !(stage==='MC'&&p.category!=='Setting'&&cell.gross===cell.setup))continue;
    const m=find(data.models,p.modelId), station=data.stations.find(x=>x.code===s.stationCode);
    rows.push([s.productionDate,s.shiftCode,stage,find(station.machines,p.machineId)?.code,
-     m?.modelName,m?.dies.find(x=>x.id===p.dieId)?.cavityNo,p.category,p.quantity,
+     m?.modelName,m?.dies.find(x=>x.id===p.dieId)?.cavityNo,p.category,p.quantity,stage==='GDC'?p.castingCell:null,
      cell.seen?msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट'):msg('Missing production','उत्पादन दर्ज नहीं है'),s.submissionId]);
  }
  $('exceptionTitle').textContent=msg('Output exceptions · GDC and MC','उत्पादन की जाँच बाकी है · GDC और MC');
  $('exceptionNote').textContent=msg('Selected shifts only. These entries stay on their detection day. No allocation to a later day.', 'केवल चुनी हुई शिफ्टें। ये एंट्रियाँ पता चलने के दिन ही गिनी गई हैं। इन्हें अगले दिन नहीं जोड़ा गया है।');
  $('outputExceptions').hidden=!rows.length;
- render('outputRows',['Day','Shift','Stage','Machine','Model','Cavity','Type','Qty',msg('Check','जाँच'),msg('Booking','बुकिंग')],rows);
+ render('outputRows',['Day','Shift','Stage','Machine','Model','Cavity','Type','Qty',msg('Cell','सेल'),msg('Check','जाँच'),msg('Booking','बुकिंग')],rows);
 }
 function calc(){
  const idle=idleCounts();

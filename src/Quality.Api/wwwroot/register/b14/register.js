@@ -1286,7 +1286,7 @@
   // the ID. Ignore retry bookkeeping. A failed read never clears a warning.
   let peerTimer;
   function watchPeerDelivery(node, rows, belongs = () => true, closeButton = null) {
-    if (!node.isConnected || !S.session || (!rows.length && !closeButton)) return;
+    if (!node.isConnected || !S.session) return;
     clearTimeout(peerTimer);
     const who = S.session, visit = S.visit, me = owner(), view = S.view;
     const snapshot = items => JSON.stringify(items.filter(o => o.owner === me && belongs(o))
@@ -1306,16 +1306,22 @@
       const readable = Array.isArray(local);
       const changed = readable && snapshot(local) !== shown;
       // A redraw may need the network. Disable Close before starting it.
+      if (!closeButton && !readable) {
+        stale = true;
+        node.textContent = tr('The tablet could not check its saved entries');
+        node.className = 'note warn';
+      }
       if (closeButton && (!readable || changed)) {
         closeButton.disabled = true;
         stale = true;
         if (!readable && !node.querySelector('[data-peer-error]'))
           node.prepend(el('p', {class:'note bad', 'data-peer-error':'1', text:'The tablet could not check its saved entries'}));
       }
-      if (readable && (changed || stale) && !$('dlg')?.open && !flushing && (S.online || closeButton)) {
+      if (readable && (changed || stale) && !$('dlg')?.open && !flushing) {
         // Read the updated handover summary even if some entries remain.
         // Skip flush so a redraw cannot send, retry, or close anything.
         if (view === 'handover') await renderOperatorHandover(true).catch(()=>{});
+        else if (!S.online || S.offline) { S.outbox = local; renderShift(); }
         else await refreshOperator().catch(()=>{});
       }
       if (current()) peerTimer=setTimeout(poll,4000);
@@ -1612,7 +1618,7 @@
     if ((render && !stayOnScreen) || S.view === 'shift') renderShift();
     // A retry may finish after Send now has already redrawn the blocked card.
     // Re-read the handover only when its queue clears. Never resubmit from a redraw.
-    else if (local && S.view === 'handover' && ($('handoverWaiting') || $('handoverRefused')) &&
+    else if (local && S.view === 'handover' && ($('handoverWaiting') || $('handoverRefused') || $('handoverHeld')) &&
       S.ctx.openShift?.id === stintAtRead && !local.some(o=>Outbox.belongsToHandover(o,k.date,k.shift,
         stationOf(k.station).shopId,S.ctx.stations))) await renderOperatorHandover(true);
     else renderOutboxCount();
@@ -1815,8 +1821,9 @@
     const options = [['all','All HOLD records'],['cavity','Awaiting cavity confirmation'],
       ['booking','Awaiting closure'],['review','Check changed booking'],['closed','Closed']];
     if (confirmedRules()) options.push(['age','Open over 24 hours'],['prior','Confirmed in an earlier shift']);
+    if (records.some(r=>r.closurePending)) options.push(['pending','Approved, closure pending']);
     const stage = el('select',{id:'holdStage',onchange:filter},options.map(([value,label])=>
-      el('option',{value},tr(label)+' ('+(value==='all'?records.length:value==='prior'?prior.filter(Boolean).length:value==='age'?records.filter(reviewAge).length:groups.filter(g=>g===value).length)+')')));
+      el('option',{value},tr(label)+' ('+(value==='all'?records.length:value==='pending'?records.filter(r=>r.closurePending).length:value==='prior'?prior.filter(Boolean).length:value==='age'?records.filter(reviewAge).length:groups.filter(g=>g===value).length)+')')));
     const query = el('input',{id:'holdSearch',type:'search',oninput:filter,
       onkeydown:e=>{if(e.key==='Enter') e.preventDefault();}});
     const count = el('p',{role:'status',id:'holdMatches',class:'hint'});
@@ -1825,7 +1832,7 @@
       let n = 0;
       records.forEach((r,i)=>{
         const line = [issuePlace(r),r.modelId && modelLabel(r.modelId),r.cavity,r.bookingId].filter(Boolean).join(' ');
-        rows[i].hidden = !(stage.value==='all' || groups[i]===stage.value || (stage.value==='prior' && prior[i]) || (stage.value==='age' && reviewAge(r))) || !line.toLowerCase().includes(term);
+        rows[i].hidden = !(stage.value==='all' || groups[i]===stage.value || (stage.value==='pending' && r.closurePending) || (stage.value==='prior' && prior[i]) || (stage.value==='age' && reviewAge(r))) || !line.toLowerCase().includes(term);
         if (!rows[i].hidden) n++;
       });
       count.textContent = T('HOLD records shown · {0} of {1}',n,rows.length);
@@ -1851,7 +1858,7 @@
         el('span', { class: 'chip ' + (r.resolved && (!held || r.finishedAt) ? 'ok' : held ? 'hold' : 'warn'),
           text: held && r.resolved && !r.finishedAt ? 'Cavity confirmed' : r.resolved ? 'Resolved' : held ? 'HOLD' : 'Open problem' }),
         r.modelId ? el('p',{},raw(modelLabel(r.modelId))) : null,
-        held && r.resolved ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T(confirmedRules() ? 'Awaiting rejection booking or approval' : 'Awaiting booking or release')) : null,
+        held && r.resolved && !r.closurePending ? el('p',{},r.finishedAt ? (r.bookingId ? T('Booked as {0}',r.bookingId) : T('Released')) : T(confirmedRules() ? 'Awaiting rejection booking or approval' : 'Awaiting booking or release')) : null,
         r.cavity ? el('p', {}, T('Confirmed cavity · {0}', r.cavity)) : null,
         (!r.resolved || (held && !r.finishedAt)) ? el('p', { class: 'age', text: ageLabel(r.created) }) : null);
       if (held && r.resolved) box.append(el('p',{class:'meta'},T('Cavity confirmed at {0}',fmtShortAt(r.resolved)+' · '+fmtTime(r.resolved))));
@@ -1860,6 +1867,7 @@
       if (held && reviewAge(r))
         box.append(el('p',{class:'note bad',text:'Open over 24 hours. Check the booking and approval before escalation. Do not book twice.'}));
       if (held && r.finishedAt) box.append(el('p',{class:'meta'},T('Closed at {0}',fmtShortAt(r.finishedAt)+' · '+fmtTime(r.finishedAt))));
+      if (r.closurePending) box.append(el('p',{class:'note bad',text:'Approved booking found. Check the booking and close this HOLD. Do not book it again.'}));
       if(r.requiresReconciliation) box.append(el('p',{class:'note warn',text:'Booking changed after closure. Ask Quality to reconcile this HOLD.'}));
       if (manage && held && r.resolved && !r.finishedAt && !(confirmedRules() && visitPreview())) box.append(tool('Close HOLD', async () => {
         const load = () => call(deskPath+'/'+encodeURIComponent(r.id)+'/candidates',{session}).catch(()=>null);
@@ -3493,6 +3501,11 @@
 
   // ---------------------------------------------------------------- the punch forms
   /** The form of one action at a station. opts: {kind, station, initial, correct (server submission), replaceLocal (outbox item), amend:{target, reverse}} */
+  // Only rows carried into this particular day expire. Dated historical rows remain valid.
+  function previousAllocationExpired(day) {
+    return S.ctx.previousAllocationDay === day && Date.parse(S.ctx.previousAllocationUntilUtc) <= Date.now();
+  }
+
   function renderForm(opts) {
     S.view = 'form';
     const { kind, station } = opts;
@@ -3556,7 +3569,8 @@
       if (name === 'produced' && (v.produced === 0) !== wasZero) { wasZero = v.produced === 0; draw(); const n = fields.querySelector('input[name=produced]'); if (n) { n.focus(); n.setSelectionRange && n.type !== 'number' && n.setSelectionRange(n.value.length, n.value.length); } }
     } });
     let wasZero = v.produced === 0;
-    const assigned = (S.ctx.dailyCells || []).filter(a=>a.day===k.date);
+    const assigned = previousAllocationExpired(k.date) ? [] :
+      (S.ctx.dailyCells || []).filter(a=>a.day===k.date);
     const scheduled = makerFlow() && isGdc && (S.ctx.dailyRequired || S.ctx.dailyCells?.length);
     const filtered = scheduled && (!before0 || opts.rebook) && ['Production','Rejection','Rework'].includes(kind);
     const allowed = (machine,model,die) => !filtered || assigned.some(a=>a.cell===v.castingCell &&
@@ -4388,6 +4402,7 @@
       if (!kept && !S.ctx.castingCells?.includes(p.castingCell)) return 'Choose the casting cell.';
       if (p.machineId && machines.some(m=>m.reviewCell) && !machines.some(m=>m.id===p.machineId && m.reviewCell===p.castingCell))
         return 'Check the daily cell, machine, model and cavity combination.';
+      if (!kept && previousAllocationExpired(k.date)) return 'The previous allocation has expired. Refresh the shift and check the current assignment.';
       if (!kept && (S.ctx.dailyRequired || S.ctx.dailyCells?.length) && !(S.ctx.dailyCells||[]).some(a=>a.day===k.date && a.cell===p.castingCell &&
         a.machineId===p.machineId && ((kind==='Production' && p.produced===0) || (a.modelId===p.modelId && a.dieId===p.dieId))))
         return 'Check the daily cell, machine, model and cavity combination.';
@@ -4600,7 +4615,9 @@
     const said = takeCloseNote(); if (said) card.insertBefore(said, card.children[2] || null);
     // R53 (Fable UI/UX F13): offline, "Send now" cannot work: it is off and says that the entries go when the network returns
     const rejected = left.filter(o => o.state === 'refused').length;
-    const waiting = left.length - rejected;
+    const held = left.filter(o => o.held && o.state !== 'refused').length;
+    const waiting = left.length - rejected - held;
+    if (held) card.append(el('p', { id: 'handoverHeld', class: 'note warn', text: Tn(held, '{0} held entry needs individual review. Return to the shift before closing.', '{0} held entries need individual review. Return to the shift before closing.') }));
     if (rejected) card.append(el('p', { id: 'handoverRefused', class: 'note bad', text: Tn(rejected, '{0} entry was not accepted. Go back to the shift to review it.', '{0} entries were not accepted. Go back to the shift to review them.') }));
     if (waiting) card.append(el('p', { id: 'handoverWaiting', class: 'note bad', text: Tn(waiting, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', disabled: !S.online, onclick: async () => { backoff = 5000; await flush(); if (onCard()) renderOperatorHandover(); } }),
@@ -4729,7 +4746,7 @@
       const again = () => { if (onCard() && !unsavedNow()) close.disabled = false; };
       // the shift screen holds nothing being typed: it is drawn again too (with the note); a form is never replaced
       const onShift = () => here() && S.view === 'shift';
-      const redraw = () => { if (onCard()) renderOperatorHandover(); else if (onShift()) renderShift(); };
+      const redraw = () => { if (onCard()) renderOperatorHandover(true); else if (onShift()) renderShift(); };
       switch (res.outcome) {
         case 'closed': case 'already': {
           toast(res.outcome === 'closed' ? T('Your shift is closed. The shop-shift is: {0}.', tr(res.body && res.body.status)) : 'Your shift was already closed.');

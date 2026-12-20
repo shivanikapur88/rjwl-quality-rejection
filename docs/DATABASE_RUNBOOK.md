@@ -63,6 +63,12 @@ sqlcmd -S <I> -E -b -d QualityMasterDB -i db/18_upgrade_master_analysis_datasets
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/19_upgrade_master_shopfloor_register.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/20_upgrade_master_register_verification.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/22_upgrade_master_register_r59.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/23_upgrade_master_register_r60.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/24_upgrade_master_register_r61.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/25_upgrade_master_register_r65.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/26_upgrade_master_register_r66.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/27_upgrade_master_register_r67.sql
+sqlcmd -S <I> -E -b -d QualityMasterDB -i db/28_upgrade_master_register_r87.sql
 ```
 3. Existing entry databases (check first that schema `qa` and `qa.QualityRejectionEntries` do not already exist there for something else):
 ```bash
@@ -78,11 +84,10 @@ sqlcmd -S <I> -E -b -d MachineShopDB -i db/12_upgrade_entries_shift_reversal.sql
 ```sql
 SELECT s.StageCode, COUNT(*) FROM qa.RejectionPhenomena p JOIN qa.InspectionStages s ON s.Id = p.InspectionStageId GROUP BY s.StageCode;
 -- GDC_SHOP 25, CNC_SHOP 52, PRE_TREATMENT 34, FINAL 34
-SELECT Script, AppliedAt FROM qa.SchemaVersions;   -- 08, 11, 13, 16, 17, 18, 19, 19b, 19c and 19d register here (09, 12 and 15 do not; check them by their objects)
+SELECT Script, AppliedAt FROM qa.SchemaVersions;   -- compare with the script map through 28 and check objects and grants separately
 ```
-6. API database login (least privilege; the API never needs DDL rights). Run it **after** every schema script above, 19 included, in all three databases. The DBA creates the server login once (`CREATE LOGIN [qr_api] ...`, or a Windows/domain account), then:
+6. API database login (least privilege; the API never needs DDL rights). Run it **after** every schema script above, through 28, in all three databases. The DBA creates the server login once (`CREATE LOGIN [qr_api] ...`, or a Windows/domain account), then:
 ```bash
-sqlcmd -S <I> -E -b -d QualityMasterDB -i db/28_upgrade_master_register_r87.sql
 sqlcmd -S <I> -E -b -d QualityMasterDB -i db/15_api_permissions.sql
 sqlcmd -S <I> -E -b -d GDC_AndonDB     -i db/15_api_permissions.sql
 sqlcmd -S <I> -E -b -d MachineShopDB   -i db/15_api_permissions.sql
@@ -91,7 +96,7 @@ sqlcmd -S <I> -E -b -d MachineShopDB   -i db/15_api_permissions.sql
    **Earlier versions of this runbook granted `SELECT, INSERT` on the whole `qa` schema in GDC_AndonDB and MachineShopDB. That is not enough: approving a GDC or CNC correction failed with a permission error.** Running 15 fixes it and removes the old schema-wide grants.
 7. Start the API with the `Bootstrap:*` settings to create the first administrator, then remove them ([BUILD_AND_DEPLOY.md](BUILD_AND_DEPLOY.md)).
 
-This exact order is what `tools/create-test-databases.sh` and the integration-test fixture run (on SQL Server 2022), followed by a second run of every idempotent script.
+The repository test tools add synthetic fixtures and exercise repeatable migrations on disposable databases. These fixtures are excluded from the release.
 
 ## 2. Upgrade of an existing installation
 
@@ -115,12 +120,12 @@ Plan a short maintenance window. **Every user must sign in again once** after th
     SELECT COL_LENGTH(N'qa.RegisterRetiredIds', N'ReplacedRole');        -- not NULL
     SELECT OBJECT_ID(N'qa.RegisterCloseOps', N'U');                      -- not NULL
     ```
-    then run step 8 (15 in all three databases): the API login needs `UPDATE (ReplacedBy, ReplacedRole)` on the table and `SELECT, INSERT` on `qa.RegisterCloseOps`, and readiness reports it missing until 15 has run. Rerunning 15 alone cannot create the missing table or column.
-8. Apply `28_upgrade_master_register_r87.sql` on the master. Verify issue table and index creation and check API readiness as the restricted login after the next step.
+    then run step 9 (15 in all three databases): the API login needs `UPDATE (ReplacedBy, ReplacedRole)` on the table and `SELECT, INSERT` on `qa.RegisterCloseOps`, and readiness reports it missing until 15 has run. Rerunning 15 alone cannot create the missing table or column.
+8. After 23, run master scripts 24, 25, 26 and 27 in order. Verify each migration succeeded before proceeding. Apply `28_upgrade_master_register_r87.sql` on the master. Verify issue table and index creation and check API readiness as the restricted login after the next step.
 9. `15_api_permissions.sql` in **each of the three databases**, **also where it ran before**: it grants only on tables that exist when it runs, so a run before 19 left the register tables without rights (fresh-install step 6).
-9. Deploy the new API, start it, check `GET /api/health/ready` returns 200 with every component `ok`, then sign in. The `register` component reads `off` while `Register:Enabled` is not set; with the register on it reads `ok` only when the API login holds every grant the register needs, and the probe answers 503 otherwise (B7, Astra M3).
-10. **After the new API is running, run 12 once more in each entry database.** It fills only rows that are still empty, i.e. any saved by the old API during the switch. Reports count only rows with a production day; `/api/health/ready` warns while such rows exist.
-11. `04_seed_phenomena.sql`: re-run **only** if the workbook was intentionally changed. It inserts missing (stage, name) pairs and never renames or deletes. A new name gets its workbook code if that code is free, otherwise the next free code of its stage (for example after an administrator renamed a seeded phenomenon, the original name comes back as a new phenomenon: deactivate it if it is not wanted).
+10. Deploy the new API, start it, check `GET /api/health/ready` returns 200 with every component `ok`, then sign in. The `register` component reads `off` while `Register:Enabled` is not set; with the register on it reads `ok` only when the API login holds every grant the register needs, and the probe answers 503 otherwise (B7, Astra M3).
+11. **After the new API is running, run 12 once more in each entry database.** It fills only rows that are still empty, i.e. any saved by the old API during the switch. Reports count only rows with a production day; `/api/health/ready` warns while such rows exist.
+12. `04_seed_phenomena.sql`: re-run **only** if the workbook was intentionally changed. It inserts missing (stage, name) pairs and never renames or deletes. A new name gets its workbook code if that code is free, otherwise the next free code of its stage (for example after an administrator renamed a seeded phenomenon, the original name comes back as a new phenomenon: deactivate it if it is not wanted).
 
 `tools/test-upgrade-path.sh` repeats this upgrade on a scratch database: old schema, old users including a collision, an entries table without `Quantity`.
 

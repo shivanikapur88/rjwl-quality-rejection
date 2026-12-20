@@ -21,6 +21,8 @@ public sealed class RegisterIssue
     public Guid? EffectiveId { get; set; }
     public int? EffectiveVersion { get; set; }
     [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public bool ClosurePending { get; set; }
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
     public bool RequiresReconciliation { get; set; }
     public Guid? BookingId { get; set; }
     public string? Cavity { get; set; }

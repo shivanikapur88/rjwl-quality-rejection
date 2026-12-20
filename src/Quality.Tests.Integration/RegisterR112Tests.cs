@@ -102,11 +102,16 @@ public sealed partial class RegisterTests
         Assert.Equal(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
         Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs,
             $"SELECT COUNT(*) FROM qa.AuditLog WHERE Action='REGISTER_HOLD_CLOSED_ON_APPROVAL' AND EntityId='{hold}'"));
+        Assert.True((await IssueAsync(f.SupA, hold)).GetProperty("closurePending").GetBoolean());
+        var candidates=await Get(f.SupA,$"/api/register/issues/{hold}/candidates");
+        Assert.Equal(booking,Assert.Single(candidates.Body.EnumerateArray()).GetProperty("bookingId").GetGuid());
         // The approval stands, and the Quality Manager closes the HOLD by hand as before.
         Assert.Equal(SubmissionStatus.Approved, (await Get(f.Pqm, $"/api/register/submissions/{booking}")).Body.GetProperty("submission").GetProperty("status").GetString());
         Assert.Equal(HttpStatusCode.OK, (await f.SupA.PostAsJsonAsync($"/api/register/issues/{hold}/finish",
             new { bookingId = booking, effectiveId = booking, effectiveVersion = 1 })).StatusCode);
-        Assert.NotEqual(JsonValueKind.Null, (await IssueAsync(f.SupA, hold)).GetProperty("finishedAt").ValueKind);
+        var recovered=await IssueAsync(f.SupA,hold);
+        Assert.NotEqual(JsonValueKind.Null, recovered.GetProperty("finishedAt").ValueKind);
+        Assert.False(recovered.GetProperty("closurePending").GetBoolean());
     }
 
     [Fact]
@@ -201,7 +206,7 @@ public sealed partial class RegisterTests
             // Only the previous day's allocation exists: today's has not been published yet.
             var ops = new[] { "1", "2", "3A", "4", "5" }.Select(x => new MakerOperation(x, "SYN-Op", ["SYN-A"])).ToArray();
             await File.WriteAllTextAsync(path, JsonSerializer.Serialize(new MakerFlow(ops, [new DailyCell(d.AddDays(-1), "SYN-1", f.G1, f.Model, f.Die1)])));
-            var (app, As) = await SameFloorAsync(f, new Dictionary<string, string?> { ["Register:MakerFlowPath"] = path });
+            var (app, As) = await SameFloorAsync(f, new Dictionary<string, string?> { ["Register:AllowPreviousAllocation"]="true", ["Register:MakerFlowPath"] = path });
             await using var _ = app;
             var op = await As("OpG");
             f.Clock.Now = DateTimeOffset.Parse("2036-09-17T03:40:00Z");   // 09:10 IST

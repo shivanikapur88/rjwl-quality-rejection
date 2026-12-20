@@ -1,0 +1,29 @@
+# R114 release candidate | Installation and recovery
+
+**Isolated rehearsal only.** Keep the plant installation, parallel running, live capture and retirement of existing sheets and DPR on hold. This guide supersedes R112 installation advice. Historical round notes describe earlier behaviour.
+
+## Before changing anything
+
+1. Compare the archive SHA-256 with the separately supplied digest. Extract into a new folder and verify every file against SHA256SUMS.txt (on Linux run `sha256sum -c SHA256SUMS.txt` from that folder). Reject extra files. Use ASP.NET Core 10 and SQL Server 2017 or later. See docs/BUILD_AND_DEPLOY.md for hosting and HTTPS.
+2. Record the current API, configuration, secret references, tablet bundle, schema markers, shift calendar and service identity. Stop writes, account for outboxes and drafts on every tablet and stop the API. Preserve the old build separately. Obtain consistent DBA backups of the master and both shared entry databases and verify restoration on an isolated copy before any authorised change.
+3. Never overwrite site configuration with example settings. Use protected secrets for authentication and all five connections. PRE and FINAL normally share the master. Never run the service as the installer.
+
+## Database sequence
+
+Use docs/DATABASE_RUNBOOK.md sections 1 and 2 and stop at any error. R114 adds no schema changes over R112.
+
+* Fresh master — 01, 02c, 03, 04, 08, 09, 11, 12, 13, 16–20, 22–28 in ascending order. GDC and machining entry databases each take their own 02a or 02b, then 09 and 12.
+* Existing installation — check prerequisites and existing objects first. Use 06 and 07 only where required. Follow the upgrade sequence through 28 even when the old guide stops at 22. Resolve duplicate tags and ambiguous historical rework records with the data owner before retrying. Never discard a record to make an upgrade pass.
+* Apply 15 last in **all three databases** with the correct limited login. Check the issue table rights. Scripts 10, 14 and 21 are separate controlled operations. Script 11's initial A/B/C calendar is not the approved S1/S2 schedule. Confirm the calendar, cutover and earlier casting shifts separately. No development seed or private catalogue is supplied.
+
+## Configuration gate
+
+Ship with Register disabled, SyntheticData false and ApprovalLevels explicitly 2. A missing approval setting can fall back to the legacy one-level workflow. Never substitute that workflow for an outstanding decision. Two levels alone do not activate confirmed rules.
+
+For a separately authorised isolated synthetic trial, set Register Enabled, SyntheticData, ConfirmedRules, SupervisedTrial, StageTraceability, OneWheelPerPunch, CavityRequired and RequireDailyAssignments true. Use ApprovalLevels 2, MachinesAtStart and UnreadableCavityAllowed false, CastingDateMaxAgeDays 366, MonthEndLockDays 0 and MonthEndHodDays 2. Supply validated CastingCells, MakerFlowPath, independent ApprovedMakerFlowPath and trial customer configuration. Validate the roster, 16 operations, 56 causes, dated assignments and approved reference in the trial check. Never enable SupervisedTrial on a live database. Keep AllowPreviousAllocation false. Section Incharge updates the dated list between 09:00 and 10:00 IST. No carry is authorised.
+
+## Verification and rollback
+
+Check /api/health and /api/health/ready as the isolated service, including all databases, calendar and expected register state. Verify sign-in, dashboard, register assets and bundle identity. An off register does not validate trial readiness. Check pending operations and approval history before releasing any write freeze. Keep the service stopped if a check fails.
+
+For application rollback before new writes, restore the preserved compatible API and configuration, restart and repeat the checks. Confirm each tablet has the expected build without clearing unsent data. If schema compatibility is uncertain or writes have occurred, keep all writers stopped. Reconcile changes with the DBA using the recovery section of the database runbook. Restore to separate databases first. Never rewind unrelated applications by restoring shared databases in place.

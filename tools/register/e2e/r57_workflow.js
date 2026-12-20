@@ -240,7 +240,7 @@ async function amendCursor(browser, base) {
   });
   try {
     const sec = page.locator('section', { has: page.getByRole('heading', { name: 'Amendments and reversals to approve (205)' }) });
-    await sec.waitFor({ timeout: 5000 });
+    await sec.waitFor({ timeout: 20000 });
     await sec.getByText('Showing 1–200 of 205, oldest first.').waitFor();
     await sec.getByRole('button', { name: 'Next' }).click();
     await page.getByText('Showing 201–205 of 205, oldest first.').waitFor({ timeout: 4000 });

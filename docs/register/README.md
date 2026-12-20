@@ -1,5 +1,14 @@
 # Paperless shop-floor register (Stages B1 to B11)
 
+## Round R114
+
+[Corrections and open decisions](R114_REVIEW.md) and [installation and recovery](INSTALL.md). Keep the register disabled outside authorised isolated testing.
+
+## Round R113
+
+[Release review and unresolved rules](R113_REVIEW.md). R113 supersedes earlier approval and allocation guidance. See [installation and recovery](INSTALL.md).
+
+
 ## Round R102
 
 [Rework amendment checks, destination casting age, durable Close and casting-cell recovery](R102_REVIEW.md). Isolated review only.
@@ -433,7 +442,7 @@ The proposed next rounds are in the [defect punching plan](BOOKING_ROUND_PLAN.md
 
 The plant's decisions, the placeholders and the 22 open questions (each with *My assumption for now*) are in [PLANT_DECISIONS_R55.md](PLANT_DECISIONS_R55.md). That file also holds the requirement → implementation → test table. The plant's replies and worksheets stay outside Git; only the confirmed business rules are summarised there.
 
-**Two-level review (`Register:ApprovalLevels` = 2, needs `db/20`).** With 1 (the default, used by the test servers and the walkthrough) the earlier one-level review is unchanged.
+**Two-level review (`Register:ApprovalLevels` = 2, needs `db/20`).** With 1 (legacy, used by the earlier test servers and walkthrough) the earlier one-level review is unchanged.
 
 | Role (plant name) | Register role | What changes |
 |---|---|---|

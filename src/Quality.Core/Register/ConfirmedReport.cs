@@ -17,12 +17,8 @@ public sealed partial record ManagementReport
         var idleGdc = IdleLookup(casting, true);
         var idleMc = IdleLookup(machining);
         // Index before splitting machine shifts across customers, models and cavities.
-        static HashSet<Guid> Conflicts(PostedFact[] rows) => rows.Where(f=>f.Payload.MachineId>0)
-            .GroupBy(f=>(f.ProductionDate,f.ShiftCode,f.Payload.MachineId))
-            .Where(g=>g.Any(f=>f.Payload.Produced==0) && g.Any(f=>f.Payload.Produced>0))
-            .SelectMany(g=>g.Select(f=>f.SubmissionId)).ToHashSet();
-        var castingConflicts=Conflicts(casting);
-        var machiningConflicts=Conflicts(machining);
+        var castingConflicts = ConflictLookup(casting);
+        var machiningConflicts = ConflictLookup(machining);
         var names = models.ToDictionary(m=>m.Id,m=>m.ModelName);
         var dies = models.SelectMany(m=>m.Dies).ToDictionary(d=>(d.ModelId,d.Id),d=>d.CavityNo);
         string Model(RegisterPayload p) => names.GetValueOrDefault(p.ModelId??0,"Unknown");
@@ -109,7 +105,7 @@ public sealed partial record ManagementReport
                         d == 0 ? lost > 0 ? "Rejects at zero" : "Zero production" :
                         lost > d ? "Check deductions" : cavity || downstream ? "Period comparison" : "Recorded";
                     var conflicts = cavity || code is Stages.Gdc or Stages.PostOps ? castingConflicts : machiningConflicts;
-                    if (made.Any(f=>conflicts.Contains(f.SubmissionId)))
+                    if ((code == Stages.Gdc || (mc && !cavity)) ? g.Any(conflicts) : made.Any(conflicts))
                         check = WithConflict(check);
                     // R112 (Sonnet review L7): PT and FI show the setting deducted from their machining denominator (gross counts only).
                     if(dimension=="Stage") stage.Rows.Add([code,lost,d,mc?c:downstream && ProductionRules.Classify(made.Select(f=>f.Payload)) is ProductionRules.Basis.Gross ? Qty(picked) : null,rate,check]);
@@ -120,7 +116,7 @@ public sealed partial record ManagementReport
         // A read-only queue of exceptions from the selected approved facts.
         // Never infer a downstream machine link, move a posting or allocate it twice.
         var pending = (Tables.SingleOrDefault(t=>t.Name=="Daily reconciliation") ?? detail).Detail("Output exceptions",
-            "Day","Shift","Stage","Machine","Model / cavity","Category","Quantity","Check","Booking");
+            "Day","Shift","Stage","Cell","Machine","Model / cavity","Category","Quantity","Check","Booking");
         foreach (var code in new[]{Stages.Gdc,Stages.Machining})
         {
             bool gdc = code == Stages.Gdc;
@@ -140,7 +136,7 @@ public sealed partial record ManagementReport
                 var positive = made.Any(x=>x.Payload.Produced>0);
                 if (positive && (gdc || f.Payload.Category==RejectCategory.Setting || ProductionRules.Net(made,setting[k]) != 0)) continue;
                 var reason = positive || idle(f) || made.Any(x=>x.Payload.Produced==0) ? "Rejects at zero" : "Missing production";
-                pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,Machine(f.Payload),
+                pending.Rows.Add([f.ProductionDate.ToString("yyyy-MM-dd"),f.ShiftCode,code,gdc ? f.Payload.CastingCell : null,Machine(f.Payload),
                     Cavity(f.Payload),f.Payload.Category,f.Payload.Quantity,reason,f.SubmissionId.ToString()]);
             }
         }

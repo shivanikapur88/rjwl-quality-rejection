@@ -109,6 +109,7 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     HistoricalFixture: builder.Configuration.GetValue<bool>("Register:HistoricalFixture"),
     HoldBookingDays: builder.Configuration.GetValue<int?>("Register:HoldBookingDays"),
     // R112 (plant reply A3): plant time (HH:mm) by which the Section Incharge has published the day's allocation (10:00 when not set)
+    AllowPreviousAllocation: builder.Configuration.GetValue<bool>("Register:AllowPreviousAllocation"),
     DailyAssignmentBy: TimeOnly.TryParseExact(builder.Configuration["Register:DailyAssignmentBy"], "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
         System.Globalization.DateTimeStyles.None, out var dailyBy) ? dailyBy
         : string.IsNullOrWhiteSpace(builder.Configuration["Register:DailyAssignmentBy"]) ? null

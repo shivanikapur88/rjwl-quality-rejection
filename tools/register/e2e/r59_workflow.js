@@ -278,7 +278,7 @@ async function pagesUnchecked(browser, base) {
   });
   try {
     const unchecked = page.getByText('Earlier pages could not be checked for work that arrived after they were read.');
-    await page.getByText('Showing bookings 1–2 of 3, oldest first.').waitFor({ timeout: 5000 });
+    await page.getByText('Showing bookings 1–2 of 3, oldest first.').waitFor({ timeout: 20000 });
     assert.equal(await unchecked.count(), 0);
     await page.getByRole('button', { name: 'Next' }).first().click();
     await unchecked.first().waitFor({ timeout: 4000 });

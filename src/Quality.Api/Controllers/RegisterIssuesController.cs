@@ -47,6 +47,26 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
             record.RequiresReconciliation = revision == null || revision.EffectiveId != record.EffectiveId ||
                 revision.EffectiveVersion != record.EffectiveVersion;
         }
+        // Recover from an interrupted post-approval close without writing on GET.
+        // The hint grants no rights. Candidates and Finish repeat all checks.
+        if (ctx.ConfirmedRules && ctx.RegisterRole != RegisterRoles.Operator)
+        {
+            var waiting = list.Where(x=>x.Issue==8 && x.FinishedAt==null && x.Resolved!=null && x.Ref!=null);
+            foreach (var shop in waiting.GroupBy(x=>x.ShopId))
+            {
+                var approved = await store.HoldFamiliesAsync(shop.Key, shop.Min(x => x.Date), shop.Select(x => x.Ref!));
+                var byTag = approved.Where(s=>s.Kind==RegisterKinds.Rejection && s.AmendsSubmissionId==null &&
+                    !s.IsReversal && s.ApprovedPayload?.HoldTag!=null)
+                    .ToLookup(s=>s.ApprovedPayload!.HoldTag!.Trim(),StringComparer.OrdinalIgnoreCase);
+                foreach (var item in shop)
+                    foreach (var root in byTag[item.Ref!.Trim()])
+                        if (root.CreatedAt>=item.Created && await Match(item,root.SubmissionId) != null)
+                        {
+                            item.ClosurePending=true;
+                            break;
+                        }
+            }
+        }
         return Ok(list);
     }
 
@@ -150,7 +170,7 @@ public sealed class RegisterIssuesController(RegisterService register, MasterDbC
         var item = await Visible(ctx).AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Issue == 8);
         if (item == null) return NotFound();
         if (item.Resolved == null || item.FinishedAt != null) return Conflict();
-        var rows = await store.ListAsync(new RegisterQuery([item.ShopId], item.Date, null, null, null, null, 0));
+        var rows = await store.HoldFamiliesAsync(item.ShopId, item.Date, [item.Ref ?? ""]);
         var eligible = new List<HoldClosure.Candidate>();
         var used = (await db.RegisterIssues.Where(x=>x.ShopId==item.ShopId && x.Date>=item.Date && x.BookingId != null)
             .Select(x=>x.BookingId).ToListAsync()).ToHashSet();
