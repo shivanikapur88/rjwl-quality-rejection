@@ -13,29 +13,29 @@
       "detail": "[]"
     },
     {
-      "name": "op59.gdc starts the shift at GDC-CAST (shift B, the first not closed on 2026-12-11)",
+      "name": "op59.gdc starts the shift at GDC-CAST (shift C, the first not closed on 2026-12-11)",
       "ok": true,
       "detail": ""
     },
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"5908e250-49b8-4ae8-a1c8-5044e14029e2\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T15:18:10.1149334Z\",\"en"
+      "detail": "200 {\"id\":\"da8dce9a-c0eb-44cb-82b0-faf50c90b940\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-10T17:48:34.3547265Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"a69f955f-deb8-4db7-89ee-9a3eb38299e6\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T15:18:10.1484819Z\",\"e"
+      "detail": "200 {\"id\":\"f31eedb3-e2a1-4c1f-befd-2b19b4fe186d\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"C\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T17:48:34.3917272Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"8a7fc271-637c-4598-b0b0-eae2c08a3ea4\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T15:18:10.1829787Z\",\"en"
+      "detail": "200 {\"id\":\"9cfbc641-5f6f-447c-a3c5-f6c11e32be7a\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-10T17:48:34.424095Z\",\"end"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"56596af2-b8f4-4cd4-b555-b6b160e379bc\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-10T15:18:10.2366079Z\",\"en"
+      "detail": "200 {\"id\":\"a024d8c5-3ba0-42a8-b854-460857f363c1\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-10T17:48:34.4624028Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -88,7 +88,12 @@
       "detail": ""
     },
     {
-      "name": "booked: 3B rework · Welding · Weld fault 1 · 2 operations, 1 booking",
+      "name": "booked: 3B rework · Welding · Weld fault 1 · weld 1 of 2, its own booking",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: 3B rework · Welding · Weld fault 1 · weld 2 of 2, its own booking",
       "ok": true,
       "detail": ""
     },
@@ -98,7 +103,12 @@
       "detail": ""
     },
     {
-      "name": "booked: worked example: PT finds a defect · two welds (4 · Welding · Weld fault 2)",
+      "name": "booked: worked example: PT finds a defect · weld 1 of 2 (4 · Welding · Weld fault 2), its own punch",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "booked: worked example: PT finds a defect · weld 2 of 2 (4 · Welding · Weld fault 2), its own punch",
       "ok": true,
       "detail": ""
     },
@@ -138,6 +148,11 @@
       "detail": "400 \"Fill fault 1\" is not a phenomenon of Welding in the G3B4 matrix."
     },
     {
+      "name": "refused: two welds in one booking (R74: each weld is its own booking)",
+      "ok": true,
+      "detail": "400 Each welding operation is its own booking: this entry says 2 welding operations. Book one weld here, then punch each further weld of the wheel as a new booking, so each gets its own PASS or FAIL. Nothing was saved."
+    },
+    {
       "name": "maker: rework at machining offers booking points 3A and 3B",
       "ok": true,
       "detail": ""
@@ -149,6 +164,11 @@
     },
     {
       "name": "maker: Welding at 3B–4 offers its seven phenomena, numbered 1–7",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "maker: a welding punch is one weld (R74): no number box, the note says to punch again for each further weld",
       "ok": true,
       "detail": ""
     },
@@ -213,14 +233,69 @@
       "detail": ""
     },
     {
+      "name": "R74 verifier (browser): the screen starts on \"Summary by model and defect\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "R74 verifier (browser): the row columns are Model, Defect, Total entries, Verified OK, Returned NG, Pending",
+      "ok": true,
+      "detail": "Date | Shift | Point | Model | Defect | Total entries | Verified OK | Returned NG | Pending | "
+    },
+    {
+      "name": "R74 verifier (browser): the 3B weld row counts 2 bookings, 0 verified, 0 returned, 2 pending",
+      "ok": true,
+      "detail": "Fri, 11 Dec 2026 | C | 3B | SYN-MODEL-R59 | Welding · Weld fault 1 | 2 | 0 | 0 | 2 | Open"
+    },
+    {
+      "name": "R74 verifier (browser): each of the 2 weld bookings has a checkbox labelled by its booking",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "R74 verifier (browser): Space selects a booking; the count says 1 of 2",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: r74_verifier_rows_selection fits the tablet without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r74_verifier_rows_selection_tablet.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: r74_verifier_rows_selection fits the phone without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r74_verifier_rows_selection_phone.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: R74 summary rows with a row open and a booking selected has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "R74 verifier (browser): Clear selection decides nothing",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "verifier: MR+CRAM shows only machining bookings (3A and 3B), none from GDC or Post Operations",
       "ok": true,
       "detail": "4 rows of the R59 model, 4 in all"
     },
     {
-      "name": "verifier: the 3B rework row shows 2 operations from 1 booking",
+      "name": "verifier: the 3B rework row shows 2 operations from 2 bookings (R74: one weld per booking)",
       "ok": true,
-      "detail": "Fri, 11 Dec 2026 B 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
+      "detail": "Fri, 11 Dec 2026 C 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 2 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",
@@ -313,7 +388,17 @@
       "detail": "2 grouped"
     },
     {
-      "name": "verifier (browser): the 3B weld booking is listed under Rework awaiting PASS/FAIL",
+      "name": "verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart (R74)",
+      "ok": true,
+      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Fri, 11 Dec 2026 · shift C · punched by Synthetic Maker Machining Entry 5e3a18"
+    },
+    {
+      "name": "layout: r74_si_two_weld_punches fits the tablet without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r74_si_two_weld_punches_tablet.jpg",
       "ok": true,
       "detail": ""
     },
@@ -343,6 +428,21 @@
       "detail": ""
     },
     {
+      "name": "R74 HOD (browser): the row columns are Model, Defect, Total, Verified, Approved, Pending approval, Returned",
+      "ok": true,
+      "detail": "Date | Shift | Point | Model | Defect | Total | Verified | Approved | Pending approval | Returned | "
+    },
+    {
+      "name": "R74 HOD (browser): the verified GDC row reads Total 2, Verified 2, Approved 0, Pending approval 2, Returned 0",
+      "ok": true,
+      "detail": "Fri, 11 Dec 2026 | C | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 0 | 2 | 0 | Open"
+    },
+    {
+      "name": "no stray null/undefined on r74_hod_rows_before_approval_desktop.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "HOD (browser): the verified row offers \"Approve all 2 bookings\"",
       "ok": true,
       "detail": ""
@@ -368,6 +468,11 @@
       "detail": "2 grouped"
     },
     {
+      "name": "R74 HOD (browser): after approval the row reads Total 2, Verified 2, Approved 2, Pending approval 0, Returned 0",
+      "ok": true,
+      "detail": "Fri, 11 Dec 2026 | C | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 2 | 0 | 0 | Open"
+    },
+    {
       "name": "no script errors in the HOD session",
       "ok": true,
       "detail": ""
@@ -375,12 +480,12 @@
     {
       "name": "sheets: incomplete while bookings wait, and the waiting count is named",
       "ok": true,
-      "detail": "12 bookings awaiting verification"
+      "detail": "14 bookings awaiting verification"
     },
     {
-      "name": "approval: the 14 R59 bookings (by ID) are exactly the entries on 2026-12-11, each approved; nothing else was decided",
+      "name": "approval: the 16 R59 bookings (by ID) are exactly the entries on 2026-12-11, each approved; nothing else was decided",
       "ok": true,
-      "detail": "14 booked, 14 on the day, 14 approved; "
+      "detail": "16 booked, 16 on the day, 16 approved; "
     },
     {
       "name": "sheets: on 2026-12-11 every row is the R59 model's (no walkthrough booking on the R59 day)",
@@ -418,9 +523,9 @@
       "detail": ""
     },
     {
-      "name": "rework report: 3B two welds (1 booking) and the PT example two welds (1 booking), operations beside bookings",
+      "name": "rework report: 3B two welds (2 bookings) and the PT example two welds (2 bookings), operations beside bookings",
       "ok": true,
-      "detail": "[[\"3B\",2,1,\"unmapped\"],[\"4\",2,1,\"unmapped\"]]"
+      "detail": "[[\"3B\",2,2,\"unmapped\"],[\"4\",2,2,\"unmapped\"]]"
     },
     {
       "name": "bridge: Warm-Up, Setting usage, Total rejection and RCM are separate lines that name their DPR measure",
@@ -463,14 +568,14 @@
       "detail": "1 rows"
     },
     {
-      "name": "management: on 2026-12-11 the S1/S2 table shows R59's own figures (the API's rows for that day; 14 bookings in all)",
+      "name": "management: on 2026-12-11 the S1/S2 table shows R59's own figures (the API's rows for that day; 16 bookings in all)",
       "ok": true,
-      "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"14\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"14\"]]}"
+      "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"16\"]]}"
     },
     {
-      "name": "management: on 2026-12-11 the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 14 bookings), on screen and in the API",
+      "name": "management: on 2026-12-11 the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 16 bookings), on screen and in the API",
       "ok": true,
-      "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"14\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"14\"]],\"booked\":14}"
+      "detail": "{\"shown\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"api\":[[\"Unresolved\",\"11\",\"4\",\"16\"]],\"booked\":16}"
     },
     {
       "name": "axe: management period with the populated shift-map table has no serious or critical WCAG 2.1 AA violation",
@@ -517,7 +622,7 @@
     {
       "file": "r59_maker_rework_cause_picker_tablet.jpg",
       "view": "tablet",
-      "desc": "Maker at machining: booking point 3B → operation (numbered within group 3B–4) → phenomenon (numbered within Welding) → number of operations; where the work was done is optional and kept apart"
+      "desc": "Maker at machining: booking point 3B → operation (numbered within group 3B–4) → phenomenon (numbered within Welding); a welding punch is one weld (R74), so no number is asked; where the work was done is optional and kept apart"
     },
     {
       "file": "r59_maker_rework_cause_picker_phone.jpg",
@@ -530,9 +635,19 @@
       "desc": "Maker at machining: a reject names its booking point: MR and SETTING at 3A, CRAM at 3B"
     },
     {
+      "file": "r74_verifier_rows_selection_tablet.jpg",
+      "view": "tablet",
+      "desc": "Section Incharge (R74): the summary row in bookings (Total entries, Verified OK, Returned NG, Pending) opened, one weld booking selected by keyboard"
+    },
+    {
+      "file": "r74_verifier_rows_selection_phone.jpg",
+      "view": "phone",
+      "desc": "The same row and selection on a phone"
+    },
+    {
       "file": "r59_verifier_operations_vs_bookings_desktop.jpg",
       "view": "desktop",
-      "desc": "Verifier (Section Incharge), review group MR+CRAM: booking point per row; the 3B rework row counts 2 operations from 1 booking, apart from the 3B CRAM reject in wheels"
+      "desc": "Verifier (Section Incharge), review group MR+CRAM: booking point per row; the 3B rework row counts 2 operations from 2 bookings (one weld each, R74), apart from the 3B CRAM reject in wheels"
     },
     {
       "file": "r59_verifier_operations_vs_bookings_tablet.jpg",
@@ -560,9 +675,19 @@
       "desc": "Section Incharge: the group was sent, the answer was lost (503); confirmation pending, kept on the tablet, with Check the pending group"
     },
     {
+      "file": "r74_si_two_weld_punches_tablet.jpg",
+      "view": "tablet",
+      "desc": "Section Incharge (R74): two welds of the same wheel are two punches, each with its own PASS or FAIL, told apart by entry number and punch time"
+    },
+    {
       "file": "r59_verifier_rework_pass_desktop.jpg",
       "view": "desktop",
       "desc": "Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry"
+    },
+    {
+      "file": "r74_hod_rows_before_approval_desktop.jpg",
+      "view": "desktop",
+      "desc": "HOD (R74): the summary rows in bookings; the GDC row has 2 verified, both awaiting approval"
     },
     {
       "file": "r59_hod_group_approve_desktop.jpg",

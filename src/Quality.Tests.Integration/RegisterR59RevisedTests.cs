@@ -82,13 +82,13 @@ public sealed partial class RegisterTests
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
         foreach (var _ in Enumerable.Range(0, 3)) await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.WarmUp, "GDC", "GDC", 1, model: fl.Model, die: fl.Die1));
         foreach (var _ in Enumerable.Range(0, 2)) await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", 1, "Cold Shot", model: fl.Model, die: fl.Die1));
-        await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rework, Matrix("G12", "1", "WELD", "Weld fault 1", 2, fl.Model, Stages.Gdc));   // RCM: 2 operations
+        foreach (var _ in Enumerable.Range(0, 2)) await Punch(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rework, Matrix("G12", "1", "WELD", "Weld fault 1", 1, fl.Model, Stages.Gdc));   // RCM: 2 operations, R74 one weld per punch
         await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.Setting, "MC", "MC", 4, model: fl.Model));
         await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 1", 1, fl.Model, Stages.Machining));
 
         var before = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("figures");
-        Assert.Equal((0, 5, 8, 0), (before.GetProperty("rejectedApproved").GetInt32(), before.GetProperty("rejectedAwaitingSignOff").GetInt32(),   // 3 Warm-Up + 2 casting; setting 0
-            before.GetProperty("awaitingVerification").GetInt32(), before.GetProperty("awaitingApproval").GetInt32()));                         // eight bookings to verify
+        Assert.Equal((0, 5, 9, 0), (before.GetProperty("rejectedApproved").GetInt32(), before.GetProperty("rejectedAwaitingSignOff").GetInt32(),   // 3 Warm-Up + 2 casting; setting 0
+            before.GetProperty("awaitingVerification").GetInt32(), before.GetProperty("awaitingApproval").GetInt32()));                         // nine bookings to verify (RCM is two one-weld punches)
 
         await VerifyThenApproveAll(fl.SupA, fl.Pqm, fl.Gdc, D, "A");
         await VerifyThenApproveAll(fl.SupA, fl.Pqm, fl.Cnc, D, "A");
@@ -229,8 +229,8 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 3, 10);
         await using var fl = await FloorAsync(D, "R59R7", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        // the worked example: PT finds it, two welds; the result is recorded on the rework booking, the scrap (if any) where it is found
-        var w = await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 2", 2, fl.Model, Stages.Machining) with { CatalogueVersion = 59 });
+        // the worked example (R74: welding is one weld per booking, so this two-operation booking is machining; the per-weld example is R74_A): the result is recorded on the rework booking, the scrap (if any) where it is found
+        var w = await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "MACHINING", "Machining fault 2", 2, fl.Model, Stages.Machining) with { CatalogueVersion = 59 });
         Assert.Equal(HttpStatusCode.Created, w.Status);
         var rej = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, Rej(fl.M1, RejectCategory.MR, "MC", "MC", 1, "CHATTERING", model: fl.Model, die: fl.Die1));
         async Task<JsonElement> Sub(Guid id) => (await Get(fl.Pqm, $"/api/register/submissions/{id}")).Body.GetProperty("submission");

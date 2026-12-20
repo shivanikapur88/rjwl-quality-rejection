@@ -5,22 +5,24 @@
     "2026-12-09",
     "2026-12-10"
   ],
-  "shift": "B",
+  "shift": "C",
   "bookingIds": [
-    "550c55de-0dac-471a-ad29-0e4175af2b45",
-    "b8dc26ff-3caa-4b76-8a24-23c51e1be861",
-    "93510a35-d5b5-49c1-8424-279ac6eb5891",
-    "2a032060-28c9-458d-bee4-2efc90779c8d",
-    "cb175940-61fd-4671-9b1b-0c4baa65fc4f",
-    "c3aee35d-05bf-49fb-9d3d-86c397bc55c0",
-    "05fb3e00-94df-4337-bde1-377b825c4b6d",
-    "7824388b-1881-42e4-a89c-75cc7c2ea058",
-    "a6dade4d-3ef4-4b7a-aa09-de61c4d1e075",
-    "d70a1a00-8818-42e4-86c6-74b048f35f82",
-    "9550f5ec-3c6a-4ac5-a067-055d5a737c80",
-    "3ab43658-a610-4119-90d6-36c1ab565825",
-    "37473a4c-ae2d-402c-93c7-6186220244b9",
-    "838b1b9a-23a7-4585-beb0-acba1929334c"
+    "75a4df07-f6a4-4058-a931-1756c755f691",
+    "92ab8162-a219-41e2-8cc6-1092409f4c08",
+    "17a16ca7-cba3-4b30-8fb0-169db61e0241",
+    "61672513-a9b5-48c4-aa47-373c6c3fe923",
+    "2fa18ceb-49a1-4366-9c05-324806221dc7",
+    "605416e5-45da-4f92-a76c-c41aa1c8dbf4",
+    "885dcbd2-661a-4ebd-99c9-af6ca8a13542",
+    "3e6549b0-53e9-4aff-b5bc-40e03c18876c",
+    "e69020eb-877c-49b1-b0be-b479823b5846",
+    "9dd09df2-43bd-4156-bd53-72dce4a1401a",
+    "5e3a18c6-b22b-4b66-a15f-13eb6ffa5af2",
+    "446183f8-3fd3-4186-9b29-b1e4252d2cf2",
+    "c0e7d3ec-503c-4fb1-a5ba-81476eaaa553",
+    "860b26df-6466-487f-87ed-fdc954a6feb0",
+    "9a97c777-f4d0-4a3e-b452-ace1567eff84",
+    "d0c665b9-1558-4710-86ae-923444beb50a"
   ],
   "bookings": [
     "1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -33,9 +35,11 @@
     "3A Machining MR · CHATTERING 1, cavity S2 (MR needs the cavity)",
     "3A Machining MR · SETTING usage 1 (adds 0 to MR, CR and total rejection)",
     "3B Machining CRAM · AIR LEAKAGE 1",
-    "3B rework · Welding · Weld fault 1 · 2 operations, 1 booking",
+    "3B rework · Welding · Weld fault 1 · weld 1 of 2, its own booking",
+    "3B rework · Welding · Weld fault 1 · weld 2 of 2, its own booking",
     "4 PT CRAM · POROSITY 1 (casting day and shift kept)",
-    "worked example: PT finds a defect · two welds (4 · Welding · Weld fault 2)",
+    "worked example: PT finds a defect · weld 1 of 2 (4 · Welding · Weld fault 2), its own punch",
+    "worked example: PT finds a defect · weld 2 of 2 (4 · Welding · Weld fault 2), its own punch",
     "5 FI CRAM · PAINT PEEL OFF 1"
   ],
   "status": "awaiting_reconciliation",
@@ -146,7 +150,7 @@
       "phenomenon": "Weld fault 1",
       "phenomenonNo": 1,
       "operations": 2,
-      "bookings": 1,
+      "bookings": 2,
       "dpr": "unmapped"
     },
     {
@@ -159,7 +163,7 @@
       "phenomenon": "Weld fault 2",
       "phenomenonNo": 2,
       "operations": 2,
-      "bookings": 1,
+      "bookings": 2,
       "dpr": "unmapped"
     }
   ],

@@ -56,7 +56,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 12, 1);
         await using var fl = await FloorAsync(D, "R67A", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        RegisterPayload W(int q) => Matrix("G3B4", "3B", "WELD", "Weld fault 1", q, fl.Model, Stages.Machining);
+        RegisterPayload W(int q) => Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", q, fl.Model, Stages.Machining);
         var p = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var q = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var c = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
@@ -129,7 +129,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 12, 2);
         await using var fl = await FloorAsync(D, "R67B", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        RegisterPayload W(int q) => Matrix("G3B4", "3B", "WELD", "Weld fault 1", q, fl.Model, Stages.Machining);
+        RegisterPayload W(int q) => Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", q, fl.Model, Stages.Machining);
         var r = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var pass = await Outcome(fl.SupA, r, 1, Decisions.ReworkPass, null);
         Assert.True(pass.Status == HttpStatusCode.OK, pass.ToString());
@@ -164,7 +164,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 12, 3);
         await using var fl = await FloorAsync(D, "R67C", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        RegisterPayload W(int q) => Matrix("G3B4", "3B", "WELD", "Weld fault 1", q, fl.Model, Stages.Machining);
+        RegisterPayload W(int q) => Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", q, fl.Model, Stages.Machining);
         var fifty = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var fiftyOne = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var stranger = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
@@ -213,7 +213,7 @@ public sealed partial class RegisterTests
         var D = new DateOnly(2034, 12, 4);
         await using var fl = await FloorAsync(D, "R67D", levels: 2, plantPunch: true);
         Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
-        RegisterPayload W(int q) => Matrix("G3B4", "3B", "WELD", "Weld fault 1", q, fl.Model, Stages.Machining);
+        RegisterPayload W(int q) => Matrix("G3B4", "3B", "MACHINING", "Machining fault 1", q, fl.Model, Stages.Machining);
         var r = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var stranger = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));
         var legacy = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, W(1));

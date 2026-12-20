@@ -269,6 +269,36 @@ public static class PunchRules
     }
 }
 
+/// <summary>R74 (plant rule, per-weld booking): each welding operation is its own booking. The Section Incharge records PASS or FAIL
+/// per operation, so the same wheel welded twice is two punches, each with its own result. Welding is the matrix operation codes of
+/// <c>Register:WeldingOperations</c> (the synthetic catalogue's <c>WELD</c> in groups 1–2, 3B–4 and 5, RCM welding included) or the
+/// earlier stages' "Welding" operation. Other rework keeps its number of operations. New welding work (a punch, a correction or a
+/// rebook to welding, an amendment that books welding) is ONE operation; an earlier record of several welds in one booking keeps
+/// its count when it is corrected, rebooked or amended (never split after the fact), and may be corrected to one weld; any other
+/// count is refused. On with the plant workflow unless <c>Register:OneWeldPerBooking</c> says otherwise.</summary>
+public static class WeldRules
+{
+    public const string Code = "weld_one_operation", AggregateCode = "weld_aggregate_count";
+    public static bool IsWelding(RegisterOptions o, string kind, RegisterPayload? p) =>
+        kind == RegisterKinds.Rework && p is not null && (BookingPoints.IsReworkGroup(p.ReworkStage)
+            ? p.ReworkOperation is { } op && o.WeldingOps.Contains(op, StringComparer.Ordinal)
+            : p.ReworkOperation == "Welding");
+    /// <summary>Several welds in one booking, as booked before per-weld booking (kept as booked; shown as such).</summary>
+    public static bool IsAggregate(RegisterOptions o, string kind, RegisterPayload? p) => IsWelding(o, kind, p) && p!.Operations is > 1;
+    /// <summary>Why this payload may not be stored (null when it may): the refusal's code, sentence and its number (sent as the
+    /// refusal's argument, so the screen shows it from its own template). <paramref name="before"/>: the version it replaces (a
+    /// correction or rebook) or the posted booking it amends; null for a new punch.</summary>
+    public static (string Code, string Message, string Arg)? Check(RegisterOptions o, string kind, RegisterPayload p, RegisterPayload? before = null)
+    {
+        if (!o.OneWeldPerBooking || !IsWelding(o, kind, p) || p.Operations is not int n || n <= 1) return null;
+        if (IsAggregate(o, kind, before) && before!.Operations == n) return null;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        return IsAggregate(o, kind, before)
+            ? (AggregateCode, $"This booking is an earlier record of {before!.Operations} welding operations in one booking, kept as booked. Its number of operations stays {before.Operations}, or is corrected to 1 if only one weld was done; book any other weld as a new punch. Nothing was saved.", before.Operations!.Value.ToString(inv))
+            : (Code, $"Each welding operation is its own booking: this entry says {n} welding operations. Book one weld here, then punch each further weld of the wheel as a new booking, so each gets its own PASS or FAIL. Nothing was saved.", n.ToString(inv));
+    }
+}
+
 /// <summary>Model and die on an entry: casting production (when it ran), warm-up, casting and CRAM rejects carry the model and
 /// the die (cavity) that cast the wheel; machining production, MR and setting carry the model. The die must be the model's.</summary>
 public static class RegisterMasterRules

@@ -241,15 +241,15 @@ public sealed partial class RegisterTests
             .Select(v => v.GetProperty("submission").GetProperty("submissionId").GetGuid()).ToList();
         async Task<Guid> Approved(string fault)
         {
-            var w = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", fault, 1, fl.Model, Stages.Machining));
+            var w = await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "MACHINING", fault, 1, fl.Model, Stages.Machining));
             Assert.Equal(HttpStatusCode.OK, (await Decide(fl.SupA, w, 1, Decisions.Verify)).Status);
             Assert.Equal(HttpStatusCode.OK, (await Decide(fl.Pqm, w, 1, Decisions.Approve)).Status);
             return w;
         }
-        var kept = await Approved("Weld fault 1");
-        var amended = await Approved("Weld fault 2");
-        var reversed = await Approved("Weld fault 3");
-        var adj = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "WELD", "Weld fault 2", 2, fl.Model, Stages.Machining), amends: amended, reason: "recount");
+        var kept = await Approved("Machining fault 1");
+        var amended = await Approved("Machining fault 2");
+        var reversed = await Approved("Machining fault 3");
+        var adj = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, Matrix("G3B4", "3B", "MACHINING", "Machining fault 2", 2, fl.Model, Stages.Machining), amends: amended, reason: "recount");
         Assert.True(adj.Status == HttpStatusCode.Created, adj.ToString());
         var rev = await Submit(fl.SupA, "MC-LINE", D, "A", RegisterKinds.Rework, new RegisterPayload(), amends: reversed, reversal: true, reason: "double count");
         Assert.True(rev.Status == HttpStatusCode.Created, rev.ToString());
