@@ -12,6 +12,8 @@ SQLCMD="$SQLCMD" bash "$ROOT/tools/create-test-databases.sh" QRREG ON > "$OUT/da
 export ConnectionStrings__Master="$QR_SQL;Database=QRREG_Master" ConnectionStrings__GdcEntries="$QR_SQL;Database=QRREG_Gdc" ConnectionStrings__CncEntries="$QR_SQL;Database=QRREG_Cnc"
 export ConnectionStrings__PreEntries="$QR_SQL;Database=QRREG_Master" ConnectionStrings__FinalEntries="$QR_SQL;Database=QRREG_Master"
 export Jwt__Key="synthetic-e2e-signing-key-0123456789-abcdefgh" Bootstrap__AdminEmployeeCode=ADM001 Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='Synthetic-Admin-2026!'
+# R55: the walkthrough exercises the earlier one-step review; the two-level workflow has its own checks (r55_workflow.js)
+export Register__ApprovalLevels=1
 export Register__SyntheticData=true Register__Enabled=true ASPNETCORE_URLS=http://127.0.0.1:5091 ASPNETCORE_ENVIRONMENT=Development
 (cd "$ROOT/src/Quality.Api" && exec dotnet bin/Debug/net10.0/Quality.Api.dll > "$OUT/api.log" 2>&1) & API=$!
 trap 'kill "$API" 2>/dev/null || true; wait "$API" 2>/dev/null || true' EXIT

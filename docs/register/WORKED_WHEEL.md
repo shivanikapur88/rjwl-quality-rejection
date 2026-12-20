@@ -1,10 +1,10 @@
-# W-201 · one wheel, two welds
+# PT → FI · one wheel, two welds
 
-Open the [offline rehearsal](../../tools/register/booking-preview/index.html) in a browser and select **Plant decisions → Trace one wheel from PT to the DPR**. All figures are synthetic. In the downloadable pack, open **Booking rehearsal.html**. All five example workbooks use the register's DPR export format.
+Open the [offline rehearsal](../../tools/register/booking-preview/index.html) in a browser and select **Plant decisions → Worked example PT → FI** (also shown on the Management screen). All figures are synthetic. In the downloadable pack, open **Booking rehearsal.html**. All five example workbooks use the register's DPR export format.
 
 ## Trace the wheel
 
-On 1 May 2031, PT observes a casting-origin defect on W-201, model SYN-MODEL-A. Rework performs two PT welding operations on that wheel. On 2 May FI examines it. Both days have 100 wheels cast and 100 machined. There are no other rejects. The trial reference W-201 links the observations for discussion; the plant will decide whether a wheel mark, tag, tray or lot is available on each shift.
+On 1 May 2031, PT observes a casting-origin defect on one wheel of model SYN-MODEL-A. Rework performs two PT welding operations on that wheel. On 2 May FI examines it. Both days have 100 wheels cast and 100 machined. There are no other rejects. R55 (plant, 7 Dec): there is no wheel reference on the booking screens. PT and FI record the casting date and shift instead, and the register links the two bookings only through those and the model; whether a shop-floor mark is ever needed stays an open question in [PLANT_DECISIONS_R55.md](PLANT_DECISIONS_R55.md).
 
 | Booking point | What to inspect |
 |---|---|

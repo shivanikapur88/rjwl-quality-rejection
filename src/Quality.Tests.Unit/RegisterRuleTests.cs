@@ -23,6 +23,24 @@ public sealed class RegisterRuleTests
         Rej(D1, RejectCategory.WarmUp, 2), Rej(D1, RejectCategory.Setting, 1), Rej(D1, RejectCategory.Casting, 1), Rej(D1, RejectCategory.MR, 1, 21), Rej(D1, RejectCategory.CRAM, 2),
     ];
 
+    /// <summary>R55 (plant, 7 Dec): a reject found at PT or FI books no machine and may carry the casting date and shift; a
+    /// reject found in machining still needs its machine and never carries a casting date.</summary>
+    [Fact]
+    public void R55_PT_and_FI_rejects_book_casting_date_and_shift_instead_of_a_machine()
+    {
+        RegisterPayload Cram(string found, int? machine = null, DateOnly? cast = null, string? shift = null) => new()
+        { MachineId = machine, Quantity = 1, Category = RejectCategory.CRAM, DetectionStage = found, SourceStage = Stages.Gdc, Defect = "D", CastingDate = cast, CastingShift = shift };
+        var cast = new DateOnly(2031, 6, 1);
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.PreTreatment, cast: cast, shift: "S2")));
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S1")));
+        Assert.Empty(RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final)));   // the server accepts it; the two-level screen asks for both
+        Assert.Contains("Choose the machine.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining)));
+        Assert.Contains("The casting date and shift are recorded on rejects found at PT or FI.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Machining, machine: 1, cast: cast)));
+        Assert.Contains("Choose the casting shift.", RegisterValidation.Validate(RegisterKinds.Rejection, Cram(Stages.Final, cast: cast, shift: "S 1")));
+        // a null field is not written, so an entry saved before R55 keeps the same payload hash (and approval signature)
+        Assert.DoesNotContain("castingShift", Cram(Stages.Machining, machine: 1).ToJson());
+    }
+
     [Fact]
     public void Walkthrough_day_one_is_7_percent_with_CR_MR_CRAM_split()
     {

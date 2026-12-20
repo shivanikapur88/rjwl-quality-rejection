@@ -1,0 +1,15 @@
+R55 checks (synthetic data, Chromium, real register screens, mocked loopback answers)
+
+tools/register/e2e/r55_workflow.js, run by b14_recovery.js and alone with ONLY=<check>:
+  verifier   PASS  summary of 10 bookings in one row, filters kept, drill-down, Wrong Entry with a reason returns one entry, Correct Entry
+  approver   PASS  verified entries only, Approve / Return of the exact verified version, the verifier cannot approve their own
+  management PASS  the three figures and the line below them
+  maker      PASS  own summary by model and state, returned note with the reason, Save and book the next (clear only after a durable save), Enter = Save
+
+Stray "null" under a new booking form (found by the walkthrough's stray-text check in the first full run of this round, 285 of 286):
+  maker check, new assert "a new form shows no stray null line"
+    on 1981443 (first R55 commit) : FAIL maker a new form shows no stray "null" line (no saved note yet)
+    on a37cf8a (fix)              : PASS maker
+
+Rehearsal mock-up (tools/register/booking-preview, tools/register/e2e/booking_preview.js, name list from outside Git via RJWL_NAME_SCAN):
+  PASS, name check run.
