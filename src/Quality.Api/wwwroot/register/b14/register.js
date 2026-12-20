@@ -40,13 +40,22 @@
   /** R52 (Fable UI/UX F01): the outcome of a Close is also kept on the handover card drawn next (a toast goes after 5 seconds).
    *  R53 (Astra H2): the note is bound to the sign-in visit, the stint the Close was for and the Close's number; it is shown once,
    *  on the next handover card or shift screen of that same stint (never on another stint's or another person's screen). */
-  function closeSay(msg, kind, stint, token) { toast(msg); S.closeNote = { text: tr(msg), kind: kind || 'bad', visit: S.visit, stint: stint ?? null, token: token ?? null }; }
-  /** R53 (Astra H2): the kept Close outcome, if it belongs to this visit and to the stint on screen; it is shown once. */
+  //  R54 (Astra L1): the note stays on every redraw of that stint's screens until the Close it is about is settled (or the stint ends),
+  //  a newer Close message replaces it, or the person presses OK; it is announced (role alert) only the first time it is drawn.
+  function closeSay(msg, kind, stint, token) { toast(msg); S.closeNote = { text: tr(msg), kind: kind || 'bad', visit: S.visit, stint: stint ?? null, token: token ?? null, shown: false }; }
+  /** R54 (Astra L1): the kept note goes when the Close it is about (its number, or its stint) is settled. */
+  function settleCloseNote(token, stint) {
+    const said = S.closeNote;
+    if (said && ((token && said.token === token) || (stint !== null && stint !== undefined && said.stint === stint))) S.closeNote = null;
+  }
+  /** R53 (Astra H2): the kept Close outcome, if it belongs to this visit and to the stint on screen. */
   function takeCloseNote() {
     const said = S.closeNote, stint = S.ctx && S.ctx.openShift ? S.ctx.openShift.id : null;
     if (!said || said.visit !== S.visit || (said.stint !== null && said.stint !== stint)) return null;
-    S.closeNote = null;
-    return el('p', { id: 'closeNote', class: 'note ' + (said.kind === 'info' ? '' : said.kind), role: 'alert', text: said.text });
+    const first = !said.shown; said.shown = true;
+    const p = el('p', { id: 'closeNote', class: 'note ' + (said.kind === 'info' ? '' : said.kind), role: first ? 'alert' : null, text: said.text },
+      ' ', el('button', { type: 'button', class: 'btn', id: 'closeNoteOk', text: 'OK', 'aria-label': 'OK, hide this message', onclick: () => { if (S.closeNote === said) S.closeNote = null; p.remove(); } }));
+    return p;
   }
   /** R53 (Astra H1): the context and the calendar of the same answer are applied together, whenever the app reads them. */
   function applyContext(res) {
@@ -74,7 +83,9 @@
   }
   // R53 (Fable UI/UX F13): the shift screen's send buttons follow the network (it holds nothing being typed, so it is drawn again)
   const netRedraw = () => { if (S.session && S.ctx && S.ctx.registerRole === 'Operator' && S.view === 'shift') renderShift(); };
-  window.addEventListener('online', () => { setNet(true); if (S.session && S.offline) start(); else { netRedraw(); flush(); } });
+  // R54 (Astra H2): back online after an offline reload: the context and the queue are read again, and a form being typed or being saved
+  // stays on screen (start() redraws only when no form is open)
+  window.addEventListener('online', () => { setNet(true); if (S.session && S.offline) start({ keepForm: true }); else { netRedraw(); flush(); } });
   window.addEventListener('offline', () => { setNet(false); netRedraw(); });
 
   // ---------------------------------------------------------------- session and API
@@ -214,7 +225,7 @@
     // B4 (Astra H7): a download or upload started by the previous person is cancelled and can no longer act on this screen
     for (const c of S.aborts || []) { try { c.abort(); } catch { } }
     S.aborts = new Set();
-    Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null });
+    Object.assign(S, { session: null, ctx: null, cal: null, entries: [], entriesFor: null, entriesError: false, entriesAt: null, outbox: [], view: '', q: null, list: [], dayList: [], counts: null, totals: null, offline: null });
     clearTimeout(retryTimer); backoff = 5000;
   }
 
@@ -284,15 +295,18 @@
   const owner = () => Outbox.ownerKey(S.session ? S.session.userId : 'none');
 
   // ---------------------------------------------------------------- start-up
-  async function start() {
+  async function start(opts) {
     if (S.halt) return;   // B12 (Astra H1): the files are not one build: nothing starts (no sign-in, no queue, no send)
     $('login').hidden = true;
     // B6 (Astra H2): everything start() draws belongs to this visit; after a sign-out or another sign-in it stops
     const v = S.visit, here = () => v === S.visit && !!S.session;
+    // R54 (Astra H2): on reconnect, a form on screen (typed values, or a Save in progress) is never replaced
+    const keepForm = () => !!(opts && opts.keepForm) && S.view === 'form' && !!document.querySelector('#app form');
     let res;
     try { res = await call('/api/register/context'); }
     catch (e) {
       if (!here()) return;
+      if (keepForm()) return;   // R54 (Astra H2): still no context: the form and its values stay; the next reconnect tries again
       // B4: only the register's own sign-in is dropped; a dashboard session in this tab stays (Back to dashboard is offered)
       if (e.code === 'no_register_role') { try { sessionStorage.removeItem(SKEY); } catch { } resetPersonState(); showLogin('This account has no register role. Ask the administrator.'); return; }
       // B7 (Astra H7): the register is switched off on this server, or limited to the people of a supervised trial
@@ -301,7 +315,13 @@
       const kept = e.network ? await Outbox.getContext(owner()).catch(() => null) : null;
       if (!here()) return;
       if (kept && kept.value && kept.value.ctx && kept.value.ctx.registerRole === 'Operator' && kept.value.ctx.userId === S.session.userId) {
-        Object.assign(S, { ctx: kept.value.ctx, cal: kept.value.cal, catalogue: kept.value.catalogue || {}, models: kept.value.models || [], offline: kept.savedAt });
+        // R54 (Astra H3): a stint this tablet handed over is never restored as open (the Close retires it in the kept context too;
+        // this also covers a context kept by an older build)
+        const closed = await Outbox.closedVisits(owner()).catch(() => []);
+        if (!here()) return;
+        let ctx = kept.value.ctx;
+        if (ctx.openShift && closed.includes(ctx.openShift.id)) ctx = Object.assign({}, ctx, { openShift: null });
+        Object.assign(S, { ctx, cal: kept.value.cal, catalogue: kept.value.catalogue || {}, models: kept.value.models || [], offline: kept.savedAt });
         $('who').textContent = `${S.ctx.displayName} · ${tr(roleLabel(S.ctx.registerRole))}`;
         $('signout').hidden = false; $('app').hidden = false;
         S.durable = await Outbox.durable();
@@ -326,7 +346,12 @@
     const [cat, models] = await Promise.all([call('/api/register/catalogue').catch(() => ({})), call('/api/register/models').catch(() => [])]);
     if (!here()) return;
     S.catalogue = cat || {}; S.models = models || [];
-    if (S.ctx.registerRole === 'Operator') { await keepContext(); await operatorHome(); flush(); }
+    if (S.ctx.registerRole === 'Operator') {
+      await keepContext();
+      if (!here()) return;
+      if (keepForm()) { flush(); return; }   // R54 (Astra H2): the open form keeps its values; its Save checks the stint it was opened for
+      await operatorHome(); flush();
+    }
     else { S.q = defaultQuery(); go(hashView() || (S.ctx.registerRole === 'Management' ? 'morning' : 'review')); }
   }
   /** M5: keep this person's shift context on the tablet for an offline reload (never another person's; removed at sign-out). */
@@ -433,6 +458,16 @@
       savedAt: new Date().toISOString(), rev: Outbox.newId(), state: 'saved', attempts: 0, lastError: null };
     const write = pastMark => replaces ? Outbox.replace(replaces.id, item, Outbox.revOf(replaces), pastMark) : Outbox.save(item, pastMark).then(() => true);
     const refused = (text, flag) => { const e = new Error(text); e.closing = true; e[flag] = true; return e; };
+    // R54 (Astra H1): a NEW entry belongs to the stint its form was opened for. When that stint is no longer the one open here (it was
+    // closed, or another stint was started at this station) nothing is saved: never under no stint, never under the newer one.
+    if (entry.stintCheck) {
+      const now = S.ctx && S.ctx.openShift ? S.ctx.openShift.id : null;
+      if (item.visit === null || item.visit === undefined || item.visit !== now) {
+        const closed = item.visit === null || item.visit === undefined ? [] : await Outbox.closedVisits(item.owner).catch(() => []);
+        if (closed.includes(item.visit)) throw refused(HANDED_OVER, 'handedOver');
+        throw refused(STINT_CHANGED, 'stintChanged');
+      }
+    }
     let done;
     try { done = await write(); }
     catch (x) {
@@ -467,6 +502,7 @@
   }
 
   const HANDED_OVER = 'You handed over this shift at this station, so this entry was NOT saved. Your values are still here. If it belongs to this shift, start your shift again and save it; otherwise show it to the Quality Manager.';
+  const STINT_CHANGED = 'The shift this form was opened for is no longer the one open on this tablet, so this entry was NOT saved. Your values are still here. Note them, press Cancel to see the shift open now, and enter them there only if they belong to it; otherwise show them to the Quality Manager.';
   const BUSY_SAVE = 'Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.';
   function shopLabel(shopId) {
     const shop = (S.ctx?.shops || []).find(s => s.id === shopId);
@@ -771,11 +807,14 @@
     try {
       const list = await call(`/api/register/submissions?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}&limit=1000`);
       if (S.session !== sess) return;   // H2: an answer for the previous person is dropped
-      S.entries = list; S.entriesFor = key; S.entriesError = false;
+      S.entries = list; S.entriesFor = key; S.entriesError = false; S.entriesAt = new Date().toISOString();
       S.totals = list.length >= 1000 ? (await call(`/api/register/submissions/counts?from=${k.date}&to=${k.date}&shift=${encodeURIComponent(k.shift)}`).catch(() => [])).reduce((a, c) => a + c.count, 0) : null;
     } catch {
       if (S.session !== sess) return;
-      if (S.entriesFor !== key) { S.entries = []; S.entriesFor = key; S.entriesError = true; }   // never another person's or shift's list
+      // R54 (Astra M2): every failed read marks the list as not current (also a second failure of the same list); the rows of the last
+      // read of this same person and shift are kept, labelled with the time of that read, never another person's or shift's list
+      if (S.entriesFor !== key) { S.entries = []; S.entriesFor = key; S.entriesAt = null; }
+      S.entriesError = true;
     }
     // B8 (Astra H3): the tablet queue is read into a local list and kept only when the same person's visit is still on screen;
     // a read that comes back after a sign-out never becomes the next person's list
@@ -803,15 +842,20 @@
     // R53 (Astra H1): the production day and shift this screen offers by default; checked again against the server's calendar
     // when Start is pressed (the day or shift may have turned while the screen was open)
     const date0 = S.cal.productionDate, shift0 = S.cal.currentShift;
+    // R54 (Astra M1): the day and the shift each remember whether the person chose them (a choice survives the redraw below)
+    let dayTouched = !!(prefill && prefill.touched && prefill.touched.day), shiftTouched = !!(prefill && prefill.touched && prefill.touched.shift);
+    // R54 (Astra M1): a Start whose calendar check got no answer is confirmed by pressing Start again for the same day and shift
+    let confirmedFor = null;
     const stationField = el('fieldset', {}, el('legend', { text: 'Station' }), el('div', { class: 'choices wide' }, stations.map(s =>
       el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'station', value: s.code, checked: s.code === station.code, onchange: () => { station = s; drawMachines(); } }),
         el('span', {}, s.name, el('small', { text: `${s.code} · ${stageLabel(s.stage)}` }))))));
     const shiftField = el('fieldset', {}, el('legend', { text: 'Shift' }), el('div', { class: 'choices shifts' }, S.cal.shifts.map(sh =>
-      el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'shift', value: sh.shiftCode, checked: sh.shiftCode === ((prefill && prefill.shift) || S.cal.currentShift) }),
+      el('label', { class: 'choice' }, el('input', { type: 'radio', name: 'shift', value: sh.shiftCode, checked: sh.shiftCode === ((prefill && prefill.shift) || S.cal.currentShift), onchange: () => { shiftTouched = true; } }),
         el('span', {}, T('Shift {0}', sh.shiftCode), el('small', { text: sh.shiftCode === S.cal.currentShift ? T('from {0} · now', sh.startTime.slice(0, 5)) : T('from {0}', sh.startTime.slice(0, 5)) }))))));
     const dateId = nid('date');
     const dateField = el('div', {}, el('label', { for: dateId, text: 'Production day' }),
-      el('select', { id: dateId, name: 'date' }, [date0, addDays(date0, -1)].map(d => el('option', { value: d, text: T(d === date0 ? '{0} (today)' : '{0} (yesterday – a night shift that began yesterday)', fmtDate(d)), selected: prefill && prefill.date ? prefill.date === d : d === date0 }))));
+      el('select', { id: dateId, name: 'date', onchange: () => { dayTouched = true; } }, [date0, addDays(date0, -1)].concat(prefill && prefill.date && prefill.date !== date0 && prefill.date !== addDays(date0, -1) ? [prefill.date] : []).map(d =>
+        el('option', { value: d, text: d === date0 ? T('{0} (today)', fmtDate(d)) : d === addDays(date0, -1) ? T('{0} (yesterday – a night shift that began yesterday)', fmtDate(d)) : fmtDate(d), selected: prefill && prefill.date ? prefill.date === d : d === date0 }))));
     const machinesBox = el('div');
     function drawMachines() {
       const ms = station.machines || [];
@@ -845,12 +889,23 @@
         // previous day stays offered for a deliberate late start)
         const now = await call('/api/register/context').catch(e => { if (e && e.network) return null; throw e; });
         if (!same()) return;
-        // (a day and shift the person chose on purpose, other than the ones first offered, is kept as chosen)
-        const leftDefault = fd.get('date') === date0 && fd.get('shift') === shift0;
-        if (now && applyContext(now) && leftDefault && (S.cal.productionDate !== date0 || S.cal.currentShift !== shift0)) {
-          await keepContext(); if (!same()) return;
-          renderStart({ station: station.code, machines, turned: { date: S.cal.productionDate, shift: S.cal.currentShift } });
-          return;
+        // R54 (Astra M1): no answer: the choices stay, and Start is pressed again (for this same day and shift) to start without the check
+        const chosen = fd.get('date') + '|' + fd.get('shift');
+        if (!now && confirmedFor !== chosen) {
+          confirmedFor = chosen;
+          err.textContent = T('The server\'s calendar could not be checked, so your shift was NOT started. Check that the production day ({0}) and the shift ({1}) are right, then press "Start my shift" again.', fmtDate(fd.get('date')), fd.get('shift'));
+          err.hidden = false; startBtn.disabled = false; return;
+        }
+        // R54 (Astra M1): the day and the shift are judged separately: one the person chose on purpose is kept as chosen, one left as
+        // first offered follows the calendar when it turned
+        if (now && applyContext(now)) {
+          const dayTurned = S.cal.productionDate !== date0, shiftTurned = S.cal.currentShift !== shift0;
+          if ((dayTurned && !dayTouched) || (shiftTurned && !shiftTouched)) {
+            await keepContext(); if (!same()) return;
+            renderStart({ station: station.code, machines, date: dayTouched ? fd.get('date') : undefined, shift: shiftTouched ? fd.get('shift') : undefined,
+              touched: { day: dayTouched, shift: shiftTouched }, turned: { date: S.cal.productionDate, shift: S.cal.currentShift } });
+            return;
+          }
         }
         await call('/api/register/shift/start', { method: 'POST', body: { stationCode: station.code, productionDate: fd.get('date'), shiftCode: fd.get('shift'), machineIds: machines, app: APP_N } });
         const res = await call('/api/register/context?date=' + fd.get('date'));
@@ -925,9 +980,13 @@
     const left = el('div', {}, actions);
     // R53 (Astra M4, Fable UI/UX F04): when the server's list did not load, the board and the list never read as "nothing punched"
     const unknown = !!S.entriesError;
-    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, mine, unknown));
+    // R54 (Astra M2): without a current server list the board counts only this tablet's own entries (rows of an older read are not
+    // presented as figures)
+    if (station.kinds.includes('Production')) left.append(machineBoard(shiftMachines.length ? shiftMachines : station.machines, unknown ? mine.filter(i => i.src === 'tablet') : mine, unknown));
     const listCard = el('section', { class: 'card', 'aria-labelledby': 'listTitle' }, el('h2', { id: 'listTitle', text: 'My entries this shift' }));
-    if (unknown) listCard.append(el('p', { class: 'note warn', role: 'status', text: items.length ? 'Server figures unavailable: only the entries kept on this tablet are listed. Do not punch an entry again because it is missing here.' : 'Server figures unavailable: your entries on the server could not be listed. Do not punch an entry again because it is missing here.' }));
+    const keptRows = unknown && S.entriesAt && items.some(i => i.src === 'server');
+    if (keptRows) listCard.append(el('p', { class: 'note warn', role: 'status', text: T('Server figures unavailable: the list could not be read again. Entries from the server are as of {0} (the last time the list was read); entries kept on this tablet are as they are now. Do not punch an entry again because it is missing here.', fmtTime(S.entriesAt)) }));
+    else if (unknown) listCard.append(el('p', { class: 'note warn', role: 'status', text: items.length ? 'Server figures unavailable: only the entries kept on this tablet are listed. Do not punch an entry again because it is missing here.' : 'Server figures unavailable: your entries on the server could not be listed. Do not punch an entry again because it is missing here.' }));
     // R53 (Fable UI/UX F20): entries held from an earlier version are explained once, above the list
     if (items.some(i => i.src === 'tablet' && i.o.held)) listCard.append(el('p', { class: 'note warn', text: 'Entries marked "Check before sending" were saved by an earlier version of the register on this tablet and were not sent. Check each against your entries: if it is right and not already there, press Send; if it is a second copy or an older correction, discard it. Ask the Quality Manager if you are not sure.' }));
     if (!items.length) { if (!unknown) listCard.append(el('p', { class: 'muted', text: 'Nothing punched yet.' })); }
@@ -1135,6 +1194,9 @@
     const err = el('p', { class: 'error', role: 'alert', hidden: true });
     const opts2 = S.catalogue[station.code] || [];
     const os = S.ctx.openShift;
+    // R54 (Astra H1): the stint this form is opened for, taken now (like its day and shift); a new entry carries it to the server and
+    // its Save is refused when that stint is no longer the one open on this tablet
+    const visit0 = os ? os.id : null;
     const shiftMs = os && os.stationCode === station.code ? (station.machines || []).filter(m => os.machineIds.includes(m.id)) : [];
     const machines = shiftMs.length ? shiftMs : (station.machines || []);
     const v = { ...p0 };   // the values being edited
@@ -1286,7 +1348,7 @@
           const sess = S.session, v = S.visit, own = owner(), same = () => S.session === sess && S.visit === v;
           const r0 = opts.replaceLocal;
           try {
-            await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : undefined }, r0);
+            await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : visit0, stintCheck: !r0 }, r0);
           } catch (x) {
             if (!same()) return;
             if (x && (x.stale || x.closing)) throw x;
@@ -1413,6 +1475,7 @@
     } });
     const done = async s => {
       if (!same()) return;
+      if (s === 'closed' || s === 'cancelled') settleCloseNote(m.token, m.visit);   // R54 (Astra L1)
       if (s === 'closed') {
         toast(closeOutcome(m, true));
         await handedOver(m.visit ?? null, () => same() && box.isConnected); return;
@@ -1537,14 +1600,14 @@
       catch (e) {
         // not sent at all (signed out elsewhere first): a new Close's mark goes; one sent before keeps its mark
         if (e && e.ended && !resumed) { await Outbox.endClose(owner0, token).catch(() => { }); return { outcome: 'ended' }; }
-        return { outcome: 'unknown' };   // no answer: the Close may have been done; its mark stays
+        return { outcome: 'unknown', token };   // no answer: the Close may have been done; its mark stays
       }
       // B12 (Astra H3): a 200 removes the mark only with the Close's receipt: this number, this stint, Closed. Any other 200 (an empty
       // body, another number or stint) says nothing about this Close: its mark stays, and it is checked by its number
       if (r.status >= 200 && r.status < 300) {
         const c = r.body && typeof r.body === 'object' ? r.body.close : null;
         // B13 (Astra M1): all six fields: this number, this stint, Closed, and the shop, day and shift this Close asked for
-        if (!(c && c.closeId === token && c.attendanceId === visit && c.outcome === 'Closed' && c.shopId === station.shopId && c.productionDate === k.date && c.shiftCode === k.shift)) return { outcome: 'unconfirmed' };
+        if (!(c && c.closeId === token && c.attendanceId === visit && c.outcome === 'Closed' && c.shopId === station.shopId && c.productionDate === k.date && c.shiftCode === k.shift)) return { outcome: 'unconfirmed', token };
         // B13 (Astra M2): closed on the server; if the tablet cannot record it, the mark stays and the person is told
         try { await Outbox.endClose(owner0, token, visit); } catch { return { outcome: 'closedUnrecorded', body: r.body }; }
         return { outcome: 'closed', body: r.body };
@@ -1556,7 +1619,7 @@
       const code = r.body && r.body.code;
       if (r.status === 401) return { outcome: 'refused', r }; // Reauthenticate with the original mark intact.
       if (r.status < 400 || r.status >= 500 || !definitive.includes(code))
-        return { outcome: 'unknown', status: r.status };
+        return { outcome: 'unknown', status: r.status, token };
       // B14 (Astra H1): a Close sent before under this number (resumed) that is refused now may still arrive from its first send: it
       // is settled by its number with cancel (the server then refuses it for good, or says it was done), and its mark stays until
       // that outcome is known. A new Close that is refused was never sent before: its mark goes
@@ -1595,6 +1658,7 @@
         case 'closed': case 'already': {
           toast(res.outcome === 'closed' ? T('Your shift is closed. The shop-shift is: {0}.', tr(res.body && res.body.status)) : 'Your shift was already closed.');
           // R53 (Astra M1): the closed stint is retired here at once, also when the next read fails
+          settleCloseNote(null, visit0);   // R54 (Astra L1): the earlier note about this stint's Close is settled
           await handedOver(visit0, () => onCard() || onShift());
           return;
         }
@@ -1619,8 +1683,8 @@
           redraw(); return;
         }
         case 'invalid': say('The server\'s answer was about another Close, so nothing was settled. Check the Close below; if this stays, show this screen to the Quality Manager.', 'bad', res.mark); redraw(); return;
-        case 'unconfirmed': say('The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.'); redraw(); return;
-        case 'unknown': say('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.'); redraw(); return;
+        case 'unconfirmed': say('The server answered without confirming this Close, so your shift may or may not be closed. Nothing of this shift is saved until this Close is settled: check it below.', 'bad', res); redraw(); return;
+        case 'unknown': say('No answer from the server: your shift may or may not be closed. Nothing of this shift is saved until this Close is settled. Press "Close my shift" again to send the same Close, or check it below.', 'bad', res); redraw(); return;
         case 'ended': endedElsewhere(); return;
         default: {
           const r = res.r;
@@ -2212,11 +2276,21 @@
     let before = null;
     try { before = (await navigator.serviceWorker.getRegistration()) || null; } catch { }
     const beforeActive = before ? before.active : null;
-    let reg = null;
-    try { reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); } catch { }
+    let reg = null, unchecked = false;
+    try { reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); } catch { unchecked = true; }
     // R52: the server's worker is checked first. When the server has a NEWER bundle (an earlier install of it failed), that worker
-    // installs and checks its own files
-    if (reg && beforeActive) { try { await reg.update(); } catch { } }
+    // installs and checks its own files. R54 (Astra M3): when the server could not be asked, the result says so separately
+    if (reg && beforeActive) { try { await reg.update(); } catch { unchecked = true; } }
+    const notAsked = () => unchecked ? ' ' + tr('The server could not be asked whether it has a newer version, so this is the version already on this tablet. Press Repair again with the network on to check.') : '';
+    // R54 (Astra M3): after the last answer the registration is read again: the worker that answered must still be the one in
+    // charge (not redundant, not replaced by another worker while the check ran)
+    const changed = { ok: false, text: tr('The offline app changed while it was being checked (another version took over). The saved entries were not touched. Reload the register with the network on, then press "Repair the offline app" again.') };
+    const stillIn = async (worker, slots) => {
+      if (!worker || worker.state === 'redundant') return false;
+      let now = null;
+      try { now = await navigator.serviceWorker.getRegistration(); } catch { return false; }
+      return !!now && slots.some(k => now[k] === worker) && !(slots.length === 1 && (now.installing || now.waiting));
+    };
     const fresh = reg && (reg.installing || reg.waiting || (reg.active && reg.active !== beforeActive ? reg.active : null));
     const own = !fresh && (navigator.serviceWorker.controller || (reg && reg.active));
     if (own) {
@@ -2227,7 +2301,8 @@
       if (own.state === 'redundant') return { ok: false, text: incomplete(null) };
       const w = await workerAsk({ type: 'qr-build' }, 10000, own);
       if (!complete(w) || (r.version && w.version !== r.version)) return { ok: false, text: incomplete(w) };
-      return { ok: true, text: T('The offline app is complete again: {0} of {1} files checked. The saved entries were not touched.', fmtN(w.saved), fmtN(w.total)) };
+      if (!await stillIn(own, ['active'])) return changed;
+      return { ok: true, text: T('The offline app is complete again: {0} of {1} files checked. The saved entries were not touched.', fmtN(w.saved), fmtN(w.total)) + notAsked() };
     }
     if (!fresh) return noAnswer;
     await new Promise(res => {
@@ -2245,6 +2320,7 @@
     // R53 (Astra M2): the installed worker is asked for its exact build, bundle and checked files (never a status record alone)
     const w = await workerAsk({ type: 'qr-build' }, 10000, fresh);
     if (!complete(w)) return { ok: false, text: incomplete(w) };
+    if (!await stillIn(fresh, ['active', 'waiting', 'installing'])) return changed;
     return { ok: true, text: T('The offline app is saved: version {0}, {1} files checked. Reload the register to use it. The saved entries were not touched.', w.build, fmtN(w.total)) };
   }
   async function aboutTablet() {

@@ -219,14 +219,22 @@ const Outbox = (() => {
   const markOf = m => ({ token: m.token, at: m.at, productionDate: m.productionDate, shiftCode: m.shiftCode, visit: m.visit === undefined ? null : m.visit, shopId: m.shopId === undefined ? null : m.shopId, shopLabel: m.shopLabel || null });
   /** Removes this Close's mark (only its own). B10 (Astra H3): closedVisit, when given, is the stint this Close handed over: new
    *  entries of it are refused on this tablet from now on (in the same transaction as the mark is removed). */
-  const endClose = (owner, token, closedVisit) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => {
+  //  R54 (Astra H3): in the same transaction, the shift context kept for an offline reload stops naming the handed-over stint as
+  //  open, so a reload with no network after the Close never offers it for punching again.
+  const endClose = (owner, token, closedVisit) => tx([CLOSING, CTX], 'readwrite', (c, k) => req(c.get(owner)).then(m => {
     const done = m && m.token === token ? req(c.delete(owner)) : null;
     if (closedVisit === null || closedVisit === undefined) return done;
     return req(c.get(CLOSED_KEY(owner))).then(x => {
       const visits = ((x && x.visits) || []).filter(v => v !== closedVisit).concat([closedVisit]).slice(-CLOSED_KEEP);
       return req(c.put({ owner: CLOSED_KEY(owner), visits }));
+    }).then(() => req(k.get(owner))).then(row => {
+      const ctx = row && row.value && row.value.ctx;
+      if (!ctx || !ctx.openShift || ctx.openShift.id !== closedVisit) return;
+      return req(k.put(Object.assign({}, row, { value: Object.assign({}, row.value, { ctx: Object.assign({}, ctx, { openShift: null }) }) })));
     });
   }));
+  /** R54 (Astra H1, H3): the stints this tablet handed over for this person (the newest last). */
+  const closedVisits = owner => tx(CLOSING, 'readonly', c => req(c.get(CLOSED_KEY(owner)))).then(x => (x && x.visits) || []);
   /** B10 (Astra H2): this person's Close mark, if any (for the handover screen and a save that found it). */
   const closeMark = owner => tx(CLOSING, 'readonly', c => req(c.get(owner))).then(m => m ? markOf(m) : null);
   /** B9 (Astra H2): discards a refused entry only if it is still the refused revision the person was shown (same owner, same
@@ -396,5 +404,5 @@ const Outbox = (() => {
   const isBlocked = () => blockedNow;
   /** R53 (Fable UI/UX F14): a newer version of the app took over the queue: this page can no longer save. */
   const isOutdated = () => outdated;
-  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, onBlocked, isBlocked, isOutdated, inventory, dbVersion, durable, put, save, get, del, discard, requeue, belongsToHandover, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, closedVisits, CONTEXT_HOURS };
 })();

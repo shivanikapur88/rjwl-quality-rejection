@@ -1,0 +1,13 @@
+R54 regression checks (tools/register/e2e/r54_regressions.js), each run alone
+against the R53 screens (commit 42d1da6) and against the R54 screens:
+old h1Close: locator.waitFor: Timeout 30000ms exceeded.   (no "NOT saved" message: the save went ahead with no stint; Astra saw the POST with attendanceId null)
+old h1Other: AssertionError: the form is not replaced on reconnect   (reconnect replaced the form before Save could be checked against stint B)
+old h2Typing: AssertionError: the form is not replaced on reconnect   (the typed count disappeared)
+old h2Saving: locator.waitFor: Timeout 30000ms exceeded.   (reconnect replaced the form while Save was running; its "NOT saved" message was never seen)
+old h3: locator.waitFor: Timeout 30000ms exceeded.   (offline reload after the Close showed shift A with WIP count again)
+old m1: locator.waitFor: Timeout 30000ms exceeded.   (no calendar-unavailable note; the shift was started on the first press)
+old m2: locator.waitFor: Timeout 30000ms exceeded.   (a failed second read of the same list left the old figures as current)
+old m2 (Astra's case alone: empty board, second read fails via Change station -> Start): locator.waitFor: Timeout 30000ms exceeded.   ("No count yet" stayed)
+old m3: AssertionError: a worker replaced during the final check is not reported as repaired   (it said "complete again: 14 of 14")
+old l1: locator.waitFor: Timeout 30000ms exceeded.   (the Close note was gone after the next redraw)
+new h1Close, h1Other, h2Typing, h2Saving, h3, m1, m2 (both cases), m3, l1: PASS (all nine)
