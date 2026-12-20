@@ -1,5 +1,43 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R58 check (7 Dec 2026): Astra's R57 findings
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, on the code at `367e6fd` (later commits change docs, evidence and the screenshot step of `r58_workflow.js` only). Everything is synthetic. `dashboard_upload.json` is unchanged: R58 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.
+
+Astra's verdict on R57 (`c3fe78c`): fit for a synthetic two-level rehearsal and a supervised synthetic tablet trial; plant-server install, parallel run and live capture on hold. The finding → fix → test table is in the *Round R58* section of the [register README](../../register/README.md).
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Synthetic walkthrough (`tools/register/e2e`, Chromium, `Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens with no serious or critical violation |
+| `b14_recovery.js`, now with the nine R58 checks (`r58_workflow.js`) after the R55, R56 and R57 checks | pass |
+| R58 screen checks on R57's screens (`c3fe78c`) and on R58 (`r58_before_after.txt`) | 9 of 9 fail on R57, 9 of 9 pass on R58 |
+| R58 server tests (`RegisterR58Tests`, 6) on R57's server code and on R58 (`r58_before_after.txt`) | 6 of 6 fail on R57, 6 of 6 pass on R58. `R58_M4` fails on R57 for want of the race hook R58 adds, not by showing a wrong replay |
+| Integration on SQL Server (adds `RegisterR58Tests`, 6: covered shift behind 2001 bookings, roster by day and shift, racing rebooks and the note, work behind a cursor, signer index checks and rebuild, correction at a former station) | **138 pass** |
+| Unit | 535 pass |
+| `db/` scripts on a fresh set of test databases (`QRR58IDEM`), then run again | both pass (idempotent) |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --write`, then `--check`) | 14 files, bundle `4970d2386e4718af` |
+| Hindi (`i18n_check.js`) | 651 screen sentences and 114 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1035) |
+| Password, plant-identifier and brand-name scans of every changed and new file | 0 hits. As in R57, the walkthrough JPEG `27_b3_sheets_differs_tablet.jpg` first matched the brand pattern on compressed image bytes; the screen is synthetic with no name on it (checked by eye), and it was re-encoded and scans clean |
+
+**Found by the full run.** The first full integration run failed `B7_H7_M3`: readiness reported the register unavailable on a correctly built database. The new M6 check reads the signer index's filter, and SQL Server shows that filter as NULL to a login without `VIEW DEFINITION`; `R58_M6` had checked readiness as the administrator only. `db/15` now grants the API login `VIEW DEFINITION` on `qa.RegisterDecisions` (that table only; it already has `SELECT` and `INSERT` there), readiness checks that grant, and `R58_M6` also runs readiness as a user with only `SELECT` and `INSERT` (the index is reported) and then with `VIEW DEFINITION` (clear). The R57-side run of `R58_M6` in `r58_before_after.txt` predates this added step.
+
+**Changed earlier checks.** R58 opens the target station's form with that station's machines for the booking's day and shift (a new request), and checks the rebook receipt's first version (values and note). The R56 `rebook` and R57 checks' synthetic server now answers the machines request and returns the booked values and note in the receipt. The R57 `rebookLost` check accepts the R58 wording for a request without an answer. The recovery runner caught the R56 mock on its first R58 run.
+
+**During the round.** The first runs of the new server tests failed in my own fixtures: a defect not in the synthetic GDC list, a retire pattern that did not match the established one, and a wrong result constructor in the race test. The `arrivedBehind` screen check first expected the summary's first read time for the amendments' page 2, where the amendments' first page had last been read with the summary's page 2; the check now expects that later time, which is what the screen sends.
+
+**Screenshots.** `screenshots/r58/` adds six R58 screens:
+- "This booking changed": the request's version and quantity beside the booking's current ones, with *Start again from this booking*;
+- a kept request with *Check rebook*;
+- the GDC form asking what was rejected (no category chosen; the die is kept and shows once a category is chosen);
+- "Not sent": the tablet could not keep the request;
+- the form for a back-dated day with that day's machine (`SYN-M9-OLD`, moved since);
+- the HOD's summary page 2 with "New work arrived on an earlier page (1)" and *Refresh from the first page* (the first screen only: the full page with 205 amendments is too tall to save as one image).
+
+The walkthrough's own screens are unchanged in content (it runs with one level); their files differ by the times shown. A form keeps its last error until *Book again* is pressed again, as every register form already does; the category screenshot is taken at the moment the form asks.
+
 ## R57 check (7 Dec 2026): Astra's R56 findings
 
 The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, on the code at `adb8eb0` (later commits add docs and evidence only). Everything is synthetic. `dashboard_upload.json` is unchanged: R57 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.

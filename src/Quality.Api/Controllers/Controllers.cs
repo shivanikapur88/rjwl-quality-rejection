@@ -47,7 +47,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedBy'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedAt'),
             (N'qa.RegisterSubmissions', N'UPDATE', N'Signature'),
             (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL),
-            (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL),
+            (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL), (N'qa.RegisterDecisions', N'VIEW DEFINITION', NULL),
             (N'qa.ShiftCloses', N'SELECT', NULL), (N'qa.ShiftCloses', N'INSERT', NULL), (N'qa.ShiftCloses', N'UPDATE', NULL),
             (N'qa.ShiftCovers', N'SELECT', NULL), (N'qa.ShiftCovers', N'INSERT', NULL),
             (N'qa.ShiftAttendance', N'SELECT', NULL), (N'qa.ShiftAttendance', N'INSERT', NULL), (N'qa.ShiftAttendance', N'UPDATE', N'EndedAt'),
@@ -71,11 +71,16 @@ public sealed class HealthController : ControllerBase
         SELECT N'qa.TR_RegisterDecisions_Signers (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.triggers WHERE object_id = OBJECT_ID(N'qa.TR_RegisterDecisions_Signers') AND is_disabled = 0)
         UNION ALL
+        -- R58 (Astra R57 M6): the one-signer index is checked for what it holds, not its name: its keys in order (entry, version,
+        -- signer), its filter (Verify and Approve only) and that it is switched on; a disabled index enforces nothing. The API login
+        -- reads the filter only with VIEW DEFINITION on this table (db/15); without it this line and the grant line above are reported
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_Signer (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'UX_RegisterDecisions_Signer' AND is_unique = 1 AND has_filter = 1)
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_Signer' AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
+                AND REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''Verify'',N''Approve''))', N'(DecisionIN(N''Approve'',N''Verify''))', N'(Decision=N''Verify''ORDecision=N''Approve'')', N'(Decision=N''Approve''ORDecision=N''Verify'')')
+                AND (SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0) = N'SubmissionId,VersionNo,DecidedBy')
         UNION ALL
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_VersionDecision (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_VersionDecision' AND i.is_unique = 1 AND i.has_filter = 0
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_VersionDecision' AND i.is_unique = 1 AND i.has_filter = 0 AND i.is_disabled = 0
                 AND (SELECT STRING_AGG(c.name, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
                      WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0) = N'SubmissionId,VersionNo,Decision')
         """;
@@ -528,6 +533,11 @@ public sealed class RegisterController : ApiControllerBase
         return Ok(new { registerRole = role, stations });
     }
 
+    /// <summary>R58 (Astra R57 M3): the machines a booking at this station may name on that day and shift (the server's own historical
+    /// rule); a rebook or backdated booking chooses from these.</summary>
+    [HttpGet("stations/{code}/machines")]
+    public async Task<IActionResult> StationMachines(string code, [FromQuery] DateOnly date, [FromQuery] string shift) => Map(await _svc.StationMachinesAsync(Me, code, date, shift ?? ""));
+
     /// <summary>Everything a register screen needs after sign-in, for the given production day (default: today's).</summary>
     [HttpGet("context")]
     public async Task<IActionResult> Context([FromQuery] DateOnly? date, [FromServices] Quality.Core.Services.ReportService reports)
@@ -587,16 +597,20 @@ public sealed class RegisterController : ApiControllerBase
         Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0),
             afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId)));
 
-    /// <summary>Complete counts by shop, day, shift and status (counted in SQL).</summary>
+    /// <summary>Complete counts by shop, day, shift and status (counted in SQL).
     [HttpGet("submissions/counts")]
-    public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments) =>
-        Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, false, amendments)));
+    /// R58 (Astra R57 M5): with enteredSince and upToAt/upToId (and order=oldest), how many entered or changed since a time at or before
+    /// the cursor of a later page: work that arrived behind it.</summary>
+    public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments,
+        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId) =>
+        Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, order == "oldest", amendments,
+            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId)));
 
     /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
     [HttpGet("review/summary")]
     public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status,
-        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId) =>
-        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId));
+        [FromQuery] string? shift, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] DateTime? since) =>
+        Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status, shift, afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AsStored(since)));
 
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]

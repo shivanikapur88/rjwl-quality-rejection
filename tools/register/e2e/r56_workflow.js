@@ -164,11 +164,15 @@ async function makerPage(browser, base, st, { station, levels, payload, reason }
       userId: 7, displayName: 'Demo PE-1', registerRole: 'Operator', synthetic: true, stations: [station], people, approvalLevels: levels,
       openShift: { id: 'stint-r56', stationCode: station.code, productionDate: date, shiftCode: 'S1', startedAt: date + 'T06:00:00Z', machineIds: station.machines.map(m => m.id) } } } });
     if (p.endsWith('/models')) return route.fulfill({ json: models });
+    // R58: the target station's machines on the booking's day and shift (here: the station's own list)
+    if (/\/stations\/[^/]+\/machines$/.test(p)) return route.fulfill({ json: station.machines });
     if (p.endsWith('/catalogue')) return route.fulfill({ json: { [station.code]: [{ category: payload.category, name: payload.defect, stage: station.stage, sourceSheet: 'SYN' }] } });
     if (method === 'POST' && (p.endsWith('/versions') || p.endsWith('/rebook'))) {
       const body = route.request().postDataJSON(); st.posts.push({ path: p, body });
       // R57: a rebook's receipt is the new entry at the place booked (the toast is built from it)
-      const at = p.endsWith('/rebook') ? { submissionId: body.submissionId, stationCode: body.stationCode, productionDate: body.productionDate, shiftCode: body.shiftCode } : {};
+      // R58 (Astra R57 H2): and it carries what was booked (first version's values and note), which the tablet checks
+      const at = p.endsWith('/rebook') ? { submissionId: body.submissionId, stationCode: body.stationCode, productionDate: body.productionDate, shiftCode: body.shiftCode, currentVersion: 1,
+        versions: [{ versionNo: 1, payload: body.payload, submittedBy: returned.submission.createdBy, submittedAt: date + 'T09:00:00Z', note: body.note || null }], decisions: [] } : {};
       return route.fulfill({ json: { submission: Object.assign({}, returned.submission, { status: 'Submitted' }, at), statusText: 'Awaiting verification' } });
     }
     if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: [returned] });
