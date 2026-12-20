@@ -1,6 +1,6 @@
 # Dashboard page v24 (store version 26): stock between stages
 
-The plant (Samarth Kapur, 1 Dec 2026) sent two WIP workbooks, described as estimates. Astra advised a WIP snapshots card. Plant figures are not in this folder: the tests use synthetic workbooks in the same two layouts.
+The plant (1 Dec 2026) sent two WIP workbooks, described as estimates. Astra advised a WIP snapshots card. Plant figures are not in this folder: the tests use synthetic workbooks in the same two layouts.
 
 ## What the plant sent
 

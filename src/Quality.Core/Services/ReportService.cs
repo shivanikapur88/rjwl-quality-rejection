@@ -12,6 +12,14 @@ namespace Quality.Core.Services;
 /// Totals are COUNTS of rejected parts. A rejection rate (rejected ÷ produced) is added only where production counts exist
 /// (qa.ProductionCounts, round 3), always with its coverage; the counting rules still need RJWL's sign-off (decision #13).
 /// </summary>
+/// <summary>R60 (Astra R59 M1): report settings. <see cref="SettingNotRejectionFrom"/>: the first production day on which machine-setting
+/// usage is not a rejection (plant rule, 7 Dec 2026; configuration <c>Reports:SettingNotRejectionFrom</c>).</summary>
+public sealed record ReportOptions(DateOnly SettingNotRejectionFrom)
+{
+    public static readonly DateOnly PlantRuleDate = new(2026, 12, 7);
+    public static readonly ReportOptions Default = new(PlantRuleDate);
+}
+
 public sealed class ReportService
 {
     private readonly Microsoft.Extensions.Logging.ILogger? _log;
@@ -21,9 +29,10 @@ public sealed class ReportService
     private readonly IEntryStoreRouter _router; private readonly ShopAccessGuard _guard; private readonly TimeProvider _time;
     private readonly IShiftCalendarProvider _calendar; private readonly IMasterData _master;
 
+    private readonly ReportOptions _options;
     public ReportService(IEntryStoreRouter router, ShopAccessGuard guard, TimeProvider time, IShiftCalendarProvider calendar, IMasterData master,
-        Microsoft.Extensions.Logging.ILogger<ReportService>? log = null)
-        => (_router, _guard, _time, _calendar, _master, _log) = (router, guard, time, calendar, master, log);
+        Microsoft.Extensions.Logging.ILogger<ReportService>? log = null, ReportOptions? options = null)
+        => (_router, _guard, _time, _calendar, _master, _log, _options) = (router, guard, time, calendar, master, log, options ?? ReportOptions.Default);
 
     public async Task<CalendarDto> CalendarAsync()
     {
@@ -102,6 +111,12 @@ public sealed class ReportService
             return (r, u);
         }
         var (rows, unavailable) = await LoadView(from, to);
+        // R60 (Astra R59 M1): plant rule of 7 Dec 2026, as in the register: from Reports:SettingNotRejectionFrom, machine-setting usage
+        // is not a rejection. It is taken out of every figure (shops, machines, days, phenomena, total, rate) and shown on its own;
+        // earlier production days keep the 30 Nov treatment (counted once, in CR) so published history reads as it did
+        bool Usage((Shop Shop, EntryAggregateRow Row) r) => settingIds.Contains(r.Row.PhenomenonId) && r.Row.ProductionDate >= _options.SettingNotRejectionFrom;
+        var usage = rows.Where(Usage).ToList();
+        rows = rows.Where(r => !Usage(r)).ToList();
 
         // ---- previous period of the same length (round 3) ----
         DateOnly? prevFrom = null, prevTo = null;
@@ -111,6 +126,7 @@ public sealed class ReportService
             var days = to.DayNumber - from.DayNumber + 1;
             prevTo = from.AddDays(-1); prevFrom = from.AddDays(-days);
             var (prev, prevUnavailable) = await LoadView(prevFrom.Value, prevTo.Value);
+            prev = prev.Where(r => !Usage(r)).ToList();
             // A shop that could not be read in EITHER period is left out of BOTH, so the comparison and every total cover
             // the same shops (otherwise one period would include it and the other not).
             unavailable = unavailable.Union(prevUnavailable).ToList();
@@ -251,8 +267,11 @@ public sealed class ReportService
                 prevMachine is null ? null : prevMachine.GetValueOrDefault(g.Key), Rate(g, (_, machineId) => machineId == g.Key)))
             .OrderByDescending(m => m.Quantity).ThenBy(m => m.MachineCode, StringComparer.Ordinal).Take(top).ToList();
         var total = new ReportTotal(rows.Sum(r => r.Row.Quantity), rows.Sum(r => r.Row.Entries), prevQty, prevEntries, Rate(rows, (_, _) => true));
+        usage = usage.Where(r => !unavailable.Contains(r.Shop.ShopCode)).ToList();
+        var settingUsage = usage.Count == 0 ? null : new SettingUsageDto(usage.Sum(r => r.Row.Quantity), usage.Sum(r => r.Row.Entries),
+            usage.Select(r => r.Shop.ShopCode).Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList(), _options.SettingNotRejectionFrom);
         return ServiceResult<ReportDto>.Ok(new ReportDto(from, to, shift, total, shopTotals, byDay, phen, machines, unavailable,
-            prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId, settingTransfer));
+            prevFrom, prevTo, allPhen.Count, q.MachineId, q.PhenomenonId, settingTransfer, settingUsage));
     }
 
     /// <summary>

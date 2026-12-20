@@ -35,12 +35,19 @@ public sealed record BridgeLine(string Measure, string Printed, int PrintedQty, 
 /// each unresolved item; "unavailable" names the dependency that could not be read. Detail rows come first, totals after.
 /// </summary>
 public sealed record SheetViews(DateOnly From, DateOnly To, string Status, IReadOnlyList<string> Unresolved, IReadOnlyList<SheetView> Views, IReadOnlyList<ReworkLine> Rework,
-    IReadOnlyList<BridgeLine> Bridge, IReadOnlyList<string> Notes, bool Synthetic)
+    IReadOnlyList<BridgeLine> Bridge, IReadOnlyList<string> Notes, bool Synthetic, SheetChecks? Checks = null)
 {
-    public const string Complete = "complete", Incomplete = "incomplete", Unavailable = "unavailable";
+    /// <summary>R60 (Astra R59 M4): "awaiting_reconciliation": the stage sheets agree with the register, but the leak tester and the
+    /// Air Leakage bookings differ, or rework operations have no DPR column yet. Quality reconciles them; nothing is filled in.</summary>
+    public const string Complete = "complete", Incomplete = "incomplete", Unavailable = "unavailable", AwaitingReconciliation = "awaiting_reconciliation";
     public static SheetViews NotAvailable(DateOnly from, DateOnly to, string what, bool synthetic) =>
         new(from, to, Unavailable, [what], [], [], [], [], synthetic);
 }
+/// <summary>R60 (Astra R59 M4): the three results the overall status is made of, each on its own.
+/// StageSheets: "agree" or "incomplete" (a booking waiting, a source missing, a printed total that differs);
+/// Leak: "agree" or "differs" (tester failures against Air Leakage rejections at machining);
+/// DprCoverage: "mapped" or "unmapped" (rework operations with no DPR column yet, with their number in UnmappedOperations).</summary>
+public sealed record SheetChecks(string StageSheets, string Leak, string DprCoverage, int UnmappedOperations);
 
 public static class RegisterSheetViews
 {
@@ -171,7 +178,16 @@ public static class RegisterSheetViews
         foreach (var b in bridge.Where(b => !b.Agrees)) unresolved.Add($"Bridge \"{b.Measure}\": the sheet shows {b.PrintedQty}, the register {b.HeadlineQty}.");
         bridge.Add(leakLine);
         if (!leakLine.Agrees) notes.Add(LeakRule.Flag(leakFailed, hAirLeak));
-        return new SheetViews(from, to, unresolved.Count == 0 ? SheetViews.Complete : SheetViews.Incomplete, unresolved, views, rework, bridge, notes, synthetic);
+        // R60 (Astra R59 M4): the stage-sheet arithmetic, the leak reconciliation and the DPR coverage of rework are reported apart. The
+        // range is "complete" only when all three agree; with the sheets agreeing but a leak difference or unmapped rework operations
+        // still open it is "awaiting_reconciliation" (all four operations stay listed; no scrap booking is made up)
+        var unmapped = rwAll - rwMapped;
+        var checks = new SheetChecks(unresolved.Count == 0 ? "agree" : "incomplete", leakLine.Agrees ? "agree" : "differs", unmapped == 0 ? "mapped" : "unmapped", unmapped);
+        var awaiting = new List<string>();
+        if (!leakLine.Agrees) awaiting.Add($"Awaiting Quality reconciliation: leak tester failures {leakFailed}, Air Leakage rejections {hAirLeak}.");
+        if (unmapped > 0) awaiting.Add($"Awaiting a DPR column: {unmapped} rework operation(s) are not mapped to the Detailed Rework Data (plant decision 5).");
+        var status = unresolved.Count > 0 ? SheetViews.Incomplete : awaiting.Count > 0 ? SheetViews.AwaitingReconciliation : SheetViews.Complete;
+        return new SheetViews(from, to, status, [.. unresolved, .. awaiting], views, rework, bridge, notes, synthetic, checks);
     }
 }
 

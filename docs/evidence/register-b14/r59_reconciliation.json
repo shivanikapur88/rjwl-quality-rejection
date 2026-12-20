@@ -18,8 +18,11 @@
     "worked example: PT finds a defect · two welds (4 · Welding · Weld fault 2)",
     "5 FI CRAM · PAINT PEEL OFF 1"
   ],
-  "status": "complete",
-  "unresolved": [],
+  "status": "awaiting_reconciliation",
+  "unresolved": [
+    "Awaiting Quality reconciliation: leak tester failures 0, Air Leakage rejections 1.",
+    "Awaiting a DPR column: 4 rework operation(s) are not mapped to the Detailed Rework Data (plant decision 5)."
+  ],
   "sheets": [
     {
       "point": "1",

@@ -554,6 +554,35 @@ Acceptance test 8 (S1/S2 with the plant's times) is now covered by the shared re
    A shift map entry that does not map an old shift to `S1` or `S2` stops the API at start-up, naming the entry.
 3. S1/S2 itself: `db/21` at 06:00 on the agreed day, once the plant names it.
 
+## Round R60 (Astra's review of R59 revised)
+
+Astra found R59 revised fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. R60 fixes the findings; what each became is in [DECISIONS_R59.md](DECISIONS_R59.md), section E.
+
+| Finding | What R60 does | Test |
+|---|---|---|
+| H1 PASS and FAIL at the same moment | One result per version of a rework booking, whoever records it. `db/23` adds the unique index `UX_RegisterDecisions_OneOutcome`. The second press is refused (`outcome_recorded`) and shown the stored result | `R60_PASS_and_FAIL_pressed_at_once_…` (also a direct SQL insert, refused 2601/2627) |
+| H2 result after approval | The Section Incharge records the first PASS/FAIL after the HOD has approved. The approval and the booked operations stay exactly as signed. `GET /api/register/submissions?awaitingOutcome=true` lists rework bookings with no result; the Section Incharge's screen shows that list (100 a page) | `R60_the_Section_Incharge_records_the_first_result_after_the_HOD_approved_…`, mocked `outcomeList` |
+| H3 returned booking in a closed month | After the month-end lock the HOD corrects a returned booking, with a reason ("Correct after month-end"). Another HOD signs it; no Section Incharge verifies it, and the correcting HOD cannot sign it | `R60_after_month_end_the_HOD_corrects_a_returned_booking_…` |
+| H3 amendment after the cutover | An approved booking of a switched-off A/B/C shift is amended under its own shift. A new booking under that shift is still refused | `R60_an_approved_booking_of_a_retired_shift_…` |
+| H4 group number | `qa.RegisterDecisionGroups` (db/23) keeps each group decision: signer, decision, note and the exact entries with their versions. The same press again is answered from that record. Another note, version, set, signer or decision with that number is refused, and a signer who no longer reviews the shop is not shown the entries | `R60_a_group_number_is_answered_from_its_record_…` |
+| H5 legacy exception | Correct and rebook keep the legacy (several-wheel, no-cavity) exception only for the same category. Setting usage cannot be turned into a several-wheel MR reject without a cavity | `R60_correct_and_rebook_cannot_turn_setting_usage_…`, unit `RegisterR60RuleTests` |
+| H6 leak bookings in two shifts | The leak no-retest check takes a lock on the wheel number for any shift or station. Two bookings of one wheel at once book it once | `R60_two_leak_bookings_of_one_wheel_at_once_…` |
+| H7 lost answer to a group decision | The screen keeps the group number until the server answers. After a lost answer or a reload it shows "Confirmation pending" and offers "Check the pending group". The same press is answered from the record | mocked `groupPending`, `groupRefused`; real API in `r59_screens.js` |
+| M1 setting in the legacy reports | From `Reports:SettingNotRejectionFrom` (default 2026-12-07), machine-setting usage leaves every figure of `/api/reports` and is returned apart as `settingUsage`. Earlier days keep the 30 Nov treatment | `Setting_usage_on_and_after_the_plant_rule_date_…` |
+| M2 large groups | A row of more than 200 bookings is offered as an explicit batch of 200 ("Correct Entry for the next 200 bookings", with the number that remain); each batch is its own group with its own number | mocked `groupBatches` |
+| M3 cover end date | The shop picker drops a covered shop on the day after the cover ends | `R60_the_shop_picker_drops_a_covered_shop_…` |
+| M4 reconciliation status | The sheet views report three checks apart (`stageSheets`, `leak`, `dprCoverage`). With the sheets agreeing but a leak difference or unmapped rework, the status is `awaiting_reconciliation`, not `complete` | unit `RegisterR59RuleTests`, `R59_B2`, `R59_B4` |
+| M5 S1/S2 cutover | `db/21` checks its own times and order and the result (50210–50212, rolled back). The calendar cache expires at `Register:ShiftCutover`. After the cutover, readiness reports `shifts: not_s1_s2` (503) until `db/21` has run | `Db21_…`, `R60_readiness_reports_the_shift_calendar_not_ready_…`, unit `RegisterR60RuleTests` |
+| L1 shift-map keys | Every `Register:ShiftMap` entry is kept and checked: a key that is not A, B or C (upper case), a blank value, or a value other than S1/S2 stops the API at start-up, naming the key. Nothing is dropped silently | unit `RegisterR60RuleTests` |
+| L2 accessibility | axe runs on the open group Correct Entry, rework PASS and group approval dialogs at phone and tablet widths, and on the populated shift-map table at desktop and phone widths. The phone check found that tables scrolling sideways could not be reached from the keyboard; each scrolling table is now focusable and named by its card's heading | `r59_screens.js` |
+
+**Upgrade (R60):**
+1. Run `db/23` after `db/22`, then `db/15` again. Readiness reports `qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)` until it has run. It stops with 50040 (db/22 not run) or 50041 (a version already carries two results) before any change.
+2. Setting: `Reports:SettingNotRejectionFrom` (default `2026-12-07`).
+3. `db/21` is still a template run only at the agreed cutover, on separate authorization.
+
+**Known limits:** the legacy dashboard screens do not show `settingUsage` yet (the figures already leave it out). The entries drill-down of the legacy reports still lists setting entries.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |

@@ -20,21 +20,26 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
     private readonly TimeZoneInfo _zone;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ShiftCalendar? _cached; private DateTime _loadedAt;
+    /// <summary>R60 (Astra M5): the S1 start (06:00 plant time) of Register:ShiftCutover in UTC. A calendar read before it is not
+    /// kept past it, so the first save after the cutover reads the shift table again instead of using A/B/C for up to 5 minutes.</summary>
+    private readonly DateTime? _cutoverUtc;
 
     public ShiftCalendarProvider(IServiceScopeFactory scopes, IConfiguration cfg, TimeProvider time, ILogger<ShiftCalendarProvider> log)
     {
         (_scopes, _time, _log) = (scopes, time, log);
         _zone = TimeZoneInfo.FindSystemTimeZoneById(cfg["Plant:TimeZoneId"] is { Length: > 0 } z ? z : "Asia/Kolkata");
+        if (DateOnly.TryParse(cfg["Register:ShiftCutover"], System.Globalization.CultureInfo.InvariantCulture, out var cut))
+            _cutoverUtc = TimeZoneInfo.ConvertTimeToUtc(cut.ToDateTime(Quality.Core.Register.PlantShifts.S1Start), _zone);
     }
 
     public async Task<ShiftCalendar> GetAsync()
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (_cached is not null && now - _loadedAt < (_cached.IsFallback || LastLoadFailed ? FallbackFor : CacheFor)) return _cached;
+        if (Fresh(now)) return _cached!;
         await _gate.WaitAsync();
         try
         {
-            if (_cached is not null && now - _loadedAt < (_cached.IsFallback || LastLoadFailed ? FallbackFor : CacheFor)) return _cached;
+            if (Fresh(now)) return _cached!;
             // Sixth Sonnet review: bounded (every save, report and the readiness probe waits on this gate), stamped when it
             // FINISHES (a slow failed read no longer uses up the 15-second retry window), and a failed read clears the
             // connection pool so dead connections from a database restart are not handed out again one by one.
@@ -63,6 +68,9 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
 
     /// <summary>The last read of qa.ShiftDefinitions failed (or the table is unusable); retried after 15 seconds.</summary>
     public bool LastLoadFailed { get; private set; }
+
+    private bool Fresh(DateTime now) => _cached is not null && now - _loadedAt < (_cached.IsFallback || LastLoadFailed ? FallbackFor : CacheFor)
+        && !(_cutoverUtc is DateTime cut && _loadedAt < cut && now >= cut);
 
     private ShiftCalendar Fallback() => new(ShiftCalendar.Default(_zone).Shifts, _zone) { IsFallback = true };
 }

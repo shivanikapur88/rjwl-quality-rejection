@@ -102,7 +102,11 @@ public sealed partial class RegisterTests
 
         await ApproveAll(fl.SupA, fl.Cnc, D, "A");
         var done = (await Get(fl.Pqm, url)).Body;
-        Assert.Equal("complete", done.GetProperty("status").GetString());
+        // R60 (Astra R59 M4): the stage sheets agree, but the leak line differs and WELD has no DPR column yet, so the range is
+        // "awaiting_reconciliation", not "complete"; the three checks are reported apart
+        Assert.Equal("awaiting_reconciliation", done.GetProperty("status").GetString());
+        var chk = done.GetProperty("checks");
+        Assert.Equal(("agree", "differs", "unmapped"), (chk.GetProperty("stageSheets").GetString(), chk.GetProperty("leak").GetString(), chk.GetProperty("dprCoverage").GetString()));
         var views = done.GetProperty("views").EnumerateArray().ToDictionary(v => v.GetProperty("point").GetString()!);
         Assert.Equal(["1", "2", "3A", "3B", "4", "5"], views.Keys.Order().ToArray());
         // MR sheet: R59 revised, SETTING is usage and adds 0, so the Total is the MR 2; the CRAM sheet holds the air leakage
@@ -117,7 +121,7 @@ public sealed partial class RegisterTests
         Assert.All(done.GetProperty("bridge").EnumerateArray().Where(b => b.GetProperty("measure").GetString() != LeakRule.Measure),
             b => Assert.True(b.GetProperty("agrees").GetBoolean(), b.GetProperty("measure").GetString()));
         Assert.False(done.GetProperty("bridge").EnumerateArray().Single(b => b.GetProperty("measure").GetString() == LeakRule.Measure).GetProperty("agrees").GetBoolean());
-        Assert.Equal("complete", done.GetProperty("status").GetString());
+        Assert.Empty(done.GetProperty("unresolved").EnumerateArray().Where(u => !u.GetString()!.StartsWith("Awaiting ")));
     }
 
     [Fact]
@@ -159,7 +163,11 @@ public sealed partial class RegisterTests
             s.GetProperty("decisions").EnumerateArray().Select(d => (d.GetProperty("decision").GetString(), d.GetProperty("versionNo").GetInt32())).ToArray());
 
         var views = (await Get(fl.Pqm, $"/api/register/sheets/views?from={D:yyyy-MM-dd}&to={D:yyyy-MM-dd}")).Body;
-        Assert.Equal("complete", views.GetProperty("status").GetString());
+        // R60 (Astra R59 M4): the sheets agree; the one WELD operation has no DPR column yet, so the range awaits reconciliation
+        Assert.Equal("awaiting_reconciliation", views.GetProperty("status").GetString());
+        var chk = views.GetProperty("checks");
+        Assert.Equal(("agree", "agree", "unmapped", 1), (chk.GetProperty("stageSheets").GetString(), chk.GetProperty("leak").GetString(),
+            chk.GetProperty("dprCoverage").GetString(), chk.GetProperty("unmappedOperations").GetInt32()));
         var weld = views.GetProperty("rework").EnumerateArray().Single(r => r.GetProperty("operation").GetString() == "WELD");
         Assert.Equal(("3B", 1, 1), (weld.GetProperty("bookingPoint").GetString(), weld.GetProperty("operations").GetInt32(), weld.GetProperty("bookings").GetInt32()));
     }

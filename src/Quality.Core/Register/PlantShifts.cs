@@ -24,6 +24,24 @@ public static class PlantShifts
     ];
 
     public static ShiftCalendar Calendar(TimeZoneInfo zone) => new(Definitions, zone);
+
+    /// <summary>R60 (Astra M5): the cutover is enforced, not only described. On and after <c>Register:ShiftCutover</c> the active
+    /// shifts must be exactly S1 06:00 (order 1) and S2 18:00 (order 2), as db/21 sets them; otherwise readiness reports the shift
+    /// calendar as not ready and says why. Before the cutover an S1/S2 table means db/21 ran early: a warning only.</summary>
+    public static string? CutoverProblem(ShiftCalendar calendar, DateOnly? cutover, DateOnly plantToday)
+    {
+        if (cutover is not DateOnly cut) return null;
+        var matches = calendar.Shifts.Count == Definitions.Count && calendar.Shifts.Zip(Definitions).All(p =>
+            p.First.ShiftCode == p.Second.ShiftCode && p.First.StartTime == p.Second.StartTime && p.First.SortOrder == p.Second.SortOrder);
+        var active = string.Join(", ", calendar.Shifts.Select(s => $"{s.ShiftCode} {s.StartTime:HH\\:mm} (order {s.SortOrder})"));
+        if (plantToday >= cut && !matches)
+            return $"Register:ShiftCutover is {cut:yyyy-MM-dd}, but the active shifts are {active}; run db/21 so they are S1 06:00 (order 1) and S2 18:00 (order 2).";
+        return null;
+    }
+
+    /// <summary>True when the active shifts are already S1/S2 before the configured cutover (db/21 ran early).</summary>
+    public static bool RanEarly(ShiftCalendar calendar, DateOnly? cutover, DateOnly plantToday) =>
+        cutover is DateOnly cut && plantToday < cut && calendar.Shifts.Any(s => s.ShiftCode is S1 or S2);
 }
 
 /// <summary>
@@ -43,10 +61,20 @@ public sealed record ShiftMapOptions(DateOnly? Cutover, IReadOnlyDictionary<stri
         : Map.TryGetValue(storedShift, out var to) && to is PlantShifts.S1 or PlantShifts.S2 ? to
         : PlantShifts.Unresolved;
 
-    /// <summary>Problems in a configured mapping (a target other than S1/S2, or a mapping of S1/S2 themselves).</summary>
+    /// <summary>The historical shifts a mapping may name (db/11 seeded A, B and C; nothing else was ever booked before S1/S2).</summary>
+    public static readonly IReadOnlySet<string> HistoricalShifts = new HashSet<string>(StringComparer.Ordinal) { "A", "B", "C" };
+
+    /// <summary>Problems in a configured mapping, each naming its configuration key: a key that is not one of the historical shifts
+    /// A, B or C (S1/S2 themselves, a typo such as AA, a lower-case a), a blank value, or a target other than S1/S2 (R60, Astra L1).</summary>
     public IReadOnlyList<string> Problems() => Map
-        .Where(kv => kv.Value is not (PlantShifts.S1 or PlantShifts.S2) || kv.Key is PlantShifts.S1 or PlantShifts.S2)
-        .Select(kv => $"Register:ShiftMap:{kv.Key} = {kv.Value} is not a mapping of an old shift to S1 or S2.").ToList();
+        .Select(kv => !HistoricalShifts.Contains(kv.Key)
+                ? $"Register:ShiftMap:{kv.Key} is not one of the historical shifts A, B or C (keys are upper case)."
+            : string.IsNullOrWhiteSpace(kv.Value)
+                ? $"Register:ShiftMap:{kv.Key} has no value; give S1 or S2, or remove the key to report {kv.Key} as Unresolved."
+            : kv.Value is not (PlantShifts.S1 or PlantShifts.S2)
+                ? $"Register:ShiftMap:{kv.Key} = {kv.Value} is not a mapping of an old shift to S1 or S2."
+            : null)
+        .OfType<string>().ToList();
 }
 
 /// <summary>One production day and booked shift, with the shift it is reported under. Wheels: approved rejections that count in

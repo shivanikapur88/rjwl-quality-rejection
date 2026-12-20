@@ -68,6 +68,13 @@ async function axe(page, name) {
   check(`axe: ${name} has no serious or critical WCAG 2.1 AA violation`, r.length === 0, r.join('; '));
 }
 const appText = page => page.evaluate(() => document.getElementById('app').innerText);
+/** R60 (Astra R59 L2): axe with the page at a phone or portrait-tablet width (an open dialog stays open). */
+async function axeAt(page, name, view) {
+  const prev = page.viewportSize();
+  await page.setViewportSize(VIEW[view]); await page.waitForTimeout(250);
+  await axe(page, `${name} (${view})`);
+  await page.setViewportSize(prev); await page.waitForTimeout(150);
+}
 
 (async () => {
   const admin = await login('admin', 'Synthetic-Admin-2026!');
@@ -200,14 +207,42 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     const allVerify = vp.getByRole('button', { name: 'Correct Entry for all 2 bookings' });
     check('verifier (browser): an opened row offers "Correct Entry for all 2 bookings"', (await allVerify.count()) === 1);
     await shot(vp, 'r59_verifier_group_correct_entry', 'desktop', 'Section Incharge, GDC+PO: the opened row offers Correct Entry for all its bookings at the versions shown');
-    await allVerify.click(); await vp.locator('#dlgOk').click(); await settle(vp);
+    await allVerify.click();
+    // R60 (Astra R59 L2): the open dialog at phone and portrait-tablet widths
+    await axeAt(vp, 'group Correct Entry dialog open', 'phone'); await axeAt(vp, 'group Correct Entry dialog open', 'tablet');
+    await shot(vp, 'r60_dialog_group_correct_entry', 'phone', 'Phone: the group Correct Entry dialog open (axe-checked open at phone and tablet widths)');
+    // R60 (Astra R59 H7): the server records the group but its answer is lost (a 503 in its place): the screen says confirmation
+    // is pending and keeps the group across a reload; the same group sent again is confirmed from the server's record
+    let lost = 0;
+    await vp.route('**/api/register/decisions/group', async route => {
+      if (lost++ > 0) return route.continue();
+      await route.fetch();   // reaches the server, which records the group
+      return route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ title: 'Synthetic gateway failure' }) });
+    });
+    await vp.locator('#dlgOk').click(); await settle(vp);
+    check('verifier (browser): a lost answer (503) says confirmation is pending, never "nothing was decided"', (await vp.getByText(/Confirmation pending/).count()) >= 1 && (await vp.getByText(/Nothing was decided/).count()) === 0);
+    await shot(vp, 'r60_verifier_group_confirmation_pending', 'desktop', 'Section Incharge: the group was sent, the answer was lost (503); confirmation pending, kept on the tablet, with Check the pending group');
+    await vp.reload(); await settle(vp);
+    if (await vp.locator('#loginForm').isVisible()) await signIn(vp, 'qm.a');
+    const tabV = vp.locator('nav.tabs button', { hasText: /^To (review|verify)/ });
+    if (await tabV.count()) { await tabV.click(); await settle(vp); }
+    const checkBtn = vp.getByRole('button', { name: 'Check the pending group' });
+    check('verifier (browser): after a reload the pending group is still offered for checking', (await checkBtn.count()) === 1);
+    await checkBtn.click(); await settle(vp);
+    check('verifier (browser): the same group sent again is confirmed from the record (recorded once)', (await vp.getByText('Confirmed: this group of 2 bookings had been recorded.').count()) === 1 && (await checkBtn.count()) === 0);
+    await vp.unroute('**/api/register/decisions/group');
     const gVerified = grouped(await listOf('qm.a', 'GDC', 'Verified'), 'Verify');
     check('verifier (browser): the row\'s 2 bookings are verified, each with its own record naming the group', gVerified.length === 2, gVerified.length + ' grouped');
     // R59 revised (browser): the Section Incharge records rework PASS, apart from Correct Entry; status and figures do not change
     await vp.getByLabel('Shop').selectOption(String(shops.CNC.id)); await settle(vp);
     await vp.getByLabel('Review group').selectOption('MR+CRAM'); await settle(vp);
     await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp);
-    await vp.getByRole('button', { name: 'Rework PASS', exact: true }).click(); await vp.locator('#dlgOk').click(); await settle(vp);
+    // R60 (Astra R59 H2): the weld booking is also on the list of rework awaiting PASS/FAIL
+    const awaiting = vp.locator('section', { has: vp.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
+    check('verifier (browser): the 3B weld booking is listed under Rework awaiting PASS/FAIL', (await awaiting.count()) === 1 && /Weld fault 1/.test(await awaiting.innerText()));
+    await vp.locator('tr.drill').getByRole('button', { name: 'Rework PASS', exact: true }).click();
+    await axeAt(vp, 'rework PASS dialog open', 'phone'); await axeAt(vp, 'rework PASS dialog open', 'tablet');
+    await vp.locator('#dlgOk').click(); await settle(vp);
     if (!(await vp.getByText(/Rework PASS recorded by/).count())) { await vp.locator('table.summary > tbody > tr', { hasText: 'Weld fault 1' }).getByRole('button', { name: 'Open' }).click(); await settle(vp); }
     check('verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry', (await vp.getByText(/Rework PASS recorded by Synthetic/).count()) >= 1 &&
       (await listOf('qm.a', 'CNC', 'Submitted')).some(x => (x.submission.decisions || []).some(d => d.decision === 'ReworkPass')));
@@ -224,7 +259,9 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     const allApprove = hp.getByRole('button', { name: 'Approve all 2 bookings' });
     check('HOD (browser): the verified row offers "Approve all 2 bookings"', (await allApprove.count()) === 1);
     await shot(hp, 'r59_hod_group_approve', 'desktop', 'HOD: a verified summary row opened, with Approve all its bookings at the verified versions');
-    await allApprove.click(); await hp.locator('#dlgOk').click(); await settle(hp);
+    await allApprove.click();
+    await axeAt(hp, 'group approval dialog open', 'phone'); await axeAt(hp, 'group approval dialog open', 'tablet');
+    await hp.locator('#dlgOk').click(); await settle(hp);
     const gApproved = grouped(await listOf('pqm', 'GDC', 'Approved'), 'Approve');
     check('HOD (browser): the row\'s 2 bookings are approved, each signed with its own record naming the group', gApproved.length === 2, gApproved.length + ' grouped');
     check('no script errors in the HOD session', hq.errors.length === 0, hq.errors.join(' | '));
@@ -246,7 +283,9 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     const after = await views();
     const v = Object.fromEntries(after.views.map(x => [x.point, x]));
     const mine = p => (v[p] && v[p].rows.filter(r => r.model === R59M)) || [];
-    check('sheets: complete once approved (no other waiting booking that day)', after.status === 'complete' || after.unresolved.every(u => !/R59/.test(u)), after.status + ' ' + after.unresolved.join('; '));
+    // R60 (Astra R59 M4): nothing waits, but the R59 rework operations have no DPR column yet, so the range waits for reconciliation
+    check('sheets: once approved, nothing waits for a decision; the range is "awaiting reconciliation" (not complete) while rework has no DPR column', after.unresolved.every(u => !/awaiting (verification|sign-off|approval)|returned/.test(u))
+      && (after.status === 'complete' || (after.status === 'awaiting_reconciliation' && after.checks && after.checks.stageSheets === 'agree' && after.unresolved.some(u => /^Awaiting (a DPR column|Quality reconciliation)/.test(u)))), after.status + ' ' + after.unresolved.join('; '));
     check('sheets: six booking-point views, in order 1, 2, 3A, 3B, 4, 5', after.views.map(x => x.point).join(',') === '1,2,3A,3B,4,5');
     const gdcS1 = mine('1').find(r => r.cavity === 'S1');
     check('sheet 1 (GDC): Warm-Up 3 beside a printed defect Total of 2 for the R59 model, cavity S1', gdcS1 && gdcS1.warmUp && gdcS1.warmUp.qty === 3 && gdcS1.total.qty === 2, JSON.stringify(gdcS1 && { warm: gdcS1.warmUp, total: gdcS1.total }));
@@ -270,6 +309,18 @@ const appText = page => page.evaluate(() => document.getElementById('app').inner
     await shot(gp, 'r59_management_six_booking_points', 'desktop', 'Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; SETTING usage outside the MR Total), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR');
     await shot(gp, 'r59_management_six_booking_points', 'tablet', 'The same view on a tablet');
     await axe(gp, 'management booking points');
+    // R60 (Astra R59 L2): the populated S1/S2 shift-map table (old shifts reported by the mapping, the rest Unresolved)
+    await gp.getByRole('button', { name: 'Period', exact: true }).click(); await settle(gp);
+    const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
+    const mapRows = await mapCard.locator('tbody tr').count();
+    check('management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)', mapRows >= 1, mapRows + ' rows');
+    if (mapRows) {
+      await mapCard.scrollIntoViewIfNeeded();
+      await axe(gp, 'management period with the populated shift-map table');
+      await axeAt(gp, 'management period with the populated shift-map table', 'phone');
+      await shot(gp, 'r60_management_shift_map_table', 'phone', 'Phone: Period view with the populated S1/S2 shift-map table (axe-checked)');
+    }
+    await gp.getByRole('button', { name: 'Booking points', exact: true }).click(); await settle(gp);
     await gp.getByRole('button', { name: /Hindi|हिन्दी/ }).click(); await settle(gp);
     check('Hindi: the Booking points view switches to Hindi', (await gp.evaluate(() => document.documentElement.lang)) === 'hi' && /रिजेक्शन शीट/.test(await appText(gp)));
     await shot(gp, 'r59_management_six_booking_points_hi', 'phone', 'Hindi, phone: the Booking points view');

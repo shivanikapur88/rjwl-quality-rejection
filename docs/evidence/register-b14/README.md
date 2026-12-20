@@ -1,5 +1,48 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R60 check (8 Dec 2026): Astra's review of R59 revised
+
+Astra found R59 revised fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R60", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section E.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `dashboard_upload.json`, `screenshots/` except `r55/`, `r59/` and `r60/`) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` (the booking-point screens) and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds `RegisterR60RuleTests`: legacy exception by category, shift-map keys, S1/S2 cutover) | **597 pass** |
+| Integration on SQL Server (adds `RegisterR60Tests`, 9, and `RegisterR60SqlTests`, 2; `R59_B2`, `R59_B4` and `R59_S1` updated for M4 and db/23) | **169 pass** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels, with the R60 browser steps: lost answer to a group (503) and reload, rework awaiting a result, axe on open dialogs at phone and tablet widths and on the populated shift-map table | **97 of 97** inside the full run and alone, 15 screenshots |
+| Mocked screen checks `r55_workflow`, `r56_workflow`, `r58_workflow`, `r59_workflow`, `r60_workflow` | 4, 7, 9, 8 and 4 pass |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Dashboard upload of the register's DPR export (`dashboard_upload.js`, dashboard v39 synthetic build, store mocked) | pass: read, figures match, publish completes |
+| Bundle (`bundle.js --check`) | 14 files, bundle `8b9ec3d78a1eff51` |
+| Hindi (`i18n_check.js`) | 766 screen sentences and 129 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1207) |
+| Password, plant-identifier, brand-name, name and workbook scans of every changed and new file since R59 revised | Password, plant identifiers and names: 0 hits. Brand names and model terms: 0 hits in this round's files. The older dashboard pages changed by the staff-name removal (`00a2846`) keep the brand and model text they already had: 283 brand lines before and after, and no added line carries a brand or model term. "grinding" and "grooving" are generic operation words |
+
+### R59-revised findings: before and after (`r60_before_after.txt`)
+
+| Check | On R59 revised (`2a8d85d`) | On this branch |
+|---|---|---|
+| R60 server tests (H1–H6, M1, M3, M5) | 11 of 11 fail | pass |
+| R60 unit tests (H5, L1, M5) | 3 of 3 fail | pass |
+| R60 screen checks `groupBatches`, `groupPending`, `outcomeList` (M2, H7, H2) | 3 of 3 fail | pass |
+| `groupRefused` (a regression check of behaviour R59 already had) | pass | pass |
+
+To compile on R59, scaffolding was added to the R59 tree only: `SettingUsageDto` with an optional `ReportDto.SettingUsage` that R59 never fills, and `PlantShifts.CutoverProblem`/`RanEarly` stubs that R59 never calls. So the R59 cutover unit test fails against the stub, which stands for "no check".
+
+### Found and fixed during verification
+
+- **L2:** the new axe check on the phone-width Period screen found that tables scrolling sideways could not be reached from the keyboard (`scrollable-region-focusable`, 3 tables). Each scrolling table is now focusable and named by its card's heading. Rerun: 97 of 97.
+- **M4:** two R59 tests expected `complete` for ranges with a leak difference or unmapped rework; they now expect `awaiting_reconciliation` with the three checks named.
+
+### Not covered here, or limits
+
+- The month-end HOD correction, the retired-shift amendment, the leak lock, the cover end date and the cutover readiness are tested through the API (integration), not in the browser.
+- The legacy dashboard screens do not display `settingUsage` yet; the figures already leave setting out from 7 Dec 2026. The entries drill-down still lists setting entries.
+- Dashboard v39 still labels CR as "warm-up + casting defects + all machine setting". With setting exported as 0 its figures agree. Store version 49 and the B6 package are not touched.
+
 ## R59 revised check (8 Dec 2026): the plant's answers of 7 Dec, built
 
 This round builds the plant's confirmed rules. Rule → code → setting → test: [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section D. The seven open plant decisions and the register's behaviour until each is answered: section C.

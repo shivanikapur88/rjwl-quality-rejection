@@ -121,7 +121,7 @@ public sealed record ReportDto(DateOnly FromDate, DateOnly ToDate, string? Shift
     IReadOnlyList<ShopTotalDto> Shops, IReadOnlyList<DayShiftTotalDto> ByDayShift,
     IReadOnlyList<PhenomenonTotalDto> TopPhenomena, IReadOnlyList<MachineTotalDto> TopMachines, IReadOnlyList<string> UnavailableShops,
     DateOnly? PreviousFromDate = null, DateOnly? PreviousToDate = null, int PhenomenaCount = 0, int? MachineId = null, int? PhenomenonId = null,
-    SettingTransferDto? SettingTransfer = null)
+    SettingTransferDto? SettingTransfer = null, SettingUsageDto? SettingUsage = null)
 {
     public bool IsComplete => UnavailableShops.Count == 0;
 }
@@ -137,6 +137,9 @@ public sealed record ReportDto(DateOnly FromDate, DateOnly ToDate, string? Shift
 /// <param name="SourcesUnavailable">Machining shops that could not be read for setting rejections just now.</param>
 public sealed record SettingTransferDto(int Quantity, int Entries, IReadOnlyList<string> FromShops, string ToShopCode, bool ToShopInView,
     int InRate = 0, int AwaitingCount = 0, bool SourcesNotVisible = false, IReadOnlyList<string>? SourcesUnavailable = null);
+/// <summary>R60 (Astra R59 M1): machine-setting usage on production days from <c>Reports:SettingNotRejectionFrom</c> (plant rule,
+/// 7 Dec 2026): shown here, never added to any shop, machine, day or total figure, as in the register.</summary>
+public sealed record SettingUsageDto(int Quantity, int Entries, IReadOnlyList<string> Shops, DateOnly From);
 
 /// <summary>Entries behind a drill-down (newest first, at most Limit). Reversed entries are excluded, as in the totals.</summary>
 public sealed record ReportEntriesDto(IReadOnlyList<EntryDto> Items, bool HasMore, IReadOnlyList<string> UnavailableShops);

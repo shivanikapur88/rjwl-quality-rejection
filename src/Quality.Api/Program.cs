@@ -47,6 +47,9 @@ builder.Services.AddScoped<PhenomenaAdminService>();
 builder.Services.AddScoped<MachineAdminService>();
 builder.Services.AddScoped<UserAdminService>();
 builder.Services.AddScoped<EntryCorrectionService>();
+// R60 (Astra R59 M1): the first production day on which machine-setting usage is not a rejection (plant rule, 7 Dec 2026)
+builder.Services.AddSingleton(new ReportOptions(DateOnly.TryParse(builder.Configuration["Reports:SettingNotRejectionFrom"], System.Globalization.CultureInfo.InvariantCulture, out var settingFrom)
+    ? settingFrom : ReportOptions.PlantRuleDate));
 builder.Services.AddScoped<ReportService>();
 builder.Services.AddScoped<MachineLookupService>();
 builder.Services.AddScoped<ProductionCountService>();   // round 3
@@ -79,7 +82,8 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     // R59 revised: the report mapping of old A/B/C shifts to S1/S2 (plant decision 1; unmapped shifts are reported as Unresolved)
     new Quality.Core.Register.ShiftMapOptions(
         string.IsNullOrWhiteSpace(builder.Configuration["Register:ShiftCutover"]) ? null : DateOnly.Parse(builder.Configuration["Register:ShiftCutover"]!, System.Globalization.CultureInfo.InvariantCulture),
-        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().Where(c => !string.IsNullOrWhiteSpace(c.Value)).ToDictionary(c => c.Key, c => c.Value!.Trim(), StringComparer.Ordinal)));
+        // R60 (Astra L1): every child is kept, so a blank value or an unsupported key (ShiftMap:AA) stops start-up instead of vanishing
+        builder.Configuration.GetSection("Register:ShiftMap").GetChildren().ToDictionary(c => c.Key, c => c.Value?.Trim() ?? "", StringComparer.Ordinal)));
 if (registerOptions.ShiftMap.Problems() is { Count: > 0 } mapProblems)
     throw new InvalidOperationException(string.Join(" ", mapProblems));
 // R59: a wrong booking-point table stops the API at start-up (a register that books to the wrong point is worse than none)

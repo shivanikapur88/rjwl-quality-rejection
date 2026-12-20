@@ -10,22 +10,22 @@
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"0b5fe16e-5a4f-441a-bd00-20e3e56f0313\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:54.9394124Z\",\"end"
+      "detail": "200 {\"id\":\"07f6e256-8c9b-4638-a1b5-521603f96ff3\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T13:21:43.6282009Z\",\"end"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"75a9304b-2026-4ba4-a014-3229f62eb9a9\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-08T10:07:54.9888925Z\",\"e"
+      "detail": "200 {\"id\":\"836540c8-07d0-49c4-b289-72d1a845b902\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-08T13:21:43.6702877Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"c4d035b8-b69a-4e51-b23c-b39b34a7dccc\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:55.0213286Z\",\"en"
+      "detail": "200 {\"id\":\"c0af444b-1df0-4fc3-8e80-4ff219b2349c\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T13:21:43.6967371Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"333e3159-29b6-43e4-b09f-a671c9558353\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T10:07:55.0580329Z\",\"en"
+      "detail": "200 {\"id\":\"1ce0b6e6-b913-4bef-aa54-513d3e183638\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-08T13:21:43.725246Z\",\"end"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -258,9 +258,64 @@
       "detail": ""
     },
     {
+      "name": "axe: group Correct Entry dialog open (phone) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: group Correct Entry dialog open (tablet) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: r60_dialog_group_correct_entry fits the phone without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r60_dialog_group_correct_entry_phone.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "verifier (browser): a lost answer (503) says confirmation is pending, never \"nothing was decided\"",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r60_verifier_group_confirmation_pending_desktop.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "verifier (browser): after a reload the pending group is still offered for checking",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "verifier (browser): the same group sent again is confirmed from the record (recorded once)",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "verifier (browser): the row's 2 bookings are verified, each with its own record naming the group",
       "ok": true,
       "detail": "2 grouped"
+    },
+    {
+      "name": "verifier (browser): the 3B weld booking is listed under Rework awaiting PASS/FAIL",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: rework PASS dialog open (phone) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: rework PASS dialog open (tablet) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "verifier (browser): Rework PASS is recorded with who and when, and the booking still waits for Correct Entry",
@@ -288,6 +343,16 @@
       "detail": ""
     },
     {
+      "name": "axe: group approval dialog open (phone) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: group approval dialog open (tablet) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "HOD (browser): the row's 2 bookings are approved, each signed with its own record naming the group",
       "ok": true,
       "detail": "2 grouped"
@@ -308,9 +373,9 @@
       "detail": "14 approved"
     },
     {
-      "name": "sheets: complete once approved (no other waiting booking that day)",
+      "name": "sheets: once approved, nothing waits for a decision; the range is \"awaiting reconciliation\" (not complete) while rework has no DPR column",
       "ok": true,
-      "detail": "complete "
+      "detail": "awaiting_reconciliation Awaiting Quality reconciliation: leak tester failures 0, Air Leakage rejections 1.; Awaiting a DPR column: 4 rework operation(s) are not mapped to the Detailed Rework Data (plant decision 5)."
     },
     {
       "name": "sheets: six booking-point views, in order 1, 2, 3A, 3B, 4, 5",
@@ -378,6 +443,31 @@
       "detail": ""
     },
     {
+      "name": "management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)",
+      "ok": true,
+      "detail": "1 rows"
+    },
+    {
+      "name": "axe: management period with the populated shift-map table has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "axe: management period with the populated shift-map table (phone) has no serious or critical WCAG 2.1 AA violation",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "layout: r60_management_shift_map_table fits the phone without sideways scrolling",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "no stray null/undefined on r60_management_shift_map_table_phone.jpg",
+      "ok": true,
+      "detail": ""
+    },
+    {
       "name": "Hindi: the Booking points view switches to Hindi",
       "ok": true,
       "detail": ""
@@ -435,6 +525,16 @@
       "desc": "Section Incharge, GDC+PO: the opened row offers Correct Entry for all its bookings at the versions shown"
     },
     {
+      "file": "r60_dialog_group_correct_entry_phone.jpg",
+      "view": "phone",
+      "desc": "Phone: the group Correct Entry dialog open (axe-checked open at phone and tablet widths)"
+    },
+    {
+      "file": "r60_verifier_group_confirmation_pending_desktop.jpg",
+      "view": "desktop",
+      "desc": "Section Incharge: the group was sent, the answer was lost (503); confirmation pending, kept on the tablet, with Check the pending group"
+    },
+    {
       "file": "r59_verifier_rework_pass_desktop.jpg",
       "view": "desktop",
       "desc": "Section Incharge, MR+CRAM: rework PASS recorded (name and time) on the 3B weld booking, which still waits for Correct Entry"
@@ -453,6 +553,11 @@
       "file": "r59_management_six_booking_points_tablet.jpg",
       "view": "tablet",
       "desc": "The same view on a tablet"
+    },
+    {
+      "file": "r60_management_shift_map_table_phone.jpg",
+      "view": "phone",
+      "desc": "Phone: Period view with the populated S1/S2 shift-map table (axe-checked)"
     },
     {
       "file": "r59_management_six_booking_points_hi_phone.jpg",
