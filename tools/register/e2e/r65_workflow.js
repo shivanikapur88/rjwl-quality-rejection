@@ -35,6 +35,7 @@
 //                                    bookings, never as a success, and the list is read again
 //   approval_production_clash_said   the HOD's approval of an amendment refused with approval_production_clash shows its sentence
 'use strict';
+const { echoed, decisionOf, readOf } = require('./echo.js');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { helpers: H } = require('./r58_workflow.js');
@@ -403,7 +404,7 @@ async function siPage(browser, base, rows, answer) {
   await page.route('**/api/register/submissions/*/decision', route => {
     const call = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') };
     st.decided.push(call);
-    const a = answer(call, st.decided.length) || {};
+    const a = echoed(answer(call, st.decided.length) || {}, decisionOf(call));   // R73: the register's echo
     return route.fulfill({ status: a.status || 200, json: a.json ?? {} });
   });
   const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });

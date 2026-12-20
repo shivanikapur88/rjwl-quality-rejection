@@ -657,7 +657,7 @@ public sealed class RegisterController : ApiControllerBase
     public async Task<IActionResult> Retire(Guid id) => Map(await _svc.RetireAsync(Me, id));
 
     [HttpGet("submissions/{id:guid}")]
-    public async Task<IActionResult> Get(Guid id) => Map(await _svc.GetAsync(Me, id));
+    public async Task<IActionResult> Get(Guid id) => WithRequest(Map(await _svc.GetAsync(Me, id)), new { action = "read", submissionId = id });
 
     /// <summary>R57: a paging cursor sent back with a "Z" is bound as local time; it is compared with the stored UTC time.</summary>
     static DateTime? AsStored(DateTime? at) => at is DateTime d && d.Kind == DateTimeKind.Local ? d.ToUniversalTime() : at;
@@ -706,7 +706,8 @@ public sealed class RegisterController : ApiControllerBase
 
     /// <summary>Ratify &amp; approve, Return for correction, or Void as duplicate: always for the exact version reviewed.</summary>
     [HttpPost("submissions/{id:guid}/decision")]
-    public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) => Map(await _svc.DecideAsync(Me, id, r));
+    public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) =>
+        WithRequest(Map(await _svc.DecideAsync(Me, id, r)), new { action = "decision", submissionId = id, version = r.Version, decision = r.Decision });
 
     /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
     [HttpPost("decisions/group")]

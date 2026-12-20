@@ -43,6 +43,7 @@
 //   m4_empty_slot_archive           M4: the slot emptied while the confirmation is open: "already" only with an archive of exactly the
 //                                   reviewed text under this signer; otherwise nothing was confirmed
 'use strict';
+const { echoed, decisionOf, readOf } = require('./echo.js');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -125,19 +126,21 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   await page.route('**/api/register/submissions/*/decision', route => {
     const call = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}'), auth: route.request().headers().authorization };
     st.decided.push(call);
-    return fulfil(route, answer(call, st.decided.length) || {});
+    return fulfil(route, echoed(answer(call, st.decided.length) || {}, decisionOf(call)));   // R73: the register's echo
   });
   await page.route('**/api/register/submissions/*', route => {
     const id = new URL(route.request().url()).pathname.split('/').pop();
     if (route.request().method() !== 'GET' || !/^[0-9a-f-]{36}$/.test(id) || !one) return route.fallback();
     st.gets.push({ id, auth: route.request().headers().authorization });
-    return fulfil(route, one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } });
+    return fulfil(route, echoed(one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } }, readOf(id)));
   });
   const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
   await sec.waitFor({ timeout: 4000 });
   const row = hasText => sec.locator('li.entry', { hasText });
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
 }
+// R73 (Astra R72 H1): a kept press is { oc: 3, press } (one kept flat by R70–R72 is read as it is)
+const ocUnwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && r.oc === 3 ? r.press : r; };
 const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => [k, localStorage.getItem(k)])), OC);
 const keyOf = (uid, n, v = 1) => `${OC}${uid}:${uuid(n)}:${v}`;
 async function press(page, row, name) { await row.getByRole('button', { name }).click(); await page.locator('#dlgOk').click(); }
@@ -162,7 +165,7 @@ async function h1_network_failure_panel(browser, base) {
     await pressLost(page, dlg, row(AMENDED), 'Rework PASS', NO_REPLY);
     await dlg.getByText(`You pressed: Rework PASS on version 1, against amendment ${amendId.slice(0, 8)} v2, signed by you.`).waitFor({ timeout: 2000 });
     await dlg.getByText(KEPT).waitFor({ timeout: 2000 });
-    const k = await kept(page), r = JSON.parse(k[keyOf(42, 1751)]);
+    const k = await kept(page), r = ocUnwrap(k[keyOf(42, 1751)]);
     assert.deepEqual(Object.keys(k), [keyOf(42, 1751)], 'kept under the signer, booking and version');
     assert.deepEqual([r.uid, r.submissionId, r.version, r.decision, r.effectiveId, r.effectiveVersion], [42, uuid(1751), 1, 'ReworkPass', amendId, 2]);
     assert.ok(typeof r.what === 'string' && /FACE/.test(r.what), 'what the booking showed: ' + r.what);
@@ -237,7 +240,7 @@ async function h1_server_error_panel(browser, base) {
     await dlg.getByRole('heading', { name: 'A result is already waiting' }).waitFor({ timeout: 4000 });
     await dlg.getByRole('button', { name: 'Check the stored decision' }).waitFor({ timeout: 2000 });
     assert.equal(st.decided.length, answers.length, 'nothing sent');
-    assert.equal(JSON.parse((await kept(page))[keyOf(42, 1751)]).decision, 'ReworkPass', 'the earlier press is kept');
+    assert.equal(ocUnwrap((await kept(page))[keyOf(42, 1751)]).decision, 'ReworkPass', 'the earlier press is kept');
     await page.locator('#dlgCancel').click();
     // a refusal with nothing earlier on that booking: nothing kept
     await press(page, row(PLAIN), 'Rework PASS');

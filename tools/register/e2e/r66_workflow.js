@@ -36,6 +36,7 @@
 //   m7_archive_never_overwrites     M7: an identity that is taken is never written (another is drawn); when none is free, or the
 //                                   copy does not read back exactly, the pending group is kept and the tablet says so
 'use strict';
+const { echoed, decisionOf, readOf } = require('./echo.js');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { helpers: H } = require('./r58_workflow.js');
@@ -78,13 +79,13 @@ async function siPage(browser, base, rows, answer, one) {
   await page.route('**/api/register/submissions/*/decision', route => {
     const call = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') };
     st.decided.push(call);
-    return fulfil(route, answer(call, st.decided.length) || {});
+    return fulfil(route, echoed(answer(call, st.decided.length) || {}, decisionOf(call)));   // R73: the register's echo
   });
   await page.route('**/api/register/submissions/*', route => {
     const id = new URL(route.request().url()).pathname.split('/').pop();
     if (route.request().method() !== 'GET' || !/^[0-9a-f-]{36}$/.test(id) || !one) return route.fallback();
     st.gets.push(id);
-    return fulfil(route, one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } });
+    return fulfil(route, echoed(one(id, st.gets.length) || { status: 404, json: { title: 'Synthetic: not found' } }, readOf(id)));
   });
   const sec = page.locator('section', { has: page.getByRole('heading', { name: /^Rework awaiting PASS\/FAIL/ }) });
   await sec.waitFor({ timeout: 4000 });
