@@ -62,7 +62,7 @@ public sealed partial class RegisterTests
         // a retry after a lost answer is answered with the same new entry; a second rebook is refused
         var again = await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "B", p, newId, "punched on the wrong shift");
         Assert.Equal((HttpStatusCode.OK, newId), (again.Status, again.Id));
-        Assert.Equal("not_rebookable", (await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "C", p)).Code);
+        Assert.Equal("already_rebooked", (await Rebook(fl.OpG, id, 1, "GDC-CAST", D, "C", p)).Code);   // R57: says where it went
         // an entry number already in use is refused, and nothing is written
         var ret2 = await DecideWhy(fl.SupA, other, 1, Decisions.Return, ReturnReasons.WrongDateShift);
         Assert.Equal(HttpStatusCode.OK, ret2.Status);
@@ -202,7 +202,8 @@ public sealed partial class RegisterTests
             catch (SqlException e) { return e.Number; }
         }
         // a direct write past the service: the verifier approving the same version, and the maker approving their own entry
-        Assert.Equal(51906, await Insert(Decisions.Approve, fl.SupAId));
+        // R57 (Astra R56 M5): the one-signer index refuses it first (2601), before the trigger's own check (51906) is reached
+        Assert.Equal(2601, await Insert(Decisions.Approve, fl.SupAId));
         Assert.Equal(51905, await Insert(Decisions.Approve, fl.OpGId));
         Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterDecisions WHERE SubmissionId = @id AND Decision = N'Approve'", ("@id", id)));
         // a different approver is accepted by the database

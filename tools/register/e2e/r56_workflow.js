@@ -167,7 +167,9 @@ async function makerPage(browser, base, st, { station, levels, payload, reason }
     if (p.endsWith('/catalogue')) return route.fulfill({ json: { [station.code]: [{ category: payload.category, name: payload.defect, stage: station.stage, sourceSheet: 'SYN' }] } });
     if (method === 'POST' && (p.endsWith('/versions') || p.endsWith('/rebook'))) {
       const body = route.request().postDataJSON(); st.posts.push({ path: p, body });
-      return route.fulfill({ json: { submission: Object.assign({}, returned.submission, { status: 'Submitted' }), statusText: 'Awaiting verification' } });
+      // R57: a rebook's receipt is the new entry at the place booked (the toast is built from it)
+      const at = p.endsWith('/rebook') ? { submissionId: body.submissionId, stationCode: body.stationCode, productionDate: body.productionDate, shiftCode: body.shiftCode } : {};
+      return route.fulfill({ json: { submission: Object.assign({}, returned.submission, { status: 'Submitted' }, at), statusText: 'Awaiting verification' } });
     }
     if (p.endsWith('/submissions') && method === 'GET') return route.fulfill({ json: [returned] });
     if (p.endsWith('/handover')) return route.fulfill({ json: { status: 'Open', exceptions: [], machines: [], unsynced: 0 } });
@@ -179,7 +181,9 @@ async function makerPage(browser, base, st, { station, levels, payload, reason }
 
 const mcReject = { machineId: 1, modelId: 1, category: 'MR', defect: 'Synthetic Defect A', quantity: 4, detectionStage: 'MC', sourceStage: 'MC' };
 
-/** H2: "Wrong date or shift": the maker books it again on shift S2; the values are kept; the same new number on a retry. */
+/** H2: "Wrong date or shift": the maker books it again on shift S2; the values are kept.
+ *  R57: the place is chosen first, then the target station's form opens (here the same station, so every value is kept); a retry
+ *  under the same number is now sent only for a request that got no answer (r57_workflow.js rebookLost). */
 async function rebook(browser, base) {
   const st = { errors: [] };
   const { context, page } = await makerPage(browser, base, st, { station: mc, levels: 2, payload: mcReject, reason: 'WrongDateShift' });
@@ -190,12 +194,14 @@ async function rebook(browser, base) {
     await btn.click();
     const dlg = page.locator('#dlg');
     await dlg.getByText('Reject · Machining defect (MR): Synthetic Defect A × 4').waitFor();
-    await dlg.getByRole('button', { name: 'Book again' }).click();
+    await dlg.getByRole('button', { name: 'Next' }).click();
     await dlg.getByText('The station, day and shift are unchanged. Use Correct to change the values.').waitFor();
     await dlg.getByLabel('Shift').selectOption('S2');
-    await dlg.getByLabel('Note (optional)').fill('punched on the wrong shift');
     await shot(page, 'r56_maker_rebook_dialog');
-    await dlg.getByRole('button', { name: 'Book again' }).click();
+    await dlg.getByRole('button', { name: 'Next' }).click();
+    const form = page.locator('#app form');
+    await form.getByLabel('Note (optional)').fill('punched on the wrong shift');
+    await form.getByRole('button', { name: 'Book again' }).click();
     await until(page, () => st.posts.length === 1, 'the rebook request');
     const { path, body } = st.posts[0];
     assert.match(path, new RegExp(`/submissions/${uuid(500)}/rebook$`));
@@ -203,12 +209,6 @@ async function rebook(browser, base) {
     assert.deepEqual(body.payload, mcReject, 'the values are kept as booked');
     assert.match(body.submissionId, /^[0-9a-f-]{36}$/); assert.notEqual(body.submissionId, uuid(500));
     await page.getByText(/Booked again at MC-SYN · .* · shift S2\. It goes to verification\./).waitFor();
-    // pressing again (an answer lost) sends the SAME new number
-    await page.getByRole('button', { name: 'Wrong station, day or shift?' }).click();
-    await dlg.getByLabel('Shift').selectOption('S2');
-    await dlg.getByRole('button', { name: 'Book again' }).click();
-    await until(page, () => st.posts.length === 2, 'the retried rebook');
-    assert.equal(st.posts[1].body.submissionId, body.submissionId);
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }

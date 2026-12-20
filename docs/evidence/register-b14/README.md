@@ -1,5 +1,40 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R57 check (7 Dec 2026): Astra's R56 findings
+
+The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, on the code at `adb8eb0` (later commits add docs and evidence only). Everything is synthetic. `dashboard_upload.json` is unchanged: R57 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.
+
+Astra's verdict on R56 (`5f3fcab`): fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial; plant-server install, parallel run and live capture on hold. The finding → fix → test table is in the *Round R57* section of the [register README](../../register/README.md).
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Synthetic walkthrough (`tools/register/e2e`, Chromium, `Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens with no serious or critical violation |
+| `b14_recovery.js`, now with the seven R57 checks (`r57_workflow.js`) after the R55 and R56 checks | pass |
+| R57 screen checks on R56's screens (`5f3fcab`) and on R57 (`r57_before_after.txt`) | 7 of 7 fail on R56, 7 of 7 pass on R57 |
+| Integration on SQL Server (adds `RegisterR57Tests`, 7: rebook bound to its request, returned after handover, amendment cursor, summary page past 2000, morning figures with an approval between reads, handover adjustments, db/20 signer preflight and readiness) | **132 pass** |
+| Unit | 535 pass |
+| `db/` scripts on a fresh set of test databases, then run again | both pass (idempotent) |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --write`, then `--check`) | 14 files, bundle `d92a74b934e98bed` |
+| Hindi (`i18n_check.js`) | 626 screen sentences and 113 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1003) |
+| Password, plant-identifier and brand-name scans of every changed and new file | 0 hits. One walkthrough JPEG (`27_b3_sheets_differs_tablet.jpg`) first matched the brand pattern on four bytes of compressed image data. The screen is synthetic with no name on it (checked by eye); it was re-encoded and scans clean |
+
+**Changed earlier tests.** Two R56 server tests now expect the R57 behaviour. A second rebook of an already rebooked entry is `already_rebooked`, not `submission_id_reused`. A direct SQL insert of a second signer on one version is now stopped by the signer index (2601) before the trigger (51906). The R56 screen check `rebook` follows the new two-step flow (place, then the target station's form). Its "same number on a retry" step moved to `rebookLost`, because a retry under the same number now happens only for a request that got no answer.
+
+**During the round.** The first runs of the new server tests failed in my own fixtures, not in the code under test. The M2 fixture used a defect that is not in the synthetic catalogue. The M5 fixture deleted and updated rows that the append-only triggers protect; it now disables them around its own changes on the scratch database. The first screen-check run failed `rebookDiffers` because the check expected a fixed entry number, where the tablet makes a random one.
+
+**Screenshots.** `screenshots/r57/` adds seven R57 screens:
+- the maker's unanswered rebook after a reload;
+- the refusal naming where the entry already is;
+- the PT form opened for an MC reject;
+- *Returned to me* on Start and on another day's shift;
+- the HOD's amendment page 2;
+- the verifier's summary page 2.
+
+`screenshots/r56/` is left as R56 produced it. The walkthrough's own screens are unchanged in content.
+
 ## R56 check (7 Dec 2026): Astra's R55 findings
 
 The walkthrough files in this folder (`results.json`, `summary.txt`, `screenshots.md`, `screenshots/`, `register_export_expected.json`) and the unit, integration and Hindi logs come from this round's final run, at commit `2fbefb2` (the code is unchanged since then; later commits add evidence only). Everything is synthetic. `dashboard_upload.json` is unchanged: R56 does not change the DPR export. The synthetic workbooks the walkthrough writes stay out of Git.

@@ -1,0 +1,17 @@
+R57 checks against the R56 screens (before):
+FAIL rebookLost locator.click: Timeout 30000ms exceeded.
+FAIL rebookDiffers locator.click: Timeout 30000ms exceeded.
+FAIL rebookToPt locator.click: Timeout 30000ms exceeded.
+FAIL returnedToMe locator.waitFor: Timeout 5000ms exceeded.
+FAIL amendCursor locator.waitFor: Timeout 4000ms exceeded.
+FAIL summaryPages locator.waitFor: Timeout 5000ms exceeded.
+FAIL remarkOnce Reject · Machining defect (MR): Synthetic Defect A × 1
+
+R57 checks against the R57 screens (after):
+PASS rebookLost
+PASS rebookDiffers
+PASS rebookToPt
+PASS returnedToMe
+PASS amendCursor
+PASS summaryPages
+PASS remarkOnce
