@@ -275,18 +275,25 @@ public sealed class EfRegisterStore : IRegisterStore
         return await IdLockAsync(id);
     }
 
-    public async Task<(Submission? Held, bool Retired)> RetireIdAsync(Guid id, int userId, DateTime at)
+    /// <summary>B8 (Astra M3): settles an id under its lock. Held: the stored entry. RetiredBy: who retired the id (this call, or an
+    /// earlier one), so that a retirement belongs to one person and another person's retirement of the same id is refused.</summary>
+    public async Task<(Submission? Held, int? RetiredBy)> RetireIdAsync(Guid id, int userId, DateTime at)
     {
+        int? by;
         await using (var tx = await _db.Database.BeginTransactionAsync())
         {
-            var retired = await IdLockAsync(id);
+            await IdLockAsync(id);
             var held = await _db.Set<RegisterSubmissionRow>().AsNoTracking().AnyAsync(x => x.SubmissionId == id);
-            if (!held && !retired)
+            if (held) { await tx.CommitAsync(); return (await GetAsync(id), null); }
+            by = (await _db.Database.SqlQueryRaw<int>("SELECT RetiredBy AS [Value] FROM qa.RegisterRetiredIds WHERE SubmissionId = {0}", id).ToListAsync()).Cast<int?>().FirstOrDefault();
+            if (by is null)
+            {
                 await _db.Database.ExecuteSqlRawAsync("INSERT INTO qa.RegisterRetiredIds (SubmissionId, RetiredBy, RetiredAt) VALUES ({0}, {1}, {2})", id, userId, at);
+                by = userId;
+            }
             await tx.CommitAsync();
-            if (!held) return (null, true);
         }
-        return (await GetAsync(id), false);
+        return (null, by);
     }
 
     public async Task<bool> TryInsertAsync(Submission s)
@@ -380,6 +387,9 @@ public sealed class EfRegisterStore : IRegisterStore
         var r = await _db.Set<ShiftCloseRow>().AsNoTracking().FirstOrDefaultAsync(x => x.ShopId == shopId && x.ProductionDate == date && x.ShiftCode == shift);
         return r is null ? null : new ShiftClose(r.ShopId, r.ProductionDate, r.ShiftCode, r.Status, r.ClosedBy, r.ClosedAt is DateTime a ? Utc(a) : null, r.ReopenedBy, r.ReopenedAt is DateTime b ? Utc(b) : null, r.ReopenReason, r.Version, r.Note);
     }
+
+    public async Task<IReadOnlyList<string>> ShiftCloseCodesAsync(int shopId, DateOnly date) =>
+        await _db.Set<ShiftCloseRow>().AsNoTracking().Where(x => x.ShopId == shopId && x.ProductionDate == date).Select(x => x.ShiftCode).ToListAsync();
 
     public async Task<bool> TrySaveShiftCloseAsync(ShiftClose next, int expectedVersion)
     {

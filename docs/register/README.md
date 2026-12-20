@@ -63,7 +63,7 @@ A button in the header switches the screens between English and हिन्द�
 
 Every entry is saved on the tablet (IndexedDB) **before** it is sent, under an id chosen on the tablet, and it shows one of these states:
 - **Saved on this tablet:** the tablet is offline, or the entry has not been sent yet.
-- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry. The card shows the entry number (B7), so the Quality Manager can find it. If a later send of it is refused, the tablet asks the server to settle the number (B7): the server either holds the entry (it is received) or retires the number, so the earlier send is refused whenever it arrives. Only then is the entry offered for correction (under a new number) or discarding. No clock on the tablet decides this.
+- **Awaiting server confirmation:** the entry was sent and no answer has come back. It is sent again with the same id; the server answers a repeat with "already submitted", so a lost answer never makes a second entry. The card shows the entry number (B7), so the Quality Manager can find it. If a later send of it is refused, the tablet asks the server to settle the number (B7): the server either holds the entry (it is received) or retires the number, so the earlier send is refused whenever it arrives. Only then is the entry offered for correction (under a new number) or discarding. No clock on the tablet decides this. B8: the same settle runs before a correction or a discard of any refused entry an earlier send of which was unconfirmed, also one saved by an earlier version of the app; the correction then uses the entry's one replacement number, so two tabs cannot correct it twice.
 - **Submitted for approval:** the server has the entry. From then on, the server's state is shown (returned, approved, voided).
 - **Not accepted:** the server refused the entry, for example a second production count for the machine-shift or a late entry into a closed shift. The reason is shown, and the operator corrects and resends it or discards it.
 
@@ -243,6 +243,26 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 
 **Roster scope (Astra, B6 review): still open.** Acceptable for a trial with synthetic accounts only. Before real staff accounts are used, Astra recommends returning only the people of the reader's shops plus the authors and deciders of the records they can see; the plant QM can keep the plant-wide list. Not changed in B7.
 
+## Stage B8 (Astra's B7 review)
+
+| Finding | Fix |
+|---|---|
+| H1 an uncertain entry refused by the B6 app, still on the tablet at the upgrade, was corrected under a new number without settling the old one (two entries) | Before a refused entry is corrected under a new number or discarded, the tablet has the server settle its old number when any earlier send of it was unconfirmed (*ever uncertain*, or an unconfirmed send recorded by an earlier version). The server answers with the entry (shown as received) or retires the number; while it cannot answer, nothing opens and the entry stays as it is. This applies to entries saved by earlier versions too |
+| H2 two tabs could correct the same retired entry twice (two new numbers) | A refused entry has **one** replacement number, made once in an IndexedDB transaction and kept on the entry, so every form opened on it uses the same number. The correction replaces the refused entry only while it is still that refused entry (same revision), in one transaction; a second form finds the correction already saved, saves nothing and keeps Save off |
+| H3 a late tablet-queue read put the previous operator's entry on the next operator's screen | The queue is read into a local list and kept only while the same person's visit is on screen (both reads of the screen refresh and the read after a save). The visible list also keeps only the signed-in person's own tablet entries |
+| H4 three workbook edits still got a complete monthly all-clear: a renamed Dispatch or left-out column, a figure on a calculated footer, scientific notation | Rej. Trends P and T are informational only under their own headings (dispatch; "Rejects left out of the rate…"); a calculated footer is still scanned for figures in uncounted columns; numeric text in scientific notation ("1e3") is a figure. Each control names its cell (see `COVERAGE_MATRIX.md`, *Stage B8*) |
+| M1 a late answer could rewrite an entry another tab had already retired | Every claim carries its own attempt token; a send completes its entry only while the entry still carries that token. A late answer of an earlier claim (or after a settle) changes nothing |
+| M2 a delayed broadcast of a sign-out the tab had already seen refused a sign-in begun after it | A broadcast of a sign-out this tab already learnt of (storage key, its own, an earlier broadcast) is ignored, by the register and the dashboard; a sign-out it never saw still ends a sign-in on its way |
+| M3 any register role could retire a number; a retirement was not bound to its author | Only an operator (the role whose entries wait in a tablet outbox) settles a number (`retire_not_allowed` otherwise). A retirement belongs to the operator who made it: another person's request for the same number is refused (`submission_id_reused`) |
+| M4 readiness missed seven column grants | Every column of every column grant is checked (approval: `CurrentVersion`, `ApprovedVersion`, `ApprovedBy`, `ApprovedAt`; attendance: `EndedAt`, `HandoverBy`, `HandoverNote`). A test compares the check with `db/15` line by line |
+| M5 a B6 database showed 19 as applied without the B7 table | `db/19` records a second marker, `19b_register_retired_ids`, once `qa.RegisterRetiredIds` exists. The runbook (upgrade step 7a) says to rerun 19 when that marker or the table is missing, then 15 in all three databases |
+
+Also: a shift whose definition was removed altogether keeps its shift through its close record (the morning screen still lists it as reopened, and the export leaves the day out). Two possible false alarms Astra noted are treated as follows: a "Rejection % of production" heading is now a calculated heading; a space-grouped part number under "Part number" right of Rej. Qty is still named (as *unknown*, not *fails*) and is to be checked at the first supervised reconciliation.
+
+**Trial cases added (`TABLET_TRIAL.md`):** T20 an entry refused by the B6 app still on the tablet at the upgrade, T21 one retired entry corrected in two tabs, T22 a late queue read after the next operator opens and cancels a form.
+
+**Roster scope: still open** (as in B7): acceptable for synthetic accounts; to be narrowed before real staff accounts.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
@@ -253,7 +273,7 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 | POST | `submissions` |
 | GET | `submissions`, `submissions/{id}` |
 | POST | `submissions/{id}/versions`, `submissions/{id}/decision` |
-| POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}` |
+| POST | `submissions/{id}/retire` (B7): settle an entry number; answers `{retired, held}`. B8: operators only (`retire_not_allowed`); a number retired by another person, or held by another person's entry, is `409 submission_id_reused` |
 | GET | `shifts/handover` |
 | POST | `shifts/close`, `shifts/reopen`, `shifts/cover` |
 | GET | `reports/morning`, `reports/period` |
@@ -269,12 +289,12 @@ Still open from B3: **the morning dashboard's rework total still leaves out RCM 
 
 | Suite | Result |
 |---|---|
-| Unit: register rules, and (B3–B7) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 31) | 506 unit tests, all pass |
-| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 27, including the B3–B6 export, reconciliation, set-up, plant scope, month binding, snapshot, station-move sequence, (B6) the snapshot retry re-reading names, a reopened shift and a retired shop, and (B7) retired entry numbers under concurrent sends, a reopened shift with its definition deactivated, the register switch and its readiness check; 30 in all) | pass |
-| Whole integration suite | 104 pass |
+| Unit: register rules, and (B3–B8) the DPR workbook writer and reader, reconciliation and the analysis bundle (`RegisterSheetsTests`, 32) | 507 unit tests, all pass |
+| Integration on SQL Server through the real API and the low-privilege login (`RegisterTests`, 27, including the B3–B6 export, reconciliation, set-up, plant scope, month binding, snapshot, station-move sequence, (B6) the snapshot retry re-reading names, a reopened shift and a retired shop, and (B7) retired entry numbers under concurrent sends, a reopened shift with its definition deactivated, the register switch and its readiness check, and (B8) the retirement scope and owner, and every readiness column grant; 32 in all) | pass |
+| Whole integration suite | 106 pass |
 | Die master tool (`tools/tests`, synthetic workbooks) | 2 pass |
-| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 57 screenshots, axe on 15 screens; B5 adds the send cut off by a closed page and by a 502, sign-out across tabs, the tab strip on a tablet, both service workers, and the dashboard's register publish; B6 adds a second tab while a send is on its way (with and without Web Locks), late answers across a sign-out, storage failures at sign-out, and a question left open at handover; B7 adds T16–T19 and two tabs claiming at once) | 191 of 191 checks pass (`docs/evidence/register-b7/`) |
-| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b7/dashboard_upload.json`) |
+| Synthetic walkthrough through the screens (`tools/register/e2e`, Chromium, 60 screenshots, axe on 15 screens; B5 adds the send cut off by a closed page and by a 502, sign-out across tabs, the tab strip on a tablet, both service workers, and the dashboard's register publish; B6 adds a second tab while a send is on its way (with and without Web Locks), late answers across a sign-out, storage failures at sign-out, and a question left open at handover; B7 adds T16–T19 and two tabs claiming at once; B8 adds T20–T22, the attempt token and a sign-out seen before a sign-in) | 201 of 201 checks pass (`docs/evidence/register-b8/`) |
+| The register's DPR export through the morning dashboard's own *Upload sheets* (dashboard v39 synthetic build, store mocked) | read without error, every check agrees, daily figures match, publish completes (`docs/evidence/register-b8/dashboard_upload.json`) |
 | Hindi coverage (`tools/register/i18n_check.js`) | every screen sentence and server refusal has Hindi |
 | Mutation | not run (owner, 3 Dec: basic tests only) |
 
@@ -292,7 +312,7 @@ The integration tests cover:
 - blank vs zero production;
 - the catalogue.
 
-## Readiness (stage B7)
+## Readiness (stage B8)
 
 | Item | State | Evidence or what is missing |
 |---|---|---|
@@ -300,11 +320,11 @@ The integration tests cover:
 | Operator, Quality Manager and Management screens (phone, Android tablet, desktop) | Ready for review | Synthetic walkthrough through the real screens, with screenshots at four widths (`docs/evidence/register-b2/`) |
 | Tablet outbox: save first, same-id resend, recovery after closing the app, close blocked while entries wait | Ready for review in Chromium | Walkthrough failure cases (lost answer, offline save, reopen and sign-in, close blocked) |
 | Hindi screens (operator and Quality Manager) | Translated; **plant review needed** | Hindi screenshots; `hindi_review.csv` for the reviewer; plant question 12 |
-| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed; B5: every read quantity accounted for, covered period before cutover; B6: unreadable controls, the edges of the read area, footer labels, selected dates, snapshot retry, reopened shifts, retired shops; B7: whole-label footers, numeric text, uncounted Rej. Trends columns, historical shifts, no figures to compare) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
-| The register inside the Quality web dashboard (tabs, one sign-in, sign-out across tabs) | Ready for review | Walkthrough screenshots 31–32, 34–37 and the B4/B5 dashboard checks; B6 cross-tab cases (screenshots 38–41); B7 late bodies, lock and sign-out order (screenshots 43–45) |
-| Register switch (`Register:Enabled`, `Register:Participants`) and the readiness `register` check | Ready for review | Integration `B7_H7_M3_…`; off by default in the release template |
+| Reconciliation with the plant's DPR sheets; register export for the morning dashboard; analysis dataset from the register | Ready for review on synthetic data (B4: Astra's High 1–5, 8, 9 fixed; B5: every read quantity accounted for, covered period before cutover; B6: unreadable controls, the edges of the read area, footer labels, selected dates, snapshot retry, reopened shifts, retired shops; B7: whole-label footers, numeric text, uncounted Rej. Trends columns, historical shifts, no figures to compare; B8: P/T by heading, calculated footers scanned, scientific notation) | Unit and integration tests; walkthrough screenshots 26–27 and 30; dashboard upload check. **Not yet run on a plant workbook** (needs the plant, outside Git) |
+| The register inside the Quality web dashboard (tabs, one sign-in, sign-out across tabs) | Ready for review | Walkthrough screenshots 31–32, 34–37 and the B4/B5 dashboard checks; B6 cross-tab cases (screenshots 38–41); B7 late bodies, lock and sign-out order (screenshots 43–45); B8 corrections after an upgrade and in two tabs, a late queue read (screenshots 46–48) |
+| Register switch (`Register:Enabled`, `Register:Participants`) and the readiness `register` check | Ready for review | Integration `B7_H7_M3_…`, `B8_M3_…`, `B8_M4_…`; off by default in the release template |
 | Plant set-up from one list (dry run first) | Ready for review | Integration test; `tools/register/setup.js` |
-| Supervised one-tablet synthetic trial | Kit ready (B5 adds T10–T12, B6 adds T13–T15, B7 adds T16–T19); **not run**. On a separate test instance with its own databases (Astra, B6 review) | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
+| Supervised one-tablet synthetic trial | Kit ready (B5 adds T10–T12, B6 adds T13–T15, B7 adds T16–T19, B8 adds T20–T22); **not run**. On a separate test instance with its own databases (Astra, B6 review) | `TABLET_TRIAL.md`, *This tablet* panel (screenshot 28) |
 | Accessibility (WCAG 2.1 AA, axe) | No serious or critical violation on the screens checked | `results.json` in the evidence folder; a person-led check (screen reader on Android) is **not run** |
 | Supervised November review on the register | **Not run** | Needs the plant's sign-off on the station-machine list (question 11) and a cutover date |
 | Live capture on a shared, release-signed Android tablet: save, recovery and handover | **Not run** | Needs the tablet, the plant network and a release-signed install; live capture stays on hold until these pass |

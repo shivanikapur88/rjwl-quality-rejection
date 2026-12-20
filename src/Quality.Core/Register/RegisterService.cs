@@ -27,13 +27,15 @@ public interface IRegisterStore
     Task<bool> TryInsertAsync(Submission s);
     /// <summary>B7 (Astra H1): retire an entry id under the id's lock: the stored submission when the id is already held, else
     /// a durable record that the id is retired (Retired true; also when it was retired before).</summary>
-    Task<(Submission? Held, bool Retired)> RetireIdAsync(Guid id, int userId, DateTime at);
+    Task<(Submission? Held, int? RetiredBy)> RetireIdAsync(Guid id, int userId, DateTime at);
     /// <summary>B7 (Astra H1): inside the caller's transaction, take the id's lock (held to commit); true when the id is retired.</summary>
     Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
     Task<bool> TryDecideAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionDecision decision, string newStatus);
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
     Task<ShiftClose?> GetShiftCloseAsync(int shopId, DateOnly date, string shift);
+    /// <summary>B8: the shift codes with a shift record (close, not worked, reopen) for the shop and day.</summary>
+    Task<IReadOnlyList<string>> ShiftCloseCodesAsync(int shopId, DateOnly date);
     Task<bool> TrySaveShiftCloseAsync(ShiftClose next, int expectedVersion);
     Task<IReadOnlyList<ShiftCover>> GetCoversAsync(int shopId, DateOnly date, string shift);
     Task AddCoverAsync(ShiftCover c);
@@ -359,6 +361,8 @@ public sealed class RegisterService
 
     private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
 
+    private const string RetireNotAllowed = "Only the operator who punched an entry can settle its number.";
+
     public sealed record RetireResult(bool Retired, SubmissionView? Held);
 
     /// <summary>B7 (Astra H1): the tablet asks the server to settle an entry whose send it could not confirm. Under the id's lock
@@ -368,11 +372,15 @@ public sealed class RegisterService
     {
         if (_options.Refusal(u) is { } off) return Fail<RetireResult>(ErrorKind.Forbidden, off.Code, off.Message);
         if (id == Guid.Empty) return Fail<RetireResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
-        if (RoleOf(u) == RegisterRoles.None) return Fail<RetireResult>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
-        var (held, _) = await _store.RetireIdAsync(id, u.Id, Now);
+        // B8 (Astra M3): only the role whose entries wait in a tablet outbox (an operator's punches) settles an id; a Quality Manager's
+        // amendment and every other request are sent directly and never retired
+        if (RoleOf(u) != RegisterRoles.Operator) return Fail<RetireResult>(ErrorKind.Forbidden, "retire_not_allowed", RetireNotAllowed);
+        var (held, by) = await _store.RetireIdAsync(id, u.Id, Now);
         if (held is not null)
             return held.CreatedBy == u.Id ? ServiceResult<RetireResult>.Ok(new RetireResult(false, View(held)))
                 : Fail<RetireResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
+        // B8 (Astra M3): a retirement belongs to the person who made it; another person's request for the same id is refused
+        if (by != u.Id) return Fail<RetireResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
         return ServiceResult<RetireResult>.Ok(new RetireResult(true, null));
     }
 
@@ -804,7 +812,9 @@ public sealed class RegisterService
             var attendance = await _store.ListAttendanceAsync(null, shop.Id, date, null);
             var codes = defs.Select(d => d.ShiftCode)
                 .Concat(counts.Where(c => c.ShopId == shop.Id && c.ProductionDate == date).Select(c => c.ShiftCode))
-                .Concat(attendance.Select(a => a.ShiftCode)).Distinct(StringComparer.Ordinal).ToList();
+                .Concat(attendance.Select(a => a.ShiftCode))
+                // B8: a shift record of the day keeps its shift also when the definition was removed altogether
+                .Concat(await _store.ShiftCloseCodesAsync(shop.Id, date)).Distinct(StringComparer.Ordinal).ToList();
             foreach (var code in codes)
             {
                 var close = await _store.GetShiftCloseAsync(shop.Id, date, code);

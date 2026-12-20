@@ -67,7 +67,7 @@ sqlcmd -S <I> -E -b -d MachineShopDB -i db/12_upgrade_entries_shift_reversal.sql
 ```sql
 SELECT s.StageCode, COUNT(*) FROM qa.RejectionPhenomena p JOIN qa.InspectionStages s ON s.Id = p.InspectionStageId GROUP BY s.StageCode;
 -- GDC_SHOP 25, CNC_SHOP 52, PRE_TREATMENT 34, FINAL 34
-SELECT Script, AppliedAt FROM qa.SchemaVersions;   -- 08, 11, 13 and 16 register here (09, 12 and 15 do not; check them by their objects)
+SELECT Script, AppliedAt FROM qa.SchemaVersions;   -- 08, 11, 13, 16, 17, 18, 19 and 19b register here (09, 12 and 15 do not; check them by their objects)
 ```
 6. API database login (least privilege; the API never needs DDL rights). Run it **after** every schema script above, 19 included, in all three databases. The DBA creates the server login once (`CREATE LOGIN [qr_api] ...`, or a Windows/domain account), then:
 ```bash
@@ -95,6 +95,12 @@ Plan a short maintenance window. **Every user must sign in again once** after th
 6. `09_upgrade_entries_indexes.sql` in **each** entry database: GDC_AndonDB, MachineShopDB **and QualityMasterDB** (PRE/FINAL).
 7. `11_upgrade_master_shifts_corrections.sql` in QualityMasterDB, then `12_upgrade_entries_shift_reversal.sql` in **each** entry database (the same three), then `13_upgrade_master_production_counts.sql` and `16_upgrade_master_login_known_clients.sql` in QualityMasterDB. 12 fills `ProductionDate`/`ShiftCode` for existing entries from their server time, using IST (UTC+05:30) and the A/B/C start times written at the top of the script. If the plant's shifts differ, edit those values **and** `qa.ShiftDefinitions` to match before running it. In QualityMasterDB the script refuses to run if they differ (error 50013), and it prints the parameters and row count it uses. On large tables it works through the table in id ranges of 1,500 rows (below SQL Server's lock-escalation threshold), committing each range; if it stops, run it again and it continues with the rows still empty.
 7a. The master scripts this installation does not have yet, in order: `17_upgrade_master_phenomenon_report_class.sql`, `18_upgrade_master_analysis_datasets.sql`, `19_upgrade_master_shopfloor_register.sql` (each is safe to run again). Check with `SELECT Script FROM qa.SchemaVersions` and by their objects.
+    **B8 (Astra M5): a database upgraded with an earlier 19 (B6 or before) lists `19_upgrade_master_shopfloor_register` but not `19b_register_retired_ids`, and has no `qa.RegisterRetiredIds`.** Run this release's 19 again there (it adds only what is missing), confirm with
+    ```sql
+    SELECT Script FROM qa.SchemaVersions WHERE Script IN (N'19_upgrade_master_shopfloor_register', N'19b_register_retired_ids');   -- both rows
+    SELECT OBJECT_ID(N'qa.RegisterRetiredIds', N'U');                                                                              -- not NULL
+    ```
+    then run step 8 (15 in all three databases). Rerunning 15 alone cannot create the missing table.
 8. `15_api_permissions.sql` in **each of the three databases**, **also where it ran before**: it grants only on tables that exist when it runs, so a run before 19 left the register tables without rights (fresh-install step 6).
 9. Deploy the new API, start it, check `GET /api/health/ready` returns 200 with every component `ok`, then sign in. The `register` component reads `off` while `Register:Enabled` is not set; with the register on it reads `ok` only when the API login holds every grant the register needs, and the probe answers 503 otherwise (B7, Astra M3).
 10. **After the new API is running, run 12 once more in each entry database.** It fills only rows that are still empty, i.e. any saved by the old API during the switch. Reports count only rows with a production day; `/api/health/ready` warns while such rows exist.

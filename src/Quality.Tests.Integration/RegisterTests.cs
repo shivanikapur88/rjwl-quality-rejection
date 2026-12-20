@@ -1339,6 +1339,30 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         }
     }
 
+    /// <summary>B8 (Astra M3): only an operator settles an entry number (the only role whose entries wait in a tablet outbox), and a
+    /// retirement belongs to the operator who made it: another person asking for the same number is refused.</summary>
+    [Fact]
+    public async Task B8_M3_only_the_operator_who_retired_a_number_holds_its_retirement()
+    {
+        var D = new DateOnly(2031, 12, 4);
+        await using var fl = await FloorAsync(D, "B8M3");
+        foreach (var who in new[] { fl.Mgmt, fl.SupA, fl.Pqm, fl.Admin })
+        {
+            var id = Guid.NewGuid();
+            var r = await Post(who, $"/api/register/submissions/{id}/retire", new { });
+            Assert.Equal((HttpStatusCode.Forbidden, "retire_not_allowed"), (r.Status, r.Code));
+            Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", id)));
+        }
+        var lost = Guid.NewGuid();
+        Assert.True((await Post(fl.OpG, $"/api/register/submissions/{lost}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+        var other = await Post(fl.OpM, $"/api/register/submissions/{lost}/retire", new { });
+        Assert.Equal((HttpStatusCode.Conflict, "submission_id_reused"), (other.Status, other.Code));
+        Assert.Equal(fl.OpGId, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT RetiredBy FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", lost)));
+        Assert.True((await Post(fl.OpG, $"/api/register/submissions/{lost}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+        // B8 (Astra M5): the retired-id table has its own version marker
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.SchemaVersions WHERE Script = N'19b_register_retired_ids'"));
+    }
+
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's
     /// own records keep their shift identity, so the morning screen lists it and the month does not export the day as final.</summary>
     [Fact]
@@ -1368,6 +1392,14 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.DoesNotContain("2031-11-02", after.Headers.GetValues("X-Register-Days").SingleOrDefault() ?? "");
         }
         finally { await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET IsActive = 1 WHERE ShiftCode = N'A'; SELECT 1"); }
+        // B8 (Astra, shift note): the definition removed altogether (renamed away here): the shift record of the day keeps the shift
+        try
+        {
+            await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET ShiftCode = N'Q8' WHERE ShiftCode = N'A'; SELECT 1");
+            var open = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()).ToList();
+            Assert.Contains("CNC A: Reopened", open);
+        }
+        finally { await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET ShiftCode = N'A' WHERE ShiftCode = N'Q8'; SELECT 1"); }
     }
 
     /// <summary>B7 (Astra H7, M3): the register is off unless switched on; on an instance with real data and no cutover it needs a
@@ -1406,17 +1438,46 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         }
         await using (var off = F.CreateFactory(new Dictionary<string, string?>()))
             Assert.Equal("off", (await Get(off.CreateClient(), "/api/health/ready")).Body.GetProperty("components").GetProperty("register").GetString());
-        // M3: a missing grant (db/15 not rerun after 19) makes readiness say the register is unavailable
-        try
+        // M3: a missing grant (db/15 not rerun after 19) makes readiness say the register is unavailable. B8 (Astra M4): also a missing
+        // column of a column grant (an approval column, a handover column)
+        foreach (var (revoke, regrant) in new[]
         {
-            await SqlFixture.Scalar<int>(F.MasterCs, $"REVOKE INSERT ON qa.RegisterRetiredIds FROM [{F.ApiLogin}]; SELECT 1");
-            await using var app = F.CreateFactory(listed);
-            var ready = await Read(await app.CreateClient().GetAsync("/api/health/ready"));
-            Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.Status);
-            Assert.Equal("unavailable", ready.Body.GetProperty("components").GetProperty("register").GetString());
-            Assert.Contains(ready.Body.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("db/19, then db/15"));
+            ("REVOKE INSERT ON qa.RegisterRetiredIds", "GRANT INSERT ON qa.RegisterRetiredIds"),
+            ("REVOKE UPDATE ON qa.RegisterSubmissions (ApprovedBy)", "GRANT UPDATE ON qa.RegisterSubmissions (ApprovedBy)"),
+            ("REVOKE UPDATE ON qa.ShiftAttendance (HandoverNote)", "GRANT UPDATE ON qa.ShiftAttendance (HandoverNote)"),
+        })
+        {
+            try
+            {
+                await SqlFixture.Scalar<int>(F.MasterCs, $"{revoke} FROM [{F.ApiLogin}]; SELECT 1");
+                await using var app = F.CreateFactory(listed);
+                var ready = await Read(await app.CreateClient().GetAsync("/api/health/ready"));
+                Assert.True(ready.Status == HttpStatusCode.ServiceUnavailable, revoke);
+                Assert.Equal("unavailable", ready.Body.GetProperty("components").GetProperty("register").GetString());
+                Assert.Contains(ready.Body.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("db/19, then db/15"));
+            }
+            finally { await SqlFixture.Scalar<int>(F.MasterCs, $"{regrant} TO [{F.ApiLogin}]; SELECT 1"); }
         }
-        finally { await SqlFixture.Scalar<int>(F.MasterCs, $"GRANT INSERT ON qa.RegisterRetiredIds TO [{F.ApiLogin}]; SELECT 1"); }
+    }
+
+    /// <summary>B8 (Astra M4): the readiness check names every register right that db/15 grants, column by column, so that a login
+    /// missing any one of them is reported before an approval or a handover fails.</summary>
+    [Fact]
+    public void B8_M4_readiness_checks_every_register_grant_of_db15()
+    {
+        var sql = (string)typeof(Quality.Api.Controllers.HealthController).GetField("RegisterGrantsSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        var db15 = File.ReadAllText(Path.Combine(SqlFixture.DbDir, "15_api_permissions.sql"));
+        var expected = new List<string>();
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(db15, @"\(N'(qa\.(?:Register\w+|Shift(?:Closes|Covers|Attendance)|UserStations))',\s*N'([^']+)'\)"))
+        {
+            var (obj, perms) = (m.Groups[1].Value, m.Groups[2].Value);
+            if (perms.StartsWith("UPDATE (", StringComparison.Ordinal))
+                foreach (var col in perms[8..^1].Split(',', StringSplitOptions.TrimEntries)) expected.Add($"(N'{obj}', N'UPDATE', N'{col}')");
+            else foreach (var p in perms.Split(',', StringSplitOptions.TrimEntries)) expected.Add($"(N'{obj}', N'{p}', NULL)");
+        }
+        Assert.True(expected.Count > 30, $"{expected.Count} grants read from db/15");
+        var flat = System.Text.RegularExpressions.Regex.Replace(sql, @"\s+", " ");
+        Assert.All(expected, e => Assert.Contains(e, flat));
     }
 
     /// <summary>B4 (Astra M3): a station move dated before the machine's latest recorded change is refused as out of sequence.</summary>

@@ -58,8 +58,57 @@ const Outbox = (() => {
   const put = item => tx(STORE, 'readwrite', s => req(s.put(item)));
   const get = id => tx(STORE, 'readonly', s => req(s.get(id)));
   const del = id => tx(STORE, 'readwrite', s => req(s.delete(id)));
-  /** B3 (Astra H5): a corrected entry replaces the refused one in ONE transaction: never both, never neither. */
-  const replace = (oldId, item) => tx(STORE, 'readwrite', s => { s.delete(oldId); return req(s.put(item)); });   // both requests in order, one commit
+  /** B3 (Astra H5): a corrected entry replaces the refused one in ONE transaction: never both, never neither.
+   *  B8 (Astra H2): only while the refused entry is still there, still refused and still the revision the form was opened on
+   *  (its savedAt); otherwise nothing is written and the promise resolves false (the correction was already saved, or the entry
+   *  changed). Resolves true when the correction replaced it. */
+  function replace(oldId, item, revision) {
+    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+      const g = s.get(oldId);
+      g.onerror = () => reject(g.error);
+      g.onsuccess = () => {
+        const old = g.result;
+        if (!old || old.state !== 'refused' || (revision !== undefined && old.savedAt !== revision)) { resolve(false); return; }
+        if (oldId !== item.id) s.delete(oldId);
+        const w = s.put(item);
+        w.onerror = () => reject(w.error);
+        w.onsuccess = () => resolve(true);
+      };
+    }));
+  }
+  /** B8 (Astra H2): the ONE number under which a refused entry is corrected, made once and kept on the entry, so that two forms
+   *  opened on it (two tabs) save under the same number. Resolves null when the entry is gone or no longer refused. */
+  function replacementId(id) {
+    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+      const g = s.get(id);
+      g.onerror = () => reject(g.error);
+      g.onsuccess = () => {
+        const it = g.result;
+        if (!it || it.state !== 'refused') { resolve(null); return; }
+        if (it.replacementId) { resolve(it.replacementId); return; }
+        it.replacementId = newId();
+        const w = s.put(it);
+        w.onerror = () => reject(w.error);
+        w.onsuccess = () => resolve(it.replacementId);
+      };
+    }));
+  }
+  /** B8 (Astra H1): records on a refused entry that the server settled its number (retired, or held by another entry), in one
+   *  transaction, only while it is still that refused revision. Resolves the entry, or null. */
+  function markSettled(id, revision, how) {
+    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+      const g = s.get(id);
+      g.onerror = () => reject(g.error);
+      g.onsuccess = () => {
+        const it = g.result;
+        if (!it || it.state !== 'refused' || it.savedAt !== revision) { resolve(null); return; }
+        if (how === 'retired') it.retired = true; else { it.code = 'receipt_mismatch'; it.settled = true; }
+        const w = s.put(it);
+        w.onerror = () => reject(w.error);
+        w.onsuccess = () => resolve(it);
+      };
+    }));
+  }
 
   /** B7 (Astra M2): claims an entry for sending, in ONE read-write transaction: read it, check no other tab claimed it less than
    *  claimMs ago, mark it "awaiting" and uncertain (an earlier send's unknown outcome is returned as priorUnknown), count the
@@ -81,22 +130,25 @@ const Outbox = (() => {
         if (!mine && !old && !closed) { resolve({ busy: true, by: it.sending.tab, at: it.sending.at, locks: !!it.sending.locks }); return; }
         const priorUnknown = !!it.uncertain;
         const now = new Date().toISOString();
-        Object.assign(it, { state: 'awaiting', uncertain: true, attempts: (it.attempts || 0) + 1, lastTry: now, sending: { tab, at: now, locks: !!locks } });
+        // B8 (Astra M1): each claim carries its own attempt token; only the send that holds it may complete the entry
+        const token = newId();
+        Object.assign(it, { state: 'awaiting', uncertain: true, attempts: (it.attempts || 0) + 1, lastTry: now, sending: { tab, at: now, locks: !!locks, token } });
         const w = s.put(it);
         w.onerror = () => reject(w.error);
-        w.onsuccess = () => resolve({ item: it, priorUnknown });
+        w.onsuccess = () => resolve({ item: it, priorUnknown, token });
       };
     }));
   }
-  /** B7 (Astra M2): changes a claimed entry after its send, in ONE read-write transaction, only while this tab still holds its
-   *  claim (or nobody does). fn changes the stored copy; resolves the copy, or null when the entry is gone or another tab claimed it. */
-  function update(id, tab, fn) {
+  /** B7 (Astra M2): changes a claimed entry after its send, in ONE read-write transaction. B8 (Astra M1): only while the entry still
+   *  carries this send's own claim (its attempt token): an entry another send completed, settled or claimed since (its claim is
+   *  then empty or another one) is never changed by a late answer. fn changes the stored copy; resolves the copy, or null. */
+  function update(id, token, fn) {
     return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
       const g = s.get(id);
       g.onerror = () => reject(g.error);
       g.onsuccess = () => {
         const it = g.result;
-        if (!it || (it.sending && it.sending.tab !== tab)) { resolve(null); return; }
+        if (!it || !it.sending || !token || it.sending.token !== token) { resolve(null); return; }
         fn(it);
         const w = s.put(it);
         w.onerror = () => reject(w.error);
@@ -133,5 +185,5 @@ const Outbox = (() => {
     return `${hx.slice(0, 8)}-${hx.slice(8, 12)}-${hx.slice(12, 16)}-${hx.slice(16, 20)}-${hx.slice(20)}`;
   }
 
-  return { durable, put, get, del, replace, claim, update, forOwner, othersCount, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { durable, put, get, del, replace, replacementId, markSettled, claim, update, forOwner, othersCount, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

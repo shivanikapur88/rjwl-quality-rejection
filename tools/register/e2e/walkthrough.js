@@ -264,6 +264,8 @@ async function main() {
     await qmFilter(qp, 'review', { shop: GDC, date: D1, shift: 'A' });
     const startQm = qp.getByRole('button', { name: 'Start my shift' });
     if (await startQm.count()) { await startQm.click(); await settle(qp); }
+    // B8: the list is drawn after the shift start and the reload of the context; wait for it rather than for the network to go quiet
+    await qp.waitForSelector('#app h2:has-text("Entries to review")', { timeout: 15000 }).catch(() => { });
     check('reviewer: the Quality Manager records being on the shift', /You are on shift here since/.test(await text(qp)));
     check('reviewer: seven entries wait for review', /Entries to review \(7\)/.test(await text(qp)));
     await shot(qp, '06_qm_review', 'desktop', 'Quality Manager: entries to review for a shop, day and shift; Ratify & approve, Return (with a note) or Void as duplicate (with a link).');
@@ -927,6 +929,173 @@ async function main() {
     await ma.unroute('**/api/register/submissions'); await mb.unroute('**/api/register/submissions');
     await ma.reload(); await ma.waitForSelector('#outboxCount', { timeout: 20000 }); await sent(ma);
     await signOut(ma); await mb.close();
+    }
+
+    {   // B8 cases (Astra's B7 review): their own block scope
+    const who = p => p.locator('#who').innerText().catch(() => '');
+    const onLogin = async p => (await p.locator('#login').isVisible()) && (await p.locator('#app').isHidden());
+    const shiftB = p => startShift(p, { station: 'GDC-CAST', shift: 'B', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    const rejectOne = (p, remarks) => reject(p, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1' , remarks });
+    const gdcB = async () => list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    // one IndexedDB record of the tablet, read or changed in one transaction (the tablet's own database, as a page script would)
+    const idb = (p, id, patch) => p.evaluate(([id, patch]) => new Promise((res, rej) => {
+      const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
+      o.onsuccess = () => { const db = o.result, t = db.transaction('outbox', 'readwrite'), s = t.objectStore('outbox'); let out = null;
+        const g = s.get(id); g.onsuccess = () => { out = g.result || null; if (out && patch) { for (const [k, v] of Object.entries(patch)) { if (v === '__delete') delete out[k]; else out[k] = v; } s.put(out); } };
+        t.oncomplete = () => { db.close(); res(out); }; t.onerror = () => rej(t.error); };
+    }), [id, patch || null]);
+    const idbPut = (p, rec) => p.evaluate(rec => new Promise((res, rej) => {
+      const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
+      o.onsuccess = () => { const db = o.result, t = db.transaction('outbox', 'readwrite'); t.objectStore('outbox').put(rec); t.oncomplete = () => { db.close(); res(true); }; t.onerror = () => rej(t.error); };
+    }), rec);
+    const isRetire = r => r.request().method() === 'POST' && /\/retire$/.test(new URL(r.request().url()).pathname);
+
+    // ======================================================== B8 H1 (trial T20): a refused entry saved by the B6 app, on disk at upgrade
+    // The first send gets a 502 (the request is kept, to be delivered later). The tablet record is then rewritten exactly as the B6
+    // app left such an entry after its quiet window (refused, "ever uncertain", its number never settled) and the page is loaded
+    // again (the new app over the same IndexedDB). "Correct and send again" first has the server settle the old number: while the
+    // server cannot answer nothing opens; once it answers the old number is retired and the correction is sent under a new one. The
+    // original request then arrives and is refused: one entry in the register.
+    const u8 = await actor(browser, 'op.gdc (B8 upgrade)', 'tablet'); actors.push(u8);
+    const ua = u8.page; await signIn(ua, 'op.gdc'); await shiftB(ua);
+    let upReq = null, upTok = null, upRetires = 0;
+    await ua.route('**/api/register/submissions', async route => {
+      const q = route.request(); if (q.method() !== 'POST') return route.continue();
+      const b = q.postDataJSON();
+      if (!upReq) { upReq = b; upTok = (q.headers()['authorization'] || '').replace(/^Bearer /, ''); }
+      if (b.submissionId === upReq.submissionId) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad gateway (synthetic)</body></html>' });
+      return route.continue();
+    });
+    await rejectOne(ua, 'SYN-B8-UPGRADE');
+    for (let i = 0; i < 100 && !upReq; i++) await ua.waitForTimeout(100);
+    const b6rec = await idb(ua, upReq.submissionId, { state: 'refused', uncertain: false, everUncertain: true, unknownSince: '__delete', sending: '__delete', retired: '__delete', replacementId: '__delete', code: 'shift_final', lastError: 'The shift was closed. (synthetic B6 refusal)' });
+    await ua.reload(); await ua.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(ua);
+    // the server cannot settle it yet: nothing opens, the entry stays as it was
+    await ua.route('**/api/register/submissions/**', route => isRetire(route) ? route.abort() : route.continue());
+    await card(ua, 'SYN-B8-UPGRADE').getByRole('button', { name: 'Correct and send again' }).click();
+    await ua.waitForTimeout(1200);
+    const toastDown = await ua.locator('#toast').innerText().catch(() => '');
+    const noForm = (await ua.locator('#app form').count()) === 0;
+    await ua.unroute('**/api/register/submissions/**');
+    await ua.route('**/api/register/submissions/**', route => { if (isRetire(route)) upRetires++; return route.continue(); });
+    await card(ua, 'SYN-B8-UPGRADE').getByRole('button', { name: 'Correct and send again' }).click();
+    await ua.waitForSelector('#app form h2', { timeout: 15000 });
+    await save(ua); await sent(ua);
+    const upLate = await call(upTok, 'POST', '/api/register/submissions', upReq);
+    bl = await gdcB();
+    const upStored = rem(bl, 'SYN-B8-UPGRADE');
+    check('B8 H1 (T20): a refused entry left by the B6 app is corrected only after the server settles its old number (nothing opens while it cannot answer); the original request then arrives and is refused: one entry',
+      !!b6rec && b6rec.everUncertain && noForm && /could not confirm this entry yet/.test(toastDown) && upRetires >= 1 && upLate.status === 409 && upLate.body && upLate.body.code === 'id_retired'
+        && upStored.length === 1 && upStored[0].submission.submissionId !== upReq.submissionId,
+      `form while down ${!noForm}, toast "${toastDown}", settles ${upRetires}, late ${upLate.status} ${upLate.body && upLate.body.code}, stored ${upStored.length}`);
+    await shot(ua, '46_b8_h1_upgrade_entry_settled_then_corrected', 'tablet', 'B8 (Astra H1, trial T20): an entry refused by the B6 app was still on the tablet at the upgrade. Its correction opened only after the server had settled (retired) its old number; it was sent under a new number, and the original request, delivered afterwards, was refused. One entry in the register.');
+    await ua.unroute('**/api/register/submissions'); await ua.unroute('**/api/register/submissions/**');
+
+    // ======================================================== B8 H2 (trial T21): one retired entry corrected in two tabs
+    const twoId = await ua.evaluate(() => crypto.randomUUID());
+    await idbPut(ua, Object.assign({}, b6rec, { id: twoId, payload: Object.assign({}, b6rec.payload, { remarks: 'SYN-B8-TWO' }), savedAt: new Date().toISOString(), state: 'refused', uncertain: false, everUncertain: true, retired: true, code: 'id_retired', lastError: 'Synthetic: this entry number is retired.' }));
+    const ub = await newPage(u8); await signIn(ub, 'op.gdc');
+    await ua.reload(); await ua.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(ua);
+    await card(ua, 'SYN-B8-TWO').getByRole('button', { name: 'Correct and send again' }).click(); await ua.waitForSelector('#app form h2');
+    await card(ub, 'SYN-B8-TWO').getByRole('button', { name: 'Correct and send again' }).click(); await ub.waitForSelector('#app form h2');
+    await save(ua); await sent(ua);
+    await ub.locator('#app form button[type=submit]').click(); await ub.waitForTimeout(1000);
+    const staleMsg = await ub.locator('#app form .error').innerText().catch(() => '');
+    const saveOff = await ub.locator('#app form button[type=submit]').isDisabled().catch(() => false);
+    await shot(ub, '47_b8_h2_second_tab_correction_already_saved', 'tablet', 'B8 (Astra H2, trial T21): the same retired entry was opened for correction in two tabs. The first tab saved and sent it; this tab\'s Save finds the correction already saved and saves nothing (Save stays off).');
+    await ub.getByRole('button', { name: 'Cancel' }).click(); await settle(ub);
+    for (let i = 0; i < 20; i++) { bl = await gdcB(); if (rem(bl, 'SYN-B8-TWO').length) break; await ub.waitForTimeout(250); }
+    const onTablet = await ub.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const t = o.result.transaction('outbox'); const g = t.objectStore('outbox').getAll(); g.onsuccess = () => { res(g.result.filter(x => x.payload && x.payload.remarks === 'SYN-B8-TWO').length); o.result.close(); }; }; }));
+    check('B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the correction already saved and saves nothing; one entry in the register, none left on the tablet',
+      /already saved/.test(staleMsg) && saveOff && rem(bl, 'SYN-B8-TWO').length === 1 && onTablet === 0, `message "${staleMsg}", save off ${saveOff}, stored ${rem(bl, 'SYN-B8-TWO').length}, on tablet ${onTablet}`);
+
+    // ======================================================== B8 M1: a late answer never changes an entry another send has settled
+    const m1 = await ua.evaluate(async () => {
+      const id = Outbox.newId();
+      await Outbox.put({ id, owner: 'synthetic|b8m1', server: location.origin, userId: -1, kind: 'Rejection', payload: {}, savedAt: new Date().toISOString(), state: 'saved', attempts: 0 });
+      const c1 = await Outbox.claim(id, 'tab-held', 120000, null, false);
+      const c2 = await Outbox.claim(id, 'tab-later', 120000, { tab: 'tab-held', at: c1.item.sending.at }, false);
+      const done = await Outbox.update(id, c2.token, x => Object.assign(x, { sending: null, state: 'refused', retired: true, lastError: 'Synthetic: retired.' }));
+      const late = await Outbox.update(id, c1.token, x => { x.sending = null; x.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; });
+      const again = await Outbox.update(id, c2.token, x => { x.lastError = 'Synthetic: changed twice.'; });
+      const after = await Outbox.get(id); await Outbox.del(id);
+      return { tokens: !!c1.token && !!c2.token && c1.token !== c2.token, done: !!done, late, again, state: after.state, retired: after.retired, msg: after.lastError };
+    });
+    check('B8 M1: every claim has its own attempt token; a late answer of an earlier claim (and a second completion) leaves the retired entry and its instructions as they are',
+      m1.tokens && m1.done && m1.late === null && m1.again === null && m1.state === 'refused' && m1.retired === true && m1.msg === 'Synthetic: retired.', JSON.stringify(m1));
+
+    // ======================================================== B8 H3 (trial T22): a late tablet-queue read after the next person's form
+    // Tab A has an entry of its own on the tablet. After a send, A's screen refresh reads the tablet queue; that read is held. A is
+    // signed out from tab B, B (another operator) signs in in tab A, opens a form and presses Cancel after the held read came back.
+    const aOnly = await ua.evaluate(() => crypto.randomUUID());
+    await idbPut(ua, Object.assign({}, b6rec, { id: aOnly, payload: Object.assign({}, b6rec.payload, { remarks: 'SYN-B8-A-ONLY' }), savedAt: new Date().toISOString(), state: 'refused', uncertain: false, everUncertain: false, code: 'shift_final', lastError: 'Synthetic refusal: shown to operator A only.' }));
+    await ua.reload(); await ua.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(ua);
+    const aSees = await card(ua, 'SYN-B8-A-ONLY').count();
+    await ua.evaluate(() => {
+      const orig = Outbox.forOwner; let rel; const gate = new Promise(r => { rel = r; });
+      const st = { held: 0, rel, orig }; window.__b8read = st;
+      Outbox.forOwner = function (o) { if (!st.held && /refreshOperator/.test(new Error().stack || '')) { st.held++; return orig.call(this, o).then(v => gate.then(() => v)); } return orig.call(this, o); };
+    });
+    await rejectOne(ua, 'SYN-B8-READ-SEND');
+    for (let i = 0; i < 150 && !(await ua.evaluate(() => window.__b8read.held)); i++) await ua.waitForTimeout(100);
+    const readHeld = await ua.evaluate(() => window.__b8read.held);
+    await signOut(ub);
+    await ua.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    await signIn(ua, 'op.mc');
+    const hasForm = (await ua.locator('#app .actions button').count()) > 0;
+    if (hasForm) { await ua.locator('#app .actions button').first().click(); await ua.waitForSelector('#app form h2'); }
+    await ua.evaluate(() => { const st = window.__b8read; Outbox.forOwner = st.orig; st.rel(); });
+    await ua.waitForTimeout(1000);
+    if (hasForm) { await ua.getByRole('button', { name: 'Cancel' }).click(); await settle(ua); }
+    const bText = await text(ua), bWho = await who(ua);
+    check('B8 H3 (T22): a tablet-queue read of the previous operator that comes back after the next operator opened a form is dropped: after Cancel the screen shows only the next operator\'s own entries',
+      aSees === 1 && readHeld === 1 && hasForm && /Synthetic Operator Machining/.test(bWho) && !/SYN-B8-A-ONLY|SYN-B8-READ-SEND|GDC-CAST/.test(bText), `A saw ${aSees}, read held ${readHeld}, form ${hasForm}, who "${bWho}"`);
+    await shot(ua, '48_b8_h3_late_queue_read_dropped', 'tablet', 'B8 (Astra H3, trial T22): the previous operator\'s tablet-queue read came back after the next operator had opened a form. After Cancel the list shows the next operator\'s own entries only; the earlier operator\'s entry is not on this screen.');
+    await signOut(ua);
+    // the earlier person's entry is still theirs on the tablet
+    await signIn(ua, 'op.gdc');
+    check('B8 H3 (T22): the earlier operator\'s entry is still on the tablet for them', (await card(ua, 'SYN-B8-A-ONLY').count()) === 1);
+    await card(ua, 'SYN-B8-A-ONLY').getByRole('button', { name: 'Discard' }).click(); await ua.waitForSelector('#dlg[open]', { timeout: 15000 }); await ua.click('#dlgOk'); await settle(ua);
+
+    // ======================================================== B8 M2: a sign-out already seen before a sign-in does not refuse it
+    // (a) register: tab A sees B's sign-out through the storage key, then signs in; the broadcast of that same sign-out arrives late
+    await signOut(ua); await signIn(ub, 'op.gdc'); await signOut(ub);
+    const gSeen = await ub.evaluate(() => localStorage.getItem('qr.device.signout'));
+    let lp = 0, relLogin; const holdLogin = new Promise(r => { relLogin = r; });
+    await ua.route('**/api/auth/login', async route => { lp++; await holdLogin; return route.continue(); });
+    await ua.fill('#user', 'op.mc'); await ua.fill('#pass', PW); await ua.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && lp < 1; i++) await ua.waitForTimeout(100);
+    await ub.evaluate(g => { const c = new BroadcastChannel('qr.device'); c.postMessage({ signout: g }); c.close(); }, gSeen);
+    await ua.waitForTimeout(500); relLogin();
+    await ua.waitForSelector('#app:not([hidden]) h2', { timeout: 15000 }).catch(() => { });
+    await settle(ua);
+    const m2reg = /Synthetic Operator Machining/.test(await who(ua)) && !(await onLogin(ua));
+    await ua.unroute('**/api/auth/login');
+    // (b) a broadcast of a sign-out it never saw still ends a sign-in on its way (B7 H4 unchanged)
+    await signOut(ua);
+    let lp2 = 0, relLogin2; const holdLogin2 = new Promise(r => { relLogin2 = r; });
+    await ua.route('**/api/auth/login', async route => { lp2++; await holdLogin2; return route.continue(); });
+    await ua.fill('#user', 'op.mc'); await ua.fill('#pass', PW); await ua.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && lp2 < 1; i++) await ua.waitForTimeout(100);
+    await ub.evaluate(() => { const c = new BroadcastChannel('qr.device'); c.postMessage({ signout: 'synthetic.b8.unseen' }); c.close(); });
+    await ua.waitForTimeout(500); relLogin2(); await ua.waitForTimeout(1500); await settle(ua);
+    const m2unseen = await onLogin(ua);
+    await ua.unroute('**/api/auth/login');
+    // (c) the dashboard: the same sign-out seen through the storage key before its sign-in began
+    const dq = await newPage(u8);
+    await dq.goto(BASE + '/dashboard/'); await dq.waitForSelector('#loginForm');
+    await signIn(ub, 'op.gdc'); await signOut(ub);
+    const gSeen2 = await ub.evaluate(() => localStorage.getItem('qr.device.signout'));
+    let dlp = 0, relD; const holdD = new Promise(r => { relD = r; });
+    await dq.route('**/api/auth/login', async route => { dlp++; await holdD; return route.continue(); });
+    await dq.fill('#user', 'qm.a'); await dq.fill('#pass', PW); await dq.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && dlp < 1; i++) await dq.waitForTimeout(100);
+    await ub.evaluate(g => { const c = new BroadcastChannel('qr.device'); c.postMessage({ signout: g }); c.close(); }, gSeen2);
+    await dq.waitForTimeout(500); relD();
+    const dashIn = await dq.waitForSelector('#tabs:not([hidden])', { timeout: 15000 }).then(() => true, () => false);
+    check('B8 M2: a late broadcast of a sign-out the tab had already seen (storage key) before its sign-in began does not refuse that sign-in (register and dashboard); an unseen one still does',
+      lp === 1 && m2reg && lp2 === 1 && m2unseen && dlp === 1 && dashIn, `register ${m2reg}, unseen ends ${m2unseen}, dashboard ${dashIn}, generation ${gSeen}`);
+    await dq.unroute('**/api/auth/login'); await dq.close(); await ub.close();
     }
 
     // H4: a QM close while an operator's entry is still on the tablet does not close the shift

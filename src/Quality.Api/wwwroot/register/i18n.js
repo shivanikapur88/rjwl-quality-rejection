@@ -39,6 +39,12 @@ const I18N = (() => {
     "Before the register's cutover, workbook only, not compared: {0} ({1} dates).": "रजिस्टर शुरू होने से पहले, केवल वर्कबुक में, तुलना नहीं हुई: {0} ({1} तारीखें)।",
     "Not selected for this run, not compared: {0} (1 date).": "इस मिलान के लिए चुनी नहीं गई, तुलना नहीं हुई: {0} (1 तारीख)।",
     "Not selected for this run, not compared: {0} ({1} dates).": "इस मिलान के लिए चुनी नहीं गईं, तुलना नहीं हुई: {0} ({1} तारीखें)।",
+    // B8: Astra's B7 findings (one correction per entry, settling before a correction, retirement by the operator)
+    "The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.": "सर्वर अभी इस एंट्री की पुष्टि नहीं कर सका, इसलिए यह जैसी है वैसी रखी गई है। नेटवर्क चलने पर फिर कोशिश करें।",
+    "This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.": "यह सुधार पहले ही सेव हो चुका है (दूसरे टैब में या पहले), इसलिए दोबारा कुछ सेव नहीं हुआ। अपनी एंट्रियाँ देखने के लिए रद्द करें दबाएँ।",
+    "This entry changed on this tablet. Check your entries again.": "यह एंट्री इस टैबलेट पर बदल गई है। अपनी एंट्रियाँ फिर से देखें।",
+    "This entry was already corrected or removed on this tablet. Check your entries again.": "यह एंट्री इस टैबलेट पर पहले ही सुधारी या हटाई जा चुकी है। अपनी एंट्रियाँ फिर से देखें।",
+    "Only the operator who punched an entry can settle its number.": "एंट्री का नंबर केवल वही ऑपरेटर तय कर सकता है जिसने एंट्री पंच की थी।",
     // B7: Astra's B6 findings (retired entry numbers, the register switch, nothing to compare)
     "Entry number:": "एंट्री नंबर:",
     "This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.": "यह एंट्री रजिस्टर में नहीं है, और इसका नंबर बंद कर दिया गया है, इसलिए इसे पहले भेजी गई कोशिश कभी दर्ज नहीं होगी। इसे सुधारें (यह नए नंबर से भेजी जाएगी) या हटा दें।",

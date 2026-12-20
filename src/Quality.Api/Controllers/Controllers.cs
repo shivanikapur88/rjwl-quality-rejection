@@ -32,7 +32,8 @@ public sealed class HealthController : ControllerBase
         return StatusCode(status, dto);
     }
 
-    /// <summary>B7 (Astra M3): every register table and right the API uses (as db/15 grants them); one row per thing missing.</summary>
+    /// <summary>B7 (Astra M3): every register table and right the API uses (as db/15 grants them); one row per thing missing.
+    /// B8 (Astra M4): every column of each column grant (a unit test compares this list with db/15).</summary>
     private const string RegisterGrantsSql = """
         SELECT v.Obj + N' ' + v.Perm + ISNULL(N' (' + v.Col + N')', N'') AS [Value]
         FROM (VALUES
@@ -42,12 +43,15 @@ public sealed class HealthController : ControllerBase
             (N'qa.UserStations', N'SELECT', NULL), (N'qa.UserStations', N'INSERT', NULL), (N'qa.UserStations', N'DELETE', NULL),
             (N'qa.RegisterStationMachines', N'SELECT', NULL), (N'qa.RegisterStationMachines', N'INSERT', NULL), (N'qa.RegisterStationMachines', N'DELETE', NULL),
             (N'qa.RegisterSubmissions', N'SELECT', NULL), (N'qa.RegisterSubmissions', N'INSERT', NULL), (N'qa.RegisterSubmissions', N'UPDATE', N'Status'),
+            (N'qa.RegisterSubmissions', N'UPDATE', N'CurrentVersion'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedVersion'),
+            (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedBy'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedAt'),
             (N'qa.RegisterSubmissions', N'UPDATE', N'Signature'),
             (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL),
             (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL),
             (N'qa.ShiftCloses', N'SELECT', NULL), (N'qa.ShiftCloses', N'INSERT', NULL), (N'qa.ShiftCloses', N'UPDATE', NULL),
             (N'qa.ShiftCovers', N'SELECT', NULL), (N'qa.ShiftCovers', N'INSERT', NULL),
-            (N'qa.ShiftAttendance', N'SELECT', NULL), (N'qa.ShiftAttendance', N'INSERT', NULL), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverAt'),
+            (N'qa.ShiftAttendance', N'SELECT', NULL), (N'qa.ShiftAttendance', N'INSERT', NULL), (N'qa.ShiftAttendance', N'UPDATE', N'EndedAt'),
+            (N'qa.ShiftAttendance', N'UPDATE', N'HandoverAt'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverBy'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverNote'),
             (N'qa.RegisterStationMachineHistory', N'SELECT', NULL), (N'qa.RegisterStationMachineHistory', N'INSERT', NULL),
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL)
