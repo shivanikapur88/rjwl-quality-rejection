@@ -1,0 +1,55 @@
+{
+  "bookings": 20000,
+  "rejections": 10000,
+  "reworkWithPass": 10000,
+  "rowPage": 100,
+  "seedSeconds": 1.3,
+  "rows": {
+    "ms": 5454,
+    "allocatedMB": 1302.4,
+    "allocMBPerSecond": 238.8,
+    "sqlPages": 11,
+    "bookingsReturned": 100,
+    "peakWorkingSetMB": 743,
+    "peakWorkingSetMBBefore": 645
+  },
+  "onePageOfOneRow": {
+    "ms": 5095,
+    "allocatedMB": 1136.6,
+    "allocMBPerSecond": 223.1,
+    "sqlPages": 6,
+    "bookingsReturned": 100,
+    "peakWorkingSetMB": 794,
+    "peakWorkingSetMBBefore": 743
+  },
+  "refreshToPage51By50Pages": {
+    "ms": 197358,
+    "allocatedMB": 54244.9,
+    "allocMBPerSecond": 274.9,
+    "sqlPages": 300,
+    "bookingsReturned": 5100,
+    "peakWorkingSetMB": 1615,
+    "peakWorkingSetMBBefore": 794
+  },
+  "refreshToPage51ByOneThroughRead": {
+    "ms": 3828,
+    "allocatedMB": 1125.6,
+    "allocMBPerSecond": 294.1,
+    "sqlPages": 6,
+    "bookingsReturned": 5100,
+    "peakWorkingSetMB": 1615,
+    "peakWorkingSetMBBefore": 1615
+  },
+  "twoReviewersThroughAtOnce": {
+    "ms": 4433,
+    "allocatedMB": 2469.2,
+    "allocMBPerSecond": 557.1,
+    "sqlPages": 12,
+    "bookingsReturned": 10200,
+    "peakWorkingSetMB": 1625,
+    "peakWorkingSetMBBefore": 1615
+  },
+  "unrelatedShopBookingsMadeMeanwhile": 137,
+  "readsStartedAgain": 0,
+  "note": "In-process test server and SQL Server in Docker on one machine; allocations and the peak working set are the whole process\u0027s (server and test client); the peak working set never falls, so each figure is the highest reached so far. Logging: the API\u0027s appsettings.json (Default Information, EF Core commands included)."
+}

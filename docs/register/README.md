@@ -947,6 +947,59 @@ Upgrade: no schema change and no script. The tablet bundle changes (see the evid
 
 **Decision (Astra, R77 review):** one supervised release-signed tablet on the isolated synthetic instance, **yes, for diagnosis** (mixed builds run separately). Plant-server installation, parallel running and live capture: **on hold**. The plant sheets and the DPR stay in use.
 
+## Round R79 (Astra's review of R78)
+
+| Finding | R79 |
+|---|---|
+| H1 a leak test with no result counted on the confirmation and read as Pass | A resolved member counts only when its payload meets the server's own rules for its kind (`payloadKnown`). **Rejection:** a known category, a defect where the category needs one (Casting, MR, CRAM), and a positive whole quantity equal to the booked wheels. **Rework:** positive whole operations equal to the booked operations; a booking-point stage needs its point, operation and defect, and any other stage must be one of the earlier stages and operations. **Leak test:** one wheel, a wheel number, and a result of Pass or Fail. **Production:** one booking, a machine, and a whole count from 0 to 99,999. **Transfer:** a direction of Transfer or Return, two different known places, and a positive whole quantity. **WIP count:** area HT or MC, opening, closing or none, and a count from 0 to 999,999. An unknown kind never counts. A leak test with no result reads "Leak test · wheel … · result not recorded", never Pass. Test `r79_workflow.js h1_every_kind_checked`: one valid case per kind (Confirm on) and fourteen incomplete or contradictory ones (Confirm off, "could not be shown in full") |
+| M1 the card and lookup at the same version were not compared | The details shown on the confirmation (quantity, payload in canonical form, maker, booked by, time, station, machine, casting date) are compared between the card and the lookup. When they differ at the same version, the choice is marked changed: "The details on this screen differ from the register's for the same version {0}. Take this booking out…". When the same booking is answered twice in one lookup with different row, version, details or eligibility, the lookup counts as failed. The drill shows the looked-up entry wherever it is the same row, version and details. Test `m1_same_version_details` |
+| L1 "choose it again" left the v1 card on screen | The wording is now: "This screen shows version 1. The register now holds version 2. Take this booking out (the list is then read again), check the corrected entry and choose it again." "Take out" and "Take the changed bookings out" read the list again when a removed choice was changed or disputed, so the corrected entry replaces the old card. When the open row is gone from the list but choices remain, the tablet says so (`#rowGone`) and offers "Clear these choices". Test `l1_reselect_corrected_entry`: taken out, read again, v2 chosen, one group POST at version 2. Screenshots `l1_v1_card_v2_register`, `l1_row_gone` |
+| M2 a deep-page refresh re-read the whole range for each page | **Server:** a row page (`rowKey`) reads only that row's station, day, shift and kind (`RowKeyScope`; a key outside the dates, shift or stations asked for answers no rows and reads nothing). The new `through=<booking id>` returns the row from its first booking up to and including that one in one answer, at most 51 pages (`ThroughPages`), with the row's digest and the cursor after it. `through` needs `rowKey` and cannot come with `after` (`cursor_invalid`). **Tablet:** a refresh that must restore page *n* makes one `through` read. On a digest change it starts the row again. When the booking is beyond 51 pages, the answer stops there and no page is read after it. The R76 note then says the row was shown further than the bookings read again (`r76_workflow.js m3_selected_beyond_loaded_pages`, 52 bookings of one a page). A server without `through` answers only its first page, and the tablet then falls back to the page loop. Tests `R79_M2_a_row_page_reads_only_that_rows_bookings`, `R79_M2_through_reads_a_row_up_to_a_booking_in_one_answer`, `r79_workflow.js m2_refresh_one_read` (2 reads with `through`, 5 without). **Measured** on 20,000 synthetic bookings (`R79_M2_a_deep_page_refresh_of_20000_bookings_measured`, `r79_measure.json`); the before and after figures are below |
+| M3 a late answer of an ended check still acted | A check that has ended (bounded at one minute, or aborted) ignores its own late answer completely. A late 401 does not end the session. A late failure does not mark the tablet Offline. A late success does not mark it Online. The signer is told "The answer came after this check had ended, so it was not used." Tests `m3_late_401_after_bound`, `m3_late_failure_after_newer`, `m3_abort_at_bound_online`, `m3_late_401_after_new_signin` |
+| M4 access taken away after the second stamp was not seen | After the second stamp the server works out the signer's scope again (shops, covers, stations) and reads the account again. A different scope, an inactive account or another role refuses the read: `403 access_changed`. The tablet shows the server's sentence (`#accessChanged`, role alert) instead of "Press Refresh". Tests `R79_M4_a_shop_taken_away_during_the_final_stamp_is_refused`, `R79_M4_a_lookup_whose_shop_is_taken_away_during_the_final_stamp_is_refused` (hook `FinalStamped`), `r79_workflow.js m4_access_changed_said` |
+
+**Measurement (synthetic, one machine; in-process API and SQL Server in Docker; logging as in `appsettings.json`):**
+
+| Read | R78 (`3eb89c5`) | R79 |
+|---|---|---|
+| Rows of the range (first read) | 4,708 ms, 11 SQL pages, 1,301 MB allocated, 100 bookings | 5,454 ms, 11 SQL pages, 1,302 MB allocated, 100 bookings |
+| One further page of the rework row | 4,603 ms, 11 SQL pages, 1,243 MB allocated, 100 bookings | 5,095 ms, 6 SQL pages, 1,137 MB allocated, 100 bookings |
+| Refresh to page 51 by 50 page reads | 230,054 ms, 550 SQL pages, 59,775 MB allocated, 5,100 bookings | 197,358 ms, 300 SQL pages, 54,245 MB allocated, 5,100 bookings |
+| Refresh to page 51 by one `through` read | 4,550 ms, 11 SQL pages, 1,180 MB allocated, 100 bookings | 3,828 ms, 6 SQL pages, 1,126 MB allocated, 5,100 bookings |
+| Two reviewers refresh to page 51 at once | 5,629 ms, 22 SQL pages, 2,431 MB allocated, 200 bookings | 4,433 ms, 12 SQL pages, 2,469 MB allocated, 10,200 bookings |
+| Peak working set (whole process, highest so far) | 1,814 MB | 1,625 MB |
+| Bookings made meanwhile in an unrelated shop; reads started again | 63; 0 | 137; 0 |
+
+The rework row holds 10,000 bookings, and every read of it still reads the whole row to work out its digest, so one page costs about as much as the row. R79 makes two changes. A row page reads 6 SQL pages instead of 11, because it skips the other row. A refresh needs one `through` read instead of 50 page reads: 3.8 s against 230 s on R78. R78 ignores `through` and answers one page of 100. Timings on this shared machine vary by about a fifth between runs; the first read is the same work in both builds.
+
+**Astra's answers, recorded:**
+- Treating a booking moved to another row as changed (M1, R78): accepted.
+- The quantity rules (M2, R78): accepted.
+- Loading amendment chains in batches (`ChainsAsync`, R78): accepted. Equivalence tests against the per-booking read are welcome where feasible. None was added this round; the R78 chain tests still cover the batched read.
+- Reading only the covers that overlap the dates asked for (`CoversOf`): accepted.
+- The 60 s lookup and 75 s lock limits stay as they are.
+
+**Upgrade:** no schema change and no script. The tablet bundle changes (R79 bundle in `sw.js`). An R78 server ignores `through`, so an R79 tablet against it falls back to page reads. An R78 tablet against an R79 server is unchanged.
+
+**Supervised tablet trial (plan, not run here):** run each case below on the isolated synthetic instance and record the POST count, the stored decision count, the reminder in each tab and the actual lock wait.
+
+| # | Case | Expected |
+|---|---|---|
+| 1 | All tablets on R79 (baseline) | Choose, confirm and send as usual; one POST per confirmation |
+| 2 | The same row corrected v1 → v2 in a second tab | First tab: "This screen shows version 1. The register now holds version 2…"; Take out reads the list again; choosing v2 sends at version 2 |
+| 3 | A chosen booking moved to another row | Marked changed; nothing sent until it is taken out and chosen again |
+| 4 | A leak test with no result recorded | "result not recorded"; Confirm off |
+| 5 | A result whose reply is lost | Kept and looked up, never sent twice |
+| 6 | A lookup that does not answer within a minute | The check ends; a late answer is not used and changes nothing |
+| 7 | A late 401 after the check ended, or after signing in again | The session stays |
+| 8 | The tablet's storage refuses a write | The R72–R78 storage behaviour, unchanged |
+| 9 | Mixed R76, R77, R78 and R79 tabs on one tablet | Run apart from the all-R79 run; record what each tab says and sends |
+| 10 | Calendar outage and recovery | Retryable note; reads resume after recovery |
+| 11 | A selection on page 52 or deeper | Refresh restores it in one `through` read |
+| 12 | The largest range | Measured separately, not during the trial |
+
+**Decision (Astra, R78 review):** R78 is fit for the supervised diagnostic tablet trial, and R79 keeps it so. One supervised release-signed tablet on the isolated synthetic instance: **yes, for diagnosis**. Plant-server installation, parallel running and live capture: **on hold**. The plant sheets and the DPR stay in use.
+
 ## API (`/api/register`)
 
 | Method | Endpoint |
