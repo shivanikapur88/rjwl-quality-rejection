@@ -6,6 +6,22 @@
     "2026-12-10"
   ],
   "shift": "A",
+  "bookingIds": [
+    "6e89c9f8-5df2-4534-a6e8-e774c2006d16",
+    "1860c904-152b-47ae-9f43-00c17e307629",
+    "a376fdbd-8813-4bf3-aee8-5acfe511c406",
+    "685e3320-ab4b-44fd-8c5d-7a16e79195d1",
+    "7a43ccfc-75ba-4d8a-bb8d-1893459489e4",
+    "5946bdbf-7508-4450-9f06-44038904c355",
+    "2bfaa5c3-405f-428f-b8d9-6512de01d1ba",
+    "7c756e9c-9ae9-452d-8e32-e10cfca06dbc",
+    "662f1697-39ba-44b0-b533-e30c8a3eb083",
+    "1ddf6ed6-6e22-4612-92c1-8372a4c1e6b3",
+    "4607194b-64f5-4bdd-a89c-f9fa94c7a5a5",
+    "97ce74fc-6ecc-47f3-ac48-ad81cca422d9",
+    "e5b3afb5-822c-4ad7-8134-1e12552a34c1",
+    "3a5e62f1-bfca-43bf-a887-80128fcd8834"
+  ],
   "bookings": [
     "1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
     "1 GDC · Warm-Up wheel 2 of 3 (outside the printed defect Total)",

@@ -10,6 +10,23 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R69 (Astra R68 H1, H2, H3, H4, M2): a rework result with no result visible yet is kept and checked again or sent again exactly;
+    // a press this tablet cannot keep is never sent; one press per booking version between the tabs; the register's own refusals;
+    // a group record that changed while it was being sent
+    "Could not save this request on this tablet. Nothing sent.": "यह अनुरोध इस टैबलेट पर सेव नहीं हो सका। कुछ भी नहीं भेजा गया।",
+    "Nothing was done. Try again.": "कुछ नहीं हुआ। फिर से कोशिश करें।",
+    "Rework results are paused on this browser: it cannot keep a pressed result safely between its tabs. Nothing was sent. Use an up-to-date browser.": "इस ब्राउज़र पर रीवर्क नतीजे रोके गए हैं: यह दबाए गए नतीजे को अपने टैबों के बीच सुरक्षित नहीं रख सकता। कुछ भी नहीं भेजा गया। नया ब्राउज़र इस्तेमाल करें।",
+    "A result is already waiting": "एक नतीजा पहले से इंतज़ार में है",
+    "A result for this booking version is already waiting on this tablet: it was pressed, but the server has not confirmed it. Nothing was sent now. Check the stored decision first.": "इस बुकिंग वर्ज़न का एक नतीजा इस टैबलेट पर पहले से इंतज़ार में है: वह दबाया गया था, पर सर्वर ने उसकी पुष्टि नहीं की। अभी कुछ भी नहीं भेजा गया। पहले दर्ज फ़ैसला जाँचें।",
+    "No result is visible yet. Check again.": "अभी कोई नतीजा नहीं दिख रहा। फिर से जाँचें।",
+    "Send the same result again sends exactly what you pressed: the same version, result and booking. The register keeps one result per version, so sending the same result again either records it or confirms the one already recorded, and can never record it twice.": "\"वही नतीजा फिर से भेजें\" ठीक वही भेजता है जो आपने दबाया था: वही वर्ज़न, नतीजा और बुकिंग। रजिस्टर हर वर्ज़न का एक ही नतीजा रखता है, इसलिए वही नतीजा फिर से भेजने पर या तो वह दर्ज होगा या पहले से दर्ज नतीजे की पुष्टि होगी; वह कभी दो बार दर्ज नहीं हो सकता।",
+    "Check again": "फिर से जाँचें",
+    "Send the same result again": "वही नतीजा फिर से भेजें",
+    "The result kept on this tablet changed meanwhile (another tab checked it or kept another one), so nothing was sent. Review it again.": "इस टैबलेट पर रखा नतीजा इस बीच बदल गया (किसी दूसरे टैब ने उसे जाँचा या दूसरा रखा), इसलिए कुछ भी नहीं भेजा गया। इसे फिर से देखें।",
+    "A rework result is already stored": "एक रीवर्क नतीजा पहले से दर्ज है",
+    "The register keeps one result per version, and one is already stored for this version, so yours was not added. Check the stored decision to see what is stored and against which booking.": "रजिस्टर हर वर्ज़न का एक ही नतीजा रखता है, और इस वर्ज़न का एक नतीजा पहले से दर्ज है, इसलिए आपका नहीं जोड़ा गया। क्या दर्ज है और किस बुकिंग पर, यह देखने के लिए दर्ज फ़ैसला जाँचें।",
+    "The kept record changed while it was being sent. It was left on this tablet as it is now. Review it again.": "भेजते समय रखा गया रिकॉर्ड बदल गया। वह इस टैबलेट पर जैसा अभी है वैसा ही छोड़ा गया। इसे फिर से देखें।",
+    "The group could not be cleared from this tablet, so it is kept. Press Check the pending group again.": "ग्रुप इस टैबलेट से हटाया नहीं जा सका, इसलिए रखा गया है। \"बाकी ग्रुप जाँचें\" फिर से दबाएँ।",
     // R67 (Astra R66 H1, H2, H3, L1, M4): a rework result whose reply was lost (kept on this tablet until checked), the stored
     // result read per version, the binding said as the server established it (with why it is unknown), a kept group record that
     // changed while it was being confirmed
@@ -26,13 +43,11 @@ const I18N = (() => {
     "No reply came back from the server (the network failed, or it took too long), so this tablet does not know whether the result was recorded. Do not record it again before checking.": "सर्वर से कोई जवाब नहीं आया (नेटवर्क टूट गया, या बहुत देर लगी), इसलिए इस टैबलेट को पता नहीं कि नतीजा दर्ज हुआ या नहीं। जाँचे बिना इसे दोबारा दर्ज न करें।",
     "The server had a problem ({0}) and did not say whether the result was recorded, so this tablet does not say it was. Do not record it again before checking.": "सर्वर में समस्या हुई ({0}) और उसने नहीं बताया कि नतीजा दर्ज हुआ या नहीं, इसलिए यह टैबलेट नहीं कहता कि वह दर्ज हुआ। जाँचे बिना इसे दोबारा दर्ज न करें।",
     "What you pressed is kept on this tablet under your sign-in and shown on every screen until a check finds what is stored for that version.": "आपने जो दबाया, वह इस टैबलेट पर आपके साइन-इन के तहत रखा गया है और हर स्क्रीन पर तब तक दिखेगा जब तक जाँच से पता न चले कि उस वर्ज़न के लिए क्या दर्ज है।",
-    "This tablet could not keep what you pressed in its storage, so it is shown only until the register is reloaded. Check it now.": "यह टैबलेट आपका दबाया हुआ अपनी स्टोरेज में नहीं रख सका, इसलिए यह रजिस्टर दोबारा लोड होने तक ही दिखेगा। इसे अभी जाँचें।",
     "Still not confirmed: the stored records of this booking disagree, so this tablet cannot say what was recorded. Ask the HOD before recording anything.": "अब भी पुष्टि नहीं: इस बुकिंग के दर्ज रिकॉर्ड आपस में मेल नहीं खाते, इसलिए यह टैबलेट नहीं बता सकता कि क्या दर्ज हुआ। कुछ भी दर्ज करने से पहले HOD से पूछें।",
     "Recorded {0}.": "{0} दर्ज।",
     "This result of yours is recorded, but the booking it was recorded against could not be established. The HOD reconciles it against the review list; do not record it again.": "आपका यह नतीजा दर्ज है, पर वह किस बुकिंग पर दर्ज हुआ था, यह तय नहीं हो सका। HOD समीक्षा सूची से इसका मिलान करेंगे; इसे दोबारा दर्ज न करें।",
     "{0} was recorded on v{1}. Version {2} is awaiting a result.": "वर्ज़न {1} पर {0} दर्ज हुआ था। वर्ज़न {2} का नतीजा अभी बाकी है।",
     "{0} was recorded on v{1}. Version {2} has its own result: Rework {3}, recorded by {4} at {5}.": "वर्ज़न {1} पर {0} दर्ज हुआ था। वर्ज़न {2} का अपना नतीजा है: रीवर्क {3}, {4} ने {5} पर दर्ज किया।",
-    "Nothing was recorded on version {0}: it is still awaiting PASS/FAIL. Record it again from the list.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ: इसका PASS/FAIL अभी बाकी है। सूची से इसे फिर से दर्ज करें।",
     "Nothing was recorded on version {0}. The booking was corrected since: version {1} is awaiting a result.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ। तब से बुकिंग सुधारी गई है: वर्ज़न {1} का नतीजा अभी बाकी है।",
     "Nothing was recorded on version {0}. The booking was corrected since: version {1} has its own result, Rework {2}, recorded by {3} at {4}.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ। तब से बुकिंग सुधारी गई है: वर्ज़न {1} का अपना नतीजा है, रीवर्क {2}, {3} ने {4} पर दर्ज किया।",
     "This check found what is stored for the version you pressed, so it is no longer listed as not confirmed on this tablet.": "इस जाँच से पता चल गया कि आपके दबाए वर्ज़न के लिए क्या दर्ज है, इसलिए अब यह इस टैबलेट पर \"पुष्टि नहीं\" में नहीं दिखेगा।",
@@ -57,7 +72,6 @@ const I18N = (() => {
     "Stored: Rework {0} on version {1}, recorded by {2} at {3}.": "दर्ज: रीवर्क {0}, वर्ज़न {1}, {2} ने {3} पर दर्ज किया।",
     "This is the result you pressed: it is recorded.": "यही वह नतीजा है जो आपने दबाया था: यह दर्ज है।",
     "This is not exactly the result you pressed (result, version, signer or booking differ). Show it to the HOD before recording anything.": "यह ठीक वही नतीजा नहीं है जो आपने दबाया था (नतीजा, वर्ज़न, हस्ताक्षरकर्ता या बुकिंग अलग है)। कुछ भी दर्ज करने से पहले इसे HOD को दिखाएँ।",
-    "No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.": "इस बुकिंग का कोई रीवर्क नतीजा दर्ज नहीं है: इसका PASS/FAIL अभी बाकी है। कुछ भी दर्ज नहीं हुआ; सूची से इसे फिर से दर्ज करें।",
     "The stored decision could not be read: {0} Nothing is said as recorded; check the list, or ask the HOD.": "दर्ज फ़ैसला पढ़ा नहीं जा सका: {0} कुछ भी दर्ज नहीं माना गया; सूची जाँचें, या HOD से पूछें।",
     "the reply was not this booking.": "जवाब इस बुकिंग का नहीं था।",
     "the stored result could not be read.": "दर्ज नतीजा पढ़ा नहीं जा सका।",

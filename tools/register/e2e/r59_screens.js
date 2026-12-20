@@ -105,9 +105,23 @@ async function axeAt(page, name, view) {
   const day = addDays(cal.productionDate, 1), castDay = addDays(day, -2);
   const tok = {}; for (const u of [...PEOPLE.map(p => p.username), 'qm.a', 'pqm', 'mgmt']) tok[u] = await login(u);
 
-  // R68: nothing is booked on the R59 day before R59 books (the walkthrough never reaches it)
-  const dayBefore = ok(await call(tok.mgmt, 'GET', `/api/register/submissions/counts?from=${day}&to=${day}`), 'counts');
-  check(`R59 books on its own production day ${day}, the day after the walkthrough's ${cal.productionDate}; nothing is booked on it yet`, Array.isArray(dayBefore) && dayBefore.reduce((a, c) => a + c.count, 0) === 0, JSON.stringify(dayBefore));
+  // R69 (Astra R68 L2): the walkthrough's own two days, as it wrote them when it chose them (never worked out again from a later
+  // clock read); R59's day must differ from both
+  const wfile = path.join(OUT, 'walkthrough_days.json');
+  if (!fs.existsSync(wfile)) throw new Error(`R59 needs the walkthrough's days (${wfile}); run walkthrough.js first with the same output folder`);
+  const wd = JSON.parse(fs.readFileSync(wfile, 'utf8'));
+  const walkthroughDays = [wd.D1, wd.D2];
+  check(`R59 books on its own production day ${day}, apart from both walkthrough days (${walkthroughDays.join(', ')}, as the walkthrough recorded them)`,
+    /^\d{4}-\d{2}-\d{2}$/.test(wd.D1 || '') && /^\d{4}-\d{2}-\d{2}$/.test(wd.D2 || '') && !walkthroughDays.includes(day), JSON.stringify(wd));
+  if (walkthroughDays.includes(day)) throw new Error(`R59 day ${day} is a walkthrough day (${walkthroughDays.join(', ')}): stopping before any write`);
+
+  // R68, R69 (Astra R68 M4): nothing is booked on the R59 day, at ANY status, before R59 writes. The plant QM reads every shop at
+  // every status (Management reads approved entries only); an occupied day stops the run before it writes anything.
+  const dayBefore = ok(await call(tok.pqm, 'GET', `/api/register/submissions/counts?from=${day}&to=${day}`), 'counts');
+  const listBefore = ok(await call(tok.pqm, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
+  const occupied = (Array.isArray(dayBefore) ? dayBefore.reduce((a, c) => a + c.count, 0) : -1) + listBefore.length;
+  check(`nothing is booked on ${day} at any status before R59 writes (plant QM counts and list: ${occupied})`, Array.isArray(dayBefore) && occupied === 0, JSON.stringify(dayBefore).slice(0, 300));
+  if (occupied !== 0) throw new Error(`R59 day ${day} already holds ${occupied} entries: stopping before any write`);
   // ---- bookings at the six booking points (through the API, as the screens send them)
   // R59 books in the first shift of its day that GDC has not closed (on a day of its own, the current shift)
   let shift = null;
@@ -126,7 +140,7 @@ async function axeAt(page, name, view) {
   const book = async (u, station, kind, payload, what) => {
     const r = await call(tok[u], 'POST', '/api/register/submissions', { submissionId: require('crypto').randomUUID(), kind, stationCode: station, productionDate: day, shiftCode: shift, payload, app: 14 });
     check(`booked: ${what}`, r.status === 201, r.status === 201 ? '' : r.status + ' ' + JSON.stringify(r.body).slice(0, 300));
-    booked.push({ what, station, kind, payload });
+    if (r.status === 201) booked.push({ id: r.body.submission.submissionId, what, station, kind, payload });   // R69: the fixture's own IDs
     return r;
   };
   const M = model.id, G = machines['SYN-G2'], MC = machines['SYN-M2'];
@@ -291,14 +305,22 @@ async function axeAt(page, name, view) {
     const before = await views();
     check('sheets: incomplete while bookings wait, and the waiting count is named', before.status === 'incomplete' && before.unresolved.some(u => /awaiting/.test(u)), before.unresolved.join('; '));
     // two levels: the shop's Section Incharge verifies ("Correct Entry"), the HOD (plant QM) approves the exact version
+    // R69 (Astra R68 M4): decide only the fixture's own bookings, by ID; any other entry on the day stops the run (never decided)
+    const fixtureIds = new Set(booked.map(b => b.id));
     const decideAll = async (who, shopCode, status, decision) => {
       const list = ok(await call(tok[who], 'GET', `/api/register/submissions?shopId=${shops[shopCode].id}&from=${day}&to=${day}&status=${status}`), 'list');
+      const foreign = list.filter(v => !fixtureIds.has(v.submission.submissionId));
+      if (foreign.length) throw new Error(`${foreign.length} entries on ${day} are not R59's (${foreign.map(v => v.submission.submissionId).join(', ')}): not deciding them`);
       for (const v of list) { const s = v.submission; const r = await call(tok[who], 'POST', `/api/register/submissions/${s.submissionId}/decision`, { version: s.currentVersion, decision }); if (r.status !== 200) throw new Error(`${decision} ${r.status} ${JSON.stringify(r.body)}`); }
-      return list.length;
+      return list.map(v => v.submission.submissionId);
     };
-    let n = gApproved.length;   // approved in the browser above
-    for (const [who, shop] of [['qm.a', 'GDC'], ['qm.a', 'CNC'], ['qm59.pf', 'PRE'], ['qm59.pf', 'FINAL']]) { await decideAll(who, shop, 'Submitted', 'Verify'); n += await decideAll('pqm', shop, 'Verified', 'Approve'); }
-    check('approval: every R59 booking verified by its Section Incharge and approved by the HOD', n >= booked.length, `${n} approved`);
+    const approvedIds = new Set(gApproved.map(g => g.submission ? g.submission.submissionId : g.submissionId).filter(Boolean));   // approved in the browser above
+    for (const [who, shop] of [['qm.a', 'GDC'], ['qm.a', 'CNC'], ['qm59.pf', 'PRE'], ['qm59.pf', 'FINAL']]) { await decideAll(who, shop, 'Submitted', 'Verify'); for (const id of await decideAll('pqm', shop, 'Verified', 'Approve')) approvedIds.add(id); }
+    const onDayNow = ok(await call(tok.pqm, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
+    const sameSet = (a, b) => a.size === b.size && [...a].every(x => b.has(x));
+    check(`approval: the ${booked.length} R59 bookings (by ID) are exactly the entries on ${day}, each approved; nothing else was decided`,
+      booked.length === 14 && sameSet(new Set(onDayNow.map(v => v.submission.submissionId)), fixtureIds) && onDayNow.every(v => v.submission.status === 'Approved') && sameSet(approvedIds, fixtureIds),
+      `${booked.length} booked, ${onDayNow.length} on the day, ${approvedIds.size} approved; ${onDayNow.filter(v => v.submission.status !== 'Approved').map(v => v.submission.status).join(',')}`);
     const after = await views();
     const v = Object.fromEntries(after.views.map(x => [x.point, x]));
     const mine = p => (v[p] && v[p].rows.filter(r => r.model === R59M)) || [];
@@ -334,10 +356,18 @@ async function axeAt(page, name, view) {
     await axe(gp, 'management booking points');
     // R60 (Astra R59 L2): the populated S1/S2 shift-map table (old shifts reported by the mapping, the rest Unresolved)
     await gp.getByRole('button', { name: 'Period', exact: true }).click(); await settle(gp);
-    await onDay(gp, addDays(day, -6), day);   // the week to the R59 day
+    // R69 (Astra R68 L2): the R59 day alone, so every figure in the table is R59's; the screen's rows equal the API's for that day
+    // and its bookings are the 14 R59 bookings
+    await onDay(gp, day);
     const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
     const mapRows = await mapCard.locator('tbody tr').count();
     check('management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)', mapRows >= 1, mapRows + ' rows');
+    const sm = ok(await call(tok.mgmt, 'GET', `/api/register/reports/shift-map?from=${day}&to=${day}`), 'shift map');
+    const shownMap = await mapCard.locator('tbody tr').evaluateAll(rs => rs.map(r => [...r.children].map(c => c.textContent.trim())));
+    const apiMap = sm.byReported.map(t => [t.shift, String(t.wheels), String(t.operations), String(t.bookings)]);
+    const smBookings = sm.byReported.reduce((a, t) => a + t.bookings, 0);
+    check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
+      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));
     if (mapRows) {
       await mapCard.scrollIntoViewIfNeeded();
       await axe(gp, 'management period with the populated shift-map table');
@@ -352,7 +382,7 @@ async function axeAt(page, name, view) {
     await mg.ctx.close();
 
     // the synthetic reconciliation (evidence: what each figure is and where it goes)
-    fs.writeFileSync(path.join(OUT, 'r59_reconciliation.json'), JSON.stringify({ synthetic: true, day, walkthroughDays: [addDays(cal.productionDate, -1), cal.productionDate], shift, bookings: booked.map(b => b.what), status: after.status, unresolved: after.unresolved,
+    fs.writeFileSync(path.join(OUT, 'r59_reconciliation.json'), JSON.stringify({ synthetic: true, day, walkthroughDays, shift, bookingIds: booked.map(b => b.id), bookings: booked.map(b => b.what), status: after.status, unresolved: after.unresolved,
       sheets: after.views.map(x => ({ point: x.point, name: x.name, totalRule: x.totalRule, rows: x.rows.filter(r => r.model === R59M).map(r => ({ cavity: r.cavity, total: r.total.qty, bookings: r.total.bookings, warmUp: r.warmUp ? r.warmUp.qty : null })) })),
       rework: after.rework, bridge: after.bridge, notes: after.notes }, null, 2));
   } finally { await browser.close(); }

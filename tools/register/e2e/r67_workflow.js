@@ -11,10 +11,13 @@
 //   h1_network_failure_panel        H1: the PASS POST fails (no reply): "Result not confirmed" with "Check the stored decision"; the
 //                                   pressed result is kept under the signer's key (booking, version, signer, PASS/FAIL, the amendment
 //                                   shown, what the booking showed) and shown as a banner; the check finds it recorded and clears it
-//   h1_storage_failure_in_memory    H1: storage that cannot keep the record: the panel and the banner are still shown (in memory)
+//   h1_storage_failure_not_sent     H1, R69 (Astra R68 H2): storage that cannot keep the record: nothing is sent, the confirmation
+//                                   stays open ("Could not save this request on this tablet. Nothing sent."); R67's
+//                                   h1_storage_failure_in_memory (kept in memory and sent) is replaced by it
 //   h1_server_error_panel           H1: a 503, a 500 with a text body, a cut-off 200, a proxy's 404 without a code and a timeout each
-//                                   keep the result "not confirmed"; the register's refusal (409 with a code) removes the new record
-//                                   and puts back an earlier one; a check that finds nothing on the version clears it
+//                                   keep the result "not confirmed"; R69: another press on that version sends nothing and offers the
+//                                   check; the register's refusal (409 with a code) keeps nothing; a check that finds nothing on the
+//                                   version yet keeps it ("No result is visible yet. Check again.")
 //   h1_reload_same_signer_only      H1: the record and its banner survive a reload, show on another register screen, never for another
 //                                   signer (their sign-in reads nothing of it), and come back for the signer
 //   h2_case_a_v1_pass_then_v2       H2 (a): PASS recorded on v1 and the booking corrected to v2: "PASS was recorded on v1. Version 2 is
@@ -27,6 +30,7 @@
 //                                   reason for a raw amendment number, the booking for an early PASS the server established, and
 //                                   "Binding not confirmed" for a result no `outcomes` entry accounts for; never the raw number
 //   l1_reason_wording               L1: outcome_binding_unknown with a known reason (English and Hindi), with none, with an unknown one
+//                                   (R69: in the dialog "A rework result is already stored", which offers the stored decision)
 //   m1_members_vs_items             M1: members read whole naming A v2 with the items cut off: a receipt for B v1 is incomplete, A v2's
 //                                   sets it aside; members and items naming different entries: the record contradicts itself
 //   m1_receipt_signer_digest        M1: receipts with another signer, another note in the digest, no signer or digest, the digest of
@@ -93,8 +97,10 @@ const amendedRow = () => view(1751, booked, { submissionId: amendId, version: 2,
 const plainRow = () => view(1752, { ...booked, defect: PLAIN }, null);
 /** an `outcomes` entry (as the server sends it) */
 const outc = (versionNo, decision, by, binding, boundId, boundVersion, at = '10:00', reason = null) => ({ versionNo, decision, decidedBy: by, decidedAt: `${date}T${at}:00Z`, binding, boundId, boundVersion, reason });
-/** the raw decision row of an `outcomes` entry (with the raw stored binding given) */
-const rawOf = (o, effectiveId = null, effectiveVersion = null) => ({ versionNo: o.versionNo, decision: o.decision, decidedBy: o.decidedBy, decidedAt: o.decidedAt, note: null, effectiveId, effectiveVersion });
+/** the raw decision row of an `outcomes` entry (with the raw stored binding given)
+ *  R69 (Astra R68 M1): by default with the binding stored with it as the server stores it since R65 (the booking or amendment the
+ *  entry names; none for "unknown"), since the stored binding must now agree with the entry (R67 stored none by default) */
+const rawOf = (o, effectiveId = o.binding === 'unknown' ? null : o.boundId, effectiveVersion = o.binding === 'unknown' ? null : o.boundVersion) => ({ versionNo: o.versionNo, decision: o.decision, decidedBy: o.decidedBy, decidedAt: o.decidedAt, note: null, effectiveId, effectiveVersion });
 /** GET submissions/{id} in R67: the booking `row()` at version `current`, holding these results (`outcomes`, with their raw rows unless
  *  `raws` is given) and `outcome` (the current version's entry unless given) */
 function storedView(row, { current = 1, outcomes = [], raws, outcome, noOutcomes = false } = {}) {
@@ -179,24 +185,21 @@ async function h1_network_failure_panel(browser, base) {
   } finally { await context.close(); }
 }
 
-/** H1: storage that cannot keep the record: the panel and the banner still show it (in memory). */
-async function h1_storage_failure_in_memory(browser, base) {
+/** H1, R69 (Astra R68 H2): storage that cannot keep the record: nothing is sent; the confirmation stays open and says so.
+ *  (R67 kept it in memory and sent it: h1_storage_failure_in_memory.) */
+async function h1_storage_failure_not_sent(browser, base) {
   const failWrites = () => { const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (String(k).startsWith('qr-reg-outcome-pending:')) throw new Error('Synthetic quota'); return set.call(this, k, v); }; };
   const { st, context, page, row, dlg, banner } = await siPage(browser, base, () => [amendedRow(), plainRow()], () => 'abort',
     () => ({ json: storedView(plainRow, { outcomes: [] }) }), { init: [failWrites] });
   try {
-    await pressLost(page, dlg, row(PLAIN), 'Rework FAIL', NO_REPLY);
-    await dlg.getByText(NOT_KEPT).waitFor({ timeout: 2000 });
+    await press(page, row(PLAIN), 'Rework FAIL');
+    await dlg.getByText('Could not save this request on this tablet. Nothing sent.').waitFor({ timeout: 4000 });
+    assert.equal(await dlg.getByRole('heading', { name: 'Record rework FAIL' }).isVisible(), true, 'the confirmation stays open');
+    await shot(page, 'h1_storage_failure_not_sent');
+    assert.equal(st.decided.length, 0, 'nothing sent');
     assert.deepEqual(await kept(page), {}, 'storage kept nothing');
     await page.locator('#dlgCancel').click();
-    await banner.getByRole('heading', { name: 'Result not confirmed' }).waitFor({ timeout: 4000 });
-    await banner.getByText(NOT_KEPT).waitFor({ timeout: 2000 });
-    await shot(page, 'h1_storage_failure_in_memory');
-    // the check from the banner: nothing recorded, still at version 1
-    await checkStored(page, dlg, banner);
-    await dlg.getByText('No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.').waitFor({ timeout: 2000 });
-    await page.locator('#dlgOk').click();
-    await until(page, async () => (await bannerCards(banner).count()) === 0, 'cleared from memory');
+    assert.equal(await bannerCards(banner).count(), 0, 'nothing listed');
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
 }
@@ -222,24 +225,30 @@ async function h1_server_error_panel(browser, base) {
       assert.deepEqual(Object.keys(await kept(page)), [keyOf(42, 1751)], `answer ${n}: kept`);
       if (n === 1) await shot(page, 'h1_server_error_panel');
       await page.locator('#dlgCancel').click();
+      // R69 (Astra R68 H3): a press still waiting on this version is checked before another is sent, so each answer is tried on a
+      // fresh slot (R67 pressed again over the kept one)
+      if (n < answers.length) await page.evaluate(k => localStorage.removeItem(k), keyOf(42, 1751));
     }
     assert.equal(st.decided.length, answers.length);
-    // the register's refusal of a new press: the new record goes, the earlier unconfirmed one (PASS) is put back
+    // R69 (Astra R68 H3): another press on that version while the PASS is unconfirmed sends nothing and offers its check (R67 sent it,
+    // and put the PASS back when the register refused it)
     mode = 'refuse';
-    await press(page, row(AMENDED), 'Rework FAIL');
-    await dlg.getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
-    const k = await kept(page);
-    assert.equal(JSON.parse(k[keyOf(42, 1751)]).decision, 'ReworkPass', 'the earlier press is kept');
-    await page.locator('#dlgOk').click();
+    await row(AMENDED).getByRole('button', { name: 'Rework FAIL' }).click();
+    await dlg.getByRole('heading', { name: 'A result is already waiting' }).waitFor({ timeout: 4000 });
+    await dlg.getByRole('button', { name: 'Check the stored decision' }).waitFor({ timeout: 2000 });
+    assert.equal(st.decided.length, answers.length, 'nothing sent');
+    assert.equal(JSON.parse((await kept(page))[keyOf(42, 1751)]).decision, 'ReworkPass', 'the earlier press is kept');
+    await page.locator('#dlgCancel').click();
     // a refusal with nothing earlier on that booking: nothing kept
     await press(page, row(PLAIN), 'Rework PASS');
     await dlg.getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
     assert.equal((await kept(page))[keyOf(42, 1752)], undefined, 'a refusal keeps nothing');
     await page.locator('#dlgOk').click();
-    // the check: nothing on version 1, still at it
+    // the check: nothing on version 1, still at it. R69 (Astra R68 H1): not established (a request on its way may yet be recorded):
+    // kept (R67 cleared it and said "record it again")
     await checkStored(page, dlg, banner);
-    await dlg.getByText('No rework result is stored for this booking: it is still awaiting PASS/FAIL. Nothing was recorded; record it again from the list.').waitFor({ timeout: 2000 });
-    assert.deepEqual(await kept(page), {});
+    await dlg.getByText('No result is visible yet. Check again.').waitFor({ timeout: 2000 });
+    assert.deepEqual(Object.keys(await kept(page)), [keyOf(42, 1751)]);
     await page.locator('#dlgOk').click();
     assert.deepEqual(st.errors, []);
   } finally { await context.close(); }
@@ -481,7 +490,8 @@ async function l1_reason_wording(browser, base) {
     for (let n = 1; n <= 3; n++) {
       await row(AMENDED).getByRole('button', { name: 'Rework FAIL' }).click();
       await toastAfter(page, () => page.locator('#dlgOk').click(), said[n - 1], 'refusal ' + n);
-      await dlg.getByRole('heading', { name: 'Rework result not recorded' }).waitFor({ timeout: 4000 });
+      // R69 (Astra R68 M2): a result IS stored for the version: the stored decision is offered (R67: "Rework result not recorded")
+      await dlg.getByRole('heading', { name: 'A rework result is already stored' }).waitFor({ timeout: 4000 });
       await dlg.getByText(said[n - 1]).waitFor({ timeout: 2000 });
       if (n === 1) await shot(page, 'l1_reason_wording');
       assert.deepEqual(await kept(page), {}, 'a refusal is an answer: nothing kept');
@@ -702,7 +712,7 @@ async function m4_empty_slot_archive(browser, base) {
   } finally { await context.close(); }
 }
 
-const checks = { h1_network_failure_panel, h1_storage_failure_in_memory, h1_server_error_panel, h1_reload_same_signer_only,
+const checks = { h1_network_failure_panel, h1_storage_failure_not_sent, h1_server_error_panel, h1_reload_same_signer_only,
   h2_case_a_v1_pass_then_v2, h2_case_b_outcome_without_history, h2_outcomes_decisions_disagree, h2_recorded_differently_said,
   h3_history_server_binding, l1_reason_wording, m1_members_vs_items, m1_receipt_signer_digest, sha256_vectors,
   m4_slot_changed_during_confirmation, m4_empty_slot_archive };

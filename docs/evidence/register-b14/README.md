@@ -1,5 +1,26 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R69 check (10 Dec 2026): Astra's review of R67 and R68
+
+Astra found R67 and R68 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R69". Before and after (tablet checks on R68's code, the L1 test on R68's procedure, the R59 script): `r69_before_after.txt`. **Upgrade step:** rerun `db/27_upgrade_master_register_r67.sql` on a server that ran R67's version (it replaces the procedure; no rows change).
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `walkthrough_days.json`, the top-level screenshots) and `screenshots/r59/`, `screenshots/r60/` come from the full run on this branch; `screenshots/r69/` from `r69_workflow.js` (mocked server). Everything is synthetic.
+
+| Check | Result |
+|---|---|
+| Unit | **638 pass** |
+| Integration on SQL Server (full run) | **231 of 231**, with the new `R69_L1_…` (fails on R68's db/27: the listing left out a result with recorded order 0) |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens; it records its days (2026-12-09, 2026-12-10) in `walkthrough_days.json` |
+| `r59_screens.js`, real API, two levels | **101 of 101**, 15 screenshots. New: the R59 day (2026-12-11) differs from both walkthrough days as recorded; nothing on it at any status before R59 writes (plant QM); the 14 fixture bookings by ID are exactly the entries on the day, all approved, nothing else decided; Period on the R59 day shows the API's shift-map row for it (14 bookings) |
+| R59 reconciliation | GDC casting defects 2, MR 1, CR 7, CRAM at machining 1, Total rejection 11 (as R68); `bookingIds` lists the 14 |
+| `r69_workflow.js` (mocked server) | **16 of 16**; on R68's tablet code 1 of 16 (15 fail) |
+| `b14_recovery.js` (staged release, r55–r67 and r69, inside the run) | **95 PASS, 0 FAIL** |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
+| Rehearsal mock-up (`booking_preview.js`, name list from outside Git) | pass, name check run |
+| Hindi (`i18n_check.js`) | 871 screen sentences and 138 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | 14 files, bundle **8e707d627467ee52** |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed file since R68 | 0 hits (brand matches on file paths only) |
+
 ## R68 check (10 Dec 2026): separate days for the walkthrough and the R59 screens
 
 The owner asked for the walkthrough and the R59 screens to book on separate days after R67's `r59_reconciliation.json` showed a GDC total of 106 (earlier rounds: 2): the R59 screens booked on the walkthrough's current production day, so the bridge also counted the walkthrough's bookings of that shift. Only `tools/register/e2e/r59_screens.js` changed: it books on the production day after the current one (the walkthrough uses the current day and the day before; a shift starts only on the day before, the day or the day after) and sets the review, approval, rejection-sheet and period screens to that day. No server, database or tablet code changed; there is no upgrade step; the bundle stays f280ea8df34a5ad4. What R68 does: [README.md](../../register/README.md), "Round R68". Before and after: `r68_before_after.txt`. The holds stay; nothing was installed, published or connected to the plant, and dashboard store version 49 and the B6 package were not touched.

@@ -229,6 +229,8 @@ async function main() {
   const D2 = fx.cal.productionDate, D1 = addDays(D2, -1);
   const M = fx.machineIds, GDC = fx.shops.GDC.id, CNC = fx.shops.CNC.id;
   console.log(`synthetic walkthrough: D1=${D1} D2=${D2} (production days of the test server)`);
+  // R69 (Astra R68 L2): the two days as chosen here, for r59_screens.js (which books on a day of its own) and the evidence
+  fs.writeFileSync(path.join(OUT, 'walkthrough_days.json'), JSON.stringify({ synthetic: true, D1, D2 }, null, 1));
   const tok = { qm: await login('qm.a'), pqm: await login('pqm'), mgmt: await login('mgmt') };
   // R53 (Fable UI/UX F18): the browser runs in the plant's locale, so native date fields read day/month/year (en-IN), as on the tablets
   const browser = await chromium.launch({ env: Object.assign({}, process.env, { LANG: 'en_IN.UTF-8', LANGUAGE: 'en_IN:en', LC_ALL: 'en_IN.UTF-8' }) });
