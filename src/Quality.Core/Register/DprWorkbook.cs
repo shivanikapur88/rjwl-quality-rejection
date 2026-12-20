@@ -308,14 +308,22 @@ public static class DprWorkbook
             days.Add(new DprDay(date, C(DprLayout.TGdc), C(DprLayout.TWarm), null, C(DprLayout.TSetting), C(DprLayout.TMc), C(DprLayout.TMr), null, null, null,
                 CrRecorded: C(DprLayout.TCr), CramRecorded: C(DprLayout.TCram), FromSheet: true));
         }
-        // B11 (Astra H5): the heading of a counted column is checked too. A counted column whose heading reads as a calculated figure
-        // ("Rejection % of production" merged over P40:R40 covers Warm-up in R) cannot be told apart from a percentage: each figure
-        // in it is named with the heading (and its merge), so the all-clear is withheld. The figures are still read as counts.
-        foreach (var c in counted.Where(c => IsCalculatedLabel(Head(c))))
+        // B11 (Astra H5) / B12 (Astra H5): the heading of a counted column must name THAT column's own measure ("GDC Production" over
+        // B, "Warm-up" over R, …; CountedHead), on its own: not a merge across columns. Any other heading ("Rejection % of production"
+        // merged over P40:R40, "Total Dispatch Nos." or "Additional casting rejects" typed over R) cannot tell the register what the
+        // column counts, so each figure in it is a failed check naming the cell, the heading and its merge, and the all-clear is
+        // withheld. The figures are still read as counts.
+        foreach (var c in counted)
+        {
+            var h = Head(c);
+            var merged = headMerge.TryGetValue(c, out var mr) && trMerges.Any(m => m.Ref == mr && m.Right > m.Left);
+            if (!merged && CountedHead.TryGetValue(c, out var ok) && ok.IsMatch(h)) continue;
+            var why = h == "" ? "no heading" : IsCalculatedLabel(h) ? "a heading that reads as a calculated figure" : merged ? "a heading merged across columns" : $"a heading that does not name its measure ({CountedName[c]})";
             foreach (var r in trRows.Keys.Where(r => r >= DprLayout.TrendsFirstRow && trRows[r].Contains(c) && Figure(tr[r, c])).OrderBy(r => r))
                 Control(DprControl.Fails, $"{DprSheets.Trends}!{Xlsx.ColName(c)}{r + 1}", IsSerial(tr[r, 0]) ? book.DateOf((double)tr[r, 0]!) : null,
-                    $"a figure in counted column {Xlsx.ColName(c)} under \"{Trunc(Head(c), 40)}\"{(headMerge.TryGetValue(c, out var mr) ? $" (merged {mr})" : "")}, a heading that reads as a calculated figure: the register cannot tell whether it is a count",
+                    $"a figure in counted column {Xlsx.ColName(c)} under {(h == "" ? "no heading" : $"\"{Trunc(h, 40)}\"")}{(merged ? $" (merged {mr})" : "")}, {why}: the register cannot tell what this column counts",
                     Shown(tr[r, c]));
+        }
         if (month is null) throw new InvalidDataException("No production or rejection days were found in the \"Rej. Trends\" sheet.");
         var first = DateOnly.ParseExact(month + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture); var nDays = DateTime.DaysInMonth(first.Year, first.Month);
         // B5 (Astra H4, M3): a Rej. Trends row with figures but no date of the month. A labelled total must be the sum of the days; an
@@ -552,6 +560,26 @@ public static class DprWorkbook
     private static readonly System.Text.RegularExpressions.Regex CalculatedLabel = new(
         @"^" + Qualifiers + @"(?:%|percent|percentage|rate|ppm)(?:\s+(?:of|on)\s+(?:production|prod\.?|dispatch|casting|machining|gdc|cnc|total))?(?:\s*\(\s*(?:%|ppm)\s*\))?\s*:?$|^(?:avg\.?|average|target)(?:\s+(?:of\s+)?" + Qualifiers + @"(?:%|percent|percentage|rate|ppm|per day|qty|quantity)?)?\s*:?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    // B12 (Astra H5): the headings that name each counted column's own measure (the export's wording and its plain variants). A
+    // counted column under any other heading is named, never read silently. Variants met at the first supervised reconciliation
+    // are added here, one reviewed pattern per column.
+    private const string QtySuffix = @"(?:\s*\(?\s*(?:qty|quantity|nos\.?|pcs\.?)\s*\)?)?\.?";
+    private static System.Text.RegularExpressions.Regex Rx(string p) => new("^" + p + QtySuffix + "$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    private static readonly Dictionary<int, System.Text.RegularExpressions.Regex> CountedHead = new()
+    {
+        [DprLayout.TGdc] = Rx(@"(?:gdc|casting)\s+(?:production|prod\.?)"),
+        [DprLayout.TCr] = Rx(@"(?:cr|casting\s+rej(?:\.|ection|ections|ects)?)"),
+        [DprLayout.TMc] = Rx(@"(?:m/?c|machining|machine\s+shop)\s+(?:production|prod\.?)(?:\s*\(\s*net\s+of\s+setting\s*\))?"),
+        [DprLayout.TMr] = Rx(@"(?:mr|machining\s+rej(?:\.|ection|ections|ects)?)"),
+        [DprLayout.TCram] = Rx(@"cram"),
+        [DprLayout.TWarm] = Rx(@"warm[-\s]?up(?:\s+shots)?"),
+        [DprLayout.TSetting] = Rx(@"(?:machine\s+)?setting"),
+    };
+    private static readonly Dictionary<int, string> CountedName = new()
+    {
+        [DprLayout.TGdc] = "GDC production", [DprLayout.TCr] = "CR", [DprLayout.TMc] = "machining production", [DprLayout.TMr] = "MR",
+        [DprLayout.TCram] = "CRAM", [DprLayout.TWarm] = "warm-up", [DprLayout.TSetting] = "machine setting",
+    };
     // B8 (Astra H4): the informational headings of Rej. Trends P (dispatch) and T (rejects left out of the rate, as the export writes it)
     private static readonly System.Text.RegularExpressions.Regex DispatchHead = new(@"^(?:total\s+)?(?:dispatch|despatch|desp\.?)(?:\s*(?:qty|quantity|nos\.?))?\.?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);

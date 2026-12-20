@@ -529,7 +529,8 @@ public sealed class RegisterSheetsTests
         // M5: "Total Dispatch Nos." merged over O40:P40 heads P (quiet); a heading merged over P:R (R is counted) does not
         Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
         var wide = CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Total Dispatch Nos.\""), ("Q40", ""), ("MERGE", "P40:R40"), ("P41", "23")));
-        Assert.Equal("Rej. Trends!P41", Assert.Single(wide.Controls).Where);
+        // B12 (Astra H5): the counted R41 under that merge is named too
+        Assert.Equal(["Rej. Trends!P41", "Rej. Trends!R41"], wide.Controls.Select(x => x.Where).OrderBy(x => x).ToArray());
         Assert.False(wide.AllAgree);
     }
 
@@ -570,6 +571,35 @@ public sealed class RegisterSheetsTests
         Assert.False(typed.AllAgree);
         Assert.Contains(typed.Controls, x => x.Where == "Rej. Trends!R41" && !x.What.Contains("merged"));
         // controls: the export's own headings, and the dispatch merge, still agree
+        Assert.True(CompareWith(export).AllAgree);
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
+    }
+
+    /// <summary>B12 (Astra H5): a counted column must be headed by its OWN measure. "Total Dispatch Nos." or "Additional casting
+    /// rejects" typed over R (warm-up), with no merge, was read as warm-up and all-clear; now each figure is named. The export's own
+    /// headings, plain variants of them, and the O40:P40 dispatch merge still agree.</summary>
+    [Fact]
+    public void B12_H5_a_counted_column_under_another_measure_is_named()
+    {
+        var export = Export();
+        foreach (var head in new[] { "Total Dispatch Nos.", "Additional casting rejects", "Rejection % of production", "" })
+        {
+            var r = CompareWith(Patch(export, DprSheets.Trends, ("R40", head == "" ? "" : $"\"{head}\"")));
+            Assert.False(r.AllAgree);
+            var c = Assert.Single(r.Controls, x => x.Where == "Rej. Trends!R41");
+            Assert.Equal(DprControl.Fails, c.Kind);
+            Assert.Equal("4", c.Recorded);
+            Assert.Contains(head == "" ? "no heading" : head, c.What);
+            Assert.Contains("cannot tell what this column counts", c.What);
+        }
+        // "Warm-up" merged over Q40:R40: the right words, but shared with another column
+        var shared = CompareWith(Patch(export, DprSheets.Trends, ("Q40", "\"Warm-up\""), ("R40", ""), ("MERGE", "Q40:R40")));
+        Assert.Contains(shared.Controls, x => x.Where == "Rej. Trends!R41" && x.What.Contains("merged Q40:R40"));
+        // a heading over GDC production that names another measure
+        var gdc = CompareWith(Patch(export, DprSheets.Trends, ("B40", "\"Dispatch\"")));
+        Assert.Contains(gdc.Controls, x => x.Where == "Rej. Trends!B41" && x.What.Contains("does not name its measure (GDC production)"));
+        // controls: plain variants of each measure's own heading, the export's headings, and the dispatch merge
+        Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("B40", "\"GDC Prod.\""), ("R40", "\"WARM UP\""), ("S40", "\"Setting Qty\""), ("H40", "\"MR (Nos.)\""))).AllAgree);
         Assert.True(CompareWith(export).AllAgree);
         Assert.True(CompareWith(Patch(export, DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
     }

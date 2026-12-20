@@ -311,10 +311,11 @@ public sealed class EfRegisterStore : IRegisterStore
     private sealed class LinkRow { public Guid SubmissionId { get; set; } public string? ReplacedRole { get; set; } }
 
     /// <summary>B10 (Astra M4) / B11 (Astra L1): see <see cref="IRegisterStore.ReplacedForAsync"/>. A link recorded before B11 has no
-    /// role: it was the original (B9 linked only the original).</summary>
+    /// role. B12 (Astra M1): it is returned as <see cref="ReplacedRoles.Legacy"/>, never guessed: B10 could link an original AND an
+    /// attempt to one correction without roles, so "Original" for both made a replay of it throw.</summary>
     public async Task<IReadOnlyList<ReplacedLink>> ReplacedForAsync(Guid replacementId) =>
         (await _db.Database.SqlQueryRaw<LinkRow>("SELECT SubmissionId, ReplacedRole FROM qa.RegisterRetiredIds WHERE ReplacedBy = {0}", replacementId).ToListAsync())
-        .Select(x => new ReplacedLink(x.SubmissionId, x.ReplacedRole ?? ReplacedRoles.Original)).ToList();
+        .Select(x => new ReplacedLink(x.SubmissionId, x.ReplacedRole ?? ReplacedRoles.Legacy)).ToList();
 
     private sealed class CloseOpRow { public Guid CloseId { get; set; } public int UserId { get; set; } public Guid? AttendanceId { get; set; } public int? ShopId { get; set; } public DateTime? ProductionDate { get; set; } public string? ShiftCode { get; set; } public string Outcome { get; set; } = ""; public DateTime At { get; set; } }
     private async Task<CloseOp?> CloseOpLockedAsync(Guid closeId)

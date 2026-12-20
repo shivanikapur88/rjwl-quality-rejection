@@ -120,17 +120,21 @@ public sealed record SubmitRequest(Guid SubmissionId, string Kind, string Statio
     Guid? ReplacesSubmissionId = null, int? App = null, Guid? ReplacesAttemptId = null, Guid? AttendanceId = null);
 
 /// <summary>B9 (Astra H1): the oldest register app whose operator entries are accepted.</summary>
-public static class RegisterApp { public const int Current = 11; }
+public static class RegisterApp { public const int Current = 12; }
 
 /// <summary>B9 (Astra H1): the outcome of linking a correction to the retired id it replaces.</summary>
 public enum ReplacementLink { Linked, NotRetired, OtherOwner, AlreadyReplaced }
 /// <summary>B11 (Astra L1): a retired id a correction replaces, and the role it was named in.</summary>
 public sealed record ReplacedLink(Guid Id, string Role);
-public static class ReplacedRoles { public const string Original = "Original", Attempt = "Attempt"; }
+/// <summary>B12 (Astra M1): Legacy is a link stored before B11 recorded roles (B9/B10): its role is unknown.</summary>
+public static class ReplacedRoles { public const string Original = "Original", Attempt = "Attempt", Legacy = "Legacy"; }
 /// <summary>B11 (Astra H3/H4): one "Close my shift" by its own number: the stint it closed (Closed), or Cancelled by a settle.</summary>
 public sealed record CloseOp(Guid CloseId, int UserId, Guid? AttendanceId, int? ShopId, DateOnly? ProductionDate, string? ShiftCode, string Outcome, DateTime At);
 public static class CloseOutcomes { public const string Closed = "Closed", Cancelled = "Cancelled", Unknown = "Unknown"; }
 /// <summary>B11 (Astra H3): the answer to a settle of a Close: Closed (with the stint it closed), Cancelled, or Unknown.</summary>
+/// <summary>B12 (Astra H3): what a Close did, by its own number: the stint it closed and the shop-shift. The tablet removes its
+/// Close mark only on a receipt naming its own number and stint.</summary>
+public sealed record CloseReceipt(Guid CloseId, Guid AttendanceId, string Outcome, int ShopId, DateOnly ProductionDate, string ShiftCode);
 public sealed record CloseSettlement(Guid CloseId, string Outcome, Guid? AttendanceId, int? ShopId, DateOnly? ProductionDate, string? ShiftCode);
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
 public sealed record CorrectRequest(int ExpectedVersion, RegisterPayload Payload, string? Note);
@@ -138,7 +142,7 @@ public sealed record DecideRequest(int Version, string Decision, string? Note, G
 public sealed record SubmissionView(Submission Submission, IReadOnlyList<FieldChange> ChangesFromPrevious, string StatusText);
 public sealed record HandoverView(int ShopId, DateOnly ProductionDate, string ShiftCode, string Status, int Pending, int Returned, int MissingCounts, int UnconfirmedZero,
     int Unsynced, DateTime? LastSync, IReadOnlyList<MachineShiftRow> Machines, IReadOnlyList<string> Exceptions, IReadOnlyList<int> Supervisors, IReadOnlyList<ShiftAttendance> Attendance,
-    IReadOnlyList<PendingHandover>? Handovers = null, string? Note = null);
+    IReadOnlyList<PendingHandover>? Handovers = null, string? Note = null, CloseReceipt? Close = null);
 /// <summary>B3 (Astra H4): an operator stint of this shop-shift whose tablet has not reported that nothing is left on it.</summary>
 public sealed record PendingHandover(Guid AttendanceId, int UserId, string Name, string? StationCode, DateTime StartedAt, DateTime? EndedAt);
 public sealed record DefectCount(string Defect, int Qty);
@@ -453,9 +457,20 @@ public sealed class RegisterService
         {
             // B11 (Astra L1): each id in the role it was linked in: the original as the original, the attempt as the attempt
             var linked = await _store.ReplacedForAsync(existing.SubmissionId);
-            Guid? original = linked.Where(x => x.Role != ReplacedRoles.Attempt).Select(x => (Guid?)x.Id).SingleOrDefault();
-            Guid? attempt = linked.Where(x => x.Role == ReplacedRoles.Attempt).Select(x => (Guid?)x.Id).SingleOrDefault();
+            var named = new[] { r.ReplacesSubmissionId, r.ReplacesAttemptId }.Where(x => x is not null).Select(x => x!.Value).ToList();
+            // B12 (Astra M1): links stored by B9/B10 have no role. B10 compared the set of linked ids, so such a correction is
+            // answered when the retry names exactly those ids (in either field), and refused otherwise; never an exception.
+            if (linked.Any(x => x.Role == ReplacedRoles.Legacy))
+                same = named.Count == named.Distinct().Count() && linked.Select(x => x.Id).ToHashSet().SetEquals(named) && linked.Count == named.Count;
+            else
+            {
+            var originals = linked.Where(x => x.Role == ReplacedRoles.Original).ToList();
+            var attempts = linked.Where(x => x.Role == ReplacedRoles.Attempt).ToList();
+            Guid? original = originals.Count == 1 ? originals[0].Id : null;
+            Guid? attempt = attempts.Count == 1 ? attempts[0].Id : null;
+            if (originals.Count > 1 || attempts.Count > 1) original = attempt = Guid.Empty;   // never a match
             same = linked.Count == (original is null ? 0 : 1) + (attempt is null ? 0 : 1) && original == r.ReplacesSubmissionId && attempt == r.ReplacesAttemptId;
+            }
         }
         return same ? ServiceResult<SubmitResult>.Ok(new SubmitResult(existing, true))
             : Fail<SubmitResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
@@ -798,17 +813,19 @@ public sealed class RegisterService
             return Fail<HandoverView>(ErrorKind.Conflict, "entries_on_tablet", $"{unsyncedOnDevice} entries are still on this tablet. Send them before you close your shift.", unsyncedOnDevice.ToString(System.Globalization.CultureInfo.InvariantCulture));
         return await _store.InShiftLockAsync(shopId, date, shift, async () =>
         {
+            CloseReceipt? receipt = null;
             if (role == RegisterRoles.Operator)
             {
                 // B11 (Astra H3): a Close's number is answered once: a repeat of a Close that was done gets the shift as it is now, a
                 // Close the tablet cancelled (its answer was lost) is refused, and a number of someone else's Close is refused
                 if (closeId is Guid cid && await _store.HoldCloseOpAsync(cid) is { } op)
                 {
-                    if (op.UserId != u.Id || (op.Outcome == CloseOutcomes.Closed && op.AttendanceId != attendanceId))
+                    // B12 (Astra L1): a repeat names the same stint AND the same shop, day and shift as the Close that was done
+                    if (op.UserId != u.Id || (op.Outcome == CloseOutcomes.Closed && (op.AttendanceId != attendanceId || op.ShopId != shopId || op.ProductionDate != date || op.ShiftCode != shift)))
                         return Fail<HandoverView>(ErrorKind.Conflict, "close_id_reused", "This Close number was already used for another Close. Close your shift again.");
                     if (op.Outcome == CloseOutcomes.Cancelled)
                         return Fail<HandoverView>(ErrorKind.Conflict, "close_cancelled", CloseCancelled);
-                    return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0));
+                    return ServiceResult<HandoverView>.Ok(await BuildHandoverAsync(shopId, date, shift, 0) with { Close = new CloseReceipt(op.CloseId, op.AttendanceId!.Value, op.Outcome, shopId, date, shift) });
                 }
                 // B11 (Astra H4): "Close my shift" closes the stint it names, in this shop-shift, and nothing else
                 var all = (await _store.ListAttendanceAsync(u.Id, shopId, date, shift)).Where(a => a.IsOperatorStint).ToList();
@@ -819,13 +836,16 @@ public sealed class RegisterService
                 if (target.EndedAt is not null && all.Any(a => a.EndedAt is null && a.Id != target.Id))
                     return Fail<HandoverView>(ErrorKind.Conflict, "stint_changed", StintChanged);
                 var now = Now;
-                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || a.EndedAt is not null)).Select(a => a.Id).ToList();
+                // B12 (Astra H4): the handover covers the named stint and this person's EARLIER stints of the shop-shift that already
+                // ended; a later stint (started after the named one, even one already ended) is never acknowledged by this Close
+                var ack = all.Where(a => !a.HandedOver && (a.Id == target.Id || (a.EndedAt is not null && a.StartedAt <= target.StartedAt))).Select(a => a.Id).ToList();
                 await _store.MarkHandoverAsync(ack, u.Id, now, null);
                 if (target.EndedAt is null) await _store.EndAttendanceByIdsAsync([target.Id], now);
-                if (closeId is Guid id) await _store.AddCloseOpAsync(new CloseOp(id, u.Id, target.Id, shopId, date, shift, CloseOutcomes.Closed, now));
+                if (closeId is Guid id) { await _store.AddCloseOpAsync(new CloseOp(id, u.Id, target.Id, shopId, date, shift, CloseOutcomes.Closed, now)); receipt = new CloseReceipt(id, target.Id, CloseOutcomes.Closed, shopId, date, shift); }
             }
             var h = await BuildHandoverAsync(shopId, date, shift, Math.Max(0, unsyncedOnDevice));
             var cur = await _store.GetShiftCloseAsync(shopId, date, shift);
+            h = h with { Close = receipt };
             if (ShiftCloseStatus.IsFinal(cur?.Status)) return ServiceResult<HandoverView>.Ok(h);
             var next = h.Exceptions.Count > 0 || !reviewer
                 ? new ShiftClose(shopId, date, shift, ShiftCloseStatus.ExceptionsOpen, null, null, cur?.ReopenedBy, cur?.ReopenedAt, cur?.ReopenReason, (cur?.Version ?? 0) + 1)

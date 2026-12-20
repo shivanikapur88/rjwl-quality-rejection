@@ -2,7 +2,10 @@
 // register's OWN files so the app opens without the network; it never stores anything under /api. Entries waiting to be
 // sent are kept by the page in IndexedDB (outbox.js), not here.
 'use strict';
-const VERSION = 'qr-register-v12';   // raise after changing any register file
+const VERSION = 'qr-register-v13';   // raise after changing any register file
+// B12 (Astra H1): a new worker is installed only when EVERY shell file downloads (addAll); otherwise the old worker and its saved
+// files stay. A page can still get a mix (a new file from the network beside the old worker's saved copy of another), so the screen
+// checks that its files are one build before it opens the tablet's queue (register.js, outbox.js).
 const SHELL = ['./', 'index.html', 'register.css', 'i18n.js', 'outbox.js', 'register.js', 'manifest.webmanifest',
   '../dashboard/icons/icon-192.png', '../dashboard/icons/icon-512.png', '../dashboard/icons/maskable-512.png', '../dashboard/icons/favicon-32.png'];
 const SHELL_PATHS = new Map(SHELL.map(f => [new URL(f, self.location).pathname, new URL(f === './' ? 'index.html' : f, self.location).href]));

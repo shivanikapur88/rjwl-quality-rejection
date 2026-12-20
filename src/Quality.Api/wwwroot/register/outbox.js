@@ -20,6 +20,13 @@ const Outbox = (() => {
   // is held for a person to check (Send, Correct or Discard), whatever app saved it; nothing is sent on its own. Entries saved
   // from now on carry origin: 11.
   const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 5, ORIGIN = 11;
+  // B12 (Astra H1): the register's files are one version. A tablet whose update stopped part-way (a worker supplying its saved copy of
+  // one file) could run a newer screen over an older queue file. This file names its build; the screen attaches with ITS build, and
+  // until a screen of the same build has attached, the queue is never opened (nothing is read, upgraded, changed or sent). A screen
+  // of another version (older or newer) therefore cannot use this file, and the newer screen refuses an older file (register.js).
+  const BUILD = 'B12';
+  let attached = false;
+  const attach = b => (attached = b === BUILD);
   // B10 (Astra H2): a Close's mark has no time limit. It is removed by its own Close (endClose), taken over by a later Close once the
   // first one's tab is gone (its Web Lock is free), or resolved against the server by a save (see register.js).
   const CLOSED_KEY = owner => owner + '|closed', CLOSED_KEEP = 20;
@@ -31,6 +38,7 @@ const Outbox = (() => {
   const onOutdated = fn => { outdatedFns.push(fn); if (outdated) fn(); };
 
   function open() {
+    if (!attached) { const e = new Error('The register\'s files on this tablet are not all the same version.'); e.mismatch = true; return Promise.reject(e); }
     if (dbPromise) return dbPromise;
     dbPromise = new Promise((resolve, reject) => {
       let req;
@@ -306,7 +314,20 @@ const Outbox = (() => {
     return `${hx.slice(0, 8)}-${hx.slice(8, 12)}-${hx.slice(12, 16)}-${hx.slice(16, 20)}-${hx.slice(20)}`;
   }
 
+  /** B12 (Astra M2): the cutover inventory: every entry held for a person to check, of every person on this server, read offline
+   *  without signing in. Only what the reconciliation needs (number, person's id, when, action, place, day, shift, machine, model,
+   *  die, quantity, the version it came from); never remarks or names. */
+  const QTY = ['quantity', 'produced', 'countedQuantity'];
+  async function inventory() {
+    const all = await tx(STORE, 'readonly', s => req(s.getAll()));
+    return (all || []).filter(x => x.held && x.owner && x.owner.startsWith(location.origin + '|')).sort((a, b) => String(a.savedAt).localeCompare(String(b.savedAt))).map(x => {
+      const p = x.payload || {}, q = QTY.find(k => p[k] !== undefined && p[k] !== null && p[k] !== '');
+      return { id: x.id, user: x.owner.slice(location.origin.length + 1), savedAt: x.savedAt, kind: x.kind, station: x.stationCode, date: x.productionDate, shift: x.shiftCode,
+        machineId: p.machineId === undefined ? null : p.machineId, modelId: p.modelId === undefined ? null : p.modelId, dieId: p.dieId === undefined ? null : p.dieId,
+        qty: q ? p[q] : null, from: x.inheritedFrom || null, state: x.state };
+    });
+  }
   /** B11 (cutover checklist): the tablet database's version, read without upgrading it. */
   const dbVersion = () => new Promise(res => { let r; try { r = indexedDB.open(DB); } catch { res(null); return; } r.onsuccess = () => { const v = r.result.version; r.result.close(); res(v); }; r.onerror = () => res(null); r.onblocked = () => res(null); });
-  return { dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { BUILD, VERSION, attach, inventory, dbVersion, durable, put, save, get, del, discard, requeue, beginClose, endClose, closeMark, revOf, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();
