@@ -416,6 +416,8 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);
         if (q.CreatedBy is int c) s = s.Where(x => x.CreatedBy == c);
+        if (q.Amendments is true) s = s.Where(x => x.AmendsSubmissionId != null);
+        else if (q.Amendments is false) s = s.Where(x => x.AmendsSubmissionId == null);
         return s;
     }
 
@@ -423,6 +425,7 @@ public sealed class EfRegisterStore : IRegisterStore
     {
         var s = Filter(q);
         s = q.OldestFirst ? s.OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : s.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId);
+        if (q.Skip > 0) s = s.Skip(q.Skip);
         if (q.Limit > 0) s = s.Take(q.Limit);
         return await Load(s);
     }

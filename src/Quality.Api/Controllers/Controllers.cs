@@ -64,6 +64,9 @@ public sealed class HealthController : ControllerBase
         UNION ALL
         -- R55: db/20 (two-level review). Its last step adds this column, so the column says every earlier step of db/20 is done.
         SELECT N'qa.RegisterDecisions ReasonCode (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NULL
+        UNION ALL
+        -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
+        SELECT N'qa.TR_RegisterDecisions_Signers (db/20)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL AND OBJECT_ID(N'qa.TR_RegisterDecisions_Signers', N'TR') IS NULL
         """;
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
@@ -565,18 +568,23 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>Filters apply before the limit; order=oldest lists the oldest first (the review queue). With the counts below, a
     /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
-    public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order) =>
-        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest")));
+    public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order,
+        [FromQuery] bool? amendments, [FromQuery] int? skip) =>
+        Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0))));
 
     /// <summary>Complete counts by shop, day, shift and status (counted in SQL).</summary>
     [HttpGet("submissions/counts")]
-    public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status) =>
-        Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0)));
+    public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments) =>
+        Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, false, amendments)));
 
     /// <summary>R55: the verifier's / approver's summary by date, model and defect, each row listing its entries.</summary>
     [HttpGet("review/summary")]
     public async Task<IActionResult> ReviewSummary([FromQuery] int? shopId, [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] string? status) =>
         Map(await _svc.ReviewSummaryAsync(Me, shopId, from, to, status));
+
+    /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
+    [HttpPost("submissions/{id:guid}/rebook")]
+    public async Task<IActionResult> Rebook(Guid id, [FromBody] Quality.Core.Register.RebookRequest r) => Map(await _svc.RebookAsync(Me, id, r));
 
     [HttpPost("submissions/{id:guid}/versions")]
     public async Task<IActionResult> Correct(Guid id, [FromBody] Quality.Core.Register.CorrectRequest r) => Map(await _svc.CorrectAsync(Me, id, r));

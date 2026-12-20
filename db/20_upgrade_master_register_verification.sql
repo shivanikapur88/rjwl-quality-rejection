@@ -1,7 +1,7 @@
 /* ============================================================================
-   20_upgrade_master_register_verification.sql  (R55, plant replies of 7 Dec 2026)
+   20_upgrade_master_register_verification.sql  (R55, plant replies of 7 Dec 2026; R56 review fixes)
    Run on the MASTER database after 19_upgrade_master_shopfloor_register.sql, then run 15_api_permissions.sql again.
-   Idempotent: safe to run more than once.
+   Idempotent: safe to run more than once. 19 may be run again after this script (it no longer restores the old index).
 
    The plant's three responsibilities for every register entry:
      Maker    (Process Engineer)  punches the entry.
@@ -11,9 +11,13 @@
    With Register:ApprovalLevels = 2 an entry goes Submitted -> Verified -> Approved. With 1 (the earlier workflow) a
    Quality Manager approves a Submitted entry directly. Entries approved earlier keep their decisions and stay readable.
 
+   0. Preflight (R56, Astra R55 M3): the script stops BEFORE changing anything when existing rows would break a new rule.
    1. qa.RegisterSubmissions.Status also allows 'Verified'.
    2. qa.RegisterDecisions.Decision also allows 'Verify'; ReasonCode (why an entry was returned) is added.
    3. One decision of each kind per version (a version is now verified AND approved), replacing one decision per version.
+   4. (R56, Astra R55 H5) The database refuses a Verify or Approve signed by the entry's maker or by anyone who submitted a
+      version of it, and an Approve signed by the person who verified that same version.
+   Steps 1-4 and the SchemaVersions row are applied in ONE transaction: either all of them or none.
    ============================================================================ */
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
@@ -22,37 +26,61 @@ SET ANSI_NULLS ON;
 GO
 IF OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NULL OR OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NULL
     THROW 50020, N'Run 19_upgrade_master_shopfloor_register.sql first.', 1;
-GO
+-- 0. Preflight (the same batch as the change, so a stop here also stops a sqlcmd run that is not given -b): nothing below is changed when existing data would make it fail half-way.
+IF EXISTS (SELECT 1 FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1)
+    THROW 50021, N'Stopped before any change: some register versions carry more than one decision of the same kind. List them with: SELECT SubmissionId, VersionNo, Decision, COUNT(*) FROM qa.RegisterDecisions GROUP BY SubmissionId, VersionNo, Decision HAVING COUNT(*) > 1. Resolve them with the database owner, then run this script again.', 1;
+IF EXISTS (SELECT 1 FROM qa.RegisterSubmissions WHERE Status NOT IN (N'Submitted', N'Verified', N'Returned', N'Approved', N'Voided'))
+    THROW 50022, N'Stopped before any change: some register entries have an unknown status.', 1;
+IF EXISTS (SELECT 1 FROM qa.RegisterDecisions WHERE Decision NOT IN (N'Verify', N'Approve', N'Return', N'Void'))
+    THROW 50023, N'Stopped before any change: some register decisions have an unknown kind.', 1;
+BEGIN TRANSACTION;
 -- 1. Submissions may be Verified (awaiting the approver).
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterSubmissions_Status' AND definition NOT LIKE N'%Verified%')
     ALTER TABLE qa.RegisterSubmissions DROP CONSTRAINT CK_RegisterSubmissions_Status;
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterSubmissions_Status')
     ALTER TABLE qa.RegisterSubmissions ADD CONSTRAINT CK_RegisterSubmissions_Status CHECK (Status IN (N'Submitted', N'Verified', N'Returned', N'Approved', N'Voided'));
-GO
 -- 2. The verifier's decision.
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_Decision' AND definition NOT LIKE N'%Verify%')
     ALTER TABLE qa.RegisterDecisions DROP CONSTRAINT CK_RegisterDecisions_Decision;
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_Decision')
     ALTER TABLE qa.RegisterDecisions ADD CONSTRAINT CK_RegisterDecisions_Decision CHECK (Decision IN (N'Verify', N'Approve', N'Return', N'Void'));
-GO
 -- 3. A version may now carry a Verify and then an Approve (or a Return): one decision of each kind per version.
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_Version' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     DROP INDEX UX_RegisterDecisions_Version ON qa.RegisterDecisions;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_RegisterDecisions_VersionDecision' AND object_id = OBJECT_ID(N'qa.RegisterDecisions'))
     CREATE UNIQUE INDEX UX_RegisterDecisions_VersionDecision ON qa.RegisterDecisions (SubmissionId, VersionNo, Decision);
-GO
--- 4. The reason an entry was returned. Added LAST on purpose: the API's readiness check reads this column as the sign that every
---    step above is done (it cannot see constraint definitions under the API login).
+-- 4. Distinct signers, enforced by the database itself (the service checks the same, first).
+EXEC (N'CREATE OR ALTER TRIGGER qa.TR_RegisterDecisions_Signers ON qa.RegisterDecisions AFTER INSERT AS
+BEGIN
+    SET NOCOUNT ON;
+    IF EXISTS (SELECT 1 FROM inserted i JOIN qa.RegisterSubmissions s ON s.SubmissionId = i.SubmissionId
+               WHERE i.Decision IN (N''Verify'', N''Approve'')
+                 AND (i.DecidedBy = s.CreatedBy OR EXISTS (SELECT 1 FROM qa.RegisterVersions v WHERE v.SubmissionId = i.SubmissionId AND v.SubmittedBy = i.DecidedBy)))
+        THROW 51905, N''A register entry cannot be verified or approved by its maker or by anyone who changed it.'', 1;
+    IF EXISTS (SELECT 1 FROM inserted i JOIN qa.RegisterDecisions d
+                 ON d.SubmissionId = i.SubmissionId AND d.VersionNo = i.VersionNo AND d.Id <> i.Id
+               WHERE ((i.Decision = N''Approve'' AND d.Decision = N''Verify'') OR (i.Decision = N''Verify'' AND d.Decision = N''Approve''))
+                 AND d.DecidedBy = i.DecidedBy)
+        THROW 51906, N''The person who verified a register version cannot also approve it.'', 1;
+END;');
+-- 5. The reason an entry was returned. Added LAST on purpose: the API's readiness check reads this column as the sign that every
+--    step above is done (it cannot see constraint definitions under the API login). Dynamic SQL: the constraint refers to a column
+--    added in the same batch.
 IF COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NULL
-    ALTER TABLE qa.RegisterDecisions ADD ReasonCode nvarchar(20) NULL;
-GO
+    EXEC (N'ALTER TABLE qa.RegisterDecisions ADD ReasonCode nvarchar(20) NULL;');
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_RegisterDecisions_ReasonCode')
-    ALTER TABLE qa.RegisterDecisions ADD CONSTRAINT CK_RegisterDecisions_ReasonCode CHECK (
-        ReasonCode IS NULL OR (Decision = N'Return' AND ReasonCode IN (N'WrongDefect', N'WrongQuantity', N'WrongModel', N'WrongStage', N'WrongDateShift', N'Other')));
-GO
-IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NOT NULL
+    EXEC (N'ALTER TABLE qa.RegisterDecisions ADD CONSTRAINT CK_RegisterDecisions_ReasonCode CHECK (
+        ReasonCode IS NULL OR (Decision = N''Return'' AND ReasonCode IN (N''WrongDefect'', N''WrongQuantity'', N''WrongModel'', N''WrongStage'', N''WrongDateShift'', N''Other'')));');
+IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'20_upgrade_master_register_verification')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'20_upgrade_master_register_verification');
+IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'20b_register_distinct_signers')
+    INSERT INTO qa.SchemaVersions (Script) VALUES (N'20b_register_distinct_signers');
+COMMIT TRANSACTION;
 GO
-PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
+IF OBJECT_ID(N'qa.TR_RegisterDecisions_Signers', N'TR') IS NOT NULL AND COL_LENGTH(N'qa.RegisterDecisions', N'ReasonCode') IS NOT NULL
+    PRINT N'20_upgrade_master_register_verification.sql completed. Run 15_api_permissions.sql again.';
+ELSE
+    PRINT N'20_upgrade_master_register_verification.sql did NOT complete: read the error above.';
 GO
