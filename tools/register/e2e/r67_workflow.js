@@ -140,7 +140,7 @@ async function siPage(browser, base, rows, answer, one, opts = {}) {
   return { st, context, page, row, dlg: page.locator('#dlg'), banner: page.locator('#ocBanner') };
 }
 // R73 (Astra R72 H1): a kept press is { oc: 3, press } (one kept flat by R70–R72 is read as it is)
-const ocUnwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && (r.oc === 3 || r.oc === 4) ? r.press : r; };   // R75: { oc: 4 } (Astra R74 H3)
+const ocUnwrap = text => { const r = JSON.parse(text); return r && typeof r === 'object' && (r.oc === 3 || r.oc === 4 || r.oc === 5) ? r.press : r; };   // R75: { oc: 4 } (Astra R74 H3); R76: { oc: 5 }
 const kept = page => page.evaluate(p => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith(p)).map(k => [k, localStorage.getItem(k)])), OC);
 const keyOf = (uid, n, v = 1) => `${OC}${uid}:${uuid(n)}:${v}`;
 async function press(page, row, name) { await row.getByRole('button', { name }).click(); await page.locator('#dlgOk').click(); }

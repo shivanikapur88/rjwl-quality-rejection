@@ -703,6 +703,10 @@ public sealed class RegisterController : ApiControllerBase
         [FromQuery] string? rowKey, [FromQuery] string? after) =>
         Map(await _svc.ReviewRowsAsync(Me, shopId, from, to, shift, reviewGroup, rowKey, after));   // R75 (Astra R74 H2): one row's next page
 
+    /// <summary>R76 (Astra R75 M3): the chosen bookings as the range holds them now (by number), whatever pages a screen has loaded.</summary>
+    [HttpPost("review/rows/resolve")]
+    public async Task<IActionResult> ReviewResolve([FromBody] Quality.Core.Register.ReviewResolveRequest r) => Map(await _svc.ReviewResolveAsync(Me, r));
+
     /// <summary>R56 (Astra R55 H2): book a returned entry again at the right station, day or shift (a new entry, linked).</summary>
     [HttpPost("submissions/{id:guid}/rebook")]
     public async Task<IActionResult> Rebook(Guid id, [FromBody] Quality.Core.Register.RebookRequest r) => Map(await _svc.RebookAsync(Me, id, r));

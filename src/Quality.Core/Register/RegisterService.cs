@@ -396,7 +396,17 @@ public sealed record ReviewSummary(string Status, bool TwoLevel, IReadOnlyList<R
 /// the cursor of the next page (<c>rowKey</c> + <c>after</c>).</summary>
 public sealed record ReviewRow(string Key, int ShopId, string StationCode, DateOnly ProductionDate, string ShiftCode, string Kind, int? ModelId, string Defect, string? Category,
     string? BookingPoint, string Unit, int Quantity, int Total, int PendingVerification, int Verified, int Approved, int AwaitingApproval, int Returned, int OtherRoute,
-    int ApprovedUnverified, IReadOnlyList<ReviewEntry> Entries, int ApprovedDirectHod = 0, bool More = false, string? NextAfter = null);
+    int ApprovedUnverified, IReadOnlyList<ReviewEntry> Entries, int ApprovedDirectHod = 0, bool More = false, string? NextAfter = null)
+{
+    /// <summary>R76 (Astra R75 H2): the row's content as one value (every booking's number, version and status); the same on every
+    /// page of the row while it does not change.</summary>
+    public string? Digest { get; init; }
+}
+/// <summary>R76 (Astra R75 M3): chosen bookings to find in a range (at most <see cref="RegisterService.ResolveMax"/>).</summary>
+public sealed record ReviewResolveRequest(int? ShopId, DateOnly From, DateOnly To, string? Shift, string? ReviewGroup, IReadOnlyList<Guid>? Selected);
+/// <summary>R76 (Astra R75 M3): a chosen booking as the range holds it now, and the row it is in.</summary>
+public sealed record ResolvedEntry(string RowKey, ReviewEntry Entry);
+public sealed record ReviewResolved(IReadOnlyList<ResolvedEntry> Entries, DateTime ReadAt);
 /// <summary>R74: the rows of a date range. <paramref name="Partial"/>: the range holds more than <paramref name="Bookings"/> bookings
 /// (<paramref name="InRange"/>); the rows count only the oldest <paramref name="Bookings"/>, and the screen says so instead of
 /// presenting them as row totals.
@@ -1956,36 +1966,14 @@ public sealed class RegisterService
             if (team is null) return Fail<ReviewRows>(ErrorKind.Validation, "review_group_invalid", "Choose a review group from the list.");
             stationCodes = (await _store.GetStationsAsync()).Where(s => team.Stages.Contains(s.Stage)).Select(s => s.Code).ToList();
         }
-        // R75 (Astra R74 H2): every booking of the range is read, page after page in SQL (voided duplicates left out BEFORE each page's
-        // limit), so a row's counts are complete; only the bookings SHOWN are paged, per row, with a stable cursor (time, then number).
-        // R74 read one page of 2,001 rows, removed the voided ones afterwards and could report a complete range while leaving the newest
-        // pending booking out.
-        var page = _options.Paging.ReadPage; var ReviewRowsMax = _options.Paging.Max; var RowPage = _options.Paging.RowPage;
-        var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, string.IsNullOrWhiteSpace(shift) ? null : shift, null, null, page, true, _options.TwoLevel ? false : null)
-            { StationCodes = stationCodes, ExcludeVoided = true };
-        var inScope = (await CountsAsync(u, query with { Limit = 0 })).Value?.Where(c => c.Status != SubmissionStatus.Voided).Sum(c => c.Count) ?? 0;
-        if (inScope > ReviewRowsMax)
-            return Fail<ReviewRows>(ErrorKind.Validation, "range_too_large", $"This range holds {inScope} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
-                inScope.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        var all = new List<SubmissionView>();
-        for (var q2 = query; ;)
-        {
-            var listed = await ListAsync(u, q2);
-            if (!listed.IsSuccess) return ServiceResult<ReviewRows>.Fail(listed.Error!);
-            var got = listed.Value!;
-            all.AddRange(got.Where(v => v.Submission.Status != SubmissionStatus.Voided));
-            if (got.Count < page || all.Count > ReviewRowsMax) break;
-            var last = got[^1].Submission;
-            q2 = query with { AfterAt = last.CreatedAt, AfterId = last.SubmissionId };
-        }
-        // bookings that entered between the count and the reads are counted too (the screen shows what was read)
-        if (all.Count > ReviewRowsMax)
-            return Fail<ReviewRows>(ErrorKind.Validation, "range_too_large", $"This range holds {all.Count} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
-                all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        all = all.OrderBy(v => v.Submission.CreatedAt).ThenBy(v => new System.Data.SqlTypes.SqlGuid(v.Submission.SubmissionId)).ToList();
-        var views = all;
-        var members = await ReviewMembersAsync(views, withStatus: false);
+        // R75 (Astra R74 H2): every booking of the range is read (ReadReviewScopeAsync); only the bookings SHOWN are paged, per row,
+        // with a stable cursor (time, then number). R74 read one page of 2,001 rows, removed the voided ones afterwards and could report
+        // a complete range while leaving the newest pending booking out.
         var cursor = ParseRowCursor(after);
+        var read = await ReadReviewScopeAsync(u, shopId, from, to, shift, stationCodes);
+        if (!read.IsSuccess) return ServiceResult<ReviewRows>.Fail(read.Error!);
+        var (members, views) = read.Value!;
+        var RowPage = _options.Paging.RowPage;
         var rows = members.GroupBy(m => m.Key).Where(g => rowKey is null || g.Key == rowKey).Select(g =>
         {
             var x = g.First().S; var p = x.Current; var es = g.Select(m => m.E).ToList();   // oldest first, as read
@@ -2000,10 +1988,92 @@ public sealed class RegisterService
                 C(e => e.Status == SubmissionStatus.Verified || e.ApprovalRoute == ApprovalRoutes.Verified),
                 C(e => e.ApprovalRoute == ApprovalRoutes.Verified), C(e => e.Status == SubmissionStatus.Verified), C(e => e.Status == SubmissionStatus.Returned), hod,
                 C(e => e.ApprovalRoute == ApprovalRoutes.OneLevel), shown, C(e => e.ApprovalRoute == ApprovalRoutes.HodDirect),
-                more, more ? RowCursor(shown[^1]) : null);
+                more, more ? RowCursor(shown[^1]) : null) { Digest = RowDigest(es) };
         }).OrderBy(r => r.ProductionDate).ThenBy(r => r.ShiftCode).ThenBy(r => r.StationCode).ThenBy(r => r.Defect, StringComparer.Ordinal).ToList();
         var partial = false; var inRange = views.Count;
         return ServiceResult<ReviewRows>.Ok(new ReviewRows(_options.TwoLevel, rows, views.Count, partial, inRange, readAt, watermark.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>R76 (Astra R75 H2): the most bookings one look-up of chosen bookings names (two confirmations' worth).</summary>
+    public const int ResolveMax = 400;
+
+    /// <summary>R76 (Astra R75 M3): the chosen bookings as the range holds them NOW, each with the row it is in, whatever pages of that
+    /// row a screen has loaded. A booking not returned is not in the range (voided, moved out of it, or not readable by this person).</summary>
+    public async Task<ServiceResult<ReviewResolved>> ReviewResolveAsync(CurrentUser u, ReviewResolveRequest r)
+    {
+        var readAt = Now;
+        if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewResolved>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
+        if (r.To < r.From || r.To.DayNumber - r.From.DayNumber > 31) return Fail<ReviewResolved>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        var ids = (r.Selected ?? []).Distinct().ToList();
+        if (ids.Count == 0 || ids.Count > ResolveMax || ids.Contains(Guid.Empty))
+            return Fail<ReviewResolved>(ErrorKind.Validation, "selected_invalid", $"Name between 1 and {ResolveMax} bookings.", ResolveMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        IReadOnlyCollection<string>? stationCodes = null;
+        if (!string.IsNullOrWhiteSpace(r.ReviewGroup))
+        {
+            var team = _options.ReviewTeams.FirstOrDefault(t => string.Equals(t.Code, r.ReviewGroup, StringComparison.OrdinalIgnoreCase));
+            if (team is null) return Fail<ReviewResolved>(ErrorKind.Validation, "review_group_invalid", "Choose a review group from the list.");
+            stationCodes = (await _store.GetStationsAsync()).Where(s => team.Stages.Contains(s.Stage)).Select(s => s.Code).ToList();
+        }
+        var read = await ReadReviewScopeAsync(u, r.ShopId, r.From, r.To, r.Shift, stationCodes);
+        if (!read.IsSuccess) return ServiceResult<ReviewResolved>.Fail(read.Error!);
+        var want = ids.ToHashSet();
+        var found = read.Value!.Members.Where(m => want.Contains(m.E.SubmissionId)).Select(m => new ResolvedEntry(m.Key, m.E)).ToList();
+        return ServiceResult<ReviewResolved>.Ok(new ReviewResolved(found, readAt));
+    }
+
+    /// <summary>R76 (Astra R75 H2): what a row holds, as one value: every booking's number, version and status in the row's order. A
+    /// screen compares it page by page: a row that changed between two of its pages is read again from its first booking.</summary>
+    private static string RowDigest(IEnumerable<ReviewEntry> es)
+    {
+        var text = string.Join(";", es.Select(e => $"{e.SubmissionId:N}:{e.Version}:{e.Status}"));
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..32].ToLowerInvariant();
+    }
+
+    /// <summary>R75 (Astra R74 H2): every booking of the range, read page after page in SQL (voided duplicates left out BEFORE each
+    /// page's limit), so a row's counts are complete; refused (range_too_large) above <see cref="ReviewPaging.Max"/>.
+    /// R76 (Astra R75 H2): as ONE snapshot. The SQL pages are separate statements, so a booking corrected between two of them could be
+    /// read twice or not at all; a stamp of the register's range (any booking, version or decision of those days changes it) is taken
+    /// before and after the reads, and the range is read again while it changed in between, at most three times; then the screen is
+    /// told to try again (503 rows_changing) rather than shown a mixture.</summary>
+    private async Task<ServiceResult<(List<(string Key, string Label, ReviewEntry E, Submission S)> Members, List<SubmissionView> Views)>> ReadReviewScopeAsync(
+        CurrentUser u, int? shopId, DateOnly from, DateOnly to, string? shift, IReadOnlyCollection<string>? stationCodes)
+    {
+        var page = _options.Paging.ReadPage; var ReviewRowsMax = _options.Paging.Max;
+        var query = new RegisterQuery(shopId is int sid ? [sid] : null, from, to, string.IsNullOrWhiteSpace(shift) ? null : shift, null, null, page, true, _options.TwoLevel ? false : null)
+            { StationCodes = stationCodes, ExcludeVoided = true };
+        for (var attempt = 1; ; attempt++)
+        {
+            var before = await _store.RegisterStampAsync(from, to);
+            var inScope = (await CountsAsync(u, query with { Limit = 0 })).Value?.Where(c => c.Status != SubmissionStatus.Voided).Sum(c => c.Count) ?? 0;
+            if (inScope > ReviewRowsMax)
+                return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Validation, "range_too_large", $"This range holds {inScope} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
+                    inScope.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            var all = new List<SubmissionView>();
+            var pageNo = 0;
+            for (var q2 = query; ;)
+            {
+                var listed = await ListAsync(u, q2);
+                if (!listed.IsSuccess) return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Fail(listed.Error!);
+                var got = listed.Value!;
+                all.AddRange(got.Where(v => v.Submission.Status != SubmissionStatus.Voided));
+                if (_hook?.RowsBetweenPages is { } between) await between(attempt, ++pageNo);
+                if (got.Count < page || all.Count > ReviewRowsMax) break;
+                var last = got[^1].Submission;
+                q2 = query with { AfterAt = last.CreatedAt, AfterId = last.SubmissionId };
+            }
+            // bookings that entered between the count and the reads are counted too (the screen shows what was read)
+            if (all.Count > ReviewRowsMax)
+                return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Validation, "range_too_large", $"This range holds {all.Count} bookings, more than the {ReviewRowsMax} one screen counts. Choose fewer days, one shift or one review group.",
+                    all.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ReviewRowsMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            if (await _store.RegisterStampAsync(from, to) != before)
+            {
+                if (attempt < 3) continue;
+                return Fail<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>(ErrorKind.Unavailable, "rows_changing", "Bookings of this range were being changed while it was read. Try again in a moment.");
+            }
+            all = all.OrderBy(v => v.Submission.CreatedAt).ThenBy(v => new System.Data.SqlTypes.SqlGuid(v.Submission.SubmissionId)).ToList();
+            var members = await ReviewMembersAsync(all, withStatus: false);
+            return ServiceResult<(List<(string, string, ReviewEntry, Submission)>, List<SubmissionView>)>.Ok((members, all));
+        }
     }
 
     private static string RowCursor(ReviewEntry e) => e.CreatedAt.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) + ":" + e.SubmissionId.ToString("N");

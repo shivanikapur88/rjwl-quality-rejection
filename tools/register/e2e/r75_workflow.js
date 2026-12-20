@@ -53,7 +53,10 @@ const OC = 'qr-reg-outcome-pending:';
 const CHECK_BTN = 'Check the stored decision';
 const SEND_AGAIN_BTN = 'Send the same result again';
 const UNREADABLE = 'A rework result kept on this tablet cannot be read, so it cannot be checked here. Ask the HOD to check the review list; its text stays on this tablet.';
-const UPGRADED = 'A check of this result was under way in a tab of the previous register version when this tablet was updated, so it can only be checked here for now. Press Check the stored decision: this check takes over from it.';
+// R76 (Astra R75 H1): the press is kept as { oc: 5 }, and a check carried over from an earlier build makes it lookup-only for good
+const FMT = 5;
+const UPGRADED = 'A check of this result was under way, or could not save its answer, in a tab of an earlier register version when this tablet was updated. That check may have kept it for the HOD, so this tablet only checks it and never sends it again. Press Check the stored decision.';
+const LOOKUP_ONLY = 'This result was being checked in an earlier register version when this tablet was updated, and that check may have kept it for the HOD. It can only be checked, never sent again. If nothing is recorded on it, the HOD reconciles it.';
 const CHECK_WAIT = 'Another check of this result is under way on this tablet. This check follows it.';
 const empty = () => ({ json: storedView(plainRow, { outcomes: [] }) });
 const said = async loc => (await loc.innerText()).replace(/\s+/g, ' ').slice(0, 500);
@@ -61,7 +64,8 @@ const heldChecks = page => page.evaluate(async () => ((await navigator.locks.que
 const texts = o => Object.values(o).map(t => JSON.parse(t));
 
 /** The tablet code of an earlier round (the build an open page may still run during the upgrade). */
-const OLD = { R73: { ref: 'ec58e41', env: 'R6X_R73_REGISTER', not: 'ocPressLock' }, R74: { ref: '8b34fd9', env: 'R6X_R74_REGISTER', not: 'ocMigrate' } };
+const OLD = { R73: { ref: 'ec58e41', env: 'R6X_R73_REGISTER', not: 'ocPressLock' }, R74: { ref: '8b34fd9', env: 'R6X_R74_REGISTER', not: 'ocMigrate' },
+  R75: { ref: '3bbc1a0', env: 'R6X_R75_REGISTER', not: 'ocSlotHeld' } };   // R76: an R75 tab beside this build
 const oldJs = {};
 function oldRegister(name) {
   if (oldJs[name]) return oldJs[name];
@@ -94,7 +98,7 @@ async function h3_old_tab_cannot_use_press(browser, base) {
       await A.dlg.getByRole('button', { name: CHECK_BTN }).first().click();       // A's lookup is held
       await until(A.page, () => A.st.gets.length === 1, 'A looked up');
       const k = await kept(A.page);
-      assert.deepEqual(texts(k).map(t => t.oc), [4], name + ': kept as { oc: 4, press }');
+      assert.deepEqual(texts(k).map(t => t.oc), [FMT], name + ': kept as { oc: 5, press } (R75: 4)');
       const done = await serveOld(A.context, name);
       const B = await siPage(browser, base, () => [plainRow()], () => 'abort', (id, n) => n === 1 ? aLook.p : NOT_FOUND, { context: A.context, st: A.st });
       await done();
@@ -141,11 +145,12 @@ async function h3_upgrade_takes_over_check(browser, base) {
     assert.match(String(JSON.parse(before[mine]).press.check), /^[0-9a-f]{32}$/, 'R74 marks its check in the press');
     // this build opens beside it
     const B = await siPage(browser, base, () => [plainRow()], () => 'abort', (id, n) => n === 1 ? aLook.p : empty(), { context, st: A.st });
-    await until(B.page, async () => Object.values(await kept(B.page)).filter(t => JSON.parse(t).oc === 4).length === 2, 'the presses of R73/R74 are rewritten as { oc: 4 }');
+    await until(B.page, async () => Object.values(await kept(B.page)).filter(t => JSON.parse(t).oc === FMT).length === 2, 'the presses of R73/R74 are rewritten in this build\'s format');
     const after = await kept(B.page);
     const p1 = unwrap(after[mine]);
     assert.equal(p1.check, JSON.parse(before[mine]).press.check, 'the R74 check\'s marker is kept');
     assert.equal(p1.upg, true, 'marked as a check under way at the upgrade');
+    assert.equal(p1.lo, true, 'R76: and lookup-only for good');
     assert.equal(after[keyOf(42, 1952, 8)], JSON.stringify(legacy), 'the R67/R68 press is left exactly as it is');
     assert.deepEqual(unwrap(after[keyOf(42, 1952, 7)]), other, 'the R73/R74 press with no check keeps every field, and gets no marker');
     await B.banner.getByText(UPGRADED).first().waitFor({ timeout: 4000 });
@@ -160,10 +165,13 @@ async function h3_upgrade_takes_over_check(browser, base) {
     await A.page.waitForTimeout(300);
     assert.equal(await A.dlg.getByRole('button', { name: SEND_AGAIN_BTN }).count(), 0, 'the R74 tab offers no "Send the same result again": ' + await said(A.dlg));
     await B.dlg.getByText(NOT_VISIBLE).waitFor({ timeout: 6000 });
-    await B.dlg.getByRole('button', { name: SEND_AGAIN_BTN }).waitFor({ timeout: 2000 }).catch(async () => assert.fail('this tab took over the check: ' + await said(B.dlg)));
+    // R76 (Astra R75 H1): an empty answer no longer makes the press sendable: R75 offered "Send the same result again" here
+    await B.dlg.getByText(LOOKUP_ONLY).waitFor({ timeout: 2000 }).catch(async () => assert.fail('this tab took over the check: ' + await said(B.dlg)));
+    assert.equal(await B.dlg.getByRole('button', { name: SEND_AGAIN_BTN }).count(), 0, 'no "Send the same result again" after an empty answer');
     const now = unwrap((await kept(B.page))[mine]);
     assert.equal(now.check, undefined, 'the marker is cleared by this tab\'s check');
     assert.equal(now.upg, undefined);
+    assert.equal(now.lo, true, 'still lookup-only');
     assert.equal(A.st.decided.length, 1, 'one POST in all');
     await shot(B.page, 'h3_upgraded_check_taken_over');
     assert.deepEqual(A.st.errors, []);
@@ -256,19 +264,27 @@ async function pagedRows(browser, base, role, userId, list, { per = 1000, extra 
       userId, displayName: 'Synthetic ' + role, registerRole: role, synthetic: true, stations: [], openShift: null, shops: [{ id: 2, code: 'MC', name: 'Machine Shop (synthetic)' }], alternates: [], shopMachines: [],
       people: [{ id: 42, displayName: 'Demo SI' }, { id: 43, displayName: 'Demo HOD' }, { id: 7, displayName: 'Demo PE-1' }, { id: 8, displayName: 'Demo SI-2' }], approvalLevels: 2, selectedReview: true } } });
     if (p.endsWith('/models')) return route.fulfill({ json: [{ id: 1, modelName: 'SYN-MODEL-A', isActive: true, dies: [] }] });
+    if (p.endsWith('/review/rows/resolve')) {   // R76 (Astra R75 M3): the chosen bookings, by number, as the range holds them now
+      const want = new Set((JSON.parse(route.request().postData() || '{}').selected || []).map(x => String(x).toLowerCase()));
+      st.resolves = (st.resolves || 0) + 1;
+      return route.fulfill({ json: { entries: list().filter(e => want.has(e.submissionId.toLowerCase())).map(e => ({ rowKey: rowOf([]).key, entry: e })), readAt: `${H.date}T08:00:00Z` } });
+    }
     if (p.endsWith('/review/rows')) {
       st.reads.push(url.search);
-      if (refuse) return route.fulfill({ status: 400, json: refuse });
+      const no = typeof refuse === 'function' ? refuse(url) : refuse;   // R76: a refusal that depends on the range asked
+      if (no) return route.fulfill({ status: 400, json: no });
       const all = list(), after = url.searchParams.get('after'), from = after ? Number(after.split(':')[1]) : 0;
       const shown = all.slice(from, from + per), more = from + per < all.length;
-      const row = { ...rowOf(all, extra), entries: shown, more, nextAfter: more ? `c:${from + per}` : null };
+      // R76 (Astra R75 H2): the row's digest, as the server sends it on every page (each booking's number, version and status)
+      const digest = all.map(e => `${e.submissionId}:${e.version}:${e.status}`).join(';');
+      const row = { ...rowOf(all, extra), entries: shown, more, nextAfter: more ? `c:${from + per}` : null, digest };
       return route.fulfill({ json: { twoLevel: true, rows: [row], bookings: all.length, partial: false, inRange: all.length, readAt: `${H.date}T08:00:00Z`, watermark: '9000' } });
     }
     if (p.endsWith('/decisions/group')) { const body = JSON.parse(route.request().postData() || '{}'); st.groups.push(body); return route.fulfill({ json: H60.receiptFor(body, false, userId) }); }
     return route.fulfill({ json: [] });
   });
   await page.goto(base + '/register/');
-  await page.locator(refuse ? '#app' : 'table.summary.rows').waitFor({ timeout: 8000 });
+  await page.locator(refuse && typeof refuse !== 'function' ? '#app' : 'table.summary.rows').waitFor({ timeout: 8000 });
   return { context, page, st };
 }
 const openRow = async page => { await page.getByRole('button', { name: /^Open the bookings of|खोलें/ }).first().click(); await page.locator('#selStatus').waitFor({ timeout: 4000 }); };
@@ -436,6 +452,7 @@ async function layout_controls_focusable(browser, base) {
 const checks = { h3_old_tab_cannot_use_press, h3_upgrade_takes_over_check, m1_signout_releases_lookup, m3_same_minute_welds, l1_moved_member_named, h2_row_pages, m2_direct_hod_said, l2_exact_times, layout_controls_focusable };
 module.exports = async function r75(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+module.exports.helpers = { OLD, serveOld, pagedRows, rowOf, openRow, refresh, ref, FMT, UPGRADED, LOOKUP_ONLY, CHECK_BTN, SEND_AGAIN_BTN, CHECK_WAIT, empty, said, heldChecks, texts };   // R76
 
 /** Run alone: serves the register (this checkout's wwwroot, or R6X_WWW=<dir>) on loopback and prints one PASS/FAIL line per check. */
 async function standalone() {
