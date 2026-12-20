@@ -691,7 +691,8 @@ cap.textContent = 'Daily rejection rate by department; choose a day for its figu
 const hr = tbl.createTHead().insertRow(); hr.append(Object.assign(document.createElement('th'), { scope: 'col', className: 'rj-cal-corner' }));
 for (const d of win) { const th = document.createElement('th'); th.scope = 'col'; if (d.out) { th.className = 'rj-cs out'; hr.append(th); continue; } const b = document.createElement('button'); b.type = 'button'; b.dataset.date = d.date;
 const dt = new Date(d.date + 'T00:00:00Z'); b.innerHTML = ''; const wd = document.createElement('small'); wd.textContent = dt.toLocaleString('en-GB', { weekday: week ? 'short' : 'narrow', timeZone: 'UTC' });
-b.append(wd, document.createTextNode(String(dt.getUTCDate()))); b.title = dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); b.append(Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: ' · ' + b.title }));
+const num = Object.assign(document.createElement('span'), { textContent: String(dt.getUTCDate()) }); wd.setAttribute('aria-hidden', 'true'); num.setAttribute('aria-hidden', 'true');
+b.title = dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); b.append(wd, num, Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: b.title }));
 const on = d.date === RJ.state.calDay; b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1; if (on) th.className = 'sel'; th.append(b); hr.append(th); }
 const tb = tbl.createTBody();
 for (const dept of CAL) { const tr = tb.insertRow(); const th = document.createElement('th'); th.scope = 'row'; th.textContent = dept; tr.append(th);
@@ -848,5 +849,5 @@ RJ.on(document, 'click', 'clampTap', (e) => { const n = e.target.closest && e.ta
 if (n && window.matchMedia('(max-width: 520px)').matches) n.classList.toggle('rj-open'); });
 };
 m.rjFn['rj-5'].call(window);
-(m.rjParts = m.rjParts || []).push('rj-5:4c448010');
+(m.rjParts = m.rjParts || []).push('rj-5:358602ba');
 }

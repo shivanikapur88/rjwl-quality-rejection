@@ -95,7 +95,7 @@
     flex: none; transition: background-color .15s ease, color .15s ease; }
   .rj-tab:hover { color: var(--color-fg); background: color-mix(in srgb, var(--color-fg) 7%, transparent); }
   .rj-tab[aria-selected="true"] { background: #133a66; color: #ffffff; font-weight: 600; box-shadow: 0 1px 2px rgba(11, 35, 64, .28); }
-  .rj-tab:focus-visible { outline: 2px solid #1b4f86; outline-offset: 2px; }
+  .rj-tab:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }   /* R52 (Fable QA): visible on a dark host too */
   .rj-tab { position: relative; }   /* keeps its screen-reader label inside the scrolling rail */
   .rj-tab .rj-dot { flex: none; }
   .rj-tabsep { flex: none; width: 1px; align-self: stretch; margin: 8px 6px; background: var(--color-border-line); }
@@ -261,9 +261,9 @@
   .rj-dialog-lead { color: var(--color-fg-muted); line-height: 1.5; margin: 0; }
   .rj-file { display: grid; place-items: center; gap: 4px; text-align: center; padding: 18px; border: 1.5px dashed var(--color-border-line); border-radius: var(--cds-radius);
     background: var(--color-panel); cursor: pointer; }
-  .rj-file:hover, .rj-file:focus-within { border-color: #1b4f86; }
+  .rj-file:hover, .rj-file:focus-within { border-color: var(--color-fg); }
   .rj-file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-  .rj-file b { color: #133a66; }
+  .rj-file b { color: var(--color-fg); }
   .rj-file span { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
   .rj-up { display: grid; gap: 10px; font-size: var(--cds-font-size-body); line-height: 1.5; }
   .rj-up:empty { display: none; }
@@ -321,7 +321,9 @@
   .rj-calbar-x { grid-row: 1; grid-column: 2; }
   .rj-wip th small { font-weight: 400; color: var(--color-fg-muted); font-size: 12px; }
   .rj-wip td.rj-nocount { background: color-mix(in srgb, var(--color-panel) 60%, transparent); color: var(--color-fg-muted); font-style: italic; }
-  .rj-wip td.rj-partial { color: var(--color-warn); }
+  /* R52: the stock summary scrolls sideways at 768-1024 px, so its text can pass under the scroll shadow: the partial count keeps
+     the normal text colour (its words say a model is blank) and a warning edge marks the cell */
+  .rj-wip td.rj-partial { color: var(--color-fg); box-shadow: inset 3px 0 0 var(--color-warn); }
   .rj-wipflag:empty { display: none; }
   .rj-wipflag { margin: 6px 0 8px; font-size: var(--cds-font-size-caption); font-weight: 600; }
   .rj-warnpill { background: color-mix(in srgb, var(--color-warn) 18%, transparent); color: inherit; white-space: normal; border-radius: 6px; padding: 1px 6px; text-align: left; }
@@ -2777,7 +2779,10 @@
     const hr = tbl.createTHead().insertRow(); hr.append(Object.assign(document.createElement('th'), { scope: 'col', className: 'rj-cal-corner' }));
     for (const d of win) { const th = document.createElement('th'); th.scope = 'col'; if (d.out) { th.className = 'rj-cs out'; hr.append(th); continue; } const b = document.createElement('button'); b.type = 'button'; b.dataset.date = d.date;
       const dt = new Date(d.date + 'T00:00:00Z'); b.innerHTML = ''; const wd = document.createElement('small'); wd.textContent = dt.toLocaleString('en-GB', { weekday: week ? 'short' : 'narrow', timeZone: 'UTC' });
-      b.append(wd, document.createTextNode(String(dt.getUTCDate()))); b.title = dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); b.append(Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: ' · ' + b.title }));
+      // R52 (Fable QA): the short weekday and the number are for the eye; the button's name is the full date, said once (the title,
+      // the same text, adds no second description)
+      const num = Object.assign(document.createElement('span'), { textContent: String(dt.getUTCDate()) }); wd.setAttribute('aria-hidden', 'true'); num.setAttribute('aria-hidden', 'true');
+      b.title = dt.toLocaleString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); b.append(wd, num, Object.assign(document.createElement('span'), { className: 'rj-vh', textContent: b.title }));
       const on = d.date === RJ.state.calDay; b.setAttribute('aria-pressed', String(on)); b.tabIndex = on ? 0 : -1; if (on) th.className = 'sel'; th.append(b); hr.append(th); }
     const tb = tbl.createTBody();
     for (const dept of CAL) { const tr = tb.insertRow(); const th = document.createElement('th'); th.scope = 'row'; th.textContent = dept; tr.append(th);

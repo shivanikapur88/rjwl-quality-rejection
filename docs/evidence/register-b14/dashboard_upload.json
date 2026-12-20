@@ -9,7 +9,7 @@
  "read": {
   "phase": "checked",
   "error": null,
-  "status": "Register_DPR_2026-12_SYNTHETIC.xlsx: December 2026, days 4–4: 1 with production; 1 models.Reported through 4 Dec · Rej. Trends dated through 31 Dec · last activity 4 Dec.Rej. Trends is dated through 31 Dec; its rows after 4 Dec have nothing entered and are not included.GDC production100CR4.00%MR1.25%CRAM2.50%Overall7.00%Rework operations3GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)✓ agreesMR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)✓ agreesDay by day: MR rejects✓ agreesDay by day: CRAM✓ agreesEvery check a",
+  "status": "Register_DPR_2026-12_SYNTHETIC.xlsx: December 2026, days 6–6: 1 with production; 1 models.Reported through 6 Dec · Rej. Trends dated through 31 Dec · last activity 6 Dec.Rej. Trends is dated through 31 Dec; its rows after 6 Dec have nothing entered and are not included.GDC production100CR4.00%MR1.25%CRAM2.50%Overall7.00%Rework operations3GDC production✓ agreesCR = warm-up + casting defects + all machine setting (plant rule)✓ agreesMR rejects✓ agreesNet machining = received - setting✓ agreesCRAM = machining + PT + final✓ agreesCRAM defects add up to CRAM✓ agreesMR defects add up to MR rejects✓ agreesMachine-setting rejects✓ agreesWarm-up shots✓ agreesDay by day: GDC production✓ agreesDay by day: CR (setting included)✓ agreesDay by day: MR rejects✓ agreesDay by day: CRAM✓ agreesEvery check a",
   "checks": [
    "GDC production✓ agrees",
    "CR = warm-up + casting defects + all machine setting (plant rule)✓ agrees",
@@ -34,13 +34,13 @@
    "defect_daily": 3,
    "problems": 0,
    "prefilled": 0,
-   "emptyAfter": 27
+   "emptyAfter": 25
   }
  },
  "daily_rows": 1,
  "daily_sample": [
   {
-   "date": "2026-12-04",
+   "date": "2026-12-06",
    "gdc_production": 100,
    "cr": 4,
    "mshop_production": 80,

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { chromium } = require('playwright');
 
@@ -42,7 +43,9 @@ function stagedVerifier() {
 }
 
 async function browserChecks() {
-  let brokenUpdate = false, alternateHome = false, disconnected = false, badScreenMime = true;
+  let brokenUpdate = false, alternateHome = false, disconnected = false, badScreenMime = true, newBundle = false;
+  // R52: a newer synthetic release: one changed screen file and a worker that holds its hash (a new bundle id)
+  const newer = Buffer.concat([fs.readFileSync(path.join(www, 'register/b14/i18n.js')), Buffer.from('\n// newer synthetic release')]);
   const server = http.createServer((req, res) => {
     if (disconnected) { req.socket.destroy(); return; }
     const url = new URL(req.url, 'http://localhost');
@@ -62,6 +65,12 @@ async function browserChecks() {
     let bytes = fs.readFileSync(path.join(www, f));
     if (brokenUpdate && f === 'register/sw.js') bytes = Buffer.concat([bytes, Buffer.from('\n// worker-only update')]);
     if (brokenUpdate && f === 'register/b14/outbox.js') bytes = Buffer.alloc(0);
+    if (newBundle && f === 'register/b14/i18n.js') bytes = newer;
+    if (newBundle && f === 'register/sw.js') {
+      const sw = bytes.toString('utf8'), old = crypto.createHash('sha256').update(fs.readFileSync(path.join(www, 'register/b14/i18n.js'))).digest('hex');
+      assert.ok(sw.includes(old));
+      bytes = Buffer.from(sw.replace(old, crypto.createHash('sha256').update(newer).digest('hex')).replace(/const BUNDLE_ID = '[0-9a-f]+'/, "const BUNDLE_ID = 'feedfacefeedface'"));
+    }
     res.end(bytes);
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -112,6 +121,24 @@ async function browserChecks() {
     await page.locator('#loginForm').waitFor();
     await page.locator('#about').click();
     await page.getByText(/all 14 files checked/).waitFor();
+
+    // R52: "Repair the offline app" after a NEWER bundle's install failed: the newer worker installs and its own refused file is
+    // named (B14 asked the old worker, which checked its old hashes against the newer files: "it is not the file of this version")
+    disconnected = false;
+    await ctx.setOffline(false);
+    newBundle = true;
+    const repair = async () => {
+      await page.locator('#repairOffline').click();
+      const msg = page.locator('dialog[open] p[role=status]').filter({ hasText: /repaired|saved|complete again|did not answer/ });
+      await msg.waitFor({ timeout: 60000 });
+      return msg.innerText();
+    };
+    const refused = await repair();
+    assert.match(refused, /could not be repaired: b14\/outbox\.js \(it arrived empty\)/);
+    brokenUpdate = false;
+    assert.match(await repair(), /The offline app is saved: version B14, 14 files checked/);
+    assert.equal(await page.evaluate(async () => (await caches.keys()).includes('qr-register-v15-feedfacefeedface')), true);
+    newBundle = false;
 
     // The req.onblocked event goes to the first upgrader, never to the request queued behind it.
     disconnected = false;
@@ -211,5 +238,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, MIME, queued and single-window slow upgrades, shop-scoped handovers');
+  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers');
 })().catch(e => { console.error(e); process.exitCode = 1; });
