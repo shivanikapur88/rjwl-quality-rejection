@@ -227,15 +227,20 @@ public sealed record ReconSummary(string Month, int Compared, int Agree, int Dif
     /// <summary>The decision. "Monthly reconciliation complete" only when every date of the month is covered by the register, selected,
     /// final and accounted for; the covered headline when the covered dates are all final but some dates were not compared (before
     /// cutover, or not selected); otherwise "Interim".</summary>
-    public string Status => MonthComplete ? (AllAgree ? "Monthly reconciliation complete: agrees" : "Monthly reconciliation complete: does not agree")
-        : PeriodComplete ? $"{CoveredHeadline}: {(AllAgree ? "agrees" : "does not agree")}; monthly reconciliation incomplete"
+    /// <summary>B7 (Astra M4): the covered dates are final and neither side records a figure on them, and no workbook check failed:
+    /// there is nothing to compare, which is neither agreement nor disagreement.</summary>
+    public bool NothingToCompare => PeriodComplete && Compared == 0 && Problems == 0 && Controls.Count == 0;
+    private string Outcome => AllAgree ? "agrees" : NothingToCompare ? "no figures to compare" : "does not agree";
+    public string Status => MonthComplete ? $"Monthly reconciliation complete: {Outcome}"
+        : PeriodComplete ? $"{CoveredHeadline}: {Outcome}; monthly reconciliation incomplete"
         : "Interim: monthly reconciliation incomplete";
     public string Verdict
     {
         get
         {
             string S(int n) => n == 1 ? "" : "s";
-            var head = Compared == 0 && Controls.Count == 0 ? "Nothing compared: no date is final in the register and on the sheets."
+            var head = NothingToCompare ? $"No figures to compare: neither the register nor the sheets record a figure on the {(CoveredDays.Count == 1 ? "covered date" : "covered dates")} ({CoveredPeriod})."
+                : Compared == 0 && Controls.Count == 0 ? "Nothing compared: no date is final in the register and on the sheets."
                 : AllAgree ? $"The register and the sheets agree on all {Compared} figures compared."
                 : string.Join(" ", new[]
                 {

@@ -25,6 +25,11 @@ public interface IRegisterStore
     Task<bool> SetDieActiveAsync(int dieId, bool active);
     Task<Submission?> GetAsync(Guid id);
     Task<bool> TryInsertAsync(Submission s);
+    /// <summary>B7 (Astra H1): retire an entry id under the id's lock: the stored submission when the id is already held, else
+    /// a durable record that the id is retired (Retired true; also when it was retired before).</summary>
+    Task<(Submission? Held, bool Retired)> RetireIdAsync(Guid id, int userId, DateTime at);
+    /// <summary>B7 (Astra H1): inside the caller's transaction, take the id's lock (held to commit); true when the id is retired.</summary>
+    Task<bool> HoldIdAsync(Guid id);
     Task<bool> TryAddVersionAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionVersion next);
     Task<bool> TryDecideAsync(Guid id, string expectedStatus, int expectedVersion, SubmissionDecision decision, string newStatus);
     Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q);
@@ -64,7 +69,29 @@ public interface IRegisterStore
     Task<string> RegisterStampAsync(DateOnly from, DateOnly to);
 }
 
-public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic);
+/// <summary>
+/// Register settings. B7 (Astra H7): the register is OFF unless <c>Register:Enabled</c> is true, so installing the API does not open
+/// register operations. <c>Register:Participants</c> (employee codes) limits it to the people of a supervised trial; on an instance
+/// that holds real data (synthetic mode off) before a cutover is set, the list is required: an empty list refuses everyone.
+/// Cutover stays a reporting rule (which period the register's figures speak for); it does not decide who may record.
+/// </summary>
+public sealed record RegisterOptions(DateOnly? Cutover, bool Synthetic, bool Enabled = false, IReadOnlyCollection<string>? Participants = null)
+{
+    /// <summary>Why this person may not use the register on this server, or null when they may.</summary>
+    public (string Code, string Message)? Refusal(CurrentUser u)
+    {
+        if (!Enabled) return ("register_off", "The shop-floor register is switched off on this server.");
+        var list = Participants ?? [];
+        if (list.Count == 0 && !Synthetic && Cutover is null)
+            return ("register_trial_unlisted", "The shop-floor register is limited to a supervised trial on this server, and no trial participant is listed.");
+        if (list.Count > 0 && !list.Contains(u.EmployeeCode, StringComparer.OrdinalIgnoreCase))
+            return ("not_participant", "The shop-floor register on this server is limited to the people of a supervised trial, and you are not one of them.");
+        return null;
+    }
+
+    public static IReadOnlyCollection<string> ParseParticipants(string? csv) =>
+        (csv ?? "").Split([',', ';', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+}
 
 public sealed record SubmitRequest(Guid SubmissionId, string Kind, string StationCode, DateOnly ProductionDate, string ShiftCode, RegisterPayload Payload, Guid? AmendsSubmissionId = null, bool IsReversal = false, string? Reason = null);
 public sealed record SubmitResult(Submission Submission, bool AlreadySubmitted);
@@ -258,6 +285,8 @@ public sealed class RegisterService
 
     public async Task<ServiceResult<SubmitResult>> SubmitAsync(CurrentUser u, SubmitRequest r)
     {
+        // B7 (Astra H7): the register switch and the trial list are enforced here as well as on every register endpoint
+        if (_options.Refusal(u) is { } off) return Fail<SubmitResult>(ErrorKind.Forbidden, off.Code, off.Message);
         if (r.SubmissionId == Guid.Empty) return Fail<SubmitResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
         var existing = await _store.GetAsync(r.SubmissionId);
         if (existing is not null)
@@ -312,6 +341,8 @@ public sealed class RegisterService
                 var close = await _store.GetShiftCloseAsync(station.ShopId, r.ProductionDate, r.ShiftCode);
                 if (ShiftCloseStatus.IsFinal(close?.Status)) return Fail<SubmitResult>(ErrorKind.Conflict, "shift_closed", "This shift is closed. A late entry needs the Quality Manager: they reopen the shift or record an amendment.");
             }
+            // B7 (Astra H1): the id's lock, shared with retiring it; a retired id never becomes an entry
+            if (await _store.HoldIdAsync(r.SubmissionId)) return Fail<SubmitResult>(ErrorKind.Conflict, "id_retired", IdRetired);
             if (!r.IsReversal && r.Kind == RegisterKinds.Production && await ProductionClashAsync(station.ShopId, r.ProductionDate, r.ShiftCode, r.Payload, r.SubmissionId, r.AmendsSubmissionId))
                 return Fail<SubmitResult>(ErrorKind.Conflict, "production_already_recorded", ClashMessage);
             var now = Now;
@@ -324,6 +355,25 @@ public sealed class RegisterService
             return await _store.TryInsertAsync(s) ? ServiceResult<SubmitResult>.Ok(new SubmitResult(s, false)) : null;
         });
         return outcome ?? await SubmitAsync(u, r);   // a concurrent retry with the same id won the insert: answer as a retry
+    }
+
+    private const string IdRetired = "This entry was withdrawn on the tablet after its send could not be confirmed, so its id was retired and it was not stored. If it is still needed, enter it again.";
+
+    public sealed record RetireResult(bool Retired, SubmissionView? Held);
+
+    /// <summary>B7 (Astra H1): the tablet asks the server to settle an entry whose send it could not confirm. Under the id's lock
+    /// (the same one the insert takes): when the entry is stored, it is returned (it arrived); otherwise the id is retired for good,
+    /// so a send of it still on its way is refused when it arrives. Only after this may the tablet treat the entry as not stored.</summary>
+    public async Task<ServiceResult<RetireResult>> RetireAsync(CurrentUser u, Guid id)
+    {
+        if (_options.Refusal(u) is { } off) return Fail<RetireResult>(ErrorKind.Forbidden, off.Code, off.Message);
+        if (id == Guid.Empty) return Fail<RetireResult>(ErrorKind.Validation, "submission_id_required", "The submission id is missing.");
+        if (RoleOf(u) == RegisterRoles.None) return Fail<RetireResult>(ErrorKind.Forbidden, "no_register_role", "Your account has no register role.");
+        var (held, _) = await _store.RetireIdAsync(id, u.Id, Now);
+        if (held is not null)
+            return held.CreatedBy == u.Id ? ServiceResult<RetireResult>.Ok(new RetireResult(false, View(held)))
+                : Fail<RetireResult>(ErrorKind.Conflict, "submission_id_reused", "This submission id was already used for a different entry. The phone must make a new one.");
+        return ServiceResult<RetireResult>.Ok(new RetireResult(true, null));
     }
 
     public async Task<ServiceResult<SubmissionView>> GetAsync(CurrentUser u, Guid id)
@@ -643,7 +693,9 @@ public sealed class RegisterService
     {
         if (!await MayReviewAsync(u, shopId, date, shift)) return Fail<ShiftClose>(ErrorKind.Forbidden, "not_reviewer", "You do not review this shop and shift.");
         if (string.IsNullOrWhiteSpace(note) || note.Trim().Length > 400) return Fail<ShiftClose>(ErrorKind.Validation, "note_required", "Say why the shift was not worked (for example: no production planned).");
-        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive)) return Fail<ShiftClose>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
+        // B7 (Astra H6): a shift deactivated after it was reopened can still be settled: its own record names it
+        if (!(await _master.GetShiftDefinitionsAsync()).Any(s => s.ShiftCode == shift && s.IsActive) && await _store.GetShiftCloseAsync(shopId, date, shift) is null)
+            return Fail<ShiftClose>(ErrorKind.Validation, "shift_unknown", "Unknown shift.");
         return await _store.InShiftLockAsync(shopId, date, shift, async () =>
         {
             if (await _store.CountAsync(new RegisterQuery([shopId], date, date, shift, null, null, 0)) > 0)
@@ -687,7 +739,10 @@ public sealed class RegisterService
         var shops = (await _master.GetAllShopsAsync()).Where(s => shopIds is null || shopIds.Contains(s.Id)).ToList();
         var all = await _store.ListAsync(new RegisterQuery(shops.Select(s => s.Id).ToList(), from, to, null, null, null, 0));
         var facts = PostedView.Resolve(all, asOf);
-        var shifts = (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).Select(s => s.ShiftCode).ToList();
+        // B7 (Astra H6): every shift code that has approved facts, whether or not its definition is still active: a deactivated
+        // shift's booked counts keep their shift identity, and a missing machine count there is still a missing count
+        var shifts = (await _master.GetShiftDefinitionsAsync()).OrderBy(s => s.SortOrder).Select(s => s.ShiftCode)
+            .Concat(facts.Select(f => f.ShiftCode)).Distinct(StringComparer.Ordinal).ToList();
         var missing = new List<string>();
         var missingKeys = new HashSet<(int, int, DateOnly, string)>();
         foreach (var shop in shops.Where(s => s.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc))
@@ -740,20 +795,31 @@ public sealed class RegisterService
         // still decide the day. The master keeps no date of retirement, so no NEW expected shift is inferred for a retired shop
         // from its machine roster; its explicit records and entries are honoured.
         var shopList = (await _master.GetAllShopsAsync()).Where(s => shops is null || shops.Contains(s.Id)).ToList();
+        // B7 (Astra H6): the shift identity of the day's records is kept when a shift definition is deactivated later. Every
+        // definition, active or not, and every shift code found on the day's entries or attendance is checked for an explicit
+        // record; only an ACTIVE definition makes a shift expected from the machine roster.
+        var defs = (await _master.GetShiftDefinitionsAsync()).OrderBy(s => s.SortOrder).ToList();
         foreach (var shop in shopList)
-            foreach (var sh in (await _master.GetShiftDefinitionsAsync()).Where(s => s.IsActive).OrderBy(s => s.SortOrder))
+        {
+            var attendance = await _store.ListAttendanceAsync(null, shop.Id, date, null);
+            var codes = defs.Select(d => d.ShiftCode)
+                .Concat(counts.Where(c => c.ShopId == shop.Id && c.ProductionDate == date).Select(c => c.ShiftCode))
+                .Concat(attendance.Select(a => a.ShiftCode)).Distinct(StringComparer.Ordinal).ToList();
+            foreach (var code in codes)
             {
-                var close = await _store.GetShiftCloseAsync(shop.Id, date, sh.ShiftCode);
+                var close = await _store.GetShiftCloseAsync(shop.Id, date, code);
                 if (ShiftCloseStatus.IsFinal(close?.Status)) continue;
-                var entries = counts.Any(c => c.ShopId == shop.Id && c.ProductionDate == date && c.ShiftCode == sh.ShiftCode && c.Count > 0);
-                var worked = (await _store.ListAttendanceAsync(null, shop.Id, date, sh.ShiftCode)).Any(a => a.IsOperatorStint);
-                var expected = shop.IsActive && shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, sh.ShiftCode)).Count > 0;
+                var entries = counts.Any(c => c.ShopId == shop.Id && c.ProductionDate == date && c.ShiftCode == code && c.Count > 0);
+                var worked = attendance.Any(a => a.ShiftCode == code && a.IsOperatorStint);
+                var active = defs.Any(d => d.ShiftCode == code && d.IsActive);
+                var expected = active && shop.IsActive && shop.ShopCode is ShopCodes.Gdc or ShopCodes.Cnc && (await ProducingRosterAsync(shop.Id, date, code)).Count > 0;
                 // B6 (Astra H7): an explicit shift record that is not final (reopened, or closed with exceptions open) is honoured
                 // first: the shift is open whatever the entries, attendance or roster say
-                if (close is not null) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {(close.ReopenedAt is not null ? "Reopened" : close.Status)}");
-                else if (entries || worked) open.Add($"{shop.ShopCode} {sh.ShiftCode}: {ShiftCloseStatus.Open}");
-                else if (expected) open.Add($"{shop.ShopCode} {sh.ShiftCode}: Awaiting first entry");
+                if (close is not null) open.Add($"{shop.ShopCode} {code}: {(close.ReopenedAt is not null ? "Reopened" : close.Status)}");
+                else if (entries || worked) open.Add($"{shop.ShopCode} {code}: {ShiftCloseStatus.Open}");
+                else if (expected) open.Add($"{shop.ShopCode} {code}: Awaiting first entry");
             }
+        }
         return open;
     }
 

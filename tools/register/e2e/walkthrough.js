@@ -531,6 +531,8 @@ async function main() {
     t = await text(tp);
     check('B3 H1: back as the first person, the entry shows once, from the server', (t.match(/SYN-B3-INFLIGHT/g) || []).length <= 1 && !/Saved on this tablet|Awaiting server confirmation/.test(t));
 
+    // B7: the look-up of an entry by its id is the GET, or the settle (POST .../retire) that replaced the absent look-up's verdict
+    const isLookup = req => { const p = new URL(req.url()).pathname; return (req.method() === 'GET' && /submissions\/[0-9a-f-]{36}$/i.test(p)) || (req.method() === 'POST' && /submissions\/[0-9a-f-]{36}\/retire$/i.test(p)); };
     // B4 (Astra H6): the first send gets no answer (the server may have it); the resend is refused and the look-up cannot answer.
     // The entry is neither received nor refused: it stays "Awaiting server confirmation" with its own id and no correction.
     let h6posts = 0, h6looks = 0;
@@ -539,7 +541,7 @@ async function main() {
       h6posts++;
       return h6posts === 1 ? route.abort('failed') : route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, code: 'duplicate_entry', title: 'Synthetic refusal for the H6 case.' }) });
     });
-    await tp.route('**/api/register/submissions/*', route => { if (route.request().method() !== 'GET' || !/submissions\/[0-9a-f-]{36}$/i.test(new URL(route.request().url()).pathname)) return route.continue(); h6looks++; return route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) }); });
+    await tp.route('**/api/register/submissions/**', route => { if (!isLookup(route.request())) return route.continue(); h6looks++; return route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) }); });
     await reject(tp, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B4-H6' });
     for (let i = 0; i < 50 && h6posts < 1; i++) await tp.waitForTimeout(100);
     await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
@@ -548,7 +550,7 @@ async function main() {
     const h6card = await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).innerText().catch(() => '');
     check('B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays "Awaiting server confirmation", never refused', h6posts >= 2 && h6looks >= 1 && /Awaiting server confirmation/.test(h6card) && /Awaiting confirmation: the server may already have this entry/.test(h6card) && (await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).locator('.chip.refused').count()) === 0, `posts ${h6posts}, look-ups ${h6looks}: ${h6card.replace(/\s+/g, ' ').slice(0, 200)}`);
     await shot(tp, '29_b4_h6_awaiting_confirmation', 'tablet', 'B4 (Astra H6): the first send got no answer and the look-up cannot answer: the entry stays "Awaiting server confirmation" with its own id; no correction is offered, so no second copy can be made.');
-    await tp.unroute('**/api/register/submissions'); await tp.unroute('**/api/register/submissions/*');
+    await tp.unroute('**/api/register/submissions'); await tp.unroute('**/api/register/submissions/**');
     await tp.locator('li.entry', { hasText: 'SYN-B4-H6' }).getByRole('button', { name: 'Send now' }).click().catch(() => { });
     await sent(tp);
     bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
@@ -565,13 +567,13 @@ async function main() {
     // the look-up by id AND the shift's list are down (the server is degraded): nothing can tell the tablet whether it has the entry
     const b5down = route => route.fulfill({ status: 503, contentType: 'application/problem+json', body: JSON.stringify({ status: 503, code: 'database_unavailable', title: 'The database is temporarily unavailable.' }) });
     const b5lookupDown = async page => {
-      await page.route('**/api/register/submissions/*', route => {
-        if (route.request().method() !== 'GET' || !/submissions\/[0-9a-f-]{36}$/i.test(new URL(route.request().url()).pathname)) return route.continue();
+      await page.route('**/api/register/submissions/**', route => {
+        if (!isLookup(route.request())) return route.continue();
         b5looks++; return b5down(route);
       });
       await page.route(b5listUrl, b5listDown);
     };
-    const b5lookupUp = async page => { await page.unroute('**/api/register/submissions'); await page.unroute('**/api/register/submissions/*'); await page.unroute(b5listUrl, b5listDown); };
+    const b5lookupUp = async page => { await page.unroute('**/api/register/submissions'); await page.unroute('**/api/register/submissions/**'); await page.unroute(b5listUrl, b5listDown); };
     const noCorrection = async (page, r) => (await page.locator('li.entry', { hasText: r }).getByRole('button', { name: 'Correct and send again' }).count()) === 0 && (await page.locator('li.entry', { hasText: r }).locator('.chip.refused').count()) === 0;
     await tp.route('**/api/register/submissions', route => route.request().method() === 'POST' ? b5refuse(route) : route.continue());
     await b5lookupDown(tp);
@@ -732,6 +734,199 @@ async function main() {
     check('B6 M1: a "Sign out anyway" question left open when another tab signs out is closed unanswered; the next person stays signed in',
       dlgWas === 1 && dlgNow === 0 && /Synthetic Operator GDC/.test(hw) && !(await ha.locator('#dlg[open]').count()), `open before ${dlgWas}, after ${dlgNow}, who "${hw}"`);
     await signOut(ha); await hb.close();
+    }
+
+    {   // B7 cases (Astra's B6 review, trial cases T16–T19): their own block scope
+    const who = p => p.locator('#who').innerText().catch(() => '');
+    const onLogin = async p => (await p.locator('#login').isVisible()) && (await p.locator('#app').isHidden());
+    const loginMsg = p => p.locator('#loginError').innerText().catch(() => '');
+    const shiftB = p => startShift(p, { station: 'GDC-CAST', shift: 'B', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    const rejectOne = (p, remarks) => reject(p, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks });
+    // the tablet's clock moved by off ms (Date and Date.now; timers are not affected)
+    const moveClock = (p, off) => p.evaluate(o => { const D = window.__realDate || Date; window.__realDate = D; class FD extends D { constructor(...a) { if (a.length) super(...a); else super(D.now() + o); } static now() { return D.now() + o; } } window.Date = FD; }, off);
+    const realClock = p => p.evaluate(() => { if (window.__realDate) window.Date = window.__realDate; });
+    // the body of the first matching response is held after its headers arrived (Response.text waits), until releaseBody
+    const holdBody = (p, re) => p.evaluate(src => { const rx = new RegExp(src); const orig = Response.prototype.text; let rel; const gate = new Promise(r => { rel = r; }); const st = { orig, rel, held: 0, taken: false }; window.__b7body = st; Response.prototype.text = async function () { if (!st.taken && rx.test(this.url)) { st.taken = true; st.held++; await gate; } return orig.call(this); }; }, re.source);
+    const bodyHeld = p => p.evaluate(() => window.__b7body ? window.__b7body.held : 0).catch(() => 0);
+    const releaseBody = p => p.evaluate(() => { const st = window.__b7body; if (st) { Response.prototype.text = st.orig; st.rel(); } });
+    const breakSignOutKey = p => p.evaluate(() => { const o = Storage.prototype.setItem; window.__b7set = o; Storage.prototype.setItem = function (k, v) { if (k === 'qr.device.signout') throw new DOMException('Synthetic storage failure', 'QuotaExceededError'); return o.call(this, k, v); }; });
+    const mendSignOutKey = p => p.evaluate(() => { if (window.__b7set) Storage.prototype.setItem = window.__b7set; });
+
+    // ======================================================== B7 H1 / T18: a delayed commit beyond 120 s is never a second entry
+    // The first send gets a 502 and never reaches the server (it is kept to be delivered later). The tablet clock is moved 130 s on,
+    // the resend is refused, so the tablet asks the server to settle the entry number: the server retires it. The person discards
+    // the entry and enters it again (a new number); the original request then arrives and is refused: one entry in the register.
+    const t5 = await actor(browser, 'op.gdc (B7 delayed commit)', 'tablet'); actors.push(t5);
+    const da = t5.page; await signIn(da, 'op.gdc'); await shiftB(da);
+    let lateReq = null, lateTok = null, b7posts = 0, b7refused = 0, b7retires = 0;
+    await da.route('**/api/register/submissions', async route => {
+      const q = route.request(); if (q.method() !== 'POST') return route.continue();
+      const b = q.postDataJSON(); b7posts++;
+      if (!lateReq) { lateReq = b; lateTok = (q.headers()['authorization'] || '').replace(/^Bearer /, ''); return route.fulfill({ status: 502, contentType: 'text/html', body: '<html><body>Bad gateway (synthetic)</body></html>' }); }
+      if (b.submissionId === lateReq.submissionId) { b7refused++; return route.fulfill({ status: 409, contentType: 'application/problem+json', body: JSON.stringify({ status: 409, code: 'shift_final', title: 'Synthetic refusal for the B7 H1 case.' }) }); }
+      return route.continue();
+    });
+    await da.route('**/api/register/submissions/**', route => { if (route.request().method() === 'POST' && /\/retire$/.test(new URL(route.request().url()).pathname)) b7retires++; return route.continue(); });
+    await rejectOne(da, 'SYN-B7-LATE');
+    for (let i = 0; i < 100 && !lateReq; i++) await da.waitForTimeout(100);
+    await moveClock(da, 130000);
+    await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Send now' }).click().catch(() => { });
+    for (let i = 0; i < 150 && b7retires < 1; i++) await da.waitForTimeout(100);
+    await da.waitForTimeout(800); await settle(da);
+    const lateCard = await card(da, 'SYN-B7-LATE').innerText().catch(() => '');
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B7 H1 (T18): a 502, the clock 130 s on, then a refused resend: the tablet has the server settle the entry number; it is retired, so the entry can be corrected or discarded',
+      b7refused >= 1 && b7retires >= 1 && (await card(da, 'SYN-B7-LATE').locator('.chip.refused').count()) === 1 && /Discard/.test(lateCard) && /its number is closed/.test(lateCard) && rem(bl, 'SYN-B7-LATE').length === 0,
+      `posts ${b7posts}, refused ${b7refused}, settles ${b7retires}: ${lateCard.replace(/\s+/g, ' ').slice(0, 200)}`);
+    await shot(da, '42_b7_h1_entry_number_retired', 'tablet', 'B7 (Astra H1, trial T18): the first send got a 502, the tablet clock moved 130 s on, and the resend was refused. The tablet asked the server to settle the entry number; the server retired it, so the earlier send can never be stored. Only now is the entry offered for correction or discarding.');
+    await card(da, 'SYN-B7-LATE').getByRole('button', { name: 'Discard' }).click();
+    await da.waitForSelector('#dlg[open]', { timeout: 15000 }); await da.click('#dlgOk'); await settle(da);
+    await rejectOne(da, 'SYN-B7-LATE'); await sent(da);
+    const late = await call(lateTok, 'POST', '/api/register/submissions', lateReq);
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B7 H1 (T18): the person discards and enters it again; the original request then arrives and is refused (id_retired): one entry in the register',
+      late.status === 409 && late.body && late.body.code === 'id_retired' && rem(bl, 'SYN-B7-LATE').length === 1, `late send ${late.status} ${late.body && late.body.code}, stored ${rem(bl, 'SYN-B7-LATE').length}`);
+    await realClock(da); await da.unroute('**/api/register/submissions'); await da.unroute('**/api/register/submissions/**');
+
+    // ======================================================== B7 H2 / T17: a held screen refresh never strands the outbox lock
+    // Tab A's send succeeds; the screen refresh after it is held. Tab A signs out, the next person signs in there, and an entry is
+    // saved in tab B: it is sent at once, because the lock was released before the refresh.
+    const t6 = await actor(browser, 'B7 lock tabs', 'tablet'); actors.push(t6);
+    const la = t6.page; await signIn(la, 'op.gdc'); await shiftB(la);
+    const lb = await newPage(t6); await signIn(lb, 'op.gdc');
+    let refreshArmed = false, refreshHeld = 0, releaseRefresh; const holdRefresh = new Promise(r => { releaseRefresh = r; });
+    const listUrl = u => /\/api\/register\/submissions\?/.test(u.href);
+    await la.route(listUrl, async route => { if (refreshArmed && route.request().method() === 'GET') { refreshArmed = false; refreshHeld++; await holdRefresh; } return route.continue().catch(() => { }); });
+    await la.route('**/api/register/submissions', async route => { if (route.request().method() !== 'POST') return route.continue(); const resp = await route.fetch(); refreshArmed = true; return route.fulfill({ response: resp }); });
+    await rejectOne(la, 'SYN-B7-LOCK-A');
+    for (let i = 0; i < 150 && refreshHeld < 1; i++) await la.waitForTimeout(100);
+    const lockNames = p => p.evaluate(async () => (await navigator.locks.query()).held.map(l => l.name));
+    const heldDuringRefresh = await lockNames(lb);
+    await signOut(la);
+    await lb.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    await signIn(la, 'op.mc'); await signIn(lb, 'op.gdc');
+    let lbPosts = 0; await lb.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') lbPosts++; return r.continue(); });
+    await rejectOne(lb, 'SYN-B7-LOCK-B');
+    let lbSent = true; try { await sent(lb); } catch { lbSent = false; }
+    bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' });
+    check('B7 H2 (T17): with tab A\'s screen refresh still held after its send, the outbox lock is free; after the handover an entry saved in tab B is sent at once',
+      refreshHeld === 1 && !heldDuringRefresh.includes('qr.register.outbox') && lbSent && lbPosts >= 1 && rem(bl, 'SYN-B7-LOCK-A').length === 1 && rem(bl, 'SYN-B7-LOCK-B').length === 1,
+      `refresh held ${refreshHeld}, locks held [${heldDuringRefresh.join(', ')}], B posts ${lbPosts}, sent ${lbSent}`);
+    await shot(lb, '43_b7_h2_lock_free_after_handover', 'tablet', 'B7 (Astra H2, trial T17): the other tab\'s screen refresh is still held after its send and that tab has changed person; an entry saved here was sent at once. The send lock is released before any screen refresh.');
+    releaseRefresh(); await la.waitForTimeout(1200); await settle(la);
+    check('B7 H2 (T17): the earlier person\'s held refresh, released afterwards, draws nothing on the next person\'s screen',
+      /Synthetic Operator Machining/.test(await who(la)) && !/SYN-B7-LOCK-A|GDC-CAST/.test(await text(la)), await who(la));
+    await lb.unroute('**/api/register/submissions'); await la.unroute('**/api/register/submissions'); await la.unroute(listUrl);
+    await signOut(la); await lb.close();
+
+    // ======================================================== B7 H3 / T16: a response body that arrives late is checked again
+    const t7 = await actor(browser, 'B7 late body tabs', 'tablet'); actors.push(t7);
+    const ba = t7.page; await signIn(ba, 'op.gdc'); await shiftB(ba);
+    const bb = await newPage(t7); await signIn(bb, 'op.gdc');
+    const handoverUrl = '**/api/register/shifts/handover**';
+    // (a) a 401 whose body is held until the next person has signed in
+    await ba.route(handoverUrl, route => route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({ status: 401, title: 'Synthetic: the token is no longer valid.' }) }));
+    await holdBody(ba, /\/api\/register\/shifts\/handover/);
+    await ba.getByRole('button', { name: 'Hand over / close my shift' }).click();
+    for (let i = 0; i < 100 && !(await bodyHeld(ba)); i++) await ba.waitForTimeout(100);
+    const held401 = await bodyHeld(ba);
+    await signOut(bb);
+    await ba.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    await ba.unroute(handoverUrl);
+    await signIn(ba, 'op.mc');
+    await releaseBody(ba); await ba.waitForTimeout(1500); await settle(ba);
+    check('B7 H3 (T16): a 401 whose body arrives after a sign-out and the next sign-in is dropped: the next person stays signed in',
+      held401 === 1 && /Synthetic Operator Machining/.test(await who(ba)) && !(await onLogin(ba)), `held ${held401}, who "${await who(ba)}", message "${await loginMsg(ba)}"`);
+    // (b) a handover answer whose body is held until the next person has signed in
+    await signOut(ba); await signIn(ba, 'op.gdc'); await signIn(bb, 'op.gdc');
+    await holdBody(ba, /\/api\/register\/shifts\/handover/);
+    await ba.getByRole('button', { name: 'Hand over / close my shift' }).click();
+    for (let i = 0; i < 100 && !(await bodyHeld(ba)); i++) await ba.waitForTimeout(100);
+    const heldH = await bodyHeld(ba);
+    await signOut(bb);
+    await ba.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    await signIn(ba, 'op.mc');
+    await releaseBody(ba); await ba.waitForTimeout(1500); await settle(ba);
+    check('B7 H3 (T16): a handover answer whose body arrives after the next sign-in is not drawn: the screen and the name are the next person\'s',
+      heldH === 1 && /Synthetic Operator Machining/.test(await who(ba)) && (await ba.locator('#app h2', { hasText: 'Hand over / close my shift' }).count()) === 0 && !/GDC-CAST/.test(await text(ba)), `held ${heldH}, who "${await who(ba)}"`);
+    await shot(ba, '44_b7_h3_late_body_dropped', 'tablet', 'B7 (Astra H3, trial T16): the previous operator\'s handover answer arrived (its body late) after the next operator signed in. It is dropped: the screen and the name at the top are the next operator\'s.');
+    // (c) the dashboard: a 401 whose body arrives after another sign-in in the tab neither ends the new session nor settles
+    const dq = await newPage(t7);
+    await dq.goto(BASE + '/dashboard/'); await dq.waitForSelector('#loginForm');
+    let dres = null;
+    try {
+      dres = await dq.evaluate(async () => {
+        const gen = localStorage.getItem('qr.device.signout') || '0', K = 'qr.dashboard.session';
+        sessionStorage.setItem(K, JSON.stringify({ token: 'synthetic-old-token', role: 'Supervisor', gen, seen: [] }));
+        const orig = Response.prototype.text; let rel; const gate = new Promise(r => { rel = r; });
+        Response.prototype.text = async function () { await gate; return orig.call(this); };
+        let settled = 'pending';
+        QR.api('/api/reports/summary').then(() => { settled = 'resolved'; }, e => { settled = 'rejected: ' + e.message; });
+        await new Promise(r => setTimeout(r, 800));
+        sessionStorage.setItem(K, JSON.stringify({ token: 'synthetic-new-token', role: 'Supervisor', gen, seen: [] }));
+        rel(); Response.prototype.text = orig;
+        await new Promise(r => setTimeout(r, 1000));
+        const now = JSON.parse(sessionStorage.getItem(K) || 'null');
+        return { settled, token: now && now.token, expired: sessionStorage.getItem(K + '.expired') };
+      });
+    } catch (e) { dres = { error: e.message }; }
+    check('B7 H3 (T16): dashboard: a 401 whose body arrives after the tab\'s session changed is dropped; the newer session stays',
+      !!dres && dres.settled === 'pending' && dres.token === 'synthetic-new-token' && !dres.expired, JSON.stringify(dres));
+    await dq.close();
+
+    // ======================================================== B7 H4 / T19: sign-outs are ordered by generation, never by the clock
+    // (a) a sign-in on its way while another tab signs out with the sign-out key unwritable: the broadcast ends the sign-in
+    await signOut(ba); await signIn(bb, 'op.gdc');
+    let lp = 0, releaseLogin; const holdLogin = new Promise(r => { releaseLogin = r; });
+    await ba.route('**/api/auth/login', async route => { lp++; await holdLogin; return route.continue(); });
+    await ba.fill('#user', 'op.mc'); await ba.fill('#pass', PW); await ba.click('#loginForm button[type=submit]');
+    for (let i = 0; i < 100 && lp < 1; i++) await ba.waitForTimeout(100);
+    await breakSignOutKey(bb); await signOut(bb); await mendSignOutKey(bb);
+    const bbMsg = await loginMsg(bb);
+    releaseLogin(); await ba.waitForTimeout(1500); await settle(ba);
+    const m19 = await loginMsg(ba);
+    check('B7 H4 (T19): a sign-in on its way when another tab signs out with the sign-out key unwritable is not completed; the person is asked to sign in again',
+      lp === 1 && /could not tell its other tabs/.test(bbMsg) && await onLogin(ba) && /signed out on this device while signing in/.test(m19) && !(await who(ba)).trim(), `posts ${lp}, other tab "${bbMsg}", here "${m19}"`);
+    await shot(ba, '45_b7_h4_pending_sign_in_ended', 'tablet', 'B7 (Astra H4, trial T19): a sign-in was on its way when another tab signed out and could not write its sign-out note. The browser\'s broadcast still ended the sign-in: nobody is signed in and the person is asked to sign in again.');
+    await ba.unroute('**/api/auth/login');
+    // (b) a delayed broadcast of a sign-out the session already knew of, with the tablet clock moved back 5 s, ends nothing
+    await signIn(bb, 'op.gdc'); await signOut(bb);
+    const g1 = await bb.evaluate(() => localStorage.getItem('qr.device.signout'));
+    await moveClock(ba, -5000);
+    await signIn(ba, 'op.mc');
+    await bb.evaluate(g => { const c = new BroadcastChannel('qr.device'); c.postMessage({ signout: g, at: Date.now() }); c.close(); }, g1);
+    await ba.waitForTimeout(1200); await settle(ba);
+    check('B7 H4 (T19): a delayed broadcast of a sign-out that happened before this sign-in (clock moved back 5 s) does not sign out the newer session',
+      /Synthetic Operator Machining/.test(await who(ba)) && !(await onLogin(ba)), `generation ${g1}, who "${await who(ba)}"`);
+    // (c) a sign-out this session never knew of ends it, whatever the clock says
+    await bb.evaluate(() => { const c = new BroadcastChannel('qr.device'); c.postMessage({ signout: 'synthetic.newer', at: 0 }); c.close(); });
+    await ba.waitForSelector('#loginForm', { state: 'visible', timeout: 15000 }).catch(() => { });
+    check('B7 H4 (T19): a broadcast of a sign-out the session never knew of ends it, whatever its time', await onLogin(ba) && /signed out on this device/.test(await loginMsg(ba)), await loginMsg(ba));
+    await realClock(ba); await bb.close();
+
+    // ======================================================== B7 M2: two tabs without Web Locks told to send at the same moment
+    const t8 = await actor(browser, 'op.gdc (B7 simultaneous claim)', 'tablet'); actors.push(t8);
+    await t8.ctx.addInitScript(() => { try { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); } catch { } });
+    const ma = t8.page; await signIn(ma, 'op.gdc'); await shiftB(ma);
+    const mb = await newPage(t8); await signIn(mb, 'op.gdc');
+    let maPosts = 0, mbPosts = 0, releaseM; const holdM = new Promise(r => { releaseM = r; });
+    await ma.route('**/api/register/submissions', async route => { if (route.request().method() !== 'POST') return route.continue(); maPosts++; await holdM; return route.continue(); });
+    await mb.route('**/api/register/submissions', async route => { if (route.request().method() !== 'POST') return route.continue(); mbPosts++; await holdM; return route.continue(); });
+    await t8.ctx.setOffline(true);
+    await rejectOne(ma, 'SYN-B7-CLAIM');
+    await t8.ctx.setOffline(false);
+    await Promise.all([ma.evaluate(() => window.dispatchEvent(new Event('online'))), mb.evaluate(() => window.dispatchEvent(new Event('online')))]);
+    for (let i = 0; i < 50 && maPosts + mbPosts < 1; i++) await ma.waitForTimeout(100);
+    await Promise.all([ma.evaluate(() => window.dispatchEvent(new Event('online'))), mb.evaluate(() => window.dispatchEvent(new Event('online')))]);
+    await ma.waitForTimeout(1500);
+    const claimPosts = maPosts + mbPosts;
+    releaseM();
+    for (let i = 0; i < 60; i++) { bl = await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' }); if (rem(bl, 'SYN-B7-CLAIM').length) break; await ma.waitForTimeout(250); }
+    check('B7 M2 (no Web Locks): two tabs told to send at the same moment: one claims the entry (one IndexedDB transaction), the other sends nothing; stored once',
+      claimPosts === 1 && rem(bl, 'SYN-B7-CLAIM').length === 1, `A posts ${maPosts}, B posts ${mbPosts}, stored ${rem(bl, 'SYN-B7-CLAIM').length}`);
+    await ma.unroute('**/api/register/submissions'); await mb.unroute('**/api/register/submissions');
+    await ma.reload(); await ma.waitForSelector('#outboxCount', { timeout: 20000 }); await sent(ma);
+    await signOut(ma); await mb.close();
     }
 
     // H4: a QM close while an operator's entry is still on the tablet does not close the shift

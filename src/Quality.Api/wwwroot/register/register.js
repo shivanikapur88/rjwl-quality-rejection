@@ -60,11 +60,16 @@
   // B6 (Astra H3): the sign-out is also announced on a BroadcastChannel (it reaches the other tabs when the storage key cannot be
   // written), and bumpGen says whether the key was written, so the person is told when the other tabs may not know.
   const BC = (() => { try { return new BroadcastChannel('qr.device'); } catch { return null; } })();
+  // B7 (Astra H4): sign-outs are ordered by their generation, never by this tablet's clock. Every generation this tab has learnt
+  // of (its own, the storage key, a broadcast) is remembered; a sign-in records the generations known when it began.
+  const seenGens = new Set();
+  const noteGen = g => { if (g) seenGens.add(g); };
   const bumpGen = () => {
     const g = Date.now().toString(36) + '.' + Math.random().toString(36).slice(2, 8);
     let ok = false;
+    noteGen(g);
     try { localStorage.setItem(GEN, g); ok = localStorage.getItem(GEN) === g; } catch { }
-    try { if (BC) BC.postMessage({ signout: g, at: Date.now() }); } catch { }
+    try { if (BC) BC.postMessage({ signout: g }); } catch { }
     return ok;
   };
   // B6 (Astra H3): a generation that cannot be read is not a verified one: no session is current without it
@@ -74,13 +79,13 @@
     const d = readKey(DKEY);
     if (!d || !d.token) return null;
     if (!fresh(d)) { clearSession(); return null; }
-    const s = { token: d.token, userId: d.userId, displayName: d.displayName, role: d.role, fromDashboard: true, gen: d.gen || '0', signedAt: d.signedAt };
+    const s = { token: d.token, userId: d.userId, displayName: d.displayName, role: d.role, fromDashboard: true, gen: d.gen || '0', seen: Array.isArray(d.seen) ? d.seen : [], signedAt: d.signedAt };
     saveSession(s); return s;
   };
   const saveSession = s => { try { sessionStorage.setItem(SKEY, JSON.stringify(s)); } catch { } };
   const clearSession = () => { try { sessionStorage.removeItem(SKEY); sessionStorage.removeItem(DKEY); } catch { } };
   /** A sign-in here is also the dashboard's for a supervisor or administrator; anyone else's ends a dashboard session in this tab. */
-  const shareSignIn = (body, gen) => { try { if (DASH_ROLES.includes(body.role)) sessionStorage.setItem(DKEY, JSON.stringify(Object.assign({}, body, { gen, signedAt: Date.now() }))); else sessionStorage.removeItem(DKEY); } catch { } };
+  const shareSignIn = (body, gen, seen) => { try { if (DASH_ROLES.includes(body.role)) sessionStorage.setItem(DKEY, JSON.stringify(Object.assign({}, body, { gen, seen, signedAt: Date.now() }))); else sessionStorage.removeItem(DKEY); } catch { } };
   /** B5 (Astra H2): this tab's session was signed out in another tab: nothing of it stays on screen or in memory. */
   function endedElsewhere() {
     if (!S.session && !readKey(SKEY) && !readKey(DKEY)) return;
@@ -90,8 +95,19 @@
   /** Checked when another tab writes the generation, when this tab is shown again (focus, pageshow from the back-forward cache,
    *  visibility) and before every call to the server. */
   const checkSignedOut = () => { if ((S.session && !fresh(S.session)) || (!S.session && (readKey(SKEY) || readKey(DKEY)) && !fresh(readKey(SKEY) || readKey(DKEY)))) { endedElsewhere(); return true; } return false; };
-  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) checkSignedOut(); });
-  if (BC) BC.onmessage = e => { const s = S.session || readKey(SKEY) || readKey(DKEY); if (e.data && e.data.signout && s && s.token && !(s.signedAt > e.data.at)) endedElsewhere(); };
+  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) { if (e.key === GEN) { noteGen(e.newValue); S.visit++; } checkSignedOut(); } });
+  // B7 (Astra H4): a sign-out announced by another tab ends this tab's session unless the session began knowing of that sign-out
+  // (its generation is the session's, or was seen before the session's sign-in started). A sign-in still on its way is ended in
+  // every case (the visit moves on), also when this tab has no session yet.
+  if (BC) BC.onmessage = e => {
+    const g = e.data && e.data.signout; if (!g) return;
+    const s = S.session || readKey(SKEY) || readKey(DKEY);
+    const known = !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
+    noteGen(g);
+    if (known) return;
+    S.visit++;   // a sign-in on its way is refused when it returns
+    if (s && s.token) endedElsewhere();
+  };
   window.addEventListener('focus', checkSignedOut);
   window.addEventListener('pageshow', checkSignedOut);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkSignedOut(); });
@@ -104,7 +120,7 @@
   async function api(path, opts = {}) {
     // B5 (Astra H2): a request of a session signed out in another tab is not sent
     if (S.session && checkSignedOut()) { const e = new Error('You were signed out on this device. Sign in again.'); e.ended = true; throw e; }
-    const visit = S.visit, bound = opts.token === undefined && !!S.session;   // the outbox binds its own sends to their owner
+    const visit = S.visit, sess0 = S.session, bound = opts.token === undefined && !!S.session;   // the outbox binds its own sends to their owner
     const headers = { Accept: 'application/json' };
     const token = opts.token !== undefined ? opts.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
     if (token) headers.Authorization = 'Bearer ' + token;
@@ -112,9 +128,15 @@
     let r;
     try { r = await fetch(path, { method: opts.method || 'GET', headers, body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined, cache: 'no-store', signal: opts.signal }); }
     catch { if (bound && S.visit !== visit) return dropped(); setNet(false); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
-    if (bound && (S.visit !== visit || !fresh(S.session))) return dropped();
+    if (bound && (S.visit !== visit || S.session !== sess0 || !fresh(S.session))) return dropped();
     setNet(true);
-    let body = null; const text = await r.text(); try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+    let text;
+    try { text = await r.text(); }
+    catch { if (bound && (S.visit !== visit || S.session !== sess0)) return dropped(); const e = new Error('The server cannot be reached. Check the network.'); e.network = true; throw e; }
+    // B7 (Astra H3): the body can arrive long after the headers. The person on this screen is checked again once it has arrived,
+    // so a late body (a 401 too) can neither draw the earlier person's screen nor end the next person's session.
+    if (bound && (S.visit !== visit || S.session !== sess0 || !fresh(S.session))) return dropped();
+    let body = null; try { body = text ? JSON.parse(text) : null; } catch { body = text; }
     return { status: r.status, body };
   }
   /** B3 (Astra M6): refusals whose sentence holds values are shown from the code and its values, so they read in Hindi too. */
@@ -126,6 +148,7 @@
     workbook_unreadable: 'The workbook cannot be read: {0}',
   };
   const STATUS_ARGS = new Set(['already_decided', 'decided_meanwhile']);
+  const REGISTER_SWITCH = new Set(['register_off', 'register_trial_unlisted', 'not_participant']);
   function problem(r) {
     const b = r.body && typeof r.body === 'object' ? r.body : null;
     if (b && REFUSALS[b.code] && Array.isArray(b.args)) return T(REFUSALS[b.code], ...b.args.map((a, i) => STATUS_ARGS.has(b.code) && i === 0 ? tr(a) : /^\d+$/.test(a) ? fmtN(Number(a)) : a));
@@ -133,8 +156,10 @@
   }
   /** As api(), but a refusal becomes an Error with the server's own sentence, and 401 ends the session. */
   async function call(path, opts) {
+    const sess = S.session;
     const r = await api(path, opts);
-    if (r.status === 401) { sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
+    // B7 (Astra H3): a 401 ends only the session that asked
+    if (r.status === 401) { if (sess && S.session !== sess) return dropped(); sessionExpired(); throw new Error('Your session has ended. Sign in again.'); }
     if (r.status >= 300) { const e = new Error(problem(r)); e.code = r.body && r.body.code; e.status = r.status; throw e; }
     return r.body;
   }
@@ -176,15 +201,16 @@
     if (!username || !password) { err.textContent = tr('Enter your ID and your password or PIN.'); err.hidden = false; return; }
     // B6 (Astra H2, H3): the sign-in is bound to the visit and the sign-out generation read BEFORE it is sent. A sign-out in another
     // tab (or here) while it is on its way ends it; a browser that cannot keep the generation cannot sign in safely on a shared tablet.
-    const v0 = S.visit, g0 = genNow();
+    noteGen(genNow());
+    const v0 = S.visit, g0 = genNow(), seen0 = [...seenGens];
     if (g0 === null) { err.textContent = tr('This browser blocks the site storage the register needs to sign out safely on a shared tablet. Allow site data for this site, then sign in.'); err.hidden = false; return; }
     try {
       const r = await api('/api/auth/login', { method: 'POST', body: { username, password } });
       if (S.visit !== v0 || genNow() !== g0) throw new Error('You were signed out on this device while signing in. Sign in again.');
       if (r.status !== 200) throw new Error(r.status === 401 ? 'The ID or password is not correct.' : problem(r));
       resetPersonState();
-      S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role, gen: g0, signedAt: Date.now() };
-      saveSession(S.session); shareSignIn(r.body, g0);
+      S.session = { token: r.body.token, userId: r.body.userId, displayName: r.body.displayName, role: r.body.role, gen: g0, seen: seen0, signedAt: Date.now() };
+      saveSession(S.session); shareSignIn(r.body, g0, seen0);
       $('pass').value = '';
       await start();
     } catch (e) { err.textContent = tr(e.message); err.hidden = false; $('pass').focus(); $('pass').select(); }
@@ -221,6 +247,8 @@
       if (!here()) return;
       // B4: only the register's own sign-in is dropped; a dashboard session in this tab stays (Back to dashboard is offered)
       if (e.code === 'no_register_role') { try { sessionStorage.removeItem(SKEY); } catch { } resetPersonState(); showLogin('This account has no register role. Ask the administrator.'); return; }
+      // B7 (Astra H7): the register is switched off on this server, or limited to the people of a supervised trial
+      if (REGISTER_SWITCH.has(e.code)) { try { sessionStorage.removeItem(SKEY); } catch { } resetPersonState(); showLogin(e.message); return; }
       // B3 (Astra M5): offline after a reload: an operator carries on from the shift kept on this tablet (at most 16 hours old)
       const kept = e.network ? await Outbox.getContext(owner()).catch(() => null) : null;
       if (!here()) return;
@@ -376,103 +404,140 @@
   async function flush() {
     if (flushing || !S.session) return;
     if (navigator.onLine === false) { renderOutboxCount(); return; }   // no network: entries stay "Saved on this tablet"; the online event sends them
-    if (!hasLocks) return flushLocked();
-    flushing = true; let ran = false;
-    try { await navigator.locks.request(OUTBOX_LOCK, { ifAvailable: true }, async lock => { if (!lock) return; ran = true; flushing = false; await flushLocked(); }); }
-    catch { }
-    finally { if (!ran) { flushing = false; if (S.session) scheduleRetry(); } }
+    const sess = S.session;
+    let changed = false;
+    if (!hasLocks) changed = await flushLocked();
+    else {
+      flushing = true; let ran = false;
+      try { await navigator.locks.request(OUTBOX_LOCK, { ifAvailable: true }, async lock => { if (!lock) return; ran = true; flushing = false; changed = await flushLocked(); }); }
+      catch { }
+      finally { if (!ran) { flushing = false; if (S.session) scheduleRetry(); } }
+    }
+    // B7 (Astra H2): the lock is released BEFORE the screen is refreshed. Nothing that a sign-out can drop (a screen request) is
+    // awaited while it is held: the sends and look-ups carry their owner's token and a time limit, so the lock is always released.
+    if (S.session !== sess) { if (S.session) setTimeout(flush, 0); }   // the next person's own entries
+    else if (changed && S.ctx && S.ctx.registerRole === 'Operator') refreshOperator().catch(() => { });
   }
-  /** B6 (Astra H1): an earlier send of an entry may still reach the server within this time; until then a refusal of a resend with
-   *  "no such entry" from the look-up settles nothing. A send of another tab marks the entry as in flight for the same time. */
-  const QUIET_MS = 120000, SEND_TIMEOUT_MS = 60000;
+  /** B6 (Astra H1) / B7 (Astra M2): a send claims its entry in ONE IndexedDB transaction (Outbox.claim) in every browser, with or
+   *  without Web Locks: another tab skips an entry claimed less than CLAIM_MS ago. The claim only keeps tabs from sending at the
+   *  same time; whether a send arrived is settled by the server (retire), never by a clock. */
+  const CLAIM_MS = 120000, SEND_TIMEOUT_MS = 60000, LOOKUP_TIMEOUT_MS = 20000;
   const hasLocks = !!(navigator.locks && navigator.locks.request);
+  // B7: with Web Locks, this tab holds a lock of its own for as long as it is open. A claim by a tab whose lock is gone (the tab was
+  // closed or discarded during its send) is taken over at once instead of after CLAIM_MS; a claim by a tab without Web Locks, or
+  // one still open, is always respected.
+  const TAB_LOCK = t => 'qr.register.tab.' + t;
+  let tabLive = false;
+  if (hasLocks) try { navigator.locks.request(TAB_LOCK(TAB), () => { tabLive = true; return new Promise(() => { }); }).catch(() => { }); } catch { }
+  async function claimEntry(id) {
+    let c = await Outbox.claim(id, TAB, CLAIM_MS, null, tabLive);
+    if (c && c.busy && c.locks && hasLocks) {
+      // the claim was read first, then the locks: a tab that wrote the claim held its lock before it did, so if the lock is gone now
+      // the tab is gone, and only that same claim is taken over
+      let held = null; try { held = new Set(((await navigator.locks.query()).held || []).map(l => l.name)); } catch { }
+      if (held && !held.has(TAB_LOCK(c.by))) c = await Outbox.claim(id, TAB, CLAIM_MS, { tab: c.by, at: c.at }, tabLive);
+    }
+    return c;
+  }
+  /** A request of the outbox, with its owner's token and a time limit (it is never dropped, and never waits for ever). */
+  async function outboxCall(path, sess, opts = {}, ms = LOOKUP_TIMEOUT_MS) {
+    const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms);
+    try { return await api(path, Object.assign({}, opts, { token: sess.token, signal: ctl.signal })); } finally { clearTimeout(timer); }
+  }
   async function flushLocked() {
-    if (flushing || !S.session) return;
+    if (flushing || !S.session) return false;
     const sess = S.session, own = owner(), mine = () => S.session === sess;
     flushing = true;
     let changed = false;
+    // B7 (Astra M2): every change after a send is made only while this tab still holds the entry's claim
+    const update = (id, fn) => Outbox.update(id, TAB, fn).catch(() => null);
     try {
       // B6 (Astra H3): a queue that cannot be read is tried again later; nothing is concluded from it
-      let items; try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return; }
-      for (const it of items) {
+      let items; try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; }
+      for (const queued of items) {
         if (!mine()) break;
-        if (it.state === 'refused') {
+        if (queued.state === 'refused') {
           // a refused copy whose id the server holds after all (an earlier answer was lost) is not left on the tablet
-          if (await reconcile(it, sess) === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
+          if (await reconcile(queued, sess) === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); }
           continue;
         }
-        // B5 (Astra H1): the entry is marked "uncertain" on the tablet BEFORE it is sent. If the page is closed, the tablet restarts
-        // or the answer is lost while the request is on its way, the stored copy already says the server may have it. An earlier
-        // send whose outcome is unknown (uncertain from before, or a send that never came back) is remembered as priorUnknown.
-        const priorUnknown = !!it.uncertain;
-        // B6 (Astra H1): without Web Locks, another tab's send of this entry may still be on its way: wait for it. (With Web Locks,
-        // holding the lock means no other tab is sending; a send cut off by a closed tab is covered by the quiet window below.)
-        if (!hasLocks && it.sending && it.sending.tab !== TAB && Date.now() - Date.parse(it.sending.at) < QUIET_MS) { if (mine()) scheduleRetry(); continue; }
-        const prevTry = it.lastTry ? Date.parse(it.lastTry) : 0;
-        it.state = 'awaiting'; it.uncertain = true; it.attempts = (it.attempts || 0) + 1; it.lastTry = new Date().toISOString();
-        it.sending = { tab: TAB, at: it.lastTry };
-        await Outbox.put(it); changed = true; if (mine()) renderOutboxCount();
+        // B5 (Astra H1): the entry is marked "uncertain" on the tablet BEFORE it is sent, in the same transaction as the claim.
+        // priorUnknown: an earlier send's outcome is unknown (uncertain from before).
+        let c; try { c = await claimEntry(queued.id); } catch { if (mine()) scheduleRetry(); break; }
+        if (!c) continue;                                       // gone: another tab settled it
+        if (c.busy) { if (mine()) scheduleRetry(); continue; }  // another tab is sending it now
+        const it = c.item, priorUnknown = c.priorUnknown;
+        changed = true; if (mine()) renderOutboxCount();
         let r;
-        const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), SEND_TIMEOUT_MS);
-        try { r = await api('/api/register/submissions', { method: 'POST', token: sess.token, signal: ctl.signal, body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }); }
+        try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }, SEND_TIMEOUT_MS); }
         catch {
-          clearTimeout(timer); it.sending = null;
           // B4 (Astra H6): no answer: the server may have taken it. Until the server says otherwise this entry is "uncertain"
-          it.lastError = 'No answer from the server yet. It is sent again automatically.'; await Outbox.put(it); if (mine()) scheduleRetry(); break;
+          await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'No answer from the server yet. It is sent again automatically.'; });
+          if (mine()) scheduleRetry(); break;
         }
-        clearTimeout(timer); it.sending = null;
         if (r.status === 201 || r.status === 200) {
           if (holdsEntry(r.body && r.body.submission, it, sess.userId)) {
-            await Outbox.del(it.id); backoff = 5000; changed = true;
+            await Outbox.del(it.id).catch(() => { }); backoff = 5000;
             if (mine()) toast(r.status === 200 ? 'Entry received. Do not enter it again.' : 'Submitted for approval.');
-          } else {   // an answer that is not this entry: keep it, never mark it received
-            it.state = 'refused'; it.code = 'receipt_mismatch'; it.lastError = 'The server answered with a different entry. This entry is kept on the tablet: show it to the Quality Manager.';
-            await Outbox.put(it);
-          }
-        } else if (r.status === 401) { if (mine()) sessionExpired(); break; }
+          } else await update(it.id, x => {   // an answer that is not this entry: keep it, never mark it received
+            Object.assign(x, { sending: null, state: 'refused', code: 'receipt_mismatch', lastError: 'The server answered with a different entry. This entry is kept on the tablet: show it to the Quality Manager.' });
+          });
+        } else if (r.status === 401) { await update(it.id, x => { x.sending = null; }); if (mine()) sessionExpired(); break; }
         else if (r.status >= 500 || r.status === 429 || r.status === 408 || (r.body && r.body.code === 'shift_busy')) {
           // B5 (Astra H1): a server error (a 502 from a proxy after the server stored it, a 503) does not say the entry was not
           // stored: it stays uncertain, with its own id, and is sent again
-          it.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; await Outbox.put(it); if (mine()) scheduleRetry(); break;
+          await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'The server did not confirm it yet. It is sent again automatically; do not enter it again.'; });
+          if (mine()) scheduleRetry(); break;
+        }
+        else if (r.body && r.body.code === 'id_retired') {
+          // B7 (Astra H1): the id was retired (this tablet settled it earlier, in another tab): it is not stored and never will be
+          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, retired: true, unknownSince: null, code: 'id_retired', lastError: problem(r) }));
+          if (mine()) toast('An entry was not accepted. Open it to correct it.');
         }
         else {
-          const found = await reconcile(it, sess);
-          if (found === 'held') { if (mine()) toast('Entry received. Do not enter it again.'); continue; }
-          // B4 (Astra H6): the lookup could not answer and an earlier send may have reached the server: the entry is neither
-          // received nor refused. It keeps its own id and stays "Awaiting confirmation" (no correction is offered, so no second
-          // copy is made) until the lookup answers.
-          // B5 (Astra H1): only when THIS send was the first whose outcome matters (no earlier send left unknown) does its refusal
-          // settle the matter; after an unknown earlier send, a refusal with no look-up answer settles nothing.
-          // B6 (Astra H1): "absent" says what the server held at the moment of the look-up. While an earlier send of this id began
-          // less than QUIET_MS ago it may still arrive, so "absent" settles nothing yet either.
-          if (priorUnknown && (found === 'unavailable' || (found === 'absent' && Date.now() - prevTry < QUIET_MS))) {
-            it.state = 'awaiting'; it.lastError = 'Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.';
-            await Outbox.put(it); if (mine()) scheduleRetry(); continue;
+          // A definite refusal. B7 (Astra H1, M1): when an earlier send's outcome is unknown, the refusal of this one does not say
+          // whether that earlier one will still arrive. The server settles it under the id's lock (retire): either it holds the
+          // entry (received), or the id is retired so that the earlier send is refused when it arrives. No clock decides it.
+          const found = priorUnknown ? await settle(it, sess) : await reconcile(it, sess);
+          if (found === 'held') { changed = true; if (mine()) toast('Entry received. Do not enter it again.'); continue; }
+          if (priorUnknown && found === 'unavailable') {
+            await update(it.id, x => { x.sending = null; x.state = 'awaiting'; x.lastError = 'Awaiting confirmation: the server may already have this entry. It is checked again automatically; do not enter it again.'; });
+            if (mine()) scheduleRetry(); continue;
           }
-          it.everUncertain = it.everUncertain || priorUnknown;
-          it.state = 'refused'; it.uncertain = false; it.lastError = found === 'mismatch' ? 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' : problem(r);
-          it.code = found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code; await Outbox.put(it);
+          await update(it.id, x => Object.assign(x, { sending: null, state: 'refused', uncertain: false, unknownSince: null, everUncertain: x.everUncertain || priorUnknown, retired: x.retired || found === 'retired',
+            lastError: found === 'mismatch' ? 'The server holds a different entry under this number. This entry is kept on the tablet: show it to the Quality Manager.' : problem(r),
+            code: found === 'mismatch' ? 'receipt_mismatch' : r.body && r.body.code }));
           if (mine()) toast('An entry was not accepted. Open it to correct it.');
         }
       }
-    } finally {
-      flushing = false;
-      if (!mine()) { if (S.session) setTimeout(flush, 0); }   // the next person's own entries
-      else if (changed && S.ctx && S.ctx.registerRole === 'Operator') await refreshOperator();
-    }
+    } finally { flushing = false; }
+    return changed;
   }
 
   /** H7: looks the entry up by its id. When the server holds exactly this entry, the tablet copy is removed.
    *  B4 (Astra H6): the answer has four values, never a yes/no: 'held' (the server has exactly this entry; the copy is removed),
    *  'absent' (the server says it has no entry with this id), 'mismatch' (it holds something else under this id), and
-   *  'unavailable' (no network, a server error, a refusal to answer): nothing is known, so nothing is concluded. */
+   *  'unavailable' (no network, a server error, a refusal to answer, no answer in time): nothing is known, so nothing is concluded. */
   async function reconcile(it, sess) {
     let r;
-    try { r = await api(`/api/register/submissions/${it.id}`, { token: sess.token }); } catch { return 'unavailable'; }
+    try { r = await outboxCall(`/api/register/submissions/${it.id}`, sess); } catch { return 'unavailable'; }
     if (r.status === 404) return 'absent';
     if (r.status !== 200) return 'unavailable';
     if (!holdsEntry(r.body && r.body.submission, it, sess.userId)) return 'mismatch';
-    await Outbox.del(it.id);
+    await Outbox.del(it.id).catch(() => { });
+    return 'held';
+  }
+  /** B7 (Astra H1): asks the server to settle an entry whose send may still arrive. Under the id's lock it answers with the entry
+   *  ('held': the tablet copy is removed) or retires the id ('retired': a late send of it is refused, so the entry is definitely
+   *  not in the register and can be corrected under a new id or discarded). 'mismatch' and 'unavailable' as in reconcile. */
+  async function settle(it, sess) {
+    let r;
+    try { r = await outboxCall(`/api/register/submissions/${it.id}/retire`, sess, { method: 'POST', body: {} }); } catch { return 'unavailable'; }
+    if (r.status === 409 && r.body && r.body.code === 'submission_id_reused') return 'mismatch';
+    if (r.status !== 200 || !r.body) return 'unavailable';
+    if (r.body.retired) return 'retired';
+    if (!holdsEntry(r.body.held && r.body.held.submission, it, sess.userId)) return 'mismatch';
+    await Outbox.del(it.id).catch(() => { });
     return 'held';
   }
 
@@ -503,9 +568,11 @@
       if (S.entriesFor !== key) { S.entries = []; S.entriesFor = key; S.entriesError = true; }   // never another person's or shift's list
     }
     try { S.outbox = await Outbox.forOwner(owner()); } catch { S.outbox = []; }
+    if (S.session !== sess) return;
     // H7: a tablet copy the server already holds is removed (the server's copy is shown)
     for (const o of S.outbox) { const v = (S.entries || []).find(x => x.submission.submissionId === o.id); if (v && holdsEntry(v.submission, o, sess.userId)) await Outbox.del(o.id).catch(() => { }); }
     try { S.outbox = await Outbox.forOwner(owner()); } catch { }
+    if (S.session !== sess) return;   // B7 (Astra H3): never draw this person's shift on the next person's screen
     if (render || S.view === 'shift') renderShift();
     else renderOutboxCount();
   }
@@ -644,8 +711,16 @@
     const row = el('div', { class: 'row' });
     if (item.src === 'tablet') {
       if (item.o.lastError) li.append(el('p', { class: item.o.state === 'refused' ? 'note bad' : 'note', text: tr(item.o.lastError) }));
+      // B7 (Astra M1): an entry whose send is unconfirmed shows its own number: the Quality Manager can find it under that number,
+      // and the tablet keeps it until the server has settled it (received, or its number retired)
+      if (item.o.uncertain || item.o.state === 'awaiting' || item.o.code === 'receipt_mismatch')
+        li.append(el('p', { class: 'meta', lang: 'en' }, el('span', { text: 'Entry number:' }), ' ', el('code', { text: item.o.id })));
+      if (item.o.uncertain && item.o.state !== 'refused')
+        li.append(el('p', { class: 'hint', text: 'If it stays waiting while the network works, show this entry number to the Quality Manager. Do not enter it again.' }));
       if (item.o.state === 'refused') {
-        if (item.o.code === 'shift_closed') {
+        // B7 (Astra H1): the server retired this entry's number, so no earlier send of it can still arrive
+        if (item.o.retired) li.append(el('p', { class: 'note', text: 'This entry is not in the register, and its number is closed, so an earlier send of it can never be stored. Correct it (it is sent under a new number) or discard it.' }));
+        if (item.o.code === 'shift_closed' && !item.o.retired) {
           // B3 (Astra H5): the shift was closed before this entry arrived. It stays here for the Quality Manager: they reopen the
           // shift (then "Send again") or record it as an amendment (then discard this copy).
           li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".' }));
@@ -666,8 +741,18 @@
   }
 
   async function discardLocal(o) {
+    const sess = S.session, v = S.visit; if (!sess) return;
     const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
-    if (!ok) return;
+    if (!ok || S.visit !== v || S.session !== sess) return;
+    // B7 (Astra H1): an entry an earlier send of which may still arrive is discarded only once the server has settled it: its
+    // number retired (a late send is then refused), or the entry found there (then it was received and is not discarded)
+    if (o.everUncertain && !o.retired) {
+      const found = await settle(o, sess);
+      if (S.visit !== v || S.session !== sess) return;
+      if (found === 'held') { toast('Entry received. Do not enter it again.'); await refreshOperator(true); return; }
+      // 'mismatch': another entry holds this number, so this one can never be stored under it either
+      if (found !== 'retired' && found !== 'mismatch') { toast('The server could not confirm this entry yet, so it is kept. Try again when the network works.'); return; }
+    }
     try { await Outbox.del(o.id); toast('Discarded.'); } catch { toast('The tablet could not remove it. Try again.'); }
     await refreshOperator(true);
   }
@@ -684,7 +769,10 @@
     // H3: one id per form, made once: a second Save (double tap, or again after a storage error) is the same entry.
     // B6 (Astra H1): a correction of a refused tablet entry keeps the entry's own id (unless the server holds another entry under
     // it). If an earlier send of it reaches the server after all, the corrected copy is answered as that entry, never stored twice.
-    const formId = opts.replaceLocal && opts.replaceLocal.code !== 'receipt_mismatch' ? opts.replaceLocal.id : Outbox.newId();
+    // B7 (Astra H1): an entry whose number was retired, or an earlier send of which was ever unconfirmed, is corrected under a NEW
+    // number: its old number may be retired on the server, and a retired number is never stored
+    const rl = opts.replaceLocal;
+    const formId = rl && rl.code !== 'receipt_mismatch' && rl.code !== 'id_retired' && !rl.retired && !rl.everUncertain ? rl.id : Outbox.newId();
     let busy = false;
     const form = el('form', { class: 'card', novalidate: true });
     const fields = el('div');
@@ -906,22 +994,30 @@
   // ---------------------------------------------------------------- operator handover
   async function renderOperatorHandover() {
     S.view = 'handover';
+    // B7 (Astra H3): the handover screen belongs to this visit; after a sign-out or another sign-in nothing of it is drawn
+    const v = S.visit, sess = S.session, here = () => v === S.visit && S.session === sess && !!sess;
     const k = shiftKey(); const station = stationOf(k.station);
     await flush();
-    const left = (await Outbox.forOwner(owner())).filter(o => o.productionDate === k.date && o.shiftCode === k.shift);
+    if (!here()) return;
+    let left; try { left = (await Outbox.forOwner(owner())).filter(o => o.productionDate === k.date && o.shiftCode === k.shift); } catch { left = null; }
+    if (!here()) return;
+    if (left === null) { toast('The tablet could not check its saved entries'); renderShift(); return; }
     const card = el('section', { class: 'card' }, el('h2', { text: 'Hand over / close my shift' }), el('p', { class: 'muted', text: T('{0} · {1} · shift {2}', station.name, fmtDate(k.date), k.shift) }));
     let h = null;
     try { h = await call(`/api/register/shifts/handover?shopId=${station.shopId}&productionDate=${k.date}&shiftCode=${encodeURIComponent(k.shift)}&unsyncedOnDevice=${left.length}`); }
-    catch (e) { card.append(el('p', { class: 'note bad', text: e.network ? 'The server cannot be reached, so the shift cannot be closed now. Your entries stay on this tablet.' : e.message })); }
+    catch (e) { if (!here()) return; card.append(el('p', { class: 'note bad', text: e.network ? 'The server cannot be reached, so the shift cannot be closed now. Your entries stay on this tablet.' : e.message })); }
+    if (!here()) return;
     if (left.length) card.append(el('p', { class: 'note bad', text: Tn(left.length, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.') }),
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', onclick: async () => { backoff = 5000; await flush(); renderOperatorHandover(); } }));
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds));
     const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0, onclick: async () => {
       try {
         const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: left.length } });
+        if (!here()) return;
         toast(T('Your shift is closed. The shop-shift is: {0}.', tr(r.status)));
-        const res = await call('/api/register/context'); S.ctx = res.context; await keepContext(); renderStart();
-      } catch (e) { toast(e.message); if (e.code === 'entries_on_tablet') renderOperatorHandover(); }
+        const res = await call('/api/register/context'); if (!here()) return;
+        S.ctx = res.context; await keepContext(); if (!here()) return; renderStart();
+      } catch (e) { if (!here()) return; toast(e.message); if (e.code === 'entries_on_tablet') renderOperatorHandover(); }
     } });
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
     $('app').replaceChildren(card);
@@ -1229,7 +1325,7 @@
   const raw = x => document.createTextNode(String(x));   // names and file names as written (never translated)
   function reconVerdict(n) {
     const bad = n.differs + n.registerOnly + n.sheetOnly, compared = n.agree + bad;
-    if (!compared) return tr('Nothing to compare: the register and the sheets share no day in this month.');
+    if (!compared) return tr('No figures to compare: neither the register nor the sheets record a figure on the dates compared.');
     return bad ? T('{0} of {1} figures do not agree.', fmtN(bad), fmtN(compared)) : T('The register and the sheets agree on all {0} figures compared.', fmtN(compared));
   }
   function reconCounts(n) {
@@ -1255,15 +1351,18 @@
       notSel.length ? el('p', { class: 'note warn', role: 'note', text: T(notSel.length === 1 ? 'Not selected for this run, not compared: {0} (1 date).' : 'Not selected for this run, not compared: {0} ({1} dates).', listed(notSel), fmtN(notSel.length)) }) : null) : null;
     const covered = coverage.length - beforeCut.length - notSel.length;
     const selected = sm.coveredKind === 'Selected';
+    // B7 (Astra M4): final dates with no figure on either side and no failed check: "no figures to compare", neither agree nor not
+    const none = !sm.allAgree && !controls.length && !(n.agree + n.differs + n.registerOnly + n.sheetOnly);
+    const oc = (agree, empty, differ) => sm.allAgree ? agree : none ? empty : differ;
     const status = sm.legacy ? null : !sm.monthComplete && sm.periodComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: selected
-          ? T(covered === 1 ? (sm.allAgree ? '1 selected date reconciled ({1}): the register and the sheets agree.' : '1 selected date reconciled ({1}): they do not agree.')
-              : (sm.allAgree ? '{0} selected dates reconciled ({1}): the register and the sheets agree.' : '{0} selected dates reconciled ({1}): they do not agree.'), fmtN(covered), sm.coveredPeriod || '')
-          : T(sm.allAgree ? 'Register-covered period reconciled ({0}): the register and the sheets agree.' : 'Register-covered period reconciled ({0}): they do not agree.', sm.coveredPeriod || '') }),
+          ? T(covered === 1 ? oc('1 selected date reconciled ({1}): the register and the sheets agree.', '1 selected date reconciled ({1}): no figures to compare.', '1 selected date reconciled ({1}): they do not agree.')
+              : oc('{0} selected dates reconciled ({1}): the register and the sheets agree.', '{0} selected dates reconciled ({1}): no figures to compare.', '{0} selected dates reconciled ({1}): they do not agree.'), fmtN(covered), sm.coveredPeriod || '')
+          : T(oc('Register-covered period reconciled ({0}): the register and the sheets agree.', 'Register-covered period reconciled ({0}): no figures to compare.', 'Register-covered period reconciled ({0}): they do not agree.'), sm.coveredPeriod || '') }),
         ' ', tr(selected ? 'The month is not complete: only the selected dates were compared.' : 'The month is not complete: the register does not cover every date.'))
       : !sm.monthComplete
       ? el('p', { class: 'note warn', role: 'status' }, el('strong', { text: 'Interim result: monthly reconciliation incomplete. ' }), T(notFinal.length === 1 ? '{0} date is not final in the register: {1}.' : '{0} dates are not final in the register: {1}.', fmtN(notFinal.length), notFinal.slice(0, 8).map(c => fmtShort(c.date)).join(', ') + (notFinal.length > 8 ? ' …' : '')))
-      : el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), role: 'status' }, el('strong', { text: sm.allAgree ? 'Monthly reconciliation complete: the register and the sheets agree.' : 'Monthly reconciliation complete: they do not agree.' }));
+      : el('p', { class: 'note ' + (sm.allAgree ? '' : 'warn'), role: 'status' }, el('strong', { text: oc('Monthly reconciliation complete: the register and the sheets agree.', 'Monthly reconciliation complete: no figures to compare.', 'Monthly reconciliation complete: they do not agree.') }));
     const verdict = controls.length
       ? T(controls.length === 1 ? '{0} workbook check failed or could not be read: the sheets get no all-clear.' : '{0} workbook checks failed or could not be read: the sheets get no all-clear.', fmtN(controls.length)) + ' ' + reconVerdict(n)
       : reconVerdict(n);
@@ -1412,7 +1511,7 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B6 · qr-register-v7';
+  const APP_VERSION = 'B7 · qr-register-v8';
   async function aboutTablet() {
     const rows = [];
     const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));

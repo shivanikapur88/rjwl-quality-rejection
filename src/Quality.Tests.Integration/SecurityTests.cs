@@ -146,8 +146,10 @@ public sealed class SecurityTests(SqlFixture f) : SqlTest(f)
         var r = await F.Client().GetAsync("/api/health/ready");
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         var dto = await r.Content.ReadFromJsonAsync<ReadinessDto>();
-        Assert.Equal(new[] { "entries:CNC", "entries:FINAL", "entries:GDC", "entries:PRE", "master", "shifts" }, dto!.Components.Keys.OrderBy(k => k));
-        Assert.All(dto.Components.Values, v => Assert.Equal("ok", v));
+        Assert.Equal(new[] { "entries:CNC", "entries:FINAL", "entries:GDC", "entries:PRE", "master", "register", "shifts" }, dto!.Components.Keys.OrderBy(k => k));
+        // B7 (Astra H7, M3): the register is off unless the server is configured for it; its schema and grants are checked when on
+        Assert.Equal("off", dto.Components["register"]);
+        Assert.All(dto.Components.Where(c => c.Key != "register").Select(c => c.Value), v => Assert.Equal("ok", v));
     }
 
     /// <summary>Full review #5: entries without a production day are left out of reports; readiness must say so.</summary>

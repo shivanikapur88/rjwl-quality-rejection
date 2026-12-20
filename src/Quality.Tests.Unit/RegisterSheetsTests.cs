@@ -436,6 +436,66 @@ public sealed class RegisterSheetsTests
         Assert.Equal("1–3, 9 and 31 May", ReconSummary.Ranges([new(2031, 5, 1), new(2031, 5, 2), new(2031, 5, 3), new(2031, 5, 9), may31]));
     }
 
+    /// <summary>B7 (Astra H5): Astra's three edits to an agreeing month each withhold agreement and name the cell: a footer
+    /// "Additional pieces from 5% sample" (a sentence with "%" is not a calculated label), a grouped number "1 234" typed as text
+    /// beyond the read columns, and a quantity column (U) on a day row that the register does not count. Reviewed calculated
+    /// labels and informational columns stay quiet.</summary>
+    [Fact]
+    public void B7_H5_uncounted_quantities_withhold_the_monthly_all_clear()
+    {
+        var sample = CompareWith(Patch(Export(), DprSheets.Trends, ("A603", "\"Additional pieces from 5% sample\""), ("C603", "23")));
+        var c1 = Assert.Single(sample.Controls);
+        Assert.Equal(("Rej. Trends!C603", "23"), (c1.Where, c1.Recorded));
+        Assert.Contains("Additional pieces from 5% sample", c1.What);
+        foreach (var text in new[] { "1 234", "1\u00A0234", "1,234", "23 nos" })
+        {
+            var grouped = CompareWith(Patch(Export(), DprSheets.Gdc, ("BI5", $"\"{text}\"")));
+            var c2 = Assert.Single(grouped.Controls);
+            Assert.Equal("GDC Stage!BI5", c2.Where);
+            Assert.False(grouped.AllAgree, text);
+        }
+        var col = CompareWith(Patch(Export(), DprSheets.Trends, ("U40", "\"Additional rejected wheels\""), ("U41", "23")));
+        var c3 = Assert.Single(col.Controls);
+        Assert.Equal(("Rej. Trends!U41", "23", DprControl.Fails), (c3.Where, c3.Recorded, c3.Kind));
+        Assert.Contains("Additional rejected wheels", c3.What);
+        Assert.Contains("does not count", c3.What);
+        // the same column with no heading, and its figure on a total row, are named too
+        Assert.Single(CompareWith(Patch(Export(), DprSheets.Trends, ("U41", "23"))).Controls);
+        Assert.Single(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", "\"Total\""), ("U73", "23"))).Controls);
+        foreach (var r in new[] { sample, col }) { Assert.False(r.AllAgree); Assert.DoesNotContain("agrees", r.Status.Replace("does not agree", "")); }
+        // quiet: reviewed calculated columns and rows, Dispatch (P), left-out rejects (T), a note, a "Rej. %" stage column
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("D40", "\"CR %\""), ("D41", "0.0625"), ("E40", "\"Rej. Rate\""), ("E41", "6.25"), ("P41", "180"), ("T41", "2"),
+            ("V40", "\"Remarks\""), ("V41", "\"die changed\""), ("A73", "\"Average\""), ("B73", "40"), ("A74", "\"PPM\""), ("C74", "56250"), ("A75", "\"MTD Rejection %\""), ("C75", "5.6"))).AllAgree);
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Gdc, ("AH3", "\"Rej. %\""), ("AH5", "3.1"), ("AI3", "\"Remarks\""), ("AI5", "\"see 5% sample\""))).AllAgree);
+        // the label rules: whole reviewed labels only
+        foreach (var calc in new[] { "%", "Rej. %", "Rejection %", "Total rejection %", "CR %", "MR%", "Rate", "Rej. Rate", "Rejection rate", "PPM", "Avg", "Average", "Target", "Target %", "Rework %" })
+            Assert.False(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", $"\"{calc}\""), ("C73", "7"))).Controls.Any(), calc);
+        foreach (var words in new[] { "Additional pieces from 5% sample", "Rate contract pieces", "Target missed by", "Average shift adds", "5%" })
+            Assert.NotEmpty(CompareWith(Patch(Export(), DprSheets.Trends, ("A73", $"\"{words}\""), ("C73", "7"))).Controls);
+    }
+
+    /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not
+    /// agree"; a failed workbook check still withholds it.</summary>
+    [Fact]
+    public void B7_M4_an_empty_final_selection_has_no_figures_to_compare()
+    {
+        var back = ReadBack(Export());
+        var may31 = new DateOnly(2031, 5, 31);
+        var r = DprReconcile.Compare(Month(), back, new HashSet<DateOnly> { may31 });
+        Assert.Equal(0, r.Compared);
+        Assert.True(r.NothingToCompare);
+        Assert.False(r.AllAgree);
+        Assert.Equal("1 selected date reconciled (31 May): no figures to compare; monthly reconciliation incomplete", r.Status);
+        Assert.StartsWith("No figures to compare: neither the register nor the sheets record a figure on the covered date (31 May).", r.Verdict);
+        Assert.DoesNotContain("does not agree", r.Status + r.Verdict);
+        // with a failed check on the sheets it is no longer "nothing to compare"
+        var bad = DprReconcile.Compare(Month(), ReadBack(Patch(Export(), DprSheets.Trends, ("U71", "23"))), new HashSet<DateOnly> { may31 });
+        Assert.False(bad.NothingToCompare);
+        Assert.Contains("does not agree", bad.Status);
+        // dates with figures still compare as before
+        Assert.False(DprReconcile.Compare(Month(), back, new HashSet<DateOnly> { D1, may31 }).NothingToCompare);
+    }
+
     /// <summary>B4 H2: every date of the month is accounted for; a missing day is a difference, not silence.</summary>
     [Fact]
     public void B4_H2_a_day_missing_from_the_sheet_is_compared_against_blanks_and_named_in_the_coverage()

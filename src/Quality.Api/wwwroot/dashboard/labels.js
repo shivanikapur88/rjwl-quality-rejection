@@ -46,8 +46,9 @@
         card.append(img, make('div', 'code', m.machineCode), make('div', 'name', m.machineName), make('div', 'name', m.shopName + (m.isActive ? '' : ' · INACTIVE')));
         host.append(card);
         // The SVG needs the bearer token, so fetch it and show it through a blob: URL (allowed by the page's CSP).
+        // B7 (Astra H3): a 401 that arrives after the person changed never ends the later session
         fetch(`/api/admin/machines/${m.id}/qr.svg`, { headers: { Authorization: 'Bearer ' + s.token } })
-          .then(r => { if (r.status === 401) { QR.expire(); throw new Error('session'); } return r.ok ? r.blob() : Promise.reject(new Error('QR ' + r.status)); })
+          .then(r => { if (r.status === 401) { const now = QR.session(); if (now && now.token === s.token) QR.expire(); throw new Error('session'); } return r.ok ? r.blob() : Promise.reject(new Error('QR ' + r.status)); })
           .then(b => new Promise(res => { const u = URL.createObjectURL(b); urls.push(u); img.onload = img.onerror = res; img.src = u; }))
           .catch(() => { img.replaceWith(make('div', 'error', 'QR code could not be loaded')); })
           .finally(settled);

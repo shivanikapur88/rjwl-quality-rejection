@@ -65,7 +65,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
     private async Task<Floor> FloorAsync(DateOnly day, string tag)
     {
         var clock = new Clock(new DateTimeOffset(day.ToDateTime(new TimeOnly(1, 0)), TimeSpan.Zero));
-        var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true" })
+        var app = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true" })
             .WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(clock); }));
         var admin = ClientFor(app, await F.AdminTokenAsync());
         var opG = await F.CreateUserAsync("QualityInspector", "GDC");
@@ -441,7 +441,7 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.True(again.Body.GetProperty("alreadySubmitted").GetBoolean());
 
         // the server restarts (a new host on the same database); the phone retries once more
-        await using (var restarted = F.CreateFactory(new Dictionary<string, string?>()).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); })))
+        await using (var restarted = F.CreateFactory(new Dictionary<string, string?> { ["Register:SyntheticData"] = "true", ["Register:Enabled"] = "true" }).WithWebHostBuilder(b => b.ConfigureTestServices(s => { s.RemoveAll<TimeProvider>(); s.AddSingleton<TimeProvider>(fl.Clock); })))
         {
             var op = ClientFor(restarted, fl.OpG.DefaultRequestHeaders.Authorization!.Parameter!);
             var third = await Submit(op, "GDC-CAST", D, "A", RegisterKinds.Production, Prod(fl.G1, 90, fl.Model, fl.Die1), id);
@@ -1294,6 +1294,129 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             hook.BetweenReads = null;
             await SqlFixture.Scalar<int>(F.MasterCs, $"UPDATE qa.Shops SET IsActive = 1 WHERE Id = {fl.Cnc}; UPDATE qa.RegisterModels SET ModelName = N'SYN-MODEL-B6' WHERE ModelName = N'SYN-MODEL-B6-NEW'; SELECT 1");
         }
+    }
+
+    /// <summary>B7 (Astra H1): retiring an entry id and inserting it take the same lock. A stored entry is returned, never retired;
+    /// a retired id is refused when its late send arrives (409 id_retired) and nothing is stored; someone else's id is not theirs to
+    /// retire. Run together, a send and a retire of one id never both succeed.</summary>
+    [Fact]
+    public async Task B7_H1_a_retired_entry_id_is_never_stored_and_a_stored_one_is_never_retired()
+    {
+        var D = new DateOnly(2031, 12, 3);
+        await using var fl = await FloorAsync(D, "B7H1");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        RegisterPayload R(int q) => Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", q, "Cold Shot", model: fl.Model, die: fl.Die1);
+        // a stored entry: retire answers with it (it arrived), and nothing is retired
+        var stored = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(1), stored)).Status);
+        var held = await Post(fl.OpG, $"/api/register/submissions/{stored}/retire", new { });
+        Assert.Equal(HttpStatusCode.OK, held.Status);
+        Assert.False(held.Body.GetProperty("retired").GetBoolean());
+        Assert.Equal(stored.ToString(), held.Body.GetProperty("held").GetProperty("submission").GetProperty("submissionId").GetString());
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", stored)));
+        // another person cannot retire it
+        Assert.Equal("submission_id_reused", (await Post(fl.OpM, $"/api/register/submissions/{stored}/retire", new { })).Code);
+        // an id never stored: retired; its late send is refused and nothing is stored; retiring again gives the same answer
+        var lost = Guid.NewGuid();
+        var r1 = await Post(fl.OpG, $"/api/register/submissions/{lost}/retire", new { });
+        Assert.True(r1.Body.GetProperty("retired").GetBoolean(), r1.ToString());
+        var late = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(2), lost);
+        Assert.Equal((HttpStatusCode.Conflict, "id_retired"), (late.Status, late.Code));
+        Assert.Equal(0, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", lost)));
+        Assert.True((await Post(fl.OpG, $"/api/register/submissions/{lost}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+        // a send and a retire of the same id at the same moment: exactly one wins
+        for (var i = 0; i < 8; i++)
+        {
+            var id = Guid.NewGuid();
+            var send = Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(3), id);
+            var retire = Post(fl.OpG, $"/api/register/submissions/{id}/retire", new { });
+            await Task.WhenAll(send, retire);
+            var subs = await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", id));
+            var tomb = await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", id));
+            Assert.Equal(1, subs + tomb);
+            if (subs == 1) Assert.False(retire.Result.Body.GetProperty("retired").GetBoolean());
+            else Assert.Equal("id_retired", send.Result.Code);
+        }
+    }
+
+    /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's
+    /// own records keep their shift identity, so the morning screen lists it and the month does not export the day as final.</summary>
+    [Fact]
+    public async Task B7_H6_a_reopened_shift_stays_open_after_its_definition_is_deactivated()
+    {
+        var D1 = new DateOnly(2031, 11, 1); var D = new DateOnly(2031, 11, 2);
+        await using var fl = await FloorAsync(D, "B7H6");
+        foreach (var shop in new[] { fl.Gdc, fl.Cnc }) foreach (var sh in new[] { "A", "B", "C" }) await NotWorked(fl.SupA, shop, D1, sh);
+        foreach (var sh in new[] { "A", "B", "C" }) await NotWorked(fl.SupA, fl.Gdc, D, sh);
+        foreach (var sh in new[] { "B", "C" }) await NotWorked(fl.SupA, fl.Cnc, D, sh);
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        await Punch(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 80, fl.Model) with { NoRejectsConfirmed = true });
+        await ZeroForIdleMachines(fl.OpM, "MC-LINE", fl.SupA, fl.Cnc, D, "A");
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpM, fl.Cnc, D, "A")).Status);
+        Assert.Equal(ShiftCloseStatus.Closed, (await Close(fl.SupA, fl.Cnc, D, "A")).Body.GetProperty("status").GetString());
+        var final = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-11");
+        Assert.Contains("2031-11-02", final.Headers.GetValues("X-Register-Days").Single());
+        var reopened = await Post(fl.Pqm, "/api/register/shifts/reopen", new { shopId = fl.Cnc, productionDate = D, shiftCode = "A", reason = "Synthetic: a late slip may follow." });
+        Assert.True(reopened.Status == HttpStatusCode.OK, reopened.ToString());
+        try
+        {
+            await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET IsActive = 0 WHERE ShiftCode = N'A'; SELECT 1");
+            var open = (await Get(fl.Mgmt, $"/api/register/reports/morning?date={D:yyyy-MM-dd}")).Body.GetProperty("openShifts").EnumerateArray().Select(x => x.GetString()).ToList();
+            Assert.Contains("CNC A: Reopened", open);
+            var after = await fl.Mgmt.GetAsync("/api/register/export/dpr?month=2031-11");
+            Assert.Equal(HttpStatusCode.OK, after.StatusCode);
+            Assert.DoesNotContain("2031-11-02", after.Headers.GetValues("X-Register-Days").SingleOrDefault() ?? "");
+        }
+        finally { await SqlFixture.Scalar<int>(F.MasterCs, "UPDATE qa.ShiftDefinitions SET IsActive = 1 WHERE ShiftCode = N'A'; SELECT 1"); }
+    }
+
+    /// <summary>B7 (Astra H7, M3): the register is off unless switched on; on an instance with real data and no cutover it needs a
+    /// list of trial participants, and refuses everyone else (every endpoint, and the service on submit). Readiness checks the
+    /// register's tables and the API login's rights on them, and reports a missing grant.</summary>
+    [Fact]
+    public async Task B7_H7_M3_the_register_is_off_by_default_limited_to_listed_participants_and_its_grants_are_checked()
+    {
+        var D = new DateOnly(2031, 12, 10);
+        await using var fl = await FloorAsync(D, "B7H7");
+        string Token(HttpClient c) => c.DefaultRequestHeaders.Authorization!.Parameter!;
+        async Task<string> Emp(int id) => await SqlFixture.Scalar<string>(F.MasterCs, $"SELECT EmployeeCode FROM qa.Users WHERE Id = {id}");
+        async Task<(HttpStatusCode, string?)> Ctx(Dictionary<string, string?> cfg, HttpClient who)
+        {
+            await using var app = F.CreateFactory(cfg);
+            var r = await Get(ClientFor(app, Token(who)), "/api/register/context");
+            return (r.Status, r.Code);
+        }
+        // installed with no register settings (the release package): off
+        Assert.Equal((HttpStatusCode.Forbidden, "register_off"), await Ctx(new(), fl.OpG));
+        Assert.Equal((HttpStatusCode.Forbidden, "register_off"), await Ctx(new() { ["Register:SyntheticData"] = "true" }, fl.OpG));
+        // switched on against real data with no cutover and no list: refused to everyone
+        Assert.Equal((HttpStatusCode.Forbidden, "register_trial_unlisted"), await Ctx(new() { ["Register:Enabled"] = "true" }, fl.SupA));
+        // with a list: the listed person works, anyone else (an existing supervisor too) is refused, at every endpoint and on submit
+        var listed = new Dictionary<string, string?> { ["Register:Enabled"] = "true", ["Register:Participants"] = $"{await Emp(fl.OpGId)}, {await Emp(fl.PqmId)}" };
+        Assert.Equal(HttpStatusCode.OK, (await Ctx(listed, fl.OpG)).Item1);
+        Assert.Equal((HttpStatusCode.Forbidden, "not_participant"), await Ctx(listed, fl.SupA));
+        Assert.Equal((HttpStatusCode.Forbidden, "not_participant"), await Ctx(listed, fl.OpM));
+        await using (var app = F.CreateFactory(listed))
+        {
+            var op = ClientFor(app, Token(fl.OpM));
+            var sub = await Submit(op, "MC-LINE", D, "A", RegisterKinds.Production, Prod(fl.M1, 10, fl.Model), Guid.NewGuid());
+            Assert.Equal((HttpStatusCode.Forbidden, "not_participant"), (sub.Status, sub.Code));
+            var ready = await Get(app.CreateClient(), "/api/health/ready");
+            Assert.Equal("ok", ready.Body.GetProperty("components").GetProperty("register").GetString());
+        }
+        await using (var off = F.CreateFactory(new Dictionary<string, string?>()))
+            Assert.Equal("off", (await Get(off.CreateClient(), "/api/health/ready")).Body.GetProperty("components").GetProperty("register").GetString());
+        // M3: a missing grant (db/15 not rerun after 19) makes readiness say the register is unavailable
+        try
+        {
+            await SqlFixture.Scalar<int>(F.MasterCs, $"REVOKE INSERT ON qa.RegisterRetiredIds FROM [{F.ApiLogin}]; SELECT 1");
+            await using var app = F.CreateFactory(listed);
+            var ready = await Read(await app.CreateClient().GetAsync("/api/health/ready"));
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, ready.Status);
+            Assert.Equal("unavailable", ready.Body.GetProperty("components").GetProperty("register").GetString());
+            Assert.Contains(ready.Body.GetProperty("warnings").EnumerateArray(), w => w.GetString()!.Contains("db/19, then db/15"));
+        }
+        finally { await SqlFixture.Scalar<int>(F.MasterCs, $"GRANT INSERT ON qa.RegisterRetiredIds TO [{F.ApiLogin}]; SELECT 1"); }
     }
 
     /// <summary>B4 (Astra M3): a station move dated before the machine's latest recorded change is refused as out of sequence.</summary>

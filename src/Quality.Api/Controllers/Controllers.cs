@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
 using Quality.Api.Infrastructure;
 using Quality.Core.Common;
 using Quality.Core.Entities;
@@ -30,6 +31,32 @@ public sealed class HealthController : ControllerBase
         var (status, dto) = await cache.GetAsync(() => Probe(master, router), ct);
         return StatusCode(status, dto);
     }
+
+    /// <summary>B7 (Astra M3): every register table and right the API uses (as db/15 grants them); one row per thing missing.</summary>
+    private const string RegisterGrantsSql = """
+        SELECT v.Obj + N' ' + v.Perm + ISNULL(N' (' + v.Col + N')', N'') AS [Value]
+        FROM (VALUES
+            (N'qa.RegisterStations', N'SELECT', NULL), (N'qa.RegisterDefects', N'SELECT', NULL),
+            (N'qa.RegisterModels', N'SELECT', NULL), (N'qa.RegisterModels', N'INSERT', NULL), (N'qa.RegisterModels', N'UPDATE', N'IsActive'),
+            (N'qa.RegisterDies', N'SELECT', NULL), (N'qa.RegisterDies', N'INSERT', NULL), (N'qa.RegisterDies', N'UPDATE', N'IsActive'),
+            (N'qa.UserStations', N'SELECT', NULL), (N'qa.UserStations', N'INSERT', NULL), (N'qa.UserStations', N'DELETE', NULL),
+            (N'qa.RegisterStationMachines', N'SELECT', NULL), (N'qa.RegisterStationMachines', N'INSERT', NULL), (N'qa.RegisterStationMachines', N'DELETE', NULL),
+            (N'qa.RegisterSubmissions', N'SELECT', NULL), (N'qa.RegisterSubmissions', N'INSERT', NULL), (N'qa.RegisterSubmissions', N'UPDATE', N'Status'),
+            (N'qa.RegisterSubmissions', N'UPDATE', N'Signature'),
+            (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL),
+            (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL),
+            (N'qa.ShiftCloses', N'SELECT', NULL), (N'qa.ShiftCloses', N'INSERT', NULL), (N'qa.ShiftCloses', N'UPDATE', NULL),
+            (N'qa.ShiftCovers', N'SELECT', NULL), (N'qa.ShiftCovers', N'INSERT', NULL),
+            (N'qa.ShiftAttendance', N'SELECT', NULL), (N'qa.ShiftAttendance', N'INSERT', NULL), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverAt'),
+            (N'qa.RegisterStationMachineHistory', N'SELECT', NULL), (N'qa.RegisterStationMachineHistory', N'INSERT', NULL),
+            (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
+            (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL)
+        ) v(Obj, Perm, Col)
+        WHERE OBJECT_ID(v.Obj, N'U') IS NULL
+           OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
+        UNION ALL
+        SELECT N'sys.sp_getapplock EXECUTE' WHERE ISNULL(HAS_PERMS_BY_NAME(N'sys.sp_getapplock', N'OBJECT', N'EXECUTE'), 0) = 0
+        """;
 
     /// <summary>Each check gets its own time limit and is NOT tied to the calling request: a caller that disconnects must not
     /// turn a healthy database into a cached "unavailable" for everybody (third full review).</summary>
@@ -74,7 +101,31 @@ public sealed class HealthController : ControllerBase
                     key, Quality.Core.Abstractions.DbErrors.SqlNumber(ex));
             }
         }
-        var ok = components.Values.All(v => v == "ok");
+        // B7 (Astra M3): when the register is switched on, its tables (db/19) and the API login's grants on them (db/15, rerun after
+        // 19) are checked under the API's own login, and sp_getapplock can be run: an install that skipped 19 or the rerun of 15
+        // is "unavailable" here instead of failing at the first entry. A switched-off register is reported as "off".
+        if (!HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>().Enabled) components["register"] = "off";
+        else if (components["master"] != "ok") components["register"] = "unavailable";
+        else
+        {
+            try
+            {
+                using var cts = new CancellationTokenSource(ProbeTimeout);
+                var missing = await master.Database.SqlQueryRaw<string>(RegisterGrantsSql).ToListAsync(cts.Token);
+                components["register"] = missing.Count == 0 ? "ok" : "unavailable";
+                if (missing.Count > 0)
+                {
+                    warnings.Add("register: its tables or the API login's rights on them are incomplete; run db/19, then db/15 again (see the database runbook).");
+                    HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError("Readiness: register schema or grants missing: {Missing}", string.Join(", ", missing));
+                }
+            }
+            catch (Exception ex)
+            {
+                components["register"] = "unavailable";
+                HttpContext.RequestServices.GetRequiredService<ILogger<HealthController>>().LogError(ex, "Readiness: the register check failed.");
+            }
+        }
+        var ok = components.Values.All(v => v is "ok" or "off");
         // Sixth Sonnet review: after a database restart the pools hold dead connections that would otherwise be discarded one
         // per failed use. Clearing them here (at most once per readiness period, 10 s) lets the API recover by itself quickly.
         if (connectFailed) Microsoft.Data.SqlClient.SqlConnection.ClearAllPools();
@@ -429,7 +480,7 @@ public sealed class AdminAnalysisDatasetsController : ApiControllerBase
 /// db/19: the paperless shop-floor register. Every call is scoped on the server by the account's register role (Operator,
 /// Quality Manager, plant Quality Manager, Management) and its shops and stations; nothing relies on the screen hiding a button.
 /// </summary>
-[ApiController, Route("api/register"), Authorize]
+[ApiController, Route("api/register"), Authorize, RegisterGate]
 public sealed class RegisterController : ApiControllerBase
 {
     private readonly Quality.Core.Register.RegisterService _svc;
@@ -491,6 +542,11 @@ public sealed class RegisterController : ApiControllerBase
     [HttpPost("submissions")]
     public async Task<IActionResult> Submit([FromBody] Quality.Core.Register.SubmitRequest r) =>
         Map(await _svc.SubmitAsync(Me, r), x => x.AlreadySubmitted ? Ok(x) : Created($"/api/register/submissions/{x.Submission.SubmissionId}", x));
+
+    /// <summary>B7 (Astra H1): settle an entry whose send the tablet could not confirm: the stored entry if it arrived, else the
+    /// id is retired so that a late send of it is refused.</summary>
+    [HttpPost("submissions/{id:guid}/retire")]
+    public async Task<IActionResult> Retire(Guid id) => Map(await _svc.RetireAsync(Me, id));
 
     [HttpGet("submissions/{id:guid}")]
     public async Task<IActionResult> Get(Guid id) => Map(await _svc.GetAsync(Me, id));
@@ -629,5 +685,18 @@ public sealed class RegisterController : ApiControllerBase
         if (stationCodes.Any(c => !known.Contains(c))) return ProblemFor(400, "station_not_found", "Unknown station.");
         await _store.SetUserStationsAsync(userId, stationCodes);
         return NoContent();
+    }
+}
+
+/// <summary>B7 (Astra H7): every register endpoint is refused (403, with the reason's code) while the register is switched off on
+/// this server, or for anyone outside the trial's participant list. The service checks again on submit.</summary>
+public sealed class RegisterGateAttribute : Microsoft.AspNetCore.Mvc.Filters.ActionFilterAttribute
+{
+    public override void OnActionExecuting(Microsoft.AspNetCore.Mvc.Filters.ActionExecutingContext ctx)
+    {
+        var options = ctx.HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>();
+        if (ctx.HttpContext.User.Identity?.IsAuthenticated != true) return;
+        if (options.Refusal(ctx.HttpContext.User.ToCurrentUser()) is { } off)
+            ctx.Result = new ObjectResult(new ProblemDetails { Status = 403, Title = off.Message, Extensions = { ["code"] = off.Code } }) { StatusCode = 403 };
     }
 }

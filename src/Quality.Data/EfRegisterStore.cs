@@ -261,6 +261,34 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task<Submission?> GetAsync(Guid id) => (await Load(_db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id))).FirstOrDefault();
 
+    private async Task<bool> IdLockAsync(Guid id)
+    {
+        var rc = (await _db.Database.SqlQueryRaw<int>(
+            "DECLARE @rc int; EXEC @rc = sys.sp_getapplock @Resource = {0}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000; SELECT @rc AS [Value];", $"qr-register-id:{id:D}").ToListAsync()).Single();
+        if (rc < 0) throw new RegisterShiftBusyException();
+        return (await _db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM qa.RegisterRetiredIds WHERE SubmissionId = {0}", id).ToListAsync()).Single() > 0;
+    }
+
+    public async Task<bool> HoldIdAsync(Guid id)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("HoldIdAsync runs inside the insert's transaction.");
+        return await IdLockAsync(id);
+    }
+
+    public async Task<(Submission? Held, bool Retired)> RetireIdAsync(Guid id, int userId, DateTime at)
+    {
+        await using (var tx = await _db.Database.BeginTransactionAsync())
+        {
+            var retired = await IdLockAsync(id);
+            var held = await _db.Set<RegisterSubmissionRow>().AsNoTracking().AnyAsync(x => x.SubmissionId == id);
+            if (!held && !retired)
+                await _db.Database.ExecuteSqlRawAsync("INSERT INTO qa.RegisterRetiredIds (SubmissionId, RetiredBy, RetiredAt) VALUES ({0}, {1}, {2})", id, userId, at);
+            await tx.CommitAsync();
+            if (!held) return (null, true);
+        }
+        return (await GetAsync(id), false);
+    }
+
     public async Task<bool> TryInsertAsync(Submission s)
     {
         await using var tx = await BeginAsync();

@@ -1,0 +1,9 @@
+Running tests from /home/user/rjwl-analysis/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64)
+/home/user/rjwl-analysis/src/Quality.Tests.Unit/bin/Debug/net10.0/Quality.Tests.Unit.dll (net10.0|x64) passed (1m 18s 558ms)
+
+Test run summary: Passed!
+  total: 506
+  failed: 0
+  succeeded: 506
+  skipped: 0
+  duration: 1m 18s 832ms
