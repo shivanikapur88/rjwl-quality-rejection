@@ -13,29 +13,29 @@
       "detail": "[]"
     },
     {
-      "name": "op59.gdc starts the shift at GDC-CAST (shift A, the first not closed on 2026-12-13)",
+      "name": "op59.gdc starts the shift at GDC-CAST (shift B, the first not closed on 2026-12-13)",
       "ok": true,
       "detail": ""
     },
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"4fc9f555-909c-41f8-9b2d-f5fa449f480b\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.3852722Z\",\"en"
+      "detail": "200 {\"id\":\"ed00ad41-9835-4ff3-a318-6b99aea6df72\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T08:39:22.4843008Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"81601940-fd3f-43ab-962e-e8f5fa0fdf35\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-12T05:15:01.4097118Z\",\"e"
+      "detail": "200 {\"id\":\"1e3a1ee4-4431-463f-9e69-e66b4d2388f3\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[4],\"startedAt\":\"2026-12-12T08:39:22.5199642Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"97a86ef3-92b5-4a0f-a401-6bd7237be3e0\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.4473253Z\",\"en"
+      "detail": "200 {\"id\":\"24004053-0bb3-4074-92da-99602c96a323\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T08:39:22.5548572Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"17538625-a1f6-47ea-a10b-b8a8b66fe869\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-12T05:15:01.4722497Z\",\"en"
+      "detail": "200 {\"id\":\"936fe4c5-afcb-4cc5-a76a-913ca4d9870d\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-13\",\"shiftCode\":\"B\",\"machineIds\":[],\"startedAt\":\"2026-12-12T08:39:22.6031073Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -245,7 +245,7 @@
     {
       "name": "R74 verifier (browser): the 3B weld row counts 2 bookings, 0 verified, 0 returned, 2 pending",
       "ok": true,
-      "detail": "Sun, 13 Dec 2026 | A | 3B | SYN-MODEL-R59 | Welding · Weld fault 1 | 2 | 0 | 0 | 2 | Open"
+      "detail": "Sun, 13 Dec 2026 | B | 3B | SYN-MODEL-R59 | Welding · Weld fault 1 | 2 | 0 | 0 | 2 | Open"
     },
     {
       "name": "R74 verifier (browser): each of the 2 weld bookings has a checkbox labelled by its booking",
@@ -295,7 +295,7 @@
     {
       "name": "verifier: the 3B rework row shows 2 operations from 2 bookings (R74: one weld per booking)",
       "ok": true,
-      "detail": "Sun, 13 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 2 Open"
+      "detail": "Sun, 13 Dec 2026 B 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 2 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",
@@ -390,7 +390,7 @@
     {
       "name": "verifier (browser): the 3B weld bookings are listed under Rework awaiting PASS/FAIL, each a punch of one weld told apart by its reference (R74, R75)",
       "ok": true,
-      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sun, 13 Dec 2026 · shift A · punched by Synthetic Maker Machining Booking 168c"
+      "detail": "Rework awaiting PASS/FAIL (2) Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change. Rework · Welding × 1 operation Awaiting verification Phenomenon: Weld fault 1 Booking point 3B · Machining CRAM · Rework 3B–4 MC-LINE · Sun, 13 Dec 2026 · shift B · punched by Synthetic Maker Machining Booking eefd"
     },
     {
       "name": "layout: r74_si_two_weld_punches fits the tablet without sideways scrolling",
@@ -435,7 +435,7 @@
     {
       "name": "R74 HOD (browser): the verified GDC row reads Total 2, Verified 2, Approved 0, Pending approval 2, Returned 0",
       "ok": true,
-      "detail": "Sun, 13 Dec 2026 | A | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 0 | 2 | 0 | Open"
+      "detail": "Sun, 13 Dec 2026 | B | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 0 | 2 | 0 | Open"
     },
     {
       "name": "no stray null/undefined on r74_hod_rows_before_approval_desktop.jpg",
@@ -470,7 +470,7 @@
     {
       "name": "R74 HOD (browser): after approval the row reads Total 2, Verified 2, Approved 2, Pending approval 0, Returned 0",
       "ok": true,
-      "detail": "Sun, 13 Dec 2026 | A | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 2 | 0 | 0 | Open"
+      "detail": "Sun, 13 Dec 2026 | B | 1 | SYN-MODEL-R59 | Rim Non Filling | 2 | 2 | 2 | 0 | 0 | Open"
     },
     {
       "name": "no script errors in the HOD session",

@@ -1,5 +1,30 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R80 check (12 Dec 2026): the owner's review of R79
+
+Built on R79 (`de1fb99`), isolated test instances only. The owner tested R79 on synthetic data and a disposable SQL Server and asked for three issues to be resolved before approving it: the tablet accepting a transfer of 100,000 (the server's limit is 99,999), a 32-day inclusive range passing the stated 31-day limit, and a paging test that failed when another test had booked on its day. Astra's decision on R78 stands: one supervised release-signed tablet on the isolated synthetic instance, yes, for diagnosis; plant-server installation, parallel running and live capture on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.
+
+What each issue became: [README.md](../../register/README.md), "Round R80". Before and after: `r80_before_after.txt`, with the R80 checks on R79's tablet and server and the isolation reproduction. No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`, `walkthrough_days.json`, `register_export_expected.json`) come from the full run on this branch. Only synthetic ids and the historical shift letter of the run's clock time differ from R79's run; the figures do not. The top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API). `screenshots/r80/` comes from `r80_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **265 of 265** (new `RegisterR80Tests` 1). On `de1fb99`'s server the range test fails at its first 32-day read: the summary answered 200. `R57_M1` now has a day of its own; on the old day, R57_H3 followed by R57_M1 in one database failed as the owner saw (`Expected [84c0…, 2b42…] Actual [3612…, 84c0…]`) |
+| `r80_workflow.js` (mocked server) | **3 of 3**; on R79's tablet code **0 of 3**. On R79 a transfer, rejection or rework of 100,000 and a leak test with no or an unreadable casting date kept Confirm on; the form's own check said nothing above 99,999 (only the browser's bound stopped it); a range of 41 days was asked for |
+| `r79_workflow.js` (mocked server) on R80 | **9 of 9** |
+| `b14_recovery.js` (staged release, r55–r67, r69–r80) | **169 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-13. A first full run stopped here once (a 30 s wait for the weld row's *Open* button after Rework PASS, in the step that opens the row again when the recorded line is not yet shown); recovery, walkthrough and the R80 checks had passed in it. The R59 screens alone, then a second full run, passed 123 of 123. Nothing R80 changed is on that path |
+| R59 reconciliation | totals as R79 |
+| R77 rehearsal (real API, own `QRR77_*` databases) | **33 of 33** |
+| Hindi (`i18n_check.js`) | 1003 screen sentences and 142 server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **e6caea095c191205** |
+| Password, plant-identifier, brand-name and name scans of every line added since `de1fb99` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (the 12 trial cases in the README) | **NOT RUN here**: it needs the physical tablet |
+
 ## R79 check (12 Dec 2026): Astra's review of R78
 
 Built on R78 (`3eb89c5`), isolated test instances only. Astra's decision on R78: fit for the supervised diagnostic tablet trial. One supervised release-signed tablet on the isolated synthetic instance: yes, for diagnosis, with mixed builds run separately. Plant-server installation, parallel running and live capture stay on hold, and the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant. Dashboard store version 49 and the B6 package were not touched.

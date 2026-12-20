@@ -1911,7 +1911,7 @@ public sealed class RegisterService
         var watermark = await _store.WatermarkAsync();
         var role = RoleOf(u);
         if (role is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewSummary>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
-        if (to < from || to.DayNumber - from.DayNumber > 31) return Fail<ReviewSummary>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        if (to < from || to.DayNumber - from.DayNumber > 30) return Fail<ReviewSummary>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
         status ??= _options.TwoLevel && role == RegisterRoles.PlantQualityManager ? SubmissionStatus.Verified : SubmissionStatus.Submitted;
         if (status is not (SubmissionStatus.Submitted or SubmissionStatus.Verified or SubmissionStatus.Returned)) return Fail<ReviewSummary>(ErrorKind.Validation, "status_invalid", "Choose entries awaiting verification, awaiting approval or returned.");
         const int cap = SummaryCap;
@@ -1979,7 +1979,7 @@ public sealed class RegisterService
         var readAt = Now;
         var watermark = await _store.WatermarkAsync();
         if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewRows>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
-        if (to < from || to.DayNumber - from.DayNumber > 31) return Fail<ReviewRows>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        if (to < from || to.DayNumber - from.DayNumber > 30) return Fail<ReviewRows>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
         IReadOnlyCollection<string>? stationCodes = null;
         if (!string.IsNullOrWhiteSpace(reviewGroup))
         {
@@ -2053,7 +2053,7 @@ public sealed class RegisterService
     {
         var readAt = Now;
         if (RoleOf(u) is not (RegisterRoles.QualityManager or RegisterRoles.PlantQualityManager)) return Fail<ReviewResolved>(ErrorKind.Forbidden, "not_reviewer", "The review summary is for verifiers and approvers.");
-        if (r.To < r.From || r.To.DayNumber - r.From.DayNumber > 31) return Fail<ReviewResolved>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
+        if (r.To < r.From || r.To.DayNumber - r.From.DayNumber > 30) return Fail<ReviewResolved>(ErrorKind.Validation, "range_invalid", "Choose a range of up to 31 days.");
         var ids = (r.Selected ?? []).Distinct().ToList();
         if (ids.Count == 0 || ids.Count > ResolveMax || ids.Contains(Guid.Empty))
             return Fail<ReviewResolved>(ErrorKind.Validation, "selected_invalid", $"Name between 1 and {ResolveMax} bookings.", ResolveMax.ToString(System.Globalization.CultureInfo.InvariantCulture));
