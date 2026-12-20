@@ -30,7 +30,7 @@ const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
 const { helpers: H62 } = require('./r62_workflow.js');
 const { uuid, date, until, summaryEntry, group, rej, mc, ctxOpts, makerPage, returnedView } = H;
-const { membersOf, receiptFor, entryOf } = H60;
+const { membersOf, receiptFor, entryOf, signed } = H60;   // R67: receipts carry decidedBy and digest
 const { regPage, newState, approveRow, twoRows, hodFixed, hodQueue, hodSection, rowOpen, SLOT, ARCHIVE } = H62;
 
 const FOREIGN = 'qr-reg-group-foreign:';
@@ -40,7 +40,7 @@ const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localS
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
 const tagOf = (id, items) => ({ groupId: id, count: items.length });   // R65 (Astra R64 H2): the group's note on each entry's decision
-const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, ...extra });
+const recorded = (id, items, extra = {}) => signed({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, ...extra });
 const cut = (id, items, decision = 'Approve') => `{"groupId":"${id}","decision":"${decision}","items":[{"submissionId":"${items[0].submissionId}","ver`;
 const INCOMPLETE = 'The server\'s answer was incomplete, so nothing was settled. The damaged record is kept on this tablet; press Check the damaged group again.';
 const NOT_CONFIRMED = 'The server answered, but the answer could not be confirmed as the receipt for this group. The group is kept on this tablet; press Check the pending group.';
@@ -133,8 +133,8 @@ async function h2_valid_receipt_clears(browser, base) {
     [881322, id => recorded(id, items, { entries: [], outOfScope: true }), 'This group was recorded. You can no longer see its entries. The damaged record was set aside on this tablet.'],
     // R64 (Astra R63 H3): a Verify receipt settles a damaged record only when its text says Verify, or no longer says a decision
     // (a Verify receipt for a record that still reads "Approve" is kept: see r64_workflow h3_contradictory_receipts_kept)
-    [881323, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', 'Verify'],
-    [881324, id => ({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', null],
+    [881323, id => signed({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', 'Verify'],
+    [881324, id => signed({ ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) }), 'Recorded: this group of 2 bookings had been verified as correct entries by you. The damaged record was set aside on this tablet.', null],
   ]) {
     const id = uuid(n), text = decision === null ? `{"groupId":"${id}","deci` : cut(id, items, decision);
     const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: answer(c.id) }) });

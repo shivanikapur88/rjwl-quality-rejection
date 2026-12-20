@@ -1,5 +1,45 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R67 check (10 Dec 2026): Astra's review of R66
+
+Astra found R66 fit for the isolated synthetic rehearsal and one supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R67", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section L.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `r59_screens.json`, `r59_reconciliation.json`, `screenshots/` except the round folders) come from the full run on this branch. `screenshots/r67/` comes from `r67_workflow.js` with `R6X_SHOTS` set (mocked server): a result whose answer was lost (network, server error, storage failure kept in memory), the banner after a reload and on the Morning tab, no banner for another signer, the stored decision for case (a) ("PASS was recorded on v1. Version 2 is awaiting a result."), case (b) and a disagreeing history kept unconfirmed, History showing the server's binding, "Binding unknown" with its reason in English and Hindi, a damaged group whose members and items disagree, a receipt from another signer kept pending, and a changed or empty slot never archived. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit | **638 pass** |
+| Integration on SQL Server (adds `RegisterR67Tests`, 5; `R59_S1`, `R61` readiness and `R66_H1` updated for db/27) | **229 of 230** in the full run; the one failure, `Round5Tests.Readiness_reports_…_log_why_a_shop_is_unavailable`, asserts log entries and failed only because that run switched logging off (`Logging__LogLevel__Default=None`); rerun with logging on: Round5 **5 of 5**. `R59_S1`, `R66_` and `R67_` on the final build: **10 of 10** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API, synthetic rows) | pass |
+| Mocked screen checks `r55`–`r67_workflow` | 4, 7, 7, 9, 8, 4, 12, 10, 11, 7, 11, 10 and **15** pass |
+| `b14_recovery.js` (now with `r67_workflow`) | pass, 79 lines, no FAIL |
+| Rehearsal mock-up (`booking_preview.js`, name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --check`) | 14 files, bundle f280ea8df34a5ad4 |
+| Hindi (`i18n_check.js`) | 871 screen sentences and 138 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1350) |
+| db/27 | run twice on a master database: completes, the second run changes nothing; `R59_S1` checks readiness reports the db/26 trigger until db/27 runs and nothing afterwards, and again after db/26 is rerun or the trigger switched off |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R66 | 0 hits: no password; plant terms 0; brand names none (the brand list's matches are file paths); staff names none |
+
+### R66 findings: before and after (`r67_before_after.txt`)
+
+| Check | On R66 (`fa32fce`) | On this branch |
+|---|---|---|
+| R67 server tests H2, H4, M1, M2, M3 | 5 of 5 fail (H4: a result bound to an amendment approved after it was trusted as a replay; M2: the 51-link result was refused with 500) | 5 of 5 pass |
+| R67 screen checks (H1 ×4, H2 ×4, H3, L1, M1 ×3, M4 ×2) on the R66 tablet code | 15 of 15 fail | 15 of 15 pass |
+
+### Found and fixed during verification
+
+- **Review summary and Approved bookings:** the H4 test first asserted the review row of an approved booking; the summary lists only Submitted, Verified and Returned bookings, so the binding of an approved booking is asserted through `outcomes` and the stored-results list instead.
+- **R67_H2 punch:** a Matrix payload is not a rejection; the test now punches a rejection.
+- **Earlier mocked checks:** group receipts in `r60`, `r62`–`r66` now carry `decidedBy` and `digest`, and confirming replies carry `outcomes`. In `r66`, a stored decision with neither `outcome` nor `outcomes` is now "Still not confirmed" (R66 fell back to the raw decisions), and `outcome_binding_unknown` takes the reason as its third argument.
+
+### Observation (not a defect)
+
+- `r59_reconciliation.json` shows a GDC total of 106 (earlier rounds: 2). The walkthrough books its own synthetic shifts A, B and C on today's production date, and this run fell in shift A, so the R59 screens' shift-A reconciliation also counted the walkthrough's shift-A GDC bookings. The register and the DPR agree on every measure, and the 14 R59 bookings are the same as before.
+
 ## R66 check (9 Dec 2026): Astra's review of R65
 
 Astra found R65 fit for an isolated synthetic rehearsal and one supervised synthetic tablet trial. Plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R66", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section K.

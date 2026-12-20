@@ -239,7 +239,7 @@ public sealed partial class RegisterTests
             const string oneOutcome = "qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)";
             const string route = "qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)";   // R61
             const string effective = "qa.RegisterDecisions EffectiveSubmissionId EffectiveVersion CK_RegisterDecisions_Effective (db/25)";   // R65
-            const string binding = "qa.TR_RegisterDecisions_EffectiveBinding (db/26)";   // R66
+            const string binding = "qa.TR_RegisterDecisions_EffectiveBinding (db/27)";   // R66; R67: db/27's text
             Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, binding, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             // R60 (Astra R59-revised H1): readiness also names the one-outcome index until db/23 has run
@@ -253,17 +253,28 @@ public sealed partial class RegisterTests
             Assert.Equal([effective, binding], await Missing());
             // R66 (Astra R65 M6): db/26 needs db/25 first (50260, nothing changed)
             Assert.Equal(50260, (await Assert.ThrowsAsync<SqlException>(() => SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66"))).Number);
+            // R67 (Astra R66 M2): and so does db/27 (50270, nothing changed)
+            Assert.Equal(50270, (await Assert.ThrowsAsync<SqlException>(() => SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67"))).Number);
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));   // safe to run again
             // R66 (Astra R65 M6): and the binding trigger until db/26 has run
             Assert.Equal([binding], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));   // safe to run again
+            // R67 (Astra R66 M2): db/26's trigger (walk cut at 50 links) is reported until db/27 replaces it
+            Assert.Equal([binding], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));   // safe to run again
             Assert.Empty(await Missing());
-            // a binding trigger switched off, or of another text, is reported until db/26 puts it back
+            // and db/26 run again afterwards puts its own text back: reported until db/27 runs again
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
+            Assert.Equal([binding], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));
+            Assert.Empty(await Missing());
+            // a binding trigger switched off, or of another text, is reported until db/27 puts it back
             await SqlFixture.Scalar<int>(cs, "DISABLE TRIGGER qa.TR_RegisterDecisions_EffectiveBinding ON qa.RegisterDecisions; SELECT 1");
             Assert.Equal([binding], await Missing());
-            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));
             Assert.Empty(await Missing());
             await using (var alter = new SqlConnection(cs))
             {
@@ -271,7 +282,7 @@ public sealed partial class RegisterTests
                 await SqlFixture.Exec(alter, "ALTER TRIGGER qa.TR_RegisterDecisions_EffectiveBinding ON qa.RegisterDecisions AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON; END");
             }
             Assert.Equal([binding], await Missing());
-            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "26_upgrade_master_register_r66")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "27_upgrade_master_register_r67")));
             Assert.Empty(await Missing());
             // R65 (Astra R64): the route column by the shape db/24 checks (nvarchar(20) NULL): a wider column with the right rule is
             // reported (R64 readiness checked only that the column existed), and db/24 refuses to mark it done (50242)

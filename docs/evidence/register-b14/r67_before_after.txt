@@ -1,0 +1,44 @@
+R67 before/after: the new R67 tests run against R66 code (fa32fce) and against R67.
+
+Method: a separate git worktree at fa32fce received only the R67 test file (written so it compiles
+against R66: reason strings and the receipt digest are computed inside the test). Production logic
+and database scripts were left at R66 (no db/27). Synthetic fixtures only.
+
+BEFORE (R66 code, fa32fce)
+Integration (R67_): total 5, failed 5, passed 0
+  R67_H4_a_result_is_bound_only_to_the_work_in_force_when_it_was_recorded
+          expected (Conflict, outcome_binding_unknown), got (OK): a PASS bound to an amendment that
+          was still pending when the result was recorded, and approved the next day, was trusted
+          and answered as a replay bound to that amendment
+  R67_H2_every_recorded_result_is_returned_with_its_own_binding
+          no `outcomes` on the booking: after a PASS on v1 and a correction to v2, the only
+          answer was `outcome` = null, so the v1 PASS could not be shown
+  R67_M1_every_group_receipt_carries_the_signer_and_the_request_digest
+          no `decidedBy` or `digest` on the group receipt
+  R67_M2_a_result_against_an_amendment_51_links_down_is_recorded
+          500 server_error: the db/26 trigger (Depth < 50) refused a valid result bound to an
+          amendment 51 links down the booking's own chain (SQL 50263); the 50-link result was recorded
+  R67_M3_the_upgrade_lists_a_binding_to_another_bookings_amendment
+          Could not find stored procedure 'qa.RegisterUnresolvedBindings' (R66 had only a count,
+          and that count omitted the cross-booking row)
+
+AFTER (R67)
+Integration (R67_): total 5, failed 0, passed 5
+R59_S1, R66_ (args now carry the reason) and R67_ together: total 10, passed 10
+
+Screen checks (tools/register/e2e/r67_workflow.js, mocked server, synthetic) against the R66 tablet code
+(fa32fce register.js, i18n.js, outbox.js, sw.js from git archive), same mocks: 0 of 15 pass, 15 fail
+  h1_network_failure_panel, h1_storage_failure_in_memory, h1_server_error_panel, h1_reload_same_signer_only
+    (a PASS/FAIL whose answer was lost was not kept: no "Result not confirmed" panel, nothing after reload)
+  h2_case_a_v1_pass_then_v2, h2_case_b_outcome_without_history, h2_outcomes_decisions_disagree,
+  h2_recorded_differently_said (the check read only `outcome`: a v1 PASS after a correction to v2 was said as
+    nothing recorded; an `outcome` with no decision history was said as recorded)
+  h3_history_server_binding (History formatted the raw stored number: "Binding unknown — HOD reconciles" where the
+    server resolved the binding, and the reverse)
+  l1_reason_wording (no reason sentence; the old wording asserted the result was recorded before the amendment)
+  m1_members_vs_items, m1_receipt_signer_digest, sha256_vectors (a damaged group's members were ignored; an out-of-
+    scope receipt with a contradictory signer was accepted; no digest)
+  m4_slot_changed_during_confirmation, m4_empty_slot_archive (the archive reported success for a record that changed
+    during confirmation, and "already archived" without finding the archive)
+
+After (R67 tablet code, bundle f280ea8df34a5ad4): 15 of 15 pass; b14_recovery.js (r55-r67 and the staged release): 79 PASS, 0 FAIL

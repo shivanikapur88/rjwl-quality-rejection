@@ -31,7 +31,7 @@ const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
 const { helpers: H62 } = require('./r62_workflow.js');
 const { uuid, date, until, summaryEntry, rej, mc } = H;
-const { membersOf, receiptFor, entryOf } = H60;
+const { membersOf, receiptFor, entryOf, signed } = H60;   // R67: receipts carry decidedBy and digest
 const { regPage, newState, twoRows, rowOpen, SLOT, ARCHIVE } = H62;
 
 const FOREIGN = 'qr-reg-group-foreign:';
@@ -42,7 +42,7 @@ const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localS
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
 const tagOf = (id, items) => ({ groupId: id, count: items.length });   // R65 (Astra R64 H2): the group's note on each entry's decision
-const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra });
+const recorded = (id, items, extra = {}) => signed({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra });
 // R65 (Astra R64 M1): "reconcile" is historical with the basis "decision_notes", as the server sends it
 const RECONCILE_BASIS = { historical: true, basis: 'decision_notes' };
 const bare = (id, settled, extra = {}) => ({ groupId: id, settled, decision: null, replayed: false, entries: [], members: null, outOfScope: false, historical: false, basis: null, ...extra });
@@ -302,7 +302,9 @@ async function m4_effective_rework_shown(browser, base) {
     const v = [amended, plain].find(x => x.submission.submissionId === c.id), b = c.body;
     return { ...v, submission: { ...v.submission, decisions: [...v.submission.decisions, { versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, note: null,
       effectiveId: b.effectiveId || c.id, effectiveVersion: b.effectiveId ? b.effectiveVersion : b.version }] }, effective: b.effectiveId ? v.effective : null,
-      outcome: { versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version } };
+      outcome: { versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version },
+      // R67 (Astra R66 H2): and every result recorded on the booking (`outcomes`), which must agree
+      outcomes: [{ versionNo: b.version, decision: b.decision, decidedBy: 42, decidedAt: `${date}T10:00:00Z`, binding: b.effectiveId ? 'amendment' : 'booking', boundId: b.effectiveId || c.id, boundVersion: b.effectiveId ? b.effectiveVersion : b.version, reason: null }] };
   };
   await page.route('**/api/register/submissions/*/decision', route => {
     const c = { id: route.request().url().split('/').slice(-2)[0], body: JSON.parse(route.request().postData() || '{}') };

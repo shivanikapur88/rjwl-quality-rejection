@@ -29,7 +29,7 @@ const assert = require('node:assert/strict');
 const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
 const { uuid, date, until, summaryEntry, group, rej, mc, ctxOpts } = H;
-const { membersOf, receiptFor, entryOf } = H60;
+const { membersOf, receiptFor, entryOf, signed } = H60;   // R67: receipts carry decidedBy and digest
 
 const SLOT = 'qr-reg-group-pending:', ARCHIVE = 'qr-reg-group-damaged:';
 const shifts = [['S1', '06:00:00'], ['S2', '18:00:00']].map(([shiftCode, startTime]) => ({ shiftCode, startTime }));
@@ -156,7 +156,7 @@ async function h1_marker_refusal_clears(browser, base) {
 async function h1_role_change_receipt(browser, base) {
   const a = [summaryEntry(1121, rej('Synthetic Defect A')), summaryEntry(1122, rej('Synthetic Defect A'))];
   const st = newState({ summary: () => twoRows(a, []), answer: (c, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } }
-    : { json: { groupId: c.body.groupId, decision: c.body.decision, replayed: true, entries: [], members: membersOf(c.body.items), outOfScope: true } } });
+    : { json: signed({ groupId: c.body.groupId, decision: c.body.decision, replayed: true, entries: [], members: membersOf(c.body.items), outOfScope: true }) } });
   const { context, page } = await regPage(browser, base, st, { user: 43 });
   try {
     await approveRow(page, 'Synthetic Defect A', 2);
@@ -252,7 +252,7 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
   {
     const items = a.map(e => ({ submissionId: e.submissionId, version: 1 }));
     const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } }
-      : { json: { groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', { groupId: c.id, count: items.length })), members: membersOf(items), outOfScope: false } } });
+      : { json: signed({ groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', { groupId: c.id, count: items.length })), members: membersOf(items), outOfScope: false }) } });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: cut(idR) } });
     try {
       await page.getByText('Damaged group record').waitFor({ timeout: 4000 });

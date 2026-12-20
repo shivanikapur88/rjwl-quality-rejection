@@ -155,7 +155,7 @@ public sealed partial class RegisterTests
         await using var c = new SqlConnection(cs); await c.OpenAsync();
         await using var cmd = new SqlCommand(readiness, c);
         await using var rd = await cmd.ExecuteReaderAsync();
-        while (await rd.ReadAsync()) if (rd.GetString(0).Contains("(db/2", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/24)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/25)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/26)", StringComparison.Ordinal)) list.Add(rd.GetString(0)); // db/24, db/25 and db/26 are not run on these scratch databases
+        while (await rd.ReadAsync()) if (rd.GetString(0).Contains("(db/2", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/24)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/25)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/26)", StringComparison.Ordinal) && !rd.GetString(0).Contains("(db/27)", StringComparison.Ordinal)) list.Add(rd.GetString(0)); // db/24 to db/27 are not run on these scratch databases
         return list;
     }
 

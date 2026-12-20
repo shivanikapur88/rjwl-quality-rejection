@@ -42,7 +42,7 @@ const { helpers: H60 } = require('./r60_workflow.js');
 const { helpers: H62 } = require('./r62_workflow.js');
 const { helpers: H65 } = require('./r65_workflow.js');
 const { uuid, date, until, summaryEntry, rej, mc } = H;
-const { membersOf, receiptFor, entryOf, groupNote } = H60;
+const { membersOf, receiptFor, entryOf, groupNote, signed } = H60;   // R67: receipts carry decidedBy and digest
 const { regPage, newState, twoRows, rowOpen, signIn, signOut, SLOT, ARCHIVE } = H62;
 const { booked, confirmed, toastAfter, stored, under, itemsOf, emptySummary } = H65;
 
@@ -177,14 +177,15 @@ async function h2_check_stored_decision(browser, base) {
   const stored1 = (d) => ({ ...amendedRow(), submission: { ...amendedRow().submission, decisions: [...amendedRow().submission.decisions, ...d] }, awaiting: null });
   // the server's `outcome`: the result stored for the current version with its binding (null: none)
   const outcome = (decision, by, binding, boundId, boundVersion, at = '10:00') => ({ versionNo: 1, decision, decidedBy: by, decidedAt: `${date}T${at}:00Z`, binding, boundId, boundVersion });
+  // R67 (Astra R66 H2): with `outcomes` (every result recorded, one per version), which the check reads the pressed version from
   const gets = [
-    () => ({ json: { ...stored1([{ versionNo: 1, decision: 'ReworkPass', decidedBy: 42, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: amendId, effectiveVersion: 2 }]), outcome: outcome('ReworkPass', 42, 'amendment', amendId, 2) } }),
-    () => ({ json: { ...stored1([{ versionNo: 1, decision: 'ReworkFail', decidedBy: 44, decidedAt: `${date}T10:05:00Z`, note: null }]), outcome: outcome('ReworkFail', 44, 'unknown', null, null, '10:05') } }),
-    () => ({ json: { ...amendedRow(), outcome: null } }),
+    () => ({ json: { ...stored1([{ versionNo: 1, decision: 'ReworkPass', decidedBy: 42, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: amendId, effectiveVersion: 2 }]), outcome: outcome('ReworkPass', 42, 'amendment', amendId, 2), outcomes: [outcome('ReworkPass', 42, 'amendment', amendId, 2)] } }),
+    () => ({ json: { ...stored1([{ versionNo: 1, decision: 'ReworkFail', decidedBy: 44, decidedAt: `${date}T10:05:00Z`, note: null }]), outcome: outcome('ReworkFail', 44, 'unknown', null, null, '10:05'), outcomes: [outcome('ReworkFail', 44, 'unknown', null, null, '10:05')] } }),
+    () => ({ json: { ...amendedRow(), outcome: null, outcomes: [] } }),
     () => ({ status: 500, json: { title: 'Synthetic: the server had a problem.' } }),
     () => ({ json: { ...amendedRow(), submission: { ...amendedRow().submission, submissionId: uuid(991652) } } }),
-    () => ({ json: { ...amendedRow(), outcome: outcome('ReworkPass', 42, 'amendment', null, 2) } }),                        // malformed
-    // a server that sends no `outcome`: read from the booking's decisions
+    () => ({ json: { ...amendedRow(), outcome: outcome('ReworkPass', 42, 'amendment', null, 2), outcomes: [] } }),          // malformed
+    // a server that sends no `outcome` (nor `outcomes`): R67 (Astra R66 H2) never reads the raw decisions alone: not confirmed
     () => ({ json: stored1([{ versionNo: 1, decision: 'ReworkPass', decidedBy: 42, decidedAt: `${date}T10:00:00Z`, note: null, effectiveId: amendId, effectiveVersion: 2 }]) }),
   ];
   const { st, context, page, row } = await siPage(browser, base, () => [amendedRow()], () => ({ json: {} }), (id, n) => gets[n - 1]());
@@ -224,8 +225,8 @@ async function h2_check_stored_decision(browser, base) {
     await dlg.getByText(/^The stored decision could not be read: the stored result could not be read\./).waitFor({ timeout: 2000 });
     await page.locator('#dlgOk').click();
     await check(7);
-    await dlg.getByText(`Recorded against amendment ${amendId.slice(0, 8)} v2.`).waitFor({ timeout: 2000 });
-    await dlg.getByText('This is the result you pressed: it is recorded.').waitFor({ timeout: 2000 });
+    await dlg.getByText(/^Still not confirmed: the stored records of this booking disagree/).waitFor({ timeout: 2000 });
+    assert.equal(await dlg.getByText('This is the result you pressed: it is recorded.').count(), 0);
     await page.locator('#dlgOk').click();
     assert.equal(await page.getByText(/^Rework PASS recorded/).count(), 0);
     assert.deepEqual(st.errors, []);
@@ -234,10 +235,11 @@ async function h2_check_stored_decision(browser, base) {
 
 /** H2: outcome_binding_unknown is a refusal, said with its values, in English and in Hindi. */
 async function h2_binding_unknown_said(browser, base) {
-  const refusal = { status: 409, json: { code: 'outcome_binding_unknown', title: 'Synthetic server sentence (not shown: the register\'s own words are).', args: ['PASS', '1'] } };
+  // R67 (Astra R66 L1): args [PASS|FAIL, version, reason] ('' when the server does not know why)
+  const refusal = { status: 409, json: { code: 'outcome_binding_unknown', title: 'Synthetic server sentence (not shown: the register\'s own words are).', args: ['PASS', '1', ''] } };
   const { st, context, page, row } = await siPage(browser, base, () => [amendedRow()], () => refusal);
   const dlg = page.locator('#dlg');
-  const EN = 'Binding unknown: a PASS result is already recorded for version 1, but not which booking it was recorded against. Nothing was recorded now. The HOD reconciles it against the review list.';
+  const EN = 'A PASS result is already recorded for version 1, but the booking and version it was recorded against could not be established. Nothing was recorded now. Binding unknown — HOD reconciles.';
   try {
     await row('Synthetic face fault (amended)').getByRole('button', { name: 'Rework FAIL' }).click();
     await toastAfter(page, () => page.locator('#dlgOk').click(), EN, 'outcome_binding_unknown');
@@ -252,7 +254,7 @@ async function h2_binding_unknown_said(browser, base) {
     const fail = page.getByRole('button', { name: 'रीवर्क फेल' });
     await fail.waitFor({ timeout: 4000 });
     await fail.click();
-    await toastAfter(page, () => page.locator('#dlgOk').click(), 'बाइंडिंग पता नहीं: वर्ज़न 1 का PASS नतीजा पहले से दर्ज है, पर यह पता नहीं कि वह किस बुकिंग पर दर्ज हुआ था। अभी कुछ भी दर्ज नहीं हुआ। HOD समीक्षा सूची से इसका मिलान करेंगे।', 'in Hindi');
+    await toastAfter(page, () => page.locator('#dlgOk').click(), 'वर्ज़न 1 का PASS नतीजा पहले से दर्ज है, पर वह किस बुकिंग और किस वर्ज़न पर दर्ज हुआ था, यह तय नहीं हो सका। अभी कुछ भी दर्ज नहीं हुआ। किस बुकिंग पर दर्ज हुआ, पता नहीं — HOD मिलान करेंगे।', 'in Hindi');
     await shot(page, 'h2_binding_unknown_said_hindi');
     assert.equal(st.decided.length, 2);
     assert.deepEqual(st.errors, []);
@@ -361,7 +363,7 @@ async function h3_matching_receipt_clears(browser, base) {
   }
   // the damaged record's read-only lookup: entries whose notes differ keep it; one note shared by every entry sets it aside
   const id = uuid(881694), text = `{"groupId":"${id}","decision":"Approve","items":[{"submissionId":"${items[0].submissionId}","ver`;
-  const rec = (notes) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, members: membersOf(items), outOfScope: false, historical: false, basis: null,
+  const rec = (notes) => signed({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, members: membersOf(items), outOfScope: false, historical: false, basis: null,
     entries: notedEach({ groupId: id, decision: 'Approve', items }, notes) });
   const answers = [rec([groupNote(id, 2), groupNote(id, 2) + ': Synthetic other']), rec([groupNote(id, 2) + ': Synthetic one', groupNote(id, 2) + ': Synthetic two']), rec([groupNote(id, 2), groupNote(id, 2)])];
   const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => ({ json: answers[n - 1] }) });

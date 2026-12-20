@@ -10,6 +10,37 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R67 (Astra R66 H1, H2, H3, L1, M4): a rework result whose reply was lost (kept on this tablet until checked), the stored
+    // result read per version, the binding said as the server established it (with why it is unknown), a kept group record that
+    // changed while it was being confirmed
+    "A {0} result is already recorded for version {1}, but the booking and version it was recorded against could not be established. Nothing was recorded now.": "वर्ज़न {1} का {0} नतीजा पहले से दर्ज है, पर वह किस बुकिंग और किस वर्ज़न पर दर्ज हुआ था, यह तय नहीं हो सका। अभी कुछ भी दर्ज नहीं हुआ।",
+    "Binding unknown — HOD reconciles.": "किस बुकिंग पर दर्ज हुआ, पता नहीं — HOD मिलान करेंगे।",
+    "Binding not confirmed": "किस बुकिंग पर दर्ज हुआ, इसकी पुष्टि नहीं",
+    "The stored booking and version are not this booking at that version, nor a version of one of its own amendments.": "दर्ज बुकिंग और वर्ज़न न तो उस वर्ज़न पर यही बुकिंग है, न इसके अपने किसी संशोधन का कोई वर्ज़न।",
+    "The stored booking and version were not the work in force when the result was recorded.": "नतीजा दर्ज होते समय दर्ज बुकिंग और वर्ज़न लागू काम नहीं थे।",
+    "It was recorded before the register kept that, after an amendment of the booking had been approved.": "यह तब दर्ज हुआ जब रजिस्टर यह नहीं रखता था, और बुकिंग का एक संशोधन मंज़ूर हो चुका था।",
+    "The recorded order of its approvals and this result disagrees with their recorded times.": "इसकी मंज़ूरियों और इस नतीजे का दर्ज क्रम उनके दर्ज समय से मेल नहीं खाता।",
+    "Rework result not confirmed": "रीवर्क नतीजे की पुष्टि नहीं हुई",
+    "You pressed Rework {0} on version {1} of {2} (entry {3}) at {4}, against {5}. The server did not confirm it, so it may or may not be recorded. Check it before recording it again.": "आपने {4} पर {2} (एंट्री {3}) के वर्ज़न {1} पर, {5} पर, रीवर्क {0} दबाया था। सर्वर ने इसकी पुष्टि नहीं की, इसलिए यह दर्ज हुआ हो भी सकता है और नहीं भी। दोबारा दर्ज करने से पहले इसे जाँचें।",
+    "A rework result kept on this tablet cannot be read, so it cannot be checked here. Ask the HOD to check the review list; its text stays on this tablet.": "इस टैबलेट पर रखा एक रीवर्क नतीजा पढ़ा नहीं जा सकता, इसलिए यहाँ जाँचा नहीं जा सकता। HOD से समीक्षा सूची जाँचने को कहें; इसका टेक्स्ट इसी टैबलेट पर रहता है।",
+    "No reply came back from the server (the network failed, or it took too long), so this tablet does not know whether the result was recorded. Do not record it again before checking.": "सर्वर से कोई जवाब नहीं आया (नेटवर्क टूट गया, या बहुत देर लगी), इसलिए इस टैबलेट को पता नहीं कि नतीजा दर्ज हुआ या नहीं। जाँचे बिना इसे दोबारा दर्ज न करें।",
+    "The server had a problem ({0}) and did not say whether the result was recorded, so this tablet does not say it was. Do not record it again before checking.": "सर्वर में समस्या हुई ({0}) और उसने नहीं बताया कि नतीजा दर्ज हुआ या नहीं, इसलिए यह टैबलेट नहीं कहता कि वह दर्ज हुआ। जाँचे बिना इसे दोबारा दर्ज न करें।",
+    "What you pressed is kept on this tablet under your sign-in and shown on every screen until a check finds what is stored for that version.": "आपने जो दबाया, वह इस टैबलेट पर आपके साइन-इन के तहत रखा गया है और हर स्क्रीन पर तब तक दिखेगा जब तक जाँच से पता न चले कि उस वर्ज़न के लिए क्या दर्ज है।",
+    "This tablet could not keep what you pressed in its storage, so it is shown only until the register is reloaded. Check it now.": "यह टैबलेट आपका दबाया हुआ अपनी स्टोरेज में नहीं रख सका, इसलिए यह रजिस्टर दोबारा लोड होने तक ही दिखेगा। इसे अभी जाँचें।",
+    "Still not confirmed: the stored records of this booking disagree, so this tablet cannot say what was recorded. Ask the HOD before recording anything.": "अब भी पुष्टि नहीं: इस बुकिंग के दर्ज रिकॉर्ड आपस में मेल नहीं खाते, इसलिए यह टैबलेट नहीं बता सकता कि क्या दर्ज हुआ। कुछ भी दर्ज करने से पहले HOD से पूछें।",
+    "Recorded {0}.": "{0} दर्ज।",
+    "This result of yours is recorded, but the booking it was recorded against could not be established. The HOD reconciles it against the review list; do not record it again.": "आपका यह नतीजा दर्ज है, पर वह किस बुकिंग पर दर्ज हुआ था, यह तय नहीं हो सका। HOD समीक्षा सूची से इसका मिलान करेंगे; इसे दोबारा दर्ज न करें।",
+    "{0} was recorded on v{1}. Version {2} is awaiting a result.": "वर्ज़न {1} पर {0} दर्ज हुआ था। वर्ज़न {2} का नतीजा अभी बाकी है।",
+    "{0} was recorded on v{1}. Version {2} has its own result: Rework {3}, recorded by {4} at {5}.": "वर्ज़न {1} पर {0} दर्ज हुआ था। वर्ज़न {2} का अपना नतीजा है: रीवर्क {3}, {4} ने {5} पर दर्ज किया।",
+    "Nothing was recorded on version {0}: it is still awaiting PASS/FAIL. Record it again from the list.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ: इसका PASS/FAIL अभी बाकी है। सूची से इसे फिर से दर्ज करें।",
+    "Nothing was recorded on version {0}. The booking was corrected since: version {1} is awaiting a result.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ। तब से बुकिंग सुधारी गई है: वर्ज़न {1} का नतीजा अभी बाकी है।",
+    "Nothing was recorded on version {0}. The booking was corrected since: version {1} has its own result, Rework {2}, recorded by {3} at {4}.": "वर्ज़न {0} पर कुछ भी दर्ज नहीं हुआ। तब से बुकिंग सुधारी गई है: वर्ज़न {1} का अपना नतीजा है, रीवर्क {2}, {3} ने {4} पर दर्ज किया।",
+    "This check found what is stored for the version you pressed, so it is no longer listed as not confirmed on this tablet.": "इस जाँच से पता चल गया कि आपके दबाए वर्ज़न के लिए क्या दर्ज है, इसलिए अब यह इस टैबलेट पर \"पुष्टि नहीं\" में नहीं दिखेगा।",
+    "It stays listed on this tablet as not confirmed. Check it again later, or ask the HOD.": "यह इस टैबलेट पर \"पुष्टि नहीं\" में दिखता रहेगा। बाद में फिर जाँचें, या HOD से पूछें।",
+    "The kept record changed while you were confirming. Nothing was archived. Review it again.": "आपके पुष्टि करते समय रखा गया रिकॉर्ड बदल गया। कुछ भी अलग नहीं रखा गया। इसे फिर से देखें।",
+    "The kept record is no longer on this tablet and no archived copy of it was found, so nothing was confirmed. Review the screen again.": "रखा गया रिकॉर्ड अब इस टैबलेट पर नहीं है और उसकी अलग रखी गई कोई प्रति नहीं मिली, इसलिए किसी बात की पुष्टि नहीं हुई। स्क्रीन फिर से देखें।",
+    "The kept record changed while it was being checked. Nothing was archived. Review it again.": "जाँच के दौरान रखा गया रिकॉर्ड बदल गया। कुछ भी अलग नहीं रखा गया। इसे फिर से देखें।",
+    "The group had already been set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.": "ग्रुप पहले ही HOD द्वारा मिलान किया हुआ मानकर अलग रखा जा चुका था; उसका रिकॉर्ड इस टैबलेट पर रखा गया है। कुछ नहीं भेजा गया। आप फिर से फ़ैसला कर सकते हैं।",
     // R66 (Astra R65 H2, H3, H4): a rework result said as recorded only when the reply confirms it, the stored result checked, the
     // binding of a recorded result shown (or "unknown"), a group record that contradicts itself
     "Result not confirmed": "नतीजे की पुष्टि नहीं हुई",
@@ -1353,6 +1384,9 @@ const I18N = (() => {
     [/^(.+) machine (\d+): (\d+) rejects without a production count, left out$/, m => `${m[1]} मशीन ${m[2]}: ${m[3]} रिजेक्ट, प्रोडक्शन गिनती नहीं, शामिल नहीं`],
     [/^As it stood at (.+) UTC \(later amendments not applied\)$/, m => `${m[1]} UTC की स्थिति (बाद के संशोधन शामिल नहीं)`],
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
+    // R67 (Astra R66 L1): the server's sentence for a result whose booking and version could not be established, with the reason
+    // sentence when the server knows it
+    [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), but the booking and version it was recorded against could not be established\.(?: (.+?))? Binding unknown: the HOD reconciles it against the review list\. Nothing was recorded now\.$/, m => `वर्ज़न ${m[1]} का ${m[2]} नतीजा पहले से दर्ज है, पर वह किस बुकिंग और किस वर्ज़न पर दर्ज हुआ था, यह तय नहीं हो सका।${m[3] ? ' ' + (Object.prototype.hasOwnProperty.call(HI, m[3]) ? HI[m[3]] : m[3]) : ''} किस बुकिंग पर दर्ज हुआ, पता नहीं — HOD समीक्षा सूची से इसका मिलान करेंगे। अभी कुछ भी दर्ज नहीं हुआ।`],
     // R66 (Astra R65 H2): the server's sentences for a result whose binding cannot be established, and for one recorded against the
     // booking as booked (with its version)
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), but the booking it was recorded against cannot be established: it was recorded before the register kept that, after an amendment was in force\. Binding unknown: the HOD reconciles it against the review list\. Nothing was recorded now\.$/, m => `बाइंडिंग पता नहीं: वर्ज़न ${m[1]} का ${m[2]} नतीजा पहले से दर्ज है, पर यह पता नहीं कि वह किस बुकिंग पर दर्ज हुआ था (वह तब दर्ज हुआ जब रजिस्टर यह नहीं रखता था, और एक संशोधन लागू था)। HOD समीक्षा सूची से इसका मिलान करेंगे। अभी कुछ भी दर्ज नहीं हुआ।`],
