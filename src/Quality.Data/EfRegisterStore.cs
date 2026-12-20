@@ -503,6 +503,34 @@ public sealed class EfRegisterStore : IRegisterStore
         return id;
     }
 
+    /// <summary>R78 (Astra R77 M3): the chains of many bookings, each exactly as <see cref="ChainAsync"/> gives it, read in batches of
+    /// 500 roots (a few queries per batch, not per booking).</summary>
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlyList<Submission>>> ChainsAsync(IReadOnlyCollection<Guid> roots)
+    {
+        var result = new Dictionary<Guid, IReadOnlyList<Submission>>();
+        foreach (var part in roots.Distinct().Chunk(500))
+        {
+            var chain = await ChainDownAsync(part);
+            var loaded = new Dictionary<Guid, Submission>();
+            foreach (var ids in chain.Keys.Chunk(1000))
+                foreach (var s in await Load(_db.Set<RegisterSubmissionRow>().Where(x => ids.Contains(x.SubmissionId)))) loaded[s.SubmissionId] = s;
+            var below = chain.Where(kv => kv.Value.Amends is not null).ToLookup(kv => kv.Value.Amends!.Value, kv => kv.Key);
+            foreach (var root in part)
+            {
+                var list = new List<Submission>(); var seen = new HashSet<Guid>(); var todo = new Stack<Guid>([root]);
+                while (todo.Count > 0)
+                {
+                    var id = todo.Pop();
+                    if (!seen.Add(id) || !loaded.TryGetValue(id, out var s)) continue;
+                    list.Add(s);
+                    foreach (var k in below[id]) todo.Push(k);
+                }
+                result[root] = list;
+            }
+        }
+        return result;
+    }
+
     public async Task<IReadOnlyList<Submission>> ChainAsync(Guid rootId)
     {
         var ids = (await ChainDownAsync([rootId])).Keys.ToList();
@@ -622,6 +650,7 @@ public sealed class EfRegisterStore : IRegisterStore
             }
             s = s.Where(pred);
         }
+        if (q.Ids is not null) { var only = q.Ids.ToList(); s = s.Where(x => only.Contains(x.SubmissionId)); }   // R78 (Astra R77 M3)
         if (q.From is DateOnly f) s = s.Where(x => x.ProductionDate >= f);
         if (q.To is DateOnly t) s = s.Where(x => x.ProductionDate <= t);
         if (q.ShiftCode is not null) s = s.Where(x => x.ShiftCode == q.ShiftCode);
@@ -682,6 +711,15 @@ public sealed class EfRegisterStore : IRegisterStore
     /// matches (their rowversions: any status, version, date, shift or station change), the versions and decisions recorded on them
     /// (a PASS/FAIL result writes a decision only), the amendments of them, and the person's shift covers (a cover granted between two
     /// pages adds bookings to the later ones). Activity in a shop or day outside the scope leaves it unchanged.</summary>
+    private IQueryable<ShiftCoverRow> CoversOf(int user, List<int> shops, DateOnly? from, DateOnly? to, string? shift)
+    {
+        var c = _db.Set<ShiftCoverRow>().AsNoTracking().Where(x => x.UserId == user && shops.Contains(x.ShopId));
+        if (from is DateOnly f) c = c.Where(x => x.ProductionDate >= f);
+        if (to is DateOnly t) c = c.Where(x => x.ProductionDate <= t);
+        if (shift is not null) c = c.Where(x => x.ShiftCode == shift);
+        return c;
+    }
+
     public async Task<string> ScopeStampAsync(RegisterQuery q)
     {
         var s = (await FilterAsync(q with { Limit = 0, Skip = 0, AfterAt = null, AfterId = null })).AsNoTracking();
@@ -689,10 +727,26 @@ public sealed class EfRegisterStore : IRegisterStore
         var rows = await s.OrderBy(x => x.SubmissionId).Select(x => new { x.SubmissionId, x.RowVerNum }).ToListAsync();
         var dec = await _db.Set<RegisterDecisionRow>().AsNoTracking().Where(d => ids.Contains(d.SubmissionId)).GroupBy(_ => 1).Select(g => new { N = g.Count(), Max = g.Max(d => d.Id) }).FirstOrDefaultAsync();
         var ver = await _db.Set<RegisterVersionRow>().AsNoTracking().Where(v => ids.Contains(v.SubmissionId)).CountAsync();
-        var amd = await _db.Set<RegisterSubmissionRow>().AsNoTracking().Where(a => a.AmendsSubmissionId != null && ids.Contains(a.AmendsSubmissionId.Value))
-            .OrderBy(a => a.SubmissionId).Select(a => new { a.SubmissionId, a.RowVerNum }).ToListAsync();
-        var cov = q.CoverUserId is int cu
-            ? await _db.Set<ShiftCoverRow>().AsNoTracking().Where(c => c.UserId == cu).OrderBy(c => c.ShopId).ThenBy(c => c.ProductionDate).ThenBy(c => c.ShiftCode).Select(c => new { c.ShopId, c.ProductionDate, c.ShiftCode }).ToListAsync()
+        // R78 (Astra R77 M4): the WHOLE amendment chain below the scope's bookings (amendments of amendments too, as a result's binding
+        // reads it), level by level; R77 stamped the direct amendments only
+        var amd = new List<(Guid SubmissionId, long RowVerNum)>();
+        var seen = new HashSet<Guid>();
+        var level = (await _db.Set<RegisterSubmissionRow>().AsNoTracking().Where(a => a.AmendsSubmissionId != null && ids.Contains(a.AmendsSubmissionId.Value))
+            .Select(a => new { a.SubmissionId, a.RowVerNum }).ToListAsync()).Select(a => (a.SubmissionId, a.RowVerNum)).ToList();
+        while (level.Count > 0)
+        {
+            level = level.Where(a => seen.Add(a.SubmissionId)).ToList();
+            amd.AddRange(level);
+            if (level.Count == 0) break;
+            var up = level.Select(a => a.SubmissionId).ToList();
+            level = (await _db.Set<RegisterSubmissionRow>().AsNoTracking().Where(a => a.AmendsSubmissionId != null && up.Contains(a.AmendsSubmissionId.Value))
+                .Select(a => new { a.SubmissionId, a.RowVerNum }).ToListAsync()).Select(a => (a.SubmissionId, a.RowVerNum)).ToList();
+        }
+        amd = amd.OrderBy(a => a.SubmissionId).ToList();
+        // R78 (Astra R77 M4): only the covers that can add bookings to THIS read: of the covered shops it asks for, on its days and
+        // shift. R77 stamped every cover of the person, so a cover granted for another day restarted an unrelated read
+        var cov = q.CoverUserId is int cu && q.CoverShopIds is { Count: > 0 } cs
+            ? await CoversOf(cu, cs.ToList(), q.From, q.To, q.ShiftCode).OrderBy(c => c.ShopId).ThenBy(c => c.ProductionDate).ThenBy(c => c.ShiftCode).Select(c => new { c.ShopId, c.ProductionDate, c.ShiftCode }).ToListAsync()
             : [];
         var text = new System.Text.StringBuilder();
         foreach (var r in rows) text.Append(r.SubmissionId.ToString("N")).Append(':').Append(r.RowVerNum).Append(';');

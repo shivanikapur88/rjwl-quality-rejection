@@ -1,4 +1,4 @@
-  total: 253
+  total: 259
   failed: 0
-  succeeded: 253
-(full run, with RegisterR77Tests: 3 of 3)
+  succeeded: 259
+(full run: R77's 253 plus RegisterR78Tests 5 and RegisterR78HookTests 1, all pass; the 20,000-booking measurement is r78_measure.json)

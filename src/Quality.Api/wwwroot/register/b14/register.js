@@ -2903,20 +2903,25 @@
         if (asked.has(id)) {
           if (resolveFailed) return { why: 'unknown' };
           if (!y || y.rowKey !== g.key) return { why: 'gone' };
-          return card && (card.version !== y.entry.version || !selEligible(card)) ? { e: card } : { e: y.entry };
+          // R78 (Astra R77 M1): a card on screen that disagrees with the lookup (another version, or decidable on one and not the
+          // other) makes the choice CHANGED, with both versions said. R77 returned the card here, so a v1 card beside a lookup
+          // that said v2 kept a v1 choice confirmable
+          if (card && (card.version !== y.entry.version || selEligible(card) !== selEligible(y.entry))) return { e: y.entry, card, why: 'disagree' };
+          return { e: y.entry };
         }
         if (card) return { e: card };
         return { why: 'unknown' };
       };
       const judged = sel.map(i => ({ i, s: stateOf(i) }));
       const unknown = judged.filter(x => x.s.why === 'unknown').map(x => x.i);
-      const stale = judged.filter(x => x.s.why === 'gone' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
+      const stale = judged.filter(x => x.s.why === 'gone' || x.s.why === 'disagree' || (x.s.e && (x.s.e.version !== x.i.version || !selEligible(x.s.e)))).map(x => x.i);
       const stateById = new Map(judged.map(x => [x.i.submissionId, x.s]));
       // R77 (Astra R76 H2): the confirmation is built from the entry judged for EVERY frozen choice, at exactly its version (the
       // lookup's answer, or its card): its wheels, its booking and its maker. R76 counted only the cards on screen, so 52 pages of
       // one booking each read as "1 bookings, 0 wheels". A choice without those details keeps Confirm off
       const members = new Map();
-      for (const x of judged) if (x.s.e && x.s.e.version === x.i.version && selEligible(x.s.e) && memberKnown(x.s.e)) members.set(x.i.submissionId, x.s.e);
+      // R78 (Astra R77 M1, M2): only an entry that is not disputed and passes the member check for THIS choice and this row's kind
+      for (const x of judged) if (x.s.e && !x.s.why && x.s.e.version === x.i.version && selEligible(x.s.e) && memberKnown(x.s.e, x.i, g.kind)) members.set(x.i.submissionId, x.s.e);
       const missing = sel.filter(i => !members.has(i.submissionId) && !stale.includes(i) && !unknown.includes(i));
       box.append(el('p', { class: 'meta', id: 'drillTitle', text: T('{0} · shift {1} · {2} · {3} · {4}', fmtDate(g.productionDate), g.shiftCode, g.bookingPoint || g.stationCode, modelLabel(g.modelId), rowDefect(g)) }),
         el('p', { class: 'meta', text: hod ? T('{0} bookings: {1} verified ({2} approved, {3} awaiting approval), {4} returned, {5} not verified yet.', fmtN(g.total), fmtN(g.verified), fmtN(g.approved), fmtN(g.awaitingApproval), fmtN(g.returned), fmtN(g.pendingVerification))
@@ -2936,6 +2941,8 @@
         el('ul', { class: 'stale' }, stale.map(i => {
           const s = stateById.get(i.submissionId) || {}, e = s.e || null, ref = bookingRef(i.submissionId);
           const why = !e ? tr('no longer in this row: corrected into another row, voided, or out of this range')
+            // R78 (Astra R77 M1): the version chosen (above), the version on screen and the version the register now holds
+            : s.why === 'disagree' ? (s.card.version !== e.version ? T('version {0} on this screen, version {1} in the register now: choose it again', s.card.version, e.version) : tr('decided meanwhile, or no longer yours to decide'))
             : e.version !== i.version ? T('now at version {0}', e.version) : tr('decided meanwhile, or no longer yours to decide');
           return el('li', {}, el('span', { text: T('Booking {0}, version {1}', ref, i.version) + (i.at ? ' · ' + T('punched at {0}', fmtTimeSec(i.at)) : '') + ' — ' + why }), ' ',
             el('button', { type: 'button', class: 'btn', 'aria-label': T('Take booking {0} out of the selection', ref), text: 'Take out',
@@ -3809,9 +3816,25 @@
     return out;
   }
   const GROUP_PAUSED = 'Group decisions are paused on this browser: it cannot reserve a group safely between its tabs. Decide each booking on its own below, or use an up-to-date browser.';
-  /** R77 (Astra R76 H2): an entry whose wheels, booking and maker can be shown in the confirmation. */
-  const memberKnown = e => !!e && typeof e.submissionId === 'string' && posInt(e.version) && typeof e.quantity === 'number' && Number.isFinite(e.quantity) && e.quantity >= 0
-    && e.payload && typeof e.payload === 'object' && typeof e.createdAt === 'string';
+  /** R77 (Astra R76 H2): an entry whose wheels, booking and maker can be shown in the confirmation.
+   *  R78 (Astra R77 M2): checked against the choice it stands for and the fields the confirmation actually shows: the same booking
+   *  number and version as chosen, a maker's name, a readable booking time, a payload object (never an array), and a whole-number
+   *  quantity that AGREES with what the member line says: a rejection's wheels (payload.quantity) and category, a rework's operations
+   *  (payload.operations) and booking point; any other booking counts 1. R77 accepted quantity 0 beside payload.quantity 1, so the
+   *  headline said 0 wheels while the line said × 1. */
+  function memberKnown(e, i, kind) {
+    if (!e || !i || typeof e.submissionId !== 'string' || e.submissionId.toLowerCase() !== String(i.submissionId).toLowerCase()) return false;
+    if (!posInt(e.version) || e.version !== i.version) return false;
+    if (typeof e.makerName !== 'string' || !e.makerName.trim()) return false;
+    if (typeof e.createdAt !== 'string' || !e.createdAt || !Number.isFinite(Date.parse(e.createdAt))) return false;
+    const p = e.payload;
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return false;
+    if (!Number.isInteger(e.quantity) || e.quantity < 0) return false;
+    const word = v => typeof v === 'string' && v.trim() !== '';
+    if (kind === 'Rejection') return word(p.category) && posInt(p.quantity) && p.quantity === e.quantity;
+    if (kind === 'Rework') return word(p.reworkStage) && posInt(p.operations) && p.operations === e.quantity;
+    return e.quantity === 1;
+  }
   async function groupDecide(g, decision, items, members) {
     // R62 (Astra R61 H2): the confirmation, the reservation and the send belong to the session that confirmed
     // R74: returns what happened ({ state, text }): cancelled, notSent (nothing reserved or sent), or groupSend's answer
@@ -3822,7 +3845,7 @@
     // whole row on the row's own button): the quantity and the list are the sum and the list of ALL of them, never of the cards on
     // screen. A member without its entry is not confirmed: nothing is reserved or sent
     const byId = members instanceof Map ? members : new Map(g.entries.map(e => [e.submissionId, e]));
-    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e) ? e : null; });
+    const ents = items.map(i => { const e = byId.get(i.submissionId); return e && e.version === i.version && memberKnown(e, i, g.kind) ? e : null; });
     if (ents.some(e => !e)) { const said = tr('A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.'); toast(said); return { state: 'notSent', text: said }; }
     const qty = ents.reduce((a, e) => a + e.quantity, 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
@@ -4228,6 +4251,8 @@
   const OC_LOCK_WAIT_MS = OUTCOME_TIMEOUT_MS + 15000;
   // R77 (Astra R76 L2): a browser that cannot cancel a wait (no AbortController) does not wait for another tab's check at all
   const OC_LOCK_BUSY = 'Another tab is checking this result now. This browser cannot wait for it safely, so nothing was read or sent from here. Check again once that check has finished.';
+  // R78 (Astra R77 L1): a check whose read could not be cancelled and did not answer within its bound
+  const OC_NO_ANSWER = 'the register did not answer within a minute. This check has ended, and a late answer will not be used. Check again.';
   const OC_LOCK_TIMEOUT = 'Another tab is still checking this result and has not finished after more than a minute. It may be a tab of an earlier register version that was signed out during its check. Nothing was read or sent from here. Close or reload every other tab of the register on this tablet, then check again.';
   /** R70 (Astra R69 M3): read under the signer's lock: a group of this signer waits on this tablet (or its slot holds a record of
    *  another signer, a damaged record, or cannot be read): it goes first. */
@@ -4735,9 +4760,15 @@
     // and its lock is released at once, in this tab too; R74 left the read waiting forever and the lock held until the tab closed
     const aborts = S.aborts;
     if (ctl && aborts) aborts.add(ctl);
-    try { v = await call(`/api/register/submissions/${rec.submissionId}`, { session: sess, settle: true, ...(ctl ? { signal: ctl.signal } : {}) }); clearTimeout(timer); }
+    // R78 (Astra R77 L1): a browser without AbortController cannot cancel the read, so it is RACED against the same bound: after
+    // OUTCOME_TIMEOUT_MS this check ends as not answered and its press lock is released; the late answer is dropped unread
+    // (nothing is marked, kept, said or sent from it). R77 waited for that GET with no end while holding the lock
+    const read = call(`/api/register/submissions/${rec.submissionId}`, { session: sess, settle: true, ...(ctl ? { signal: ctl.signal } : {}) });
+    let bound = null;
+    const bounded = ctl ? read : (read.catch(() => { }), Promise.race([read, new Promise((_, no) => { bound = setTimeout(() => no(new Error(tr(OC_NO_ANSWER))), OUTCOME_TIMEOUT_MS); })]));
+    try { v = await bounded; clearTimeout(timer); clearTimeout(bound); }
     catch (x) {
-      clearTimeout(timer);
+      clearTimeout(timer); clearTimeout(bound);
       if (x.notSent || x.moved || !sess || S.session !== sess) { if (ctl && aborts) aborts.delete(ctl); await endCheck(); return null; }
       failed = x.message;
       // R72 (Astra R71 M2): only the REGISTER's own refusal of the check keeps the press for the HOD, and that is saved with it

@@ -37,6 +37,8 @@ public sealed record RegisterAnalysisOutcome(AnalysisPublishResult Result, strin
 /// production; the integration test changes the register here to prove a changed read is discarded and read again.</summary>
 public sealed class RegisterReadHook
 {
+    /// <summary>R78 (Astra R77 M3): runs in a review read just before its first stamp is taken (attempt 1, 2, ...), after its size check.</summary>
+    public Func<int, Task>? ScopeStamped { get; set; }
     public Func<int, Task>? BetweenReads { get; set; }
     /// <summary>R57 (Astra R56 M3): runs in the morning report between the read of the posted facts and the read of the entries
     /// still waiting (attempt 1, 2, ...).</summary>

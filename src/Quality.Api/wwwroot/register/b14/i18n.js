@@ -41,6 +41,11 @@ const I18N = (() => {
     "{0} booking was corrected by an HOD after month-end and approved directly by another HOD (no Section Incharge verification); it is not in these columns.": "{0} बुकिंग माह-अंत के बाद एक HOD ने सुधारी और दूसरे HOD ने सीधे मंज़ूर की (सेक्शन इंचार्ज का सत्यापन नहीं); यह इन कॉलम में नहीं है।",
     "{0} bookings were corrected by an HOD after month-end and approved directly by another HOD (no Section Incharge verification); they are not in these columns.": "{0} बुकिंग माह-अंत के बाद एक HOD ने सुधारीं और दूसरे HOD ने सीधे मंज़ूर कीं (सेक्शन इंचार्ज का सत्यापन नहीं); ये इन कॉलम में नहीं हैं।",
     "Another welding punch with the same operation and phenomenon at this station and shift is listed. Each is one weld with its own result: tell them apart by the booking reference and the punch time.": "इस स्टेशन और शिफ्ट पर इसी ऑपरेशन और फ़िनॉमिनन वाला एक और वेल्डिंग पंच सूची में है। हर एक अलग वेल्ड है जिसका अपना परिणाम है: बुकिंग संदर्भ और पंच समय से उन्हें अलग पहचानें।",
+    // R78 (Astra R77)
+    "version {0} on this screen, version {1} in the register now: choose it again": "इस स्क्रीन पर संस्करण {0}, रजिस्टर में अभी संस्करण {1}: इसे फिर से चुनें",
+    "the register did not answer within a minute. This check has ended, and a late answer will not be used. Check again.": "रजिस्टर ने एक मिनट के भीतर जवाब नहीं दिया। यह जाँच समाप्त हो गई है, और देर से आया जवाब इस्तेमाल नहीं होगा। फिर से जाँचें।",
+    "Your access to the register changed while this range was read, so nothing is shown. Sign in again.": "यह अवधि पढ़ते समय रजिस्टर में आपकी पहुँच बदल गई, इसलिए कुछ नहीं दिखाया गया। फिर से साइन इन करें।",
+    "Only operators punch at a station.": "स्टेशन पर सिर्फ़ ऑपरेटर पंच करते हैं।",
     // R77 (Astra R76)
     "A booking you chose could not be shown in full in the confirmation, so nothing was sent. Press Refresh, then confirm again.": "आपकी चुनी एक बुकिंग पुष्टि में पूरी नहीं दिखाई जा सकी, इसलिए कुछ भी नहीं भेजा गया। फिर से लोड करें दबाएँ, फिर दोबारा पुष्टि करें।",
     "Another tab is checking this result now. This browser cannot wait for it safely, so nothing was read or sent from here. Check again once that check has finished.": "एक दूसरा टैब अभी इस नतीजे की जाँच कर रहा है। यह ब्राउज़र उसका सुरक्षित रूप से इंतज़ार नहीं कर सकता, इसलिए यहाँ से कुछ भी पढ़ा या भेजा नहीं गया। वह जाँच पूरी होने के बाद दोबारा जाँचें।",

@@ -1,0 +1,22 @@
+{
+  "bookings": 20000,
+  "rejections": 10000,
+  "reworkWithPass": 10000,
+  "seedSeconds": 2,
+  "rows": {
+    "ms": 7994,
+    "allocatedMB": 1301.7,
+    "sqlPages": 11
+  },
+  "resolveOne": {
+    "ms": 114,
+    "allocatedMB": 1.8,
+    "sqlPages": 1
+  },
+  "refused20001": {
+    "ms": 48,
+    "allocatedMB": 0.4,
+    "sqlPages": 0
+  },
+  "note": "In-process test server and SQL Server in Docker on one machine; allocations are the whole process\u0027s (server and test client)."
+}

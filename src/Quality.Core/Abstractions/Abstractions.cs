@@ -76,6 +76,9 @@ public interface IMasterData
     // ---- user administration ----
     Task<IReadOnlyList<User>> GetUsersAsync(string? search, bool? isActive, IReadOnlyCollection<int>? shopIds = null); // includes Role; null selects all shops
     Task<User?> GetUserAsync(int userId);                                                         // tracked, includes Role
+    /// <summary>R78 (Astra R77 M4): whether the account is active and its role NOW, read fresh from the database (not from a tracked
+    /// copy), as the token check reads them at the start of a request.</summary>
+    async Task<(bool Active, string Role)?> ReadAccessAsync(int userId) => await GetUserAsync(userId) is { } u ? (u.IsActive, u.Role?.RoleName ?? "") : null;
     /// <summary>True if any other user already uses this value as Username OR EmployeeCode (login accepts either, so they share one namespace).</summary>
     Task<bool> LoginIdentifierTakenAsync(string identifier, int? excludeUserId);
     Task<Role?> GetRoleAsync(string roleName);

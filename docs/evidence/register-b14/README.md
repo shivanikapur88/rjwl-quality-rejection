@@ -1,5 +1,28 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R78 check (11 Dec 2026): Astra's review of R77
+
+Built on R77 (`7741c55`), isolated test instances only. Astra's decision on R77: one supervised release-signed tablet on the isolated synthetic instance, yes, for diagnosis (mixed builds run separately); plant-server installation, parallel running and live capture stay on hold; the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R78". Before and after (the R78 tests failing on `7741c55`): `r78_before_after.txt`. The 20,000-booking measurement: `r78_measure.json` (synthetic clones). No schema change and no upgrade script.
+
+The walkthrough files (`results.json`, `r59_screens.json`, `r59_reconciliation.json`, `r77_rehearsal.json`; `walkthrough_days.json` and `register_export_expected.json` came out byte-identical) come from the full run on this branch; the top-level screenshots are left as R75's run made them, except the two `r77_rehearsal_*.jpg` (real API, now on the rehearsal's own databases); `screenshots/r78/` from `r78_workflow.js` (mocked server). Everything is synthetic. Mocked results and real-API results are listed apart.
+
+| Check | Result |
+|---|---|
+| Unit | **641 pass** |
+| Integration on SQL Server (full run, real API) | **259 of 259** (new `RegisterR78Tests` 5, `RegisterR78HookTests` 1). On `7741c55`'s server: **0 of 5** (lookup read all 7 pages; 20,000 bookings timed out after 100 s; a cover on another day refused `503 rows_changing`; a second-level amendment not read again; a role changed during the read still answered 200 with rows) |
+| 20,000 bookings (10,000 MR rejections, 10,000 reworks with a PASS) | rows **7,994 ms**, 11 SQL pages; resolve of one booking **114 ms**, 1 page; refusal at 20,001 **48 ms**, 0 pages (in-process server, SQL Server in Docker, one machine) |
+| R77 rehearsal (real API, `ApprovalLevels` = 2, own `QRR77_*` databases) | **33 of 33** (as R77: page 52 stored exactly the two chosen bookings; failed migration never offered *Send again*) |
+| `r78_workflow.js` (mocked server) | **3 of 3**; on R77's tablet code **0 of 3** (M1 judged by the card; M2 all six contradictions kept Confirm on; L1 no bound). L1 measured at its real length: ended after **60.3 s**, lock released, the late PASS unused |
+| `b14_recovery.js` (staged release, r55–r67, r69–r78) | **157 PASS, 0 FAIL** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1, real API) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **123 of 123**, 19 screenshots; R59 on its own day 2026-12-12 |
+| R59 reconciliation | totals as R77 |
+| Hindi (`i18n_check.js`, now also counting refusals with nested result types) | 995 screen sentences and **142** server refusals, every one with Hindi |
+| Bundle (`bundle.js --check`) | bundle **4b94cc9458d99e41** |
+| Password, plant-identifier, workbook, brand-name and name scans of every line added since `7741c55` | 0 hits |
+| Mutation testing | **NOT RUN** (discontinued by the owner) |
+| Supervised release-signed tablet (mixed builds apart; same-row v1/v2 disagreement added) | **NOT RUN here**: it needs the physical tablet; to record POST count, stored decision count, the reminder in each tab and the actual lock wait |
+
 ## R77 check (11 Dec 2026): Astra's review of R76
 
 Built on R76 (`88738e4`), isolated test instances only. Plant-server installation, parallel running and live capture stay on hold (Astra's decision on R76); the plant sheets and the DPR stay in use. Nothing in this round was installed, published, merged or connected to the plant; dashboard store version 49 and the B6 package were not touched. What each finding became: [README.md](../../register/README.md), "Round R77". Before and after (the R76 findings and the new checks failing on `88738e4`, the older checks whose expectations changed): `r77_before_after.txt`. The rehearsal, what the signer saw beside what was stored: `r77_rehearsal.json` (synthetic ids only). No schema change and no upgrade script.
