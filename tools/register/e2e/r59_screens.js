@@ -83,6 +83,43 @@ async function axeAt(page, name, view) {
 }
 
 (async () => {
+  // R70 (Astra R69 L1): the read-only checks come first, before ANY fixture write (users, station assignments, dies, shifts,
+  // bookings), and they sign in only the plant QM account that already exists (it reads every shop at every status). A walkthrough
+  // days file that is missing, unreadable or malformed stops the run here, as does an R59 day that is a walkthrough day or holds
+  // any entry.
+  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const isDay = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d + 'T00:00:00Z'))
+    && new Date(Date.parse(d + 'T00:00:00Z')).toISOString().slice(0, 10) === d;
+  // R69 (Astra R68 L2): the walkthrough's own two days, as it wrote them when it chose them (never worked out again from a later
+  // clock read); R59's day must differ from both
+  const wfile = path.join(OUT, 'walkthrough_days.json');
+  if (!fs.existsSync(wfile)) throw new Error(`R59 needs the walkthrough's days (${wfile}); run walkthrough.js first with the same output folder`);
+  let wd;
+  try { wd = JSON.parse(fs.readFileSync(wfile, 'utf8')); } catch (e) { throw new Error(`R59 cannot read the walkthrough's days (${wfile}): ${e.message}; stopping before any write`); }
+  if (!wd || typeof wd !== 'object' || wd.synthetic !== true || !isDay(wd.D1) || !isDay(wd.D2))
+    throw new Error(`R59 found a malformed walkthrough days file (${wfile}: ${JSON.stringify(wd).slice(0, 200)}); expected {synthetic: true, D1, D2} with real yyyy-mm-dd dates; stopping before any write`);
+  const walkthroughDays = [wd.D1, wd.D2];
+  const pqmTok = await login('pqm');
+  const cal = ok(await call(pqmTok, 'GET', '/api/reports/calendar'), 'calendar');
+  if (!isDay(cal.productionDate)) throw new Error(`R59 read a malformed production date from the calendar (${JSON.stringify(cal.productionDate)}); stopping before any write`);
+  // R68: R59 books on a production day of its own. The walkthrough books on the current production day and the day before, and a
+  // shift starts only on the day before, the day or the day after (StartShiftAsync), so R59 takes the day after. Its sheets,
+  // rework report and bridge then hold the R59 bookings alone, whatever shift the walkthrough happened to run in.
+  const day = addDays(cal.productionDate, 1), castDay = addDays(day, -2);
+  check(`R59 books on its own production day ${day}, apart from both walkthrough days (${walkthroughDays.join(', ')}, as the walkthrough recorded them)`,
+    !walkthroughDays.includes(day), JSON.stringify(wd));
+  if (walkthroughDays.includes(day)) throw new Error(`R59 day ${day} is a walkthrough day (${walkthroughDays.join(', ')}): stopping before any write`);
+
+  // R68, R69 (Astra R68 M4): nothing is booked on the R59 day, at ANY status, before R59 writes. The plant QM reads every shop at
+  // every status (Management reads approved entries only); an occupied day stops the run before it writes anything.
+  const dayBefore = ok(await call(pqmTok, 'GET', `/api/register/submissions/counts?from=${day}&to=${day}`), 'counts');
+  const listBefore = ok(await call(pqmTok, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
+  if (!Array.isArray(dayBefore) || !Array.isArray(listBefore)) throw new Error(`R59 could not read the day's entries as the plant QM: stopping before any write`);
+  const occupied = dayBefore.reduce((a, c) => a + c.count, 0) + listBefore.length;
+  check(`nothing is booked on ${day} at any status before R59 writes (plant QM counts and list: ${occupied}; read before any fixture write)`, occupied === 0, JSON.stringify(dayBefore).slice(0, 300));
+  if (occupied !== 0) throw new Error(`R59 day ${day} already holds ${occupied} entries: stopping before any write`);
+
+  // ---- fixture setup (writes), only after the checks above
   const admin = await login('admin', 'Synthetic-Admin-2026!');
   const shops = Object.fromEntries(ok(await call(admin, 'GET', '/api/shops'), 'shops').map(s => [s.shopCode, s]));
   for (const u of PEOPLE) {
@@ -97,31 +134,7 @@ async function axeAt(page, name, view) {
   if (dies.status >= 300 && dies.status !== 409) ok(dies, 'R59 dies');
   const model = ok(await call(admin, 'GET', '/api/register/models'), 'models').find(m => m.modelName === R59M);
   const die = Object.fromEntries(model.dies.map(d => [d.cavityNo, d.id]));
-  const cal = ok(await call(admin, 'GET', '/api/reports/calendar'), 'calendar');
-  // R68: R59 books on a production day of its own. The walkthrough books on the current production day and the day before, and a
-  // shift starts only on the day before, the day or the day after (StartShiftAsync), so R59 takes the day after. Its sheets,
-  // rework report and bridge then hold the R59 bookings alone, whatever shift the walkthrough happened to run in.
-  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-  const day = addDays(cal.productionDate, 1), castDay = addDays(day, -2);
-  const tok = {}; for (const u of [...PEOPLE.map(p => p.username), 'qm.a', 'pqm', 'mgmt']) tok[u] = await login(u);
-
-  // R69 (Astra R68 L2): the walkthrough's own two days, as it wrote them when it chose them (never worked out again from a later
-  // clock read); R59's day must differ from both
-  const wfile = path.join(OUT, 'walkthrough_days.json');
-  if (!fs.existsSync(wfile)) throw new Error(`R59 needs the walkthrough's days (${wfile}); run walkthrough.js first with the same output folder`);
-  const wd = JSON.parse(fs.readFileSync(wfile, 'utf8'));
-  const walkthroughDays = [wd.D1, wd.D2];
-  check(`R59 books on its own production day ${day}, apart from both walkthrough days (${walkthroughDays.join(', ')}, as the walkthrough recorded them)`,
-    /^\d{4}-\d{2}-\d{2}$/.test(wd.D1 || '') && /^\d{4}-\d{2}-\d{2}$/.test(wd.D2 || '') && !walkthroughDays.includes(day), JSON.stringify(wd));
-  if (walkthroughDays.includes(day)) throw new Error(`R59 day ${day} is a walkthrough day (${walkthroughDays.join(', ')}): stopping before any write`);
-
-  // R68, R69 (Astra R68 M4): nothing is booked on the R59 day, at ANY status, before R59 writes. The plant QM reads every shop at
-  // every status (Management reads approved entries only); an occupied day stops the run before it writes anything.
-  const dayBefore = ok(await call(tok.pqm, 'GET', `/api/register/submissions/counts?from=${day}&to=${day}`), 'counts');
-  const listBefore = ok(await call(tok.pqm, 'GET', `/api/register/submissions?from=${day}&to=${day}&limit=1000`), 'list');
-  const occupied = (Array.isArray(dayBefore) ? dayBefore.reduce((a, c) => a + c.count, 0) : -1) + listBefore.length;
-  check(`nothing is booked on ${day} at any status before R59 writes (plant QM counts and list: ${occupied})`, Array.isArray(dayBefore) && occupied === 0, JSON.stringify(dayBefore).slice(0, 300));
-  if (occupied !== 0) throw new Error(`R59 day ${day} already holds ${occupied} entries: stopping before any write`);
+  const tok = { pqm: pqmTok }; for (const u of [...PEOPLE.map(p => p.username), 'qm.a', 'mgmt']) tok[u] = await login(u);
   // ---- bookings at the six booking points (through the API, as the screens send them)
   // R59 books in the first shift of its day that GDC has not closed (on a day of its own, the current shift)
   let shift = null;
@@ -368,6 +381,12 @@ async function axeAt(page, name, view) {
     const smBookings = sm.byReported.reduce((a, t) => a + t.bookings, 0);
     check(`management: on ${day} the S1/S2 table shows R59's own figures (the API's rows for that day; ${booked.length} bookings in all)`,
       JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(apiMap) && smBookings === booked.length && sm.balanced, JSON.stringify({ shown: shownMap, api: apiMap }));
+    // R70 (Astra R69 L2): a counting error shared by the screen and the API would pass the comparison above, so the fixture's own
+    // expected row is asserted on its own, from what R59 books (not from either read): Unresolved, 11 wheels, 4 operations, 14 bookings
+    const EXPECTED_MAP = [['Unresolved', '11', '4', '14']];
+    check(`management: on ${day} the S1/S2 table shows the fixture's expected row (Unresolved, 11 wheels, 4 operations, 14 bookings), on screen and in the API`,
+      JSON.stringify(shownMap.map(r => r.map(x => x.replace(/,/g, '')))) === JSON.stringify(EXPECTED_MAP) && JSON.stringify(apiMap) === JSON.stringify(EXPECTED_MAP) && booked.length === 14,
+      JSON.stringify({ shown: shownMap, api: apiMap, booked: booked.length }));
     if (mapRows) {
       await mapCard.scrollIntoViewIfNeeded();
       await axe(gp, 'management period with the populated shift-map table');

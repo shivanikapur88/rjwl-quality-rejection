@@ -198,6 +198,21 @@ Confirmed business rules this round makes exact (synthetic tests named in [READM
 | A group's kept record is cleared only if it is still exactly the record that was sent; a group answer that says "not recorded" names no signer and no digest | `register.js` (`gpClear`, `gpAnswer`) | – |
 | The HOD's reconciliation list reads a result with no valid recorded order as "order unclear", as the API does | `db/27` `qa.RegisterUnresolvedBindings` | – |
 
+## N. R70: Astra's review of R69
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R70"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| A result already stored for the version pressed answers a later request for that version, before "closed" or "stale version": a lost reply, a correction to a new version and then the same press again are answered with the stored result, never read as "not recorded" | `RegisterService.ReworkOutcomeAsync` | – |
+| The same press is the same signer, result, booking shown **and note** (trimmed; empty is no note). The same result with another note is told a result is recorded with a different note; the note recorded first is kept | `RegisterService.RecordedAsync`, `NoteOf` | – |
+| The note recorded with each result is returned with it | `ReworkResultView.Note` (`outcomes[].note`) | – |
+| The R59 screen run reads its day, the walkthrough's days and the day's entries before it writes anything, as the plant QM; a malformed days file stops it | `tools/register/e2e/r59_screens.js` | – |
+| A rework press refused on a later send is kept until the version pressed is looked up; a Section Incharge who can no longer read the booking keeps it for the HOD | `register.js` (`outcomeSend`, `outcomeStored`) | – |
+| A press kept by an earlier app (no press number or note) is only checked, never sent again | `register.js` (`ocLegacy`) | – |
+| A signer's rework presses and group decisions take one lock; a waiting group is sent first | `register.js` (`gpLock`, used by `ocLock`; `gpSlotBusy`) | – |
+| A group answer that arrives after the person signed in changed is not shown to the next person | `register.js` (`groupSend`) | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.
@@ -213,3 +228,28 @@ Each is built so that the plant's answer is a setting or a catalogue change, not
 | 7 | The month-end lock point, and who signs an HOD adjustment | Off. When set, after the lock day only the HOD amends a closed month, and another HOD signs it (never the same person) | `Register:MonthEndLockDays`; second signer to be agreed |
 
 For decision 1 or 5, one traced shift settles most questions: *"Please pick one finished shift and send, with names removed: the punches (or sheet rows) for that shift, the totals on each stage sheet, and the DPR line for that shift. We will check that the three agree."*
+
+## D. The plant's answers (10 Dec 2026): confirmed rules and what the build still needs
+
+Summarised from Quality's written reply (the reply itself, names and any plant figures stay outside Git). Nothing below is built yet: R70 only records the rules. "Build today" was checked against the code at R70.
+
+| # | Confirmed rule | Build today | Change needed (planned, not started) |
+|---|---|---|---|
+| 1 | Rework PASS/FAIL is recorded **per rework (welding) operation**, against that operation's acceptance criteria, not against the wheel's final disposition. A wheel welded twice is **two rework punches**. A later scrap at FI is booked once, at FI, on its detection date, and does **not** make the welding punches FAIL | One result per booking version (matches per punch), and no link from an FI scrap to a result (matches). But one rework punch may carry 2 or more operations, and the maker screen says "one wheel welded twice is 2" | Refuse a rework punch with more than one operation under the plant workflow; change the maker screen to one operation per punch. No DB change |
+| 2 | In a summary row, the verifier confirms the **selected** bookings together (e.g. 18 of 20), returns a wrong one on its own with a mandatory reason, and leaves an unavailable one pending; nothing holds the whole row. The HOD approves **selected verified** bookings within a row; pending and returned bookings are never approved; returned ones are corrected by the maker and verified again | The group endpoint already takes any list of bookings, refuses returns in a group (each return has its own reason) and approves only verified entries. The summary splits rows by status and the screen sends the whole row (no ticking) | Summary rows by model and defect with counts per status. Verifier: Total entries, Verified OK, Returned NG, Pending. HOD: Total, Verified, Approved, Pending approval, Returned. Each row opens to its bookings with a tick per booking and "Correct Entry / Approve selected (n)". No DB change |
+| 3 | Cavity is mandatory for MR and CRAM. If the mark cannot be read, the maker saves the punch as **"Cavity unreadable"** and puts the wheel on hold for Quality; the entry stays pending; **only the verifier** assigns the cavity | `Register:UnreadableCavityAllowed` is off, so the punch is refused. When on, it saves as an ordinary entry; the verifier cannot set a cavity and there is no hold flag | Turn the setting on; add a verifier "assign cavity" action (its own decision, not a maker version); refuse Verify until a cavity is assigned; the maker cannot set it. DB migration (decision constraint) |
+| 4 | Shifts are S1 and S2. The **detection day and shift are set automatically** (no manual choice); the maker enters the **casting date and casting shift** | The maker picks the day (today or yesterday) and the shift at shift start. Casting date and shift exist but are optional, and only at PO/PT/FI rejections | Take the day and shift from the calendar at shift start; require casting date and shift where the plant wants them (to be confirmed per booking point). No DB change |
+| 5 | An operator may close the shift with bookings awaiting verification or a rework result; they wait on the **verifier's pending list** (verifiers work the general shift). A result arriving after a cover ended is recorded by the verifier as in rule 4. **Post Operations and PT/FI**: either the casting or the machining verifier, or the HOD, may cover. **The HOD is covered by the Plant Head** | Close with exceptions works and entries stay in the queues; a pending rework result is not counted as an exception. Cover is a dated GDC ↔ Machine Shop pair. The HOD may verify but may not record a rework result. There is no Plant Head role | Count pending rework results at close; per-stage cover (PO, PT+FI) for either verifier and the HOD; let the HOD record rework results; a Plant Head role that may act as the second HOD. DB migration (role) |
+| 6 | Leak-test wheels are scrapped at the **machine-shop stage only**; whatever the leak machine rejects, Quality rejects (no separate reconciliation) | A leak FAIL is its own booking; the Air Leakage scrap is booked separately as an MC CRAM rejection, and a bridge flags differences | A leak FAIL counts as the MC Air Leakage rejection on its detection date; remove the separate Air Leakage choice and the bridge. Catalogue data change |
+| 7 | Setting usage stays out of the rejection count. **The production denominator formula will be provided** by the plant | MR% and CRAM% = rejections ÷ machining production (setting adds 0) | None until the formula arrives |
+| 8 | After month end the HOD may correct for **at most 2 days**; corrections are reported to the **Plant Head**. A rejection is always counted on its **detection date**, even when the month has changed; the earlier month is not revised | `Register:MonthEndLockDays` is unset (off). With 2, the 1st and 2nd stay open to everyone; after that the HOD may still amend a closed month with no end date | Set `MonthEndLockDays=2`; days 1–2 HOD only; refuse later amendments of a closed month; a post-correction report for the Plant Head (needs rule 5's role) |
+
+**Still open (asked again in the next prompt):**
+- The date S1/S2 starts, and the A/B/C → S1/S2 mapping (A → ?, B → ?, C → ?).
+- How a sheet total for an old shift that crosses 06:00 or 18:00 is shown. Until then it stays **Unresolved**.
+- Where casting date and shift are required (MC CRAM, PO, PT, FI).
+- The DPR headings for the Post Operations total, "AT PT" and rework operations with no DPR column.
+- The production denominator formula.
+- The worked example shift, which the plant will send.
+
+Decisions 2, 3, 4, 7 and the leak part of 5 in section C are answered as above; their defaults stay in force until each change is built and reviewed.
