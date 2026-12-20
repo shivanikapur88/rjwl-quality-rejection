@@ -68,6 +68,12 @@ async function axe(page, name) {
   check(`axe: ${name} has no serious or critical WCAG 2.1 AA violation`, r.length === 0, r.join('; '));
 }
 const appText = page => page.evaluate(() => document.getElementById('app').innerText);
+/** R68: the review, approval, rejection-sheet and period screens open on the current production day (the period on the week to
+ *  it); R59 reads its own day, the day after. */
+async function onDay(page, from, to = from) {
+  await page.getByLabel('To', { exact: true }).fill(to); await settle(page);
+  await page.getByLabel('From', { exact: true }).fill(from); await settle(page);
+}
 /** R60 (Astra R59 L2): axe with the page at a phone or portrait-tablet width (an open dialog stays open). */
 async function axeAt(page, name, view) {
   const prev = page.viewportSize();
@@ -86,18 +92,24 @@ async function axeAt(page, name, view) {
   const ids = Object.fromEntries(ok(await call(admin, 'GET', '/api/admin/users'), 'users').map(u => [u.username, u.id]));
   for (const u of PEOPLE.filter(x => x.stations)) if ((await call(admin, 'PUT', `/api/register/admin/users/${ids[u.username]}/stations`, u.stations)).status !== 204) throw new Error('stations ' + u.username);
   const machines = Object.fromEntries(ok(await call(admin, 'GET', '/api/admin/machines'), 'machines').map(m => [m.machineCode, m.id]));
-  // R59 books on its own synthetic model, so the sheet totals stay exact when the walkthrough has already booked that day
+  // R59 books on its own synthetic model as well as on its own day (R68, below)
   const dies = await call(admin, 'POST', '/api/register/admin/dies', [{ model: R59M, cavity: 'S1' }, { model: R59M, cavity: 'S2' }]);
   if (dies.status >= 300 && dies.status !== 409) ok(dies, 'R59 dies');
   const model = ok(await call(admin, 'GET', '/api/register/models'), 'models').find(m => m.modelName === R59M);
   const die = Object.fromEntries(model.dies.map(d => [d.cavityNo, d.id]));
   const cal = ok(await call(admin, 'GET', '/api/reports/calendar'), 'calendar');
-  const day = cal.productionDate, castDay = new Date(Date.parse(day + 'T00:00:00Z') - 2 * 864e5).toISOString().slice(0, 10);
+  // R68: R59 books on a production day of its own. The walkthrough books on the current production day and the day before, and a
+  // shift starts only on the day before, the day or the day after (StartShiftAsync), so R59 takes the day after. Its sheets,
+  // rework report and bridge then hold the R59 bookings alone, whatever shift the walkthrough happened to run in.
+  const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const day = addDays(cal.productionDate, 1), castDay = addDays(day, -2);
   const tok = {}; for (const u of [...PEOPLE.map(p => p.username), 'qm.a', 'pqm', 'mgmt']) tok[u] = await login(u);
 
+  // R68: nothing is booked on the R59 day before R59 books (the walkthrough never reaches it)
+  const dayBefore = ok(await call(tok.mgmt, 'GET', `/api/register/submissions/counts?from=${day}&to=${day}`), 'counts');
+  check(`R59 books on its own production day ${day}, the day after the walkthrough's ${cal.productionDate}; nothing is booked on it yet`, Array.isArray(dayBefore) && dayBefore.reduce((a, c) => a + c.count, 0) === 0, JSON.stringify(dayBefore));
   // ---- bookings at the six booking points (through the API, as the screens send them)
-  // the earlier walkthrough may have closed the current shift at GDC on this day (it depends on the time of the run): R59 books in
-  // the first shift of the day that GDC has not closed, so its sheet totals stay exact
+  // R59 books in the first shift of its day that GDC has not closed (on a day of its own, the current shift)
   let shift = null;
   for (const c of [cal.currentShift, ...cal.shifts.map(x => x.shiftCode).filter(x => x !== cal.currentShift)]) {
     const r = await call(tok['op59.gdc'], 'POST', '/api/register/shift/start', { stationCode: 'GDC-CAST', productionDate: day, shiftCode: c, machineIds: [machines['SYN-G2']], app: 14 });
@@ -183,6 +195,7 @@ async function axeAt(page, name, view) {
     const vq = await actor(browser, 'desktop'); const vp = vq.page;
     await signIn(vp, 'qm.a');
     await vp.locator('nav.tabs button', { hasText: /^To (review|verify)/ }).click(); await settle(vp);
+    await onDay(vp, day);
     await vp.getByLabel('Shop').selectOption(String(shops.CNC.id)); await settle(vp);   // machining is the CNC shop's
     await vp.getByLabel('Review group').selectOption('MR+CRAM'); await settle(vp);
     t = await appText(vp);
@@ -230,6 +243,7 @@ async function axeAt(page, name, view) {
     if (await vp.locator('#loginForm').isVisible()) await signIn(vp, 'qm.a');
     const tabV = vp.locator('nav.tabs button', { hasText: /^To (review|verify)/ });
     if (await tabV.count()) { await tabV.click(); await settle(vp); }
+    await onDay(vp, day);
     const checkBtn = vp.getByRole('button', { name: 'Check the pending group' });
     check('verifier (browser): after a reload the pending group is still offered for checking', (await checkBtn.count()) === 1);
     await checkBtn.click(); await settle(vp);
@@ -258,6 +272,7 @@ async function axeAt(page, name, view) {
     const hq = await actor(browser, 'desktop'); const hp = hq.page;
     await signIn(hp, 'pqm');
     await hp.locator('nav.tabs button', { hasText: /^To approve/ }).click(); await settle(hp);
+    await onDay(hp, day);
     await hp.getByLabel('Shop').selectOption(String(shops.GDC.id)); await settle(hp);
     await hp.locator('table.summary > tbody > tr', { hasText: 'Rim Non Filling' }).filter({ hasText: R59M }).getByRole('button', { name: 'Open' }).click(); await settle(hp);
     const allApprove = hp.getByRole('button', { name: 'Approve all 2 bookings' });
@@ -287,6 +302,9 @@ async function axeAt(page, name, view) {
     const after = await views();
     const v = Object.fromEntries(after.views.map(x => [x.point, x]));
     const mine = p => (v[p] && v[p].rows.filter(r => r.model === R59M)) || [];
+    // R68: on its own day the sheets hold the R59 bookings alone (no walkthrough booking is counted with them)
+    const others = after.views.flatMap(x => x.rows.filter(r => r.model !== R59M).map(r => `${x.point} ${r.model} ${r.cavity}`));
+    check(`sheets: on ${day} every row is the R59 model's (no walkthrough booking on the R59 day)`, others.length === 0, others.join(', '));
     // R60 (Astra R59 M4): nothing waits, but the R59 rework operations have no DPR column yet, so the range waits for reconciliation
     check('sheets: once approved, nothing waits for a decision; the range is "awaiting reconciliation" (not complete) while rework has no DPR column', after.unresolved.every(u => !/awaiting (verification|sign-off|approval)|returned/.test(u))
       && (after.status === 'complete' || (after.status === 'awaiting_reconciliation' && after.checks && after.checks.stageSheets === 'agree' && after.unresolved.some(u => /^Awaiting (a DPR column|Quality reconciliation)/.test(u)))), after.status + ' ' + after.unresolved.join('; '));
@@ -308,6 +326,7 @@ async function axeAt(page, name, view) {
     const mg = await actor(browser, 'desktop'); const gp = mg.page;
     await signIn(gp, 'mgmt');
     await gp.getByRole('button', { name: 'Booking points', exact: true }).click(); await settle(gp);
+    await onDay(gp, day);
     t = await appText(gp);
     check('management: the Booking points view shows six sheets, the rework report and the bridge', (await gp.locator('#app table').count()) >= 8 && /Rework/.test(t) && /Warm-Up/.test(t));
     await shot(gp, 'r59_management_six_booking_points', 'desktop', 'Management, Booking points: the six revised rejection sheets by model and cavity (GDC Total without Warm-Up; SETTING usage outside the MR Total), the rework report (operations beside bookings, DPR column or unmapped) and the bridge to the headline and DPR');
@@ -315,6 +334,7 @@ async function axeAt(page, name, view) {
     await axe(gp, 'management booking points');
     // R60 (Astra R59 L2): the populated S1/S2 shift-map table (old shifts reported by the mapping, the rest Unresolved)
     await gp.getByRole('button', { name: 'Period', exact: true }).click(); await settle(gp);
+    await onDay(gp, addDays(day, -6), day);   // the week to the R59 day
     const mapCard = gp.locator('section', { has: gp.getByRole('heading', { name: 'Shifts reported as S1 / S2' }) });
     const mapRows = await mapCard.locator('tbody tr').count();
     check('management: the S1/S2 shift-map table is populated (reported shifts with wheels, operations, bookings)', mapRows >= 1, mapRows + ' rows');
@@ -332,7 +352,7 @@ async function axeAt(page, name, view) {
     await mg.ctx.close();
 
     // the synthetic reconciliation (evidence: what each figure is and where it goes)
-    fs.writeFileSync(path.join(OUT, 'r59_reconciliation.json'), JSON.stringify({ synthetic: true, day, shift, bookings: booked.map(b => b.what), status: after.status, unresolved: after.unresolved,
+    fs.writeFileSync(path.join(OUT, 'r59_reconciliation.json'), JSON.stringify({ synthetic: true, day, walkthroughDays: [addDays(cal.productionDate, -1), cal.productionDate], shift, bookings: booked.map(b => b.what), status: after.status, unresolved: after.unresolved,
       sheets: after.views.map(x => ({ point: x.point, name: x.name, totalRule: x.totalRule, rows: x.rows.filter(r => r.model === R59M).map(r => ({ cavity: r.cavity, total: r.total.qty, bookings: r.total.bookings, warmUp: r.warmUp ? r.warmUp.qty : null })) })),
       rework: after.rework, bridge: after.bridge, notes: after.notes }, null, 2));
   } finally { await browser.close(); }

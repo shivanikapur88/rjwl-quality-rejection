@@ -3,29 +3,34 @@
   "synthetic": true,
   "checks": [
     {
-      "name": "op59.gdc starts the shift at GDC-CAST (shift A, the first not closed on 2026-12-10)",
+      "name": "R59 books on its own production day 2026-12-11, the day after the walkthrough's 2026-12-10; nothing is booked on it yet",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "op59.gdc starts the shift at GDC-CAST (shift A, the first not closed on 2026-12-11)",
       "ok": true,
       "detail": ""
     },
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"26df00ec-3f4f-47f0-8dcf-37099a82d401\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-10\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T04:36:39.7574212Z\",\"en"
+      "detail": "200 {\"id\":\"d28a2e63-da1b-45da-b7b3-3f836d23161b\",\"userId\":10,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.0727306Z\",\"en"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"6fd92be2-ef3c-49da-9a5b-34573ca44885\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-10\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T04:36:39.7906243Z\",\"e"
+      "detail": "200 {\"id\":\"3ef50534-9c79-4907-a974-2ea2da74284e\",\"userId\":11,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-10T06:08:26.1082513Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"ede8f16b-2b9f-47ba-bae6-2e33fe98418f\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-10\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T04:36:39.8318103Z\",\"en"
+      "detail": "200 {\"id\":\"30b4b67d-7706-4ee7-b390-5f2f926c606d\",\"userId\":12,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.1461307Z\",\"en"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"6fbb2a2e-6e82-4a1b-8444-4923df9ce210\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-10\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T04:36:39.8749479Z\",\"en"
+      "detail": "200 {\"id\":\"5ef28bb7-0d18-44f3-b3db-bbe3c2e0e0bb\",\"userId\":13,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-11\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-10T06:08:26.1808246Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -205,12 +210,12 @@
     {
       "name": "verifier: MR+CRAM shows only machining bookings (3A and 3B), none from GDC or Post Operations",
       "ok": true,
-      "detail": "4 rows of the R59 model, 6 in all"
+      "detail": "4 rows of the R59 model, 4 in all"
     },
     {
       "name": "verifier: the 3B rework row shows 2 operations from 1 booking",
       "ok": true,
-      "detail": "Thu, 10 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
+      "detail": "Fri, 11 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",
@@ -365,12 +370,17 @@
     {
       "name": "sheets: incomplete while bookings wait, and the waiting count is named",
       "ok": true,
-      "detail": "24 bookings awaiting verification"
+      "detail": "12 bookings awaiting verification"
     },
     {
       "name": "approval: every R59 booking verified by its Section Incharge and approved by the HOD",
       "ok": true,
-      "detail": "26 approved"
+      "detail": "14 approved"
+    },
+    {
+      "name": "sheets: on 2026-12-11 every row is the R59 model's (no walkthrough booking on the R59 day)",
+      "ok": true,
+      "detail": ""
     },
     {
       "name": "sheets: once approved, nothing waits for a decision; the range is \"awaiting reconciliation\" (not complete) while rework has no DPR column",

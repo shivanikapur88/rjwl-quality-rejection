@@ -1,6 +1,10 @@
 {
   "synthetic": true,
-  "day": "2026-12-10",
+  "day": "2026-12-11",
+  "walkthroughDays": [
+    "2026-12-09",
+    "2026-12-10"
+  ],
   "shift": "A",
   "bookings": [
     "1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -158,11 +162,11 @@
     {
       "measure": "GDC casting defects",
       "printed": "GDC Total (AE)",
-      "printedQty": 106,
+      "printedQty": 2,
       "headline": "Casting defects found at GDC (in CR)",
-      "headlineQty": 106,
+      "headlineQty": 2,
       "dprMeasure": "GDC Stage defect columns",
-      "dprQty": 106,
+      "dprQty": 2,
       "agrees": true,
       "note": "The GDC Total adds the defect columns only (D:AD)."
     },
@@ -191,33 +195,33 @@
     {
       "measure": "MR",
       "printed": "Machining MR Total (W)",
-      "printedQty": 4,
+      "printedQty": 1,
       "headline": "MR",
-      "headlineQty": 4,
+      "headlineQty": 1,
       "dprMeasure": "Rej. Trends: MR",
-      "dprQty": 4,
+      "dprQty": 1,
       "agrees": true,
       "note": "The MR Total adds the MR defect columns only; SETTING is not in it."
     },
     {
       "measure": "CR",
       "printed": "Warm-Up + GDC Total + Post Operations Total",
-      "printedQty": 111,
+      "printedQty": 7,
       "headline": "CR",
-      "headlineQty": 111,
+      "headlineQty": 7,
       "dprMeasure": "Rej. Trends: CR",
-      "dprQty": 111,
+      "dprQty": 7,
       "agrees": true,
       "note": "CR = Warm-Up + casting defects (GDC and Post Operations); setting adds 0."
     },
     {
       "measure": "CRAM at machining",
       "printed": "Machining CRAM Total",
-      "printedQty": 2,
+      "printedQty": 1,
       "headline": "CRAM (machining)",
-      "headlineQty": 2,
+      "headlineQty": 1,
       "dprMeasure": "Machine shop CRAM",
-      "dprQty": 2,
+      "dprQty": 1,
       "agrees": true,
       "note": ""
     },
@@ -246,11 +250,11 @@
     {
       "measure": "Total rejection",
       "printed": "Warm-Up + every sheet's Total",
-      "printedQty": 119,
+      "printedQty": 11,
       "headline": "Total rejection approved (wheels, Warm-Up included once)",
-      "headlineQty": 119,
+      "headlineQty": 11,
       "dprMeasure": "Rej. Trends: CR + MR + CRAM",
-      "dprQty": 119,
+      "dprQty": 11,
       "agrees": true,
       "note": "Each printed Total leaves Warm-Up out (3 on GDC); the headline adds it once. Setting usage adds 0."
     },
