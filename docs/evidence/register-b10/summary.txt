@@ -1,0 +1,227 @@
+PASS  layout: 01_sign_in fits the phone 390×844 without sideways scrolling
+PASS  axe: sign-in has no serious or critical WCAG 2.1 AA violation
+PASS  sign-in: hidden controls stay hidden ("Sign out" is not shown before anyone signs in)
+PASS  sign-in: after signing in, "Sign out" and the synthetic-data badge are shown
+PASS  operator: the start screen asks for station, shift, production day and machines
+PASS  operator: GDC-CAST offers only its own machines SYN-G1 and SYN-G2
+PASS  layout: 02_operator_start fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 02_operator_start fits the phone 390×844 without sideways scrolling
+PASS  axe: operator start has no serious or critical WCAG 2.1 AA violation
+PASS  operator: the shift screen shows the station, shift and machines
+PASS  layout: 03_operator_reject_form fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 03_operator_reject_form fits the phone 390×844 without sideways scrolling
+PASS  axe: operator reject form has no serious or critical WCAG 2.1 AA violation
+PASS  operator: the machine board shows SYN-G1 ran with rejects and SYN-G2 did not run (0 confirmed)
+PASS  operator: each saved entry reads "Submitted for approval" once the server confirms it
+PASS  failure: a second production count for SYN-G1 is refused ("Not accepted") with the reason
+PASS  failure: the refused entry is discarded from the tablet
+PASS  server: exactly one production count for SYN-G1 on day 1
+PASS  layout: 05_operator_shift fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 05_operator_shift fits the phone 390×844 without sideways scrolling
+PASS  axe: operator shift has no serious or critical WCAG 2.1 AA violation
+PASS  reviewer: the Quality Manager records being on the shift
+PASS  reviewer: seven entries wait for review
+PASS  layout: 06_qm_review fits the phone 390×844 without sideways scrolling
+PASS  axe: reviewer: to review has no serious or critical WCAG 2.1 AA violation
+PASS  reviewer: the other six entries are ratified and approved through the screen
+PASS  operator: the returned entry shows "Returned for correction" and the reviewer's note
+PASS  layout: 07_operator_returned fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  operator: the correction shows the change "quantity 2 → 1"
+PASS  reviewer: the correction (version 2) shows what changed
+PASS  reviewer: the corrected entry is approved
+PASS  server: the cold-shot reject is approved at version 2 with quantity 1
+PASS  layout: 08_operator_handover fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  axe: operator handover has no serious or critical WCAG 2.1 AA violation
+PASS  operator: after closing, the tablet is back at the start screen
+PASS  reviewer: day 1 shift A in GDC is Closed, with who worked it
+PASS  layout: 09_qm_handover fits the phone 390×844 without sideways scrolling
+PASS  axe: reviewer: handover has no serious or critical WCAG 2.1 AA violation
+PASS  failure: a late entry into a closed shift is refused
+PASS  server: the closed shift has no late entry
+PASS  self-approval: the author of the amendment is not offered Ratify & approve
+PASS  amendment: another Quality Manager is told the plant QM approves amendments
+PASS  amendment: the plant QM approves it
+PASS  server: the amendment (transfer 50 → 48) is approved by the plant QM, not by its author
+PASS  machines: MC-LINE offers only its own machines SYN-M1 and SYN-M2 (not the leak testers)
+PASS  failure: after a lost answer the tablet finds the stored entry by its id and keeps no second copy
+PASS  layout: 12_operator_lost_answer fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  server: the resent entry is stored once (same id, no second copy)
+PASS  offline: the entry is "Saved on this tablet" and the header says the tablet is offline
+PASS  layout: 13_operator_offline_saved fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  offline: closing the shift is blocked while an entry of the shift is still on the tablet
+PASS  layout: 14_operator_close_blocked fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  recovery: after the app is closed and reopened, the sign-in screen says an entry waits on this tablet
+PASS  layout: 15_sign_in_entry_waiting fits the phone 390×844 without sideways scrolling
+PASS  recovery: after sign-in the waiting entry reaches the server (three leak tests, one copy each)
+PASS  layout: 16_operator_shift_machining fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  operator: the machining shift is handed over once every entry reached the server
+PASS  reviewer: the twelve machining-shop entries of day 1 are approved
+PASS  reviewer: day 1 shift A in the machining shop is Closed
+PASS  reviewer: the five day-2 entries are approved (the day-2 shifts stay open)
+PASS  management: read only — only the Morning and Period views, no review or close
+PASS  morning (day 1): overall 7 ÷ 100 = 7.00%
+PASS  morning (day 1): CR 4 ÷ 100 = 4.00% (2 warm-up + 1 setting + 1 casting)
+PASS  morning (day 1): MR 1 ÷ 80 = 1.25% and CRAM 2 ÷ 80 = 2.50%
+PASS  morning (day 1): above the 5% target is said in words
+PASS  morning (day 1): leakage by casting date and rework in operations are shown
+PASS  layout: 17_morning fits the phone 390×844 without sideways scrolling
+PASS  axe: morning screen has no serious or critical WCAG 2.1 AA violation
+PASS  period (day 1–2): overall 8 ÷ 100 = 8.00%
+PASS  period (day 1–2): die SYN-MODEL-A S1 — 100 cast, 6 casting-origin rejects, 6.00%, provisional
+PASS  layout: 18_period fits the phone 390×844 without sideways scrolling
+PASS  axe: period report has no serious or critical WCAG 2.1 AA violation
+PASS  server: the period API gives 8 rejects ÷ 100 = 8.00 % overall
+PASS  Hindi: the operator screen switches to Hindi (lang="hi") and keeps the session
+PASS  layout: 19_operator_shift_hindi fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 19_operator_shift_hindi fits the phone 390×844 without sideways scrolling
+PASS  axe: operator shift (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  layout: 20_operator_reject_form_hindi fits the phone 390×844 without sideways scrolling
+PASS  axe: operator reject form (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  Hindi: the Quality Manager screen switches to Hindi
+PASS  axe: reviewer handover (Hindi) has no serious or critical WCAG 2.1 AA violation
+PASS  offline: the installed app (service worker) opens its sign-in screen with no network
+PASS  layout: 22_app_opens_offline fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B3 H3: three taps on Save make one entry on the server
+PASS  B3 H1/H2: the next person on the tablet sees none of the previous person's entries or receipts
+PASS  B3 H1: the in-flight entry is stored once, as the person who saved it
+PASS  B3 H1: the sign-in screen has nothing waiting (the in-flight entry reached the server)
+PASS  B3 H1: back as the first person, the entry shows once, from the server
+PASS  B4 H6: no answer, then a refused resend while the look-up cannot answer: the entry stays "Awaiting server confirmation", never refused
+PASS  layout: 29_b4_h6_awaiting_confirmation fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B4 H6: once the server answers, the entry is stored once under its own id
+PASS  B5 H1: the page was closed during the send (the server stored it); the resend is refused and the look-up is down: the entry stays "Awaiting server confirmation", no correction offered
+PASS  layout: 33_b5_h1_closed_during_send fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B5 H1: once the look-up answers, the tablet finds the stored entry: stored once, nothing left on the tablet
+PASS  B5 H1: a 502 came back after the server stored the entry; the resend is refused and the look-up is down: "Awaiting server confirmation", no correction offered
+PASS  B5 H1: after the 502, the entry is stored once under its own id
+PASS  B6 H1 (Web Locks): while tab A's send is on its way, tab B sends nothing and offers no correction; the entry waits for confirmation
+PASS  layout: 38_b6_h1_second_tab_waits fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B6 H1 (Web Locks): once tab A's send arrives, the entry is stored once and neither tab keeps a copy
+PASS  B6 H1 (no Web Locks): the test browser really has no Web Locks
+PASS  B6 H1 (no Web Locks): while tab A's send is on its way, tab B sends nothing and offers no correction; the entry waits for confirmation
+PASS  B6 H1 (no Web Locks): once tab A's send arrives, the entry is stored once
+PASS  B6 H2: a start-up answer for the previous operator that arrives after a sign-out and the next sign-in is dropped: the screen stays the next person's
+PASS  B6 H2: a sign-in begun before another tab's sign-out is not completed; the person is asked to sign in again
+PASS  layout: 39_b6_h2_sign_in_overtaken fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B6 H3: with the sign-out key unwritable, the other tab is still signed out (broadcast) and this tab says the other tabs may not know
+PASS  layout: 40_b6_h3_other_tabs_not_told fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B6 H3: Sign out with an unreadable queue asks, saying the number of waiting entries is not known
+PASS  layout: 41_b6_h3_queue_unreadable fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B6 H3: "Sign out anyway" signs out; the sign-in screen says it could not check for waiting entries (never "nothing waiting")
+PASS  B6 M1: a "Sign out anyway" question left open when another tab signs out is closed unanswered; the next person stays signed in
+PASS  B7 H1 (T18): a 502, the clock 130 s on, then a refused resend: the tablet has the server settle the entry number; it is retired, so the entry can be corrected or discarded
+PASS  layout: 42_b7_h1_entry_number_retired fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B7 H1 (T18): the person discards and enters it again; the original request then arrives and is refused (id_retired): one entry in the register
+PASS  B7 H2 (T17): with tab A's screen refresh still held after its send, the outbox lock is free; after the handover an entry saved in tab B is sent at once
+PASS  layout: 43_b7_h2_lock_free_after_handover fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B7 H2 (T17): the earlier person's held refresh, released afterwards, draws nothing on the next person's screen
+PASS  B7 H3 (T16): a 401 whose body arrives after a sign-out and the next sign-in is dropped: the next person stays signed in
+PASS  B7 H3 (T16): a handover answer whose body arrives after the next sign-in is not drawn: the screen and the name are the next person's
+PASS  layout: 44_b7_h3_late_body_dropped fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B7 H3 (T16): dashboard: a 401 whose body arrives after the tab's session changed is dropped; the newer session stays
+PASS  B7 H4 (T19): a sign-in on its way when another tab signs out with the sign-out key unwritable is not completed; the person is asked to sign in again
+PASS  layout: 45_b7_h4_pending_sign_in_ended fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B7 H4 (T19): a delayed broadcast of a sign-out that happened before this sign-in (clock moved back 5 s) does not sign out the newer session
+PASS  B7 H4 (T19): a broadcast of a sign-out the session never knew of ends it, whatever its time
+PASS  B7 M2 (no Web Locks): two tabs told to send at the same moment: one claims the entry (one IndexedDB transaction), the other sends nothing; stored once
+PASS  B8 H1 (T20): a refused entry left by the B6 app is corrected only after the server settles its old number (nothing opens while it cannot answer); the original request then arrives and is refused: one entry
+PASS  layout: 46_b8_h1_upgrade_entry_settled_then_corrected fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 47_b8_h2_second_tab_correction_already_saved fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B8 H2 (T21): one retired entry corrected in two tabs: the second form finds the correction already saved and saves nothing; one entry in the register, none left on the tablet
+PASS  B8 M1: every claim has its own attempt token; a late answer of an earlier claim (and a second completion) leaves the retired entry and its instructions as they are
+PASS  B8 H3 (T22): a tablet-queue read of the previous operator that comes back after the next operator opened a form is dropped: after Cancel the screen shows only the next operator's own entries
+PASS  layout: 48_b8_h3_late_queue_read_dropped fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B8 H3 (T22): the earlier operator's entry is still on the tablet for them
+PASS  B8 M2: a late broadcast of a sign-out the tab had already seen (storage key) before its sign-in began does not refuse that sign-in (register and dashboard); an unseen one still does
+PASS  layout: 49_b9_h1_old_app_form_cannot_save fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B9 H1 (T23): a correction form left open in a tab of the older app cannot save once the new app has opened the tablet's queue; the old app's own entry is refused as out of date, kept, held after the upgrade (B10) and sent once the operator presses Send; one correction stored
+PASS  layout: 50_b9_h2_stale_discard_keeps_correction fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B9 H2 (T24): a Discard question left open does not remove a correction saved meanwhile in another tab (offline, same number); the correction is sent; a stale "Send again" writes nothing
+PASS  layout: 51_b9_h4_save_completion_keeps_next_form fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B9 H4 (T25): a Save of operator A that completes after B signed in and opened a form leaves B's form and typed value; A's entry is saved on the tablet for A and sent when A signs in
+PASS  layout: 52_b9_h3_close_rechecks_the_tablet fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B9 H3 (T26): Close counts the tablet again when pressed: an entry another tab saved after the handover screen opened keeps the shift open (no close sent); while a Close is in progress, a save of that shift in another tab is refused with its values kept
+PASS  B9 M1: a retire answer of 200 "{}" settles nothing (no form, no new number, the entry unchanged); an entry marked only uncertain is settled by the server before it is discarded
+PASS  layout: 53_b9_m3_tablet_panel_for_next_operator fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B9 M3: a tablet panel opened by A whose queue read returns after B signed in is not shown; B's own panel counts B's and other people's entries from one read
+PASS  B9 M4: a sign-out the tab already saw, delivered again as a storage event during a held sign-in, does not refuse it (register and dashboard); an unseen one still does
+PASS  B3 H4: the operator cannot close while an entry is still being resent
+PASS  layout: 23_b3_close_blocked_during_resend fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B3 H4: the QM close leaves the shift with exceptions open: the operator has not handed over
+PASS  B3 H4: once the entry is sent, the operator hands over
+PASS  B3 H4: after the handover the QM closes the shift
+PASS  B3 H4: the resent entry is stored once
+PASS  B3 M5: reloaded with no network, the operator carries on from the shift kept on the tablet (service worker on)
+PASS  layout: 25_b3_offline_reload fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B3 M5: an entry saved after the offline reload is "Saved on this tablet"
+PASS  B3 M5: back online, the entry reaches the server once
+PASS  B3 service worker: the operator's handover is recorded with the service worker controlling the page
+PASS  B3 sheets: the plant QM downloads the register month as a DPR workbook; only day 1 (every shift final) is filled
+PASS  B3 sheets: the same workbook reconciles: every figure agrees, day 1 compared
+PASS  B4 H2: the month is not over, so the result says "Interim result: monthly reconciliation incomplete" and lists every date
+PASS  axe: sheets: reconcile has no serious or critical WCAG 2.1 AA violation
+PASS  B3 sheets: a sheet with 101 cast on day 1 is found: day 1, GDC production, register 100, sheet 101
+PASS  layout: 27_b3_sheets_differs fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B3 sheets: both runs are kept (newest first), with file name and fingerprint
+PASS  B3 sheets: the shop Quality Manager cannot download the export (plant QM and Management only)
+PASS  B3 trial kit: "About this tablet" shows the version, storage, entries waiting and offline readiness
+PASS  axe: about this tablet has no serious or critical WCAG 2.1 AA violation
+PASS  B4: a reopened run shows the same summary as a new one (status, coverage, figures that do not agree)
+PASS  B5: the "nullnull" text under the download note is gone (absent notes are not written as text)
+PASS  layout: 30_b4_sheets_long_name fits the phone 390×844 without sideways scrolling
+PASS  B4 H7: a download started before sign-out is cancelled: no file is saved and the next person sees no message of it
+PASS  B4 M6: when the waiting entries cannot be read, "This tablet" says so and does not show 0 waiting
+PASS  B4 dashboard: a supervisor (register Quality Manager) sees the "Shop-floor register" tabs To review, Handover & close, Morning and Period, and not Sheets
+PASS  axe: dashboard with the register tabs has no serious or critical WCAG 2.1 AA violation
+PASS  B4 dashboard: the register opens signed in on the chosen screen (Morning), with "Back to dashboard"
+PASS  B4 H5: the shop Quality Manager has no Sheets tab in the register
+PASS  layout: 32_b4_register_from_dashboard fits the phone 390×844 without sideways scrolling
+PASS  B4 dashboard: "Back to dashboard" returns signed in
+PASS  B4 dashboard: signing out of the dashboard signs out of the register too
+PASS  B4 dashboard: signing in to the register opens the screen named in the address (#view=review)
+PASS  B4 dashboard: a supervisor's sign-in at the register is also the dashboard's
+PASS  B4 dashboard: signing out of the register signs out of the dashboard too
+PASS  B5 H2: a register tab opened from the dashboard is signed out when the dashboard signs out; nothing of the session stays on screen or in the tab
+PASS  B5 H2: a second dashboard tab is signed out when the register is signed out in the first tab
+PASS  B5 H2: going back after the sign-out shows no screen of the earlier session
+PASS  B5 M5: the dashboard with the register tabs has no sideways scroll at Android tablet portrait 800×1280
+PASS  B5 M5: the dashboard with the register tabs has no sideways scroll at Android tablet landscape 1280×800
+PASS  layout: 35_b5_dashboard_tabs_tablet fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B5 H3: with the dashboard's worker installed after the register's, the register's saved files are kept and it opens with no network
+PASS  B5 H6: the unchanged register month, checked and published through the dashboard's buttons, is published
+PASS  B5 H6: a month amended between the check and the publish is refused ("changed since it was checked")
+PASS  layout: 54_b10_h1_inherited_entries_held fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B10 H1 (T27): two corrections of one entry saved by the older version before the upgrade are both held (neither sent on its own) with a same-details warning; the operator discards one and sends the other: exactly one stored, under its own number
+PASS  layout: 55_b10_h4_incomplete_receipt_stays_awaiting fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B10 H4 (T30): a POST the server stored but answered "201 {}" leaves the entry awaiting under its own number (no correction offered); the next send is answered with the stored entry and the tablet copy goes; one row on the server
+PASS  B10 M2: a Discard question opened on one revision does not remove a newer revision saved under the same number with the same clock time (the revision token decides, not savedAt)
+PASS  B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected
+PASS  layout: 56_b10_h2_second_close_refused fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  layout: 57_b10_h3_form_after_handover_not_saved fits the Android tablet portrait 800×1280 without sideways scrolling
+PASS  B10 H2 (T28): two Closes at once: the second Close sends nothing and says the shift is already being closed; a save of the shift during the first Close is refused, also with the tab's clock 121 s behind (no time limit)
+PASS  B10 H3 (T29): a form open before the handover cannot save after it (values kept, nothing on the tablet); the server refuses a punch of the handed-over stint (409, no row)
+PASS  no script errors in the op.gdc session
+PASS  no script errors in the qm.a session
+PASS  no script errors in the qm.b session
+PASS  no script errors in the pqm session
+PASS  no script errors in the op.mc session
+PASS  no script errors in the mgmt session
+PASS  no script errors in the offline-shell session
+PASS  no script errors in the op.gdc (B3 trial tablet) session
+PASS  no script errors in the op.gdc (B6 no Web Locks) session
+PASS  no script errors in the B6 handover tabs session
+PASS  no script errors in the op.gdc (B7 delayed commit) session
+PASS  no script errors in the B7 lock tabs session
+PASS  no script errors in the B7 late body tabs session
+PASS  no script errors in the op.gdc (B7 simultaneous claim) session
+PASS  no script errors in the op.gdc (B8 upgrade) session
+PASS  no script errors in the op.gdc (B9 mixed versions) session
+PASS  no script errors in the qm.a (B3 trial) session
+PASS  no script errors in the op.mc (B3 service-worker tablet) session
+PASS  no script errors in the pqm (B3 sheets) session
+PASS  no script errors in the qm.a (B4 dashboard) session
+PASS  no script errors in the B5 both service workers session
+PASS  no script errors in the admin (B5 publish) session
+PASS  no script errors in the op.gdc (B10) session
+
+225 of 225 checks passed; 69 screenshots; axe run on 15 screens.

@@ -1150,6 +1150,11 @@ async function main() {
       await oa.locator('input[name=quantity]').fill('9');
       // (c) the B9 app opens in another tab: it sends the old app's entry, then corrects the retired one
       na = await newPage(u9); await signIn(na, 'op.gdc'); await ready(na);
+      // B10 (Astra H1): an entry the older version saved is held after the upgrade until the operator checks it and presses Send
+      await na.waitForTimeout(1500);
+      const heldOld = (await queue(na)).find(x => x.payload && x.payload.remarks === 'SYN-B9-OLDAPP');
+      const storedBeforeSend = rem(await gdcB(), 'SYN-B9-OLDAPP').length;
+      await card(na, 'SYN-B9-OLDAPP').getByRole('button', { name: 'Send', exact: true }).click(); await na.waitForSelector('#dlg[open]'); await na.click('#dlgOk');
       const oldSent = await storedWith('SYN-B9-OLDAPP');
       await card(na, 'SYN-B9-MIXED').getByRole('button', { name: 'Correct and send again' }).click(); await na.waitForSelector('#app form h2');
       await na.locator('input[name=quantity]').fill('9'); await save(na); await sent(na);
@@ -1161,12 +1166,12 @@ async function main() {
       await oa.waitForTimeout(1500);
       const mixedAfter = rem(await gdcB(), 'SYN-B9-MIXED');
       const ids = mixedAfter.map(v => v.submission.submissionId);
-      t23 = { ok: oldVersion && !!oldRec && oldRec.state === 'refused' && oldRec.code === 'app_out_of_date' && oldSent.length === 1 && /Not saved/.test(oldErr)
+      t23 = { ok: oldVersion && !!oldRec && oldRec.state === 'refused' && oldRec.code === 'app_out_of_date' && !!heldOld && heldOld.held === 'inherited' && storedBeforeSend === 0 && oldSent.length === 1 && /Not saved/.test(oldErr)
           && mixed.length === 1 && mixedAfter.length === 1 && ids[0] !== X && cur(mixedAfter[0].submission).quantity === 9,
-        detail: `old app entry ${oldRec && oldRec.state}/${oldRec && oldRec.code} then stored ${oldSent.length}; old form "${oldErr.slice(0, 60)}"; retired ${X}; stored ${mixedAfter.length} under ${ids.join(',')}; shown "${await who(na)}"` };
+        detail: `old app entry ${oldRec && oldRec.state}/${oldRec && oldRec.code}, after the upgrade held ${heldOld && heldOld.held} (stored ${storedBeforeSend}), after Send stored ${oldSent.length}; old form "${oldErr.slice(0, 60)}"; retired ${X}; stored ${mixedAfter.length} under ${ids.join(',')}; shown "${await who(na)}"` };
       await oa.close();
     }
-    check('B9 H1 (T23): a correction form left open in a tab of the older app cannot save once the new app has opened the tablet\'s queue; the old app\'s own entry is refused as out of date, kept, and sent by the new app; one correction stored', t23.ok, t23.detail);
+    check('B9 H1 (T23): a correction form left open in a tab of the older app cannot save once the new app has opened the tablet\'s queue; the old app\'s own entry is refused as out of date, kept, held after the upgrade (B10) and sent once the operator presses Send; one correction stored', t23.ok, t23.detail);
     if (!na) { na = await newPage(u9); await signIn(na, 'op.gdc'); await ready(na); }
 
     // ======================================================== B9 H2 (trial T24): an old Discard question and a newer offline correction
@@ -1236,12 +1241,14 @@ async function main() {
     const hoStored = await storedWith('SYN-B9-HANDOVER');
     // the other order: a Close in progress marks the shift; a save of that shift in another tab is refused and its values stay
     const uid = base.submission.createdBy;
-    const mark = await na.evaluate(([o, d, s]) => Outbox.beginClose(o, d, s), [new URL(BASE).origin + '|' + uid, base.submission.productionDate, base.submission.shiftCode]);
+    // B10 (Astra H2): a Close in progress holds its Web Lock for as long as it runs (a mark whose lock is free is resolved with the server)
+    const mark = await na.evaluate(([o, d, s]) => new Promise(res => { navigator.locks.request('qr.register.close.' + o, () => new Promise(rel => { window.__b9closeRel = rel; Outbox.beginClose(o, d, s).then(res, () => res(null)); })); }),
+      [new URL(BASE).origin + '|' + uid, base.submission.productionDate, base.submission.shiftCode]);
     await fillReject(nb, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B9-DURINGCLOSE' });
     await nb.locator('#app form button[type=submit]').click(); await nb.waitForTimeout(800);
     const closingMsg = await nb.locator('#app form .error').innerText().catch(() => '');
     const notSaved = !(await queue(nb)).some(x => x.payload && x.payload.remarks === 'SYN-B9-DURINGCLOSE');
-    await na.evaluate(([o, t]) => Outbox.endClose(o, t), [new URL(BASE).origin + '|' + uid, mark.token]);
+    await na.evaluate(([o, t]) => Outbox.endClose(o, t).then(() => window.__b9closeRel()), [new URL(BASE).origin + '|' + uid, mark.token]);
     await nb.locator('#app form button[type=submit]').click(); await nb.waitForSelector('#outboxCount', { timeout: 15000 }); await sent(nb);
     const afterClose = await storedWith('SYN-B9-DURINGCLOSE');
     await na.unroute('**/api/register/shifts/close');
@@ -1587,6 +1594,164 @@ async function main() {
     const pub2 = await regPublish();
     check('B5 H6: a month amended between the check and the publish is refused ("changed since it was checked")', !!(ap5 && ap5.status < 300) && /changed since it was checked/.test(pub2) && !/Published register/.test(pub2), `${am5 && am5.status}/${ap5 && ap5.status}: ${pub2}`);
     await shot(ap, '37_b5_h6_amended_month_refused', 'desktop', 'B5 (Astra H6): the register month was amended after it was checked; the publish is refused and the administrator checks again.');
+
+    {   // B10 cases (Astra's B9 review): their own block scope, on a browser context of their own (a fresh tablet queue), GDC shift C of day 2
+    const shiftC = p => startShift(p, { station: 'GDC-CAST', shift: 'C', date: D2, machines: [M['SYN-G1'], M['SYN-G2']] });
+    const ready = async p => { if (await onStart(p)) await shiftC(p); await settle(p); };
+    const reloadTo = async p => { await p.reload(); await p.waitForSelector('#outboxCount', { timeout: 20000 }); await settle(p); };
+    const gdcC = async () => list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'C' });
+    const queue = p => p.evaluate(() => new Promise((res, rej) => {
+      const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
+      o.onsuccess = () => { const db = o.result, g = db.transaction('outbox').objectStore('outbox').getAll(); g.onsuccess = () => { db.close(); res(g.result); }; g.onerror = () => rej(g.error); };
+    }));
+    const put = (p, rec) => p.evaluate(rec => new Promise((res, rej) => {
+      const o = indexedDB.open('qr-register'); o.onerror = () => rej(o.error);
+      o.onsuccess = () => { const db = o.result, t = db.transaction('outbox', 'readwrite'); t.objectStore('outbox').put(rec); t.oncomplete = () => { db.close(); res(true); }; t.onerror = () => rej(t.error); };
+    }), rec);
+    const storedWith = async (r, n = 1) => { let l = []; for (let i = 0; i < 60; i++) { l = rem(await gdcC(), r); if (l.length >= n) break; await new Promise(z => setTimeout(z, 250)); } return l; };
+    const opTok = await login('op.gdc');
+    const base = (await list(tok.qm, { shopId: GDC, from: D2, to: D2, shift: 'B' })).find(v => v.submission.kind === 'Rejection' && v.submission.stationCode === 'GDC-CAST' && v.submission.createdBy);
+    const uid = base.submission.createdBy, own = new URL(BASE).origin + '|' + uid;
+    const rec = (id, remarks, extra, payload) => Object.assign({ id, owner: own, server: new URL(BASE).origin, userId: uid, visit: null,
+      kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks }, payload || {}),
+      savedAt: new Date().toISOString(), state: 'refused', attempts: 1, uncertain: false, lastError: 'Synthetic refusal.', code: 'invalid_entry' }, extra || {});
+    const git = f => { try { return require('child_process').execFileSync('git', ['-C', path.resolve(__dirname, '../../..'), 'show', '3b72ba3:' + f], { encoding: 'utf8', maxBuffer: 1 << 26 }); } catch { return null; } };
+    const oldReg = git('src/Quality.Api/wwwroot/register/register.js'), oldOut = git('src/Quality.Api/wwwroot/register/outbox.js');
+    const u10 = await actor(browser, 'op.gdc (B10)', 'tablet'); actors.push(u10);
+
+    // ======================================================== B10 H1 (trial T27): two corrections of one entry, both saved before the upgrade
+    // A tab runs the B8 app (commit 3b72ba3, tablet database version 2). Two copies of one reject are on its queue, as B7 and B8 screens
+    // saved them (two numbers, quantity 9 and 11), not sent. The tab closes; the B10 app opens on the same tablet.
+    const oa = u10.page;
+    let t27 = { ok: false, detail: 'the B8 files (commit 3b72ba3) could not be read from git' };
+    let na;
+    const L9 = crypto.randomUUID(), L11 = crypto.randomUUID();
+    if (oldReg && oldOut && base) {
+      await oa.route('**/register/register.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldReg }));
+      await oa.route('**/register/outbox.js', r => r.fulfill({ status: 200, contentType: 'text/javascript', body: oldOut }));
+      await signIn(oa, 'op.gdc'); await ready(oa);
+      const dbv = await oa.evaluate(() => new Promise(res => { const o = indexedDB.open('qr-register'); o.onsuccess = () => { const v = o.result.version; o.result.close(); res(v); }; o.onerror = () => res(null); }));
+      await u10.ctx.setOffline(true);
+      const t0 = new Date().toISOString();
+      await put(oa, rec(L9, 'SYN-B10-LEGACY-9', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 9 }));
+      await put(oa, rec(L11, 'SYN-B10-LEGACY-11', { state: 'saved', attempts: 0, lastError: null, code: null, savedAt: t0 }, { quantity: 11 }));
+      await oa.close();
+      await u10.ctx.setOffline(false);
+      na = await newPage(u10); await signIn(na, 'op.gdc'); await ready(na);
+      await na.waitForTimeout(3000); await reloadTo(na);
+      const q = await queue(na), h9 = q.find(x => x.id === L9), h11 = q.find(x => x.id === L11);
+      const storedBefore = rem(await gdcC(), 'SYN-B10-LEGACY-9').length + rem(await gdcC(), 'SYN-B10-LEGACY-11').length;
+      const page27 = await text(na);
+      await shot(na, '54_b10_h1_inherited_entries_held', 'tablet', 'B10 (Astra H1, trial T27): two copies of one reject (quantity 9 and 11, two entry numbers) were saved by the older version before the upgrade. The new version sends neither on its own: each is marked "Check before sending", with a note that the other has the same action, machine, day and shift.');
+      await card(na, 'SYN-B10-LEGACY-9').getByRole('button', { name: 'Discard' }).click(); await na.waitForSelector('#dlg[open]'); await na.click('#dlgOk'); await na.waitForTimeout(800);
+      await card(na, 'SYN-B10-LEGACY-11').getByRole('button', { name: 'Send', exact: true }).click(); await na.waitForSelector('#dlg[open]'); await na.click('#dlgOk');
+      const s11 = await storedWith('SYN-B10-LEGACY-11'); await na.waitForTimeout(1500);
+      const s9 = rem(await gdcC(), 'SYN-B10-LEGACY-9'), s11b = rem(await gdcC(), 'SYN-B10-LEGACY-11');
+      t27 = { ok: dbv === 2 && !!h9 && !!h11 && h9.held === 'inherited' && h11.held === 'inherited' && storedBefore === 0 && /Check before sending/.test(page27) && /same action, machine, day and shift/.test(page27)
+          && s9.length === 0 && s11.length === 1 && s11b.length === 1 && s11b[0].submission.submissionId === L11 && cur(s11b[0].submission).quantity === 11 && !(await queue(na)).some(x => x.id === L9 || x.id === L11),
+        detail: `old database version ${dbv}; tablet ${L9} (9) held ${h9 && h9.held}, ${L11} (11) held ${h11 && h11.held}; stored before a person acted ${storedBefore}; after Discard of ${L9} and Send of ${L11}: server rows ${s11b.map(v => v.submission.submissionId + ' qty ' + cur(v.submission).quantity).join(',')}, rows of ${L9} ${s9.length}` };
+    }
+    check('B10 H1 (T27): two corrections of one entry saved by the older version before the upgrade are both held (neither sent on its own) with a same-details warning; the operator discards one and sends the other: exactly one stored, under its own number', t27.ok, t27.detail);
+    if (!na) { na = await newPage(u10); await signIn(na, 'op.gdc'); await ready(na); }
+    const nb = await newPage(u10); await signIn(nb, 'op.gdc'); await ready(nb);
+
+    // ======================================================== B10 H4 (trial T30): a stored POST answered 201 with an incomplete receipt
+    // as in Astra's repro, the look-ups then say the entry is absent (the list is empty, the number not found)
+    let empties = 0, fwd = 0;
+    const subsRe = /\/api\/register\/submissions(\/[0-9a-f-]{36})?(\?.*)?$/;
+    await na.route(subsRe, async r => {
+      const u = new URL(r.request().url());
+      if (r.request().method() === 'GET') return /submissions$/.test(u.pathname) ? r.fulfill({ status: 200, contentType: 'application/json', body: '[]' })
+        : r.fulfill({ status: 404, contentType: 'application/problem+json', body: JSON.stringify({ status: 404, code: 'not_found', title: 'Not found.' }) });
+      if (r.request().method() !== 'POST' || !/submissions$/.test(u.pathname)) return r.continue();
+      if (empties) return r.abort();   // later sends wait until the tablet's state is checked
+      const resp = await r.fetch(); fwd = resp.status(); empties++;
+      return r.fulfill({ status: 201, contentType: 'application/json', body: '{}' });
+    });
+    await nb.route('**/api/register/submissions', r => r.request().method() === 'POST' ? r.abort() : r.continue());   // this tab does not send meanwhile
+    await reject(na, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B10-EMPTYRECEIPT' });
+    for (let i = 0; i < 60 && !empties; i++) await na.waitForTimeout(250);
+    await na.waitForTimeout(800); await reloadTo(na);
+    const er = (await queue(na)).find(x => x.payload && x.payload.remarks === 'SYN-B10-EMPTYRECEIPT');
+    const erCard = card(na, 'SYN-B10-EMPTYRECEIPT'), erText = await erCard.innerText().catch(() => '');
+    const erCorrect = await erCard.getByRole('button', { name: 'Correct and send again' }).count();
+    const erStored = await storedWith('SYN-B10-EMPTYRECEIPT');
+    await shot(na, '55_b10_h4_incomplete_receipt_stays_awaiting', 'tablet', 'B10 (Astra H4, trial T30): the server stored the entry, but its answer was "201 {}" with no receipt. The tablet keeps the entry as awaiting confirmation under its own number; it does not offer a correction under a new number.');
+    await na.unroute(subsRe); await nb.unroute('**/api/register/submissions');
+    await na.evaluate(() => window.dispatchEvent(new Event('online'))); await na.getByRole('button', { name: 'Send now' }).first().click().catch(() => { });
+    await reloadTo(na); await sent(na);
+    const erAfter = rem(await gdcC(), 'SYN-B10-EMPTYRECEIPT');
+    check('B10 H4 (T30): a POST the server stored but answered "201 {}" leaves the entry awaiting under its own number (no correction offered); the next send is answered with the stored entry and the tablet copy goes; one row on the server',
+      empties === 1 && fwd === 201 && !!er && er.state === 'awaiting' && !!er.unknownSince && /Awaiting server confirmation/.test(erText) && erCorrect === 0 && erStored.length === 1 && erAfter.length === 1 && erAfter[0].submission.submissionId === er.id && !(await queue(na)).some(x => x.id === er.id),
+      `server answered ${fwd}, tablet showed 201 {}; tablet ${er && er.id} ${er && er.state}; correct offered ${erCorrect}; server rows ${erAfter.map(v => v.submission.submissionId).join(',')}`);
+
+    // ======================================================== B10 M2: a discard question and a newer revision saved with the same time
+    const sameAt = '2031-01-01T00:00:00.000Z', m2 = crypto.randomUUID();
+    await put(na, rec(m2, 'SYN-B10-SAMECLOCK', { savedAt: sameAt, rev: 'synthetic-rev-1' }, { quantity: 9 }));
+    await reloadTo(na);
+    await card(na, 'SYN-B10-SAMECLOCK').getByRole('button', { name: 'Discard' }).click(); await na.waitForSelector('#dlg[open]');
+    await put(nb, rec(m2, 'SYN-B10-SAMECLOCK', { savedAt: sameAt, rev: 'synthetic-rev-2' }, { quantity: 11 }));   // a newer refused revision, its clock unchanged
+    await na.click('#dlgOk'); await na.waitForTimeout(800);
+    const m2Toast = await na.locator('#toast').innerText().catch(() => ''), m2Kept = (await queue(na)).find(x => x.id === m2);
+    check('B10 M2: a Discard question opened on one revision does not remove a newer revision saved under the same number with the same clock time (the revision token decides, not savedAt)',
+      !!m2Kept && m2Kept.payload.quantity === 11 && m2Kept.rev === 'synthetic-rev-2' && /not discarded/.test(m2Toast), `kept ${m2Kept ? m2Kept.rev + ' qty ' + m2Kept.payload.quantity : 'none'}, toast "${m2Toast}"`);
+    await na.evaluate(([id, o]) => Outbox.discard(id, 'synthetic-rev-2', o), [m2, own]);
+
+    // ======================================================== B10 M1: a correction of a correction keeps the original number
+    const X = crypto.randomUUID(), Y = crypto.randomUUID();
+    const rx = await call(opTok, 'POST', `/api/register/submissions/${X}/retire`, {}), ry = await call(opTok, 'POST', `/api/register/submissions/${Y}/retire`, {});
+    await put(na, rec(Y, 'SYN-B10-CHAIN', { replaces: X, retired: true, everUncertain: true, code: 'id_retired', lastError: 'Synthetic: this entry number is retired.' }, { quantity: 9 }));
+    await reloadTo(na);
+    const bodies = []; await na.route('**/api/register/submissions', r => { if (r.request().method() === 'POST') { try { bodies.push(JSON.parse(r.request().postData())); } catch { } } return r.continue(); });
+    await card(na, 'SYN-B10-CHAIN').getByRole('button', { name: 'Correct and send again' }).click(); await na.waitForSelector('#app form h2');
+    await na.locator('input[name=quantity]').fill('12'); await save(na); await sent(na);
+    await na.unroute('**/api/register/submissions');
+    const chain = rem(await gdcC(), 'SYN-B10-CHAIN'), sentBody = bodies.find(b => b.payload && b.payload.remarks === 'SYN-B10-CHAIN') || {};
+    const second = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, chain[0] ? cur(chain[0].submission) : {}, { quantity: 13 }), replacesSubmissionId: X, app: 10 });
+    check('B10 M1: a correction of an entry that was itself a correction is sent with the original number and the earlier attempt; one stored; another correction naming the original is refused as already corrected',
+      rx.status === 200 && ry.status === 200 && chain.length === 1 && cur(chain[0].submission).quantity === 12 && sentBody.replacesSubmissionId === X && sentBody.replacesAttemptId === Y && second.status === 409 && second.body.code === 'already_corrected',
+      `original ${X}, attempt ${Y}, sent ${sentBody.submissionId} (replaces ${sentBody.replacesSubmissionId}, attempt ${sentBody.replacesAttemptId}); server rows ${chain.map(v => v.submission.submissionId).join(',')}; second correction ${second.status} ${second.body && second.body.code}`);
+
+    // ======================================================== B10 H2 (trial T28) and H3 (trial T29): two Closes at once; a form left open across the handover
+    const nc = await newPage(u10); await signIn(nc, 'op.gdc'); await ready(nc);
+    await fillReject(nc, { machine: M['SYN-G1'], category: 'Casting', defect: 'Cold Shot', qty: 1, model: 'SYN-MODEL-A', die: 'S1', remarks: 'SYN-B10-OPENFORM' });
+    await reloadTo(na); await reloadTo(nb);
+    await closeMyShift(na); await closeMyShift(nb);
+    let postsA = 0, postsB = 0, relA; const holdA = new Promise(r => { relA = r; });
+    await na.route('**/api/register/shifts/close', async r => { postsA++; await holdA; return r.continue(); });
+    await nb.route('**/api/register/shifts/close', r => { postsB++; return r.continue(); });
+    await na.getByRole('button', { name: 'Close my shift' }).click();
+    for (let i = 0; i < 60 && !postsA; i++) await na.waitForTimeout(100);
+    await nb.getByRole('button', { name: 'Close my shift' }).click();
+    const busyToast = await nb.waitForFunction(() => /already being closed in another tab/.test((document.getElementById('toast') || {}).textContent || ''), null, { timeout: 5000 }).then(() => true, () => false);
+    await shot(nb, '56_b10_h2_second_close_refused', 'tablet', 'B10 (Astra H2, trial T28): Close my shift was pressed in two tabs at once. The first Close is running (it holds the tablet\'s close lock); the second does nothing and says the shift is already being closed in another tab.');
+    // the open form saves while the first Close runs: refused; again with its clock 121 s behind: still refused (the mark has no time limit)
+    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1000);
+    const duringMsg = await nc.locator('#app form .error').innerText().catch(() => '');
+    await nc.evaluate(() => { const real = Date.now.bind(Date); Date.now = () => real() - 121000; });
+    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1000);
+    const skewMsg = await nc.locator('#app form .error').innerText().catch(() => '');
+    const notSavedDuring = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
+    relA();
+    await na.waitForSelector('select[name=date]', { timeout: 20000 }).catch(() => { }); await settle(na);
+    const closedA = await onStart(na);
+    // after the handover the open form's Save is refused: its stint was handed over on this tablet; the values stay
+    await nc.locator('#app form button[type=submit]').click(); await nc.waitForTimeout(1200);
+    const afterMsg = await nc.locator('#app form .error').innerText().catch(() => ''), kept = await nc.locator('#app form input[name=quantity]').inputValue().catch(() => '');
+    const notSavedAfter = !(await queue(nc)).some(x => x.payload && x.payload.remarks === 'SYN-B10-OPENFORM');
+    await shot(nc, '57_b10_h3_form_after_handover_not_saved', 'tablet', 'B10 (Astra H3, trial T29): this reject form was open in another tab when the operator handed over the shift. Its Save now stores nothing ("You handed over this shift at this station"); the values stay on the screen.');
+    // the server refuses a punch of that stint after the handover as well (a tablet that never saw the Close)
+    const late = await call(opTok, 'POST', '/api/register/submissions', { submissionId: crypto.randomUUID(), kind: 'Rejection', stationCode: 'GDC-CAST', productionDate: D2, shiftCode: 'C', payload: Object.assign({}, cur(base.submission), { machineId: M['SYN-G1'], remarks: 'SYN-B10-LATEPOST' }), app: 10 });
+    const lateRows = rem(await gdcC(), 'SYN-B10-LATEPOST').length, openRows = rem(await gdcC(), 'SYN-B10-OPENFORM').length;
+    await na.unroute('**/api/register/shifts/close'); await nb.unroute('**/api/register/shifts/close');
+    check('B10 H2 (T28): two Closes at once: the second Close sends nothing and says the shift is already being closed; a save of the shift during the first Close is refused, also with the tab\'s clock 121 s behind (no time limit)',
+      postsA === 1 && postsB === 0 && busyToast && /being closed in another tab/.test(duringMsg) && /being closed in another tab/.test(skewMsg) && notSavedDuring && closedA,
+      `close requests: first tab ${postsA}, second tab ${postsB}; second-tab toast ${busyToast}; save during Close "${duringMsg.slice(0, 50)}", with clock −121 s "${skewMsg.slice(0, 50)}"; first Close ended on the start screen ${closedA}`);
+    check('B10 H3 (T29): a form open before the handover cannot save after it (values kept, nothing on the tablet); the server refuses a punch of the handed-over stint (409, no row)',
+      /handed over this shift/.test(afterMsg) && kept === '1' && notSavedAfter && openRows === 0 && late.status === 409 && ['stint_ended', 'shift_closed'].includes(late.body.code) && lateRows === 0,
+      `form "${afterMsg.slice(0, 60)}", quantity kept "${kept}", on tablet ${!notSavedAfter}; late POST ${late.status} ${late.body && late.body.code}, rows ${lateRows}`);
+    await nc.close(); await nb.close();
+    }
 
     for (const a of actors) check(`no script errors in the ${a.user} session`, a.errors.length === 0, a.errors.slice(0, 3).join(' | '));
   } catch (e) {

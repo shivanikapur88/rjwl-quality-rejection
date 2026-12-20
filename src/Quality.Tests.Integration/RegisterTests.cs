@@ -112,8 +112,8 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift }));
 
     private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null,
-        Guid? replaces = null, int? app = RegisterApp.Current) =>
-        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app)));
+        Guid? replaces = null, int? app = RegisterApp.Current, Guid? attempt = null) =>
+        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app, attempt)));
 
     private static async Task<Res> Decide(HttpClient c, Guid id, int version, string decision, string? note = null, Guid? dup = null) =>
         await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, note, dup)));
@@ -1417,6 +1417,73 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
             Assert.Contains("already_corrected", new[] { sa.Result.Code, sb.Result.Code });
         }
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.SchemaVersions WHERE Script = N'19c_register_replacements'"));
+    }
+
+    /// <summary>B10 (Astra B9 review): H3 a punch needs an open stint (refused after the operator handed over; sent again after a new
+    /// start); M1 one correction per ORIGINAL retired id, the earlier attempt linked for the audit; M3 a refusal or a lost insert
+    /// never consumes a predecessor link (also under concurrent requests for one id); M4 a replay must name the same predecessors,
+    /// and an amendment cannot also be a tablet correction.</summary>
+    [Fact]
+    public async Task B10_stints_original_links_rollback_and_replay()
+    {
+        var D = new DateOnly(2031, 12, 6);
+        await using var fl = await FloorAsync(D, "B10");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        RegisterPayload R(int q, string? rem = null) => Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", q, "Cold Shot", remarks: rem, model: fl.Model, die: fl.Die1);
+        async Task<int> Stored(Guid id) => await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", id));
+        async Task<Guid?> ReplacedBy(Guid id) => await SqlFixture.Scalar<string>(F.MasterCs, "SELECT ISNULL(CONVERT(nvarchar(36), ReplacedBy), N'') FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", id)) is { Length: > 0 } s ? Guid.Parse(s) : null;
+        async Task<Guid> Retired(HttpClient c) { var g = Guid.NewGuid(); Assert.True((await Post(c, $"/api/register/submissions/{g}/retire", new { })).Body.GetProperty("retired").GetBoolean()); return g; }
+        Task<Res> S(Guid id, RegisterPayload p, Guid? replaces = null, Guid? attempt = null, string shift = "A") => Submit(fl.OpG, "GDC-CAST", D, shift, RegisterKinds.Rejection, p, id, replaces: replaces, attempt: attempt);
+
+        // M1: original R, an earlier attempt C1 (retired, never stored); C2 corrects R and names C1: both linked to C2. A correction
+        // naming only C1, or naming R again, is refused; a replay must name the same pair
+        var r = await Retired(fl.OpG); var c1 = await Retired(fl.OpG); var c2 = Guid.NewGuid();
+        Assert.Equal("replaces_invalid", (await S(Guid.NewGuid(), R(9), replaces: null, attempt: c1)).Code);
+        Assert.Equal("replaces_invalid", (await S(Guid.NewGuid(), R(9), replaces: r, attempt: r)).Code);
+        Assert.Equal(HttpStatusCode.Created, (await S(c2, R(9), r, c1)).Status);
+        Assert.Equal((c2, c2), ((await ReplacedBy(r))!.Value, (await ReplacedBy(c1))!.Value));
+        Assert.Equal("already_corrected", (await S(Guid.NewGuid(), R(9), c1)).Code);
+        Assert.Equal("already_corrected", (await S(Guid.NewGuid(), R(9), r)).Code);
+        Assert.Equal(HttpStatusCode.OK, (await S(c2, R(9), r, c1)).Status);
+        // M4: a replay that names fewer, other or no predecessors is a different request
+        Assert.Equal("submission_id_reused", (await S(c2, R(9), r)).Code);
+        Assert.Equal("submission_id_reused", (await S(c2, R(9))).Code);
+        var plain = Guid.NewGuid(); var p0 = await Retired(fl.OpG);
+        Assert.Equal(HttpStatusCode.Created, (await S(plain, R(2, "SYN-B10-PLAIN"))).Status);
+        Assert.Equal("submission_id_reused", (await S(plain, R(2, "SYN-B10-PLAIN"), p0)).Code);
+        Assert.Null(await ReplacedBy(p0));
+        // M4: an amendment that also names a tablet correction is refused before anything is written
+        var amendBoth = await Submit(fl.SupA, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(2), Guid.NewGuid(), amends: plain, reason: "Synthetic", replaces: p0);
+        Assert.Equal((HttpStatusCode.BadRequest, "replaces_invalid"), (amendBoth.Status, amendBoth.Code));
+        Assert.Null(await ReplacedBy(p0));
+        // M3: a refusal after the original was linked rolls the link back: the attempt C3 already belongs to another correction
+        var r2 = await Retired(fl.OpG); var c3 = await Retired(fl.OpG); var z = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created, (await S(z, R(3), c3)).Status);
+        Assert.Equal("already_corrected", (await S(Guid.NewGuid(), R(3), r2, c3)).Code);
+        Assert.Null(await ReplacedBy(r2));
+        Assert.Equal(HttpStatusCode.Created, (await S(Guid.NewGuid(), R(3), r2)).Status);
+        // M3: an ordinary entry and a correction sent at once under ONE id: whichever wins, the predecessor is linked only to a
+        // correction that was stored, and stays free for the next legitimate correction otherwise
+        for (var i = 0; i < 6; i++)
+        {
+            var pred = await Retired(fl.OpG); var x = Guid.NewGuid();
+            var a = S(x, R(5, "SYN-B10-RACE-PLAIN")); var b = S(x, R(6, "SYN-B10-RACE-CORR"), pred);
+            await Task.WhenAll(a, b);
+            Assert.Equal(1, await Stored(x));
+            var corrWon = b.Result.Status == HttpStatusCode.Created;
+            Assert.Equal(corrWon ? x : null, await ReplacedBy(pred));
+            if (!corrWon) Assert.Equal(HttpStatusCode.Created, (await S(Guid.NewGuid(), R(6), pred)).Status);
+        }
+        // H3: after the operator hands over, a punch of that stint is refused and not stored; started again, it is accepted
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await S(Guid.NewGuid(), R(1), shift: "B")).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Close(fl.OpG, fl.Gdc, D, "B")).Status);
+        var late = Guid.NewGuid();
+        var refused = await S(late, R(1, "SYN-B10-AFTER-HANDOVER"), shift: "B");
+        Assert.Equal((HttpStatusCode.Conflict, "stint_ended"), (refused.Status, refused.Code));
+        Assert.Equal(0, await Stored(late));
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "B", fl.G1)).Status);
+        Assert.Equal(HttpStatusCode.Created, (await S(late, R(1, "SYN-B10-AFTER-HANDOVER"), shift: "B")).Status);
     }
 
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's
