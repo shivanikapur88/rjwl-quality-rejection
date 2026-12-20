@@ -728,16 +728,33 @@ public sealed class RegisterController : ApiControllerBase
 
     /// <summary>Ratify &amp; approve, Return for correction, or Void as duplicate: always for the exact version reviewed.</summary>
     [HttpPost("submissions/{id:guid}/decision")]
-    public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r) =>
-        WithRequest(Map(await _svc.DecideAsync(Me, id, r)), new { action = "decision", submissionId = id, version = r.Version, decision = r.Decision });
+    public async Task<IActionResult> Decide(Guid id, [FromBody] Quality.Core.Register.DecideRequest r)
+    {
+        var result = await _svc.DecideAsync(Me, id, r);
+        if (result.Value is { } view) await Closure.AfterApprovalAsync([view.Submission], Me.Id);
+        return WithRequest(Map(result), new { action = "decision", submissionId = id, version = r.Version, decision = r.Decision });
+    }
+    // R112 (plant reply B6): after any approval, close the HOLD its rejection carries. A replayed group or settle answer can close it
+    // again; a single decision cannot be replayed, so a HOLD left open after it is closed by hand.
+    private Quality.Api.Infrastructure.HoldClosure Closure => HttpContext.RequestServices.GetRequiredService<Quality.Api.Infrastructure.HoldClosure>();
 
     /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
     [HttpPost("decisions/group")]
-    public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r) => Map(await _svc.GroupDecideAsync(Me, r));
+    public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r)
+    {
+        var result = await _svc.GroupDecideAsync(Me, r);
+        if (result.Value is { } group) await Closure.AfterApprovalAsync(group.Entries.Select(e => e.Submission), Me.Id);
+        return Map(result);
+    }
 
     /// <summary>R62 (Astra R61 H1, H3): the signer settles a group number kept on a tablet: its receipt, or "not_recorded" (then final).</summary>
     [HttpPost("decisions/group/{groupId:guid}/settle")]
-    public async Task<IActionResult> SettleGroup(Guid groupId) => Map(await _svc.SettleGroupAsync(Me, groupId));
+    public async Task<IActionResult> SettleGroup(Guid groupId)
+    {
+        var result = await _svc.SettleGroupAsync(Me, groupId);
+        if (result.Value?.Entries is { } entries) await Closure.AfterApprovalAsync(entries.Select(e => e.Submission), Me.Id);
+        return Map(result);
+    }
 
     /// <summary>R63 (Astra R62 H3): the read-only lookup of a group number (for a damaged record the tablet cannot bind to its signer):
     /// the same answers as the settle, but nothing is closed; "open" when nothing is recorded and the number is not closed.</summary>

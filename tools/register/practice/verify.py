@@ -58,7 +58,8 @@ with ZipFile('Sam-R111-Browser-Kit.zip') as z:
  stage=w['Stage performance']
  assert {row[0]:row[1:5] for row in list(stage.values)[6:11]}=={
     'GDC':(1,50,None,2),'MC':(6,196,4,3.06),'PO':(1,50,None,2),
-    'PT':(1,200,None,None),'FI':(1,200,None,None)}
+    # R112 (plant reply C6): PT and FI over MC actual production excluding setting, with the setting deducted shown
+    'PT':(1,196,4,0.51),'FI':(1,196,4,0.51)}
  assert any(row[:7]==(200,10,4,196,6,190,3.06) for row in w['Executive summary'].values)
  assert not any('Net input' in str(row) for sheet in w for row in sheet.values)
 print('PASS management workbook against all browser tables and breakdowns')

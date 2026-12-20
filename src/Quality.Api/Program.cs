@@ -108,6 +108,11 @@ var registerOptions = new Quality.Core.Register.RegisterOptions(
     CastingCells: builder.Configuration["Register:CastingCells"]?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries),
     HistoricalFixture: builder.Configuration.GetValue<bool>("Register:HistoricalFixture"),
     HoldBookingDays: builder.Configuration.GetValue<int?>("Register:HoldBookingDays"),
+    // R112 (plant reply A3): plant time (HH:mm) by which the Section Incharge has published the day's allocation (10:00 when not set)
+    DailyAssignmentBy: TimeOnly.TryParseExact(builder.Configuration["Register:DailyAssignmentBy"], "HH:mm", System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.DateTimeStyles.None, out var dailyBy) ? dailyBy
+        : string.IsNullOrWhiteSpace(builder.Configuration["Register:DailyAssignmentBy"]) ? null
+        : throw new InvalidOperationException("Register:DailyAssignmentBy must be a plant time as HH:mm."),
     StageTraceabilitySetting: builder.Configuration.GetValue<bool?>("Register:StageTraceability"),
     CastingShiftsBeforeCutover: builder.Configuration["Register:CastingShiftsBeforeCutover"] is { Length: > 0 } csb
         ? csb.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null);
@@ -123,6 +128,7 @@ if (Quality.Core.Register.BookingPointRules.Problems(registerOptions.Points, reg
     throw new InvalidOperationException("Register:BookingPoints / Register:ReviewGroups: " + string.Join(" ", bpProblems));
 builder.Services.AddSingleton(registerOptions);
 builder.Services.AddScoped<Quality.Core.Register.RegisterService>();
+builder.Services.AddScoped<Quality.Api.Infrastructure.HoldClosure>();   // R112: close a HOLD on approval
 builder.Services.AddScoped<Quality.Core.Register.RegisterSheetsService>();
 builder.Services.AddSingleton<Quality.Core.Register.RegisterReadHook>();   // B4 test seam: empty in production
 builder.Services.AddSingleton(new CorrectionOptions(cfg.GetValue("Corrections:MaxAgeDays", 30)));

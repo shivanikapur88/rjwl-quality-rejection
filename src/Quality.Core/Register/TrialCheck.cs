@@ -14,7 +14,7 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
     public static TrialCheck Inspect(RegisterOptions options, DateOnly day, IEnumerable<string> shifts,
         IReadOnlyList<ModelInfo> models, Func<int,string?> customer, HashSet<int> casting, HashSet<int> machining,
         IEnumerable<string> stages, IReadOnlyList<TrialRoster>? rosters = null,
-        IReadOnlyDictionary<(string Station,string Shift),IReadOnlyList<int>>? castingRosters = null)
+        IReadOnlyDictionary<(string Station,string Shift),IReadOnlyList<int>>? castingRosters = null, DateTime? now = null)
     {
         var issues = new List<string>();
         if (!options.ConfirmedRules || options.MonthEndProblem()!=null || !options.LeakNoRetest ||
@@ -55,7 +55,8 @@ public sealed record TrialCheck(DateOnly Day, int Operations, int Choices, int A
                 pair.Second != null && pair.First.Point == pair.Second.Point && pair.First.Name == pair.Second.Name &&
                 pair.Second.Causes != null && pair.First.Causes.SequenceEqual(pair.Second.Causes)))
             issues.Add("Check the approved rework operations and causes");
-        var daily = options.Maker?.Assignments.Where(x=>x.Day==day).ToArray() ?? [];
+        // R112 (plant reply A3): before the daily update deadline the previous day's allocation also counts.
+        var daily = (now is DateTime at ? options.Maker?.Effective(options, day, at) : options.Maker?.Assignments)?.Where(x=>x.Day==day).ToArray() ?? [];
         var cells = options.CastingCells ?? [];
         var pairs=active.SelectMany(m=>m.Dies.Where(d=>d.IsActive).Select(d=>(m.Id,d.Id))).ToHashSet();
         // A link to a retired cavity does not cover a machine. A combination

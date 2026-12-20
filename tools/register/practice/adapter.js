@@ -173,7 +173,8 @@ function stageRates(idle, conflicts=conflictingMachines()){
    const counts=den ? [...den.values()].filter(x=>x.recorded) : [];
    const input=counts.reduce((sum,x)=>sum+x.made,0);
    units=input;
-   if(input && stage==='MC' && !cavity) for(const cell of den.values()) units-=cell.setup;
+   // R112 (plant reply C6): MC, PT and FI use machining actual production, excluding setting.
+   if(input && source==='MC' && !cavity) for(const cell of den.values()) units-=cell.setup;
    const observed=Array.from(cells.values());
    let check=null;
    if(stage==='GDC'||stage==='MC'&&!cavity){
@@ -189,17 +190,16 @@ function stageRates(idle, conflicts=conflictingMachines()){
    }
    const conflict=msg('Conflicting counts','गिनती में अंतर है');
    if(!check)check=den==null && dim==='Machine' && source!==stage ? msg('Mapping pending','मिलान बाकी है') :
-     down&&!cavity ? msg('Basis pending','गणना का आधार तय होना बाकी है') :
      !counts.length ? msg('Missing production','उत्पादन दर्ज नहीं है') :
      units===0 ? (count ? msg('Rejects at zero','शून्य उत्पादन पर रिजेक्ट') : msg('Zero production','शून्य उत्पादन')) :
      units<count ? msg('Check deductions','कटौती जाँचें') :
-     cavity ? msg('Period comparison','अवधि की तुलना') : msg('Recorded','दर्ज है');
+     cavity||down ? msg('Period comparison','अवधि की तुलना') : msg('Recorded','दर्ज है');
    if(counts.some(x=>x.conflict) && !check.includes(conflict)){
      const plain=[msg('Zero production','शून्य उत्पादन'),msg('Includes zero','शून्य शामिल है'),
        msg('Recorded','दर्ज है'),msg('Period comparison','अवधि की तुलना')];
      check=plain.includes(check)?conflict:conflict+' · '+check;
    }
-   output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0&&(cavity||!down)?percentage(count,units)+'%':null,check]);
+   output.push([stage,dim,label,count,units>=0 && counts.length?units:null,units>0?percentage(count,units)+'%':null,check]);
 
  }
  render('rates',['Stage','Group','Name','Rejects','Production','Rate %',msg('Coverage','उत्पादन जाँच')],output);

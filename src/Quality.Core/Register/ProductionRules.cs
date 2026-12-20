@@ -26,9 +26,12 @@ public static class ProductionRules
         booked >= created && booked - created <= TimeSpan.FromDays(1) && day.DayNumber - start.DayNumber is 0 or 1;
 
     public static bool LateCandidate(SubmitRequest r, DateOnly today) =>
+        today.Day == 1 && r.ProductionDate == today.AddDays(-1) && QueuedRejection(r);
+
+    /// <summary>A rejection held on the tablet: queued, naming its stint, with a device stamp no later than the save.</summary>
+    public static bool QueuedRejection(SubmitRequest r) =>
         r.Kind == RegisterKinds.Rejection && r.AmendsSubmissionId == null && !r.IsReversal && r.Queued &&
         r.AttendanceId != null && r.ReplacesSubmissionId == null && r.SavedAtUtc is { } saved &&
-        today.Day == 1 && r.ProductionDate == today.AddDays(-1) &&
         DateTimeOffset.TryParseExact(r.Payload.DeviceCapturedAt, "yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal, out var stamp) && saved >= stamp &&
         (r.Payload.DetectionSource == "hold" || r.Payload.DetectionSource == "tablet" && saved - stamp <= TimeSpan.FromMinutes(5));

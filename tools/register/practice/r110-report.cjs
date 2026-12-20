@@ -12,7 +12,7 @@ assert(report.synthetic);
 const parts=report.tables.find(t=>t.name==='Plant Head review').breakdown;
 const section=name=>parts.find(t=>t.name===name);
 const combined='Conflicting counts · Missing production · Check deductions · Rejects at zero';
-section('Machining MR • provisional baseline').rows=[['SYN',1,1,2,'Conflicting counts'],['Total',1,1,2,combined]];
+section('Machining MR • production-day baseline').rows=[['SYN',1,1,2,'Conflicting counts'],['Total',1,1,2,combined]];
 section('All approved decisions since baseline').rows=[['SYN','SYN / S1','Rejection amendment','SYN-A → SYN-B','Review',1,'2036-09-02 12:00:00']];
 section('Machining movements by decision').rows=[['SYN-B','MR',1,2,1]];
 section('Other activity since baseline').rows=[['SYN-B','Rework operations',1,2,1]];

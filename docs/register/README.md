@@ -1725,3 +1725,7 @@ See [R103](R103_REVIEW.md) for gross and net historical counts, zero-count handl
 ## R111
 
 [Read the supervised trial, production exceptions and handover review guide](R111_REVIEW.md).
+
+## R112
+
+[Plant answers C6, D10, B6, D11 and A3: PT/FI basis, baseline, HOLD closure, late offline rejections and the allocation deadline](R112_REVIEW.md).

@@ -214,6 +214,30 @@ public sealed class RegisterSheetsService
         return ServiceResult<ReconcileOutcome>.Ok(new ReconcileOutcome(id, sheet.Month, fileName, sha, at, summary, rm.Days, register.Notes, PlantScope));
     }
 
+    /// <summary>R112 (plant reply D11): the rejections of one closed shop-shift that reached the server after it was closed, oldest
+    /// first, as rows of the "Received after shift close" detail (received time in plant time). Corrections and voided entries are left out.</summary>
+    public static IEnumerable<string[]> ReceivedAfterClose(IEnumerable<Submission> entries, int shop, DateOnly day, string shift, DateTime closedAt, string shopName) =>
+        entries.Where(s => s.ShopId == shop && s.ProductionDate == day && s.ShiftCode == shift && LateCandidate(s) && s.CreatedAt > closedAt)
+            .OrderBy(s => s.CreatedAt)
+            .Select(e => new[] { day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), shift, shopName, e.StationCode,
+                e.CreatedAt.AddMinutes(330).ToString("yyyy-MM-dd HH:mm", System.Globalization.CultureInfo.InvariantCulture), e.Status, e.SubmissionId.ToString() });
+
+    static bool LateCandidate(Submission s) => s.AmendsSubmissionId == null && s.Kind == RegisterKinds.Rejection && s.Status != SubmissionStatus.Voided;
+
+    /// <summary>R112 second review M-C: the "Received after shift close" rows for every shop, not only the Machine Shop, so a late
+    /// rejection at a GDC station that changes a closed shift's totals is listed for management too. Only shop-shifts whose close is
+    /// final (Closed or Not worked) are listed, measured from the latest close. Ordered by day, shift, shop, then received time.</summary>
+    public static async Task<List<string[]>> ReceivedAfterCloseAllShops(IEnumerable<Submission> entries,
+        Func<int, DateOnly, string, Task<ShiftClose?>> closeOf, Func<int, string> shopName)
+    {
+        var late = entries.Where(LateCandidate).ToList();
+        var rows = new List<string[]>();
+        foreach (var k in late.Select(s => (s.ProductionDate, s.ShiftCode, s.ShopId)).Distinct().Order())
+            if (await closeOf(k.ShopId, k.ProductionDate, k.ShiftCode) is { } close && ShiftCloseStatus.IsFinal(close.Status) && close.ClosedAt is DateTime closedAt)
+                rows.AddRange(ReceivedAfterClose(late, k.ShopId, k.ProductionDate, k.ShiftCode, closedAt, shopName(k.ShopId)));
+        return rows;
+    }
+
     public async Task<ServiceResult<ManagementReport>> ManagementAsync(CurrentUser u, string? month, string? shift,
         Func<int, string?> customer, decimal? target = null)
     {
@@ -256,10 +280,22 @@ public sealed class RegisterSheetsService
                 (await _master.GetMachinesAsync(null, null, null)).ToDictionary(m => m.Id, m => m.MachineCode), customer);
         }
         var open = report.Tables.Single(t => t.Name == "Open review").Detail("Unclosed shifts with entries", "Day", "Shift", "State");
+        // R112 (plant reply D11): offline rejections delivered after their shift closed stay on their detection day and shift.
         foreach (var k in selected.Select(s => (s.ProductionDate,s.ShiftCode,s.ShopId)).Distinct().Order())
         {
             var status = (await _store.GetShiftCloseAsync(k.ShopId,k.ProductionDate,k.ShiftCode))?.Status;
             if (!ShiftCloseStatus.IsFinal(status)) open.Rows.Add([k.ProductionDate.ToString("yyyy-MM-dd"),k.ShiftCode,status ?? ShiftCloseStatus.Open]);
+        }
+        if (_options.ConfirmedRules)
+        {
+            // Second review M-C: late rejections are listed for every shop (a GDC one changes a closed shift's totals too),
+            // while the unclosed-shift list above stays the Machine Shop's.
+            var names = (await _master.GetAllShopsAsync()).ToDictionary(s => s.Id, s => string.IsNullOrWhiteSpace(s.ShopName) ? s.ShopCode : s.ShopName);
+            var wide = _options.StageTraceability ? period : await _store.ListAsync(new RegisterQuery(null, first, end.AddDays(-1), null, null, null, 0));
+            var late = report.Tables.Single(t => t.Name == "Open review")
+                .Detail("Received after shift close", "Day", "Shift", "Shop", "Station", "Received IST", "Status", "Booking");
+            late.Rows.AddRange(await ReceivedAfterCloseAllShops(wide.Where(s => shift == "S1+S2" ? s.ShiftCode is "S1" or "S2" : s.ShiftCode == shift),
+                _store.GetShiftCloseAsync, id => names.GetValueOrDefault(id) ?? $"Shop {id}"));
         }
         var holds = await _store.ReportHoldsAsync(shops, first, end, shift);
         var links = holds.Select(h => h.Booking).OfType<Guid>().Distinct().ToArray();
