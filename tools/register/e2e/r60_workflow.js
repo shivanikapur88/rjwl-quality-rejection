@@ -19,9 +19,12 @@ const summaryOf = list => ({ status: 'Verified', twoLevel: true, entries: list.l
 const membersOf = items => items.map(i => `${i.submissionId.toLowerCase()}:${i.version}`).sort().join(',');
 // R63 (Astra R62 H2): an in-scope receipt lists the group's entries (SubmissionViews), exactly the members; the tablet checks them
 // R64 (Astra R63 H3): each entry's history holds the group's decision on the member's version (the tablet checks it)
-const entryOf = (i, decision) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved',
-  decisions: [{ versionNo: i.version, decision, decidedBy: 43, decidedAt: '2032-03-02T09:00:00Z', note: null }] }, statusText: 'Synthetic', changesFromPrevious: [], effective: null });
-const receiptFor = (b, replayed = false) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision)), members: membersOf(b.items) });
+// R65 (Astra R64 H2): each entry's decision is the signer's (decidedBy) and carries the group's note as the server writes it
+// (RegisterService.GroupNote: "Group <32 hex> (<n> entry|entries)"); the tablet accepts a receipt only with both
+const groupNote = (groupId, n) => `Group ${String(groupId).toLowerCase().replace(/-/g, '')} (${n} ${n === 1 ? 'entry' : 'entries'})`;
+const entryOf = (i, decision, g = {}) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved',
+  decisions: [{ versionNo: i.version, decision, decidedBy: g.by || 43, decidedAt: '2032-03-02T09:00:00Z', note: g.groupId ? groupNote(g.groupId, g.count) : null }] }, statusText: 'Synthetic', changesFromPrevious: [], effective: null });
+const receiptFor = (b, replayed = false, by = 43) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision, { groupId: b.groupId, count: b.items.length, by })), members: membersOf(b.items) });
 const pendingKeys = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-pending:')));
 /** Routes the group decision; each answer comes from `answer(body, n)` ({status, json}); every request body is kept. */
 async function routeGroup(page, st, answer) {
@@ -111,7 +114,7 @@ async function outcomeList(browser, base) {
   const st = { errors: [] };
   const sub = { submission: { submissionId: uuid(501), createdBy: 7, kind: 'Rework', stationCode: mc.code, shopId: 2, productionDate: date, shiftCode: 'S1', status: 'Approved', currentVersion: 1,
     createdAt: `${date}T07:00:00Z`, amendsSubmissionId: null, isReversal: false,
-    versions: [{ versionNo: 1, payload: { modelId: 1, operations: 2, reworkGroup: 'G3B4', bookingPoint: '3B', operation: 'WELD', defect: 'Synthetic weld fault' }, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
+    versions: [{ versionNo: 1, payload: { modelId: 1, operations: 2, reworkStage: 'G3B4', bookingPoint: '3B', reworkOperation: 'WELD', defect: 'Synthetic weld fault' }, submittedBy: 7, submittedAt: `${date}T07:00:00Z` }],
     decisions: [{ decision: 'Verify', decidedBy: 44, decidedAt: `${date}T08:00:00Z`, versionNo: 1 }, { decision: 'Approve', decidedBy: 43, decidedAt: `${date}T09:00:00Z`, versionNo: 1 }] }, statusText: 'Approved', changesFromPrevious: [] };
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42, {
     summary: () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 }),
@@ -134,6 +137,6 @@ async function outcomeList(browser, base) {
 const checks = { groupBatches, groupPending, groupRefused, outcomeList };
 module.exports = async function r60(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
-module.exports.helpers = { membersOf, receiptFor, entryOf, pendingKeys, routeGroup, summaryOf };
+module.exports.helpers = { membersOf, receiptFor, entryOf, groupNote, pendingKeys, routeGroup, summaryOf };
 // R63: run alone (node tools/register/e2e/r60_workflow.js) with the loopback runner of r63_workflow.js
 if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r60_workflow').catch(e => { console.error(e); process.exitCode = 1; });

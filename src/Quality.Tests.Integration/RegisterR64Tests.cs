@@ -12,9 +12,10 @@ namespace Quality.Tests.Integration;
 /// <summary>R64: Astra's review of R63 (synthetic rows only).</summary>
 public sealed partial class RegisterTests
 {
-    /// <summary>R64 (Astra R63 M4): a rework PASS/FAIL naming the amendment in force that the Section Incharge was shown.</summary>
-    private static async Task<Res> Outcome(HttpClient c, Guid id, int version, string decision, Guid? effective) =>
-        await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, null, null, null, effective)));
+    /// <summary>R64 (Astra R63 M4): a rework PASS/FAIL naming the amendment in force that the Section Incharge was shown.
+    /// R65 (Astra R64 H4): with the version of that amendment (1 unless given; none when no amendment is named).</summary>
+    private static async Task<Res> Outcome(HttpClient c, Guid id, int version, string decision, Guid? effective, int? effectiveVersion = null) =>
+        await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, null, null, null, effective, effective is null ? null : effectiveVersion ?? 1)));
 
     /// <summary>
     /// Astra R63 H1: two separate approvals by one signer under one number, each note naming "2 entries", are not one group: their
@@ -263,7 +264,7 @@ public sealed partial class RegisterTests
 
         shifts.Fallback = true;
         var refused = await Submit(fl.OpM, "MC-LINE", D, "A", RegisterKinds.Rejection, mc);
-        Assert.Equal((HttpStatusCode.BadRequest, "shift_calendar_unavailable"), (refused.Status, refused.Code));
+        Assert.Equal((HttpStatusCode.ServiceUnavailable, "shift_calendar_unavailable"), (refused.Status, refused.Code));   // R65 (Astra R64 M3): retryable
         Assert.Equal(["A", D.ToString("yyyy-MM-dd")], refused.Body.GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToArray());
         var free = await Submit(op, "PT-INSP", D, "A", RegisterKinds.Rejection, pt);
         Assert.True(free.Status == HttpStatusCode.Created, free.ToString());

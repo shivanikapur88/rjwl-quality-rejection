@@ -26,7 +26,7 @@ public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } 
     public string? Route { get; set; } }
 /// <summary>R61 (db/24, Astra R60 M8): group numbers seen on decisions recorded before db/23.</summary>
 public sealed class RegisterReservedGroupIdRow { public Guid GroupId { get; set; } public DateTime ReservedAt { get; set; } }
-public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } }
+public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } public Guid? EffectiveSubmissionId { get; set; } public int? EffectiveVersion { get; set; } }
 public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string Status { get; set; } = ""; public int? ClosedBy { get; set; } public DateTime? ClosedAt { get; set; } public int? ReopenedBy { get; set; } public DateTime? ReopenedAt { get; set; } public string? ReopenReason { get; set; } public int Version { get; set; } public string? Note { get; set; } }
 public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; }
     public DateTime? HandoverAt { get; set; } public int? HandoverBy { get; set; } public string? HandoverNote { get; set; } }
@@ -267,7 +267,7 @@ public sealed class EfRegisterStore : IRegisterStore
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
             Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route)).ToList(),
-            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode, d.Id)).ToList(),
+            Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode, d.Id, d.EffectiveSubmissionId, d.EffectiveVersion)).ToList(),
         }).ToList();
     }
 
@@ -528,7 +528,9 @@ public sealed class EfRegisterStore : IRegisterStore
             // R61 (Astra R60 M1): then the same eligibility rule as the awaiting-result list, on the locked row
             var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible(await ReversedRootsAsync())).CountAsync();
             if (eligible != 1) { await tx.RollbackAsync(); return OutcomeWrite.Changed; }
-            _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note });
+            // R65 (Astra R64 H4, db/25): with the booking it was recorded against (the amendment in force, or the rework booking itself)
+            _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note,
+                EffectiveSubmissionId = d.EffectiveId, EffectiveVersion = d.EffectiveVersion });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return OutcomeWrite.Added;

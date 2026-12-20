@@ -23,6 +23,8 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
     /// <summary>R61 (Astra R60 M4): when the read behind <see cref="_cached"/> STARTED. The cutover rule below is decided by the start
     /// of the read (what the table held), not by when it finished.</summary>
     private DateTime _readStartedAt;
+    /// <summary>R65 (Astra R64 M4): when the last SUCCESSFUL read started (the copy kept after a failed read is that read's).</summary>
+    private DateTime? _goodReadStartedAt; private DateTime _loadStarted;
     /// <summary>R60 (Astra M5): the S1 start (06:00 plant time) of Register:ShiftCutover in UTC. A calendar read before it is not
     /// kept past it, so the first save after the cutover reads the shift table again instead of using A/B/C for up to 5 minutes.
     /// R61 (Astra R60 M4): computed by <see cref="Quality.Core.Register.PlantShifts.CutoverStartsUtc"/>, as readiness does.</summary>
@@ -60,7 +62,10 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
                 // R61 (Astra R60 M4): a read that started before the cutover instant and finished at or after it may hold the shifts
                 // as they were before db/21 ran; it is not kept, the table is read again. Once: the second read starts after it.
                 if (attempt == 0 && _cutoverUtc is DateTime cut && started < cut && finished >= cut) continue;
-                return _cached!;
+                // R65 (Astra R64 M4): the snapshot carries its own freshness: an older copy kept after a failed read is marked stale,
+                // with when its read started and the cutover instant, so a machine check can require the table as it stands
+                _cached = _cached!.WithFreshness(LastLoadFailed, LastLoadFailed ? _goodReadStartedAt : started, _cutoverUtc);
+                return _cached;
             }
         }
         finally { _gate.Release(); }
@@ -73,6 +78,7 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
         // Sixth Sonnet review: bounded (every save, report and the readiness probe waits on this gate), stamped when it
         // FINISHES (a slow failed read no longer uses up the 15-second retry window), and a failed read clears the
         // connection pool so dead connections from a database restart are not handed out again one by one.
+        _loadStarted = Now();
         using var cts = new CancellationTokenSource(LoadTimeout);
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<MasterDbContext>();
@@ -82,6 +88,7 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
             // An empty or unusable table (e.g. every shift inactive) throws or falls back; both are flagged for readiness.
             _cached = shifts.Count == 0 ? Fallback() : new ShiftCalendar(shifts, _zone, _historical, _cutoverDate);
             LastLoadFailed = false;
+            _goodReadStartedAt = _loadStarted;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || cts.IsCancellationRequested)
         {

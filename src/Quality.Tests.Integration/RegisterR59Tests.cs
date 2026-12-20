@@ -238,15 +238,35 @@ public sealed partial class RegisterTests
             // R59 revised: db/22 also widens the decision kinds (the Section Incharge's rework result)
             const string oneOutcome = "qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)";
             const string route = "qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)";   // R61
-            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
+            const string effective = "qa.RegisterDecisions EffectiveSubmissionId EffectiveVersion CK_RegisterDecisions_Effective (db/25)";   // R65
+            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, effective, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             // R60 (Astra R59-revised H1): readiness also names the one-outcome index until db/23 has run
-            Assert.Equal([route, oneOutcome], await Missing());
+            Assert.Equal([route, effective, oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "23_upgrade_master_register_r60")));
             // R61 (Astra R60 H4): and the recorded route until db/24 has run
-            Assert.Equal([route], await Missing());
+            Assert.Equal([route, effective], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));   // safe to run again
+            // R65 (Astra R64 H4): and the rework result's binding until db/25 has run
+            Assert.Equal([effective], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "25_upgrade_master_register_r65")));   // safe to run again
+            Assert.Empty(await Missing());
+            // R65 (Astra R64): the route column by the shape db/24 checks (nvarchar(20) NULL): a wider column with the right rule is
+            // reported (R64 readiness checked only that the column existed), and db/24 refuses to mark it done (50242)
+            await SqlFixture.Scalar<int>(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions ALTER COLUMN Route nvarchar(40) NULL; " +
+                "ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR (Route COLLATE Latin1_General_BIN2 = N'HodResolution' AND DATALENGTH(Route) = 26)); SELECT 1");
+            Assert.Equal([route], await Missing());
+            Assert.Equal(50242, (await Assert.ThrowsAsync<SqlException>(() => SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61"))).Number);
+            await SqlFixture.Scalar<int>(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions ALTER COLUMN Route nvarchar(20) NULL; SELECT 1");
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
+            Assert.Empty(await Missing());
+            // and the reserved group table by its columns and primary key: a missing key is reported until db/24 adds it again
+            const string reserved = "qa.RegisterReservedGroupIds GroupId ReservedAt PK_RegisterReservedGroupIds (db/24)";
+            await SqlFixture.Scalar<int>(cs, "ALTER TABLE qa.RegisterReservedGroupIds DROP CONSTRAINT PK_RegisterReservedGroupIds; SELECT 1");
+            Assert.Equal([reserved], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
             Assert.Empty(await Missing());
             // R62 (Astra R61 M5): a route check of another rule, switched on and trusted, is reported until db/24 replaces it
             await SqlFixture.Scalar<int>(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route = N'Other'); SELECT 1");

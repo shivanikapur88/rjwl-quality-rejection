@@ -97,7 +97,7 @@ async function receiptOutOfScope(browser, base) {
   const a = [summaryEntry(621, rej('Synthetic Defect A')), summaryEntry(622, rej('Synthetic Defect A'))];
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, { summary: () => twoRows(a, []) });
   try {
-    const sh = newShared(b => ({ json: { ...receiptFor(b, true), outOfScope: true } }));
+    const sh = newShared(b => ({ json: { ...receiptFor(b, true), entries: [], outOfScope: true } }));
     await routeDecisions(page, sh, 'A');
     await approveRow(page, 'Synthetic Defect A', 2);
     await until(page, () => sh.groups.length === 1, 'the group');

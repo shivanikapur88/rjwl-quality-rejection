@@ -10,6 +10,31 @@ const I18N = (() => {
   try { lang = localStorage.getItem(KEY) === 'hi' ? 'hi' : 'en'; } catch { }
 
   const HI = {
+    // R65 (Astra R64 H3, M2-M6, H4): the reconciled group closed by its signer, groups found from the decision notes, the shift table
+    // not readable (retried), the rework result bound to the amendment and its version, the amendment's author, the production clash
+    "Reconciliation completed": "मिलान पूरा हुआ",
+    "Reconciliation completed?": "मिलान पूरा हुआ?",
+    "Group {0}: the server found earlier decisions of yours under this group number. Press this only after the HOD has reconciled them against the review list.": "ग्रुप {0}: सर्वर को इस ग्रुप नंबर पर आपके पहले के फ़ैसले मिले हैं। इसे तभी दबाएँ जब HOD ने समीक्षा सूची से उनका मिलान कर लिया हो।",
+    "The group's record (its number, bookings and versions, and you as the reviewer) is kept on this tablet marked \"reconciled by HOD\" with the time. It is not sent again. You can then decide bookings again.": "ग्रुप का रिकॉर्ड (उसका नंबर, बुकिंग और वर्ज़न, और समीक्षक के रूप में आप) इस टैबलेट पर \"HOD द्वारा मिलान\" और समय के साथ रखा जाता है। इसे दोबारा नहीं भेजा जाता। इसके बाद आप बुकिंग पर फिर से फ़ैसला कर सकते हैं।",
+    "The group was set aside as reconciled by the HOD; its record is kept on this tablet. Nothing was sent. You can decide again.": "ग्रुप को HOD द्वारा मिलान किया हुआ मानकर अलग रख दिया गया; उसका रिकॉर्ड इस टैबलेट पर रखा गया है। कुछ नहीं भेजा गया। आप फिर से फ़ैसला कर सकते हैं।",
+    "The group could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.": "ग्रुप को अलग नहीं रखा जा सका, इसलिए वह इसी टैबलेट पर रखा गया है। जाँचें कि यह ब्राउज़र डेटा सेव कर सकता है (प्राइवेट विंडो नहीं, स्टोरेज भरा नहीं), फिर दोबारा कोशिश करें।",
+    "Recorded before group records were kept — found from the decision notes: a group of {0} bookings approved and signed by you. The HOD confirms it against the review list.": "ग्रुप रिकॉर्ड रखे जाने से पहले दर्ज — फ़ैसलों के नोट से मिला: {0} बुकिंग का एक ग्रुप जिसे आपने मंज़ूर करके हस्ताक्षर किया। HOD समीक्षा सूची से इसकी पुष्टि करते हैं।",
+    "Recorded before group records were kept — found from the decision notes: a group of {0} bookings verified as correct entries by you. The HOD confirms it against the review list.": "ग्रुप रिकॉर्ड रखे जाने से पहले दर्ज — फ़ैसलों के नोट से मिला: {0} बुकिंग का एक ग्रुप जिसे आपने सही एंट्री के रूप में सत्यापित किया। HOD समीक्षा सूची से इसकी पुष्टि करते हैं।",
+    "Recorded before group records were kept — found from the decision notes; the HOD confirms it against the review list. You can no longer see its entries.": "ग्रुप रिकॉर्ड रखे जाने से पहले दर्ज — फ़ैसलों के नोट से मिला; HOD समीक्षा सूची से इसकी पुष्टि करते हैं। अब आप इसकी एंट्री नहीं देख सकते।",
+    "{0} It is sent again automatically; do not enter it again.": "{0} यह अपने-आप फिर से भेजी जाएगी; इसे दोबारा दर्ज न करें।",
+    "{0} Your request is kept on this tablet: book it again at the same station, day and shift to send the same request.": "{0} आपका अनुरोध इस टैबलेट पर रखा गया है: वही अनुरोध भेजने के लिए उसी स्टेशन, दिन और शिफ्ट पर फिर से बुक करें।",
+    "Nothing was recorded: the booking in force changed since the list was read. You were shown {0}; now {1} is in force. The list is refreshed: record the result against the booking as it stands now.": "कुछ भी दर्ज नहीं हुआ: सूची पढ़ने के बाद लागू बुकिंग बदल गई। आपको {0} दिखाया गया था; अब {1} लागू है। सूची फिर से लोड की गई है: बुकिंग जैसी अभी है उसी पर नतीजा दर्ज करें।",
+    "The rework result is already recorded: {0}, against {1}. A different result needs a correction of the booking first.": "रीवर्क नतीजा पहले से दर्ज है: {0}, {1} पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।",
+    "Refresh the list: the version of the amendment shown is missing, so the result cannot be bound to it. Nothing was recorded.": "सूची फिर से लोड करें: दिखाए गए संशोधन का वर्ज़न नहीं मिला, इसलिए नतीजा उससे जोड़ा नहीं जा सकता। कुछ भी दर्ज नहीं हुआ।",
+    "You made the amendment in force for this rework booking, so another Section Incharge records its result. Nothing was recorded.": "इस रीवर्क बुकिंग का लागू संशोधन आपने बनाया है, इसलिए इसका नतीजा कोई दूसरा सेक्शन इंचार्ज दर्ज करेगा। कुछ भी दर्ज नहीं हुआ।",
+    "This machine's production for this shift (and die) was recorded again after this amendment was made. Approving it would count the production twice. Nothing was approved: return the amendment, or amend the entry recorded since.": "यह संशोधन बनने के बाद इस मशीन का इस शिफ्ट (और डाई) का प्रोडक्शन फिर से दर्ज हुआ। इसे मंज़ूर करने से प्रोडक्शन दो बार गिना जाएगा। कुछ भी मंज़ूर नहीं हुआ: संशोधन लौटाएँ, या उसके बाद दर्ज हुई एंट्री में संशोधन करें।",
+    "amendment {0} v{1}": "संशोधन {0} वर्ज़न {1}",
+    "the booking as booked": "बुकिंग जैसी बुक की गई थी",
+    "Amendment in force: {0}, version {1}. The result is recorded against it.": "लागू संशोधन: {0}, वर्ज़न {1}। नतीजा इसी पर दर्ज होता है।",
+    "You made the amendment in force; another Section Incharge records the result.": "लागू संशोधन आपने बनाया है; नतीजा कोई दूसरा सेक्शन इंचार्ज दर्ज करेगा।",
+    "This booking names no valid operation or number of operations, so its result cannot be recorded. Refresh the list, or ask the HOD.": "इस बुकिंग में सही ऑपरेशन या ऑपरेशन की संख्या नहीं है, इसलिए इसका नतीजा दर्ज नहीं किया जा सकता। सूची फिर से लोड करें, या HOD से पूछें।",
+    "Rework {0} recorded against {1}, not the booking shown ({2}). Check the list.": "रीवर्क {0} {1} पर दर्ज हुआ, दिखाई गई बुकिंग ({2}) पर नहीं। सूची जाँचें।",
+    "Rework result not recorded": "रीवर्क नतीजा दर्ज नहीं हुआ",
     // R64 (Astra R63 H2, M4): earlier decisions found under a group number (lookup and retry alike), a rework shown as amended
     "Earlier decisions were found under this group number. This check made no new decision. Reconcile them with the HOD; the group stays on this tablet.": "इस ग्रुप नंबर पर पहले के फ़ैसले मिले हैं। इस जाँच से कोई नया फ़ैसला नहीं हुआ। HOD के साथ इनका मिलान करें; ग्रुप इसी टैबलेट पर रखा रहेगा।",
     "As amended (amendment approved): shown as it stands now. Booked as entry {0}.": "संशोधन के अनुसार (संशोधन मंज़ूर): जैसा अभी है वैसा दिखाया गया है। एंट्री {0} के रूप में बुक की गई थी।",
@@ -1306,6 +1331,8 @@ const I18N = (() => {
     [/^(.+) machine (\d+): (\d+) rejects without a production count, left out$/, m => `${m[1]} मशीन ${m[2]}: ${m[3]} रिजेक्ट, प्रोडक्शन गिनती नहीं, शामिल नहीं`],
     [/^As it stood at (.+) UTC \(later amendments not applied\)$/, m => `${m[1]} UTC की स्थिति (बाद के संशोधन शामिल नहीं)`],
     [/^The rework result of version (\d+) is already recorded: (PASS|FAIL)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
+    // R65 (Astra R64 H4): the server's sentence when the result was recorded against an amendment
+    [/^The rework result of version (\d+) is already recorded: (PASS|FAIL), against amendment ([0-9a-f-]{36}) version (\d+)\. A different result needs a correction of the booking first\.$/, m => `वर्ज़न ${m[1]} का रीवर्क नतीजा पहले से दर्ज है: ${m[2] === 'PASS' ? 'पास' : 'फेल'}, संशोधन ${m[3]} वर्ज़न ${m[4]} पर। अलग नतीजे के लिए पहले बुकिंग में सुधार करें।`],
     [/^(\d+) bookings? \((\d+) wheels, (\d+) operations\) of shifts with no agreed S1\/S2 mapping are reported as Unresolved\.$/, m => `${m[1]} बुकिंग (${m[2]} व्हील, ${m[3]} ऑपरेशन) ऐसी शिफ्ट की हैं जिनकी S1/S2 मैपिंग तय नहीं: 'अनसुलझा' में दिखाई गईं।`],
     [/^Bookings under an old shift code on or after the S1\/S2 cutover \((.+)\) are listed for review\.$/, m => `S1/S2 कटओवर (${m[1]}) के बाद पुराने शिफ्ट कोड वाली बुकिंग जाँच के लिए दिखाई गई हैं।`],
     [/^Live approved register entries \(cutover (.+)\)$/, m => `रजिस्टर की लाइव मंज़ूर एंट्री (कटओवर ${m[1]})`],

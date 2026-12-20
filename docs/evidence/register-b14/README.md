@@ -1,5 +1,48 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R65 check (9 Dec 2026): Astra's review of R64
+
+Astra found R64 fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R65", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section J.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. `screenshots/r61/` comes from `r61_usage_screens.js` against the real API with the synthetic rows of `tools/register/e2e/r61_usage_rows.sql`. `screenshots/r65/` comes from `r65_workflow.js` with `R6X_SHOTS` set (mocked server): a receipt decided by another signer kept, "Reconciliation completed" offered on a reconcile answer, a record cut after the signer's number read as damaged, historical answers worded by their basis (lookup and receipt), an entry and a rebook kept for retry on `shift_calendar_unavailable`, PASS/FAIL disabled for the amendment's author and for a booking without a readable operation, the "Rework result not recorded" refusal naming the amendment shown and the one in force, and `approval_production_clash`. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds `RegisterR65Tests`: 12 note-grammar cases, the calendar snapshot and the named shift's window) | **632 pass** |
+| Integration on SQL Server (adds `RegisterR65Tests`, 6, and `RegisterR65DbTests`, 3; `R59_S1`, `R61_M5` ×2, `R63_M3`, `R64_M4`, `R64_M6` updated) | **221 pass** (second full run; see "Found and fixed") |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1; the B3 H4 check now waits for the closed card) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run and alone, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API) | pass: tile, "3 entries", the usage list on its own |
+| Mocked screen checks `r60`–`r65_workflow` | 4, 12, 10, 11, 7 and **11** pass (r55–r59 run inside `b14_recovery.js`) |
+| `b14_recovery.js` (now with `r65_workflow`) | pass, 54 lines |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --check`) | 14 files, bundle 0bb9edbc8789204d |
+| Hindi (`i18n_check.js`) | 844 screen sentences and 138 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1302) |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R64 (112 files) | 0 hits: no password; plant terms 0; workbook model terms 0 files and new heading terms 0; brand names none; staff names none. The only tracked workbook is the synthetic defect seed `db/seed/Rejection_Phinomina.xlsx`, unchanged |
+
+### R64 findings: before and after (`r65_before_after.txt`)
+
+| Check | On R64 (`84ba56b`) | On this branch |
+|---|---|---|
+| R65 server tests (H1 ×2, H4, M5, M3/M4, leak correction) and db/25 and calendar-provider tests (3) | 9 of 9 fail | pass |
+| R65 unit tests (M2 note grammar, M4 snapshot) | 9 of 14 fail (the other 5 are the writer's own notes and the window rule R64 already had) | 14 of 14 pass |
+| R65 screen checks (H2 ×2, H3, M1, M2, M3 ×2, M5, M6, H4, approval clash) | 11 of 11 fail | 11 of 11 pass |
+
+### Found and fixed during verification
+
+- **The M5 rule and an R63 test:** the first full run had 218 of 221. `R63_M3` had the same Section Incharge make the reinstating amendment and record its result, which M5 now refuses (`outcome_amender`); another Section Incharge now makes the amendment. Two `R61_M5` tests build scratch databases without db/24 or db/25 and filtered out only the db/24 readiness line; they now leave out db/25's too. The second full run passed 221 of 221.
+- **Earlier mocked checks brought to the server's shapes:** receipts and lookups in `r60`–`r64_workflow` now carry the signer and the group note on each decision, an out-of-scope receipt `entries: []`, a reconcile answer `historical: true` and `basis: decision_notes`, and the rework list `reworkStage`/`reworkOperation` (what the server sends). The negative cases still fail for their own reasons.
+- **Hindi review list:** regenerated in `docs/register/hindi_review.csv` (23 new sentences).
+
+### Not covered here, or limits
+
+- A rework list refreshed while the PASS/FAIL dialog is already open does not change the open dialog; the server's refusal (`outcome_booking_changed` or `outcome_recorded`) and the "Rework result not recorded" dialog cover that case, and the list is read again.
+- The approval clash, the rework binding and the stale calendar are checked through the API (integration) and in the browser against a mocked server, not in a real-API browser run.
+- "Reconciliation completed" clears the tablet's pending record only; the reconciliation itself is the HOD's check against the review list, outside the register.
+- No axe check of the new tablet states (the mocked checks have none).
+
 ## R64 check (9 Dec 2026): Astra's review of R63
 
 Astra found R63 fit for the isolated synthetic rehearsal (to include an interrupted current group, one complete pre-db/23 group and one incomplete historical group) and for a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R64", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section I.

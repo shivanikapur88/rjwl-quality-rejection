@@ -210,7 +210,11 @@ public static class Awaiting
 }
 
 /// <param name="Seq">R63: the order the decision was recorded in (the row's identity), so decisions stamped at the same instant keep their order.</param>
-public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null, long Seq = 0);
+/// <param name="EffectiveId">R65 (Astra R64 H4, db/25): on a rework result, the booking the Section Incharge recorded it against: the
+/// approved amendment in force then, or the rework booking itself. Null on every other decision and on results recorded before db/25.</param>
+/// <param name="EffectiveVersion">R65: the version of <paramref name="EffectiveId"/> the result was recorded against.</param>
+public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null, long Seq = 0,
+    Guid? EffectiveId = null, int? EffectiveVersion = null);
 
 public sealed record Submission
 {

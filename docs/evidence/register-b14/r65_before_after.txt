@@ -1,0 +1,51 @@
+R65 before/after: the new R65 tests run against R64 code (84ba56b) and against R65.
+
+Method: a separate git worktree at 84ba56b received only the R65 test files and the
+scaffolding they need to compile (hook properties that are never invoked,
+ShiftCalendar.WithFreshness/IsCurrentFor returning the R64 behaviour, a
+DecideRequest.EffectiveVersion that R64 ignores, the R64 Outcome helper signature).
+Production logic was left at R64. Synthetic fixtures only.
+
+BEFORE (R64 code, 84ba56b)
+Unit (RegisterR65Tests): total 14, failed 9, passed 5
+  failed  Only_the_writers_exact_note_grammar_establishes_a_group  x8 (M2: notes outside the
+          writer's grammar were accepted as establishing a group)
+  failed  A_calendar_snapshot_is_current_only_when_fresh_and_read_after_the_cutover_for_later_days (M4)
+  passed  the 4 grammar cases the writer produces, and
+          A_named_shift_without_hours_of_its_own_has_no_window
+Integration (R65_): total 9, failed 9, passed 0
+  R65_H1_a_late_approval_of_a_pending_reinstatement_never_doubles_the_count
+          expected (Conflict, approval_production_clash), got (OK)
+  R65_H1_a_count_booked_while_the_reinstatement_is_approved_waits_and_is_refused
+          the approval did not hold the shift lock or recheck the clash (hook never reached)
+  R65_H4_a_rework_result_keeps_and_replays_its_own_binding
+          expected (BadRequest, outcome_effective_version), got (OK)
+  R65_M5_the_amendments_author_never_records_its_rework_result
+          no effective.authors returned; the amender could record the result
+  R65_M3_M4_a_stale_calendar_refuses_retryably_and_recovery_books_once
+          expected (ServiceUnavailable, shift_calendar_unavailable), got (Created)
+  R65_leak_correction_reads_the_wheel_in_force_under_the_chain_lock
+          the correction did not take the chain lock before reading the wheel in force
+  R65_M4_the_calendar_kept_after_a_failed_read_is_marked_stale
+          the kept calendar carried no read time / stale mark
+  R65_db25_adds_the_binding_and_a_rerun_changes_nothing          db/25 absent
+  R65_db25_stops_before_any_change_when_it_cannot_make_the_result_right  db/25 absent
+
+Screen checks (tools/register/e2e/r65_workflow.js, mocked server, synthetic) against the R64 tablet code
+(84ba56b register.js/i18n.js, R65 check scripts): 11 of 11 fail
+  h2_receipt_needs_this_groups_decision, h2_lookup_needs_this_groups_decision (a receipt or lookup decided
+    by another signer, or without this group's note, was accepted as this group's record)
+  h3_reconciliation_completed (no "Reconciliation completed" action)
+  m1_complete_tokens_only (a record cut after "uid":44 and a space named signer 44)
+  m2_historical_basis_shown (historical answers worded as confirmed)
+  m3_shift_calendar_outbox_retry, m3_shift_calendar_rebook_retry (503 refused the entry / dropped the rebook)
+  m5_amender_cannot_record, m6_operation_required (PASS/FAIL offered)
+  h4_effective_version_bound (no effectiveVersion sent; refusal args not shown)
+  approval_production_clash_said (no wording for the new refusal)
+
+AFTER (R65)
+Unit R65 + R64 historical-note tests: 22/22 passed
+Integration R65 + R64_M4/M6/H4/M3 + R61_M4: 15/15 passed
+Integration R59_S1 readiness + RegisterR62DbTests + R61_M8 + R59Revised: 13/13 passed
+Screen checks r65_workflow: 11/11 passed
+Full suites: unit 632/632; integration 221/221 (second full run); walkthrough 286/286.

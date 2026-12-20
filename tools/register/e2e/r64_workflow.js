@@ -41,7 +41,10 @@ const shot = async (page, name) => { const dir = process.env.R64_SHOTS; if (!dir
 const stored = page => page.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-')).map(k => [k, localStorage.getItem(k)])));
 const under = (all, prefix) => Object.entries(all).filter(([k]) => k.startsWith(prefix)).map(([, v]) => v);
 const itemsOf = list => list.map(e => ({ submissionId: e.submissionId, version: 1 }));
-const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve')), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra });
+const tagOf = (id, items) => ({ groupId: id, count: items.length });   // R65 (Astra R64 H2): the group's note on each entry's decision
+const recorded = (id, items, extra = {}) => ({ groupId: id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))), members: membersOf(items), outOfScope: false, historical: false, basis: null, ...extra });
+// R65 (Astra R64 M1): "reconcile" is historical with the basis "decision_notes", as the server sends it
+const RECONCILE_BASIS = { historical: true, basis: 'decision_notes' };
 const bare = (id, settled, extra = {}) => ({ groupId: id, settled, decision: null, replayed: false, entries: [], members: null, outOfScope: false, historical: false, basis: null, ...extra });
 const cut = (id, items, decision = 'Approve') => `{"groupId":"${id}","decision":"${decision}","items":[{"submissionId":"${items[0].submissionId}","ver`;
 // the items list is closed (two items, each number and version legible); the text is cut off after it
@@ -62,7 +65,7 @@ async function toastAfter(page, act, text, what) {
 async function h2_lookup_reconcile_keeps(browser, base) {
   const a = [summaryEntry(1401, rej('Synthetic Defect A')), summaryEntry(1402, rej('Synthetic Defect A'))], items = itemsOf(a);
   const id = uuid(881401), text = cut(id, items);
-  const answers = [c => ({ json: bare(c.id, 'reconcile') }), c => reconcileRefusal(c.id), c => ({ json: bare(c.id, 'reconcile', { members: membersOf(items) }) })];
+  const answers = [c => ({ json: bare(c.id, 'reconcile', RECONCILE_BASIS) }), c => reconcileRefusal(c.id), c => ({ json: bare(c.id, 'reconcile', { ...RECONCILE_BASIS, members: membersOf(items) }) })];
   const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => answers[n - 1](c) });
   const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: text } });
   try {
@@ -118,15 +121,15 @@ async function h3_contradictory_receipts_kept(browser, base) {
   {
     const id = uuid(881421), text = cut(id, items);
     const answers = [
-      { ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify')) },   // case 1: a Verify receipt
+      { ...recorded(id, items), decision: 'Verify', entries: items.map(i => entryOf(i, 'Verify', tagOf(id, items))) },   // case 1: a Verify receipt
       bare(id, 'not_recorded', { decision: 'Approve', replayed: true }),                                // case 3: the reviewer's repro
       bare(id, 'not_recorded', { historical: true }),
       bare(id, 'not_recorded', { outOfScope: true }),
       bare(id, 'not_recorded', { members: membersOf(items) }),
       bare(id, 'open', { decision: 'Verify' }),
       bare(id, 'open', { replayed: true }),
-      bare(id, 'open', { entries: items.map(i => entryOf(i, 'Approve')) }),
-      bare(id, 'reconcile', { decision: 'Approve' }),
+      bare(id, 'open', { entries: items.map(i => entryOf(i, 'Approve', tagOf(id, items))) }),
+      bare(id, 'reconcile', { ...RECONCILE_BASIS, decision: 'Approve' }),
       recorded(id, [other, items[1]]),                                                                   // the legible entry missing
     ];
     const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => ({ json: answers[n - 1] }) });
@@ -179,8 +182,8 @@ async function h3_receipt_versions_checked(browser, base) {
   const items = a.map(e => ({ submissionId: e.submissionId, version: 2 }));
   const rec = { groupId: uuid(881431), decision: 'Approve', items, at: `${date}T09:00:00Z`, uid: 43 };
   const wrong = [
-    b => ({ ...receiptFor(b, true), entries: b.items.map(i => entryOf({ ...i, version: 1 }, 'Approve')) }),   // case 2: decided at version 1
-    b => ({ ...receiptFor(b, true), entries: b.items.map(i => entryOf(i, 'Verify')) }),                      // another decision on version 2
+    b => ({ ...receiptFor(b, true), entries: b.items.map(i => entryOf({ ...i, version: 1 }, 'Approve', tagOf(b.groupId, b.items))) }),   // case 2: decided at version 1
+    b => ({ ...receiptFor(b, true), entries: b.items.map(i => entryOf(i, 'Verify', tagOf(b.groupId, b.items))) }),                      // another decision on version 2
     b => { const r = receiptFor(b, true); r.entries.forEach(e => { delete e.submission.decisions; }); return r; },
     b => ({ ...receiptFor(b, true), settled: 'not_recorded' }),
   ];
