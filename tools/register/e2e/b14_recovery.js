@@ -236,6 +236,13 @@ async function browserChecks() {
     await require('./r57_workflow')(browser, base);
     await require('./r58_workflow')(browser, base);
     await require('./r59_workflow')(browser, base);
+    // R61 (Astra R60 L2): R60's group decision checks and R61's (receipt, tabs, storage, pages, region), each printed with its result
+    for (const name of ['r60_workflow', 'r61_workflow']) {
+      for (const [check, run] of Object.entries(require('./' + name).checks)) {
+        try { await run(browser, base); } catch (e) { console.log(`FAIL: ${name} ${check}`); throw e; }
+        console.log(`PASS: ${name} ${check}`);
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
@@ -245,5 +252,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept');
+  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept, R60 group decision, R61 group receipt and pending slot');
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -81,6 +81,8 @@
         <div class="tile"><div class="tile-label">Entries</div><div class="tile-value" id="tEntries">–</div><div class="tile-delta" id="dEntries"></div><div id="sEntries"></div></div>
         <div class="tile"><div class="tile-label" id="lRate">Rejection rate (rejected ÷ produced)</div><div class="tile-value" id="tRate">–</div><div class="tile-delta" id="dRate"></div></div>
         <div class="tile"><div class="tile-label">Correction requests waiting <span class="muted">(all dates)</span></div><div class="tile-value" id="tPending">–</div><div class="tile-delta">Approve or reject them in the app.</div></div>
+        <!-- R61: machine-setting usage (plant rule of 7 Dec 2026) is not a rejection: outside every figure above, shown here on its own. -->
+        <div class="tile usage" id="usageTile" hidden><div class="tile-label">Machine setting usage <span class="muted">(not a rejection)</span></div><div class="tile-value" id="tUsage">–</div><div class="tile-delta" id="dUsage"></div><button type="button" id="usageShow" class="link-dark small">Show these entries</button></div>
       </div>
 
       <div class="grid">
@@ -118,8 +120,9 @@
         </section>
 
         <section class="card wide">
-          <h2>Entries in this selection</h2>
+          <h2 id="entriesTitle">Entries in this selection</h2>
           <p id="entriesNote" class="muted small"></p>
+          <p id="entriesMode" class="small" hidden><button type="button" id="usageBack" class="link-dark">Back to the rejections</button></p>
           <div id="entries"></div>
         </section>
 

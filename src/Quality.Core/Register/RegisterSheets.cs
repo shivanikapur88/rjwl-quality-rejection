@@ -47,6 +47,9 @@ public sealed class RegisterReadHook
     /// <summary>R59: runs in a rebook between its read of the original and its read of the new entry number, where a competing copy
     /// can commit.</summary>
     public Func<Task>? RebookBetweenReads { get; set; }
+    /// <summary>R61 (Astra R60 H6): runs in a maker's correction after its checks and before the shift lock (a test moves the clock
+    /// across the month-end lock here).</summary>
+    public Func<Task>? CorrectBeforeLock { get; set; }
 }
 
 /// <summary>

@@ -1,5 +1,50 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R61 check (8 Dec 2026): Astra's review of R60, and the setting-usage figure on the old dashboard
+
+Astra found R60 fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R61", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section F.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. `screenshots/r61/` comes from `r61_usage_screens.js` against the real API, on fresh databases with the seven synthetic rows of `tools/register/e2e/r61_usage_rows.sql` (an invented machine, quantities 1 to 5, around the 7 Dec rule date). Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds `RegisterR61ReadinessTests` and the retired-shift window test) | **605 pass** |
+| Integration on SQL Server (adds `RegisterR61Tests` and `RegisterR61DbTests`, 12; the R60 group-record test updated for H1) | **181 pass** |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run and alone, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API): tile figure 5 (2 + 1 + 2 wheels from 7 Dec), "3 entries in CNC", the usage list on its own, phone without sideways scrolling, no page errors | pass, 3 screenshots |
+| Mocked screen checks `r55_workflow`, `r56_workflow`, `r57_workflow`, `r58_workflow`, `r59_workflow`, `r60_workflow`, `r61_workflow` | 4, 7, 7, 9, 8, 4 and 12 pass |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Dashboard upload of the register's DPR export (`dashboard_upload.js`) | **not rerun**: the local dashboard v39 page now stops with "dash is not defined" (it needs the Dashboard type's runtime, which this container does not serve). R61 does not change the export: this run's `register_export_expected.json` is byte-identical to the one the R59-revised upload check passed with. `dashboard_upload.json` is unchanged |
+| Bundle (`bundle.js --check`) | 14 files, bundle `a739d36586cc44a2` |
+| Hindi (`i18n_check.js`) | 781 screen sentences and 131 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1225) |
+| Password, plant-identifier, brand-name, name and workbook scans of every changed and new file since R60 | see the commit's scan line in the PR |
+
+### R60 findings: before and after (`r61_before_after.txt`)
+
+| Check | On R60 (`7b0e677`) | On this branch |
+|---|---|---|
+| R61 server and database tests (H3–H6, M1, M3–M6, M8, the setting-date note) | 12 of 12 fail | pass |
+| R60 group-record test updated for H1 (receipt with frozen membership, out of scope) | fails | passes |
+| R61 unit test for M7 (retired shift window) | fails | passes |
+| R61 screen checks (H1, H2, M2, L1, H3 `hodQueue`) | 11 of 12 fail | 12 of 12 pass |
+| `refusedReused` (a regression check of behaviour R60 already had) | pass | pass |
+
+To compile on R60, scaffolding was added to the R60 tree only (route and awaiting constants, a test hook, a `HasWindow` stub that knows active shifts only). `RegisterR61ReadinessTests` calls types R60 does not have and was left out of the R60 tree.
+
+### Found and fixed during verification
+
+- **Test helper:** the R61 database tests read every `(db/2…)` readiness line; the db/24 line added in this round made two of them fail on scratch databases that never run db/24. The helper now leaves db/24 out for those databases. Rerun: 181 of 181.
+- **Browser check timing:** in the full run, the R60 lost-answer (503) check read the page a moment before "Confirmation pending" appeared (the R61 pending slot is now reserved under a Web Lock first; the screenshot taken just after shows the notice). The check now waits up to 5 s for the notice and still requires that "Nothing was decided" never appears. Rerun: 97 of 97 inside the full run and alone.
+
+### Not covered here, or limits
+
+- The another-HOD queue (H3) is checked in the browser against a mocked server (`hodQueue`, two HODs) and through the API (integration), not in a real-API browser run.
+- The rejected-parts tile still counts setting before 7 Dec as a rejection, as the plant rule says; only from 7 Dec is it shown apart.
+- The dashboard upload check was not rerun (above).
+
 ## R60 check (8 Dec 2026): Astra's review of R59 revised
 
 Astra found R59 revised fit for an isolated synthetic rehearsal and a supervised diagnostic tablet trial. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R60", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section E.

@@ -62,13 +62,21 @@ public sealed class EfEntryStore : IEntryStore
             r.RejectionPhenomenonId, r.Phenomenon ?? "", r.Quantity, r.Entries)).ToList();
     }
 
-    public async Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly fromDate, DateOnly toDate, string? shiftCode, int? machineId, int? phenomenonId, int limit)
+    public async Task<IReadOnlyList<QualityRejectionEntry>> ListForReportAsync(int shopId, DateOnly fromDate, DateOnly toDate, string? shiftCode, int? machineId, int? phenomenonId, int limit,
+        UsageFilter? usage = null)
     {
         var q = _db.Entries.AsNoTracking().Where(e => e.ShopId == shopId && e.ReversedAt == null
             && e.ProductionDate != null && e.ProductionDate >= fromDate && e.ProductionDate <= toDate);
         if (shiftCode is not null) q = q.Where(e => e.ShiftCode == shiftCode);
         if (machineId is int m) q = q.Where(e => e.MachineId == m);
         if (phenomenonId is int p) q = q.Where(e => e.RejectionPhenomenonId == p);
+        if (usage is not null)
+        {
+            // R61 (Astra R60 M6): in SQL, before TOP, so usage rows can never fill the page and hide rejections (or the reverse).
+            var ids = usage.PhenomenonIds.ToList(); var uf = usage.From;
+            q = usage.Only ? q.Where(e => ids.Contains(e.RejectionPhenomenonId) && e.ProductionDate >= uf)
+                           : q.Where(e => !(ids.Contains(e.RejectionPhenomenonId) && e.ProductionDate >= uf));
+        }
         return await q.OrderByDescending(e => e.ServerCreatedAt).ThenByDescending(e => e.Id).Take(limit).ToListAsync();
     }
 

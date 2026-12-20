@@ -237,11 +237,16 @@ public sealed partial class RegisterTests
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "20_upgrade_master_register_verification")));
             // R59 revised: db/22 also widens the decision kinds (the Section Incharge's rework result)
             const string oneOutcome = "qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)";
-            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
+            const string route = "qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)";   // R61
+            Assert.Equal(["qa.RegisterSubmissions RowVerNum (db/22)", route, "qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)", oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "22_upgrade_master_register_r59")));
             // R60 (Astra R59-revised H1): readiness also names the one-outcome index until db/23 has run
-            Assert.Equal([oneOutcome], await Missing());
+            Assert.Equal([route, oneOutcome], await Missing());
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "23_upgrade_master_register_r60")));
+            // R61 (Astra R60 H4): and the recorded route until db/24 has run
+            Assert.Equal([route], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));   // safe to run again
             Assert.Empty(await Missing());
             // rerun: the correct index is kept, not rebuilt
             await SqlFixture.Scalar<int>(cs, "ALTER INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions REBUILD WITH (FILLFACTOR = 90); SELECT 1");

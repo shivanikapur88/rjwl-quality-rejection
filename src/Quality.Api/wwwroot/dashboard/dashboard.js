@@ -12,6 +12,9 @@
   const drill = { machineId: null, machineLabel: null, machineKnown: false, phenomenonId: null, phenomenonLabel: null, phenomenonKnown: false };
   const COLLAPSED_PARETO = 15, COLLAPSED_ENTRIES = 20, MACHINE_ROWS = 15;
   let showAllPareto = false, showAllEntries = false, lastEntries = null;
+  // R61: the entries card lists the rejections behind the totals, or (button on the usage tile) the machine-setting usage of the
+  // same selection; lastApplied is the query of the selection on screen, so the usage list always matches the figure.
+  let entriesMode = 'rejections', lastApplied = null;
   let rangeBeforeDay = null;   // the date range in use before a day was clicked, restored when the "Day" chip is removed
   // Sixth Sonnet review: only a range from a quick button or the default view moves on with "today"; a picked day or dates
   // typed by hand stay as chosen (a supervisor looking at yesterday's night shift is not switched to an empty new day).
@@ -245,7 +248,7 @@
         api('/api/reports/entries?' + query({ limit: '100' }, applied)).catch(e => ({ error: e })),
       ]);
       if (seq !== loadSeq) return;   // a later click started another load
-      lastReport = r; showAllPareto = false; showAllEntries = false;
+      lastReport = r; showAllPareto = false; showAllEntries = false; entriesMode = 'rejections'; lastApplied = applied;
       // Chip labels from a shared link are replaced by the names in the report (a link cannot relabel another machine).
       const m = drill.machineId && r.topMachines.find(x => String(x.machineId) === drill.machineId);
       // A label that cannot be confirmed (not among the report's machines) is shown as the id, not the link's text;
@@ -467,6 +470,7 @@
     text(el('lRate'), r.shops.length > 1 && !r.machineId && !r.phenomenonId ? 'Rejection rate (all shops in view)' : 'Rejection rate (rejected ÷ produced)');
     const rt = rateText(r.total.rate);
     text(el('tRate'), rt.value); text(el('dRate'), rt.note); el('dRate').classList.toggle('warn-text', !!rt.warn);
+    renderUsage(r);
     el('incomplete').hidden = r.unavailableShops.length === 0;
     text(el('incomplete'), r.unavailableShops.length ? `Incomplete: the entries of ${r.unavailableShops.join(', ')} could not be read right now. Totals below leave them out.` : '');
     renderTrend(r);
@@ -625,18 +629,52 @@
     row.focus();
   }
 
+  /**
+   * R61: machine-setting usage (plant rule of 7 Dec 2026). Not a rejection: the server keeps it out of every figure on this page
+   * (parts, entries, rate, shops, machines, Pareto, the entries list), so its figure is shown here on its own, with its own list.
+   */
+  function renderUsage(r) {
+    const u = r.settingUsage;
+    el('usageTile').hidden = !u;
+    el('usageTile').parentElement.classList.toggle('has-usage', !!u);
+    if (!u) return;
+    text(el('tUsage'), fmt(u.quantity));
+    text(el('dUsage'), `${fmt(u.entries)} ${u.entries === 1 ? 'entry' : 'entries'} in ${u.shops.join(', ')} · not counted as rejected from ${longDay(u.from)}`);
+    el('usageShow').setAttribute('aria-label', `Show the ${fmt(u.entries)} machine setting usage entries`);
+  }
+
+  async function showUsageEntries(on) {
+    if (!lastReport || !lastApplied) return;
+    const seq = loadSeq;
+    entriesMode = on ? 'usage' : 'rejections'; showAllEntries = false;
+    text(el('entriesTitle'), on ? 'Machine setting usage in this selection' : 'Entries in this selection');
+    el('entriesMode').hidden = !on;
+    const extra = { limit: '100' };
+    if (on) extra.settingUsage = 'true';
+    if (lastReport.unavailableShops.length) extra.excludeShops = lastReport.unavailableShops.join(',');
+    text(el('entriesNote'), 'Loading…'); el('entries').replaceChildren();
+    const res = await api('/api/reports/entries?' + query(extra, lastApplied)).catch(e => ({ error: e }));
+    if (seq !== loadSeq) return;   // a newer selection was loaded meanwhile: its own list is on screen
+    renderEntries(res);
+    el('entriesTitle').tabIndex = -1; el('entriesTitle').focus();
+  }
+  el('usageShow').addEventListener('click', () => showUsageEntries(true));
+  el('usageBack').addEventListener('click', () => showUsageEntries(false));
+
   function renderEntries(res) {
     lastEntries = res;
+    if (entriesMode === 'rejections') { text(el('entriesTitle'), 'Entries in this selection'); el('entriesMode').hidden = true; }
     const host = el('entries'); host.replaceChildren();
     if (res && res.error) { text(el('entriesNote'), ''); const p = make('p', 'error', res.error.message); p.setAttribute('role', 'alert'); host.append(p); return; }
     const all = res ? res.items : [];
     const items = showAllEntries ? all : all.slice(0, COLLAPSED_ENTRIES);
-    text(el('entriesNote'), all.length === 0 ? '' : `${res.hasMore ? 'Newest ' + all.length + ' loaded (more exist: narrow the selection)' : all.length + ' entries'}` + (res.unavailableShops.length ? ` · not available: ${res.unavailableShops.join(', ')}` : ''));
+    text(el('entriesNote'), all.length === 0 ? '' : `${res.hasMore ? 'Newest ' + all.length + ' loaded (more exist: narrow the selection)' : all.length + ' entries'}` + (res.unavailableShops.length ? ` · not available: ${res.unavailableShops.join(', ')}` : '')
+      + (entriesMode === 'rejections' && lastReport && lastReport.settingUsage ? ' · machine setting usage is not listed here (see its own list)' : ''));
     renderTable(host, ['Saved', 'Day / shift', 'Shop', 'Machine', 'Phenomenon', 'Qty', 'Inspector', 'Remarks'],
       items.map(e => ({ cells: [savedAt(e.serverCreatedAtUtc),
         `${e.productionDate ? shortDay(e.productionDate) : '–'} ${e.shiftCode ?? ''}`, e.shopCode, e.machineCode, e.phenomenonName, fmt(e.quantity),
         e.inspectorEmployeeCode, (e.correctsEntryId ? `[correction of #${e.correctsEntryId}] ` : '') + (e.remarks ?? '')] })),
-      'No entries in this selection.', 5, 5, { stack: true });   // phone: each entry becomes a small card
+      entriesMode === 'usage' ? 'No machine setting usage in this selection.' : 'No entries in this selection.', 5, 5, { stack: true });   // phone: each entry becomes a small card
     if (items.length < all.length) {
       const more = make('button', 'link-dark', `Show ${all.length - items.length} more`); more.type = 'button';
       const firstNew = items.length;

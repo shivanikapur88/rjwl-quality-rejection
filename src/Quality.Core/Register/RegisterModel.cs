@@ -189,7 +189,22 @@ public sealed record DefectOption(int Id, string Stage, string Category, string?
     public string Heading => string.IsNullOrWhiteSpace(ExportAlias) ? Name : ExportAlias;
 }
 
-public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note);
+/// <param name="Route">R61 (Astra R60 H4): the route recorded on the version when it was created (db/24), never derived later from
+/// anyone's current role. <see cref="VersionRoutes.HodResolution"/>: the HOD's month-end correction of a returned booking, which
+/// ANOTHER HOD signs directly (no verification). Null: the ordinary route.</param>
+public sealed record SubmissionVersion(int VersionNo, RegisterPayload Payload, int SubmittedBy, DateTime SubmittedAt, string? Note, string? Route = null);
+
+/// <summary>R61: the routes a version can record (qa.RegisterVersions.Route, db/24).</summary>
+public static class VersionRoutes
+{
+    public const string HodResolution = "HodResolution";
+}
+
+/// <summary>R61 (Astra R60 H3): who must act next on an entry, one state for the queues, the counts and the toast.</summary>
+public static class Awaiting
+{
+    public const string Verification = "verification", Approval = "approval", AnotherHod = "another_hod";
+}
 
 public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null);
 

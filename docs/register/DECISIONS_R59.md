@@ -74,6 +74,21 @@ Astra found R59 revised fit for an isolated synthetic rehearsal and a supervised
 | Reconciliation with the tester and the DPR | The sheet views report the stage sheets, the leak line and the DPR coverage of rework apart. The status is `awaiting_reconciliation` while the sheets agree but a leak difference or unmapped rework remains (decision 5) | — | unit `RegisterR59RuleTests`, `R59_B2`, `R59_B4` |
 | Report old A/B/C shifts as S1/S2 | Every `Register:ShiftMap` entry is checked at start-up (key A, B or C; value S1 or S2) | `Register:ShiftMap:<A/B/C>` | unit `RegisterR60RuleTests` |
 
+## F. R61: Astra's review of R60
+
+Confirmed business rules this round makes exact (synthetic tests named in [README.md](README.md), "Round R61"):
+
+| Rule | Where in code | Setting |
+|---|---|---|
+| Machine-setting usage from 7 Dec 2026 is not a rejection; the old dashboard shows it apart, as its own figure and list | `ReportService.EntriesAsync` (`UsageFilter`, before the limit), `dashboard.js` `renderUsage` / `showUsageEntries` | `Reports:SettingNotRejectionFrom` (`yyyy-MM-dd`, default 2026-12-07; any other form stops start-up) |
+| A booking an HOD corrected after month-end is signed by ANOTHER HOD; it is never verified by a Section Incharge. The route is fixed when the version is made | `RegisterService.CorrectAsync` (`VersionRoutes.HodResolution`), `IsHodResolution`, `CheckDecisionAsync` (`hod_resolution_needs_hod`, `hod_resolution_no_verify`) | `Register:MonthEndLockDays` |
+| After month-end only the HOD changes a closed month, checked again inside the write | `CorrectAsync`, `RebookAsync`, `SubmitAsync` (inside the shift lock) | `Register:MonthEndLockDays` |
+| A leak-test reject is never tested again, also when an amendment moves a result to another wheel | `SubmitAsync` (amendment), `DecideAsync` (approval, under the wheel's lock) | `Register:LeakNoRetest` |
+| A rework result (PASS/FAIL) belongs to the rework booking itself, never to an amendment, a reversal or a reversed booking | `EfRegisterStore.OutcomeEligible` (list and write), `ReworkOutcomeAsync` | – |
+| An amendment of an A/B/C booking is checked against that shift's own historical hours | `ShiftCalendar.ShiftWindow` / `HasWindow` | – |
+| A group number is used once, also numbers used before db/23 | `GroupDecideAsync`, `qa.RegisterReservedGroupIds` (db/24) | – |
+| The tablet clears a pending group only on its own receipt or a definitive refusal | `register.js` `groupSend` / `receiptOf` | – |
+
 ## C. The seven decisions the plant still has to make
 
 Each is built so that the plant's answer is a setting or a catalogue change, not new code. Until it is answered, the register does what the "Default" column says.

@@ -21,7 +21,11 @@ public sealed class RegisterSubmissionRow
     /// <summary>R59 (db/22): the row's rowversion as a number, computed by SQL Server; it rises with every committed change of the row.</summary>
     public long RowVerNum { get; set; }
 }
-public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; } }
+public sealed class RegisterVersionRow { public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Payload { get; set; } = "{}"; public int SubmittedBy { get; set; } public DateTime SubmittedAt { get; set; } public string? Note { get; set; }
+    /// <summary>R61 (db/24): the route recorded when the version was created (<see cref="VersionRoutes"/>).</summary>
+    public string? Route { get; set; } }
+/// <summary>R61 (db/24, Astra R60 M8): group numbers seen on decisions recorded before db/23.</summary>
+public sealed class RegisterReservedGroupIdRow { public Guid GroupId { get; set; } public DateTime ReservedAt { get; set; } }
 public sealed class RegisterDecisionRow { public long Id { get; set; } public Guid SubmissionId { get; set; } public int VersionNo { get; set; } public string Decision { get; set; } = ""; public int DecidedBy { get; set; } public DateTime DecidedAt { get; set; } public string? Note { get; set; } public string? Signature { get; set; } public Guid? DuplicateOf { get; set; } public string? ReasonCode { get; set; } }
 public sealed class ShiftCloseRow { public int ShopId { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string Status { get; set; } = ""; public int? ClosedBy { get; set; } public DateTime? ClosedAt { get; set; } public int? ReopenedBy { get; set; } public DateTime? ReopenedAt { get; set; } public string? ReopenReason { get; set; } public int Version { get; set; } public string? Note { get; set; } }
 public sealed class ShiftAttendanceRow { public Guid Id { get; set; } public int UserId { get; set; } public int ShopId { get; set; } public string? StationCode { get; set; } public DateOnly ProductionDate { get; set; } public string ShiftCode { get; set; } = ""; public string MachineIds { get; set; } = ""; public DateTime StartedAt { get; set; } public DateTime? EndedAt { get; set; }
@@ -51,6 +55,7 @@ public static class RegisterModelConfig
         b.Entity<StationMachineHistoryRow>(e => { e.ToTable("RegisterStationMachineHistory"); e.HasKey(x => x.Id); });
         b.Entity<ReconciliationRow>(e => { e.ToTable("RegisterReconciliations"); e.HasKey(x => x.Id); e.Property(x => x.Month).IsFixedLength().HasMaxLength(7).IsUnicode(false); e.Property(x => x.FileSha256).IsFixedLength().HasMaxLength(64).IsUnicode(false); });
         b.Entity<RegisterDecisionGroupRow>(e => { e.ToTable("RegisterDecisionGroups", t => t.HasTrigger("TR_RegisterDecisionGroups_AppendOnly")); e.HasKey(x => x.GroupId); e.Property(x => x.GroupId).ValueGeneratedNever(); });
+        b.Entity<RegisterReservedGroupIdRow>(e => { e.ToTable("RegisterReservedGroupIds"); e.HasKey(x => x.GroupId); e.Property(x => x.GroupId).ValueGeneratedNever(); });
         b.Entity<ShiftCoverRow>(e => { e.ToTable("ShiftCovers"); e.HasKey(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.UserId }); e.Property(x => x.ProductionDate).HasColumnType("date"); });
     }
 }
@@ -261,7 +266,7 @@ public sealed class EfRegisterStore : IRegisterStore
             SubmissionId = r.SubmissionId, Kind = r.Kind, StationCode = r.StationCode, ShopId = r.ShopId, ProductionDate = r.ProductionDate, ShiftCode = r.ShiftCode,
             CreatedBy = r.CreatedBy, CreatedAt = Utc(r.CreatedAt), Status = r.Status, CurrentVersion = r.CurrentVersion, ApprovedVersion = r.ApprovedVersion, ApprovedBy = r.ApprovedBy,
             ApprovedAt = r.ApprovedAt is DateTime a ? Utc(a) : null, Signature = r.Signature, AmendsSubmissionId = r.AmendsSubmissionId, IsReversal = r.IsReversal, Reason = r.Reason,
-            Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note)).ToList(),
+            Versions = versions[r.SubmissionId].OrderBy(v => v.VersionNo).Select(v => new SubmissionVersion(v.VersionNo, RegisterPayload.FromJson(v.Payload), v.SubmittedBy, Utc(v.SubmittedAt), v.Note, v.Route)).ToList(),
             Decisions = decisions[r.SubmissionId].Select(d => new SubmissionDecision(d.VersionNo, d.Decision, d.DecidedBy, Utc(d.DecidedAt), d.Note, d.Signature, d.DuplicateOf, d.ReasonCode)).ToList(),
         }).ToList();
     }
@@ -374,7 +379,7 @@ public sealed class EfRegisterStore : IRegisterStore
                 CreatedBy = s.CreatedBy, CreatedAt = s.CreatedAt, Status = s.Status, CurrentVersion = s.CurrentVersion, AmendsSubmissionId = s.AmendsSubmissionId, IsReversal = s.IsReversal, Reason = s.Reason,
             });
             foreach (var v in s.Versions)
-                _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = s.SubmissionId, VersionNo = v.VersionNo, Payload = v.Payload.ToJson(), SubmittedBy = v.SubmittedBy, SubmittedAt = v.SubmittedAt, Note = v.Note });
+                _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = s.SubmissionId, VersionNo = v.VersionNo, Payload = v.Payload.ToJson(), SubmittedBy = v.SubmittedBy, SubmittedAt = v.SubmittedAt, Note = v.Note, Route = v.Route });
             await _db.SaveChangesAsync();
             await tx.CommitAsync();
             return true;
@@ -393,7 +398,7 @@ public sealed class EfRegisterStore : IRegisterStore
         var n = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.Status == expectedStatus && x.CurrentVersion == expectedVersion)
             .ExecuteUpdateAsync(u => u.SetProperty(x => x.CurrentVersion, next.VersionNo).SetProperty(x => x.Status, SubmissionStatus.Submitted));
         if (n != 1) { await tx.RollbackAsync(); return false; }
-        _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = id, VersionNo = next.VersionNo, Payload = next.Payload.ToJson(), SubmittedBy = next.SubmittedBy, SubmittedAt = next.SubmittedAt, Note = next.Note });
+        _db.Set<RegisterVersionRow>().Add(new RegisterVersionRow { SubmissionId = id, VersionNo = next.VersionNo, Payload = next.Payload.ToJson(), SubmittedBy = next.SubmittedBy, SubmittedAt = next.SubmittedAt, Note = next.Note, Route = next.Route });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         await tx.CommitAsync();
         return true;
@@ -415,15 +420,27 @@ public sealed class EfRegisterStore : IRegisterStore
         return true;
     }
 
+    /// <summary>R61 (Astra R60 M1): the ONE rule for "this booking takes a rework result", used by the awaiting-result list and the write:
+    /// an ordinary rework booking (not an amendment or reversal row) that is awaiting review or approved, and whose booking is in force:
+    /// no approved reversal removed it (directly, or through an approved amendment of it).</summary>
+    private System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> OutcomeEligible()
+    {
+        var subs = _db.Set<RegisterSubmissionRow>();
+        return x => x.Kind == RegisterKinds.Rework && x.AmendsSubmissionId == null && !x.IsReversal
+            && (x.Status == SubmissionStatus.Submitted || x.Status == SubmissionStatus.Verified || x.Status == SubmissionStatus.Approved)
+            && !subs.Any(r => r.IsReversal && r.Status == SubmissionStatus.Approved
+                && (r.AmendsSubmissionId == x.SubmissionId || subs.Any(m => m.SubmissionId == r.AmendsSubmissionId && m.AmendsSubmissionId == x.SubmissionId)));
+    }
+
     public async Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision d)
     {
         await using var tx = await BeginAsync();
         try
         {
             // the booking row is locked (UPDLOCK, HOLDLOCK) and read, never updated: an approved booking stays exactly as signed
-            var eligible = (await _db.Database.SqlQueryRaw<int>(
-                "SELECT COUNT(*) AS [Value] FROM qa.RegisterSubmissions WITH (UPDLOCK, HOLDLOCK) WHERE SubmissionId = {0} AND CurrentVersion = {1} AND Status IN (N'Submitted', N'Verified', N'Approved')",
-                id, expectedVersion).ToListAsync()).Single();
+            await _db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM qa.RegisterSubmissions WITH (UPDLOCK, HOLDLOCK) WHERE SubmissionId = {0}", id).ToListAsync();
+            // R61 (Astra R60 M1): then the same eligibility rule as the awaiting-result list, on the locked row
+            var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible()).CountAsync();
             if (eligible != 1) { await tx.RollbackAsync(); return OutcomeWrite.Changed; }
             _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note });
             await _db.SaveChangesAsync();
@@ -450,6 +467,8 @@ public sealed class EfRegisterStore : IRegisterStore
         await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().Where(x => x.GroupId == groupId)
             .Select(x => new DecisionGroup(x.GroupId, x.Decision, x.DecidedBy, DateTime.SpecifyKind(x.DecidedAt, DateTimeKind.Utc), x.Note, x.MemberCount, x.Members)).FirstOrDefaultAsync();
 
+    public Task<bool> IsGroupIdReservedAsync(Guid groupId) => _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == groupId);
+
     public async Task<bool> TryAddDecisionGroupAsync(DecisionGroup g)
     {
         if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("TryAddDecisionGroupAsync runs inside the group's transaction.");
@@ -460,6 +479,9 @@ public sealed class EfRegisterStore : IRegisterStore
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         return true;
     }
+
+    private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Not(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a) =>
+        System.Linq.Expressions.Expression.Lambda<Func<RegisterSubmissionRow, bool>>(System.Linq.Expressions.Expression.Not(a.Body), a.Parameters[0]);
 
     /// <summary>a OR b over one row parameter (EF translates the combined body as one WHERE).</summary>
     private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Or(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a, System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> b)
@@ -501,9 +523,17 @@ public sealed class EfRegisterStore : IRegisterStore
         if (q.AwaitingOutcome)
         {
             var dec = _db.Set<RegisterDecisionRow>();
-            s = s.Where(x => x.Kind == RegisterKinds.Rework && x.AmendsSubmissionId == null && !x.IsReversal
-                && (x.Status == SubmissionStatus.Submitted || x.Status == SubmissionStatus.Verified || x.Status == SubmissionStatus.Approved)
-                && !dec.Any(d => d.SubmissionId == x.SubmissionId && d.VersionNo == x.CurrentVersion && (d.Decision == Decisions.ReworkPass || d.Decision == Decisions.ReworkFail)));
+            // R61 (Astra R60 M1): the one eligibility rule of the write (OutcomeEligible), then "no result on this version yet"
+            s = s.Where(OutcomeEligible()).Where(x => !dec.Any(d => d.SubmissionId == x.SubmissionId && d.VersionNo == x.CurrentVersion && (d.Decision == Decisions.ReworkPass || d.Decision == Decisions.ReworkFail)));
+        }
+        // R61 (Astra R60 H3): the HOD's month-end resolution, by the route recorded on the current version (db/24); a version written
+        // before db/24 by the fact recorded then (made by someone other than the maker of an ordinary booking)
+        if (q.HodRoute is bool hod)
+        {
+            var vs = _db.Set<RegisterVersionRow>();
+            System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> isHod = x => x.Status == SubmissionStatus.Submitted && x.AmendsSubmissionId == null
+                && vs.Any(v => v.SubmissionId == x.SubmissionId && v.VersionNo == x.CurrentVersion && (v.Route == VersionRoutes.HodResolution || (v.Route == null && v.SubmittedBy != x.CreatedBy)));
+            s = hod ? s.Where(isHod) : s.Where(Not(isHod));
         }
         if (q.StationCodes is { } st) { var codes = st.ToList(); s = s.Where(x => codes.Contains(x.StationCode)); }
         if (status && q.Status is not null) s = s.Where(x => x.Status == q.Status);

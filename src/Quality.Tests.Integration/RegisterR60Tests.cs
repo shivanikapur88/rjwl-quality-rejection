@@ -168,10 +168,15 @@ public sealed partial class RegisterTests
         foreach (var id in others) Assert.Equal(SubmissionStatus.Submitted, (await Get(fl.Pqm, $"/api/register/submissions/{id}")).Body.GetProperty("submission").GetProperty("status").GetString());
 
         // the signer who no longer reviews the shop is not shown the entries again
+        // R61 (Astra R60 H1): but is told the group IS recorded (out of scope), with the frozen membership as the receipt
         await SqlFixture.Scalar<int>(F.MasterCs, $"DELETE qa.UserShops WHERE UserId = {fl.SupAId} AND ShopId = {fl.Cnc}; SELECT 1");
         var gone = await Group(fl.SupA, g1, Decisions.Verify, shown, "line 3");
-        Assert.True((gone.Status, gone.Code) == (HttpStatusCode.NotFound, "not_found"), gone.ToString());
-        Assert.False(gone.Body.TryGetProperty("entries", out _));
+        Assert.Equal(HttpStatusCode.OK, gone.Status);
+        Assert.True(gone.Body.GetProperty("outOfScope").GetBoolean());
+        Assert.True(gone.Body.GetProperty("replayed").GetBoolean());
+        Assert.Equal(0, gone.Body.GetProperty("entries").GetArrayLength());
+        Assert.Equal(DecisionGroup.MembersOf(shown.Select(x => new GroupItem(x.x, x.Item2))), gone.Body.GetProperty("members").GetString());
+        Assert.Equal(g1, gone.Body.GetProperty("groupId").GetGuid());
     }
 
     [Fact]

@@ -56,7 +56,8 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
             (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL),
-            (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL)
+            (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL),
+            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -69,14 +70,24 @@ public sealed class HealthController : ControllerBase
         -- R59: db/22 (booking points, rework matrix, queue watermark). Its last step adds this column.
         SELECT N'qa.RegisterSubmissions RowVerNum (db/22)' WHERE OBJECT_ID(N'qa.RegisterSubmissions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterSubmissions', N'RowVerNum') IS NULL
         UNION ALL
+        -- R61 (Astra R60 H4): db/24 records the route of each version (the HOD's month-end resolution) and is checked switched on
+        SELECT N'qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)' WHERE OBJECT_ID(N'qa.RegisterVersions', N'U') IS NOT NULL
+            AND (COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
+                 OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0))
+        UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'CK_RegisterDecisions_Decision'
                 AND definition LIKE N'%''ReworkPass''%' AND definition LIKE N'%''ReworkFail''%' AND is_disabled = 0)
         UNION ALL
-        -- R60 (Astra R59 H1): db/23 keeps one rework result per version (a unique filtered index), and records group decisions
+        -- R60 (Astra R59 H1): db/23 keeps one rework result per version (a unique filtered index), and records group decisions.
+        -- R61 (Astra R60 M5): checked for what it holds, as UX_RegisterDecisions_Signer below: keys exactly (SubmissionId, VersionNo),
+        -- neither descending; the filter with whitespace and brackets ignored but its quoted values exactly N'ReworkPass' and
+        -- N'ReworkFail' as written. The same predicate is in db/23's repair and its check of the result (50042).
         SELECT N'qa.RegisterDecisions UX_RegisterDecisions_OneOutcome (db/23)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
-            AND NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'qa.RegisterDecisions') AND name = N'UX_RegisterDecisions_OneOutcome' AND is_unique = 1 AND has_filter = 1 AND is_disabled = 0)
+            AND NOT EXISTS (SELECT 1 FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'qa.RegisterDecisions') AND i.name = N'UX_RegisterDecisions_OneOutcome' AND i.is_unique = 1 AND i.has_filter = 1 AND i.is_disabled = 0
+                AND (REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(i.filter_definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N'') IN (N'(DecisionIN(N''ReworkPass'',N''ReworkFail''))', N'(DecisionIN(N''ReworkFail'',N''ReworkPass''))', N'(Decision=N''ReworkPass''ORDecision=N''ReworkFail'')', N'(Decision=N''ReworkFail''ORDecision=N''ReworkPass'')') AND LEN(REPLACE(i.filter_definition, N'''', N'''''')) - LEN(i.filter_definition) = 4 AND CHARINDEX(N'N''ReworkPass''', i.filter_definition) > 0 AND CHARINDEX(N'N''ReworkFail''', i.filter_definition) > 0)
+                AND ISNULL((SELECT STRING_AGG(c.name + CASE WHEN ic.is_descending_key = 1 THEN N' DESC' ELSE N'' END, N',') WITHIN GROUP (ORDER BY ic.key_ordinal) FROM sys.index_columns ic JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id WHERE ic.object_id = i.object_id AND ic.index_id = i.index_id AND ic.key_ordinal > 0), N'') = N'SubmissionId,VersionNo')
         UNION ALL
         -- R56 (Astra R55 H5): the database's own distinct-signer rule; a database upgraded with the R55 db/20 lacks it.
         -- R57 (Astra R56 M5): and switched on (a disabled trigger still exists), with the one-signer index and the decision index of
@@ -120,10 +131,12 @@ public sealed class HealthController : ControllerBase
         if (components["shifts"] == "ok")
         {
             var shiftCutover = HttpContext.RequestServices.GetRequiredService<Quality.Core.Register.RegisterOptions>().ShiftMap.Cutover;
-            var plantToday = calendar.Resolve(HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime).ProductionDate;
-            if (Quality.Core.Register.PlantShifts.CutoverProblem(calendar, shiftCutover, plantToday) is { } cutProblem)
+            // R61 (Astra R60 M4): compared with the instant the S1/S2 day of the cutover starts (06:00 plant time), not with the
+            // production date of the calendar in use: a legacy calendar whose day starts at 08:00 is still on the day before at 07:00.
+            var nowUtc = HttpContext.RequestServices.GetRequiredService<TimeProvider>().GetUtcNow().UtcDateTime;
+            if (Quality.Core.Register.PlantShifts.CutoverProblem(calendar, shiftCutover, nowUtc) is { } cutProblem)
             { components["shifts"] = "not_s1_s2"; warnings.Add("shifts: " + cutProblem); }
-            else if (Quality.Core.Register.PlantShifts.RanEarly(calendar, shiftCutover, plantToday))
+            else if (Quality.Core.Register.PlantShifts.RanEarly(calendar, shiftCutover, nowUtc))
                 warnings.Add($"shifts: S1/S2 are active before Register:ShiftCutover ({shiftCutover:yyyy-MM-dd}); entries are already stamped S1/S2.");
         }
         foreach (var key in router.Keys)
@@ -429,13 +442,14 @@ public sealed class ReportsController : ApiControllerBase
         [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] bool compare = false) =>
         Map(await _reports.RangeAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, top, machineId, phenomenonId, compare)));
 
-    /// <summary>Round 3 drill-down: the entries behind a selection (same filters as totals; reversed excluded), newest first.</summary>
+    /// <summary>Round 3 drill-down: the entries behind a selection (same filters as totals; reversed excluded), newest first.
+    /// R61: <c>settingUsage=true</c> lists the machine-setting usage of the selection instead (not a rejection from 7 Dec 2026).</summary>
     [HttpGet("entries")]
     [ProducesResponseType(typeof(ReportEntriesDto), 200)]
     public async Task<IActionResult> Entries([FromQuery] DateOnly? fromDate, [FromQuery] DateOnly? toDate, [FromQuery] int? shopId, [FromQuery] string? shiftCode,
-        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops) =>
+        [FromQuery] int? machineId, [FromQuery] int? phenomenonId, [FromQuery] int? limit, [FromQuery] string? excludeShops, [FromQuery] bool settingUsage = false) =>
         Map(await _reports.EntriesAsync(Me, new ReportQuery(fromDate, toDate, shopId, shiftCode, null, machineId, phenomenonId), limit,
-            excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)));
+            excludeShops?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), settingUsage));
 
     /// <summary>Mobile redesign §4 (observation mode): entries that may be one rejection saved twice: same shop, inspector,
     /// machine, phenomenon and quantity within 10 minutes under different submission ids. Supervisor/administrator; read-only.</summary>
@@ -617,18 +631,18 @@ public sealed class RegisterController : ApiControllerBase
     /// screen shows "showing N of M" when a list reaches its limit (B3, Astra H9).</summary>
     [HttpGet("submissions")]
     public async Task<IActionResult> List([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] int? limit, [FromQuery] string? order,
-        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] bool? awaitingOutcome) =>
+        [FromQuery] bool? amendments, [FromQuery] int? skip, [FromQuery] DateTime? afterAt, [FromQuery] Guid? afterId, [FromQuery] bool? awaitingOutcome, [FromQuery] bool? hodRoute) =>
         Map(await _svc.ListAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, Math.Clamp(limit ?? 200, 1, 1000), order == "oldest", amendments, Math.Max(skip ?? 0, 0),
-            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AwaitingOutcome: awaitingOutcome == true)));
+            afterId is null ? null : AsStored(afterAt), afterAt is null ? null : afterId, AwaitingOutcome: awaitingOutcome == true, HodRoute: hodRoute)));
 
     /// <summary>Complete counts by shop, day, shift and status (counted in SQL).
     [HttpGet("submissions/counts")]
     /// R58 (Astra R57 M5): with enteredSince and upToAt/upToId (and order=oldest), how many entered or changed since a time at or before
     /// the cursor of a later page: work that arrived behind it.</summary>
     public async Task<IActionResult> Counts([FromQuery] int? shopId, [FromQuery] DateOnly? from, [FromQuery] DateOnly? to, [FromQuery] string? shift, [FromQuery] string? status, [FromQuery] bool? amendments,
-        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId, [FromQuery] long? changedFrom) =>
+        [FromQuery] string? order, [FromQuery] DateTime? enteredSince, [FromQuery] DateTime? upToAt, [FromQuery] Guid? upToId, [FromQuery] long? changedFrom, [FromQuery] bool? hodRoute) =>
         Map(await _svc.CountsAsync(Me, new Quality.Core.Register.RegisterQuery(shopId is int s ? [s] : null, from, to, shift, status, null, 0, order == "oldest", amendments,
-            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom)));
+            EnteredSince: AsStored(enteredSince), UpToAt: upToId is null ? null : AsStored(upToAt), UpToId: upToAt is null ? null : upToId, ChangedFromRv: changedFrom, HodRoute: hodRoute)));
 
     /// <summary>R59: the commit watermark a screen keeps with the first page of a list (taken before that page is read).</summary>
     [HttpGet("submissions/watermark")]

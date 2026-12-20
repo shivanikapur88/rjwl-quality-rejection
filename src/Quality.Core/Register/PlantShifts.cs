@@ -28,13 +28,34 @@ public static class PlantShifts
     /// <summary>R60 (Astra M5): the cutover is enforced, not only described. On and after <c>Register:ShiftCutover</c> the active
     /// shifts must be exactly S1 06:00 (order 1) and S2 18:00 (order 2), as db/21 sets them; otherwise readiness reports the shift
     /// calendar as not ready and says why. Before the cutover an S1/S2 table means db/21 ran early: a warning only.</summary>
-    public static string? CutoverProblem(ShiftCalendar calendar, DateOnly? cutover, DateOnly plantToday)
+    public static string? CutoverProblem(ShiftCalendar calendar, DateOnly? cutover, DateOnly plantToday) =>
+        cutover is DateOnly cut ? Problem(calendar, cut, plantToday >= cut) : null;
+
+    /// <summary>R61 (Astra R60 M4): the instant the S1/S2 production day of <paramref name="cutover"/> starts: S1's start (06:00) on
+    /// that date, plant clock, in UTC. It does not depend on the calendar in use: with a legacy calendar whose day starts at 08:00,
+    /// that calendar's production date is still the day before between 06:00 and 08:00, although S1 of the cutover day has begun.</summary>
+    public static DateTime CutoverStartsUtc(DateOnly cutover, TimeZoneInfo zone) => Calendar(zone).DayWindow(cutover).FromUtc;
+
+    /// <summary>R61 (Astra R60 M4): true from <see cref="CutoverStartsUtc"/> on; false when no cutover is configured.</summary>
+    public static bool CutoverReached(DateOnly? cutover, DateTime utcNow, TimeZoneInfo zone) =>
+        cutover is DateOnly cut && utcNow >= CutoverStartsUtc(cut, zone);
+
+    /// <summary>R61 (Astra R60 M4): <see cref="CutoverProblem(ShiftCalendar, DateOnly?, DateOnly)"/> at the instant
+    /// <paramref name="utcNow"/>, compared with the cutover instant on the plant clock of <paramref name="calendar"/> (never with the
+    /// production date of the calendar in use).</summary>
+    public static string? CutoverProblem(ShiftCalendar calendar, DateOnly? cutover, DateTime utcNow) =>
+        cutover is DateOnly cut ? Problem(calendar, cut, CutoverReached(cut, utcNow, calendar.Zone)) : null;
+
+    /// <summary>R61 (Astra R60 M4): <see cref="RanEarly(ShiftCalendar, DateOnly?, DateOnly)"/> at the instant <paramref name="utcNow"/>.</summary>
+    public static bool RanEarly(ShiftCalendar calendar, DateOnly? cutover, DateTime utcNow) =>
+        cutover is not null && !CutoverReached(cutover, utcNow, calendar.Zone) && calendar.Shifts.Any(s => s.ShiftCode is S1 or S2);
+
+    private static string? Problem(ShiftCalendar calendar, DateOnly cut, bool reached)
     {
-        if (cutover is not DateOnly cut) return null;
         var matches = calendar.Shifts.Count == Definitions.Count && calendar.Shifts.Zip(Definitions).All(p =>
             p.First.ShiftCode == p.Second.ShiftCode && p.First.StartTime == p.Second.StartTime && p.First.SortOrder == p.Second.SortOrder);
         var active = string.Join(", ", calendar.Shifts.Select(s => $"{s.ShiftCode} {s.StartTime:HH\\:mm} (order {s.SortOrder})"));
-        if (plantToday >= cut && !matches)
+        if (reached && !matches)
             return $"Register:ShiftCutover is {cut:yyyy-MM-dd}, but the active shifts are {active}; run db/21 so they are S1 06:00 (order 1) and S2 18:00 (order 2).";
         return null;
     }
