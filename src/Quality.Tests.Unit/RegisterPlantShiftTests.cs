@@ -74,9 +74,10 @@ public class RegisterPlantShiftTests
         Assert.False(onlyC.HoursUnknown("C"));
         Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 6, 0)), onlyC.ShiftWindow(d, "C"));
         Assert.Equal((Utc(2026, 11, 20, 14, 0), Utc(2026, 11, 21, 6, 0)), onlyC.ShiftWindow(d, "B"));   // the active calendar: A and B
-        // two historical schedules sharing a start time (A 06/B 14/C 22 and X 06/Y 18): flagged, not the whole day
+        // two historical schedules sharing a start time (A 06/B 14/C 22 and X 06/Y 18). R63 (Astra R62 M5): the schedule in force before
+        // the cutover is named (A, B, C by default), so C keeps its hours and the other schedule's X and Y are flagged
         var two = new ShiftCalendar(PlantShifts.Definitions.Concat([Def("A", 6, 3, false), Def("B", 14, 4, false), Def("C", 22, 5, false), Def("X", 6, 6, false), Def("Y", 18, 7, false)]), Ist);
-        Assert.True(two.HoursUnknown("C") && two.HoursUnknown("X"));
+        Assert.True(two.HoursUnknown("X") && two.HoursUnknown("Y") && !two.HoursUnknown("C"));
         Assert.False(two.HoursUnknown(PlantShifts.S1) || two.HoursUnknown("Z"));      // an active or an unknown code is not "retired"
         // a retired shift alone beside S1/S2: its schedule is not in the table
         var alone = new ShiftCalendar(PlantShifts.Definitions.Append(Def("C", 22, 3, false)), Ist);
@@ -85,6 +86,31 @@ public class RegisterPlantShiftTests
         var abc = new ShiftCalendar(PlantShifts.Definitions.Concat([Def("A", 6, 3, false), Def("B", 14, 4, false), Def("C", 22, 5, false)]), Ist);
         Assert.False(abc.HoursUnknown("C"));
         Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 6, 0)), abc.ShiftWindow(d, "C"));
+    }
+
+    /// <summary>R63 (Astra R62 M5): distinct start times do not make one schedule. A retired 02:00 shift of another timetable kept in
+    /// the table no longer cuts the historical C short (R62 combined them: C 22:00 to 02:00, so a machine in service at 04:00 during C
+    /// was refused); it has no established hours itself. The named schedule applies to bookings dated before the S1/S2 cutover only;
+    /// on or after it, an A/B/C code has no hours (the schedule in force is S1/S2). A named schedule the table does not hold in full
+    /// gives no hours to any retired shift.</summary>
+    [Fact]
+    public void R63_M5_the_historical_schedule_is_the_named_one_and_applies_before_the_cutover_only()
+    {
+        static Quality.Core.Entities.ShiftDefinition Def(string code, int h, byte order, bool active) =>
+            new() { ShiftCode = code, ShiftName = code, StartTime = new(h, 0), SortOrder = order, IsActive = active };
+        var d = new DateOnly(2026, 11, 20);
+        var table = PlantShifts.Definitions.Concat([Def("A", 6, 3, false), Def("B", 14, 4, false), Def("C", 22, 5, false), Def("N", 2, 6, false)]).ToList();
+        var cal = new ShiftCalendar(table, Ist, historicalUntil: new DateOnly(2026, 12, 8));
+        Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 6, 0)), cal.ShiftWindow(d, "C"));   // 22:00 to 06:00, not to 02:00
+        Assert.False(cal.HoursUnknown("C", d));
+        Assert.True(cal.HoursUnknown("N", d));                                                       // another timetable's shift
+        Assert.True(cal.HoursUnknown("C", new DateOnly(2026, 12, 8)) && !cal.HasWindow("C", new DateOnly(2026, 12, 8)));   // on the cutover day
+        Assert.False(cal.HoursUnknown(PlantShifts.S2, new DateOnly(2026, 12, 8)));
+        // the schedule named in configuration (Register:HistoricalShifts)
+        var named = new ShiftCalendar(table, Ist, ["A", "B", "C", "N"]);
+        Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 2, 0)), named.ShiftWindow(d, "C"));
+        var incomplete = new ShiftCalendar(table, Ist, ["A", "B", "C", "Q"]);
+        Assert.True(incomplete.HoursUnknown("C", d) && incomplete.HoursUnknown("A", d));
     }
 
     private static PostedFact F(string kind, DateOnly d, string shift, RegisterPayload p) => new(Guid.NewGuid(), kind, 1, d, shift, p, DateTime.UtcNow);

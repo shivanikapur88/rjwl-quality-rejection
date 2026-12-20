@@ -27,13 +27,19 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
     /// kept past it, so the first save after the cutover reads the shift table again instead of using A/B/C for up to 5 minutes.
     /// R61 (Astra R60 M4): computed by <see cref="Quality.Core.Register.PlantShifts.CutoverStartsUtc"/>, as readiness does.</summary>
     private readonly DateTime? _cutoverUtc;
+    /// <summary>R63 (Astra R62 M5): the schedule in force before the S1/S2 cutover (Register:HistoricalShifts, comma-separated codes;
+    /// default A,B,C) and the cutover date from which it no longer applies (Register:ShiftCutover).</summary>
+    private readonly IReadOnlyList<string> _historical;
+    private readonly DateOnly? _cutoverDate;
 
     public ShiftCalendarProvider(IServiceScopeFactory scopes, IConfiguration cfg, TimeProvider time, ILogger<ShiftCalendarProvider> log)
     {
         (_scopes, _time, _log) = (scopes, time, log);
         _zone = TimeZoneInfo.FindSystemTimeZoneById(cfg["Plant:TimeZoneId"] is { Length: > 0 } z ? z : "Asia/Kolkata");
         if (DateOnly.TryParse(cfg["Register:ShiftCutover"], System.Globalization.CultureInfo.InvariantCulture, out var cut))
-            _cutoverUtc = Quality.Core.Register.PlantShifts.CutoverStartsUtc(cut, _zone);
+            (_cutoverUtc, _cutoverDate) = (Quality.Core.Register.PlantShifts.CutoverStartsUtc(cut, _zone), cut);
+        _historical = cfg["Register:HistoricalShifts"] is { Length: > 0 } h
+            ? h.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : ShiftCalendar.DefaultHistoricalCodes;
     }
 
     public async Task<ShiftCalendar> GetAsync()
@@ -74,7 +80,7 @@ public sealed class ShiftCalendarProvider : IShiftCalendarProvider
         {
             var shifts = await db.ShiftDefinitions.AsNoTracking().ToListAsync(cts.Token);
             // An empty or unusable table (e.g. every shift inactive) throws or falls back; both are flagged for readiness.
-            _cached = shifts.Count == 0 ? Fallback() : new ShiftCalendar(shifts, _zone);
+            _cached = shifts.Count == 0 ? Fallback() : new ShiftCalendar(shifts, _zone, _historical, _cutoverDate);
             LastLoadFailed = false;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || cts.IsCancellationRequested)

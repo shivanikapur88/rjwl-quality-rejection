@@ -1,0 +1,48 @@
+R63 fixes Astra's review of R62. Each check below was run against R62 (ab1a4d4, "before") and this branch ("after").
+Everything is synthetic: generated databases, invented models (SYN-MODEL-*), machines, accounts and defect labels.
+
+R63 server tests (RegisterR63Tests, 7) and the R63 db/24 test (RegisterR62DbTests, 1) against the R62 code and R62's db/24 (before):
+FAIL R63_H1_a_group_recorded_before_db23_settles_from_its_decisions...   "not_recorded" for "recorded": R62 answers a pre-db/23 group as not recorded (and closes its number)
+FAIL R63_H3_the_read_only_lookup_never_closes_a_number                   404: R62 has no read-only lookup; only the closing settle
+FAIL R63_H4_an_amendment_back_to_a_wheel_that_has_since_failed_is_refused  null for leak_retest: R62 compares the amendment with the row it names, not the booking in force
+FAIL R63_M3_rework_restored_after_its_reversal_awaits...                 R62 keeps a reversed-then-restored rework booking out of the awaiting-result list
+FAIL R63_M4_a_route_check_with_a_space_inside_its_literal...             R62's db/24 strips spaces before comparing, keeps N'Hod Resolution' and writes its marker
+FAIL R63_M6_a_machine_free_PT_reject_on_a_retired_shift...               null for shift_hours_unknown: R62 infers the old schedule from distinct start times (M5), so a
+                                                                         shift outside the named schedule gets hours; the M6 rule itself (PT/FI without a machine needs
+                                                                         no hours) is reached only when the hours are unknown
+FAIL R63_M7_a_leak_failure_moved_beyond_the_64th_amendment...            null for leak_retest: R62 stops the chain after 64 levels (A still barred, B free)
+FAIL R63_L2_a_HOD_return_of_a_month_end_correction_needs_its_note...     null for note_required: R62 accepts another HOD's return without a note
+  8 of 8 fail on R62.
+
+R63 unit tests (RegisterPlantShiftTests) against R62 (before):
+FAIL R63_M5_the_historical_schedule_is_the_named_one_and_applies_before_the_cutover_only
+FAIL R62_M6_a_retired_shift_uses_the_schedule_it_belonged_to_or_is_flagged...   (updated for M5: C known, X and Y unknown)
+  2 of 2 fail on R62.
+
+To compile on R62, scaffolding was added to the R62 tree only: the settle-result constants Reconcile and Open (RegisterService.cs),
+and in ShiftCalendar.cs the two optional constructor parameters (ignored) and HasWindow/HoursUnknown overloads that ignore the date.
+R62 never calls any of them.
+
+After (this branch): 8 of 8 and both unit tests pass, inside the full runs (integration 203, unit 607).
+
+Found during verification: R63_M3 failed once in the first full run and passed alone. The test clock is fixed, so the reversal
+and the later amendment were approved at the same instant and their order was arbitrary. Approvals stamped at the same instant
+now keep the order in which they were recorded (the decision's identity) wherever "the last approved" is read (rework queue,
+leak chain, booking in force, production figure, rules). The second full run passed 203 of 203.
+
+R63 screen checks (tools/register/e2e/r63_workflow.js, mocked server) against the R62 screens at ab1a4d4 (before):
+FAIL h2_incomplete_receipt_keeps_damaged     timed out waiting for "...incomplete": R62 has no membership check of a recorded answer (H2)
+FAIL h2_entries_mismatch_keeps_pending       timed out waiting for the second answer: R62 does not compare a receipt's entries with the frozen membership
+FAIL h2_valid_receipt_clears                 timed out waiting for "Recorded: this group of 2 bookings...": R62 asks the closing settle, not the lookup this check serves
+FAIL h3_owner_mismatch_no_settle             no "Group record of another signer": R62 has no such case and would settle the record (H3)
+FAIL h3_damaged_uses_readonly_lookup         timed out waiting for the "open" message: R62 calls POST .../settle, which closes the number (H3)
+FAIL historical_recorded_clears              timed out waiting for "Recorded before group records were kept...": R62 knows no historical answer
+FAIL reconcile_keeps_copy                    timed out waiting for the "reconcile" message: R62 knows no such answer
+FAIL m1_bad_guid_goes_damaged                no "Damaged group record": R62 reads a record with a bad group number as a pending group (M1)
+FAIL m2_dashboard_usage_retry_race           2 rows for 1: R62 draws the late answer of the other list after the unavailable-shop retry (M2)
+FAIL l1_returned_to_hods_heading             "Returned to me (1)" not found: R62 counts the HOD-owned return as the maker's (L1)
+PASS l2_hod_return_needs_note                the dialog already asked for the note; the API now agrees (R63_L2)
+  10 of 11 fail on R62.
+
+After (this branch): r63_workflow 11 of 11; r60 4, r61 12, r62 10 (updated for the R63 contract: receipts carry their entries,
+damaged records use the read-only lookup) all pass.

@@ -92,7 +92,7 @@ public static class PostedView
         var result = new Dictionary<Guid, PostedFact>();
         foreach (var s in approved.Where(s => s.AmendsSubmissionId is null))
             result[s.SubmissionId] = new PostedFact(s.SubmissionId, s.Kind, s.ShopId, s.ProductionDate, s.ShiftCode, s.ApprovedPayload!, s.ApprovedAt!.Value);
-        foreach (var a in approved.Where(s => s.AmendsSubmissionId is not null).OrderBy(s => s.ApprovedAt))
+        foreach (var a in approved.Where(s => s.AmendsSubmissionId is not null).OrderBy(s => s.ApprovedAt).ThenBy(s => s.ApprovalSeq))
         {
             var root = a.AmendsSubmissionId!.Value; while (byId.TryGetValue(root, out var t) && t.AmendsSubmissionId is Guid up) root = up;
             if (!result.ContainsKey(root) && !byId.ContainsKey(root)) continue;

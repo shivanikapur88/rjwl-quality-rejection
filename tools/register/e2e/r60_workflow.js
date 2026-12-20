@@ -17,7 +17,9 @@ const summaryOf = list => ({ status: 'Verified', twoLevel: true, entries: list.l
 // R61 (Astra R60 H1): a receipt names its group, decision and frozen membership as recorded (DecisionGroup.MembersOf: "id:version",
 // sorted by entry id, joined with ","); the tablet settles a pending group only on a receipt for exactly that group
 const membersOf = items => items.map(i => `${i.submissionId.toLowerCase()}:${i.version}`).sort().join(',');
-const receiptFor = (b, replayed = false) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: [], members: membersOf(b.items) });
+// R63 (Astra R62 H2): an in-scope receipt lists the group's entries (SubmissionViews), exactly the members; the tablet checks them
+const entryOf = (i, decision) => ({ submission: { submissionId: i.submissionId, currentVersion: i.version, status: decision === 'Verify' ? 'Verified' : 'Approved' }, statusText: 'Synthetic', changesFromPrevious: [] });
+const receiptFor = (b, replayed = false) => ({ groupId: b.groupId, decision: b.decision, replayed, entries: b.items.map(i => entryOf(i, b.decision)), members: membersOf(b.items) });
 const pendingKeys = page => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('qr-reg-group-pending:')));
 /** Routes the group decision; each answer comes from `answer(body, n)` ({status, json}); every request body is kept. */
 async function routeGroup(page, st, answer) {
@@ -130,4 +132,6 @@ async function outcomeList(browser, base) {
 const checks = { groupBatches, groupPending, groupRefused, outcomeList };
 module.exports = async function r60(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
-module.exports.helpers = { membersOf, receiptFor, pendingKeys, routeGroup, summaryOf };
+module.exports.helpers = { membersOf, receiptFor, entryOf, pendingKeys, routeGroup, summaryOf };
+// R63: run alone (node tools/register/e2e/r60_workflow.js) with the loopback runner of r63_workflow.js
+if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r60_workflow').catch(e => { console.error(e); process.exitCode = 1; });

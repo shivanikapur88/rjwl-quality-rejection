@@ -1,5 +1,51 @@
 # Register stage B14: verification evidence (synthetic data only)
 
+## R63 check (9 Dec 2026): Astra's review of R62
+
+Astra found R62 fit for the rehearsal (to include one historical group) and for a tablet trial on the isolated test instance. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R63", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section H.
+
+The walkthrough files (`results.json`, `summary.txt`, `screenshots.md`, `register_export_expected.json`, `screenshots/` except the round folders) come from the full run on this branch. `r59_screens.json`, `r59_reconciliation.json`, `screenshots/r59/r59_*` and `screenshots/r60/` come from `r59_screens.js` run alone on fresh databases. `screenshots/r61/` comes from `r61_usage_screens.js` against the real API with the synthetic rows of `tools/register/e2e/r61_usage_rows.sql`. `screenshots/r63/` comes from `r63_workflow.js` with `R63_SHOTS` set (mocked server): another signer's group record, a damaged record looked up read-only ("open"), and the maker's returns split from the HODs'. Everything is synthetic.
+
+### The suite (basic only, as the owner asked; no mutation run)
+
+| Check | Result |
+|---|---|
+| Unit (adds the R63 historical-schedule test; the R62 retired-shift test updated) | **607 pass** |
+| Integration on SQL Server (adds `RegisterR63Tests`, 7, and one db/24 test) | **203 pass** (second full run; see "Found and fixed") |
+| Synthetic walkthrough (`Register:ApprovalLevels` = 1) | **286 of 286**, 91 screenshots, axe on 15 screens |
+| `r59_screens.js`, real API, two levels | **97 of 97** inside the full run and alone, 15 screenshots |
+| Old dashboard, setting usage (`r61_usage_screens.js`, real API) | pass: tile, "3 entries", the usage list on its own (same figures as R61 and R62) |
+| Mocked screen checks `r60`–`r63_workflow` | 4, 12, 10 and 11 pass (r55–r59 run inside `b14_recovery.js`) |
+| `b14_recovery.js` (now with `r63_workflow`, except its dashboard check, which runs in r63's own run) | pass, 36 lines |
+| Rehearsal mock-up (`booking_preview.js`, brand-name list from outside Git) | pass, name check run |
+| Bundle (`bundle.js --check`) | 14 files, bundle 92c71540e4d22e03 |
+| Hindi (`i18n_check.js`) | 824 screen sentences and 134 server refusals, every one with Hindi; `hindi_review.csv` regenerated (1274) |
+| Password, plant-identifier, workbook, brand-name and name scans of every changed and new file since R62 (103 files) | 0 hits: no password; plant terms 0; workbook model terms 0 files and new heading terms 0; brand names none; staff names none. The only tracked workbook is the synthetic defect seed `db/seed/Rejection_Phinomina.xlsx`, unchanged |
+
+The walkthrough and the r59 runs were made before the last change to the screens: a top margin on the "Returned to the HODs" heading (`register.css`, one rule). The recovery runner, the bundle check and the mocked checks were run again after it.
+
+### R62 findings: before and after (`r63_before_after.txt`)
+
+| Check | On R62 (`ab1a4d4`) | On this branch |
+|---|---|---|
+| R63 server tests (H1, H3, H4, M3, M6, M7, L2) and the db/24 test (M4) | 8 of 8 fail | pass |
+| R63 unit tests (M5, and the updated R62 M6) | 2 of 2 fail | pass |
+| R63 screen checks (H2, H3, historical, reconcile, M1, M2, L1, L2) | 10 of 11 fail | 11 of 11 pass |
+| `l2_hod_return_needs_note` (the dialog already asked for the note) | pass | pass |
+
+### Found and fixed during verification
+
+- **Approval order (M3 test, intermittent):** `R63_M3` failed once in the first full run and passed alone. The test clock is fixed, so a reversal and the later amendment were approved at the same instant, and "the last approved" was arbitrary. Every reader of the latest approved amendment now breaks a tie of approval time by the order the decisions were recorded (rework queue, leak chain, the booking in force, the production figure, the rules).
+- **Hindi for `shift_hours_unknown`:** the changed refusal was built with its values in the sentence and had no Hindi. It now carries the shift and the date as values, and the tablet shows it from its code in either language (`R63_M6` checks the values). The i18n check also counts refusals with an empty value list.
+- **Contract change in earlier mocks:** r60's receipts carry their entries; r62's damaged-record check uses the read-only lookup.
+- **Spacing:** the "Returned to the HODs" heading sat against the card above it; it has a top margin.
+
+### Not covered here, or limits
+
+- The read-only lookup and the historical receipt are checked through the API (integration) and in the browser against a mocked server, not in a real-API browser run.
+- The historical reconstruction needs the decisions' note in the form the tablet wrote before db/23 (`Group <number> (n entries)`). Groups whose notes were edited or written otherwise answer `reconcile`.
+- No axe check of the new tablet states (the R62 mocked checks have none either).
+
 ## R62 check (9 Dec 2026): Astra's review of R61
 
 Astra found R61 fit for the rehearsal and for a tablet trial on the isolated test instance. Plant-server installation, parallel running and live capture stay on hold. Nothing in this round was installed, published or connected to the plant. What each finding became: [README.md](../../register/README.md), "Round R62", and [DECISIONS_R59.md](../../register/DECISIONS_R59.md), section G.

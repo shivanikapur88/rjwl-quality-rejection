@@ -26,7 +26,7 @@ const consts = Object.fromEntries([...svc.matchAll(/private const string (\w+) =
 for (const x of svc.matchAll(/Fail<[^>]+>\(ErrorKind\.\w+, "\w+", (\w+)\)/g)) if (consts[x[1]]) server.push(consts[x[1]]);
 // B14: constants chosen inside a Fail call (bad.Older ? AppOutOfDateAction : AppNotSupportedAction)
 for (const x of svc.matchAll(/Fail<[^>]+>\([^;]*;/g)) for (const [k, v] of Object.entries(consts)) if (new RegExp('\\b' + k + '\\b').test(x[0])) server.push(v);
-for (const x of svc.matchAll(/return \("[a-z_]+", "((?:[^"\\]|\\.)*)"\);/g)) server.push(x[1]);
+for (const x of svc.matchAll(/(?:return \(|\? \()"[a-z_]+", "((?:[^"\\]|\\.)*)"(?:, \[\])?\)/g)) server.push(x[1]);   // R63: with or without an empty list of values
 const missingServer = [...new Set(server)].filter(x => I18N.tr(x) === x).sort();
 if (missing.length || missingServer.length) {
   if (missing.length) { console.log(`${missing.length} screen sentence(s) without Hindi:`); missing.forEach(s => console.log('  ' + s)); }

@@ -13,7 +13,9 @@
 //                                 B, is never sent or shown to B, and A settles it after signing in again
 //   h3_damaged_record_blocks_and_settles  H3: a cut-off record blocks group and single decisions and is never overwritten; its
 //                                 number is settled with the server (recorded, not_recorded) or, when unreadable, set aside by the
-//                                 person; the text is archived (qr-reg-group-damaged:<uid>:<time>), never deleted
+//                                 person; the text is archived (qr-reg-group-damaged:<uid>:<time>), never deleted. R63 (Astra R62
+//                                 H3): the number is checked with the read-only lookup (GET decisions/group/{id}), never the
+//                                 closing settle, and a recorded answer lists its entries (Astra R62 H2)
 //   h3_no_weblocks_pauses_group   H3: without navigator.locks no new group is offered or sent; a pending group can still be checked,
 //                                 and single decisions go on
 //   m1_dashboard_delayed_usage_rows  M1: a delayed setting-usage answer released after Back to the rejections changes neither the
@@ -27,7 +29,7 @@ const assert = require('node:assert/strict');
 const { helpers: H } = require('./r58_workflow.js');
 const { helpers: H60 } = require('./r60_workflow.js');
 const { uuid, date, until, summaryEntry, group, rej, mc, ctxOpts } = H;
-const { membersOf, receiptFor } = H60;
+const { membersOf, receiptFor, entryOf } = H60;
 
 const SLOT = 'qr-reg-group-pending:', ARCHIVE = 'qr-reg-group-damaged:';
 const shifts = [['S1', '06:00:00'], ['S2', '18:00:00']].map(([shiftCode, startTime]) => ({ shiftCode, startTime }));
@@ -44,14 +46,14 @@ const slots = page => page.evaluate(([a, b]) => Object.fromEntries(Object.keys(l
 const rowOpen = (page, defect) => page.getByRole('row', { name: new RegExp(defect) }).getByRole('button', { name: 'Open' });
 
 /** A register page whose loopback API answers as the person of the bearer token ("synthetic-<user id>"). st.users: id → {role, name};
- *  st.logins: username → id; st.answer(call, n) and st.settle(call, n) answer the group POST and the settle POST ({status, json},
- *  'abort', or a promise). opts.user: signed in at the first load; opts.seed: localStorage written once before the first load;
+ *  st.logins: username → id; st.answer(call, n), st.settle(call, n) and st.lookup(call, n) answer the group POST, the settle POST
+ *  and (R63) the read-only lookup GET decisions/group/{id} ({status, json}, 'abort', or a promise). opts.user: signed in at the first load; opts.seed: localStorage written once before the first load;
  *  opts.noLocks: navigator.locks is removed; opts.hash: the address's #view=…; opts.context: open as another tab of that context. */
 async function regPage(browser, base, st, opts = {}) {
   const context = opts.context || await browser.newContext(ctxOpts());
   const page = await context.newPage();
   page.on('pageerror', e => st.errors.push(String(e)));
-  Object.assign(st, { reads: st.reads || [], groups: st.groups || [], settles: st.settles || [], singles: st.singles || [] });
+  Object.assign(st, { reads: st.reads || [], groups: st.groups || [], settles: st.settles || [], lookups: st.lookups || [], singles: st.singles || [] });
   if (opts.noLocks) await page.addInitScript(() => { Object.defineProperty(Navigator.prototype, 'locks', { get: () => undefined, configurable: true }); });
   await page.addInitScript(([id, seed]) => {
     if (sessionStorage.getItem('r62.init')) return;
@@ -74,6 +76,8 @@ async function regPage(browser, base, st, opts = {}) {
     }
     const m = p.match(/\/decisions\/group\/([^/]+)\/settle$/);
     if (m && method === 'POST') { const call = { uid, auth, id: m[1] }; st.settles.push(call); return fulfil(route, await st.settle(call, st.settles.length)); }
+    const lk = p.match(/\/decisions\/group\/([^/]+)$/);
+    if (lk) { const call = { uid, auth, id: lk[1], method }; st.lookups.push(call); return fulfil(route, await st.lookup(call, st.lookups.length)); }
     if (/\/submissions\/[^/]+\/decision$/.test(p) && method === 'POST') { st.singles.push({ uid, auth, body: JSON.parse(req.postData() || '{}') }); return route.fulfill({ json: {} }); }
     if (p.endsWith('/context')) {
       const u = st.users[uid]; if (!u) return route.fulfill({ status: 401, json: { code: 'token_expired', title: 'Synthetic: no session' } });
@@ -89,7 +93,7 @@ async function regPage(browser, base, st, opts = {}) {
   await page.goto(base + '/register/' + (opts.hash || ''));
   return { context, page };
 }
-const newState = (extra = {}) => ({ errors: [], users: hods(), logins: {}, answer: b => ({ json: receiptFor(b.body) }), settle: () => ({ status: 500, json: {} }), ...extra });
+const newState = (extra = {}) => ({ errors: [], users: hods(), logins: {}, answer: b => ({ json: receiptFor(b.body) }), settle: () => ({ status: 500, json: {} }), lookup: () => ({ status: 500, json: {} }), ...extra });
 async function approveRow(page, defect, n) {
   await rowOpen(page, defect).click();
   await page.getByRole('button', { name: `Approve all ${n} bookings` }).click();
@@ -245,8 +249,9 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
   const archived = all => Object.entries(all).filter(([k]) => k.startsWith(ARCHIVE + '43:'));
   // (a) the number can be read: blocked, then settled as recorded
   {
-    const st = newState({ summary: () => twoRows(a, []), settle: (c, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } }
-      : { json: { groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: [], members: membersOf(a.map(e => ({ submissionId: e.submissionId, version: 1 }))), outOfScope: false } } });
+    const items = a.map(e => ({ submissionId: e.submissionId, version: 1 }));
+    const st = newState({ summary: () => twoRows(a, []), lookup: (c, n) => n === 1 ? { status: 503, json: { title: 'Synthetic gateway failure' } }
+      : { json: { groupId: c.id, settled: 'recorded', decision: 'Approve', replayed: true, entries: items.map(i => entryOf(i, 'Approve')), members: membersOf(items), outOfScope: false } } });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: cut(idR) } });
     try {
       await page.getByText('Damaged group record').waitFor({ timeout: 4000 });
@@ -262,13 +267,14 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
       assert.equal(st.singles.length, 0, 'no single decision either');
       assert.equal((await slots(page))[SLOT + '43'], cut(idR), 'the damaged record is not overwritten');
       await page.getByRole('button', { name: 'Check the damaged group' }).click();
-      await until(page, () => st.settles.length === 1, 'the settle request');
+      await until(page, () => st.lookups.length === 1, 'the lookup');
       await page.getByText(/^Not confirmed yet: /).waitFor({ timeout: 4000 });
       assert.equal((await slots(page))[SLOT + '43'], cut(idR), 'a 503 keeps it');
       await page.getByRole('button', { name: 'Check the damaged group' }).click();
-      await until(page, () => st.settles.length === 2, 'the settle request again');
+      await until(page, () => st.lookups.length === 2, 'the lookup again');
       await page.getByText('Recorded: this group of 2 bookings had been approved and signed by you. The damaged record was set aside on this tablet.').waitFor({ timeout: 4000 });
-      assert.deepEqual([st.settles[0].id, st.settles[0].uid], [idR, 43], 'the number read from the record, by its signer');
+      assert.deepEqual([st.lookups[0].id, st.lookups[0].uid, st.lookups[0].method], [idR, 43, 'GET'], 'the number read from the record, by its signer, read-only');
+      assert.equal(st.settles.length, 0, 'the closing settle is never asked for a damaged record');
       const all = await slots(page);
       assert.equal(all[SLOT + '43'], undefined, 'the slot is free');
       assert.deepEqual(archived(all).map(([, v]) => v), [cut(idR)], 'the damaged text is archived as it was');
@@ -281,7 +287,7 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
   }
   // (b) the number was never recorded: the server closes it
   {
-    const st = newState({ summary: () => twoRows(a, []), settle: c => ({ json: { groupId: c.id, settled: 'not_recorded', decision: null, replayed: false, entries: [], members: null, outOfScope: false } }) });
+    const st = newState({ summary: () => twoRows(a, []), lookup: c => ({ json: { groupId: c.id, settled: 'not_recorded', decision: null, replayed: false, entries: [], members: null, outOfScope: false } }) });
     const { context, page } = await regPage(browser, base, st, { user: 43, seed: { [SLOT + '43']: cut(idN) } });
     try {
       await page.getByRole('button', { name: 'Check the damaged group' }).click();
@@ -289,7 +295,7 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
       const all = await slots(page);
       assert.equal(all[SLOT + '43'], undefined);
       assert.deepEqual(archived(all).map(([, v]) => v), [cut(idN)]);
-      assert.equal(st.groups.length, 0);
+      assert.equal(st.groups.length + st.settles.length, 0);
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
@@ -308,7 +314,7 @@ async function h3_damaged_record_blocks_and_settles(browser, base) {
       const all = await slots(page);
       assert.equal(all[SLOT + '43'], undefined);
       assert.deepEqual(archived(all).map(([, v]) => v), [junk]);
-      assert.equal(st.settles.length + st.groups.length, 0, 'nothing was sent');
+      assert.equal(st.settles.length + st.lookups.length + st.groups.length, 0, 'nothing was sent');
       assert.deepEqual(st.errors, []);
     } finally { await context.close(); }
   }
@@ -526,3 +532,6 @@ const checks = { h1_proxy403_keeps_slot, h1_marker_refusal_clears, h1_role_chang
   h3_no_weblocks_pauses_group, m1_dashboard_delayed_usage_rows, m7_hod_return_label_and_reason, l1_earlier_contributor_no_actions, l2_exactly_100 };
 module.exports = async function r62(browser, base) { for (const f of Object.values(checks)) await f(browser, base); };
 module.exports.checks = checks;
+module.exports.helpers = { regPage, newState, approveRow, twoRows, hods, hodFixed, hodQueue, hodSection, slots, toastText, rowOpen, signIn, signOut, pendingText, SLOT, ARCHIVE };
+// R63: run alone (node tools/register/e2e/r62_workflow.js) with the loopback runner of r63_workflow.js
+if (require.main === module) require('./r63_workflow').standalone(module.exports, 'r62_workflow').catch(e => { console.error(e); process.exitCode = 1; });
