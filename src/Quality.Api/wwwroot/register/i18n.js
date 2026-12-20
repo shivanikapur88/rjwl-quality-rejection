@@ -39,6 +39,17 @@ const I18N = (() => {
     "Before the register's cutover, workbook only, not compared: {0} ({1} dates).": "रजिस्टर शुरू होने से पहले, केवल वर्कबुक में, तुलना नहीं हुई: {0} ({1} तारीखें)।",
     "Not selected for this run, not compared: {0} (1 date).": "इस मिलान के लिए चुनी नहीं गई, तुलना नहीं हुई: {0} (1 तारीख)।",
     "Not selected for this run, not compared: {0} ({1} dates).": "इस मिलान के लिए चुनी नहीं गईं, तुलना नहीं हुई: {0} ({1} तारीखें)।",
+    // B9: Astra's B8 findings (one correction on the server, older screens, a stale Discard, the shift close in another tab)
+    "A newer version of the register was opened on this tablet. Reload this page before you save anything.": "इस टैबलेट पर रजिस्टर का नया संस्करण खोला गया है। कुछ भी सेव करने से पहले यह पेज दोबारा लोड करें।",
+    "The tablet could not change it. Try again.": "टैबलेट इसे बदल नहीं सका। फिर से कोशिश करें।",
+    "The tablet could not check its saved entries, so the shift stays open. Try again.": "टैबलेट अपनी सेव की गई एंट्रियाँ जाँच नहीं सका, इसलिए शिफ्ट खुली रहेगी। फिर से कोशिश करें।",
+    "This entry changed on this tablet (corrected or sent again), so it was not discarded. Check your entries again.": "यह एंट्री इस टैबलेट पर बदल गई है (सुधारी गई या दोबारा भेजी गई), इसलिए हटाई नहीं गई। अपनी एंट्रियाँ फिर से देखें।",
+    "This entry was already corrected under another number. Check your entries; discard this copy.": "यह एंट्री पहले ही दूसरे नंबर से सुधारी जा चुकी है। अपनी एंट्रियाँ देखें; यह कॉपी हटा दें।",
+    "Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.": "इस टैबलेट के दूसरे टैब में आपकी शिफ्ट बंद की जा रही है, इसलिए यह एंट्री सेव नहीं हुई। आपके भरे मान यहीं हैं। थोड़ा रुकें, फिर देखें कि आपकी शिफ्ट अभी खुली है या नहीं।",
+    "A correction cannot replace itself.": "सुधार खुद अपनी जगह नहीं ले सकता।",
+    "The entry this corrects was not withdrawn on the server, so the correction was not stored. Show both entries to the Quality Manager.": "जिस एंट्री को यह सुधारती है, वह सर्वर पर वापस नहीं ली गई थी, इसलिए सुधार दर्ज नहीं हुआ। दोनों एंट्रियाँ क्वालिटी मैनेजर को दिखाएँ।",
+    "This entry was already corrected under another number, so this copy was not stored. Check your entries and discard this copy.": "यह एंट्री पहले ही दूसरे नंबर से सुधारी जा चुकी है, इसलिए यह कॉपी दर्ज नहीं हुई। अपनी एंट्रियाँ देखें और यह कॉपी हटा दें।",
+    "This screen is an older version of the register, so the entry was not stored. It stays on this tablet: reload the register (close it and open it again) and it is sent.": "यह स्क्रीन रजिस्टर का पुराना संस्करण है, इसलिए एंट्री दर्ज नहीं हुई। यह इस टैबलेट पर रखी है: रजिस्टर दोबारा लोड करें (बंद करके फिर खोलें), तब यह भेजी जाएगी।",
     // B8: Astra's B7 findings (one correction per entry, settling before a correction, retirement by the operator)
     "The server could not confirm this entry yet, so it is kept as it is. Try again when the network works.": "सर्वर अभी इस एंट्री की पुष्टि नहीं कर सका, इसलिए यह जैसी है वैसी रखी गई है। नेटवर्क चलने पर फिर कोशिश करें।",
     "This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.": "यह सुधार पहले ही सेव हो चुका है (दूसरे टैब में या पहले), इसलिए दोबारा कुछ सेव नहीं हुआ। अपनी एंट्रियाँ देखने के लिए रद्द करें दबाएँ।",

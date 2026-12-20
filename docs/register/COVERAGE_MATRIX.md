@@ -107,6 +107,11 @@ Stage B8 (Astra's B7 review) closed three more:
 - **Scientific notation.** Numeric text such as "1e3" or "2.5E+2" is a figure wherever figures are scanned.
 - **Percentages of production.** "Rejection % of production" and similar headings ("% of dispatch", "% on casting") are calculated headings.
 
+Stage B9 (Astra's B8 review) settled three readings:
+- **The left-out heading is a whole heading.** Column T is informational only under "Rejects left out of the rate" (optionally "(no production count)"), as the export writes it. A heading that adds another measure ("Rejects left out of the rate + additional casting rejects") is a column the register does not count: a figure under it is a failed check.
+- **Merged headings.** A heading merged across columns is read through its anchor cell. A merge kept within dispatch or within the left-out column is that heading ("Total Dispatch Nos." over P, with its figure below, is informational). A merge that spans dispatch or the left-out column together with a counted column, or both of them, is not an informational heading: figures under it are failed checks naming the cell.
+- **Stage-sheet footers.** A calculated footer on a stage sheet ("Total rejection %" at the foot of GDC Stage) is skipped like the Rej. Trends footers; a figure to the right of Rej. Qty is still named by its cell.
+
 **Register → dashboard.** The plant QM and Management can download the register month as a DPR workbook in this layout. The morning dashboard's *Upload sheets* reads it unchanged (checked with the dashboard v39 synthetic build: every reconciliation check agrees, the daily table carries the register's figures, and the publish completes). Days whose shifts are still open are left blank and are named on the workbook's *Register export* sheet. The administrator can also publish the register month to the app's own Analysis screens and Overview card (dashboard, *Analysis data*, *From the shop-floor register*; dry run first, the same checks as a dataset file).
 
 ## Plant questions (unresolved)

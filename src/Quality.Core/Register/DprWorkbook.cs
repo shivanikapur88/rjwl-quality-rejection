@@ -240,12 +240,41 @@ public static class DprWorkbook
         // Counted columns are read; Dispatch (P) and the left-out rejects (T) are informational; a column headed by a reviewed
         // calculated label (%, rate, PPM, average, target) is calculated. A figure in any other column, on a day row or a footer,
         // is a failed check naming the cell: the register does not count it.
-        string TrendsHead(int c) { for (var r = DprLayout.TrendsFirstRow - 1; r >= 0; r--) if (tr[r, c] is string t && Xlsx.Ws(t) is { Length: > 0 } h) return h; return ""; }
+        // B9 (Astra M5): a heading merged across columns (O40:P40 "Total Dispatch Nos.") is read from its first cell for every column it
+        // covers. It counts as a column's own heading only when the merge cannot mean two measures: it covers no counted column and not
+        // both informational columns. Otherwise the column has no heading of its own and its figures are named.
+        var trMerges = tr.MergeRanges().Where(m => m.Top < DprLayout.TrendsFirstRow).ToList();
+        var mergedOnly = new HashSet<int>();
+        string TrendsHead(int c)
+        {
+            bool TwoMeasures((string Ref, int Top, int Left, int Bottom, int Right) m)
+            {
+                var cols = Enumerable.Range(m.Left, m.Right - m.Left + 1).ToList();
+                return cols.Count > 1 && (cols.Any(x => counted.Contains(x)) || (cols.Contains(DprLayout.TDispatch) && cols.Contains(DprLayout.TLeftOut)));
+            }
+            for (var r = DprLayout.TrendsFirstRow - 1; r >= 0; r--)
+            {
+                // the cells of a merge at this row: its first cell holds the text (also when c is that first cell)
+                var merge = trMerges.FirstOrDefault(m => m.Top <= r && r <= m.Bottom && m.Left <= c && c <= m.Right);
+                var at = merge.Ref is null ? (r, c) : (merge.Top, merge.Left);
+                if (tr[at.Item1, at.Item2] is string t && Xlsx.Ws(t) is { Length: > 0 } h)
+                {
+                    if (merge.Ref is not null && TwoMeasures(merge)) mergedOnly.Add(c);
+                    return h;
+                }
+            }
+            return "";
+        }
         var trHeads = new Dictionary<int, string>();
         // B8 (Astra H4): Dispatch (P) and the left-out rejects (T) are informational only under their own heading; the position alone
         // exempts nothing ("Additional casting rejections" typed over column P is a quantity the register does not count)
         string Head(int c) => trHeads.TryGetValue(c, out var h) ? h : trHeads[c] = TrendsHead(c);
-        bool Informational(int c) => (c == DprLayout.TDispatch && DispatchHead.IsMatch(Head(c))) || (c == DprLayout.TLeftOut && LeftOutHead.IsMatch(Head(c)));
+        bool Informational(int c)
+        {
+            var h = Head(c);   // reads the heading first: it notes a merge that may mean two measures
+            if (mergedOnly.Contains(c)) return false;
+            return (c == DprLayout.TDispatch && DispatchHead.IsMatch(h)) || (c == DprLayout.TLeftOut && LeftOutHead.IsMatch(h));
+        }
         bool Uncounted(int c) => c != DprLayout.TDate && !counted.Contains(c) && !Informational(c) && !IsCalculatedLabel(Head(c));
         void UncountedFigures(int r, DateOnly? date, string why)
         {
@@ -385,9 +414,9 @@ public static class DprWorkbook
                     }
                     continue;
                 }
-                // B8 (Astra H4): a calculated row ("Total rejection %") is not read in its counted columns, but a figure in a column the
-            // register does not count is still named
-            if (label.Length > 0 && IsCalculatedLabel(label)) { UncountedFigures(r, null, $"a figure on the calculated \"{Trunc(label, 30)}\" row"); continue; }
+                // B8 (Astra H4) / B9 (Astra M2): a calculated row of this stage sheet ("Total rejection %") is not read in its counted
+                // columns (a percentage there is accepted); a figure right of Rej. Qty on it was named above (Beyond), by its stage cell
+                if (label.Length > 0 && IsCalculatedLabel(label)) continue;
                 var cells = Enumerable.Range(3, rq - 2).Where(c => Figure(g[r, c])).ToList();
                 if (cells.Count > 0)
                     Control(DprControl.Fails, $"{name}!{Xlsx.ColName(cells[0])}{r + 1}", null, $"{(g[r, 2] is null ? "figures" : $"model \"{Trunc(Convert.ToString(g[r, 2], CultureInfo.InvariantCulture) ?? "", 30)}\"")} below the last day block (row {r + 1}, {cells.Count} cell{(cells.Count == 1 ? "" : "s")}: {string.Join(", ", cells.Take(6).Select(c => Xlsx.ColName(c) + (r + 1)))}); not counted on any day");
@@ -509,7 +538,9 @@ public static class DprWorkbook
     // B8 (Astra H4): the informational headings of Rej. Trends P (dispatch) and T (rejects left out of the rate, as the export writes it)
     private static readonly System.Text.RegularExpressions.Regex DispatchHead = new(@"^(?:total\s+)?(?:dispatch|despatch|desp\.?)(?:\s*(?:qty|quantity|nos\.?))?\.?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-    private static readonly System.Text.RegularExpressions.Regex LeftOutHead = new(@"^rejects left out of the rate\b",
+    // B9 (Astra H5): the whole reviewed heading only (the export's exact wording, or without its bracket); any other text after it
+    // ("… + additional casting rejects") is not this column's heading, and its figures are named
+    private static readonly System.Text.RegularExpressions.Regex LeftOutHead = new(@"^rejects left out of the rate(?:\s*\(no production count\))?\.?$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
     // B8 (Astra H4): scientific notation ("1e3", "2.5E+2") also reads as a number
     private static readonly System.Text.RegularExpressions.Regex NumericLike = new(@"^[+-]?(?:\d[\d\s\u00A0\u202F,'’]*(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?:\s*(?:nos?\.?|pcs\.?|pieces|wheels|qty))?$",

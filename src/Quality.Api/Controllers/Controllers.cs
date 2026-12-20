@@ -54,7 +54,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.ShiftAttendance', N'UPDATE', N'HandoverAt'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverBy'), (N'qa.ShiftAttendance', N'UPDATE', N'HandoverNote'),
             (N'qa.RegisterStationMachineHistory', N'SELECT', NULL), (N'qa.RegisterStationMachineHistory', N'INSERT', NULL),
             (N'qa.RegisterReconciliations', N'SELECT', NULL), (N'qa.RegisterReconciliations', N'INSERT', NULL),
-            (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL)
+            (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy')
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0

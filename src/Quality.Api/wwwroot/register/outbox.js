@@ -9,9 +9,18 @@
 // (station, machines, punch lists) is kept per person for at most 16 hours, so a reload while offline can carry on.
 'use strict';
 const Outbox = (() => {
-  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', VERSION = 2;
+  // B9 (Astra H1): version 3. Opening it closes every connection of an earlier version of this app (they close on versionchange) and
+  // they can never open the database again (VersionError): a tab still running an older app cannot save, correct or send from this
+  // tablet's queue once this version has opened it, so an old correction form left open cannot add a second correction.
+  const DB = 'qr-register', STORE = 'outbox', CTX = 'context', CLOSING = 'closing', VERSION = 3;
+  // B9 (Astra H3): a handover in progress marks its shift for this long at most (a tab that died while closing does not block saves)
+  const CLOSING_MS = 120000;
   const CONTEXT_HOURS = 16;
   let dbPromise = null;
+  let outdated = false; const outdatedFns = [];
+  const notifyOutdated = () => outdatedFns.forEach(f => { try { f(); } catch { } });
+  /** B9 (Astra H1): fn runs when a newer version of the app takes over the tablet's queue (this page must then be reloaded). */
+  const onOutdated = fn => { outdatedFns.push(fn); if (outdated) fn(); };
 
   function open() {
     if (dbPromise) return dbPromise;
@@ -25,9 +34,11 @@ const Outbox = (() => {
           s.createIndex('owner', 'owner', { unique: false });
         }
         if (!db.objectStoreNames.contains(CTX)) db.createObjectStore(CTX, { keyPath: 'owner' });
+        if (!db.objectStoreNames.contains(CLOSING)) db.createObjectStore(CLOSING, { keyPath: 'owner' });
       };
-      req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbPromise = null; }; resolve(db); };
-      req.onerror = () => reject(req.error);
+      req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbPromise = null; outdated = true; notifyOutdated(); }; resolve(db); };
+      // B9 (Astra H1): a newer version of the app opened the tablet's queue: this page is out of date and must be reloaded
+      req.onerror = () => { if (req.error && req.error.name === 'VersionError') { outdated = true; notifyOutdated(); } reject(req.error); };
       req.onblocked = () => reject(new Error('blocked'));
     });
     dbPromise.catch(() => { dbPromise = null; });   // the next call tries again (storage may come back)
@@ -62,18 +73,61 @@ const Outbox = (() => {
    *  B8 (Astra H2): only while the refused entry is still there, still refused and still the revision the form was opened on
    *  (its savedAt); otherwise nothing is written and the promise resolves false (the correction was already saved, or the entry
    *  changed). Resolves true when the correction replaced it. */
+  //  B9 (Astra H1): a correction made under a new number because the old one was retired names the number it replaces
+  //  (item.replaces), so the server keeps at most one correction of a retired number. B9 (Astra H3): refused (closingError) while
+  //  the entry's shift is being handed over in another tab.
   function replace(oldId, item, revision) {
-    return tx(STORE, 'readwrite', s => new Promise((resolve, reject) => {
+    return tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item).then(() => new Promise((resolve, reject) => {
       const g = s.get(oldId);
       g.onerror = () => reject(g.error);
       g.onsuccess = () => {
         const old = g.result;
-        if (!old || old.state !== 'refused' || (revision !== undefined && old.savedAt !== revision)) { resolve(false); return; }
-        if (oldId !== item.id) s.delete(oldId);
+        if (!old || old.state !== 'refused' || old.owner !== item.owner || (revision !== undefined && old.savedAt !== revision)) { resolve(false); return; }
+        if (oldId !== item.id) { s.delete(oldId); if (old.retired) item.replaces = oldId; } else if (old.replaces) item.replaces = old.replaces;
         const w = s.put(item);
         w.onerror = () => reject(w.error);
         w.onsuccess = () => resolve(true);
       };
+    })));
+  }
+  /** B9 (Astra H3): rejects (err.closing) when the person's shift of this item is being handed over (a fresh marker of Close). */
+  function closingCheck(c, item) {
+    return req(c.get(item.owner)).then(m => {
+      if (m && m.productionDate === item.productionDate && m.shiftCode === item.shiftCode && Math.abs(Date.now() - Date.parse(m.at)) < CLOSING_MS) {
+        const e = new Error('closing'); e.closing = true; throw e;
+      }
+    });
+  }
+  /** B9 (Astra H3): saves a NEW entry, in one transaction with the check that its shift is not being handed over in another tab. */
+  const save = item => tx([STORE, CLOSING], 'readwrite', (s, c) => closingCheck(c, item).then(() => req(s.put(item))));
+  /** B9 (Astra H3): the start of "Close my shift", in ONE transaction: count this person's entries of the shift on the tablet; when
+   *  there are none, mark the shift as being closed (saves of it in any tab are then refused until endClose). Resolves {left} (the
+   *  count; no mark when it is not zero) and the mark's token. Rejects when the tablet cannot read its queue. */
+  function beginClose(owner, productionDate, shiftCode) {
+    return tx([STORE, CLOSING], 'readwrite', (s, c) => req(s.index('owner').getAll(owner)).then(all => {
+      const left = (all || []).filter(o => o.productionDate === productionDate && o.shiftCode === shiftCode).length;
+      if (left) return { left, token: null };
+      const token = newId();
+      return req(c.put({ owner, productionDate, shiftCode, at: new Date().toISOString(), token })).then(() => ({ left: 0, token }));
+    }));
+  }
+  /** Removes this Close's mark (only its own). */
+  const endClose = (owner, token) => tx(CLOSING, 'readwrite', c => req(c.get(owner)).then(m => m && m.token === token ? req(c.delete(owner)) : null));
+  /** B9 (Astra H2): discards a refused entry only if it is still the refused revision the person was shown (same owner, same
+   *  savedAt, still refused), in one transaction. Resolves true when it was removed, false when it changed (corrected, sent again). */
+  function discard(id, revision, owner) {
+    return tx(STORE, 'readwrite', s => req(s.get(id)).then(it => {
+      if (!it || it.owner !== owner || it.state !== 'refused' || it.savedAt !== revision) return false;
+      return req(s.delete(id)).then(() => true);
+    }));
+  }
+  /** B9 (Astra H2): "Send again" of a refused entry: only that refused revision is put back in the queue, as stored (never a copy
+   *  from the screen). Resolves true, or false when it changed. */
+  function requeue(id, revision, owner) {
+    return tx(STORE, 'readwrite', s => req(s.get(id)).then(it => {
+      if (!it || it.owner !== owner || it.state !== 'refused' || it.savedAt !== revision) return false;
+      Object.assign(it, { state: 'saved', lastError: null, code: null });
+      return req(s.put(it)).then(() => true);
     }));
   }
   /** B8 (Astra H2): the ONE number under which a refused entry is corrected, made once and kept on the entry, so that two forms
@@ -161,6 +215,12 @@ const Outbox = (() => {
     const all = await tx(STORE, 'readonly', s => req(s.index('owner').getAll(owner)));
     return (all || []).sort((a, b) => a.savedAt.localeCompare(b.savedAt));
   }
+  /** B9 (Astra M3): this person's and other people's waiting entries, counted from ONE read of the queue. */
+  async function counts(owner) {
+    const all = await tx(STORE, 'readonly', s => req(s.getAll()));
+    const here = (all || []).filter(x => x.owner && x.owner.startsWith(location.origin + '|'));
+    return { mine: owner ? here.filter(x => x.owner === owner).length : 0, others: here.filter(x => x.owner !== owner).length };
+  }
   /** How many entries of OTHER people wait on this tablet (count only: their contents are never shown). */
   async function othersCount(owner) {
     const all = await tx(STORE, 'readonly', s => req(s.getAll()));
@@ -185,5 +245,5 @@ const Outbox = (() => {
     return `${hx.slice(0, 8)}-${hx.slice(8, 12)}-${hx.slice(12, 16)}-${hx.slice(16, 20)}-${hx.slice(20)}`;
   }
 
-  return { durable, put, get, del, replace, replacementId, markSettled, claim, update, forOwner, othersCount, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
+  return { durable, put, save, get, del, discard, requeue, beginClose, endClose, onOutdated, replace, replacementId, markSettled, claim, update, forOwner, othersCount, counts, ownerKey, newId, putContext, getContext, delContext, CONTEXT_HOURS };
 })();

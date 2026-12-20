@@ -506,6 +506,15 @@ IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND OBJECT_ID(N'qa.Register
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19b_register_retired_ids')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19b_register_retired_ids');
 GO
+-- B9 (Astra H1): a withdrawn id is corrected at most once. The correction names the id it replaces; under that id's lock the
+-- server records the correction's id here (set once, never changed) and refuses any other correction of the same id.
+IF OBJECT_ID(N'qa.RegisterRetiredIds', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterRetiredIds', N'ReplacedBy') IS NULL
+    ALTER TABLE qa.RegisterRetiredIds ADD ReplacedBy uniqueidentifier NULL;
+GO
+IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL AND COL_LENGTH(N'qa.RegisterRetiredIds', N'ReplacedBy') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19c_register_replacements')
+    INSERT INTO qa.SchemaVersions (Script) VALUES (N'19c_register_replacements');
+GO
 IF OBJECT_ID(N'qa.SchemaVersions', N'U') IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM qa.SchemaVersions WHERE Script = N'19_upgrade_master_shopfloor_register')
     INSERT INTO qa.SchemaVersions (Script) VALUES (N'19_upgrade_master_shopfloor_register');

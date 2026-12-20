@@ -296,6 +296,19 @@ public sealed class EfRegisterStore : IRegisterStore
         return (null, by);
     }
 
+    /// <summary>B9 (Astra H1): see <see cref="IRegisterStore.LinkReplacementAsync"/>. ReplacedBy is set once and never changed.</summary>
+    public async Task<ReplacementLink> LinkReplacementAsync(Guid retiredId, Guid replacementId, int userId)
+    {
+        if (_db.Database.CurrentTransaction is null) throw new InvalidOperationException("LinkReplacementAsync runs inside the insert's transaction.");
+        if (!await IdLockAsync(retiredId)) return ReplacementLink.NotRetired;
+        var row = (await _db.Database.SqlQueryRaw<RetiredRow>("SELECT RetiredBy, ReplacedBy FROM qa.RegisterRetiredIds WHERE SubmissionId = {0}", retiredId).ToListAsync()).Single();
+        if (row.RetiredBy != userId) return ReplacementLink.OtherOwner;
+        if (row.ReplacedBy is Guid other) return other == replacementId ? ReplacementLink.Linked : ReplacementLink.AlreadyReplaced;
+        await _db.Database.ExecuteSqlRawAsync("UPDATE qa.RegisterRetiredIds SET ReplacedBy = {1} WHERE SubmissionId = {0} AND ReplacedBy IS NULL", retiredId, replacementId);
+        return ReplacementLink.Linked;
+    }
+    private sealed class RetiredRow { public int RetiredBy { get; set; } public Guid? ReplacedBy { get; set; } }
+
     public async Task<bool> TryInsertAsync(Submission s)
     {
         await using var tx = await BeginAsync();

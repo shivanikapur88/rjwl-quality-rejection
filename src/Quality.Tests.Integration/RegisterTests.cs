@@ -111,8 +111,9 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
     private static async Task<Res> StartQm(HttpClient c, int shopId, DateOnly d, string shift) =>
         await Read(await c.PostAsJsonAsync("/api/register/shift/start", new { shopId, productionDate = d, shiftCode = shift }));
 
-    private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null) =>
-        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason)));
+    private static async Task<Res> Submit(HttpClient c, string station, DateOnly d, string shift, string kind, RegisterPayload p, Guid? id = null, Guid? amends = null, bool reversal = false, string? reason = null,
+        Guid? replaces = null, int? app = RegisterApp.Current) =>
+        await Read(await c.PostAsJsonAsync("/api/register/submissions", new SubmitRequest(id ?? Guid.NewGuid(), kind, station, d, shift, p, amends, reversal, reason, replaces, app)));
 
     private static async Task<Res> Decide(HttpClient c, Guid id, int version, string decision, string? note = null, Guid? dup = null) =>
         await Read(await c.PostAsJsonAsync($"/api/register/submissions/{id}/decision", new DecideRequest(version, decision, note, dup)));
@@ -1361,6 +1362,61 @@ public sealed class RegisterTests(SqlFixture f) : SqlTest(f)
         Assert.True((await Post(fl.OpG, $"/api/register/submissions/{lost}/retire", new { })).Body.GetProperty("retired").GetBoolean());
         // B8 (Astra M5): the retired-id table has its own version marker
         Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.SchemaVersions WHERE Script = N'19b_register_retired_ids'"));
+    }
+
+    /// <summary>B9 (Astra H1): a retired entry id is corrected at most once, whichever tab, screen or version sends the corrections:
+    /// the correction names the id it replaces and the server links them under that id's lock. An operator's entry from an older
+    /// register app (no version, or an older one) is refused before anything is stored. Concurrent corrections: exactly one stored.</summary>
+    [Fact]
+    public async Task B9_H1_a_retired_id_has_one_correction_and_an_older_app_is_refused()
+    {
+        var D = new DateOnly(2031, 12, 5);
+        await using var fl = await FloorAsync(D, "B9H1");
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpG, "GDC-CAST", D, "A", fl.G1)).Status);
+        RegisterPayload R(int q) => Rej(fl.G1, RejectCategory.Casting, "GDC", "GDC", q, "Cold Shot", model: fl.Model, die: fl.Die1);
+        async Task<int> Stored(Guid id) => await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.RegisterSubmissions WHERE SubmissionId = @id", ("@id", id));
+        // an older app (no version; version 8): refused, nothing stored
+        foreach (int? app in new int?[] { null, 8 })
+        {
+            var id = Guid.NewGuid();
+            var old = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(1), id, app: app);
+            Assert.Equal((HttpStatusCode.Conflict, "app_out_of_date"), (old.Status, old.Code));
+            Assert.Equal(0, await Stored(id));
+        }
+        // a retired id: the first correction is linked and stored; a repeat of it is answered as already submitted; a second,
+        // different correction (another tab's or screen's) is refused and not stored
+        var x = Guid.NewGuid();
+        Assert.True((await Post(fl.OpG, $"/api/register/submissions/{x}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+        var r1 = Guid.NewGuid(); var r2 = Guid.NewGuid();
+        Assert.Equal(HttpStatusCode.Created, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), r1, replaces: x)).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), r1, replaces: x)).Status);
+        var second = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), r2, replaces: x);
+        Assert.Equal((HttpStatusCode.Conflict, "already_corrected"), (second.Status, second.Code));
+        Assert.Equal((1, 0), (await Stored(r1), await Stored(r2)));
+        Assert.Equal(r1, await SqlFixture.Scalar<Guid>(F.MasterCs, "SELECT ReplacedBy FROM qa.RegisterRetiredIds WHERE SubmissionId = @id", ("@id", x)));
+        // a correction of an id that was never retired, of another operator's retired id, or of itself: refused, nothing stored
+        var notRetired = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), Guid.NewGuid(), replaces: r1);
+        Assert.Equal((HttpStatusCode.Conflict, "replaces_not_retired"), (notRetired.Status, notRetired.Code));
+        Assert.Equal(HttpStatusCode.OK, (await Start(fl.OpM, "MC-LINE", D, "A", fl.M1)).Status);
+        var y = Guid.NewGuid();
+        Assert.True((await Post(fl.OpM, $"/api/register/submissions/{y}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+        var foreign = await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), Guid.NewGuid(), replaces: y);
+        Assert.Equal((HttpStatusCode.Conflict, "submission_id_reused"), (foreign.Status, foreign.Code));
+        var self = Guid.NewGuid();
+        Assert.Equal("replaces_invalid", (await Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(9), self, replaces: self)).Code);
+        // two corrections of one retired id at the same moment: exactly one is stored
+        for (var i = 0; i < 6; i++)
+        {
+            var z = Guid.NewGuid();
+            Assert.True((await Post(fl.OpG, $"/api/register/submissions/{z}/retire", new { })).Body.GetProperty("retired").GetBoolean());
+            var a = Guid.NewGuid(); var b = Guid.NewGuid();
+            var sa = Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(4), a, replaces: z);
+            var sb = Submit(fl.OpG, "GDC-CAST", D, "A", RegisterKinds.Rejection, R(4), b, replaces: z);
+            await Task.WhenAll(sa, sb);
+            Assert.Equal(1, await Stored(a) + await Stored(b));
+            Assert.Contains("already_corrected", new[] { sa.Result.Code, sb.Result.Code });
+        }
+        Assert.Equal(1, await SqlFixture.Scalar<int>(F.MasterCs, "SELECT COUNT(*) FROM qa.SchemaVersions WHERE Script = N'19c_register_replacements'"));
     }
 
     /// <summary>B7 (Astra H6): a shift reopened by the plant QM stays open after its shift definition is deactivated: the shift's

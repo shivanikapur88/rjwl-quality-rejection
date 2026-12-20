@@ -508,6 +508,31 @@ public sealed class RegisterSheetsTests
         Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Despatch\""), ("P41", "180"))).AllAgree);
     }
 
+    /// <summary>B9 (Astra H5, M2, M5): column T is exempt only under its whole reviewed heading; a "Total rejection %" row on a stage
+    /// sheet is read as calculated (no crash) while a figure right of Rej. Qty on it is still named; a dispatch heading merged over
+    /// O:P is P's heading, but a merge that also covers a counted column is not.</summary>
+    [Fact]
+    public void B9_H5_M2_M5_whole_headings_stage_percentage_footers_and_merged_dispatch_headings()
+    {
+        // H5: a suffix after the reviewed words is not the heading
+        var suffix = CompareWith(Patch(Export(), DprSheets.Trends, ("T40", "\"Rejects left out of the rate + additional casting rejects\""), ("T41", "23")));
+        var c = Assert.Single(suffix.Controls);
+        Assert.Equal(("Rej. Trends!T41", "23", DprControl.Fails), (c.Where, c.Recorded, c.Kind));
+        Assert.False(suffix.AllAgree);
+        foreach (var ok in new[] { "Rejects left out of the rate (no production count)", "Rejects left out of the rate" })
+            Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("T40", $"\"{ok}\""), ("T41", "6"))).AllAgree, ok);
+        // M2: a percentage footer far down a stage sheet is calculated; a figure right of Rej. Qty on it is named by its stage cell
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Gdc, ("A1300", "\"Total rejection %\""), ("D1300", "0.05"))).AllAgree);
+        var beside = CompareWith(Patch(Export(), DprSheets.Gdc, ("A1300", "\"Total rejection %\""), ("D1300", "0.05"), ("BI1300", "23")));
+        Assert.Equal("GDC Stage!BI1300", Assert.Single(beside.Controls).Where);
+        Assert.False(beside.AllAgree);
+        // M5: "Total Dispatch Nos." merged over O40:P40 heads P (quiet); a heading merged over P:R (R is counted) does not
+        Assert.True(CompareWith(Patch(Export(), DprSheets.Trends, ("O40", "\"Total Dispatch Nos.\""), ("P40", ""), ("MERGE", "O40:P40"), ("P41", "23"))).AllAgree);
+        var wide = CompareWith(Patch(Export(), DprSheets.Trends, ("P40", "\"Total Dispatch Nos.\""), ("Q40", ""), ("MERGE", "P40:R40"), ("P41", "23")));
+        Assert.Equal("Rej. Trends!P41", Assert.Single(wide.Controls).Where);
+        Assert.False(wide.AllAgree);
+    }
+
     /// <summary>B7 (Astra M4): a final date selected alone with nothing on either side is "no figures to compare", not "does not
     /// agree"; a failed workbook check still withholds it.</summary>
     [Fact]
@@ -716,6 +741,12 @@ public sealed class RegisterSheetsTests
             string xml; using (var r = new StreamReader(e.Open())) xml = r.ReadToEnd();
             foreach (var (cref, v) in cells)
             {
+                if (cref == "MERGE")   // B9: a merged range, e.g. ("MERGE", "O40:P40")
+                {
+                    xml = xml.Contains("<mergeCells") ? System.Text.RegularExpressions.Regex.Replace(xml, "<mergeCells[^>]*>", m => m.Value + $"<mergeCell ref=\"{v}\"/>")
+                        : xml.Replace("</sheetData>", $"</sheetData><mergeCells count=\"1\"><mergeCell ref=\"{v}\"/></mergeCells>");
+                    continue;
+                }
                 var row = int.Parse(new string(cref.SkipWhile(char.IsLetter).ToArray()));
                 var cell = v == "" ? "" : v.StartsWith('"') ? $"<c r=\"{cref}\" t=\"inlineStr\"><is><t>{v.Trim('"')}</t></is></c>" : v.StartsWith('=') ? $"<c r=\"{cref}\"><f>{v[1..]}</f></c>" : v.StartsWith('#') ? $"<c r=\"{cref}\" t=\"e\"><v>{v}</v></c>" : $"<c r=\"{cref}\"><v>{v}</v></c>";
                 var existing = System.Text.RegularExpressions.Regex.Match(xml, $"<c r=\"{cref}\"[^>]*?(/>|>.*?</c>)");

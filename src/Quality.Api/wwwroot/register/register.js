@@ -56,6 +56,8 @@
   // the register or the dashboard moves it on; a session signed in under an earlier generation (a tab opened from another, which
   // copies its sessionStorage, or one restored from the back-forward cache) is then over and its screen is cleared.
   const GEN = 'qr.device.signout';
+  // B9 (Astra H1): the version of this app sent with every entry; the server refuses an operator's entry from an older version
+  const APP_N = 9;
   const genNow = () => { try { return localStorage.getItem(GEN) || '0'; } catch { return null; } };
   // B6 (Astra H3): the sign-out is also announced on a BroadcastChannel (it reaches the other tabs when the storage key cannot be
   // written), and bumpGen says whether the key was written, so the person is told when the other tabs may not know.
@@ -95,20 +97,26 @@
   /** Checked when another tab writes the generation, when this tab is shown again (focus, pageshow from the back-forward cache,
    *  visibility) and before every call to the server. */
   const checkSignedOut = () => { if ((S.session && !fresh(S.session)) || (!S.session && (readKey(SKEY) || readKey(DKEY)) && !fresh(readKey(SKEY) || readKey(DKEY)))) { endedElsewhere(); return true; } return false; };
-  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) { if (e.key === GEN) { noteGen(e.newValue); S.visit++; } checkSignedOut(); } });
   // B7 (Astra H4): a sign-out announced by another tab ends this tab's session unless the session began knowing of that sign-out
-  // (its generation is the session's, or was seen before the session's sign-in started). A sign-in still on its way is ended in
-  // every case (the visit moves on), also when this tab has no session yet.
+  // (its generation is the session's, or was seen before the session's sign-in started). A sign-in still on its way is ended too
+  // (the visit moves on), also when this tab has no session yet.
+  // B8 (Astra M2) / B9 (Astra M4): a sign-out this tab already learnt of (its storage key, its own, an earlier broadcast or storage
+  // event) is old news, however it is delivered: it ended what it had to end when it was first seen, and a sign-in begun after that
+  // is not refused by a late copy of it. The storage event and the broadcast go through this ONE check.
+  function signoutNews(g) {
+    if (!g) return true;   // a sign-out key that was removed or cannot be read: treated as new
+    const s = S.session || readKey(SKEY) || readKey(DKEY);
+    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
+    noteGen(g);
+    if (known) return false;
+    S.visit++;   // a sign-in on its way is refused when it returns
+    return true;
+  }
+  window.addEventListener('storage', e => { if (e.key === GEN || e.key === null) { if (e.key === GEN) signoutNews(e.newValue); checkSignedOut(); } });
   if (BC) BC.onmessage = e => {
     const g = e.data && e.data.signout; if (!g) return;
     const s = S.session || readKey(SKEY) || readKey(DKEY);
-    // B8 (Astra M2): a sign-out this tab already learnt of (its storage key, its own, an earlier broadcast) is old news: it ended
-    // what it had to end when it was first seen, and a sign-in begun after that is not refused by a late copy of it
-    const known = seenGens.has(g) || !!(s && s.token && (s.gen === g || (Array.isArray(s.seen) && s.seen.includes(g))));
-    noteGen(g);
-    if (known) return;
-    S.visit++;   // a sign-in on its way is refused when it returns
-    if (s && s.token) endedElsewhere();
+    if (signoutNews(g) && s && s.token) endedElsewhere();
   };
   window.addEventListener('focus', checkSignedOut);
   window.addEventListener('pageshow', checkSignedOut);
@@ -381,13 +389,18 @@
     const item = { id: entry.id, owner: owner(), server: location.origin, userId: S.session.userId, visit: entry.visit !== undefined ? entry.visit : S.ctx.openShift ? S.ctx.openShift.id : null,
       kind: entry.kind, stationCode: entry.stationCode, productionDate: entry.productionDate, shiftCode: entry.shiftCode, payload: entry.payload,
       savedAt: new Date().toISOString(), state: 'saved', attempts: 0, lastError: null };
-    if (replaces) {
-      // B8 (Astra H2): the correction replaces the refused entry only if it is still that refused entry; a second form on it (another
-      // tab, or a form left open) finds it already corrected and saves nothing
-      if (!await Outbox.replace(replaces.id, item, replaces.savedAt)) { const e = new Error('This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.'); e.stale = true; throw e; }
-    } else await Outbox.put(item);
-    toast('Saved on this tablet. Sending…');
-    flush();
+    try {
+      if (replaces) {
+        // B8 (Astra H2): the correction replaces the refused entry only if it is still that refused entry; a second form on it (another
+        // tab, or a form left open) finds it already corrected and saves nothing
+        if (!await Outbox.replace(replaces.id, item, replaces.savedAt)) { const e = new Error('This correction was already saved (in another tab or earlier), so nothing was saved again. Press Cancel to see your entries.'); e.stale = true; throw e; }
+      } else await Outbox.save(item);
+    } catch (x) {
+      // B9 (Astra H3): the shift is being handed over in another tab of this tablet; nothing was saved and the values stay here
+      if (x && x.closing) { const e = new Error('Your shift is being closed in another tab of this tablet, so this entry was NOT saved. Your values are still here. Wait a moment, then check whether your shift is still open.'); e.closing = true; throw e; }
+      throw x;
+    }
+    // B9 (Astra H4): the toast, the send and the screen after a save are the caller's, and only while the same visit is on screen
     return item;
   }
 
@@ -462,6 +475,10 @@
     try {
       // B6 (Astra H3): a queue that cannot be read is tried again later; nothing is concluded from it
       let items; try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; }
+      // B9 (Astra H1): an entry an earlier version of the app sent and the server refused as out of date was not stored: it is sent
+      // again, as stored, under its own number, by this version
+      const old = items.filter(o => o.state === 'refused' && o.code === 'app_out_of_date');
+      if (old.length) { for (const o of old) await Outbox.requeue(o.id, o.savedAt, own).catch(() => false); try { items = await Outbox.forOwner(own); } catch { if (mine()) scheduleRetry(); return changed; } }
       for (const queued of items) {
         if (!mine()) break;
         if (queued.state === 'refused') {
@@ -477,7 +494,7 @@
         const it = c.item, priorUnknown = c.priorUnknown; tok = c.token;
         changed = true; if (mine()) renderOutboxCount();
         let r;
-        try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload } }, SEND_TIMEOUT_MS); }
+        try { r = await outboxCall('/api/register/submissions', sess, { method: 'POST', body: { submissionId: it.id, kind: it.kind, stationCode: it.stationCode, productionDate: it.productionDate, shiftCode: it.shiftCode, payload: it.payload, replacesSubmissionId: it.replaces || null, app: APP_N } }, SEND_TIMEOUT_MS); }
         catch {
           // B4 (Astra H6): no answer: the server may have taken it. Until the server says otherwise this entry is "uncertain"
           await update(it.id, x => { x.sending = null; x.unknownSince = x.unknownSince || x.lastTry; x.lastError = 'No answer from the server yet. It is sent again automatically.'; });
@@ -531,10 +548,16 @@
     try { r = await outboxCall(`/api/register/submissions/${it.id}`, sess); } catch { return 'unavailable'; }
     if (r.status === 404) return 'absent';
     if (r.status !== 200) return 'unavailable';
-    if (!holdsEntry(r.body && r.body.submission, it, sess.userId)) return 'mismatch';
+    const sub = r.body && r.body.submission;
+    // B9 (Astra M1): only a complete entry under this number is an answer; anything less says nothing
+    if (!completeEntry(sub, it)) return 'unavailable';
+    if (!holdsEntry(sub, it, sess.userId)) return 'mismatch';
     await Outbox.del(it.id).catch(() => { });
     return 'held';
   }
+  /** B9 (Astra M1): the server's copy of an entry, complete enough to compare: this number, its person, place, day, shift and first version. */
+  const completeEntry = (sub, it) => !!(sub && sub.submissionId === it.id && Number.isInteger(sub.createdBy) && sub.kind && sub.stationCode && sub.productionDate && sub.shiftCode
+    && Array.isArray(sub.versions) && sub.versions.some(v => v && v.versionNo === 1 && v.payload && typeof v.payload === 'object'));
   /** B7 (Astra H1): asks the server to settle an entry whose send may still arrive. Under the id's lock it answers with the entry
    *  ('held': the tablet copy is removed) or retires the id ('retired': a late send of it is refused, so the entry is definitely
    *  not in the register and can be corrected under a new id or discarded). 'mismatch' and 'unavailable' as in reconcile. */
@@ -542,9 +565,14 @@
     let r;
     try { r = await outboxCall(`/api/register/submissions/${it.id}/retire`, sess, { method: 'POST', body: {} }); } catch { return 'unavailable'; }
     if (r.status === 409 && r.body && r.body.code === 'submission_id_reused') return 'mismatch';
-    if (r.status !== 200 || !r.body) return 'unavailable';
-    if (r.body.retired) return 'retired';
-    if (!holdsEntry(r.body.held && r.body.held.submission, it, sess.userId)) return 'mismatch';
+    if (r.status !== 200 || !r.body || typeof r.body !== 'object') return 'unavailable';
+    // B9 (Astra M1): the answer must say one of two things in full: the number is retired, or here is the complete entry held under
+    // it. An empty or partial answer settles nothing: the entry stays waiting. A mismatch is only an explicit conflict (above) or a
+    // complete entry under this number that is not this one.
+    if (r.body.retired === true && !r.body.held) return 'retired';
+    const sub = r.body.retired === false && r.body.held && r.body.held.submission;
+    if (!completeEntry(sub, it)) return 'unavailable';
+    if (!holdsEntry(sub, it, sess.userId)) return 'mismatch';
     await Outbox.del(it.id).catch(() => { });
     return 'held';
   }
@@ -740,8 +768,9 @@
           // B3 (Astra H5): the shift was closed before this entry arrived. It stays here for the Quality Manager: they reopen the
           // shift (then "Send again") or record it as an amendment (then discard this copy).
           li.append(el('p', { class: 'note warn', text: 'Show this entry to the Quality Manager: they reopen the shift, or record it as an amendment. After a reopen, press "Send again".' }));
-          row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send again', onclick: async () => { item.o.state = 'saved'; item.o.lastError = null; item.o.code = null; try { await Outbox.put(item.o); } catch { } backoff = 5000; flush(); } }));
-        } else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
+          row.append(el('button', { type: 'button', class: 'btn primary', text: 'Send again', onclick: () => sendAgainLocal(item.o) }));
+        } else if (item.o.code === 'already_corrected') li.append(el('p', { class: 'note warn', text: 'This entry was already corrected under another number. Check your entries; discard this copy.' }));
+        else if (stationOf(item.station)) row.append(el('button', { type: 'button', class: 'btn primary', text: 'Correct and send again', onclick: () => correctLocal(item) }));
         row.append(el('button', { type: 'button', class: 'btn danger', text: 'Discard', onclick: () => discardLocal(item.o) }));
       } else row.append(el('button', { type: 'button', class: 'btn', text: 'Send now', onclick: () => { backoff = 5000; flush(); } }));
     } else {
@@ -758,7 +787,8 @@
 
   /** B8 (Astra H1): an entry an earlier send of which may still arrive (it was ever unconfirmed, also one saved by an earlier
    *  version of this app) and whose number the server has not settled. */
-  const needsSettle = o => !o.retired && !o.settled && o.code !== 'receipt_mismatch' && (!!o.everUncertain || !!o.unknownSince);
+  // B9 (Astra M1): also an entry still marked uncertain (a send of it began and its outcome was never recorded)
+  const needsSettle = o => !o.retired && !o.settled && o.code !== 'receipt_mismatch' && (!!o.everUncertain || !!o.unknownSince || !!o.uncertain);
   /** B8 (Astra H1, H2): opens the correction of a refused tablet entry. An entry an earlier send of which may still arrive is first
    *  settled by the server (its number retired, or the entry found there and shown as received); while the server cannot answer it
    *  stays as it is. An entry corrected under a new number gets ONE replacement number, kept on the entry, so a second form on it
@@ -788,8 +818,19 @@
     renderForm({ kind: item.kind, station: stationOf(item.station), initial: o.payload, replaceLocal: o, formId: id });
   }
 
+  /** B9 (Astra H2): "Send again" puts back in the queue exactly the refused revision shown on this card (never this screen's copy);
+   *  when it changed meanwhile (corrected or discarded in another tab), nothing is written. */
+  async function sendAgainLocal(o) {
+    const sess = S.session, v = S.visit, own = owner(), rev = o.savedAt; if (!sess) return;
+    let ok = false; try { ok = await Outbox.requeue(o.id, rev, own); } catch { toast('The tablet could not change it. Try again.'); return; }
+    if (S.session !== sess || S.visit !== v) return;
+    if (!ok) { toast('This entry changed on this tablet. Check your entries again.'); await refreshOperator(true); return; }
+    backoff = 5000; flush();
+  }
+
   async function discardLocal(o) {
-    const sess = S.session, v = S.visit; if (!sess) return;
+    // B9 (Astra H2): the discard is bound to the refused revision on this card, read BEFORE the question is asked
+    const sess = S.session, v = S.visit, own = owner(), rev = o.savedAt; if (!sess) return;
     const ok = await ask({ title: 'Discard this entry?', body: [el('p', { text: 'The server did not accept it, so it is not in the register. Discarding removes it from this tablet.' })], okText: 'Discard', okClass: 'danger' });
     if (!ok || S.visit !== v || S.session !== sess) return;
     // B7 (Astra H1): an entry an earlier send of which may still arrive is discarded only once the server has settled it: its
@@ -801,7 +842,12 @@
       // 'mismatch': another entry holds this number, so this one can never be stored under it either
       if (found !== 'retired' && found !== 'mismatch') { toast('The server could not confirm this entry yet, so it is kept. Try again when the network works.'); return; }
     }
-    try { await Outbox.del(o.id); toast('Discarded.'); } catch { toast('The tablet could not remove it. Try again.'); }
+    // B9 (Astra H2): removed only if it is still that refused revision of this person (one transaction); a correction saved
+    // meanwhile (another tab, offline, under the same number) is never discarded by a question left open on this screen
+    let gone = null; try { gone = await Outbox.discard(o.id, rev, own); } catch { toast('The tablet could not remove it. Try again.'); }
+    if (S.session !== sess || S.visit !== v) return;
+    if (gone === true) toast('Discarded.');
+    else if (gone === false) toast('This entry changed on this tablet (corrected or sent again), so it was not discarded. Check your entries again.');
     await refreshOperator(true);
   }
 
@@ -964,7 +1010,7 @@
       try {
         if (opts.amend) {
           const t = opts.amend.target;
-          await call('/api/register/submissions', { method: 'POST', body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim() } });
+          await call('/api/register/submissions', { method: 'POST', body: { submissionId: formId, kind: t.kind, stationCode: t.stationCode, productionDate: t.productionDate, shiftCode: t.shiftCode, payload: opts.amend.reverse ? opts.amend.payload : payload, amendsSubmissionId: t.submissionId, isReversal: !!opts.amend.reverse, reason: v._reason.trim(), app: APP_N } });
           toast(opts.amend.reverse ? 'Reversal submitted. The plant QM approves it.' : 'Amendment submitted. The plant QM approves it.');
           go('posted');
         } else if (opts.correct) {
@@ -973,18 +1019,24 @@
           if (S.ctx.registerRole === 'Operator') await refreshOperator(true); else go('returned');
         } else {
           // H5/H6: a refused entry is replaced by the corrected one in one tablet transaction, keeping its station, day and shift
+          // B9 (Astra H4): the person, owner and visit are taken BEFORE the save; if they changed while it ran, the entry stays saved
+          // for its person, and nothing of it (toast, send, list, screen) touches the next person's screen
+          const sess = S.session, v = S.visit, own = owner(), same = () => S.session === sess && S.visit === v;
           const r0 = opts.replaceLocal;
           try {
             await saveEntry({ id: formId, kind, stationCode: r0 ? r0.stationCode : station.code, productionDate: k.date, shiftCode: k.shift, payload, visit: r0 ? r0.visit : undefined }, r0);
           } catch (x) {
-            if (x && x.stale) throw x;
+            if (!same()) return;
+            if (x && (x.stale || x.closing)) throw x;
             const e = new Error('Not saved: this tablet could not store the entry, so it is NOT recorded. Your values are still here. Try Save again; if it fails again, write it on the paper slip and tell the Quality Manager.');
             e.storage = true; throw e;
           }
+          if (!same()) return;
+          toast('Saved on this tablet. Sending…');
+          flush();
           // B8 (Astra H3): the list is read for this person and kept only while they are still on screen
-          const sess = S.session, v = S.visit, own = owner();
           const list = await Outbox.forOwner(own).catch(() => null);
-          if (S.session !== sess || S.visit !== v) return;
+          if (!same()) return;
           if (list) S.outbox = list;
           renderShift();
           return;
@@ -1053,7 +1105,7 @@
   async function renderOperatorHandover() {
     S.view = 'handover';
     // B7 (Astra H3): the handover screen belongs to this visit; after a sign-out or another sign-in nothing of it is drawn
-    const v = S.visit, sess = S.session, here = () => v === S.visit && S.session === sess && !!sess;
+    const v = S.visit, sess = S.session, here = () => v === S.visit && S.session === sess && !!sess, owner0 = owner();
     const k = shiftKey(); const station = stationOf(k.station);
     await flush();
     if (!here()) return;
@@ -1069,13 +1121,23 @@
       el('button', { type: 'button', class: 'btn primary', text: 'Send now', onclick: async () => { backoff = 5000; await flush(); renderOperatorHandover(); } }));
     if (h) card.append(handoverSummary(h, S.ctx.openShift.machineIds));
     const close = el('button', { type: 'button', class: 'btn primary', text: 'Close my shift', disabled: !h || left.length > 0, onclick: async () => {
+      // B9 (Astra H3): the count is taken again when Close is pressed, in ONE tablet transaction that also marks this shift as being
+      // closed: a save of this shift in any other tab is then refused (its values stay on its screen) until the close has an answer.
+      // An entry saved before is counted and keeps the shift open; a queue that cannot be read keeps it open too.
+      close.disabled = true;
+      let mark;
+      try { mark = await Outbox.beginClose(owner(), k.date, k.shift); }
+      catch { if (!here()) return; toast('The tablet could not check its saved entries, so the shift stays open. Try again.'); close.disabled = false; return; }
+      if (!here()) { if (mark.token) Outbox.endClose(owner0, mark.token).catch(() => { }); return; }
+      if (mark.left) { toast(Tn(mark.left, '{0} entry of this shift is still on this tablet. Send it before you close your shift.', '{0} entries of this shift are still on this tablet. Send them before you close your shift.')); renderOperatorHandover(); return; }
       try {
-        const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: left.length } });
+        const r = await call('/api/register/shifts/close', { method: 'POST', body: { shopId: station.shopId, productionDate: k.date, shiftCode: k.shift, unsyncedOnDevice: 0 } });
         if (!here()) return;
         toast(T('Your shift is closed. The shop-shift is: {0}.', tr(r.status)));
         const res = await call('/api/register/context'); if (!here()) return;
         S.ctx = res.context; await keepContext(); if (!here()) return; renderStart();
-      } catch (e) { if (!here()) return; toast(e.message); if (e.code === 'entries_on_tablet') renderOperatorHandover(); }
+      } catch (e) { if (!here()) return; toast(e.message); close.disabled = false; if (e.code === 'entries_on_tablet') renderOperatorHandover(); }
+      finally { Outbox.endClose(owner0, mark.token).catch(() => { }); }
     } });
     card.append(el('div', { class: 'row end', style: 'margin-top:1rem' }, el('button', { type: 'button', class: 'btn', text: 'Back', onclick: renderShift }), close));
     $('app').replaceChildren(card);
@@ -1569,8 +1631,10 @@
   }
 
   // ---------------------------------------------------------------- B3: about this tablet (the trial's checks)
-  const APP_VERSION = 'B8 · qr-register-v9';
+  const APP_VERSION = 'B9 · qr-register-v10';
   async function aboutTablet() {
+    // B9 (Astra M3): the panel belongs to the person and visit that opened it; its counts come from one read of the queue
+    const sess = S.session, v = S.visit, own = sess ? owner() : null, same = () => S.session === sess && S.visit === v;
     const rows = [];
     const add = (k, v, ok) => rows.push(el('tr', {}, el('th', { scope: 'row', text: k }), el('td', {}, ok === undefined ? null : el('span', { class: 'chip ' + (ok ? 'ok' : 'returned'), text: ok ? 'OK' : 'Check' }), ' ', v)));
     add('App version', APP_VERSION);
@@ -1584,7 +1648,8 @@
     add('Entries saved on this tablet', tr(durable ? 'Yes (IndexedDB)' : 'No: entries cannot be saved on this tablet'), durable);
     // B4 (Astra M6): a queue that cannot be read is never shown as "0 waiting"
     let mine = 0, others = 0, queueRead = true;
-    try { mine = S.session ? (await Outbox.forOwner(owner())).length : 0; others = await Outbox.othersCount(S.session ? owner() : Outbox.ownerKey('none')); } catch { queueRead = false; }
+    try { ({ mine, others } = await Outbox.counts(own)); } catch { queueRead = false; }
+    if (!same()) return;
     if (queueRead) add('Waiting to be sent', T('{0} yours · {1} of other people', fmtN(mine), fmtN(others)), mine + others === 0);
     else add('Waiting to be sent', tr('Could not check waiting entries. Do not hand the tablet over: reload the register and look again.'), false);
     const sw = 'serviceWorker' in navigator ? !!navigator.serviceWorker.controller : false;
@@ -1596,6 +1661,7 @@
       let ok = false; try { ok = await navigator.storage.persist(); } catch { }
       msg.textContent = tr(ok ? 'The browser will keep the saved entries.' : 'The browser did not agree. Install the register on the home screen, then ask again.');
     } });
+    if (!same()) return;
     await ask({ title: 'About this tablet', okText: 'Close', noCancel: true, body: [el('div', { class: 'scroll' }, el('table', {}, el('tbody', {}, rows))), el('div', { class: 'row', style: 'margin-top:.6rem' }, persist), msg,
       el('p', { class: 'muted', text: 'Read this panel at the start of the tablet trial and after every reload. Nothing here leaves the tablet.' })] });
   }
@@ -1618,6 +1684,11 @@
 
   window.addEventListener('hashchange', () => { if (!S.ctx || S.ctx.registerRole === 'Operator' || !S.q) return; const v = hashView(); if (v && v !== S.view) go(v); });
   if ('serviceWorker' in navigator && window.isSecureContext) window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { }); });
+  // B9 (Astra H1): a newer version of the app opened this tablet's queue (another tab): this page can no longer save; it says so
+  Outbox.onOutdated(() => {
+    if ($('outdated')) return;
+    document.body.prepend(el('p', { id: 'outdated', class: 'note bad', role: 'alert', style: 'margin:0;border-radius:0', text: tr('A newer version of the register was opened on this tablet. Reload this page before you save anything.') }));
+  });
   setNet(navigator.onLine);
   S.session = loadSession();
   if (S.session && S.session.token) start(); else showLogin('');
