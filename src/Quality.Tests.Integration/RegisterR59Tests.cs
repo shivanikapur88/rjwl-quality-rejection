@@ -214,11 +214,11 @@ public sealed partial class RegisterTests
         await using (var c = new SqlConnection(SqlFixture.Server)) { await c.OpenAsync(); await SqlFixture.Exec(c, $"CREATE DATABASE [{name}]"); }
         var cs = new SqlConnectionStringBuilder(SqlFixture.Server) { InitialCatalog = name }.ConnectionString;
         var readiness = (string)typeof(Quality.Api.Controllers.HealthController).GetField("RegisterGrantsSql", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
-        async Task<List<string>> Missing()
+        async Task<List<string>> Missing(string? asUser = null)
         {
             var list = new List<string>();
             await using var c = new SqlConnection(cs); await c.OpenAsync();
-            await using var cmd = new SqlCommand(readiness, c);
+            await using var cmd = new SqlCommand(asUser is null ? readiness : $"EXECUTE AS USER = N'{asUser}'; {readiness}; REVERT;", c);
             await using var rd = await cmd.ExecuteReaderAsync();
             while (await rd.ReadAsync()) if (rd.GetString(0).Contains("(db/2", StringComparison.Ordinal)) list.Add(rd.GetString(0));
             return list;
@@ -248,6 +248,17 @@ public sealed partial class RegisterTests
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
             Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));   // safe to run again
             Assert.Empty(await Missing());
+            // R62 (Astra R61 M5): a route check of another rule, switched on and trusted, is reported until db/24 replaces it
+            await SqlFixture.Scalar<int>(cs, "ALTER TABLE qa.RegisterVersions DROP CONSTRAINT CK_RegisterVersions_Route; ALTER TABLE qa.RegisterVersions WITH CHECK ADD CONSTRAINT CK_RegisterVersions_Route CHECK (Route IS NULL OR Route = N'Other'); SELECT 1");
+            Assert.Equal([route], await Missing());
+            Assert.True(Completed(await SqlFixture.RunScriptMessages(cs, "24_upgrade_master_register_r61")));
+            Assert.Empty(await Missing());
+            // the API login reads the rule only with VIEW DEFINITION on qa.RegisterVersions (db/15, R62): without it the rule reads as NULL
+            // and even a correct check is reported, so readiness tells the plant to rerun db/15
+            await SqlFixture.Scalar<int>(cs, "CREATE USER syn_r62_reader WITHOUT LOGIN; GRANT SELECT, INSERT ON qa.RegisterVersions TO syn_r62_reader; GRANT VIEW DEFINITION ON qa.RegisterDecisions TO syn_r62_reader; SELECT 1");
+            Assert.Contains(route, await Missing("syn_r62_reader"));
+            await SqlFixture.Scalar<int>(cs, "GRANT VIEW DEFINITION ON qa.RegisterVersions TO syn_r62_reader; SELECT 1");
+            Assert.DoesNotContain(route, await Missing("syn_r62_reader"));
             // rerun: the correct index is kept, not rebuilt
             await SqlFixture.Scalar<int>(cs, "ALTER INDEX UX_RegisterDecisions_Signer ON qa.RegisterDecisions REBUILD WITH (FILLFACTOR = 90); SELECT 1");
             var before = (await IndexId(), await Built());

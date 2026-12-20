@@ -204,6 +204,9 @@ public static class VersionRoutes
 public static class Awaiting
 {
     public const string Verification = "verification", Approval = "approval", AnotherHod = "another_hod";
+    /// <summary>R62 (Astra R61 M7): a HOD's month-end correction that another HOD returned: an HOD corrects it again (the month is
+    /// closed, so the maker cannot), and another HOD signs it.</summary>
+    public const string HodCorrection = "hod_correction";
 }
 
 public sealed record SubmissionDecision(int VersionNo, string Decision, int DecidedBy, DateTime DecidedAt, string? Note, string? Signature, Guid? DuplicateOf, string? ReasonCode = null);

@@ -422,14 +422,34 @@ public sealed class EfRegisterStore : IRegisterStore
 
     /// <summary>R61 (Astra R60 M1): the ONE rule for "this booking takes a rework result", used by the awaiting-result list and the write:
     /// an ordinary rework booking (not an amendment or reversal row) that is awaiting review or approved, and whose booking is in force:
-    /// no approved reversal removed it (directly, or through an approved amendment of it).</summary>
-    private System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> OutcomeEligible()
-    {
-        var subs = _db.Set<RegisterSubmissionRow>();
-        return x => x.Kind == RegisterKinds.Rework && x.AmendsSubmissionId == null && !x.IsReversal
+    /// no approved reversal removed it. R62 (Astra R61 M3): <paramref name="reversed"/> holds every original booking an approved reversal
+    /// removed through ANY number of amendments (R, A1 amends R, A2 amends A1, a reversal of A2 removes R), the same chain the posted
+    /// figures follow (PostedView).</summary>
+    private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> OutcomeEligible(IReadOnlyCollection<Guid> reversed) =>
+        x => x.Kind == RegisterKinds.Rework && x.AmendsSubmissionId == null && !x.IsReversal
             && (x.Status == SubmissionStatus.Submitted || x.Status == SubmissionStatus.Verified || x.Status == SubmissionStatus.Approved)
-            && !subs.Any(r => r.IsReversal && r.Status == SubmissionStatus.Approved
-                && (r.AmendsSubmissionId == x.SubmissionId || subs.Any(m => m.SubmissionId == r.AmendsSubmissionId && m.AmendsSubmissionId == x.SubmissionId)));
+            && !reversed.Contains(x.SubmissionId);
+
+    /// <summary>R62 (Astra R61 M3): the original bookings that an approved reversal removed, following each reversal's target up its chain
+    /// of amendments to the original (as PostedView.Resolve finds the root). Reversals are signed one by one by the plant Quality
+    /// Manager, so the set is small; the walk stops at the original or at a loop.</summary>
+    private async Task<IReadOnlyCollection<Guid>> ReversedRootsAsync()
+    {
+        var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
+        var frontier = (await subs.Where(r => r.IsReversal && r.Status == SubmissionStatus.Approved && r.AmendsSubmissionId != null)
+            .Select(r => r.AmendsSubmissionId!.Value).ToListAsync()).ToHashSet();
+        var roots = new HashSet<Guid>();
+        var seen = new HashSet<Guid>();
+        while (frontier.Count > 0)
+        {
+            var ids = frontier.Where(seen.Add).ToList();
+            if (ids.Count == 0) break;
+            var up = await subs.Where(m => ids.Contains(m.SubmissionId)).Select(m => new { m.SubmissionId, m.AmendsSubmissionId }).ToListAsync();
+            frontier = [];
+            foreach (var m in up)
+                if (m.AmendsSubmissionId is Guid parent) frontier.Add(parent); else roots.Add(m.SubmissionId);
+        }
+        return roots;
     }
 
     public async Task<OutcomeWrite> TryAddOutcomeAsync(Guid id, int expectedVersion, SubmissionDecision d)
@@ -440,7 +460,7 @@ public sealed class EfRegisterStore : IRegisterStore
             // the booking row is locked (UPDLOCK, HOLDLOCK) and read, never updated: an approved booking stays exactly as signed
             await _db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM qa.RegisterSubmissions WITH (UPDLOCK, HOLDLOCK) WHERE SubmissionId = {0}", id).ToListAsync();
             // R61 (Astra R60 M1): then the same eligibility rule as the awaiting-result list, on the locked row
-            var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible()).CountAsync();
+            var eligible = await _db.Set<RegisterSubmissionRow>().Where(x => x.SubmissionId == id && x.CurrentVersion == expectedVersion).Where(OutcomeEligible(await ReversedRootsAsync())).CountAsync();
             if (eligible != 1) { await tx.RollbackAsync(); return OutcomeWrite.Changed; }
             _db.Set<RegisterDecisionRow>().Add(new RegisterDecisionRow { SubmissionId = id, VersionNo = d.VersionNo, Decision = d.Decision, DecidedBy = d.DecidedBy, DecidedAt = d.DecidedAt, Note = d.Note });
             await _db.SaveChangesAsync();
@@ -475,10 +495,24 @@ public sealed class EfRegisterStore : IRegisterStore
         // the group number's lock first: a second copy of the same group waits here, then finds the row
         await HoldKeyAsync($"qr-register-group:{g.GroupId:D}");
         if (await _db.Set<RegisterDecisionGroupRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
+        // R62 (Astra R61 H1): a number closed by a refusal or a settle (or reserved by db/24) is never recorded
+        if (await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == g.GroupId)) return false;
         _db.Set<RegisterDecisionGroupRow>().Add(new RegisterDecisionGroupRow { GroupId = g.GroupId, Decision = g.Decision, DecidedBy = g.DecidedBy, DecidedAt = g.DecidedAt, Note = g.Note, MemberCount = g.MemberCount, Members = g.Members });
         await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
         return true;
     }
+
+    public Task<DecisionGroup?> CloseGroupIdAsync(Guid groupId) => InTransactionAsync(async () =>
+    {
+        await HoldKeyAsync($"qr-register-group:{groupId:D}");
+        if (await GetDecisionGroupAsync(groupId) is { } g) return g;
+        if (!await _db.Set<RegisterReservedGroupIdRow>().AsNoTracking().AnyAsync(x => x.GroupId == groupId))
+        {
+            _db.Set<RegisterReservedGroupIdRow>().Add(new RegisterReservedGroupIdRow { GroupId = groupId, ReservedAt = DateTime.UtcNow });
+            await _db.SaveChangesAsync(); _db.ChangeTracker.Clear();
+        }
+        return (DecisionGroup?)null;
+    });
 
     private static System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> Not(System.Linq.Expressions.Expression<Func<RegisterSubmissionRow, bool>> a) =>
         System.Linq.Expressions.Expression.Lambda<Func<RegisterSubmissionRow, bool>>(System.Linq.Expressions.Expression.Not(a.Body), a.Parameters[0]);
@@ -494,7 +528,11 @@ public sealed class EfRegisterStore : IRegisterStore
         protected override System.Linq.Expressions.Expression VisitParameter(System.Linq.Expressions.ParameterExpression node) => node == from ? to : base.VisitParameter(node);
     }
 
-    private IQueryable<RegisterSubmissionRow> Filter(RegisterQuery q, bool status = true)
+    /// <summary>R62 (Astra R61 M3): <see cref="Filter"/> with the reversed originals read first when the query asks for the awaiting-result list.</summary>
+    private async Task<IQueryable<RegisterSubmissionRow>> FilterAsync(RegisterQuery q, bool status = true) =>
+        Filter(q, status, q.AwaitingOutcome ? await ReversedRootsAsync() : null);
+
+    private IQueryable<RegisterSubmissionRow> Filter(RegisterQuery q, bool status = true, IReadOnlyCollection<Guid>? reversed = null)
     {
         var s = _db.Set<RegisterSubmissionRow>().AsQueryable();
         if (q.ShopIds is not null)
@@ -524,7 +562,7 @@ public sealed class EfRegisterStore : IRegisterStore
         {
             var dec = _db.Set<RegisterDecisionRow>();
             // R61 (Astra R60 M1): the one eligibility rule of the write (OutcomeEligible), then "no result on this version yet"
-            s = s.Where(OutcomeEligible()).Where(x => !dec.Any(d => d.SubmissionId == x.SubmissionId && d.VersionNo == x.CurrentVersion && (d.Decision == Decisions.ReworkPass || d.Decision == Decisions.ReworkFail)));
+            s = s.Where(OutcomeEligible(reversed ?? throw new InvalidOperationException("The awaiting-result list needs the reversed originals (FilterAsync)."))).Where(x => !dec.Any(d => d.SubmissionId == x.SubmissionId && d.VersionNo == x.CurrentVersion && (d.Decision == Decisions.ReworkPass || d.Decision == Decisions.ReworkFail)));
         }
         // R61 (Astra R60 H3): the HOD's month-end resolution, by the route recorded on the current version (db/24); a version written
         // before db/24 by the fact recorded then (made by someone other than the maker of an ordinary booking)
@@ -562,26 +600,78 @@ public sealed class EfRegisterStore : IRegisterStore
 
     public async Task<IReadOnlyList<Submission>> ListAsync(RegisterQuery q)
     {
-        var s = Filter(q);
+        var s = await FilterAsync(q);
         s = q.OldestFirst ? s.OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : s.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId);
         if (q.Skip > 0) s = s.Skip(q.Skip);
         if (q.Limit > 0) s = s.Take(q.Limit);
         return await Load(s);
     }
 
-    public Task<int> CountAsync(RegisterQuery q) => Filter(q).CountAsync();
+    public async Task<int> CountAsync(RegisterQuery q) => await (await FilterAsync(q)).CountAsync();
 
     /// <summary>R59 revised: leak-test failures of one wheel. The SQL narrows to leak tests (not voided) whose current version holds a
-    /// FAIL; the wheel number is compared on the parsed payload (JSON may escape characters of a number, so never matched in SQL).</summary>
+    /// FAIL; the wheel number is compared on the parsed payload (JSON may escape characters of a number, so never matched in SQL).
+    /// R62 (Astra R61 M4): which wheel owns a failure is read from the booking IN FORCE: an original leak test with approved amendments
+    /// counts with the payload of its latest approved amendment (any depth), and an approved reversal removes it, as the posted figures
+    /// resolve them (PostedView). A FAIL wrongly booked on wheel A and moved to wheel B by an approved amendment bars B, not A; the
+    /// original record is kept unchanged for the audit. An amendment still awaiting approval is a failure of its own wheel (as before).</summary>
     public async Task<IReadOnlyList<(Guid Id, DateOnly Date)>> LeakFailuresAsync(string wheelId)
     {
         var w = wheelId.Trim();
-        var rows = await (from s in _db.Set<RegisterSubmissionRow>()
-                          join v in _db.Set<RegisterVersionRow>() on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
-                          where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(v.Payload, "%\"leakResult\":\"Fail\"%")
-                          select new { s.SubmissionId, s.ProductionDate, v.Payload }).ToListAsync();
-        return rows.Where(r => string.Equals(RegisterPayload.FromJson(r.Payload).WheelId?.Trim(), w, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(r => r.ProductionDate).Select(r => (r.SubmissionId, r.ProductionDate)).ToList();
+        bool FailOn(string payload) { var p = RegisterPayload.FromJson(payload); return p.LeakResult == "Fail" && string.Equals(p.WheelId?.Trim(), w, StringComparison.OrdinalIgnoreCase); }
+        var subs = _db.Set<RegisterSubmissionRow>().AsNoTracking();
+        var versions = _db.Set<RegisterVersionRow>().AsNoTracking();
+        var candidates = await (from s in subs
+                                join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                                where s.Kind == RegisterKinds.LeakTest && s.Status != SubmissionStatus.Voided && !s.IsReversal && EF.Functions.Like(v.Payload, "%\"leakResult\":\"Fail\"%")
+                                select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, v.Payload }).ToListAsync();
+        candidates = candidates.Where(c => FailOn(c.Payload)).ToList();
+        if (candidates.Count == 0) return [];
+        // the originals these failures belong to: up each amendment's chain
+        var parent = new Dictionary<Guid, Guid?>();
+        foreach (var c in candidates) parent[c.SubmissionId] = c.AmendsSubmissionId;
+        var up = candidates.Where(c => c.AmendsSubmissionId is not null).Select(c => c.AmendsSubmissionId!.Value).ToHashSet();
+        while (up.Count > 0)
+        {
+            var ids = up.Where(x => !parent.ContainsKey(x)).ToList();
+            if (ids.Count == 0) break;
+            var got = await subs.Where(m => ids.Contains(m.SubmissionId)).Select(m => new { m.SubmissionId, m.AmendsSubmissionId }).ToListAsync();
+            foreach (var g in got) parent[g.SubmissionId] = g.AmendsSubmissionId;
+            foreach (var id in ids.Where(x => !parent.ContainsKey(x))) parent[id] = null;   // missing: treated as an original
+            up = got.Where(g => g.AmendsSubmissionId is not null).Select(g => g.AmendsSubmissionId!.Value).ToHashSet();
+        }
+        Guid RootOf(Guid id) { var seen = new HashSet<Guid>(); while (parent.TryGetValue(id, out var p) && p is Guid next && seen.Add(id)) id = next; return id; }
+        var roots = candidates.Select(c => RootOf(c.SubmissionId)).ToHashSet();
+        // every member of those chains (down from each original), with the version in force
+        var chain = new Dictionary<Guid, (Guid? Amends, string Status, bool Reversal, DateTime? ApprovedAt, DateOnly Date, string Payload)>();
+        var frontier = roots.ToList();
+        var guard = 0;
+        while (frontier.Count > 0 && guard++ < 64)
+        {
+            var ids = frontier;
+            var rows = await (from s in subs
+                              join v in versions on new { s.SubmissionId, No = s.CurrentVersion } equals new { v.SubmissionId, No = v.VersionNo }
+                              where ids.Contains(s.SubmissionId) || (s.AmendsSubmissionId != null && ids.Contains(s.AmendsSubmissionId.Value))
+                              select new { s.SubmissionId, s.AmendsSubmissionId, s.Status, s.IsReversal, s.ApprovedAt, s.ProductionDate, v.Payload }).ToListAsync();
+            frontier = [];
+            foreach (var r in rows)
+                if (chain.TryAdd(r.SubmissionId, (r.AmendsSubmissionId, r.Status, r.IsReversal, r.ApprovedAt, r.ProductionDate, r.Payload)) && !ids.Contains(r.SubmissionId)) frontier.Add(r.SubmissionId);
+        }
+        var result = new List<(Guid Id, DateOnly Date)>();
+        foreach (var root in roots)
+        {
+            if (!chain.TryGetValue(root, out var o) || o.Status == SubmissionStatus.Voided || o.Reversal) continue;
+            var payload = o.Payload; var removed = false;
+            foreach (var a in chain.Where(kv => kv.Key != root && kv.Value.Status == SubmissionStatus.Approved && kv.Value.ApprovedAt is not null && RootOf2(kv.Key) == root).OrderBy(kv => kv.Value.ApprovedAt))
+                if (a.Value.Reversal) removed = true; else { payload = a.Value.Payload; removed = false; }
+            if (!removed && FailOn(payload)) result.Add((root, o.Date));
+        }
+        Guid RootOf2(Guid id) { var seen = new HashSet<Guid>(); while (chain.TryGetValue(id, out var c) && c.Amends is Guid next && seen.Add(id)) id = next; return id; }
+        // amendments still awaiting approval: a failure of the wheel they name
+        foreach (var c in candidates.Where(c => c.AmendsSubmissionId is not null && c.Status != SubmissionStatus.Approved))
+            if (chain.TryGetValue(c.SubmissionId, out var a)) result.Add((c.SubmissionId, a.Date));
+            else result.Add((c.SubmissionId, chain.TryGetValue(RootOf(c.SubmissionId), out var ro) ? ro.Date : default));
+        return result.OrderBy(r => r.Date).ToList();
     }
 
     /// <summary>R59: the database's lowest active rowversion. Every change committed before this call has a lower RowVerNum; a change
@@ -590,12 +680,15 @@ public sealed class EfRegisterStore : IRegisterStore
         (await _db.Database.SqlQueryRaw<long>("SELECT CONVERT(bigint, MIN_ACTIVE_ROWVERSION()) AS [Value]").ToListAsync()).Single();
 
     /// <summary>R59: the entries (number and current version) matching a query, at most <paramref name="max"/>, in the list's order.</summary>
-    public async Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max) =>
-        (await (q.OldestFirst ? Filter(q).OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : Filter(q).OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId))
+    public async Task<IReadOnlyList<(Guid Id, int Version)>> KeysAsync(RegisterQuery q, int max)
+    {
+        var f = await FilterAsync(q);
+        return (await (q.OldestFirst ? f.OrderBy(x => x.CreatedAt).ThenBy(x => x.SubmissionId) : f.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.SubmissionId))
             .Take(max).Select(x => new { x.SubmissionId, x.CurrentVersion }).ToListAsync()).Select(x => (x.SubmissionId, x.CurrentVersion)).ToList();
+    }
 
     public async Task<IReadOnlyList<RegisterCount>> CountByShiftAsync(RegisterQuery q) =>
-        (await Filter(q, status: false).GroupBy(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.Status })
+        (await (await FilterAsync(q, status: false)).GroupBy(x => new { x.ShopId, x.ProductionDate, x.ShiftCode, x.Status })
             .Select(g => new { g.Key.ShopId, g.Key.ProductionDate, g.Key.ShiftCode, g.Key.Status, N = g.Count() }).ToListAsync())
         .Select(x => new RegisterCount(x.ShopId, x.ProductionDate, x.ShiftCode, x.Status, x.N)).ToList();
 

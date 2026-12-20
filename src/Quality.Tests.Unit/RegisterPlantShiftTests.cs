@@ -58,6 +58,35 @@ public class RegisterPlantShiftTests
         Assert.Equal(one.DayWindow(d), one.ShiftWindow(d, "C"));
     }
 
+    /// <summary>R62 (Astra R61 M6): a retired shift is checked against the schedule it belonged to (the one before S1/S2: every other
+    /// shift of the table, active or retired). Retiring only C while A and B stay active keeps C 22:00 to 06:00. When that schedule
+    /// cannot be established (two historical schedules share a start time, or a retired shift stands alone beside S1/S2) the hours are
+    /// unknown and flagged, never the whole production day.</summary>
+    [Fact]
+    public void R62_M6_a_retired_shift_uses_the_schedule_it_belonged_to_or_is_flagged_when_that_cannot_be_established()
+    {
+        static Quality.Core.Entities.ShiftDefinition Def(string code, int h, byte order, bool active) =>
+            new() { ShiftCode = code, ShiftName = code, StartTime = new(h, 0), SortOrder = order, IsActive = active };
+        var d = new DateOnly(2026, 11, 20);
+        // only C retired; A and B still active
+        var onlyC = new ShiftCalendar([Def("A", 6, 1, true), Def("B", 14, 2, true), Def("C", 22, 3, false)], Ist);
+        Assert.True(onlyC.HasWindow("C"));
+        Assert.False(onlyC.HoursUnknown("C"));
+        Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 6, 0)), onlyC.ShiftWindow(d, "C"));
+        Assert.Equal((Utc(2026, 11, 20, 14, 0), Utc(2026, 11, 21, 6, 0)), onlyC.ShiftWindow(d, "B"));   // the active calendar: A and B
+        // two historical schedules sharing a start time (A 06/B 14/C 22 and X 06/Y 18): flagged, not the whole day
+        var two = new ShiftCalendar(PlantShifts.Definitions.Concat([Def("A", 6, 3, false), Def("B", 14, 4, false), Def("C", 22, 5, false), Def("X", 6, 6, false), Def("Y", 18, 7, false)]), Ist);
+        Assert.True(two.HoursUnknown("C") && two.HoursUnknown("X"));
+        Assert.False(two.HoursUnknown(PlantShifts.S1) || two.HoursUnknown("Z"));      // an active or an unknown code is not "retired"
+        // a retired shift alone beside S1/S2: its schedule is not in the table
+        var alone = new ShiftCalendar(PlantShifts.Definitions.Append(Def("C", 22, 3, false)), Ist);
+        Assert.True(alone.HoursUnknown("C"));
+        // the A/B/C schedule after the cutover is unchanged (R61)
+        var abc = new ShiftCalendar(PlantShifts.Definitions.Concat([Def("A", 6, 3, false), Def("B", 14, 4, false), Def("C", 22, 5, false)]), Ist);
+        Assert.False(abc.HoursUnknown("C"));
+        Assert.Equal((Utc(2026, 11, 20, 22, 0), Utc(2026, 11, 21, 6, 0)), abc.ShiftWindow(d, "C"));
+    }
+
     private static PostedFact F(string kind, DateOnly d, string shift, RegisterPayload p) => new(Guid.NewGuid(), kind, 1, d, shift, p, DateTime.UtcNow);
 
     [Fact]

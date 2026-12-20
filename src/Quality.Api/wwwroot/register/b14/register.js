@@ -187,9 +187,13 @@
   async function api(path, opts = {}) {
     // B5 (Astra H2): a request of a session signed out in another tab is not sent
     if (S.session && checkSignedOut()) { const e = new Error('You were signed out on this device. Sign in again.'); e.ended = true; throw e; }
+    // R62 (Astra R61 H2): a request bound to a session (opts.session) is sent only while that very session is the one on this
+    // screen, and always with ITS token. The check and the send happen in one step (nothing is awaited between them), so a sign-out
+    // and another person's sign-in can never make it go under the next person's session.
+    if (opts.session !== undefined && (!opts.session || S.session !== opts.session || !fresh(opts.session))) { const e = new Error('The person signed in changed, so nothing was sent.'); e.notSent = true; throw e; }
     const visit = S.visit, sess0 = S.session, bound = opts.token === undefined && !!S.session;   // the outbox binds its own sends to their owner
     const headers = { Accept: 'application/json' };
-    const token = opts.token !== undefined ? opts.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
+    const token = opts.token !== undefined ? opts.token : opts.session ? opts.session.token : S.session && S.session.token;   // H1: the outbox sends with its owner's token
     if (token) headers.Authorization = 'Bearer ' + token;
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
     let r;
@@ -223,9 +227,12 @@
   const REGISTER_SWITCH = new Set(['register_off', 'register_trial_unlisted', 'not_participant']);
   function problem(r) {
     const b = r.body && typeof r.body === 'object' ? r.body : null;
-    if (b && PLACE_ARGS.has(b.code) && Array.isArray(b.args) && b.args.length >= 4)
-      return T(REFUSALS[b.code], T('{0} · {1} · shift {2}', b.args[0], fmtDate(b.args[1]), b.args[2]), String(b.args[3]).slice(0, 8));
-    if (b && REFUSALS[b.code] && Array.isArray(b.args)) return T(REFUSALS[b.code], ...b.args.map((a, i) => STATUS_ARGS.has(b.code) && i === 0 ? tr(a) : /^\d+$/.test(a) ? fmtN(Number(a)) : a));
+    // R62 (Astra R61 H1): a group refusal carries its group number ("group:<id>") among its values; it is never shown in a sentence
+    const args = b && Array.isArray(b.args) ? b.args.filter(a => !/^group:/.test(String(a))) : null;
+    if (b && PLACE_ARGS.has(b.code) && args && args.length >= 4)
+      return T(REFUSALS[b.code], T('{0} · {1} · shift {2}', args[0], fmtDate(args[1]), args[2]), String(args[3]).slice(0, 8));
+    if (b && REFUSALS[b.code] && args && args.length >= (REFUSALS[b.code].match(/\{\d+\}/g) || []).length)
+      return T(REFUSALS[b.code], ...args.map((a, i) => STATUS_ARGS.has(b.code) && i === 0 ? tr(a) : /^\d+$/.test(a) ? fmtN(Number(a)) : a));
     return (b && (b.title || b.detail)) || T('The server had a problem ({0}). Please try again.', r.status);
   }
   /** As api(), but a refusal becomes an Error with the server's own sentence, and 401 ends the session. */
@@ -243,6 +250,8 @@
     // B6 (Astra H2, M1): a new visit: late answers of the earlier one are dropped, and a question left open is closed unanswered
     S.visit++;
     if (dlgDone) dlgDone(null);
+    // R62 (Astra R61 H2): a message shown to the previous person (a group of theirs pending, say) is not left for the next one
+    { const t = $('toast'); clearTimeout(toastTimer); t.hidden = true; t.textContent = ''; }
     // B4 (Astra H7): a download or upload started by the previous person is cancelled and can no longer act on this screen
     for (const c of S.aborts || []) { try { c.abort(); } catch { } }
     S.aborts = new Set();
@@ -258,6 +267,7 @@
   // ---------------------------------------------------------------- sign-in
   async function showLogin(message) {
     $('app').hidden = true; $('app').replaceChildren(); $('signout').hidden = true; $('who').textContent = ''; $('source').hidden = true;
+    { const gb = $('gpBanner'); if (gb) { gb.hidden = true; gb.replaceChildren(); } }
     dashboardLink();
     $('login').hidden = false;
     const err = $('loginError'); err.hidden = !message; err.textContent = tr(message || '');
@@ -372,6 +382,7 @@
       if (!here()) return;
       if (keepForm()) { flush(); return; }   // R54 (Astra H2): the open form keeps its values; its Save checks the stint it was opened for
       await operatorHome(); flush();
+      if (here()) gpBanner();
     }
     else { S.q = defaultQuery(); go(hashView() || (S.ctx.registerRole === 'Management' ? 'morning' : 'review')); }
   }
@@ -1075,6 +1086,19 @@
   }
   const currentPayload = s => (s.versions.find(v => v.versionNo === s.currentVersion) || s.versions[s.versions.length - 1]).payload;
 
+  /** R62 (Astra R61 M7): a returned booking whose current version is an HOD's month-end resolution: the month is closed, so an HOD
+   *  (never the maker) corrects it. The server says so (awaiting "hod_correction"); for older answers, the current version's route, or
+   *  its author when it is not the maker's. Returns the current version, or null. */
+  function hodCorrectionDue(v) {
+    const s = v && v.submission;
+    if (!s || s.status !== 'Returned' || s.amendsSubmissionId || s.isReversal) return null;
+    const cur = (s.versions || []).find(x => x.versionNo === s.currentVersion);
+    if (!cur) return null;
+    if (v.awaiting) return v.awaiting === 'hod_correction' ? cur : null;
+    if (cur.route) return cur.route === 'HodResolution' ? cur : null;
+    return cur.submittedBy !== s.createdBy ? cur : null;
+  }
+  const hodCorrectionText = cur => T('Returned to the HODs: correct it after month-end (last corrected by {0})', personName(cur.submittedBy));
   function stateChip(item) {
     if (item.src === 'tablet') {
       const o = item.o;
@@ -1085,6 +1109,7 @@
     }
     const s = item.v.submission;
     if (s.amendsSubmissionId) return el('span', { class: 'chip ' + s.status.toLowerCase(), text: T(s.isReversal ? 'Reversal · {0}' : 'Amendment · {0}', tr(item.v.statusText)) });
+    if (hodCorrectionDue(item.v)) return el('span', { class: 'chip returned', text: 'Returned to the HODs for correction (month closed)' });
     const map = { Submitted: ['submitted', twoLevel() ? 'Awaiting verification' : 'Submitted for approval'], Verified: ['verified', 'Verified, awaiting approval'], Returned: ['returned', 'Returned for correction'], Approved: ['approved', 'Approved'], Voided: ['voided', 'Voided as duplicate'] };
     const [c, t] = map[s.status] || ['submitted', item.v.statusText];
     return el('span', { class: 'chip ' + c, text: t });
@@ -1238,13 +1263,16 @@
       }
       // R57 (Astra R56 H3): a booking at a station no longer assigned to this person cannot be opened on its own form here
       const own = stationOf(s.stationCode);
+      // R62 (Astra R61 M7): returned to the HODs after month-end: the maker cannot correct it, an HOD does
+      const hodDue = hodCorrectionDue(item.v);
+      if (hodDue) li.append(el('p', { class: 'note warn', role: 'status', text: hodCorrectionText(hodDue) }));
       // R58 (Astra R57 M7): the server applies the same rule to a correction
-      if (!own && s.status === 'Returned' && !s.amendsSubmissionId) li.append(el('p', { class: 'note', text: 'This station is no longer assigned to you, so it cannot be corrected here. Book it again at your station if that is where it belongs, or ask the Quality Manager.' }));
+      else if (!own && s.status === 'Returned' && !s.amendsSubmissionId) li.append(el('p', { class: 'note', text: 'This station is no longer assigned to you, so it cannot be corrected here. Book it again at your station if that is where it belongs, or ask the Quality Manager.' }));
       else if (!own && s.status === 'Submitted' && !s.amendsSubmissionId) li.append(el('p', { class: 'note', text: 'This station is no longer assigned to you, so you cannot correct this booking. Ask the Quality Manager if it is wrong.' }));
-      if ((s.status === 'Returned' || s.status === 'Submitted') && !s.amendsSubmissionId && own)
+      if ((s.status === 'Returned' || s.status === 'Submitted') && !s.amendsSubmissionId && own && !hodDue)
         row.append(el('button', { type: 'button', class: s.status === 'Returned' ? 'btn primary' : 'btn', text: 'Correct', onclick: () => renderForm({ kind: s.kind, station: stationOf(s.stationCode), initial: item.payload, correct: s }) }));
       // R56 (Astra R55 H2): a booking at the wrong station, day or shift is booked again at the right one (a new, linked entry)
-      if (s.status === 'Returned' && !s.amendsSubmissionId && !s.isReversal && S.ctx.registerRole === 'Operator' && s.createdBy === S.session.userId)
+      if (s.status === 'Returned' && !s.amendsSubmissionId && !s.isReversal && S.ctx.registerRole === 'Operator' && s.createdBy === S.session.userId && !hodDue)
         row.append(el('button', { type: 'button', class: 'btn', text: 'Wrong station, day or shift?', onclick: () => rebook(item) }));
       if (s.status === 'Voided' && last && last.decision === 'Void' && last.decidedBy === s.createdBy && last.duplicateOf)
         li.append(el('p', { class: 'note', text: T('Booked again as entry {0}. {1}', String(last.duplicateOf).slice(0, 8), last.note || '') }));
@@ -2376,6 +2404,7 @@
       else if (view === 'rejsheets') await renderRejectionSheets(body);
     } catch (e) { body.append(el('p', { class: 'note bad', role: 'alert', text: e.message })); }
     const h = body.querySelector('h2'); if (h) { h.setAttribute('tabindex', '-1'); }
+    if (S.view === view) gpBanner();   // R62 (Astra R61 H1, H3): a group of this signer waiting or damaged on this tablet
   }
 
   /** R59: the six revised rejection sheets, the rework report and the bridge, from APPROVED bookings. Detail rows come first; each
@@ -2603,7 +2632,9 @@
     const items = all.slice(0, GROUP_MAX), rest = all.length - items.length;
     const left = g.entries.length - all.length;
     const bar = el('div', { class: 'row groupbar' });
-    if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', onclick: () => groupDecide(g, kind, items),
+    // R62 (Astra R61 H3): without Web Locks no new group is signed here; each booking is decided on its own below
+    if (items.length && !gpHasLocks()) bar.append(el('p', { class: 'note warn', role: 'status', text: GROUP_PAUSED }));
+    else if (items.length) bar.append(el('button', { type: 'button', class: 'btn ok', onclick: () => groupDecide(g, kind, items),
       text: rest ? T(kind === 'Verify' ? 'Correct Entry for the next {0} bookings' : 'Approve the next {0} bookings', fmtN(items.length))
         : Tn(items.length, kind === 'Verify' ? 'Correct Entry for this booking' : 'Approve this booking', kind === 'Verify' ? 'Correct Entry for all {0} bookings' : 'Approve all {0} bookings') }));
     if (rest) bar.append(el('p', { class: 'note warn', role: 'status', text: T('This row has {0} bookings to decide; one group takes at most {1}. {2} remain after this batch: open the row again for the next batch.', fmtN(all.length), fmtN(GROUP_MAX), fmtN(rest)) }));
@@ -2618,30 +2649,44 @@
    *  R61 (Astra R60 H1): or a receipt for exactly this group (its number, decision and frozen membership). */
   const GROUP_MAX = 200;
   const GP_KEY = uid => 'qr-reg-group-pending:' + uid;
+  // R62 (Astra R61 H3): a damaged record is never overwritten or deleted: once settled (or set aside by the person) its exact text
+  // is moved to an archive key of its own, kept on this tablet as evidence
+  const GP_DAMAGED = (uid, t) => `qr-reg-group-damaged:${uid}:${t}`;
   // R61 (Astra R60 H2): the slot is one per signer and shared by every tab of this browser. It is reserved, read and cleared under
   // one Web Lock per signer (as the rebook requests are), so a tab never overwrites another tab's group, and a completion clears
   // only the slot that still holds its own group (same signer, same group number).
-  const gpLock = (uid, fn) => navigator.locks && navigator.locks.request ? navigator.locks.request(`rjwl-gp-${location.host}-${uid}`, fn) : Promise.resolve().then(fn);
+  // R62 (Astra R61 H3): a browser without Web Locks cannot reserve the slot in one step, so it signs no NEW group (single decisions
+  // go on); a group already waiting can still be checked and settled there.
+  const gpHasLocks = () => !!(navigator.locks && navigator.locks.request);
+  const gpLock = (uid, fn) => gpHasLocks() ? navigator.locks.request(`rjwl-gp-${location.host}-${uid}`, fn) : Promise.resolve().then(fn);
+  /** R62 (Astra R61 H3): what the slot holds: { rec: null } when it is empty, { rec } for a group, and { damaged: text } for anything
+   *  else stored there (cut off, not JSON, not a group, another signer's), which is never read as an empty slot. */
   function gpParse(text, uid) {
-    let r = null; try { r = JSON.parse(text || 'null'); } catch { return null; }   // a damaged record is no group (storage itself was read)
-    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || !(r.decision === 'Verify' || r.decision === 'Approve') || !Array.isArray(r.items) || !r.items.length) return null;
-    if (r.uid !== undefined && r.uid !== uid) return null;
-    return { ...r, uid };   // a group kept by R60 carries no signer: its slot is the signer's own
+    if (text === null || text === undefined) return { rec: null };
+    let r = null; try { r = JSON.parse(text); } catch { return { damaged: String(text) }; }
+    if (!r || typeof r !== 'object' || typeof r.groupId !== 'string' || !(r.decision === 'Verify' || r.decision === 'Approve') || !Array.isArray(r.items) || !r.items.length
+      || (r.uid !== undefined && r.uid !== uid)) return { damaged: String(text) };
+    return { rec: { ...r, uid } };   // a group kept by R60 carries no signer: its slot is the signer's own
   }
-  /** The group waiting on this tablet for the signed-in person: { rec } (null when none), or { unreadable } when the tablet's
+  /** The group number still readable in a damaged record's text (lowercase), or null. */
+  const gpNumberIn = text => { const m = /"groupId"\s*:\s*"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})"/.exec(text || ''); return m ? m[1].toLowerCase() : null; };
+  /** The slot of the signed-in person: { rec, uid } (rec null when empty), { damaged, uid }, or { unreadable } when the tablet's
    *  storage cannot be read, so a group kept there cannot be ruled out. */
   function gpPeek() {
     const uid = S.session && S.session.userId;
     if (!uid) return { rec: null };
-    try { return { rec: gpParse(localStorage.getItem(GP_KEY(uid)), uid) }; } catch { return { unreadable: true }; }
+    try { return { ...gpParse(localStorage.getItem(GP_KEY(uid)), uid), uid }; } catch { return { unreadable: true }; }
   }
   const gpRead = () => gpPeek().rec || null;
-  /** Reserves the slot for `rec` and reads it back: 'reserved', { busy: another group } (left as it is), or 'failed' (not kept). */
-  async function gpReserve(rec) {
+  /** Reserves the slot for `rec` and reads it back: 'reserved', { busy: another group } or { damaged } (left as they are), 'failed'
+   *  (not kept), or 'moved' (R62, Astra R61 H2: the session that confirmed it is no longer the one on this screen: nothing reserved). */
+  async function gpReserve(rec, sess) {
     try {
       return await gpLock(rec.uid, () => {
+        if (S.session !== sess || sess.userId !== rec.uid) return 'moved';   // checked again once the lock is held
         const cur = gpParse(localStorage.getItem(GP_KEY(rec.uid)), rec.uid);
-        if (cur && cur.groupId !== rec.groupId) return { busy: cur };
+        if (cur.damaged !== undefined) return { damaged: true };
+        if (cur.rec && cur.rec.groupId !== rec.groupId) return { busy: cur.rec };
         const text = JSON.stringify(rec);
         localStorage.setItem(GP_KEY(rec.uid), text);
         return localStorage.getItem(GP_KEY(rec.uid)) === text ? 'reserved' : 'failed';
@@ -2653,25 +2698,99 @@
     try {
       await gpLock(rec.uid, () => {
         const cur = gpParse(localStorage.getItem(GP_KEY(rec.uid)), rec.uid);
-        if (cur && cur.uid === rec.uid && cur.groupId === rec.groupId) localStorage.removeItem(GP_KEY(rec.uid));
+        if (cur.rec && cur.rec.uid === rec.uid && cur.rec.groupId === rec.groupId) localStorage.removeItem(GP_KEY(rec.uid));
       });
     } catch { }
   }
+  /** R62 (Astra R61 H3): moves a damaged record (exactly the text that was read) to its archive key, then frees the slot. True when
+   *  done (or another tab already moved it), false when the archive could not be written: the record then stays where it is. */
+  async function gpSetAside(uid, text) {
+    try {
+      return await gpLock(uid, () => {
+        if (localStorage.getItem(GP_KEY(uid)) !== text) return true;   // moved meanwhile by another tab of this browser
+        const key = GP_DAMAGED(uid, Date.now());
+        localStorage.setItem(key, text);
+        if (localStorage.getItem(key) !== text) return false;
+        localStorage.removeItem(GP_KEY(uid));
+        return true;
+      });
+    } catch { return false; }
+  }
   /** Before any other decision: a group waiting on this tablet is sent again first (true), and a tablet that cannot read its storage
-   *  decides nothing (true), as it cannot tell whether a group is waiting. False: nothing waits, the decision may go ahead. */
+   *  or holds a damaged group record decides nothing (true), as it cannot tell whether a group is waiting. False: nothing waits. */
   async function groupFirst() {
-    const p = gpPeek();
+    const sess = S.session, p = gpPeek();
     if (p.unreadable) { toast('This tablet cannot read its storage, so it cannot check for a group decision waiting here. Nothing was sent.'); return true; }
-    if (p.rec) { await groupSend(p.rec); return true; }
+    if (p.damaged !== undefined) { toast('A group decision kept on this tablet is damaged. Check it first (see "Damaged group record" on this screen). Nothing was sent.'); gpRedraw(sess); return true; }
+    if (p.rec) { await groupSend(p.rec, sess); return true; }
     return false;
   }
+  /** After a group answer: the screen of the session that asked is drawn again (never the next person's). */
+  function gpRedraw(sess) {
+    if (!S.session || S.session !== sess) return;
+    if (S.ctx && tabItems().some(([k]) => k === S.view)) go(S.view); else gpBanner();
+  }
+  /** R62 (Astra R61 H1, H3): the pending or damaged group of the signed-in person is shown on every screen of the register, not only
+   *  on the review list (whose card shows it itself), so a signer whose reviewer role was removed can still settle it. */
+  function gpBanner() {
+    let host = $('gpBanner');
+    if (!host) { host = el('div', { id: 'gpBanner' }); $('app').before(host); }
+    const onSummary = S.view === 'review' && S.ctx && isReviewer() && twoLevel();
+    const note = S.session && S.ctx && !onSummary ? groupPendingNote() : '';
+    host.replaceChildren(...(note ? [el('section', { class: 'card', 'aria-label': 'Group decision on this tablet' }, note)] : []));
+    host.hidden = !note;
+  }
   function groupPendingNote() {
-    const pg = gpRead();
+    const p = gpPeek(), sess = S.session;
+    if (p.damaged !== undefined) return damagedNote(p.damaged, p.uid, sess);
+    const pg = p.rec;
     if (!pg) return '';
     return el('div', { class: 'note warn', role: 'status' },
       el('p', { text: T(pg.decision === 'Verify' ? 'Confirmation pending: Correct Entry for a group of {0} bookings was sent at {1}, but the server has not confirmed it.' : 'Confirmation pending: approval of a group of {0} bookings was sent at {1}, but the server has not confirmed it.', fmtN(pg.items.length), fmtTime(pg.at)) }),
       el('p', { text: 'It may already be recorded. Check it before deciding anything else: the same group is sent again and is never recorded twice.' }),
-      el('button', { type: 'button', class: 'btn', text: 'Check the pending group', onclick: () => groupSend(pg) }));
+      el('button', { type: 'button', class: 'btn', text: 'Check the pending group', onclick: () => groupSend(pg, sess) }));
+  }
+  /** R62 (Astra R61 H3): a damaged record blocks every decision of its signer until it is settled with the server (its number can
+   *  still be read) or, when it cannot be, set aside by the person after checking the review list. */
+  function damagedNote(text, uid, sess) {
+    const id = gpNumberIn(text);
+    const box = el('div', { class: 'note bad', role: 'status' }, el('h3', { text: 'Damaged group record' }));
+    if (id) box.append(el('p', { text: T('A group decision kept on this tablet is damaged, so it cannot be sent again. Its group number ({0}) can still be read: check with the server whether it was recorded. No other decision can be made here until then.', id.slice(0, 8)) }),
+      el('button', { type: 'button', class: 'btn', text: 'Check the damaged group', onclick: () => gpSettle(id, text, uid, sess) }));
+    else box.append(el('p', { text: 'A group decision kept on this tablet is damaged and its group number cannot be read, so this tablet cannot tell whether it was recorded. Check the review list with the HOD: a booking that was decided shows its decision there. No other decision can be made here until the record is set aside.' }),
+      el('button', { type: 'button', class: 'btn', text: 'Set the damaged record aside', onclick: () => gpAskSetAside(text, uid, sess) }));
+    return box;
+  }
+  const NOT_SET_ASIDE = 'The damaged record could not be set aside, so it is kept on this tablet. Check that this browser can store data (not a private window, storage not full), then try again.';
+  /** The server says what became of the group number read from a damaged record (POST .../group/{id}/settle): recorded (the receipt
+   *  is shown) or not recorded (the number is closed: it can never be recorded later). Either way the record is then set aside. */
+  async function gpSettle(id, text, uid, sess) {
+    if (!sess || S.session !== sess || sess.userId !== uid) return;
+    let r;
+    try { r = await call(`/api/register/decisions/group/${id}/settle`, { method: 'POST', session: sess }); }
+    catch (x) {
+      if (x.notSent) return;
+      if (refusedGroup(x, id)) toast(await gpSetAside(uid, text) ? T('Nothing of yours was recorded under this group number: {0} The damaged record was set aside on this tablet.', x.message) : NOT_SET_ASIDE);
+      else toast(T('Not confirmed yet: {0} The damaged record is kept on this tablet; press Check the damaged group again.', x.message));
+      gpRedraw(sess);
+      return;
+    }
+    const mine = r && typeof r === 'object' && typeof r.groupId === 'string' && r.groupId.toLowerCase() === id;
+    const n = mine && typeof r.members === 'string' && r.members ? r.members.split(',').length : mine && Array.isArray(r.entries) ? r.entries.length : 0;
+    const msg = !mine ? null
+      : r.settled === 'recorded' && (r.decision === 'Verify' || r.decision === 'Approve') ? (r.outOfScope === true ? tr('This group was recorded. You can no longer see its entries.')
+        : T(r.decision === 'Verify' ? 'Recorded: this group of {0} bookings had been verified as correct entries by you.' : 'Recorded: this group of {0} bookings had been approved and signed by you.', fmtN(n)))
+        : r.settled === 'not_recorded' ? tr('Nothing was recorded under this group number, and it can no longer be recorded. Decide those bookings again.') : null;
+    if (!msg) toast('The server answered, but the answer could not be confirmed for this group number. The damaged record is kept on this tablet; press Check the damaged group again.');
+    else toast(await gpSetAside(uid, text) ? T('{0} The damaged record was set aside on this tablet.', msg) : NOT_SET_ASIDE);
+    gpRedraw(sess);
+  }
+  async function gpAskSetAside(text, uid, sess) {
+    const ok = await ask({ title: 'Set the damaged record aside?', okText: 'Set it aside', okClass: 'danger',
+      body: [el('p', { text: 'Check the review list with the HOD first: a booking that was decided shows its decision there. The damaged text is kept on this tablet as evidence; it is not deleted. Group decisions are possible again once it is set aside.' })] });
+    if (!ok || !sess || S.session !== sess || sess.userId !== uid) return;
+    toast(await gpSetAside(uid, text) ? 'The damaged record was set aside on this tablet. Nothing was sent.' : NOT_SET_ASIDE);
+    gpRedraw(sess);
   }
   /** R61 (Astra R60 H1): the frozen membership as the server records it (DecisionGroup.MembersOf): "entry id:version", sorted by the
    *  entry id (lowercase, ordinal), joined with ",". */
@@ -2683,17 +2802,22 @@
     if (r.outOfScope === true) return 'outOfScope';
     return Array.isArray(r.entries) ? 'recorded' : null;
   }
-  /** A refusal by the register itself (its own code), which records nothing: any 4xx but 401 (the session), 408 and 429 (try again). */
-  const refusedGroup = x => x.status >= 400 && x.status < 500 && ![401, 408, 429].includes(x.status) && typeof x.code === 'string' && !!x.code;
-  async function groupSend(rec) {
-    const sess = S.session;
+  /** R62 (Astra R61 H1): only the REGISTER's refusal of this very group number is definitive: a 4xx (but 401, the session, and 408 and
+   *  429, try again) whose values carry "group:<this number>". After its record lookup the server closes a number it refuses, so it
+   *  can never be recorded later. A proxy's refusal, a 4xx without the marker, a 5xx or a network failure leave the group pending. */
+  const refusedGroup = (x, groupId) => x.status >= 400 && x.status < 500 && ![401, 408, 429].includes(x.status)
+    && Array.isArray(x.args) && x.args.some(a => String(a) === 'group:' + String(groupId).toLowerCase());
+  /** R62 (Astra R61 H2): sent only by the session of the signer who confirmed it (or who checks it now), with that session's token. */
+  async function groupSend(rec, sess) {
+    if (!sess || S.session !== sess || sess.userId !== rec.uid) return;   // another person: the group stays in its signer's slot
     // a 401 ends the session while the group is on its way: the sign-in screen stays (the group stays on the tablet for its signer)
-    const redraw = () => { if (S.session && S.session === sess) go('review'); };
+    const redraw = () => gpRedraw(sess);
     let r;
-    try { r = await call('/api/register/decisions/group', { method: 'POST', body: { groupId: rec.groupId, decision: rec.decision, items: rec.items, note: null } }); }
+    try { r = await call('/api/register/decisions/group', { method: 'POST', session: sess, body: { groupId: rec.groupId, decision: rec.decision, items: rec.items, note: null } }); }
     catch (x) {
-      if (refusedGroup(x)) {
-        // the server answered and refused the group: nothing of it was recorded, so it is no longer pending
+      if (x.notSent) return;
+      if (refusedGroup(x, rec.groupId)) {
+        // the register answered and refused this group number: nothing of it was recorded and it never can be, so it is no longer pending
         await gpClear(rec);
         toast(x.code === 'stale_version' || x.code === 'decided_meanwhile' || x.code === 'not_verified'
           ? 'Nothing was decided: a booking in this row changed or cannot be decided by you. The list is refreshed: check it and decide again.'
@@ -2714,7 +2838,11 @@
     }
     redraw();
   }
+  const GROUP_PAUSED = 'Group decisions are paused on this browser: it cannot reserve a group safely between its tabs. Decide each booking on its own below, or use an up-to-date browser.';
   async function groupDecide(g, decision, items) {
+    // R62 (Astra R61 H2): the confirmation, the reservation and the send belong to the session that confirmed
+    const sess = S.session; if (!sess) return;
+    if (!gpHasLocks()) { toast(GROUP_PAUSED); return; }   // R62 (Astra R61 H3)
     if (await groupFirst()) return;   // the earlier group first: never two unconfirmed groups
     const qty = g.entries.filter(e => items.some(i => i.submissionId === e.submissionId)).reduce((a, e) => a + (e.quantity || 0), 0);
     const what = g.unit === 'wheels' ? Tn(qty, '{0} wheel', '{0} wheels') : g.unit === 'operations' ? Tn(qty, '{0} operation', '{0} operations') : Tn(qty, '{0} entry', '{0} entries');
@@ -2722,15 +2850,18 @@
       body: [el('p', { class: 'meta', text: T('{0} · {1} · {2}', fmtDate(g.productionDate), g.shiftCode, g.kind === 'Rejection' ? (g.defect || catLabel(g.category)) : g.defect || kindLabel(g.kind)) }),
         el('p', { class: 'meta', text: T('{0} bookings, {1}, each at the version shown.', fmtN(items.length), what) }),
         el('p', { text: decision === 'Verify' ? 'Each booking gets its own Correct Entry record. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' : 'Each booking is signed at the exact version that was verified. If any booking changed or was decided meanwhile, nothing is recorded and the list is refreshed.' })] });
-    if (!ok || !S.session) return;
+    if (!ok || S.session !== sess) return;
     // R61 (Astra R60 H2): the slot is reserved after the confirmation and BEFORE the send, in one locked step; a group that another tab
     // reserved meanwhile is left as it is, and a group this tablet cannot keep is not sent at all
-    const rec = { groupId: Outbox.newId(), decision, items, at: new Date().toISOString(), uid: S.session.userId };
-    const res = await gpReserve(rec);
-    if (res === 'reserved') { await groupSend(rec); return; }
+    const rec = { groupId: Outbox.newId(), decision, items, at: new Date().toISOString(), uid: sess.userId };
+    const res = await gpReserve(rec, sess);
+    if (res === 'moved') return;   // another person is signed in now: nothing was reserved or sent, nothing is said to them
+    if (res === 'reserved') { await groupSend(rec, sess); return; }
+    if (S.session !== sess) return;
     toast(res === 'failed' ? 'This tablet could not keep the group decision, so it was not sent. Nothing was decided. Check that this browser can store data (not a private window, storage not full), then try again.'
-      : 'Another group decision of yours is waiting for confirmation (sent from another tab or window), so this one was not sent. Check the pending group, then decide this row again.');
-    go('review');
+      : res.damaged ? 'A group decision kept on this tablet is damaged. Check it first (see "Damaged group record" on this screen). Nothing was sent.'
+        : 'Another group decision of yours is waiting for confirmation (sent from another tab or window), so this one was not sent. Check the pending group, then decide this row again.');
+    gpRedraw(sess);
   }
 
   /** R59: the cavity drill-down of a reject row: each cavity (or "unreadable") with its wheels and bookings. A cavity is never a shift. */
@@ -2803,10 +2934,14 @@
     const signed = [el('p', { class: 'meta', text: d.title }), ...d.lines.map(l => el('p', { class: 'meta', text: l })), el('p', { class: 'meta', text: T('Version {0}, booked by {1}', e.version, e.makerName) })];
     if (decision === 'Return') {
       const rid = nid('rr'), nid2 = nid('rn');
-      values = await ask({ title: decision === 'Return' && (e.status === 'Verified' || e.hodFix) ? 'Return to the maker' : 'Wrong Entry', okText: 'Return to the maker', okClass: 'danger',
+      // R62 (Astra R61 M7): an HOD's month-end correction goes back to the HODs, not to the maker: the month is closed, so an HOD
+      // corrects it again (with a reason) and another HOD then signs it. The server requires the reason code here too.
+      const toHods = !!e.hodFix;
+      values = await ask({ title: toHods ? 'Return to the HODs for correction' : decision === 'Return' && e.status === 'Verified' ? 'Return to the maker' : 'Wrong Entry', okText: toHods ? 'Return to the HODs for correction' : 'Return to the maker', okClass: 'danger',
         body: [...signed,
+          ...(toHods ? [el('p', { class: 'note warn', text: 'The month is closed, so the maker can no longer correct this booking. An HOD (not the maker) corrects it with the reason, and another HOD then signs it.' })] : []),
           el('label', { for: rid, text: 'What is wrong?' }), el('select', { id: rid, name: 'reason' }, el('option', { value: '', text: 'Choose the reason' }), RETURN_REASONS.map(([v, t]) => el('option', { value: v, text: t }))),
-          el('label', { for: nid2, text: 'Note for the maker (required for Other)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
+          el('label', { for: nid2, text: toHods ? 'Note for the HODs (required)' : 'Note for the maker (required for Other)' }), el('textarea', { id: nid2, name: 'note', maxLength: 500 })],
         validate: v => !v.reason ? 'Choose the reason.' : (v.reason === 'Other' || e.hodFix) && !(v.note || '').trim() ? 'Say what is wrong.' : null });
       if (!values) return;
     } else if (decision === 'ReworkPass' || decision === 'ReworkFail') {
@@ -2825,7 +2960,7 @@
     if (await groupFirst()) return;   // R61 (Astra R60 H2): a group reserved in another tab while the question was open goes first
     try {
       await call(`/api/register/submissions/${e.submissionId}/decision`, { method: 'POST', body: { version: e.version, decision, note: (values.note || '').trim() || null, duplicateOf: null, reasonCode: values.reason || null } });
-      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : decision === 'ReworkPass' ? 'Rework PASS recorded.' : decision === 'ReworkFail' ? 'Rework FAIL recorded.' : 'Returned to the maker.');
+      toast(decision === 'Verify' ? 'Verified as a correct entry.' : decision === 'Approve' ? 'Approved and signed.' : decision === 'ReworkPass' ? 'Rework PASS recorded.' : decision === 'ReworkFail' ? 'Rework FAIL recorded.' : e.hodFix ? 'Returned to the HODs for correction.' : 'Returned to the maker.');
     } catch (x) { toast(x.message); }
     go('review');
   }
@@ -2886,11 +3021,14 @@
     const pages = q.hPages, cur = pages[pages.length - 1], skip = cur.n;
     const after = cur.at ? `&afterAt=${encodeURIComponent(cur.at)}&afterId=${cur.id}` : '';
     let list;
-    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=Submitted&hodRoute=true&order=oldest&limit=${HOD_PAGE}${after}`); }
+    // R62 (Astra R61 L2): one row more than a page is asked for; "more are waiting" only when that row came back
+    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&status=Submitted&hodRoute=true&order=oldest&limit=${HOD_PAGE + 1}${after}`); }
     catch (x) { if (S.view === 'review') body.append(el('section', { class: 'card' }, el('h2', { text: 'Corrected after month-end, awaiting another HOD' }), el('p', { class: 'note bad', role: 'status', text: T('This list could not be read: {0}', x.message) }))); return; }
     if (S.view !== 'review' || !Array.isArray(list) || (!list.length && pages.length === 1)) return;
     const me = S.session.userId;
-    const more = list.length >= HOD_PAGE, last = list[list.length - 1];
+    const more = list.length > HOD_PAGE;
+    if (more) list = list.slice(0, HOD_PAGE);
+    const last = list[list.length - 1];
     const sec = el('section', { class: 'card', 'aria-labelledby': 'hrTitle' }, el('h2', { id: 'hrTitle', text: T('Corrected after month-end, awaiting another HOD ({0})', more || pages.length > 1 ? fmtN(skip + list.length) + (more ? '+' : '') : fmtN(list.length)) }),
       el('p', { class: 'muted', text: 'An HOD corrected each of these bookings after the month closed, with a reason. They are not verified: an HOD who did not correct the booking approves it or returns it.' }));
     if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
@@ -2903,12 +3041,14 @@
       li.append(el('p', { class: 'meta', text: T('{0} · {1} · shift {2} · punched by {3}', s.stationCode, fmtDate(s.productionDate), s.shiftCode, personName(s.createdBy)) }));
       li.append(el('p', { class: 'meta', text: T('Corrected by {0} at {1}', personName(cv.submittedBy), fmtTime(cv.submittedAt)) + (cv.note ? ` (“${cv.note}”)` : '') }));
       if (v.changesFromPrevious && v.changesFromPrevious.length) li.append(el('p', { class: 'diff', text: T('Changed: {0}', v.changesFromPrevious.map(c => `${c.field} ${c.before ?? '–'} → ${c.after ?? '–'}`).join('; ')) }));
-      const mine = cv.submittedBy === me;
+      // R62 (Astra R61 L1): as the server's self-approval rule: nobody decides a booking they made or ANY version of which they wrote
       const e = { submissionId: s.submissionId, version: s.currentVersion, payload: p, makerName: personName(s.createdBy), status: s.status, hodFix: true };
-      if (mine) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
+      if (cv.submittedBy === me) li.append(el('p', { class: 'note', text: 'You corrected this booking: another HOD approves or returns it.' }));
+      else if (s.createdBy === me) li.append(el('p', { class: 'note', text: 'You made this booking, so another HOD approves or returns it.' }));
+      else if ((s.versions || []).some(x => x.submittedBy === me)) li.append(el('p', { class: 'note', text: 'You wrote an earlier version of this booking, so another HOD approves or returns it.' }));
       else li.append(el('div', { class: 'row' },
         el('button', { type: 'button', class: 'btn ok', text: 'Approve', onclick: () => reviewDecide(e, 'Approve', { kind: s.kind }) }),
-        el('button', { type: 'button', class: 'btn danger', text: 'Return', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }) })));
+        el('button', { type: 'button', class: 'btn danger', text: 'Return to the HODs for correction', onclick: () => reviewDecide(e, 'Return', { kind: s.kind }) })));
       return li;
     })));
     const pager = el('div', { class: 'row' });
@@ -2930,11 +3070,14 @@
     const pages = q.oPages, cur = pages[pages.length - 1], skip = cur.n;
     const after = cur.at ? `&afterAt=${encodeURIComponent(cur.at)}&afterId=${cur.id}` : '';
     let list;
-    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&awaitingOutcome=true&order=oldest&limit=${OUTCOME_PAGE}${after}`); }
+    // R62 (Astra R61 L2): one row more than a page is asked for; "more are waiting" only when that row came back
+    try { list = await call(`/api/register/submissions?shopId=${q.shopId}&from=${q.rFrom}&to=${q.rTo}&awaitingOutcome=true&order=oldest&limit=${OUTCOME_PAGE + 1}${after}`); }
     catch (x) { if (S.view === 'review') body.append(el('section', { class: 'card' }, el('h2', { text: 'Rework awaiting PASS/FAIL' }), el('p', { class: 'note bad', role: 'status', text: T('This list could not be read: {0}', x.message) }))); return; }
     if (S.view !== 'review' || !Array.isArray(list) || (!list.length && pages.length === 1)) return;
     const me = S.session.userId;
-    const more = list.length >= OUTCOME_PAGE, last = list[list.length - 1];
+    const more = list.length > OUTCOME_PAGE;
+    if (more) list = list.slice(0, OUTCOME_PAGE);
+    const last = list[list.length - 1];
     const sec = el('section', { class: 'card', 'aria-labelledby': 'roTitle' }, el('h2', { id: 'roTitle', text: T('Rework awaiting PASS/FAIL ({0})', more || pages.length > 1 ? fmtN(skip + list.length) + (more ? '+' : '') : fmtN(list.length)) }),
       el('p', { class: 'muted', text: 'Record the result when the reworked wheel is checked. Approved bookings are listed too: the result is recorded beside the signature, which does not change.' }));
     if (more || pages.length > 1) sec.append(el('p', { class: 'note', role: 'status', text: !list.length ? 'Nothing left on this page: press Previous.'
@@ -3028,10 +3171,12 @@
     if (tab === 'returned' && s.amendsSubmissionId && s.createdBy !== me) li.append(el('p', { class: 'note', text: 'The Quality Manager who raised this amendment revises it.' }));
     // R60 (Astra R59 H3): after month-end the maker can no longer correct a returned booking; the HOD corrects it with a reason and
     // another HOD signs it (the server refuses this while the month is still open)
+    const hodDue = hodCorrectionDue(view0);
+    if (tab === 'returned' && hodDue) li.append(el('p', { class: 'note warn', role: 'status', text: hodCorrectionText(hodDue) }));
     if (tab === 'returned' && isPlantQm() && s.status === 'Returned' && !s.amendsSubmissionId && !s.isReversal && s.createdBy !== me) {
       const station = stationOf(s.stationCode);
       if (station) {
-        li.append(el('p', { class: 'note', text: 'If this month is closed, the maker can no longer correct this booking. Correct it here with the reason; another HOD signs it.' }));
+        if (!hodDue) li.append(el('p', { class: 'note', text: 'If this month is closed, the maker can no longer correct this booking. Correct it here with the reason; another HOD signs it.' }));
         row.append(el('button', { type: 'button', class: 'btn', text: 'Correct after month-end', onclick: () => renderForm({ kind: s.kind, station, initial: p, correct: s, hodFix: true }) }));
       }
     }

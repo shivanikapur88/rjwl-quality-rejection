@@ -114,7 +114,8 @@ async function refusedReused(browser, base) {
   const a = [summaryEntry(631, rej('Synthetic Defect A')), summaryEntry(632, rej('Synthetic Defect A'))];
   const { context, page } = await reviewerPage(browser, base, st, 'PlantQualityManager', 43, { summary: () => twoRows(a, []) });
   try {
-    const sh = newShared(() => ({ status: 409, json: { code: 'group_id_reused', title: 'This group number was already used for another decision or another set of entries. Nothing was decided now.' } }));
+    // R62 (Astra R61 H1): the register's refusal carries its group number among its values ("group:<id>"), which makes it definitive
+    const sh = newShared(b => ({ status: 409, json: { code: 'group_id_reused', title: 'This group number was already used for another decision or another set of entries. Nothing was decided now.', args: ['group:' + b.groupId] } }));
     await routeDecisions(page, sh, 'A');
     await approveRow(page, 'Synthetic Defect A', 2);
     await until(page, () => sh.groups.length === 1, 'the group');
@@ -306,7 +307,8 @@ async function outcomePaged(browser, base) {
     createdAt: at(i), amendsSubmissionId: null, isReversal: false,
     versions: [{ versionNo: 1, payload: { modelId: 1, operations: 1, reworkGroup: 'G3B4', bookingPoint: '3B', operation: 'WELD', defect: 'Synthetic weld fault ' + i }, submittedBy: 7, submittedAt: at(i) }],
     decisions: [{ decision: 'Approve', decidedBy: 43, decidedAt: at(i), versionNo: 1 }] }, statusText: 'Approved', changesFromPrevious: [] });
-  const first = Array.from({ length: 100 }, (_, i) => sub(i)), second = Array.from({ length: 5 }, (_, i) => sub(100 + i));
+  // R62 (Astra R61 L2): the screen asks for one row more than a page (101); the server answers up to that many
+  const first = Array.from({ length: 101 }, (_, i) => sub(i)), second = Array.from({ length: 5 }, (_, i) => sub(100 + i));
   const { context, page } = await reviewerPage(browser, base, st, 'QualityManager', 42, {
     summary: () => ({ status: 'Submitted', twoLevel: true, entries: 0, truncated: false, total: 0, before: 0, groups: [], watermark: '3000', arrivedBehind: 0 }),
     list: u => u.searchParams.get('awaitingOutcome') !== 'true' ? [] : u.searchParams.get('afterAt') ? second : first });
@@ -324,7 +326,7 @@ async function outcomePaged(browser, base) {
     assert.equal(u.searchParams.get('afterAt'), first[99].submission.createdAt, 'after the last booking shown: its time');
     assert.equal(u.searchParams.get('afterId'), first[99].submission.submissionId, 'and its number');
     assert.equal(u.searchParams.get('order'), 'oldest');
-    assert.equal(u.searchParams.get('limit'), '100');
+    assert.equal(u.searchParams.get('limit'), '101');
     await sec.getByText('Showing 101–105, oldest first.').waitFor({ timeout: 4000 });
     assert.equal(await sec.locator('li.entry').count(), 5);
     assert.equal(await sec.getByRole('button', { name: 'Next' }).count(), 0, 'the last page has no Next');

@@ -71,7 +71,7 @@ public sealed partial class RegisterTests
         var mine = cast.Items.Where(i => i.MachineId == c).ToList();
         Assert.Equal(new[] { before }, mine.Select(i => i.ProductionDate!.Value));
         var castUsage = (await admin.GetFromJsonAsync<ReportEntriesDto>($"/api/reports/entries?{range}&shopId={gdc.Id}&settingUsage=true&limit=200"))!;
-        Assert.Equal(3, castUsage.Items.Count(i => i.MachineId == c));
+        Assert.Equal(0, castUsage.Items.Count(i => i.MachineId == c));   // R62 (Astra R61 M2): usage is listed by its booking shop (CNC), never in a GDC-only view
 
         // A range entirely before the rule has no usage list at all.
         var early = (await admin.GetFromJsonAsync<ReportEntriesDto>($"/api/reports/entries?fromDate={before:yyyy-MM-dd}&toDate={before:yyyy-MM-dd}&machineId={c}&settingUsage=true"))!;

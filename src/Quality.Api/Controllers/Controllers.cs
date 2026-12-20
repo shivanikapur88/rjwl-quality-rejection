@@ -46,7 +46,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterSubmissions', N'UPDATE', N'CurrentVersion'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedVersion'),
             (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedBy'), (N'qa.RegisterSubmissions', N'UPDATE', N'ApprovedAt'),
             (N'qa.RegisterSubmissions', N'UPDATE', N'Signature'),
-            (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL),
+            (N'qa.RegisterVersions', N'SELECT', NULL), (N'qa.RegisterVersions', N'INSERT', NULL), (N'qa.RegisterVersions', N'VIEW DEFINITION', NULL),
             (N'qa.RegisterDecisions', N'SELECT', NULL), (N'qa.RegisterDecisions', N'INSERT', NULL), (N'qa.RegisterDecisions', N'VIEW DEFINITION', NULL),
             (N'qa.ShiftCloses', N'SELECT', NULL), (N'qa.ShiftCloses', N'INSERT', NULL), (N'qa.ShiftCloses', N'UPDATE', NULL),
             (N'qa.ShiftCovers', N'SELECT', NULL), (N'qa.ShiftCovers', N'INSERT', NULL),
@@ -57,7 +57,7 @@ public sealed class HealthController : ControllerBase
             (N'qa.RegisterRetiredIds', N'SELECT', NULL), (N'qa.RegisterRetiredIds', N'INSERT', NULL), (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedBy'),
             (N'qa.RegisterRetiredIds', N'UPDATE', N'ReplacedRole'), (N'qa.RegisterCloseOps', N'SELECT', NULL), (N'qa.RegisterCloseOps', N'INSERT', NULL),
             (N'qa.RegisterDecisionGroups', N'SELECT', NULL), (N'qa.RegisterDecisionGroups', N'INSERT', NULL),
-            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL)
+            (N'qa.RegisterReservedGroupIds', N'SELECT', NULL), (N'qa.RegisterReservedGroupIds', N'INSERT', NULL)
         ) v(Obj, Perm, Col)
         WHERE OBJECT_ID(v.Obj, N'U') IS NULL
            OR ISNULL(CASE WHEN v.Col IS NULL THEN HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm) ELSE HAS_PERMS_BY_NAME(v.Obj, N'OBJECT', v.Perm, v.Col, N'COLUMN') END, 0) = 0
@@ -73,7 +73,10 @@ public sealed class HealthController : ControllerBase
         -- R61 (Astra R60 H4): db/24 records the route of each version (the HOD's month-end resolution) and is checked switched on
         SELECT N'qa.RegisterVersions Route CK_RegisterVersions_Route (db/24)' WHERE OBJECT_ID(N'qa.RegisterVersions', N'U') IS NOT NULL
             AND (COL_LENGTH(N'qa.RegisterVersions', N'Route') IS NULL
-                 OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0))
+                 OR NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'qa.RegisterVersions') AND name = N'CK_RegisterVersions_Route' AND is_disabled = 0 AND is_not_trusted = 0
+                     -- R62 (Astra R61 M5): and its rule, compared as db/24 compares it
+                     AND REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(definition, N' ', N''), NCHAR(9), N''), NCHAR(10), N''), NCHAR(13), N''), N'[', N''), N']', N''), N'(', N''), N')', N'') COLLATE Latin1_General_BIN2
+                         IN (N'RouteISNULLORRoute=N''HodResolution''', N'Route=N''HodResolution''ORRouteISNULL')))
         UNION ALL
         -- R59 revised: db/22 lets a decision be a rework result (the API login reads the definition with VIEW DEFINITION, db/15)
         SELECT N'qa.RegisterDecisions CK_RegisterDecisions_Decision ReworkPass/ReworkFail (db/22)' WHERE OBJECT_ID(N'qa.RegisterDecisions', N'U') IS NOT NULL
@@ -676,6 +679,10 @@ public sealed class RegisterController : ApiControllerBase
     /// <summary>R59 revised: Correct Entry (verify) or approval of a group of entries, each at the exact version shown; all or nothing.</summary>
     [HttpPost("decisions/group")]
     public async Task<IActionResult> GroupDecide([FromBody] Quality.Core.Register.GroupDecideRequest r) => Map(await _svc.GroupDecideAsync(Me, r));
+
+    /// <summary>R62 (Astra R61 H1, H3): the signer settles a group number kept on a tablet: its receipt, or "not_recorded" (then final).</summary>
+    [HttpPost("decisions/group/{groupId:guid}/settle")]
+    public async Task<IActionResult> SettleGroup(Guid groupId) => Map(await _svc.SettleGroupAsync(Me, groupId));
 
     [HttpGet("shifts/handover")]
     public async Task<IActionResult> Handover([FromQuery] int shopId, [FromQuery] DateOnly productionDate, [FromQuery] string shiftCode, [FromQuery] int unsyncedOnDevice = 0) =>

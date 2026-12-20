@@ -3,29 +3,29 @@
   "synthetic": true,
   "checks": [
     {
-      "name": "op59.gdc starts the shift at GDC-CAST (shift C, the first not closed on 2026-12-08)",
+      "name": "op59.gdc starts the shift at GDC-CAST (shift A, the first not closed on 2026-12-09)",
       "ok": true,
       "detail": ""
     },
     {
       "name": "op59.po starts the shift at PO-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"75ac1381-732d-4688-9800-fe4857ef1bb6\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-08T17:35:46.7975067Z\",\"end"
+      "detail": "200 {\"id\":\"4dfef925-a05d-4d5e-88d1-3e64cfaa5398\",\"userId\":9,\"shopId\":1,\"stationCode\":\"PO-INSP\",\"productionDate\":\"2026-12-09\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-09T04:19:12.1674597Z\",\"end"
     },
     {
       "name": "op59.mc starts the shift at MC-LINE",
       "ok": true,
-      "detail": "200 {\"id\":\"346eed1f-da48-49ba-8b63-c914415ba82c\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"C\",\"machineIds\":[4],\"startedAt\":\"2026-12-08T17:35:46.8423725Z\",\"e"
+      "detail": "200 {\"id\":\"05b28876-1f8a-4262-a265-0ed40909670a\",\"userId\":10,\"shopId\":2,\"stationCode\":\"MC-LINE\",\"productionDate\":\"2026-12-09\",\"shiftCode\":\"A\",\"machineIds\":[4],\"startedAt\":\"2026-12-09T04:19:12.1976243Z\",\"e"
     },
     {
       "name": "op59.pt starts the shift at PT-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"b9038a71-128e-4ea9-926b-784640f6531b\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-08T17:35:46.8707576Z\",\"en"
+      "detail": "200 {\"id\":\"5a05eece-75b6-4100-ad20-8f6ba2c33560\",\"userId\":11,\"shopId\":3,\"stationCode\":\"PT-INSP\",\"productionDate\":\"2026-12-09\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-09T04:19:12.217498Z\",\"end"
     },
     {
       "name": "op59.fi starts the shift at FI-INSP",
       "ok": true,
-      "detail": "200 {\"id\":\"fe396870-a654-476c-bc18-6dd80fdf7a75\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-08\",\"shiftCode\":\"C\",\"machineIds\":[],\"startedAt\":\"2026-12-08T17:35:46.9026054Z\",\"en"
+      "detail": "200 {\"id\":\"41bf736d-7785-4e94-9129-93745e02961d\",\"userId\":12,\"shopId\":4,\"stationCode\":\"FI-INSP\",\"productionDate\":\"2026-12-09\",\"shiftCode\":\"A\",\"machineIds\":[],\"startedAt\":\"2026-12-09T04:19:12.2371189Z\",\"en"
     },
     {
       "name": "booked: 1 GDC · Warm-Up wheel 1 of 3 (outside the printed defect Total)",
@@ -210,7 +210,7 @@
     {
       "name": "verifier: the 3B rework row shows 2 operations from 1 booking",
       "ok": true,
-      "detail": "Tue, 8 Dec 2026 C 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
+      "detail": "Wed, 9 Dec 2026 A 3B MC-LINE SYN-MODEL-R59 Welding · Weld fault 1 2 operations 1 Open"
     },
     {
       "name": "verifier: the 3B CRAM reject (wheels) and the 3B rework (operations) are separate rows",

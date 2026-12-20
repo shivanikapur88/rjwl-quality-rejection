@@ -237,8 +237,10 @@ async function browserChecks() {
     await require('./r58_workflow')(browser, base);
     await require('./r59_workflow')(browser, base);
     // R61 (Astra R60 L2): R60's group decision checks and R61's (receipt, tabs, storage, pages, region), each printed with its result
-    for (const name of ['r60_workflow', 'r61_workflow']) {
+    // R62: and R62's (marked refusals, session binding, damaged record, dashboard race, HOD return, earlier contributor, 101 rows)
+    for (const name of ['r60_workflow', 'r61_workflow', 'r62_workflow']) {
       for (const [check, run] of Object.entries(require('./' + name).checks)) {
+        if (check.startsWith('m1_dashboard')) continue;   // this server serves the register only; the dashboard check runs in r62_workflow's own run
         try { await run(browser, base); } catch (e) { console.log(`FAIL: ${name} ${check}`); throw e; }
         console.log(`PASS: ${name} ${check}`);
       }
@@ -252,5 +254,5 @@ async function browserChecks() {
 (async () => {
   stagedVerifier();
   await browserChecks();
-  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept, R60 group decision, R61 group receipt and pending slot');
+  console.log('PASS: staged release, verified recovery, worker-only update, repair to a newer bundle, MIME, queued and single-window slow upgrades, shop-scoped handovers, R53 stale Start calendar, late Close answer, ended stint, Repair confirmation, storage recovery, failed server list, R54 stint of a form, reconnect keeps the form, Close retires the kept shift, calendar check with no answer, list read again failing, Repair re-checked, Close note kept, R60 group decision, R61 group receipt and pending slot, R62 pending group by session and marker');
 })().catch(e => { console.error(e); process.exitCode = 1; });

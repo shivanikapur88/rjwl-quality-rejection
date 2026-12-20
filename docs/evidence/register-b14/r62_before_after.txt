@@ -1,0 +1,50 @@
+R62 fixes Astra's review of R61. Each check below was run against R61 (a10bbf6, "before") and this branch ("after").
+Everything is synthetic: generated databases, invented models (SYN-MODEL-*), machines, accounts and defect labels.
+
+R62 server tests (RegisterR62Tests, 7) against the R61 code at a10bbf6 (before):
+FAIL R62_H1_group_refusals_name_and_close_their_number...            Item not found: R61's refusal carries no "group:<number>" value
+FAIL R62_H4_a_group_with_an_amendment_is_refused_whole...            (OK, null) for (BadRequest, group_amendment): R61 approves an amendment inside a group
+FAIL R62_H5_a_write_that_waits_for_the_wheel_lock_across_month_end   (Created, null) for (Forbidden, month_closed): R61 writes after month-end closed
+FAIL R62_M2_usage_is_selected_by_its_booking_shop...                 R61 lists a CNC usage entry (synthetic machine U7) in a GDC-only view after the rule date
+FAIL R62_M3_a_rework_reversed_through_two_amendments...              R61 still lists the reversed rework booking as awaiting PASS/FAIL
+FAIL R62_M4_a_leak_fail_moved_to_another_wheel...                    400 leak_retest: R61 still bars the first wheel after the approved correction
+FAIL R62_M7_a_HOD_return_of_a_month_end_correction...                null for reason_required: R61 drops the HOD's reason code
+  7 of 7 fail on R61.
+
+R62 db/24 tests (RegisterR62DbTests, 7), the test database scripts pointed at R61's db/24 (QR_TEST_DB24_SCRIPT):
+PASS fresh_run_completes_writes_the_marker_and_every_object_is_valid
+FAIL a_second_run_changes_nothing_and_still_completes                   the trigger's modify_date changes (CREATE OR ALTER on every run)
+FAIL a_disabled_route_check_is_switched_on_and_trusted_before_the_marker "did NOT complete" with no error, marker written, check still disabled
+FAIL a_route_check_of_another_rule_is_replaced_before_the_marker...      the wrong rule is kept, and "completed" is printed
+FAIL a_stored_route_the_check_refuses_stops_with_50241...                no error raised; marker written
+FAIL an_unrepairable_result_is_rolled_back_with_an_error_and_no_marker   no error for Route nvarchar(5)
+FAIL a_disabled_append_only_trigger_is_switched_on_before_the_marker...  the trigger stays disabled and the marker is written
+  6 of 7 fail on R61's script (the fresh run already worked).
+
+R62 unit test for M6 (RegisterPlantShiftTests), against R61 (before):
+FAIL R62_M6_a_retired_shift_uses_the_schedule_it_belonged_to_or_is_flagged...   R61 gives a lone retired shift no flag (whole-day window)
+  1 fails on R61.
+
+To compile on R61, scaffolding was added to the R61 tree only: the group marker and settle-result constants (RegisterService.cs),
+a BeforeWheelLock test hook (RegisterSheets.cs), Awaiting.HodCorrection (RegisterModel.cs) and a HoursUnknown stub that is
+always false (ShiftCalendar.cs). R61 never calls any of them.
+
+After (this branch): 7 of 7, 7 of 7 and the unit test pass, inside the full runs (integration 195, unit 606).
+
+R62 screen checks (tools/register/e2e/r62_workflow.js, mocked server) against the R61 screens at a10bbf6 (before):
+FAIL h1_proxy403_keeps_slot               (H1: R61 clears the pending group on a proxy's 403)
+PASS h1_marker_refusal_clears             (a refusal naming the group: R61 cleared on any refusal, so this already passed)
+FAIL h1_role_change_receipt               (H1: no way to settle the group once the reviewer role is gone)
+FAIL h2_signer_change_during_lock         (H2: R61 sends A's group with B's token)
+FAIL h3_damaged_record_blocks_and_settles (H3: R61 reads a damaged record as empty)
+FAIL h3_no_weblocks_pauses_group          (H3: R61 sends groups without Web Locks)
+FAIL m1_dashboard_delayed_usage_rows      (M1: a late answer overwrites the selected list)
+FAIL m7_hod_return_label_and_reason       (M7: "Return to the maker", no reason code)
+FAIL l1_earlier_contributor_no_actions    (L1: Approve/Return offered to an earlier contributor)
+FAIL l2_exactly_100                       (L2: "more are waiting" with exactly 100)
+  9 of 10 fail on R61. After: 10 of 10 (and twice more on reruns).
+
+Earlier modules whose mocks changed with the contract (a group refusal now names its group; L2 asks for 101 rows):
+r60_workflow groupRefused and r61_workflow refusedReused (mock 409 now carries "group:<number>"), r61_workflow outcomePaged
+(101 rows, limit 101). On R61: r60 4 of 4, r61 11 of 12 (outcomePaged fails, as expected). After: r55 4, r56 7, r57 7,
+r58 9, r59 8, r60 4, r61 12, r62 10, all pass.
